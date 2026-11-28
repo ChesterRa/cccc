@@ -5,6 +5,7 @@ import { signalBacklogChanged } from "../../stores/backlogSignals";
 import type { Actor, ChatMessageData, LedgerEvent } from "../../types";
 import {
   extractMailReadData,
+  extractCancelledReason,
   extractCancelledSourceEventId,
   extractFailedExit,
   extractRuntimeDeliveryData,
@@ -183,7 +184,12 @@ export function processLedgerEvent(
     if (event.data?.connect_cancel) deps.appendEvent(event, groupId);
     const sourceEventId = extractCancelledSourceEventId(event);
     if (sourceEventId) {
-      deps.updateObligationStatus(sourceEventId, { cancelled: true }, groupId);
+      const cancelReason = extractCancelledReason(event);
+      deps.updateObligationStatus(
+        sourceEventId,
+        cancelReason ? { cancelled: true, cancelReason } : { cancelled: true },
+        groupId,
+      );
     }
     return;
   }

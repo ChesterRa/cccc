@@ -15,11 +15,13 @@ import { requestEvent as event } from "./PendingReplySlot.fixtures";
 
 const mocks = vi.hoisted(() => ({
   answer: vi.fn(),
+  cancel: vi.fn(),
   append: vi.fn(),
   update: vi.fn(),
   groups: {} as Record<string, { events: LedgerEvent[] }>,
 }));
 vi.mock("../../services/api/pendingReplies", () => ({ answerPendingReply: mocks.answer }));
+vi.mock("../../services/api/context", () => ({ cancelReplyRequest: mocks.cancel }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, values?: { choice?: string }) =>
@@ -495,6 +497,318 @@ it.each([
     const entry = store.getState().entries[replyKey("g1", "r1")];
     expect(entry.attempt?.phase ?? null).toBe(resolves ? null : "uncertain");
     expect(entry.draft.selection).toEqual({ kind: "option", id: "A" });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it.each([
+  { label: "unavailable question", requester: "unavailable" as const, withQuestion: true },
+  { label: "unavailable plain request", requester: "unavailable" as const, withQuestion: false },
+  { label: "requesterUnknown question", requester: "unknown" as const, withQuestion: true },
+])(
+  "closes a stuck $label once, guards double clicks, and refreshes summary",
+  async ({ requester, withQuestion }) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    mocks.cancel.mockReset();
+    mocks.update.mockReset();
+    let resolveClose!: (value: unknown) => void;
+    mocks.cancel.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveClose = resolve;
+        }),
+    );
+    const stuck: LedgerEvent = withQuestion
+      ? { ...event, _user_request: { question: "valid", requester } }
+      : {
+          ...event,
+          data: { to: ["user"], message_mode: "request_reply", text: "Need your input" },
+          _user_request: { question: "none", requester },
+        };
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const store = createPendingReplyStore();
+    const refresh = vi.fn();
+    try {
+      await act(async () =>
+        root.render(
+          <PendingSummaryContext.Provider value={{ summaries: {}, refresh }}>
+            <PendingReplyStoreContext.Provider value={store}>
+              <PendingReplySlot event={stuck} groupId="g1" onUseComposer={() => {}} />
+            </PendingReplyStoreContext.Provider>
+          </PendingSummaryContext.Provider>,
+        ),
+      );
+      const button = () =>
+        host.querySelector<HTMLButtonElement>("[data-pending-reply-close-request]");
+      expect(button()).not.toBeNull();
+      expect(button()!.textContent).toBe("pendingReply.closeRequest");
+      await act(async () => {
+        button()!.click();
+        button()!.click();
+      });
+      expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith("g1", "r1");
+      expect(button()!.disabled).toBe(true);
+      expect(button()!.textContent).toBe("pendingReply.closing");
+      await act(async () =>
+        resolveClose({
+          ok: true,
+          result: {
+            event: {
+              kind: "chat.reply_request.cancelled",
+              by: "user",
+              data: { source_event_id: "r1" },
+            },
+          },
+        }),
+      );
+      expect(mocks.update).toHaveBeenCalledExactlyOnceWith("r1", { cancelled: true }, "g1");
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(button()).toBeNull();
+      expect(host.querySelector('[role="status"] p')?.textContent).toBe("pendingReply.withdrawn");
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  },
+);
+
+it("shows an alert when closing a stuck request fails and allows retrying", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.cancel.mockReset();
+  mocks.update.mockReset();
+  mocks.cancel
+    .mockResolvedValueOnce({
+      ok: false,
+      error: { code: "PERMISSION_DENIED", message: "Only operators can cancel" },
+    })
+    .mockResolvedValueOnce({ ok: false, error: { code: "NETWORK_ERROR" } })
+    .mockResolvedValueOnce({
+      ok: true,
+      result: {
+        duplicate: true,
+        event: {
+          kind: "chat.reply_request.cancelled",
+          by: "system",
+          data: { source_event_id: "r1", reason: "requester_removed", actor_id: "peer" },
+        },
+      },
+    });
+  const stuck: LedgerEvent = {
+    ...event,
+    _user_request: { question: "valid", requester: "unavailable" },
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createPendingReplyStore();
+  const refresh = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        <PendingSummaryContext.Provider value={{ summaries: {}, refresh }}>
+          <PendingReplyStoreContext.Provider value={store}>
+            <PendingReplySlot event={stuck} groupId="g1" onUseComposer={() => {}} />
+          </PendingReplyStoreContext.Provider>
+        </PendingSummaryContext.Provider>,
+      ),
+    );
+    const button = () =>
+      host.querySelector<HTMLButtonElement>("[data-pending-reply-close-request]");
+    await act(async () => button()!.click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Only operators can cancel");
+    expect(button()!.disabled).toBe(false);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+
+    await act(async () => button()!.click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("pendingReply.closeFailed");
+    expect(button()!.disabled).toBe(false);
+
+    await act(async () => button()!.click());
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+      "r1",
+      { cancelled: true, cancelReason: "requester_removed" },
+      "g1",
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('[role="status"] p')?.textContent).toBe(
+      "pendingReply.requesterRemoved",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("ignores close completion after losing scope or resetting the store", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.cancel.mockReset();
+  mocks.update.mockReset();
+  let resolveScope!: (value: unknown) => void;
+  let resolveClear!: (value: unknown) => void;
+  mocks.cancel
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveScope = resolve;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveClear = resolve;
+        }),
+    );
+  const stuck: LedgerEvent = {
+    ...event,
+    _user_request: { question: "valid", requester: "unavailable" },
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createPendingReplyStore();
+  const refresh = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        <PendingSummaryContext.Provider value={{ summaries: {}, refresh }}>
+          <PendingReplyStoreContext.Provider value={store}>
+            <PendingReplySlot event={stuck} groupId="g1" onUseComposer={() => {}} />
+          </PendingReplyStoreContext.Provider>
+        </PendingSummaryContext.Provider>,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>("[data-pending-reply-close-request]")!.click(),
+    );
+    await act(async () => store.getState().retainGroups([]));
+    await act(async () => resolveScope({ ok: true, result: {} }));
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(store.getState().entries[replyKey("g1", "r1")]).toBeUndefined();
+
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>("[data-pending-reply-close-request]")!.click(),
+    );
+    await act(async () => store.getState().clearAll());
+    await act(async () => resolveClear({ ok: true, result: {} }));
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("lets an authoritative answered state win over local withdrawn when reply lands before cancel", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.cancel.mockReset();
+  mocks.update.mockReset();
+  let resolveClose!: (value: unknown) => void;
+  mocks.cancel.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveClose = resolve;
+      }),
+  );
+  const stuck: LedgerEvent = {
+    ...event,
+    _user_request: { question: "valid", requester: "unavailable" },
+  };
+  const answered: LedgerEvent = {
+    ...stuck,
+    _obligation_status: {
+      user: { reply_requested: true, replied: true, cancelled: false, delivery_state: "" },
+    },
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createPendingReplyStore();
+  const refresh = vi.fn();
+  const renderEvent = (next: LedgerEvent) =>
+    act(async () =>
+      root.render(
+        <PendingSummaryContext.Provider value={{ summaries: {}, refresh }}>
+          <PendingReplyStoreContext.Provider value={store}>
+            <PendingReplySlot event={next} groupId="g1" onUseComposer={() => {}} />
+          </PendingReplyStoreContext.Provider>
+        </PendingSummaryContext.Provider>,
+      ),
+    );
+  try {
+    await renderEvent(stuck);
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>("[data-pending-reply-close-request]")!.click(),
+    );
+    // Another user answered first while the cancel request was still in flight.
+    await renderEvent(answered);
+    await act(async () =>
+      resolveClose({
+        ok: true,
+        result: {
+          event: {
+            kind: "chat.reply_request.cancelled",
+            by: "user",
+            data: { source_event_id: "r1" },
+          },
+        },
+      }),
+    );
+    expect(host.querySelector('[role="status"] p')?.textContent).toBe("pendingReply.answered");
+    expect(host.querySelector("[data-pending-reply-close-request]")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("shows generic withdrawn on reply_request_closed race and hides Close on answer errors", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.answer.mockReset();
+  mocks.answer
+    .mockResolvedValueOnce({ ok: false, error: { code: "requester_unavailable" } })
+    .mockResolvedValueOnce({
+      ok: false,
+      error: { code: "reply_request_closed", details: { state: "cancelled" } },
+    });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createPendingReplyStore();
+  const refresh = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        <PendingSummaryContext.Provider value={{ summaries: {}, refresh }}>
+          <PendingReplyStoreContext.Provider value={store}>
+            <PendingReplySlot event={event} groupId="g1" onUseComposer={() => {}} />
+          </PendingReplyStoreContext.Provider>
+        </PendingSummaryContext.Provider>,
+      ),
+    );
+    await act(async () => host.querySelector<HTMLInputElement>('input[type="radio"]')!.click());
+    await act(async () =>
+      host
+        .querySelector<HTMLFormElement>("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    // The answer error code "unavailable" stays in the pending form; it is not the view state.
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("pendingReply.unavailable");
+    expect(host.querySelector("[data-pending-reply-close-request]")).toBeNull();
+
+    await act(async () =>
+      host
+        .querySelector<HTMLFormElement>("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(host.querySelector('[role="status"] p')?.textContent).toBe("pendingReply.withdrawn");
+    expect(refresh).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -393,3 +393,58 @@ it("holds back a note over the limit, as it does an answer", async () => {
   expect(submit().disabled).toBe(true);
   expect(host.textContent).toContain("pendingReply.tooLong");
 });
+
+it("shows requester-removed text only for that cancel reason and offers Close on stuck cards", async () => {
+  const onSubmit = vi.fn();
+  const onCloseRequest = vi.fn();
+
+  await render({
+    question,
+    state: "withdrawn",
+    cancelReason: "requester_removed",
+    onSubmit,
+    onCloseRequest,
+  });
+  expect(host.querySelector('[role="status"] p')?.textContent).toBe(
+    "pendingReply.requesterRemoved",
+  );
+  expect(host.querySelector("[data-pending-reply-close-request]")).toBeNull();
+
+  await render({
+    question,
+    state: "withdrawn",
+    cancelReason: "other_reason",
+    onSubmit,
+    onCloseRequest,
+  });
+  expect(host.querySelector('[role="status"] p')?.textContent).toBe("pendingReply.withdrawn");
+
+  for (const state of ["unavailable", "requesterUnknown"] as const) {
+    onCloseRequest.mockReset();
+    await render({ question, state, onSubmit, onCloseRequest });
+    const button = host.querySelector<HTMLButtonElement>("[data-pending-reply-close-request]")!;
+    expect(button).not.toBeNull();
+    expect(button.textContent).toBe("pendingReply.closeRequest");
+    expect(button.disabled).toBe(false);
+    await act(async () => button.click());
+    expect(onCloseRequest).toHaveBeenCalledOnce();
+
+    await render({
+      question,
+      state,
+      closing: true,
+      closeError: "pendingReply.closeFailed",
+      onSubmit,
+      onCloseRequest,
+    });
+    const busy = host.querySelector<HTMLButtonElement>("[data-pending-reply-close-request]")!;
+    expect(busy.disabled).toBe(true);
+    expect(busy.textContent).toBe("pendingReply.closing");
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("pendingReply.closeFailed");
+  }
+
+  for (const state of ["answered", "unknown", "unsupported"] as const) {
+    await render({ question, state, onSubmit, onCloseRequest });
+    expect(host.querySelector("[data-pending-reply-close-request]")).toBeNull();
+  }
+});

@@ -4813,12 +4813,13 @@ Args:
 Notes:
 - A foreman MAY remove a peer but MUST NOT remove itself; a peer MAY remove itself. User and system removal remain allowed. In CCCC, the first visible Actor is the foreman, so removing it promotes the next visible Actor, if any. The daemon emits `group.foreman_change` with `{from: actor_id, to: successor_id | null}` after the committed removal; the actor list remains the authority for role selection.
 - Planned and active tasks clear `assignee` and/or `handoff_to` when the corresponding field names the removed Actor, preserving their status, content and references to other Actors. Finished and archived task references remain historical. The removed Actor's existing `agent_state` is cleared through `agent_state.clear` (both `hot` and `warm`), so its working context does not carry into a later registration with the same ID. The cleanup is recorded as `context.sync`; failure of this post-commit cleanup is logged without undoing the Actor removal.
+- After `actor.remove` is committed, the daemon cancels this Group's open local reply requests from the removed Actor ID as specified in CCCS §6.3. Each `chat.reply_request.cancelled` is written by `system` with `source_event_id`, `reason: "requester_removed"` and `actor_id`. The result reports the number of recorded cancellations and the number of cleanup failures. Failure to read the requests counts as one cleanup failure. The daemon logs failures and continues processing other requests after a failed write. Cleanup failure does not undo the committed removal.
 - Removing an actor ends that actor id's current generation. Actor-generation-scoped browser target, bootstrap, delivery receipt, delivery preference, and persisted runner/turn state MUST be retired before the operation reports success. A shared provider login profile MAY remain.
 - Every Web Model binding and pending pairing belonging to the removed Actor generation MUST be retired before success. Shared connector credentials and other Actors remain intact. Re-adding the same Actor ID MUST NOT restore an earlier generation’s authority.
 
 Result:
 ```ts
-{ actor_id: string; event: CCCSEventV1 }
+{ actor_id: string; event: CCCSEventV1; reply_cleanup: { closed: number; failed: number } }
 ```
 
 #### `actor_start` / `actor_stop` / `actor_restart`
@@ -5982,6 +5983,7 @@ user_request: {
   requester: "available" | "unavailable" | "unknown" | "unsupported"
   reply_event_id?: string     // the reply that closed the user's request
   reply_by?: "user" | "svc:chet" // that reply's recorded author
+  cancel_reason?: "requester_removed" // the winning cancel was recorded by the daemon on removal
   reply_route?: "composer"    // with "unsupported": answer with an ordinary reply
 }
 ```

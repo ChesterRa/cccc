@@ -4,7 +4,7 @@ import { isChetAnswer } from "../../utils/chetIdentity";
 import { projectMessageMode } from "../../utils/crossGroupRecipients";
 import type { ReplyOption, ReplyState, StructuredQuestion } from "./types";
 
-type ReplyView = { state: ReplyState; question: StructuredQuestion | null };
+type ReplyView = { state: ReplyState; question: StructuredQuestion | null; cancelReason?: string };
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -239,7 +239,15 @@ export function pendingReplyView(
   )
     return { state: "unknown", question: null };
   if (obligation.replied) return { state: "answered", question };
-  if (obligation.cancelled) return { state: "withdrawn", question };
+  if (obligation.cancelled) {
+    const cancelReason =
+      typeof metadata.cancel_reason === "string" && metadata.cancel_reason.trim()
+        ? metadata.cancel_reason.trim()
+        : undefined;
+    return cancelReason
+      ? { state: "withdrawn", question, cancelReason }
+      : { state: "withdrawn", question };
+  }
   switch (metadata.requester) {
     case "available":
       return { state: "pending", question };

@@ -334,13 +334,21 @@ message.
 ```ts
 data: {
   source_event_id: string
+  reason?: "requester_removed"
+  actor_id?: string // the removed requester, present with requester_removed
 }
 ```
 
 **Rules**
 - The target MUST be a `chat.message` with
   `message_mode="request_reply"` in the same group.
-- Only the original sender or the human user may cancel the request.
+- The original sender or the human user may cancel the request. On committed
+  Actor removal, the daemon also cancels requests sent by that Actor ID in this
+  Group with at least one open obligation. It records `by: "system"`,
+  `reason: "requester_removed"` and the removed `actor_id`. This includes still-open
+  requests from earlier registrations of that ID in the Group's ledger. Local
+  removal cannot cancel inbound copies or requests addressed to another Group
+  or instance.
 - A reply from a recipient closes only that recipient's obligation. A
   cancellation closes every still-open recipient obligation. A recorded Chet
   answer on behalf of the user closes the user's obligation (§6.4).

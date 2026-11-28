@@ -2,8 +2,8 @@
 
 // Included by the crate-level integration test harness.
 
-use cccc_contracts::{DaemonError, DaemonRequest, DaemonResponse};
-use cccc_core::{GroupStore, HomeLayout};
+use cccc_contracts::{DaemonError, DaemonRequest, DaemonResponse, Event};
+use cccc_core::{GroupStore, HomeLayout, ledger};
 use serde_json::{Map, Value, json};
 
 struct Fixture {
@@ -84,6 +84,28 @@ impl Fixture {
 
     fn status(&self, event_id: &str) -> Value {
         self.ok("ledger_statuses", json!({"event_ids": [event_id]}))["statuses"][event_id].clone()
+    }
+
+    fn ledger_path(&self) -> std::path::PathBuf {
+        GroupStore::new(self.home.clone())
+            .expect("store")
+            .ledger_path(&self.group_id)
+            .expect("ledger")
+    }
+
+    fn legacy_remove_actor(&self, actor_id: &str) {
+        let store = GroupStore::new(self.home.clone()).expect("store");
+        store
+            .mutate(&self.group_id, |group| {
+                cccc_core::actors::remove(group, actor_id)?;
+                Ok(())
+            })
+            .expect("remove from Group");
+        // Older removals committed this record without closing reply requests.
+        let mut event = Event::new("actor.remove", &self.group_id);
+        event.by = "user".into();
+        event.data.insert("actor_id".into(), json!(actor_id));
+        ledger::append(&self.ledger_path(), &event).expect("record historical removal");
     }
 }
 
@@ -562,10 +584,194 @@ fn a_null_question_or_answer_counts_as_absent() {
 }
 
 #[test]
+fn removing_an_actor_closes_its_open_local_requests() {
+    let f = Fixture::new();
+    f.add_actor("peer");
+    f.add_actor("reviewer");
+    let groups = GroupStore::new(f.home.clone()).expect("store");
+    groups
+        .mutate(&f.group_id, |group| {
+            // Prevent the dispatcher from writing delivery facts over the fixture receipts.
+            group.state = cccc_contracts::GroupState::Paused;
+            Ok(())
+        })
+        .expect("pause fixture delivery");
+    let previous = f.ask_plain("Question from the earlier registration");
+    f.legacy_remove_actor("lead");
+    f.add_actor("lead");
+
+    let question = f.ask(choice());
+    let answered = f.ask(choice());
+    f.answer(
+        &answered,
+        "answer-before-removal",
+        json!({"v": 1, "option_id": "A"}),
+    );
+    let withdrawn = f.ask_plain("Already withdrawn");
+    f.ok(
+        "reply_request_cancel",
+        json!({"source_event_id": withdrawn, "by": "user"}),
+    );
+
+    let partial = f.ok(
+        "send",
+        json!({"by":"lead","to":["peer","reviewer"],"message_mode":"request_reply","text":"Please review"}),
+    );
+    let partial_id = partial["event"]["id"].as_str().expect("partial request");
+    f.ok(
+        "reply",
+        json!({"by":"peer","reply_to":partial_id,"text":"Reviewed"}),
+    );
+    let addressed_to_leaving = f.ok(
+        "send",
+        json!({"by":"peer","to":["lead"],"message_mode":"request_reply","text":"Please check too"}),
+    );
+    let addressed_id = addressed_to_leaving["event"]["id"]
+        .as_str()
+        .expect("request to leaving member");
+    let unaffected = f.ok(
+        "send",
+        json!({"by":"peer","to":["reviewer"],"message_mode":"request_reply","text":"An independent review"}),
+    );
+    let unaffected_id = unaffected["event"]["id"]
+        .as_str()
+        .expect("unaffected request");
+
+    // Both requests to reviewer would be due for the usual reply notice.
+    let ledger_path = f.ledger_path();
+    for source_event_id in [partial_id, unaffected_id] {
+        let mut receipt = Event::new("runtime.delivery", &f.group_id);
+        receipt.by = "system".into();
+        receipt.ts = (chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
+        receipt.data =
+            json!({"source_event_id":source_event_id,"actor_id":"reviewer","state":"accepted"})
+                .as_object()
+                .expect("receipt data")
+                .clone();
+        ledger::append(&ledger_path, &receipt).expect("delivery receipt");
+    }
+
+    let removed = f.ok("actor_remove", json!({"actor_id": "lead", "by":"user"}));
+    assert_eq!(removed["reply_cleanup"], json!({"closed": 3, "failed": 0}));
+    assert_eq!(
+        f.ok("user_reply_requests", json!({"by":"user"}))["total"],
+        0
+    );
+    for source_event_id in [&previous, &question] {
+        let status = f.status(source_event_id);
+        assert_eq!(status["obligation_status"]["user"]["cancelled"], true);
+        assert_eq!(status["user_request"]["cancel_reason"], "requester_removed");
+    }
+    assert_eq!(
+        f.status(&answered)["obligation_status"]["user"]["replied"],
+        true
+    );
+    assert!(
+        f.status(&answered)["user_request"]
+            .get("cancel_reason")
+            .is_none()
+    );
+    assert!(
+        f.status(&withdrawn)["user_request"]
+            .get("cancel_reason")
+            .is_none()
+    );
+    assert_eq!(
+        f.status(partial_id)["obligation_status"]["peer"]["replied"],
+        true
+    );
+    assert_eq!(
+        f.status(partial_id)["obligation_status"]["peer"]["cancelled"],
+        false
+    );
+    assert_eq!(
+        f.status(partial_id)["obligation_status"]["reviewer"]["cancelled"],
+        true
+    );
+    assert_eq!(f.status(addressed_id)["obligation_status"], json!({}));
+
+    let events = ledger::read_all(&ledger_path).expect("ledger");
+    let removed_id = removed["event"]["id"].as_str().expect("removal event");
+    let retirement_cancels = events
+        .iter()
+        .skip_while(|event| event.id != removed_id)
+        .filter(|event| event.kind == "chat.reply_request.cancelled")
+        .map(|event| {
+            assert_eq!(event.by, "system");
+            assert_eq!(event.data["reason"], "requester_removed");
+            assert_eq!(event.data["actor_id"], "lead");
+            event.data["source_event_id"]
+                .as_str()
+                .expect("source event")
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        retirement_cancels,
+        [previous.as_str(), question.as_str(), partial_id]
+    );
+
+    assert_eq!(
+        f.status(unaffected_id)["obligation_status"]["reviewer"]["delivery_state"],
+        "accepted"
+    );
+    groups
+        .mutate(&f.group_id, |group| {
+            // Inspect the due notices without starting a runtime or resetting receipt ages.
+            group.state = cccc_contracts::GroupState::Idle;
+            Ok(())
+        })
+        .expect("allow fixture notices");
+    let tick = cccc_core::automation::tick_group(&f.home, &f.group_id, true).expect("notices");
+    assert!(tick.unread_failure.is_none(), "{:?}", tick.unread_failure);
+    let notices = tick
+        .notifications
+        .iter()
+        .filter(|event| event.data["kind"] == "reply_notice")
+        .collect::<Vec<_>>();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(
+        notices[0].data["context"]["source_event_ids"],
+        json!([unaffected_id])
+    );
+}
+
+#[test]
+fn removing_an_actor_leaves_cross_group_requests_alone() {
+    let f = Fixture::new();
+    f.add_actor("peer");
+    let path = f.ledger_path();
+    for metadata in [
+        json!({"src_group_id":"g_elsewhere"}),
+        json!({"src_instance_id":"elsewhere"}),
+        json!({"dst_group_id":"g_elsewhere","dst_message_mode":"request_reply"}),
+        json!({"connect_message":{}}),
+    ] {
+        // Same author ID and request fields as a local message, with relay provenance.
+        let mut event = Event::new("chat.message", &f.group_id);
+        event.by = "lead".into();
+        event.data = metadata.as_object().expect("relay metadata").clone();
+        event
+            .data
+            .insert("message_mode".into(), json!("request_reply"));
+        event.data.insert("to".into(), json!(["peer"]));
+        event.data.insert("text".into(), json!("Relayed request"));
+        ledger::append(&path, &event).expect("relay record");
+    }
+    let removed = f.ok("actor_remove", json!({"actor_id": "lead", "by": "user"}));
+    assert_eq!(removed["reply_cleanup"], json!({"closed": 0, "failed": 0}));
+    assert!(
+        ledger::read_all(&path)
+            .expect("ledger")
+            .iter()
+            .all(|event| { event.kind != "chat.reply_request.cancelled" })
+    );
+}
+
+#[test]
 fn an_answer_never_reaches_a_different_registration_of_the_requester() {
     let f = Fixture::new();
     let id = f.ask(choice());
-    f.ok("actor_remove", json!({"actor_id": "lead", "by": "user"}));
+    f.legacy_remove_actor("lead");
     assert_eq!(f.status(&id)["user_request"]["requester"], "unavailable");
     f.add_actor("lead");
     assert_eq!(f.status(&id)["user_request"]["requester"], "unavailable");
@@ -1084,7 +1290,7 @@ fn summary_unattended_breakdown_classifies_waiting_handed_back_rebuilt_and_corru
         }),
     );
     let _from_old_id = from_old["event"]["id"].as_str().expect("old actor id");
-    f.ok("actor_remove", json!({"actor_id": "rebuilt"}));
+    f.legacy_remove_actor("rebuilt");
     f.add_actor("rebuilt");
 
     let group = cccc_core::GroupStore::new(f.home.clone())

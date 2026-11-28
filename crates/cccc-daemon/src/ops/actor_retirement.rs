@@ -1,14 +1,53 @@
-//! Clear open task references and working state after an Actor's removal commits.
+//! After an Actor's removal commits, clear its open task references and working
+//! state, and close its open local reply requests. Log any cleanup failures.
 
 use cccc_contracts::Event;
 use cccc_core::context::ContextStore;
 use cccc_core::{GroupStore, HomeLayout, ledger};
 use serde_json::{Map, Value, json};
 
-pub(super) fn settle(home: &HomeLayout, group_id: &str, actor_id: &str, by: &str) {
+/// Settles everything the removed Actor left open. `by` is who removed it.
+pub(super) fn settle(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+    by: &str,
+) -> (usize, usize) {
     if let Err(error) = retire_actor_context(home, group_id, actor_id, by) {
         tracing::warn!(%error, %group_id, %actor_id, "post-commit Actor context cleanup failed");
     }
+    retire_actor_requests(home, group_id, actor_id)
+}
+
+/// The removal has committed. Keep closing other requests after a write failure.
+fn retire_actor_requests(home: &HomeLayout, group_id: &str, actor_id: &str) -> (usize, usize) {
+    let source_ids = match super::messaging_status::open_local_requests_by_actor(
+        home, group_id, actor_id,
+    ) {
+        Ok(ids) => ids,
+        Err(error) => {
+            tracing::warn!(error = %error.message, %group_id, %actor_id, "could not find removed Actor's open requests");
+            return (0, 1);
+        }
+    };
+    let mut closed = 0;
+    let mut failed = 0;
+    for source_event_id in source_ids {
+        match super::messaging::append_local_reply_request_cancel(
+            home,
+            group_id,
+            &source_event_id,
+            "system",
+            Some(actor_id),
+        ) {
+            Ok(_) => closed += 1,
+            Err(error) => {
+                failed += 1;
+                tracing::warn!(error = %error.message, %group_id, %actor_id, %source_event_id, "could not close removed Actor's request");
+            }
+        }
+    }
+    (closed, failed)
 }
 
 /// Retire open task references and working state belonging to a removed Actor.

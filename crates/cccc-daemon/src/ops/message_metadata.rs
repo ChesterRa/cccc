@@ -4,6 +4,17 @@ use serde_json::{Map, Value};
 
 const QUOTE_PREVIEW_CHARS: usize = 100;
 
+pub(super) fn is_inbound_copy(event: &Event) -> bool {
+    event.by.starts_with("group_bridge:")
+        || ["src_group_id", "src_instance_id"].iter().any(|key| {
+            event
+                .data
+                .get(*key)
+                .and_then(Value::as_str)
+                .is_some_and(|value| !value.is_empty())
+        })
+}
+
 pub fn add_sender_snapshot(group: &GroupDoc, by: &str, data: &mut Map<String, Value>) {
     let Some(actor) = actors::find(group, by) else {
         return;

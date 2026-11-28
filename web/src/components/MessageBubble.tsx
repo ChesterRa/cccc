@@ -173,7 +173,12 @@ export const MessageBubble = memo(
     const liveStatus = liveEntry?.status;
     const replyEvent = useMemo(() => {
       if (liveEntry === undefined) return ev;
-      if (!liveStatus && ev._user_request?.reply_event_id && ev._obligation_status?.user?.replied)
+      if (
+        !liveStatus &&
+        ev._user_request &&
+        ((ev._user_request.reply_event_id && ev._obligation_status?.user?.replied) ||
+          ev._obligation_status?.user?.cancelled)
+      )
         return ev;
       return {
         ...ev,

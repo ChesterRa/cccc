@@ -227,6 +227,7 @@ export type UserReplyRequestStatus = {
   reply_event_id?: string;
   reply_by?: "user" | "svc:chet";
   reply_route?: "composer";
+  cancel_reason?: string;
 };
 
 export type ChatMessageData = {

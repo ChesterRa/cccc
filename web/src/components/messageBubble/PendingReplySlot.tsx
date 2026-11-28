@@ -14,12 +14,15 @@ import {
   type PendingReplyStoreApi,
 } from "../../features/pendingReplies/store";
 import type { ReplyAnswer } from "../../features/pendingReplies/types";
+import { cancelReplyRequest } from "../../services/api/context";
 import { answerPendingReply, type PendingReplyAnswer } from "../../services/api/pendingReplies";
 import { useGroupStore } from "../../stores";
 import { useUIStore } from "../../stores/useUIStore";
 import type { ChatMessageData, LedgerEvent } from "../../types";
 import { CHET_PRINCIPAL, isChetAnswer } from "../../utils/chetIdentity";
 import { newClientId } from "../../utils/clientId";
+import { formatDaemonError } from "../../utils/daemonErrorText";
+import { extractCancelledReason } from "../../utils/ledgerEventHandlers";
 import { PendingReplyCard } from "./PendingReplyCard";
 
 function ReplyEntry({
@@ -55,7 +58,10 @@ function ReplyEntry({
   const answeredByChet =
     view.state === "answered" &&
     (event._user_request?.reply_by === CHET_PRINCIPAL || isChetAnswer(loadedReply));
-  const state = entry.closed ?? (entry.attempt && !answeredByChet ? "pending" : view.state);
+  const state =
+    entry.closed === "withdrawn" && view.state === "answered"
+      ? "answered"
+      : (entry.closed ?? (entry.attempt && !answeredByChet ? "pending" : view.state));
   const localOptionId =
     entry.confirmed && entry.draft.selection?.kind === "option" ? entry.draft.selection.id : null;
   const localOption = view.question?.options.find((option) => option.id === localOptionId);
@@ -160,6 +166,38 @@ function ReplyEntry({
           ? { v: 1, option_id: answer.id }
           : { v: 2, option_id: answer.id, note: answer.note },
     );
+  const closeRequest = async () => {
+    const token = store.getState().beginClose(key);
+    if (!token) return;
+    const response = await cancelReplyRequest(groupId, eventId).catch(() => null);
+    if (store.getState().entries[key]?.closingToken !== token) return;
+    if (response?.ok) {
+      const cancelReason = extractCancelledReason(
+        (response.result as { event?: unknown } | undefined)?.event,
+      );
+      useGroupStore
+        .getState()
+        .updateObligationStatus(
+          eventId,
+          cancelReason ? { cancelled: true, cancelReason } : { cancelled: true },
+          groupId,
+        );
+      store.getState().completeClose(key, token, cancelReason);
+      summary?.refresh();
+      return;
+    }
+    store
+      .getState()
+      .failClose(
+        key,
+        token,
+        formatDaemonError(
+          response && !response.ok ? response.error : undefined,
+          t("pendingReply.closeFailed"),
+        ),
+      );
+  };
+  const canCloseRequest = state === "unavailable" || state === "requesterUnknown";
   // With 'Waiting for you' indicators off, a request without a question reads as an
   // ordinary message, answered with the usual Reply. A question keeps its choices, and
   // an answer already being sent keeps its card so that it can still be retried.
@@ -182,6 +220,9 @@ function ReplyEntry({
       showRetainedDraft={!entry.confirmed}
       answeredByChet={answeredByChet}
       answeredOption={answeredOption}
+      cancelReason={state === "withdrawn" ? (entry.cancelReason ?? view.cancelReason) : undefined}
+      closing={canCloseRequest && !!entry.closingToken}
+      closeError={canCloseRequest && entry.closeError ? entry.closeError : undefined}
       quiet={!prompts}
       onDraftChange={(draft) => store.getState().setDraft(key, draft)}
       onSubmit={submit}
@@ -189,6 +230,7 @@ function ReplyEntry({
         if (entry.attempt) void send(entry.attempt.answer);
       }}
       onUseComposer={onUseComposer}
+      onCloseRequest={canCloseRequest ? () => void closeRequest() : undefined}
     />
   );
 }

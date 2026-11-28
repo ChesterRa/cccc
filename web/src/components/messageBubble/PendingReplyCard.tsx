@@ -34,12 +34,16 @@ export function PendingReplyCard({
   showRetainedDraft,
   answeredByChet,
   answeredOption,
+  cancelReason,
+  closing,
+  closeError,
   quiet,
   draft,
   onDraftChange,
   onSubmit,
   onRetry,
   onUseComposer,
+  onCloseRequest,
 }: {
   question?: ReplyQuestion | null;
   state: ReplyState;
@@ -51,6 +55,9 @@ export function PendingReplyCard({
   showRetainedDraft?: boolean;
   answeredByChet?: boolean;
   answeredOption?: { id: string; label: string } | null;
+  cancelReason?: string;
+  closing?: boolean;
+  closeError?: string;
   /** 'Waiting for you' indicators are off: the question without their emphasis. */
   quiet?: boolean;
   draft: ReplyDraft;
@@ -58,6 +65,7 @@ export function PendingReplyCard({
   onSubmit: (answer: ReplyAnswer) => void;
   onRetry?: () => void;
   onUseComposer?: () => void;
+  onCloseRequest?: () => void;
 }) {
   const { t } = useTranslation("chat");
   const groupName = useId();
@@ -133,7 +141,12 @@ export function PendingReplyCard({
   if (readOnly) return null;
 
   if (state !== "pending") {
-    const statusLabel = state === "answered" && answeredByChet ? "chetAnswered" : state;
+    const statusLabel =
+      state === "answered" && answeredByChet
+        ? "chetAnswered"
+        : state === "withdrawn" && cancelReason === "requester_removed"
+          ? "requesterRemoved"
+          : state;
     return (
       <div
         className="border-t border-[var(--glass-border-subtle)] pt-3 text-sm text-[var(--color-text-secondary)]"
@@ -172,6 +185,23 @@ export function PendingReplyCard({
           <Button type="button" variant="secondary" className="mt-2" onClick={onUseComposer}>
             {t("pendingReply.openComposer")}
           </Button>
+        )}
+        {(state === "unavailable" || state === "requesterUnknown") && onCloseRequest && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="mt-2"
+            disabled={closing}
+            onClick={onCloseRequest}
+            data-pending-reply-close-request
+          >
+            {t(closing ? "pendingReply.closing" : "pendingReply.closeRequest")}
+          </Button>
+        )}
+        {closeError && (
+          <p className="mt-2 whitespace-pre-wrap text-sm text-[var(--destructive)]" role="alert">
+            {closeError}
+          </p>
         )}
       </div>
     );
