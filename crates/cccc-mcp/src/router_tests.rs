@@ -813,6 +813,10 @@ async fn a_member_recalls_the_avatar_tool_alone_and_changes_only_itself() {
     for id in ["lead", "cobalt"] {
         let mut actor = cccc_contracts::Actor::new(id);
         actor.title = if id == "cobalt" {
+            actor.command = vec!["avatar-fixture-command".into()];
+            actor
+                .env
+                .insert("AVATAR_FIXTURE_ENV".into(), "avatar-fixture-value".into());
             "Cobalt".into()
         } else {
             "Lead".into()
@@ -886,11 +890,32 @@ async fn a_member_recalls_the_avatar_tool_alone_and_changes_only_itself() {
         "pack:actor-avatar"
     );
     assert_eq!(called["structuredContent"]["tool_called"], true);
+    let avatar = &called["structuredContent"]["tool_result"];
+    let event_id = avatar["event_id"].as_str().expect("avatar event ID");
+    assert!(!event_id.is_empty());
+    assert_eq!(
+        *avatar,
+        json!({
+            "actor_id": "cobalt",
+            "avatar_badge": {"text": "Co", "color": "teal"},
+            "has_image": false,
+            "event_id": event_id,
+        })
+    );
+    let text = called["content"][0]["text"].as_str().expect("MCP text");
+    assert!(!text.contains("avatar-fixture-"));
+    let text_payload: Value = serde_json::from_str(text).expect("JSON MCP text");
+    assert_eq!(text_payload, called["structuredContent"]);
     let after = enabled("cobalt").await;
     assert!(after.contains(&json!("pack:actor-avatar")));
     assert!(!after.contains(&json!("pack:group-runtime")), "{after:?}");
     let saved = store.load(&group.group_id).expect("group");
     let cobalt = cccc_core::actors::find(&saved, "cobalt").expect("cobalt");
+    assert_eq!(cobalt.command, ["avatar-fixture-command"]);
+    assert_eq!(
+        cobalt.env.get("AVATAR_FIXTURE_ENV").map(String::as_str),
+        Some("avatar-fixture-value")
+    );
     assert_eq!(
         cobalt
             .avatar_badge

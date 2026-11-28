@@ -255,6 +255,18 @@ async fn call_scoped(
                 Err(error) => return Err(error.into()),
             };
             let mut result = daemon(client, &op, args).await?;
+            if name == "cccc_actor_avatar" {
+                // The Web editor uses the full Actor. The MCP tool only needs its avatar state.
+                let actor = result.get("actor").unwrap_or(&Value::Null);
+                return Ok(tool_result(json!({
+                    "actor_id": actor["id"],
+                    "avatar_badge": actor["avatar_badge"],
+                    "has_image": actor["avatar_asset_path"]
+                        .as_str()
+                        .is_some_and(|path| !path.is_empty()),
+                    "event_id": result.get("event").and_then(|event| event.get("id")),
+                })));
+            }
             match &agent_state_target {
                 Some(target) => {
                     let mut projection = arguments.clone();
