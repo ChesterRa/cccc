@@ -19,6 +19,13 @@ vi.mock("react-i18next", () => ({
 vi.mock("./LazyVoiceSecretaryComposerControl", () => ({
   LazyVoiceSecretaryComposerControl: () => null,
 }));
+const taskIndex = vi.hoisted(() => {
+  const task = { id: "T005", title: "Task five", status: "active" };
+  const entries = [task];
+  const byId = new Map([[task.id, task]]);
+  return vi.fn((_groupId: string, enabled: boolean) => ({ ready: enabled, entries, byId }));
+});
+vi.mock("../../hooks/chat/useGroupTaskIndex", () => ({ useGroupTaskIndex: taskIndex }));
 
 const spies = {
   send: vi.fn(),
@@ -27,6 +34,7 @@ const spies = {
   mentionIndex: vi.fn(),
 };
 const peer: ComposerMentionSuggestion = { kind: "agent", value: "peer1", label: "peer1" };
+const otherGroup: ComposerMentionSuggestion = { kind: "group", value: "other", label: "T5 Group" };
 const sent: LedgerEvent = {
   id: "e1",
   kind: "chat.message",
@@ -40,11 +48,17 @@ function Harness({
   noMentionSuggestions = false,
   connectMentionStatus,
   sendInFlight = false,
+  taskMentionFilter,
+  prefixOnlyDraft = false,
+  files = [],
 }: {
   mentionMenu?: boolean;
   noMentionSuggestions?: boolean;
   connectMentionStatus?: "loading" | "incomplete";
   sendInFlight?: boolean;
+  taskMentionFilter?: string;
+  prefixOnlyDraft?: boolean;
+  files?: File[];
 }) {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -72,18 +86,24 @@ function Harness({
       toTokens={tokens}
       onToggleRecipient={(token) => setTokens([token])}
       onClearRecipients={() => setTokens([])}
-      composerFiles={[]}
+      composerFiles={files}
       onRemoveComposerFile={noop}
       appendComposerFiles={noop}
       fileInputRef={fileInputRef}
       composerRef={composerRef}
       setComposerText={useComposerStore.getState().setComposerText}
+      prefixOnlyDraft={prefixOnlyDraft}
       messageMode="send"
       setMessageMode={noop}
       onSendMessage={spies.send}
       showMentionMenu={mentionMenu}
       setShowMentionMenu={spies.showMentionMenu}
-      mentionSuggestions={mentionMenu && !noMentionSuggestions ? [peer] : []}
+      mentionSuggestions={
+        mentionMenu && !noMentionSuggestions
+          ? [taskMentionFilter === undefined ? peer : otherGroup]
+          : []
+      }
+      taskMentionFilter={taskMentionFilter}
       connectMentionStatus={connectMentionStatus}
       mentionSelectedIndex={0}
       setMentionSelectedIndex={spies.mentionIndex}
@@ -92,9 +112,9 @@ function Harness({
       setMentionActorScope={noop}
       setMentionTargetGroupId={noop}
       composerGroupMentionTokens={[]}
-      setComposerGroupMentionTokens={noop}
+      setComposerGroupMentionTokens={useComposerStore.getState().setComposerGroupMentionTokens}
       composerAgentMentionTokens={[]}
-      setComposerAgentMentionTokens={noop}
+      setComposerAgentMentionTokens={useComposerStore.getState().setComposerAgentMentionTokens}
       slashCommands={[
         { name: "plan", command: "/plan", capabilityId: "builtin", sourceType: "builtin_command" },
       ]}
@@ -117,6 +137,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   useGroupStore.setState({ refreshSettings: async () => {} });
   for (const spy of Object.values(spies)) spy.mockClear();
+  taskIndex.mockClear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -125,7 +146,11 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   useGroupStore.setState({ refreshSettings: originalRefreshSettings });
-  useComposerStore.setState({ composerText: "" });
+  useComposerStore.setState({
+    composerText: "",
+    composerGroupMentionTokens: [],
+    composerAgentMentionTokens: [],
+  });
   host.remove();
 });
 
@@ -218,6 +243,44 @@ it.each(COMPOSING)(
     expect(composerText()).toBe("@peer1 ");
   },
 );
+
+it("leaves Group options during composition, then inserts a selected task as plain text", async () => {
+  useComposerStore.setState({ composerText: "Check #T5" });
+  await act(async () => root.render(<Harness mentionMenu taskMentionFilter="T5" />));
+  const textarea = host.querySelector("textarea")!;
+  const options = () =>
+    [...host.querySelectorAll('[role="option"]')].map((node) => node.textContent);
+  expect(options()).toEqual(["T005Task fivetaskRefStateActive", "#T5 Group"]);
+  await act(async () =>
+    textarea.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })),
+  );
+  expect(taskIndex).toHaveBeenLastCalledWith("g", false);
+  expect(options()).toEqual(["#T5 Group"]);
+  await act(async () =>
+    textarea.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })),
+  );
+  expect(options()[0]).toContain("T005");
+  textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  expect(await press(textarea, "Enter")).toBe(true);
+  expect(composerText()).toBe("Check T005 ");
+  expect(useComposerStore.getState().composerGroupMentionTokens).toEqual([]);
+  expect(spies.send).not.toHaveBeenCalled();
+});
+
+it("blocks a bare task prefix on the button and shortcut but lets an attachment through", async () => {
+  useComposerStore.setState({ composerText: "Re T005: " });
+  await act(async () => root.render(<Harness prefixOnlyDraft />));
+  const textarea = host.querySelector("textarea")!;
+  const primary = host.querySelector<HTMLButtonElement>("[data-composer-send-primary]")!;
+  expect(primary.disabled).toBe(true);
+  await press(textarea, "Enter", { ctrlKey: true });
+  expect(spies.send).not.toHaveBeenCalled();
+  const files = [new File(["notes"], "notes.txt", { type: "text/plain" })];
+  await act(async () => root.render(<Harness prefixOnlyDraft files={files} />));
+  expect(primary.disabled).toBe(false);
+  await press(textarea, "Enter", { ctrlKey: true });
+  expect(spies.send).toHaveBeenCalledOnce();
+});
 
 it.each(COMPOSING)(
   "does not send or cancel a reply while composing ($label)",
@@ -316,6 +379,18 @@ describe("with Enter chosen as the send key", () => {
     await press(textarea, "Enter");
     expect(spies.send).not.toHaveBeenCalled();
     expect(composerText()).toBe("@peer1 ");
+  });
+
+  it("does not intercept Enter for a numbered hash without matching Groups", async () => {
+    useComposerStore.setState({ composerText: "PR #233" });
+    await act(async () =>
+      root.render(<Harness mentionMenu noMentionSuggestions taskMentionFilter="233" />),
+    );
+    expect(taskIndex).toHaveBeenLastCalledWith("g", false);
+    expect(host.querySelector('[role="option"]')).toBeNull();
+    expect(await press(host.querySelector("textarea")!, "Enter")).toBe(true);
+    expect(spies.send).toHaveBeenCalledOnce();
+    expect(composerText()).toBe("PR #233");
   });
 
   it("names Enter as the shortcut and remembers a change made in the menu", async () => {

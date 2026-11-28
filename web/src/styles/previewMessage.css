@@ -205,6 +205,28 @@
   font-weight: 600;
 }
 
+:root[data-ui-style="preview"] [data-message-task] {
+  background: color-mix(in srgb, var(--color-accent-primary) 14%, transparent);
+  color: var(--color-accent-primary);
+  border-radius: 0.2em;
+  padding-inline: 0.15em;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+:root[data-ui-style="preview"] [data-message-task]:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+:root[data-ui-style="preview"] [data-message-task][data-status-tone="muted"] {
+  background: color-mix(in srgb, var(--color-text-tertiary) 12%, transparent);
+  color: var(--color-text-tertiary);
+  font-weight: 500;
+}
+
 @media (max-width: 639px) {
   :root[data-ui-style="preview"] .lcd-row-body {
     max-width: 100%;

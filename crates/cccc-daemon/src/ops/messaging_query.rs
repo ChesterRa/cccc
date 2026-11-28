@@ -236,7 +236,16 @@ fn task_filter(request: &DaemonRequest) -> Result<Option<String>, OpError> {
 }
 
 fn matches_task(event: &Event, task_id: &str) -> bool {
-    if event.kind != "chat.message" {
+    if event.kind != "chat.message"
+        || event.by.starts_with("group_bridge:")
+        || ["src_group_id", "src_instance_id"].iter().any(|key| {
+            event
+                .data
+                .get(*key)
+                .and_then(Value::as_str)
+                .is_some_and(|value| !value.is_empty())
+        })
+    {
         return false;
     }
     if event

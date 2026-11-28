@@ -1,0 +1,104 @@
+{
+  "task_id": "T7",
+  "cases": [
+    {
+      "id": "old-ref",
+      "data": { "text": "starting work", "refs": [{ "kind": "task_ref", "task_id": "T7" }] },
+      "inbound": false,
+      "matches": true
+    },
+    {
+      "id": "text",
+      "data": { "text": "已完成t7。" },
+      "inbound": false,
+      "matches": true
+    },
+    {
+      "id": "larger",
+      "data": { "text": "T701 is separate" },
+      "inbound": false,
+      "matches": false
+    },
+    {
+      "id": "underscore",
+      "data": { "text": "an identifier _T7 or a Markdown emphasis _T7_" },
+      "inbound": false,
+      "matches": false
+    },
+    {
+      "id": "entity",
+      "data": { "text": "T&#55;" },
+      "inbound": false,
+      "matches": false
+    },
+    {
+      "id": "quote",
+      "data": {
+        "text": "unrelated",
+        "quote_text": "T7",
+        "refs": [{ "kind": "task_ref", "task_id": "T701" }]
+      },
+      "inbound": false,
+      "matches": false
+    },
+    {
+      "id": "notify",
+      "kind": "system.notify",
+      "data": { "text": "T7" },
+      "inbound": false,
+      "matches": false
+    },
+    {
+      "id": "empty-source",
+      "data": { "text": "T7 local", "src_group_id": "", "src_instance_id": null },
+      "inbound": false,
+      "matches": true
+    },
+    {
+      "id": "nonstring-source",
+      "data": { "text": "T7 local", "src_group_id": 3, "src_instance_id": true },
+      "inbound": false,
+      "matches": true
+    },
+    {
+      "id": "legacy-local-reply",
+      "data": {
+        "text": "T7 is our local follow-up",
+        "reply_to": "inbound-group",
+        "source_platform": "group_bridge_session",
+        "dst_group_id": "g-remote"
+      },
+      "inbound": false,
+      "matches": true
+    },
+    {
+      "id": "outbound",
+      "data": { "text": "T7 sent out", "dst_group_id": "g-remote", "dst_instance_id": "remote" },
+      "inbound": false,
+      "matches": true
+    },
+    {
+      "id": "inbound-group",
+      "data": { "text": "T7 from a different group", "src_group_id": "g-remote" },
+      "inbound": true,
+      "matches": false
+    },
+    {
+      "id": "inbound-instance",
+      "data": {
+        "text": "connected reply",
+        "src_instance_id": "remote",
+        "refs": [{ "kind": "task_ref", "task_id": "T7" }]
+      },
+      "inbound": true,
+      "matches": false
+    },
+    {
+      "id": "inbound-bridge",
+      "by": "group_bridge:g-remote",
+      "data": { "text": "T7 via the group bridge" },
+      "inbound": true,
+      "matches": false
+    }
+  ]
+}

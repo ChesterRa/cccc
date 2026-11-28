@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import type { MessageMentionToken } from "../utils/mentionHighlight";
+import type { MessageMentionToken, MessageTaskToken } from "../utils/mentionHighlight";
 
 const MarkdownRenderer = lazy(() =>
   import("./MarkdownRenderer").then((module) => ({ default: module.MarkdownRenderer })),
@@ -15,6 +15,7 @@ type LazyMarkdownRendererProps = {
   resolveUrl?: (url: string, kind: "image" | "link") => string;
   onRendered?: () => void;
   mentionTokens?: readonly MessageMentionToken[];
+  taskTokens?: readonly MessageTaskToken[];
   pathRoot?: string;
 };
 
@@ -28,6 +29,7 @@ export function LazyMarkdownRenderer({
   resolveUrl,
   onRendered,
   mentionTokens,
+  taskTokens,
   pathRoot,
 }: LazyMarkdownRendererProps) {
   return (
@@ -41,6 +43,7 @@ export function LazyMarkdownRenderer({
         resolveUrl={resolveUrl}
         onRendered={onRendered}
         mentionTokens={mentionTokens}
+        taskTokens={taskTokens}
         pathRoot={pathRoot}
       />
     </Suspense>

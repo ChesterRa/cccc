@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  addComposerTaskMentionSuggestions,
   buildComposerMentionSuggestions,
   getComposerGroupRouteDestination,
   hasComposerGroupRouteToken,
   resolveComposerHashRouting,
   resolveComposerMentionContext,
+  type ComposerMentionSuggestion,
 } from "./chatMentionSuggestions";
 
 describe("resolveComposerMentionContext", () => {
@@ -113,6 +115,64 @@ describe("buildComposerMentionSuggestions", () => {
         meta: "g_sdk",
       }),
     ]);
+  });
+});
+
+describe("task options in the # mention menu", () => {
+  const groups: ComposerMentionSuggestion[] = [
+    { kind: "group", value: "g1", label: "T5 and Release work" },
+  ];
+
+  it("puts the five latest active or planned tasks after Group options for bare #", () => {
+    const entries = [
+      { id: "T080", title: "Completed", status: "done" },
+      ...[72, 71, 70, 69, 68, 67].map((id) => ({
+        id: `T0${id}`,
+        title: "Release work",
+        status: id % 2 === 0 ? "active" : "planned",
+      })),
+    ];
+    const items = addComposerTaskMentionSuggestions(groups, "", entries);
+    expect(items.map((item) => item.value)).toEqual(["g1", "T072", "T071", "T070", "T069", "T068"]);
+  });
+
+  it("puts the exact padded number ahead of prefix matches and keeps matching Groups", () => {
+    const entries = [...Array.from({ length: 10 }, (_, index) => `T0${59 - index}`), "T005"].map(
+      (id) => ({ id, title: id, status: "active" }),
+    );
+    const items = addComposerTaskMentionSuggestions(groups, "t5", entries);
+    expect(items.map((item) => item.value)).toEqual([
+      "T005",
+      "T059",
+      "T058",
+      "T057",
+      "T056",
+      "T055",
+      "T054",
+      "T053",
+      "g1",
+    ]);
+  });
+
+  it.each(["T0", "T00", "T5", "T005"])("includes T005 for #%s", (filter) => {
+    const entries = [
+      { id: "T052", title: "Release", status: "active" },
+      { id: "T005", title: "Check the composer", status: "planned" },
+    ];
+    expect(
+      addComposerTaskMentionSuggestions(groups, filter, entries).map((item) => item.value),
+    ).toContain("T005");
+  });
+
+  it("matches title text case-insensitively and leaves a digits-only # alone", () => {
+    const entries = [
+      { id: "T233", title: "Check 233 for Release", status: "done" },
+      { id: "T081", title: "Fix the composer", status: "planned" },
+    ];
+    expect(
+      addComposerTaskMentionSuggestions(groups, "release", entries).map((item) => item.value),
+    ).toEqual(["g1", "T233"]);
+    expect(addComposerTaskMentionSuggestions(groups, "233", entries)).toBe(groups);
   });
 });
 

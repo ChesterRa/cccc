@@ -35,6 +35,7 @@ export function MessageReferenceSections({
   voiceDocumentRefs,
   taskRefs,
   taskById,
+  foreignCopy = false,
   sectionClassName,
   onOpenPresentationRef,
   onOpenTaskRef,
@@ -44,6 +45,8 @@ export function MessageReferenceSections({
   voiceDocumentRefs: VoiceDocumentMessageRef[];
   taskRefs: TaskMessageRef[];
   taskById: Map<string, Task>;
+  /** Inbound copies from other Groups keep the ref snapshot only and are not clickable here. */
+  foreignCopy?: boolean;
   sectionClassName: string;
   onOpenPresentationRef?: (
     ref: PresentationMessageRef,
@@ -118,13 +121,37 @@ export function MessageReferenceSections({
           <div className="flex flex-wrap gap-1.5">
             {taskRefs.map((ref, index) => {
               const taskId = String(ref.task_id || "").trim();
-              const liveTask = taskId ? taskById.get(taskId) || null : null;
+              const liveTask = !foreignCopy && taskId ? taskById.get(taskId) || null : null;
               const stateKey = getTaskRefStateKey(ref, liveTask);
               const stateLabel = taskStateLabels[stateKey];
               const chipLabel = getTaskRefChipLabel(ref, liveTask);
+              const chipContent = (
+                <>
+                  <span className="truncate">{chipLabel}</span>
+                  <span
+                    className="shrink-0 border px-1.5 py-0.5 text-xs font-semibold leading-none"
+                    data-status-tone={TASK_REF_STATE_TONE[stateKey]}
+                  >
+                    {stateLabel}
+                  </span>
+                </>
+              );
+              const chipKey = `${String(event.id || "message")}:task-ref:${index}:${taskId}`;
+              if (foreignCopy) {
+                return (
+                  <div
+                    key={chipKey}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)]"
+                    title={`${chipLabel} · ${stateLabel}`}
+                    data-foreign-task-ref={taskId}
+                  >
+                    {chipContent}
+                  </div>
+                );
+              }
               return (
                 <button
-                  key={`${String(event.id || "message")}:task-ref:${index}:${taskId}`}
+                  key={chipKey}
                   type="button"
                   onClick={() => onOpenTaskRef?.(ref, event)}
                   className={classNames(
@@ -133,13 +160,7 @@ export function MessageReferenceSections({
                   )}
                   title={`${chipLabel} · ${stateLabel}`}
                 >
-                  <span className="truncate">{chipLabel}</span>
-                  <span
-                    className="shrink-0 border px-1.5 py-0.5 text-xs font-semibold leading-none"
-                    data-status-tone={TASK_REF_STATE_TONE[stateKey]}
-                  >
-                    {stateLabel}
-                  </span>
+                  {chipContent}
                 </button>
               );
             })}

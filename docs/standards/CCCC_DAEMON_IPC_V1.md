@@ -5949,10 +5949,14 @@ Filters combine with AND; `by_any` matches any identity in its set. Both sender
 filters may be used together, in which case both must match. Entries in `by_any`
 MUST be nonblank strings; invalid collections return `invalid_args`.
 Recipient filtering matches a stored recipient identity; it does not expand roles or
-selectors. Events without that recipient do not match. The task filter matches chat
-messages with that exact structured `task_ref` or the ID in the message's own
-`data.text`, ignoring ASCII case for text. Text matches must be bounded by the start
-or end of the text or by characters other than ASCII letters, digits and underscore.
+selectors. Events without that recipient do not match. For the task filter, a
+non-empty string in `data.src_group_id` or `data.src_instance_id`, or an
+`event.by` starting with `group_bridge:`, identifies an inbound copy and
+excludes it. Original messages with only destination fields are eligible.
+The filter matches eligible chat messages with that exact structured
+`task_ref` or the ID in the message's own `data.text`, ignoring ASCII case
+for text. Text matches must be bounded by the start or end of the text or
+by characters other than ASCII letters, digits and underscore.
 Timestamp bounds compare
 instants (including offsets), not timestamp strings. Invalid or blank filter
 values and a lower bound later than the upper bound return `invalid_args`.

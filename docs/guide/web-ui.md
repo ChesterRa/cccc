@@ -403,16 +403,28 @@ page becomes visible. A read-only exhibit neither shows nor changes them, and ag
 them in messages or tools. A Group keeps up to 100 pins. When a pinned message can no longer be
 read, the tab says so and offers to remove its pin.
 
-**A task's conversation.** Click a task tag on a message, or **View conversation** in a task's
-details, and the chat shows only that task's messages. The filters make way for a bar that names
+**Tasks in messages.** A task ID written in a message, such as `T98`, is highlighted when the
+task exists in this Group; pointing at it shows the task's title and status, and clicking it opens
+the task's details. A finished task's ID is dimmed. IDs inside code, links and file paths, and in
+messages copied in from another Group, stay plain. To mention a task, type `#` in the composer: the
+Group's most recent open tasks are listed below the Groups, and typing `T9` or a keyword from a title
+narrows the list (the search ends at a space). Choosing one inserts its ID as plain text. `#` followed only by digits, as in
+`PR #233`, lists no tasks.
+
+**A task's conversation.** Choose **View conversation** in a task's details, and the chat shows
+only that task's messages. The filters make way for a bar that names
 the task, counts its messages and offers **Task details** and **Exit**; Escape also exits. The
 view holds messages that carry a reference to the task, messages whose text names its ID as a
-whole word (`T98` does not match `T981`), and the replies around them. It reads the Group's whole
+whole word (`T98` does not match `T981`), and the replies around them. Messages copied in from
+another Group do not join by ID or by a task reference, since every Group numbers its tasks from
+`T001`; they can still appear as context around the task's messages. It reads the Group's whole
 history, not only the loaded part, and a message that arrives while it is open joins it. A reply
 chain is followed only through messages already found or loaded; when an earlier message in a
 chain is missing, the bar says some context is not loaded. A task named in very many messages
-shows its most recent ones and says so. A message you send from this view carries the task's
-reference, so it stays with the task. The view is not saved: it ends when you exit, switch Groups
+shows its most recent ones and says so. An empty draft in this view starts with the task's ID
+(`Re T98: `), which you can edit or delete; while it holds only that start and no file, it cannot
+be sent. The ID in the text is what ties a message to the task: a message you send without it,
+other than a reply within the task's thread, is not shown in the view, and CCCC says so. The view is not saved: it ends when you exit, switch Groups
 or reload, and your filters are as you left them. A read-only exhibit opens the task's details
 instead.
 

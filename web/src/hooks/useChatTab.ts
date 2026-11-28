@@ -1,4 +1,3 @@
-import { withTaskViewRef } from "../features/taskView/taskConversationModel";
 import {
   getDisplayedTaskView,
   useEndTaskViewOnGroupChange,
@@ -6,6 +5,8 @@ import {
 } from "../features/taskView/taskViewStore";
 import { chatSetupRequirements, projectScopeRoot } from "./chat/chatSetupRequirements";
 import { clearOpenedMessageFromUrl } from "./chat/chatTabBasics";
+import { sentMessageShowsInTaskView } from "../features/taskView/taskSendVisibility";
+import { useTaskViewPrefill } from "../features/taskView/useTaskViewPrefill";
 import { groupMessagesVisible } from "../stores/useUIStore";
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVisiblePendingSummary } from "../features/pendingReplies/useVisiblePendingSummary";
@@ -222,25 +223,19 @@ export function useChatTab({
   const senders = chatSenderFilter;
   const taskView = useTaskView(selectedGroupId);
   useEndTaskViewOnGroupChange(selectedGroupId);
+  const taskViewPrefix = useCallback((taskId: string) => t("taskViewPrefill", { taskId }), [t]);
+  const { prefixOnlyDraft, refillAfterSend } = useTaskViewPrefill(
+    selectedGroupId,
+    taskView,
+    !webReadOnly,
+    taskViewPrefix,
+  );
   // A sent message hidden by the filters raises a notice that stays until dismissed, so it can
   // lead back from another Group. Once its own Group's view shows the message, for example
   // after Waiting for you returns to All, the notice no longer holds and is retired.
   const hiddenSendNotice = useRef<{ notice: unknown; groupId: string; event: LedgerEvent } | null>(
     null,
   );
-  useEffect(() => {
-    const hidden = hiddenSendNotice.current;
-    if (!hidden) return;
-    const ui = useUIStore.getState();
-    if (ui.notice !== hidden.notice) hiddenSendNotice.current = null;
-    else if (
-      hidden.groupId === selectedGroupId &&
-      matchesChatFilters(hidden.event, chatFilter, senders)
-    ) {
-      hiddenSendNotice.current = null;
-      ui.dismissNotice();
-    }
-  }, [chatFilter, selectedGroupId, senders]);
 
   const {
     composerGroupMentionTokens,
@@ -594,6 +589,24 @@ export function useChatTab({
     actors,
     needsActors,
   });
+  // The list on screen, for judging a send against what the view shows when it completes.
+  const displayedMessagesRef = useRef(chatMessages);
+  displayedMessagesRef.current = chatMessages;
+  useEffect(() => {
+    const hidden = hiddenSendNotice.current;
+    if (!hidden) return;
+    const ui = useUIStore.getState();
+    if (ui.notice !== hidden.notice) hiddenSendNotice.current = null;
+    else if (
+      hidden.groupId === selectedGroupId &&
+      (taskViewActive
+        ? chatMessages.some((event) => event.id === hidden.event.id)
+        : matchesChatFilters(hidden.event, chatFilter, senders))
+    ) {
+      hiddenSendNotice.current = null;
+      ui.dismissNotice();
+    }
+  }, [chatFilter, chatMessages, selectedGroupId, senders, taskViewActive]);
   // Waiting for you opens empty once nothing waits, for example on returning to the Group after
   // answering. A known zero then returns the Group to All and remembers it, so a later request
   // shows its count without switching. Rows this visit already holds, answered or withdrawn,
@@ -1053,7 +1066,6 @@ export function useChatTab({
     if (latestSelectedGroupId !== selectedGroupId) return;
     const contextEventAtSend = selectChatBucketState(groupAtSend, selectedGroupId).chatWindow
       ?.centerEventId;
-    const displayedTaskAtSend = getDisplayedTaskView(selectedGroupId);
     const composerStateSnapshot = useComposerStore.getState();
     const routingSnapshot = buildComposerSendRoutingSnapshot({
       selectedGroupId: latestSelectedGroupId,
@@ -1152,21 +1164,6 @@ export function useChatTab({
         groups: composerRouteGroups,
       }),
     ];
-    // An empty reply audience can route to the original cross-Group sender on the daemon.
-    const replyRecipients = localToTokensSnapshot.length
-      ? localToTokensSnapshot
-      : replyTargetSnapshot
-        ? [replyTargetSnapshot.by]
-        : [];
-    const remoteReply =
-      !!replyTargetSnapshot &&
-      (replyTargetSnapshot.connectInstanceId ||
-        remoteReplyDstGroupId ||
-        replyRecipients.some((recipient) => recipient.includes("::")));
-    const sendingTaskView = sendsCrossGroup || remoteReply ? null : displayedTaskAtSend;
-    const refsSnapshot = sendingTaskView
-      ? withTaskViewRef(composedRefs, sendingTaskView.taskId, sendingTaskView.title)
-      : composedRefs;
     const messageModeSnapshot = messageModeForRecipients(
       replyTargetSnapshot
         ? normalizeReplyMessageMode(composerStateSnapshot.messageMode)
@@ -1192,7 +1189,7 @@ export function useChatTab({
       replyTarget: replyTargetSnapshot,
       remoteReplyGroupId: remoteReplyDstGroupId,
       remoteReplyTo: remoteReplyDstTo,
-      refs: refsSnapshot,
+      refs: composedRefs,
       sendPlanTargets,
     });
     const failedSend = composerStateSnapshot.retryCandidate;
@@ -1263,24 +1260,38 @@ export function useChatTab({
     }
     // Preserve reading intent before optimistic rows change the list geometry.
     const shouldLockBottomAfterSend = shouldFollowCurrentSend();
-    const sentMessageVisible = matchesChatFilters(
-      { by: "user", data: { message_mode: messageModeSnapshot } } as LedgerEvent,
-      chatFilter,
-      senders,
-    );
+    // Only a send to this Group gets an optimistic row; it also owns the files' preview URLs.
+    const optimisticEvent =
+      sendsLocal && !sendsCrossGroup
+        ? buildOptimisticMessage({
+            localId,
+            groupId: selectedGroupId,
+            text: txt,
+            to: localToTokensSnapshot,
+            messageMode: messageModeSnapshot,
+            replyTarget: replyTargetSnapshot,
+            refs: composedRefs,
+            files: composerFilesSnapshot,
+          })
+        : null;
+    // A task's view shows only the task's messages, so whether this one joins the list on screen
+    // depends on what it names and answers, not on the chat filters behind the view.
+    const taskViewAtSend = getDisplayedTaskView(selectedGroupId);
+    const sentMessageVisible = taskViewAtSend
+      ? !!optimisticEvent &&
+        sentMessageShowsInTaskView(
+          optimisticEvent,
+          displayedMessagesRef.current,
+          taskViewAtSend.taskId,
+        )
+      : matchesChatFilters(
+          { by: "user", data: { message_mode: messageModeSnapshot } } as LedgerEvent,
+          chatFilter,
+          senders,
+        );
 
     // Failed optimistic sends restore the original composer snapshot.
-    if (sendsLocal && !sendsCrossGroup) {
-      const optimisticEvent = buildOptimisticMessage({
-        localId,
-        groupId: selectedGroupId,
-        text: txt,
-        to: localToTokensSnapshot,
-        messageMode: messageModeSnapshot,
-        replyTarget: replyTargetSnapshot,
-        refs: refsSnapshot,
-        files: composerFilesSnapshot,
-      });
+    if (optimisticEvent) {
       enqueueOutbox(selectedGroupId, localId, optimisticEvent);
       insertLocalAssistantPlaceholders();
     }
@@ -1303,7 +1314,7 @@ export function useChatTab({
         files: composerFilesSnapshot,
         messageMode: messageModeSnapshot,
         localId,
-        refs: refsSnapshot,
+        refs: composedRefs,
         replyTarget: replyTargetSnapshot,
         remoteReplyGroupId: remoteReplyDstGroupId,
         remoteReplyTo: remoteReplyDstTo,
@@ -1376,16 +1387,21 @@ export function useChatTab({
       });
       // A reply may have answered the last request, so recount now rather than at the next poll.
       if (currentFilter === "pending_user") refreshPending?.();
+      const taskViewNow = getDisplayedTaskView(selectedGroupId);
       if (
         sourceEvent?.id &&
         useGroupStore.getState().selectedGroupId === selectedGroupId &&
-        // In a task's view the sent message carries the task and is shown there.
-        !getDisplayedTaskView(selectedGroupId) &&
-        !matchesChatFilters(sourceEvent, currentFilter, currentSession.chatSenderFilter)
+        (taskViewNow
+          ? !sentMessageShowsInTaskView(
+              sourceEvent,
+              displayedMessagesRef.current,
+              taskViewNow.taskId,
+            )
+          : !matchesChatFilters(sourceEvent, currentFilter, currentSession.chatSenderFilter))
       ) {
         const eventId = sourceEvent.id;
         const notice = {
-          message: t("sentOutsideChatFilter"),
+          message: t(taskViewNow ? "sentOutsideTaskView" : "sentOutsideChatFilter"),
           actionLabel: t("viewSentMessage"),
           onAction: () => {
             useUIStore.getState().dismissNotice();
@@ -1395,6 +1411,7 @@ export function useChatTab({
         hiddenSendNotice.current = { notice, groupId: selectedGroupId, event: sourceEvent };
         showNotice(notice);
       }
+      if (taskViewAtSend) refillAfterSend(selectedGroupId, taskViewAtSend.taskId);
       onMessageSent?.();
     } catch (error) {
       const message = error instanceof Error ? error.message : "send failed";
@@ -1433,6 +1450,7 @@ export function useChatTab({
     setShowScrollButton,
     setChatUnreadCount,
     onMessageSent,
+    refillAfterSend,
     promoteStreamingEventsByPrefix,
     removeStreamingEventsByPrefix,
     resolveAssistantTargets,
@@ -1471,6 +1489,7 @@ export function useChatTab({
     retryPinned,
     pinnedTabOffered,
     taskView: taskViewActive ? taskView : null,
+    prefixOnlyDraft,
     taskViewLoading,
     taskViewError,
     taskViewTruncated,

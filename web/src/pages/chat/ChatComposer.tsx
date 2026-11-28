@@ -44,7 +44,10 @@ import {
 } from "./mentionMenuPosition";
 import { ChatMentionMenu } from "./ChatMentionMenu";
 import { useComposerMentionInput } from "./useComposerMentionInput";
+import { useGroupTaskIndex } from "../../hooks/chat/useGroupTaskIndex";
 import {
+  addComposerTaskMentionSuggestions,
+  isComposerTaskMentionFilter,
   resolveComposerHashRouting,
   type ComposerMentionKind,
   type ComposerMentionSuggestion,
@@ -178,6 +181,7 @@ export interface ChatComposerProps {
   // Text input
   composerRef: RefObject<HTMLTextAreaElement | null>;
   setComposerText: Dispatch<SetStateAction<string>>;
+  prefixOnlyDraft: boolean;
   messageMode: ComposerMessageMode;
   setMessageMode: (mode: ComposerMessageMode) => void;
   onSendMessage: () => void;
@@ -186,6 +190,7 @@ export interface ChatComposerProps {
   showMentionMenu: boolean;
   setShowMentionMenu: Dispatch<SetStateAction<boolean>>;
   mentionSuggestions: ComposerMentionSuggestion[];
+  taskMentionFilter?: string;
   connectMentionStatus?: "loading" | "incomplete";
   mentionSelectedIndex: number;
   setMentionSelectedIndex: Dispatch<SetStateAction<number>>;
@@ -237,12 +242,14 @@ export function ChatComposer({
   fileInputRef,
   composerRef,
   setComposerText,
+  prefixOnlyDraft,
   messageMode,
   setMessageMode,
   onSendMessage,
   showMentionMenu,
   setShowMentionMenu,
   mentionSuggestions,
+  taskMentionFilter,
   connectMentionStatus,
   mentionSelectedIndex,
   setMentionSelectedIndex,
@@ -263,6 +270,7 @@ export function ChatComposer({
   const isWebAdmin = useUIStore((s) => s.isWebAdmin);
   const composerHistoryRef = useRef<ComposerHistorySession | null>(null);
   const [showModeMenu, setShowModeMenu] = useState(false);
+  const [mentionComposing, setMentionComposing] = useState(false);
   const [sendKey, setSendKeyState] = useState<ComposerSendKey>(loadComposerSendKeyPreference);
   const setSendKey = useCallback((next: ComposerSendKey) => {
     saveComposerSendKeyPreference(next);
@@ -421,6 +429,25 @@ export function ChatComposer({
     setTriggerIndex: setMentionTriggerIndex,
     updateMenuPosition: updateMentionMenuPosition,
   });
+  const taskFilter =
+    showMentionMenu &&
+    composerGroupSettled &&
+    !mentionComposing &&
+    isComposerTaskMentionFilter(taskMentionFilter)
+      ? taskMentionFilter
+      : undefined;
+  const { ready: taskIndexReady, entries: taskIndex } = useGroupTaskIndex(
+    selectedGroupId,
+    taskFilter !== undefined,
+  );
+  const visibleMentions = useMemo(
+    () =>
+      taskFilter !== undefined && taskIndexReady
+        ? addComposerTaskMentionSuggestions(mentionSuggestions, taskFilter, taskIndex)
+        : mentionSuggestions,
+    [taskFilter, taskIndexReady, taskIndex, mentionSuggestions],
+  );
+  const activeMentionIndex = visibleMentions[mentionSelectedIndex] ? mentionSelectedIndex : 0;
 
   useEffect(() => {
     const observer = new MutationObserver(() => {
@@ -679,21 +706,21 @@ export function ChatComposer({
         return;
       }
     }
-    if (showMentionMenu && mentionSuggestions.length > 0) {
-      const maxIndex = mentionSuggestions.length - 1;
+    if (showMentionMenu && visibleMentions.length > 0) {
+      const maxIndex = visibleMentions.length - 1;
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setMentionSelectedIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
+        setMentionSelectedIndex(activeMentionIndex >= maxIndex ? 0 : activeMentionIndex + 1);
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
-        setMentionSelectedIndex((prev) => (prev <= 0 ? maxIndex : prev - 1));
+        setMentionSelectedIndex(activeMentionIndex <= 0 ? maxIndex : activeMentionIndex - 1);
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
-        selectMention(mentionSuggestions[mentionSelectedIndex]);
+        selectMention(visibleMentions[activeMentionIndex]);
         return;
       }
       if (e.key === "Escape") {
@@ -768,7 +795,7 @@ export function ChatComposer({
       }
     }
 
-    if (e.key === "Enter" && (!showMentionMenu || mentionSuggestions.length === 0)) {
+    if (e.key === "Enter" && (!showMentionMenu || visibleMentions.length === 0)) {
       if (showSlashMenu) return;
       if (isComposerSendKeystroke(sendKey, e)) {
         e.preventDefault();
@@ -810,6 +837,7 @@ export function ChatComposer({
   const requestReplyRecipientsReady = hasConcreteReplyRecipients(toTokens);
   const canSend =
     !sendInFlight &&
+    (!prefixOnlyDraft || composerFiles.length > 0) &&
     getComposerCanSend({
       composerText,
       composerFilesCount: composerFiles.length,
@@ -1246,6 +1274,8 @@ export function ChatComposer({
                 onPaste={handlePaste}
                 onBeforeInput={(event) => rememberSelection(event.currentTarget)}
                 onChange={handleChange}
+                onCompositionStart={() => setMentionComposing(true)}
+                onCompositionEnd={() => setMentionComposing(false)}
                 onKeyDown={handleKeyDown}
                 onPointerDown={exitComposerHistory}
                 onSelect={(event) => {
@@ -1315,14 +1345,14 @@ export function ChatComposer({
               ) : null}
 
               {/* Mention menu */}
-              {showMentionMenu && (mentionSuggestions.length > 0 || connectMentionStatus) && (
+              {showMentionMenu && (visibleMentions.length > 0 || connectMentionStatus) && (
                 <ChatMentionMenu
                   isDark={isDark}
                   isSmallScreen={isSmallScreen}
-                  items={mentionSuggestions}
+                  items={visibleMentions}
                   status={connectMentionStatus}
                   left={mentionMenuLeft}
-                  selectedIndex={mentionSelectedIndex}
+                  selectedIndex={activeMentionIndex}
                   onSelect={(item) => {
                     selectMention(item);
                     composerRef.current?.focus();

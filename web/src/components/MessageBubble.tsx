@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useMemo, useState } from "react";
+import { memo, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { FloatingPortal, autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react";
 import { useTranslation } from "react-i18next";
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
@@ -20,7 +20,10 @@ import { projectCrossGroupRecipients, projectMessageMode } from "../utils/crossG
 import { connectGroupLabel, isCrossInstanceInboundMessage } from "../utils/crossInstanceMessages";
 import { getPresentationMessageRefs } from "../utils/presentationRefs";
 import { getVoiceDocumentMessageRefs } from "../utils/voiceDocumentRefs";
-import { getTaskMessageRefs } from "../utils/taskRefs";
+import { getTaskMessageRefs, getTaskRefStateKey, type TaskRefStateKey } from "../utils/taskRefs";
+import { isInboundCopy } from "../utils/inboundCopy";
+import { extractMessageTaskCandidateIds, type MessageTaskToken } from "../utils/mentionHighlight";
+import { getGroupTaskIndexEntry, useGroupTaskCandidateKey } from "../hooks/chat/useGroupTaskIndex";
 import { isRedundantWecomImagePlaceholder } from "../utils/messageAttachments";
 import { getMessageInsight } from "../utils/messagePerspective";
 import { getDelegationDisplayText, isDelegationSourceOutbound } from "./messageBubbleDelegation";
@@ -344,6 +347,103 @@ export const MessageBubble = memo(
       [msgData?.refs],
     );
     const taskRefs = useMemo(() => getTaskMessageRefs(msgData?.refs), [msgData?.refs]);
+    const inboundCopy = useMemo(() => isInboundCopy(ev), [ev]);
+    const rawBodyTaskCandidateIds = useMemo(() => {
+      if (inboundCopy || !messageText) return [] as string[];
+      const cardIds = new Set(
+        taskRefs
+          .map((ref) =>
+            String(ref.task_id || "")
+              .trim()
+              .toUpperCase(),
+          )
+          .filter(Boolean),
+      );
+      return extractMessageTaskCandidateIds(messageText).filter((id) => !cardIds.has(id));
+    }, [inboundCopy, messageText, taskRefs]);
+    const groupTaskCandidateKey = useGroupTaskCandidateKey(groupId, rawBodyTaskCandidateIds);
+    const resolvedTaskTokenKey = useMemo(() => {
+      if (!rawBodyTaskCandidateIds.length) return "";
+      const indexStates = new Map<string, boolean>();
+      if (groupTaskCandidateKey) {
+        for (const pair of groupTaskCandidateKey.split(",")) {
+          const [id, muted] = pair.split(":");
+          if (id) indexStates.set(id, muted === "1");
+        }
+      }
+      const parts: string[] = [];
+      for (const id of rawBodyTaskCandidateIds) {
+        if (indexStates.has(id)) {
+          parts.push(`${id}:${indexStates.get(id) ? "1" : "0"}`);
+          continue;
+        }
+        const fallback = taskById.get(id);
+        if (!fallback) continue;
+        const status = String(fallback.status || "")
+          .trim()
+          .toLowerCase();
+        const muted = status === "done" || status === "archived";
+        parts.push(`${id}:${muted ? "1" : "0"}`);
+      }
+      return parts.join(",");
+    }, [groupTaskCandidateKey, rawBodyTaskCandidateIds, taskById]);
+    const taskTokens = useMemo<readonly MessageTaskToken[]>(() => {
+      if (!resolvedTaskTokenKey) return [];
+      return resolvedTaskTokenKey.split(",").map((pair) => {
+        const [id, muted] = pair.split(":");
+        return { id, muted: muted === "1" };
+      });
+    }, [resolvedTaskTokenKey]);
+    const tooltipLookupRef = useRef({ groupId, taskById, t });
+    tooltipLookupRef.current = { groupId, taskById, t };
+    const getTaskTooltip = useCallback((taskId: string) => {
+      const { groupId: gid, taskById: byId, t: tr } = tooltipLookupRef.current;
+      const canonical = String(taskId || "")
+        .trim()
+        .toUpperCase();
+      if (!canonical) return "";
+      const liveTask = byId.get(canonical) ?? null;
+      const indexEntry = getGroupTaskIndexEntry(gid, canonical);
+      const title = String(liveTask?.title || indexEntry?.title || "").trim();
+      const ref: TaskMessageRef = {
+        kind: "task_ref",
+        task_id: canonical,
+        title: indexEntry?.title,
+        status: indexEntry?.status,
+      };
+      const stateKey: TaskRefStateKey = getTaskRefStateKey(ref, liveTask);
+      const labels: Record<TaskRefStateKey, string> = {
+        planned: tr("taskRefStatePlanned", { defaultValue: "Planned" }),
+        active: tr("taskRefStateActive", { defaultValue: "Active" }),
+        handoff: tr("taskRefStateHandoff", { defaultValue: "Handoff" }),
+        waiting_user: tr("taskRefStateWaitingUser", { defaultValue: "Waiting user" }),
+        blocked: tr("taskRefStateBlocked", { defaultValue: "Blocked" }),
+        done: tr("taskRefStateDone", { defaultValue: "Done" }),
+        archived: tr("taskRefStateArchived", { defaultValue: "Archived" }),
+        linked: tr("taskRefStateLinked", { defaultValue: "Linked" }),
+      };
+      const stateLabel = labels[stateKey];
+      return title ? `${canonical} · ${title} · ${stateLabel}` : `${canonical} · ${stateLabel}`;
+    }, []);
+    const handleOpenInlineTask = useCallback(
+      (taskId: string) => {
+        const canonical = String(taskId || "")
+          .trim()
+          .toUpperCase();
+        if (!canonical || !onOpenTaskRef) return;
+        const indexEntry = getGroupTaskIndexEntry(groupId, canonical);
+        onOpenTaskRef(
+          {
+            kind: "task_ref",
+            task_id: canonical,
+            title: indexEntry?.title,
+            status: indexEntry?.status,
+          },
+          ev,
+        );
+      },
+      [ev, groupId, onOpenTaskRef],
+    );
     const voiceDocumentRefs = useMemo(
       () => getVoiceDocumentMessageRefs(msgData?.refs),
       [msgData?.refs],
@@ -669,7 +769,10 @@ export const MessageBubble = memo(
               shouldRenderMarkdown={shouldRenderMarkdown}
               isDark={isDark}
               mentionTokens={mentionTokens}
+              taskTokens={taskTokens}
               paths={messagePaths}
+              onOpenTask={onOpenTaskRef ? handleOpenInlineTask : undefined}
+              getTaskTooltip={getTaskTooltip}
             />
           }
           isUserMessage={isUserMessage}
@@ -680,6 +783,7 @@ export const MessageBubble = memo(
           voiceDocumentRefs={voiceDocumentRefs}
           taskRefs={taskRefs}
           taskById={taskById}
+          foreignCopy={inboundCopy}
           insight={insight}
           blobAttachments={blobAttachments}
           blobGroupId={blobGroupId}

@@ -200,18 +200,21 @@ export function useComposerMentionInput({
       caret,
       input?.selectionEnd ?? caret,
     );
-    if (!trigger || trigger.kind !== selected.kind) {
+    const expectedTrigger = selected.kind === "task" ? "group" : selected.kind;
+    if (!trigger || trigger.kind !== expectedTrigger) {
       setShowMenu(false);
       clearActiveMention();
       return;
     }
     const label = String(selected.label || selected.value || "").trim();
     const tokenText =
-      selected.kind === "agent"
-        ? label.startsWith("@")
-          ? label
-          : `@${label}`
-        : getComposerGroupMentionInsertToken(selected);
+      selected.kind === "task"
+        ? selected.value
+        : selected.kind === "group"
+          ? getComposerGroupMentionInsertToken(selected)
+          : label.startsWith("@")
+            ? label
+            : `@${label}`;
     const next = replaceComposerMention(current.composerText, trigger, tokenText);
     let groups = pruneComposerGroupMentionTokens({
       text: next.text,
@@ -234,7 +237,7 @@ export function useComposerMentionInput({
         scope: context.scope,
       });
       if (token) agents = [...agents, token];
-    } else {
+    } else if (selected.kind === "group") {
       const token = createComposerGroupMentionToken({
         groupId: selected.value,
         remote: selected.remote,

@@ -1,4 +1,5 @@
-import type { LedgerEvent, MessageRef, Task, TaskMessageRef } from "../../types";
+import type { LedgerEvent } from "../../types";
+import { isInboundCopy } from "../../utils/inboundCopy";
 import { getTaskMessageRefs } from "../../utils/taskRefs";
 
 type MessageData = { text?: unknown; refs?: unknown; reply_to?: unknown };
@@ -43,7 +44,10 @@ export function mentionsTask(event: LedgerEvent, taskId: string): boolean {
 /** One test for "this message belongs to the task", to run over many messages. */
 export function taskMembershipTest(taskId: string): (event: LedgerEvent) => boolean {
   const mentions = taskMentionTest(taskId);
-  return (event) => hasTaskRef(event, taskId) || mentions(event);
+  return (event) =>
+    event.kind === "chat.message" &&
+    !isInboundCopy(event) &&
+    (hasTaskRef(event, taskId) || mentions(event));
 }
 
 export function belongsToTask(event: LedgerEvent, taskId: string): boolean {
@@ -125,28 +129,4 @@ export function collectTaskConversation(
     String(a.ts || "").localeCompare(String(b.ts || "")),
   );
   return { events, contextIncomplete };
-}
-
-/** The reference a message sent from the task's view carries, as tracked sends write it. */
-export function taskViewRef(taskId: string, task?: Task | null, title?: string): TaskMessageRef {
-  return {
-    kind: "task_ref",
-    task_id: taskId,
-    title: String(task?.title || title || "").trim() || undefined,
-    status: String(task?.status || "").trim() || undefined,
-    waiting_on: task?.waiting_on ?? undefined,
-    handoff_to: task?.handoff_to ?? undefined,
-  } as TaskMessageRef;
-}
-
-/** A message's refs with the task's reference added, unless one is already among them. */
-export function withTaskViewRef(
-  refs: readonly MessageRef[],
-  taskId: string,
-  title?: string,
-): MessageRef[] {
-  const present = getTaskMessageRefs(refs).some(
-    (item) => String(item.task_id || "").trim() === taskId,
-  );
-  return present ? [...refs] : [...refs, taskViewRef(taskId, null, title)];
 }

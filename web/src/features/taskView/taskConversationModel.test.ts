@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
+import fixture from "../../../../tests/fixtures/task_conversation_membership.json";
 import type { LedgerEvent } from "../../types";
-import {
-  belongsToTask,
-  collectTaskConversation,
-  mentionsTask,
-  withTaskViewRef,
-} from "./taskConversationModel";
+import { isInboundCopy } from "../../utils/inboundCopy";
+import { belongsToTask, collectTaskConversation, mentionsTask } from "./taskConversationModel";
 
 let clock = 0;
 function message(id: string, text: string, extra: Record<string, unknown> = {}): LedgerEvent {
@@ -23,6 +20,13 @@ const ref = (taskId: string) => ({ refs: [{ kind: "task_ref", task_id: taskId }]
 const ids = (events: LedgerEvent[]) => events.map((event) => event.id);
 
 describe("which messages name a task", () => {
+  it.each(fixture.cases)("matches the ledger search contract for $id", (row) => {
+    const event = { ...message(row.id, row.data.text, row.data), kind: row.kind ?? "chat.message" };
+    event.by = row.by ?? event.by;
+    expect(isInboundCopy(event)).toBe(row.inbound);
+    expect(belongsToTask(event, fixture.task_id)).toBe(row.matches);
+  });
+
   it.each([
     ["T98 is done", true],
     ["已完成T98。", true],
@@ -35,17 +39,6 @@ describe("which messages name a task", () => {
     ["nothing here", false],
   ])("%s -> %s", (text, expected) => {
     expect(mentionsTask(message("m", text), "T98")).toBe(expected);
-  });
-
-  it("counts a structured reference even when the text never names the task", () => {
-    expect(belongsToTask(message("m", "status update", ref("T98")), "T98")).toBe(true);
-    expect(belongsToTask(message("m", "status update", ref("T981")), "T98")).toBe(false);
-  });
-
-  it("does not match the ID inside other fields, as the server search does", () => {
-    // The server finds "T98" anywhere in the record; only text and refs decide here.
-    const event = message("m", "hello", { quote_text: "T98", client_id: "T98" });
-    expect(belongsToTask(event, "T98")).toBe(false);
   });
 });
 
@@ -78,6 +71,14 @@ describe("a task's conversation", () => {
       "T98",
     );
     expect(ids(view.events).sort()).toEqual(["ack", "mine", "q"]);
+  });
+
+  it("keeps a connected reply as context without treating foreign task IDs as seeds", () => {
+    const local = message("local", "T98 update", { dst_instance_id: "remote" });
+    const reply = message("reply", "got it", { src_instance_id: "remote", reply_to: "local" });
+    const unrelated = message("unrelated", "T98 in another group", { src_group_id: "remote" });
+    const view = collectTaskConversation([unrelated], [local, reply, unrelated], "T98");
+    expect(ids(view.events)).toEqual(["local", "reply"]);
   });
 
   it("follows what a task message answers up through every level", () => {
@@ -119,16 +120,5 @@ describe("a task's conversation", () => {
   it("includes a message still being sent, which has no ledger ID yet", () => {
     const pending = { ...message("", "T98 on it"), id: undefined } as unknown as LedgerEvent;
     expect(collectTaskConversation([], [pending], "T98").events).toHaveLength(1);
-  });
-});
-
-describe("messages sent from a task's view", () => {
-  it("carry the task's reference, added once", () => {
-    const refs = withTaskViewRef([{ kind: "presentation_ref" }], "T98", "Ship it");
-    expect(refs).toEqual([
-      { kind: "presentation_ref" },
-      { kind: "task_ref", task_id: "T98", title: "Ship it" },
-    ]);
-    expect(withTaskViewRef(refs, "T98", "Ship it")).toEqual(refs);
   });
 });

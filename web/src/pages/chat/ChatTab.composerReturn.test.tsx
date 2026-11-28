@@ -89,6 +89,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     retryPinned: vi.fn(),
     pinnedTabOffered: false,
     taskView: null,
+    prefixOnlyDraft: false,
     taskViewLoading: false,
     taskViewError: false,
     taskViewTruncated: false,

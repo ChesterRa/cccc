@@ -39,7 +39,7 @@ import { ComposerFailedSends } from "./ComposerFailedSends";
 import { ChatFilterTabs } from "./ChatFilterTabs";
 import { SidePanelPresence } from "../../components/layout/SidePanelPresence";
 import { TaskViewBanner } from "../../features/taskView/TaskViewBanner";
-import { openTaskConversation, useTaskViewStore } from "../../features/taskView/taskViewStore";
+import { useTaskViewStore } from "../../features/taskView/taskViewStore";
 import { usePinnedIds } from "../../features/pins/pinStore";
 import { GroupWorkArea, type RuntimeActorRenderer } from "./GroupWorkArea";
 import { WorkViewComposerSlot } from "./WorkViewComposerSlot";
@@ -296,6 +296,7 @@ export function ChatTab({
     retryPinned,
     pinnedTabOffered,
     taskView,
+    prefixOnlyDraft,
     taskViewLoading,
     taskViewError,
     taskViewTruncated,
@@ -804,12 +805,10 @@ export function ChatTab({
     (ref: TaskMessageRef, _event?: LedgerEvent) => {
       const taskId = String(ref.task_id || "").trim();
       if (!taskId) return;
-      // In the conversation a task opens its own conversation; the banner leads to its details.
-      // An exhibit or a Group not yet chosen keeps the details, which need no chat view.
-      if (readOnly || !selectedGroupId) openContextTask(taskId);
-      else openTaskConversation(selectedGroupId, taskId, String(ref.title || ""));
+      // A task named in a message opens its details, which lead on to its conversation.
+      openContextTask(taskId);
     },
-    [openContextTask, readOnly, selectedGroupId],
+    [openContextTask],
   );
 
   const pinPresentationSlot = useCallback(
@@ -1710,6 +1709,10 @@ export function ChatTab({
                     <WorkViewComposerSlot groupId={selectedGroupId}>
                       <ChatComposer
                         isDark={isDark}
+                        prefixOnlyDraft={prefixOnlyDraft}
+                        taskMentionFilter={
+                          mentionKind === "group" ? (mentionFilter ?? "") : undefined
+                        }
                         isSmallScreen={isSmallScreen}
                         keepExpanded={mobileAppHeaderReserved}
                         selectedGroupId={selectedGroupId}

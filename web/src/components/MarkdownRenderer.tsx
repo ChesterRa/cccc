@@ -14,7 +14,7 @@ import { copyTextToClipboard } from "../utils/copy";
 import { activateMermaidBlocks, isMermaidFenceLanguage, toggleMermaidView } from "../utils/mermaid";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useChatObscuringView } from "../hooks/useChatObscuringView";
-import type { MessageMentionToken } from "../utils/mentionHighlight";
+import type { MessageMentionToken, MessageTaskToken } from "../utils/mentionHighlight";
 
 const copyIconMarkup = renderToStaticMarkup(
   <CopyIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />,
@@ -168,6 +168,8 @@ interface MarkdownRendererProps {
   onRendered?: () => void;
   /** References to mark in text, as `getMessageMentionTokens` returns them. */
   mentionTokens?: readonly MessageMentionToken[];
+  /** Existing group tasks to mark in message text; omitted on non-message surfaces. */
+  taskTokens?: readonly MessageTaskToken[];
   /** Only message text with a validated workspace scope may expose path actions. */
   pathRoot?: string;
 }
@@ -181,6 +183,7 @@ export function MarkdownRenderer({
   resolveUrl,
   onRendered,
   mentionTokens,
+  taskTokens,
   pathRoot,
 }: MarkdownRendererProps) {
   const { t } = useTranslation(["chat", "common"]);
@@ -399,8 +402,8 @@ export function MarkdownRenderer({
   ]);
 
   const htmlContent = useMemo(() => {
-    return md.render(content || "", { mentionTokens, pathRoot });
-  }, [md, content, mentionTokens, pathRoot]);
+    return md.render(content || "", { mentionTokens, pathRoot, taskTokens });
+  }, [md, content, mentionTokens, pathRoot, taskTokens]);
   // Mermaid renders into this subtree imperatively. Keep the prop object stable so unrelated parent
   // renders do not make React replace the subtree and reset completed diagrams back to "pending".
   const renderedHtml = useMemo(() => ({ __html: htmlContent }), [htmlContent]);

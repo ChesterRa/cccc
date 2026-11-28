@@ -70,6 +70,7 @@ function Harness({
       fileInputRef={fileInputRef}
       composerRef={composerRef}
       setComposerText={useComposerStore.getState().setComposerText}
+      prefixOnlyDraft={false}
       messageMode={mode}
       setMessageMode={noop}
       onSendMessage={noop}
