@@ -160,7 +160,7 @@ another member shows it as cancelled. A question left waiting by an earlier remo
 is no longer in the Group, offers **Close**. Browser
 notifications keep their own switch under Settings → This instance → Notifications. The indicators show by default;
 the choice is saved in this browser.
-In the Pixel style, **Message area width** under Appearance sets how wide the conversation runs on
+**Message area width** under Appearance sets how wide the conversation runs on
 screens 768px and wider: **Medium** keeps a centered reading column, **Wide** gives tables and
 code more room and **Full** uses the whole chat area. With **Medium** or **Wide**, the
 conversation's scrollbar sits beside the column, and the mouse wheel scrolls the conversation
@@ -169,7 +169,7 @@ does not appear on narrower screens, where the conversation already has no width
 The members' status floats in a compact centered row above the composer. Text scrolled
 behind the member keys fades out, while messages remain visible and interactive on either
 side; the scrollable tail lets the final message move fully above the member controls.
-In the Pixel style, activity and feedback move in whole steps: a busy member's ring of pixel dots, three blinks when
+Activity and feedback move in whole steps: a busy member's ring of pixel dots, three blinks when
 the page sees a member start needing attention, a pixel spinner for waits longer than a quarter of
 a second, and a block cursor that can follow a headless agent's live text, though not after code
 blocks, tables and some other structures. **Motion** under Appearance stills these and the typing
