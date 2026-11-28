@@ -131,7 +131,7 @@ describe("header settings menu", () => {
   it("keeps browser preferences usable without granting settings or account access", async () => {
     await mount({ canAccessAccount: false, selectedGroupId: "" });
     const panel = await openMenu();
-    for (const choice of ["theme", "style", "language"]) {
+    for (const choice of ["theme", "language"]) {
       expect(
         panel.querySelector(`[data-appearance-preferences] [data-appearance-choice="${choice}"]`),
       ).not.toBeNull();

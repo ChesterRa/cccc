@@ -4,30 +4,23 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import { ChetHead } from "./ChetHead";
 
-const motionCss = readFileSync(new URL("../../styles/lcdMotion.css", import.meta.url), "utf8");
+const shellCss = readFileSync(new URL("../../styles/previewShell.css", import.meta.url), "utf8");
 
-/** The animation each frame gets and whether it shows, as computed from the stylesheet. */
-async function frameStyles(working: boolean, motion: "on" | "off") {
+/** Which frames show, as computed from the stylesheet. */
+async function shownFrames(working: boolean) {
   // A fresh window for each case: happy-dom keeps computed styles once they are read.
   const window = new Window();
   const { document } = window;
-  document.documentElement.setAttribute("data-ui-style", "lcd");
-  if (motion === "off") document.documentElement.setAttribute("data-lcd-motion", "off");
+  document.documentElement.setAttribute("data-ui-style", "preview");
   const style = document.createElement("style");
-  style.textContent = motionCss;
+  style.textContent = shellCss;
   document.head.append(style);
   document.body.innerHTML = renderToStaticMarkup(<ChetHead size={32} working={working} />);
-  const styles = Object.fromEntries(
-    [...document.querySelectorAll("g[data-frame]")].map((frame) => {
-      const computed = window.getComputedStyle(frame);
-      return [
-        frame.getAttribute("data-frame") ?? "",
-        { animation: computed.animation, shown: computed.opacity !== "0" },
-      ];
-    }),
-  );
+  const shown = [...document.querySelectorAll("g[data-frame]")]
+    .filter((frame) => window.getComputedStyle(frame).display !== "none")
+    .map((frame) => frame.getAttribute("data-frame"));
   await window.happyDOM.close();
-  return styles;
+  return shown;
 }
 
 /** Each frame redrawn from its path as rows of "#" (ink) and "." so a test can show the picture. */
@@ -112,25 +105,8 @@ describe("ChetHead", () => {
     );
   });
 
-  it("moves in whole steps and holds the face of its state when motion is off", async () => {
-    const idle = await frameStyles(false, "on");
-    expect(idle.rest.animation).toBe("chet-head-awake 6s steps(1, end) infinite");
-    expect(idle.blink.animation).toBe("chet-head-blink 6s steps(1, end) infinite");
-    expect([idle.work.shown, idle.glance.shown]).toEqual([false, false]);
-    const working = await frameStyles(true, "on");
-    expect(working.work.animation).toBe("chet-head-first-half 1.6s steps(1, end) infinite");
-    expect(working.glance.animation).toBe("chet-head-second-half 1.6s steps(1, end) infinite");
-    expect([working.rest.shown, working.blink.shown]).toEqual([false, false]);
-    // With motion off nothing moves, and each state holds its own face.
-    for (const [isWorking, face] of [
-      [false, "rest"],
-      [true, "work"],
-    ] as const) {
-      const still = await frameStyles(isWorking, "off");
-      for (const [name, frame] of Object.entries(still)) {
-        expect(frame.animation, name).toBe("none");
-        expect(frame.shown, name).toBe(name === face);
-      }
-    }
+  it("holds one still face for its state: resting when idle, at work when working", async () => {
+    expect(await shownFrames(false)).toEqual(["rest"]);
+    expect(await shownFrames(true)).toEqual(["work"]);
   });
 });

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { setUiStylePrefs } from "../../utils/uiStyle";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -27,12 +26,10 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   vi.clearAllMocks();
-  act(() => setUiStylePrefs({ style: "preview" }));
 });
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  setUiStylePrefs({ style: "lcd" });
 });
 
 async function render() {
@@ -87,12 +84,4 @@ it("offers no withdrawing once an answer is on its way", async () => {
   );
   expect(api.answer).toHaveBeenCalled();
   expect(dismiss()).toBeNull();
-});
-
-it("offers no withdrawing on the card in the pixel style", async () => {
-  act(() => setUiStylePrefs({ style: "lcd" }));
-  await render();
-  expect(host.querySelector("[data-ask-dismiss]")).toBeNull();
-  // The question itself is still shown and answerable.
-  expect(host.querySelector("[data-ask-send]")).not.toBeNull();
 });

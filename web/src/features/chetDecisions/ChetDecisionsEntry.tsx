@@ -1,16 +1,14 @@
 import { useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { PendingSummaryContext } from "../pendingReplies/context";
-import { useUiStylePrefs } from "../../utils/uiStyle";
 import { useChetDecisionsStore } from "./chetDecisionsStore";
 
 /**
  * The way into the decision queue from Chet's conversation: how many questions wait across
- * all Groups. A preview-style feature for now; hidden while nothing is known to wait.
+ * all Groups. Hidden while nothing is known to wait.
  */
 export function ChetDecisionsEntry() {
   const { t } = useTranslation("modals");
-  const { style } = useUiStylePrefs();
   const summary = useContext(PendingSummaryContext);
   const setOpen = useChetDecisionsStore((state) => state.setOpen);
   const { total, unknown } = useMemo(() => {
@@ -24,7 +22,7 @@ export function ChetDecisionsEntry() {
   }, [summary?.summaries]);
   // Shown only while something is known to wait. A Group whose count cannot be read adds a
   // "+" to a real count, but never keeps an empty queue's entry on screen by itself.
-  if (style !== "preview" || !summary || total === 0) return null;
+  if (!summary || total === 0) return null;
   return (
     <button
       type="button"

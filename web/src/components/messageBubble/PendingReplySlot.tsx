@@ -21,7 +21,6 @@ import { useUIStore } from "../../stores/useUIStore";
 import type { ChatMessageData, LedgerEvent } from "../../types";
 import { CHET_PRINCIPAL, isChetAnswer } from "../../utils/chetIdentity";
 import { newClientId } from "../../utils/clientId";
-import { useUiStylePrefs } from "../../utils/uiStyle";
 import { PendingReplyCard } from "./PendingReplyCard";
 
 function ReplyEntry({
@@ -154,9 +153,6 @@ function ReplyEntry({
     if (definite) summary?.refresh();
   };
   const [dismissing, setDismissing] = useState(false);
-  // Withdrawing from the card is tried in the preview style first; the pixel style keeps
-  // its card as it was.
-  const canDismiss = useUiStylePrefs().style === "preview";
   const dismiss = async () => {
     if (dismissing || entry.attempt || entry.closed) return;
     setDismissing(true);
@@ -207,7 +203,7 @@ function ReplyEntry({
         if (entry.attempt) void send(entry.attempt.answer);
       }}
       onUseComposer={onUseComposer}
-      onDismiss={canDismiss ? () => void dismiss() : undefined}
+      onDismiss={() => void dismiss()}
       dismissing={dismissing}
     />
   );

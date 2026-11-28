@@ -1,17 +1,13 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TextScale, Theme } from "../../types";
-import { useUIStore } from "../../stores/useUIStore";
 import { normalizeLanguageCode } from "../../i18n/languages";
 import { getTextScaleLabel, TEXT_SCALE_OPTIONS } from "../../utils/textScale";
 import {
   setUiStylePrefs,
   useSystemReducedMotion,
   useUiStylePrefs,
-  type LcdBodyFont,
   type LcdMotion,
-  type LcdWidth,
-  type UiStyle,
 } from "../../utils/uiStyle";
 import { SegmentedChoice, type SegmentedOption } from "../ui/segmented-choice";
 import { ChevronDownIcon } from "../Icons";
@@ -32,15 +28,7 @@ function AppearanceChoice<Value extends string | number>({
   onChange,
   className = "",
 }: {
-  name:
-    | "theme"
-    | "style"
-    | "lcdBody"
-    | "lcdWidth"
-    | "lcdMotion"
-    | "textScale"
-    | "language"
-    | "pendingPrompts";
+  name: "theme" | "lcdMotion" | "textScale" | "language";
   label: string;
   value: Value;
   options: SegmentedOption<Value>[];
@@ -73,8 +61,6 @@ export function AppearancePreferences({
   const { t, i18n } = useTranslation(["layout", "common"]);
   const uiStyle = useUiStylePrefs();
   const systemReducedMotion = useSystemReducedMotion();
-  const showPendingPrompts = useUIStore((state) => state.showPendingPrompts);
-  const setShowPendingPrompts = useUIStore((state) => state.setShowPendingPrompts);
   // Theme and language stay in view; the choices people set once and leave fold behind
   // one key after them, so opening it moves nothing above, and every opening of the menu
   // starts folded.
@@ -94,16 +80,6 @@ export function AppearancePreferences({
           { value: "light", label: t("themeLight") },
           { value: "dark", label: t("themeDark") },
           { value: "system", label: t("themeSystem") },
-        ]}
-      />
-      <AppearanceChoice<UiStyle>
-        name="style"
-        label={t("uiStyleLabel")}
-        value={uiStyle.style === "preview" ? "preview" : "lcd"}
-        onChange={(style) => setUiStylePrefs({ style })}
-        options={[
-          { value: "lcd", label: t("uiStylePixel") },
-          { value: "preview", label: t("uiStylePreview") },
         ]}
       />
       <AppearanceChoice
@@ -133,35 +109,7 @@ export function AppearancePreferences({
         />
       </button>
       <div id={moreId} hidden={!moreOpen}>
-        <div hidden={uiStyle.style === "preview"}>
-          <AppearanceChoice<LcdBodyFont>
-            name="lcdBody"
-            label={t("lcdBodyLabel")}
-            value={uiStyle.lcdBody}
-            onChange={(lcdBody) => setUiStylePrefs({ lcdBody })}
-            options={[
-              {
-                value: "proportional",
-                label: t("lcdBodyProportional"),
-                title: t("lcdBodyProportionalHint"),
-              },
-              { value: "mono", label: t("lcdBodyMono") },
-              { value: "pixel", label: t("lcdBodyPixel") },
-            ]}
-          />
-          {/* Below 768px messages already use the full width, so the choice would change nothing. */}
-          <AppearanceChoice<LcdWidth>
-            name="lcdWidth"
-            label={t("lcdWidthLabel")}
-            value={uiStyle.lcdWidth}
-            onChange={(lcdWidth) => setUiStylePrefs({ lcdWidth })}
-            options={[
-              { value: "column", label: t("lcdWidthColumn") },
-              { value: "wide", label: t("lcdWidthWide") },
-              { value: "full", label: t("lcdWidthFull") },
-            ]}
-            className="max-md:hidden"
-          />
+        <div>
           <AppearanceChoice<LcdMotion>
             name="lcdMotion"
             label={t("lcdMotionLabel")}
@@ -184,18 +132,6 @@ export function AppearancePreferences({
             </p>
           ) : null}
         </div>
-        {uiStyle.style !== "preview" ? (
-          <AppearanceChoice
-            name="pendingPrompts"
-            label={t("pendingPromptsLabel")}
-            value={showPendingPrompts ? "show" : "off"}
-            onChange={(value) => setShowPendingPrompts(value === "show")}
-            options={[
-              { value: "show", label: t("pendingPromptsShow") },
-              { value: "off", label: t("pendingPromptsOff") },
-            ]}
-          />
-        ) : null}
         <AppearanceChoice<TextScale>
           name="textScale"
           label={t("textSizeLabel")}

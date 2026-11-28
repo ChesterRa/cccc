@@ -2,7 +2,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { setUiStylePrefs } from "../../utils/uiStyle";
 import { ChetGroupMessageText } from "./ChetGroupMessageText";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -21,14 +20,12 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  setUiStylePrefs({ style: "lcd" });
 });
 
 const render = (text: string) => act(() => root.render(<ChetGroupMessageText text={text} />));
 const toggle = () => host.querySelector<HTMLButtonElement>("button[aria-expanded]");
 
 it("folds a long Group message to its first line in preview, and unfolds on request", () => {
-  act(() => setUiStylePrefs({ style: "preview" }));
   render(REPORT);
   expect(host.querySelector("[data-chet-group-text]")?.getAttribute("data-chet-group-text")).toBe(
     "folded",
@@ -47,14 +44,7 @@ it("folds a long Group message to its first line in preview, and unfolds on requ
 });
 
 it("shows a short message whole, with nothing to unfold", () => {
-  act(() => setUiStylePrefs({ style: "preview" }));
   render("ok, done");
   expect(host.textContent).toBe("ok, done");
-  expect(toggle()).toBeNull();
-});
-
-it("shows every message whole in the pixel style", () => {
-  render(REPORT);
-  expect(host.textContent).toBe(REPORT);
   expect(toggle()).toBeNull();
 });

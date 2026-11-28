@@ -6,7 +6,6 @@ import type { Actor } from "../../types";
 import { useTerminalSignalsStore } from "../../stores";
 import { RuntimeDock } from "./RuntimeDock";
 import type { LiveWorkCard } from "./liveWorkCards";
-import { setUiStylePrefs } from "../../utils/uiStyle";
 
 const mocks = vi.hoisted(() => ({
   open: vi.fn(),
@@ -98,7 +97,6 @@ const more = () => host.querySelector<HTMLButtonElement>(".lcd-member-more");
 
 beforeEach(() => {
   // These existing cases exercise the LCD row's tile motion and overflow.
-  setUiStylePrefs({ style: "lcd" });
   mocks.open.mockReset();
   mocks.add.mockReset();
   mocks.visible = 99;
@@ -118,7 +116,6 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  setUiStylePrefs({ style: "lcd" });
   host.remove();
   vi.unstubAllGlobals();
   if (offsetTop) Object.defineProperty(HTMLElement.prototype, "offsetTop", offsetTop);

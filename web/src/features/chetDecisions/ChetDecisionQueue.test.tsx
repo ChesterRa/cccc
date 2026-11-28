@@ -19,7 +19,6 @@ vi.mock("react-i18next", () => ({
 
 import { PendingSummaryContext } from "../pendingReplies/context";
 import { useGroupStore } from "../../stores";
-import { setUiStylePrefs } from "../../utils/uiStyle";
 import { ChetDecisionQueue } from "./ChetDecisionQueue";
 import { ChetDecisionsEntry } from "./ChetDecisionsEntry";
 import { useChetDecisionsStore } from "./chetDecisionsStore";
@@ -78,7 +77,6 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   useChetDecisionsStore.getState().setOpen(false);
-  setUiStylePrefs({ style: "lcd" });
 });
 
 type SummaryValue = NonNullable<React.ContextType<typeof PendingSummaryContext>>;
@@ -155,11 +153,9 @@ it("opens a question in its Group, reads again on refresh and goes back on reque
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
-it("offers the way in only in the preview style, and only while something waits", async () => {
+it("offers the way in only while something is known to wait", async () => {
   const entry = () => host.querySelector<HTMLButtonElement>("[data-chet-decisions-entry]");
   await act(async () => root.render(withSummary(<ChetDecisionsEntry />)));
-  expect(entry()).toBeNull();
-  await act(async () => setUiStylePrefs({ style: "preview" }));
   // Two known questions, plus a Group whose count is unknown.
   expect(entry()?.textContent).toContain('chetDecisions.entryCount:{"count":2}+');
   await act(async () => entry()!.click());

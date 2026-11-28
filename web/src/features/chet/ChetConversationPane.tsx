@@ -1,4 +1,3 @@
-import { useUiStylePrefs } from "../../utils/uiStyle";
 import { ChetDecisionQueue } from "../chetDecisions/ChetDecisionQueue";
 import { ChetDecisionsEntry } from "../chetDecisions/ChetDecisionsEntry";
 import { useChetDecisionsStore } from "../chetDecisions/chetDecisionsStore";
@@ -71,9 +70,7 @@ export function ChetConversationPane({
   onOpenGroupMessage?: (groupId: string, eventId: string) => void;
 }) {
   const { t } = useTranslation("modals");
-  // The queue is a preview-style feature: switching to the pixel style leaves it.
-  const { style } = useUiStylePrefs();
-  const decisionsOpen = useChetDecisionsStore((state) => state.open) && style === "preview";
+  const decisionsOpen = useChetDecisionsStore((state) => state.open);
   const setDecisionsOpen = useChetDecisionsStore((state) => state.setOpen);
   const hasUnknownSend = chet.items.some(
     (item) => item.kind === "request" && item.state === "send_unknown",

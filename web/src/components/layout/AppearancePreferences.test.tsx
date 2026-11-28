@@ -114,17 +114,10 @@ describe("appearance choices inside their real hosts", () => {
         );
       expect(more.getAttribute("aria-expanded")).toBe("false");
       expect(folded.hidden).toBe(true);
-      expect(names(folded)).toEqual([
-        "lcdBody",
-        "lcdWidth",
-        "lcdMotion",
-        "pendingPrompts",
-        "textScale",
-      ]);
+      expect(names(folded)).toEqual(["lcdMotion", "textScale"]);
       const preferences = document.querySelector("[data-appearance-preferences]")!;
       expect(names(preferences).filter((name) => !names(folded).includes(name))).toEqual([
         "theme",
-        "style",
         "language",
       ]);
       // The key follows what stays in view, so opening it moves nothing above.
@@ -136,26 +129,6 @@ describe("appearance choices inside their real hosts", () => {
       expect(more.getAttribute("aria-expanded")).toBe("true");
       expect(folded.hidden).toBe(false);
       expect(outerOpen(host)).toBe(true);
-    });
-
-    it(`${host}: changes Waiting for you indicators without dismissing the menu`, async () => {
-      await renderHost(host, "light");
-      await openMore();
-      const choice = document.querySelector<HTMLElement>(
-        '[data-appearance-choice="pendingPrompts"]',
-      )!;
-      const radios = [...choice.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-      expect(radios.map((radio) => radio.textContent)).toEqual([
-        "pendingPromptsShow",
-        "pendingPromptsOff",
-      ]);
-      expect(radios[0].getAttribute("aria-checked")).toBe("true");
-      await click(radios[1]);
-      expect(useUIStore.getState().showPendingPrompts).toBe(false);
-      expect(localStorage.getItem("cccc-pending-prompts")).toBe("false");
-      expect(outerOpen(host)).toBe(true);
-      await click(radios[0]);
-      expect(useUIStore.getState().showPendingPrompts).toBe(true);
     });
 
     for (const theme of ["light", "dark"] as const) {
@@ -199,7 +172,7 @@ describe("appearance choices inside their real hosts", () => {
   }
 
   for (const host of ["desktop", "sheet"] as const) {
-    it(`${host}: offers style and pixel appearance choices`, async () => {
+    it(`${host}: offers motion and no choice of interface style`, async () => {
       await renderHost(host, "light");
       const choice = (name: string) =>
         document.querySelector<HTMLElement>(
@@ -208,42 +181,11 @@ describe("appearance choices inside their real hosts", () => {
       const radios = (name: string) => [
         ...(choice(name)?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? []),
       ];
-      expect(radios("style").map((radio) => radio.textContent)).toEqual([
-        "uiStylePixel",
-        "uiStylePreview",
-      ]);
+      // Preview is the only style: nothing to choose between, and no pixel-only options.
+      for (const gone of ["style", "lcdBody", "lcdWidth", "pendingPrompts"]) {
+        expect(choice(gone), gone).toBeNull();
+      }
       try {
-        await click(radios("style")[1]!);
-        expect(document.documentElement.dataset.uiStyle).toBe("preview");
-        expect(choice("pendingPrompts")).toBeNull();
-        await click(radios("style")[0]!);
-        expect(document.documentElement.dataset.uiStyle).toBe("lcd");
-        expect(choice("pendingPrompts")).not.toBeNull();
-        expect(radios("lcdBody").map((radio) => radio.textContent)).toEqual([
-          "lcdBodyProportional",
-          "lcdBodyMono",
-          "lcdBodyPixel",
-        ]);
-        expect(radios("lcdBody")[0]?.getAttribute("title")).toBe("lcdBodyProportionalHint");
-        expect(
-          radios("lcdBody").find((radio) => radio.getAttribute("aria-checked") === "true")
-            ?.textContent,
-        ).toBe("lcdBodyProportional");
-        await click(radios("lcdBody")[1]!);
-        expect(document.documentElement.dataset.lcdBody).toBe("mono");
-        await click(radios("lcdBody")[2]!);
-        expect(document.documentElement.dataset.lcdBody).toBe("pixel");
-        expect(radios("lcdWidth").map((radio) => radio.textContent)).toEqual([
-          "lcdWidthColumn",
-          "lcdWidthWide",
-          "lcdWidthFull",
-        ]);
-        // Hidden where the CSS cap does not apply (below 768px).
-        expect(choice("lcdWidth")!.parentElement!.className).toContain("max-md:hidden");
-        await click(radios("lcdWidth")[1]!);
-        expect(document.documentElement.dataset.lcdWidth).toBe("wide");
-        await click(radios("lcdWidth")[2]!);
-        expect(document.documentElement.dataset.lcdWidth).toBe("full");
         expect(radios("lcdMotion").map((radio) => radio.textContent)).toEqual([
           "lcdMotionOn",
           "lcdMotionOff",
@@ -253,19 +195,12 @@ describe("appearance choices inside their real hosts", () => {
         expect(document.querySelector("[data-lcd-motion-system]")).toBeNull();
         expect(outerOpen(host)).toBe(true);
       } finally {
-        await act(async () =>
-          setUiStylePrefs({
-            style: "lcd",
-            lcdBody: "proportional",
-            lcdWidth: "column",
-            lcdMotion: "on",
-          }),
-        );
+        await act(async () => setUiStylePrefs({ lcdMotion: "on" }));
       }
     });
   }
 
-  it("says under Motion when the system's reduced-motion setting keeps the LCD still", async () => {
+  it("says under Motion when the system's reduced-motion setting keeps the interface still", async () => {
     vi.spyOn(window, "matchMedia").mockImplementation(
       (query: string) =>
         ({
@@ -277,7 +212,6 @@ describe("appearance choices inside their real hosts", () => {
     );
     try {
       await act(async () => {
-        setUiStylePrefs({ style: "lcd" });
         applyUiStylePrefs(getUiStylePrefs());
       });
       await renderHost("sheet", "light");
@@ -287,7 +221,6 @@ describe("appearance choices inside their real hosts", () => {
       expect(document.documentElement.dataset.lcdMotion).toBe("off");
     } finally {
       vi.restoreAllMocks();
-      await act(async () => setUiStylePrefs({ style: "lcd" }));
       await act(async () => applyUiStylePrefs(getUiStylePrefs()));
     }
   });

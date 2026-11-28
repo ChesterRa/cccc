@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { MessageBubble } from "./MessageBubble";
 import type { LedgerEvent } from "../types";
-import { setUiStylePrefs } from "../utils/uiStyle";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -22,7 +21,6 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  setUiStylePrefs({ style: "lcd" });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -30,7 +28,6 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
-  setUiStylePrefs({ style: "lcd" });
   host.remove();
 });
 
@@ -63,17 +60,18 @@ async function render(
   );
 }
 
-it("keeps the pointer's actions and touch's ⋮ in the message's head", async () => {
+it("keeps the pointer's actions and touch's ⋮ in the footer under the message", async () => {
   await render();
   const bar = host.querySelectorAll("[data-message-actions-inline]");
   expect(bar).toHaveLength(1);
-  expect(bar[0].parentElement?.classList.contains("lcd-row-head")).toBe(true);
-  expect(host.querySelector(".lcd-row-body [data-message-actions-inline]")).toBeNull();
+  // The head carries the sender and time only; the actions share the footer with the status.
+  expect(host.querySelector(".lcd-row-head [data-message-actions-inline]")).toBeNull();
+  expect(bar[0].parentElement?.classList.contains("preview-message-actions")).toBe(true);
   const menu = host.querySelectorAll(".message-actions-menu");
   expect(menu).toHaveLength(1);
-  expect(menu[0].parentElement?.classList.contains("lcd-row-head")).toBe(true);
+  expect(menu[0].parentElement).toBe(bar[0].parentElement);
   expect(menu[0].previousElementSibling).toBe(bar[0]);
-  expect(menu[0].nextElementSibling).toBeNull();
+  expect(host.querySelector(".preview-message-footer .preview-message-status")).not.toBeNull();
 });
 
 it("marks a highlighted jump target on its message row", async () => {

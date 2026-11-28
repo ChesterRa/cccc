@@ -2,19 +2,8 @@
 @import "./styles/markdown.css";
 @import "./styles/chatMessage.css";
 @import "./styles/chatComposer.css";
-@import "./styles/lcd.css";
-@import "./styles/lcdMobileMessages.css";
 @import "./styles/lcdMotion.css";
 @import "./styles/lcdIcons.css";
-@import "./styles/lcdComposer.css";
-@import "./styles/lcdModal.css";
-@import "./styles/lcdContextModal.css";
-@import "./styles/lcdTaskEditor.css";
-@import "./styles/lcdSettings.css";
-@import "./styles/lcdTerminal.css";
-@import "./styles/lcdVoiceSecretary.css";
-@import "./styles/lcdVoiceDocuments.css";
-@import "./styles/lcdPresentation.css";
 @import "tailwindcss";
 
 @config "../tailwind.config.ts";

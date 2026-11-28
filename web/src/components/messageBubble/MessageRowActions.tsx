@@ -1,24 +1,15 @@
 import type { ReactNode } from "react";
-import { useUiStylePrefs } from "../../utils/uiStyle";
 import { MessageActions, type MessageActionsProps } from "./MessageActions";
 
 type Actions = Omit<MessageActionsProps, "part">;
 
-export function MessageHeadActions({ actions }: { actions: Actions }) {
-  const isLcd = useUiStylePrefs().style === "lcd";
-  if (!isLcd) return null;
-  return (
-    <>
-      <MessageActions part="bar" {...actions} />
-      <MessageActions part="menu" {...actions} />
-    </>
-  );
+/** A message's head carries no actions: they sit in its footer (MessageRowFooter). */
+export function MessageHeadActions(_: { actions: Actions }) {
+  return null;
 }
 
-/** In the preview layout, actions and delivery status share the footer. */
+/** Actions and delivery status share the footer under a message. */
 export function MessageRowFooter({ actions, status }: { actions: Actions; status: ReactNode }) {
-  const isLcd = useUiStylePrefs().style === "lcd";
-  if (isLcd) return status;
   const fromReader = actions.event.by === "user" && !actions.readOnly;
   return (
     <div className="preview-message-footer" data-reader={fromReader || undefined}>

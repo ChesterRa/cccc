@@ -156,51 +156,10 @@
   line-height: 1;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-scroll-latest] {
-  right: 0.75rem;
-  bottom: var(--chat-latest-bottom, 0.75rem);
-  width: 2.5rem;
-  height: 2.5rem;
-  border-color: var(--lcd-ink);
-  border-radius: 0;
-  background: var(--lcd-panel);
-  box-shadow: none;
-  color: var(--lcd-ink);
-  transition: none;
-  animation: none;
-  transform: none;
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-scroll-latest] svg {
-  width: 1rem;
-  height: 1rem;
-}
-
-/* New messages use the same neutral filled mark as unread Mail. The waiting
-   colour is reserved for requests that need the user's answer. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-scroll-latest-count] {
-  top: -0.25rem;
-  right: -0.25rem;
-  min-width: 1.125rem;
-  height: 1.125rem;
-  padding: 0 0.2rem;
-  border-radius: 0;
-  background: var(--lcd-ink);
-  box-shadow: none;
-  color: var(--lcd-bg);
-  font-weight: 400;
-}
-
 @media (hover: hover) {
   [data-scroll-latest]:hover {
     color: var(--color-text-primary);
     transform: scale(1.05);
-  }
-
-  :root[data-ui-style="lcd"] [data-lcd-scope] [data-scroll-latest]:hover {
-    background: var(--lcd-sel-soft);
-    color: var(--lcd-ink);
-    transform: none;
   }
 }
 
@@ -214,75 +173,4 @@
     width: max(2.75rem, 44px);
     height: max(2.75rem, 44px);
   }
-
-  :root[data-ui-style="lcd"] [data-lcd-scope] [data-scroll-latest] {
-    width: max(2.5rem, 44px);
-    height: max(2.5rem, 44px);
-  }
-}
-
-/* A reference to an agent takes the colour of that agent's name in message headers: the text
-   in it, on a tint of it. A Group takes the link colour; selectors such as @all, which name no
-   one agent, stay in the ink. Behind the composer text, which belongs to the textarea, only the
-   tint shows. */
-:root[data-ui-style="lcd"] [data-lcd-scope] :is([data-message-mention], [data-composer-mention]) {
-  --mention: var(--lcd-ink);
-  background: color-mix(in oklab, var(--mention) 20%, var(--lcd-bg));
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-
-/* The dark screen takes a little more of the colour for the same contrast. */
-:root[data-ui-style="lcd"].dark
-  [data-lcd-scope]
-  :is([data-message-mention], [data-composer-mention]) {
-  background: color-mix(in oklab, var(--mention) 24%, var(--lcd-bg));
-}
-
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  :is([data-message-mention="group"], [data-composer-mention="group"]) {
-  --mention: var(--lcd-link);
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mention-accent="0"] {
-  --mention: var(--lcd-name-0);
-}
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mention-accent="1"] {
-  --mention: var(--lcd-name-1);
-}
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mention-accent="2"] {
-  --mention: var(--lcd-name-2);
-}
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mention-accent="3"] {
-  --mention: var(--lcd-name-3);
-}
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mention-accent="4"] {
-  --mention: var(--lcd-name-4);
-}
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mention-accent="5"] {
-  --mention: var(--lcd-name-5);
-}
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mention-accent="6"] {
-  --mention: var(--lcd-name-6);
-}
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mention-accent="7"] {
-  --mention: var(--lcd-name-7);
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-message-mention] {
-  color: var(--mention);
-  font-weight: 600;
-}
-
-/* Browsers draw the player as a rounded, tinted pill; frame it like the file chips. */
-:root[data-ui-style="lcd"] [data-lcd-scope] audio[controls] {
-  box-sizing: border-box;
-  border: 1px solid var(--lcd-rule);
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] audio[controls]::-webkit-media-controls-enclosure,
-:root[data-ui-style="lcd"] [data-lcd-scope] audio[controls]::-webkit-media-controls-panel {
-  border-radius: 0;
-  background: transparent;
 }
