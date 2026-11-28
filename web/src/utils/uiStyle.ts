@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Appearance choices stored per browser. The pixel (LCD) style is the default; preview
- * is the modern alternative, and the LCD options apply to the pixel style.
+ * Appearance choices stored per browser. The pixel (LCD) style is the only interface
+ * style; a style stored by a build that offered another reads as the pixel style.
  */
-export type UiStyle = "lcd" | "preview";
+export type UiStyle = "lcd";
 export type LcdBodyFont = "proportional" | "mono" | "pixel";
 export type LcdWidth = "column" | "wide" | "full";
 export type LcdMotion = "on" | "off";
@@ -42,7 +42,7 @@ export function normalizeUiStylePrefs(raw: {
   lcdMotion?: unknown;
 }): UiStylePrefs {
   return {
-    style: raw.style === "preview" ? "preview" : "lcd",
+    style: "lcd",
     lcdBody: raw.lcdBody === "pixel" || raw.lcdBody === "mono" ? raw.lcdBody : "proportional",
     lcdWidth: raw.lcdWidth === "wide" || raw.lcdWidth === "full" ? raw.lcdWidth : "column",
     lcdMotion: raw.lcdMotion === "off" ? "off" : "on",

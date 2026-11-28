@@ -74,7 +74,7 @@ function mergeChronological(
   return !shared && direction === "older" ? [...additions, ...result] : [...result, ...additions];
 }
 
-export function checkedPage(page: PendingReplyPage, groupId: string): LedgerEvent[] {
+function checkedPage(page: PendingReplyPage, groupId: string): LedgerEvent[] {
   if (
     !page ||
     !Array.isArray(page.events) ||

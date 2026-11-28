@@ -11,7 +11,6 @@ import {
   type LcdBodyFont,
   type LcdMotion,
   type LcdWidth,
-  type UiStyle,
 } from "../../utils/uiStyle";
 import { SegmentedChoice, type SegmentedOption } from "../ui/segmented-choice";
 import { ChevronDownIcon } from "../Icons";
@@ -96,16 +95,6 @@ export function AppearancePreferences({
           { value: "system", label: t("themeSystem") },
         ]}
       />
-      <AppearanceChoice<UiStyle>
-        name="style"
-        label={t("uiStyleLabel")}
-        value={uiStyle.style === "preview" ? "preview" : "lcd"}
-        onChange={(style) => setUiStylePrefs({ style })}
-        options={[
-          { value: "lcd", label: t("uiStylePixel") },
-          { value: "preview", label: t("uiStylePreview") },
-        ]}
-      />
       <AppearanceChoice
         name="language"
         label={t("common:language")}
@@ -133,7 +122,7 @@ export function AppearancePreferences({
         />
       </button>
       <div id={moreId} hidden={!moreOpen}>
-        <div hidden={uiStyle.style === "preview"}>
+        <div>
           <AppearanceChoice<LcdBodyFont>
             name="lcdBody"
             label={t("lcdBodyLabel")}
@@ -184,18 +173,16 @@ export function AppearancePreferences({
             </p>
           ) : null}
         </div>
-        {uiStyle.style !== "preview" ? (
-          <AppearanceChoice
-            name="pendingPrompts"
-            label={t("pendingPromptsLabel")}
-            value={showPendingPrompts ? "show" : "off"}
-            onChange={(value) => setShowPendingPrompts(value === "show")}
-            options={[
-              { value: "show", label: t("pendingPromptsShow") },
-              { value: "off", label: t("pendingPromptsOff") },
-            ]}
-          />
-        ) : null}
+        <AppearanceChoice
+          name="pendingPrompts"
+          label={t("pendingPromptsLabel")}
+          value={showPendingPrompts ? "show" : "off"}
+          onChange={(value) => setShowPendingPrompts(value === "show")}
+          options={[
+            { value: "show", label: t("pendingPromptsShow") },
+            { value: "off", label: t("pendingPromptsOff") },
+          ]}
+        />
         <AppearanceChoice<TextScale>
           name="textScale"
           label={t("textSizeLabel")}

@@ -124,7 +124,6 @@ describe("appearance choices inside their real hosts", () => {
       const preferences = document.querySelector("[data-appearance-preferences]")!;
       expect(names(preferences).filter((name) => !names(folded).includes(name))).toEqual([
         "theme",
-        "style",
         "language",
       ]);
       // The key follows what stays in view, so opening it moves nothing above.
@@ -199,7 +198,7 @@ describe("appearance choices inside their real hosts", () => {
   }
 
   for (const host of ["desktop", "sheet"] as const) {
-    it(`${host}: offers style and pixel appearance choices`, async () => {
+    it(`${host}: offers the pixel appearance choices and no choice of interface style`, async () => {
       await renderHost(host, "light");
       const choice = (name: string) =>
         document.querySelector<HTMLElement>(
@@ -208,16 +207,9 @@ describe("appearance choices inside their real hosts", () => {
       const radios = (name: string) => [
         ...(choice(name)?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? []),
       ];
-      expect(radios("style").map((radio) => radio.textContent)).toEqual([
-        "uiStylePixel",
-        "uiStylePreview",
-      ]);
+      // The pixel style is the only one, so there is nothing to choose between.
+      expect(choice("style")).toBeNull();
       try {
-        await click(radios("style")[1]!);
-        expect(document.documentElement.dataset.uiStyle).toBe("preview");
-        expect(choice("pendingPrompts")).toBeNull();
-        await click(radios("style")[0]!);
-        expect(document.documentElement.dataset.uiStyle).toBe("lcd");
         expect(choice("pendingPrompts")).not.toBeNull();
         expect(radios("lcdBody").map((radio) => radio.textContent)).toEqual([
           "lcdBodyProportional",

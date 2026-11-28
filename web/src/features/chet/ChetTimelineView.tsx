@@ -1,4 +1,3 @@
-import { ChetGroupMessageText } from "./ChetGroupMessageText";
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, MessageSquareQuoteIcon, VoiceWaveformIcon } from "../../components/Icons";
@@ -205,7 +204,9 @@ function GroupMessageBlock({ item, onOpen }: { item: ChetRequestItem; onOpen?: O
         ) : null}
       </Meta>
       {shown ? (
-        <ChetGroupMessageText text={shown.text} />
+        <div className="mt-0.5 whitespace-pre-wrap break-words text-sm leading-6 text-[var(--color-text-primary)]">
+          {shown.text}
+        </div>
       ) : (
         <p className="mt-0.5 text-xs text-[var(--color-text-muted)]">
           {t("chet.groupMessageUnavailable")}
