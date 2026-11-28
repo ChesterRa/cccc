@@ -3,12 +3,6 @@ import { useTranslation } from "react-i18next";
 import type { TextScale, Theme } from "../../types";
 import { normalizeLanguageCode } from "../../i18n/languages";
 import { getTextScaleLabel, TEXT_SCALE_OPTIONS } from "../../utils/textScale";
-import {
-  setUiStylePrefs,
-  useSystemReducedMotion,
-  useUiStylePrefs,
-  type LcdMotion,
-} from "../../utils/uiStyle";
 import { SegmentedChoice, type SegmentedOption } from "../ui/segmented-choice";
 import { ChevronDownIcon } from "../Icons";
 
@@ -28,7 +22,7 @@ function AppearanceChoice<Value extends string | number>({
   onChange,
   className = "",
 }: {
-  name: "theme" | "lcdMotion" | "textScale" | "language";
+  name: "theme" | "textScale" | "language";
   label: string;
   value: Value;
   options: SegmentedOption<Value>[];
@@ -59,8 +53,6 @@ export function AppearancePreferences({
   onTextScaleChange,
 }: AppearancePreferencesProps) {
   const { t, i18n } = useTranslation(["layout", "common"]);
-  const uiStyle = useUiStylePrefs();
-  const systemReducedMotion = useSystemReducedMotion();
   // Theme and language stay in view; the choices people set once and leave fold behind
   // one key after them, so opening it moves nothing above, and every opening of the menu
   // starts folded.
@@ -109,29 +101,6 @@ export function AppearancePreferences({
         />
       </button>
       <div id={moreId} hidden={!moreOpen}>
-        <div>
-          <AppearanceChoice<LcdMotion>
-            name="lcdMotion"
-            label={t("lcdMotionLabel")}
-            value={uiStyle.lcdMotion}
-            onChange={(lcdMotion) => setUiStylePrefs({ lcdMotion })}
-            options={[
-              { value: "on", label: t("lcdMotionOn") },
-              { value: "off", label: t("lcdMotionOff") },
-            ]}
-            className={systemReducedMotion ? "pb-1" : ""}
-          />
-          {/* The system's reduced-motion setting stills it whatever is chosen; say so
-              where the choice is made, without changing the stored choice. */}
-          {systemReducedMotion ? (
-            <p
-              className="px-2 pb-2 text-xs text-[var(--color-text-secondary)]"
-              data-lcd-motion-system
-            >
-              {t("lcdMotionSystemStill")}
-            </p>
-          ) : null}
-        </div>
         <AppearanceChoice<TextScale>
           name="textScale"
           label={t("textSizeLabel")}

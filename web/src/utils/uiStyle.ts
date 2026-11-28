@@ -2,25 +2,20 @@ import { useSyncExternalStore } from "react";
 
 /**
  * Appearance choices stored per browser. Preview is the only interface style; a style
- * stored by a build that offered another reads as Preview. Motion keeps its original
- * `lcdMotion` name and storage key, so a stored choice carries over.
+ * stored by a build that offered another reads as Preview. Motion is always on and is
+ * not a preference: only the system's reduced-motion setting stills it.
  */
 export type UiStyle = "preview";
-export type LcdMotion = "on" | "off";
-export type UiStylePrefs = { style: UiStyle; lcdMotion: LcdMotion };
+export type UiStylePrefs = { style: UiStyle };
 
 export const UI_STYLE_STORAGE_KEY = "cccc-ui-style-v2";
-export const LCD_MOTION_STORAGE_KEY = "cccc-ui-lcd-motion";
 
-const STORAGE_KEYS: Record<keyof UiStylePrefs, string> = {
-  style: UI_STYLE_STORAGE_KEY,
-  lcdMotion: LCD_MOTION_STORAGE_KEY,
-};
+const STORAGE_KEYS: Record<keyof UiStylePrefs, string> = { style: UI_STYLE_STORAGE_KEY };
 
-export const DEFAULT_UI_STYLE_PREFS: UiStylePrefs = { style: "preview", lcdMotion: "on" };
+export const DEFAULT_UI_STYLE_PREFS: UiStylePrefs = { style: "preview" };
 
-export function normalizeUiStylePrefs(raw: { style?: unknown; lcdMotion?: unknown }): UiStylePrefs {
-  return { style: "preview", lcdMotion: raw.lcdMotion === "off" ? "off" : "on" };
+export function normalizeUiStylePrefs(_raw: { style?: unknown }): UiStylePrefs {
+  return { style: "preview" };
 }
 
 function readStorage(key: string): string | null {
@@ -41,10 +36,7 @@ function writeStorage(key: string, value: string) {
 
 export function readStoredUiStylePrefs(): UiStylePrefs {
   if (typeof window === "undefined") return DEFAULT_UI_STYLE_PREFS;
-  return normalizeUiStylePrefs({
-    style: readStorage(UI_STYLE_STORAGE_KEY),
-    lcdMotion: readStorage(LCD_MOTION_STORAGE_KEY),
-  });
+  return normalizeUiStylePrefs({ style: readStorage(UI_STYLE_STORAGE_KEY) });
 }
 
 function reducedMotionQuery(): MediaQueryList | null {
@@ -53,15 +45,14 @@ function reducedMotionQuery(): MediaQueryList | null {
 }
 
 /**
- * `data-lcd-motion` is the effective setting: off when the user turns motion off or
- * the system asks for reduced motion, so each still form needs one rule.
+ * `data-lcd-motion` is off only while the system asks for reduced motion, so each still
+ * form needs one rule.
  */
 export function applyUiStylePrefs(prefs: UiStylePrefs) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   root.dataset.uiStyle = prefs.style;
-  root.dataset.lcdMotion =
-    prefs.lcdMotion === "off" || reducedMotionQuery()?.matches ? "off" : "on";
+  root.dataset.lcdMotion = reducedMotionQuery()?.matches ? "off" : "on";
 }
 
 let current: UiStylePrefs = readStoredUiStylePrefs();
@@ -94,19 +85,4 @@ export function subscribeUiStylePrefs(listener: () => void) {
 
 export function useUiStylePrefs(): UiStylePrefs {
   return useSyncExternalStore(subscribeUiStylePrefs, getUiStylePrefs, () => DEFAULT_UI_STYLE_PREFS);
-}
-
-function subscribeReducedMotion(listener: () => void) {
-  const query = reducedMotionQuery();
-  query?.addEventListener?.("change", listener);
-  return () => query?.removeEventListener?.("change", listener);
-}
-
-/** True while the system asks for reduced motion (it stills LCD motion whatever is chosen). */
-export function useSystemReducedMotion(): boolean {
-  return useSyncExternalStore(
-    subscribeReducedMotion,
-    () => reducedMotionQuery()?.matches ?? false,
-    () => false,
-  );
 }

@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { useUiStylePrefs } from "../../utils/uiStyle";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -21,9 +20,7 @@ function getMotionState() {
 
 function TypingText({ words, focused }: { words: string[]; focused: boolean }) {
   const motion = useSyncExternalStore(subscribeMotionState, getMotionState, () => "reduced");
-  const stylePrefs = useUiStylePrefs();
-  // The Motion choice stills the hint as the system setting does.
-  const still = motion === "reduced" || stylePrefs.lcdMotion === "off";
+  const still = motion === "reduced";
   const [frame, setFrame] = useState({ index: 0, count: 0, deleting: false });
   const characters = Array.from(words[frame.index]);
   const playing = !focused && motion === "running" && !still;

@@ -5,7 +5,6 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ComposerTypingPlaceholder } from "./ComposerTypingPlaceholder";
-import { setUiStylePrefs } from "../../utils/uiStyle";
 import en from "../../i18n/locales/en/chat.json";
 import zh from "../../i18n/locales/zh/chat.json";
 import ja from "../../i18n/locales/ja/chat.json";
@@ -108,22 +107,6 @@ describe("composer typing placeholder", () => {
     expect(caret()).toBe("hold");
     await tick(5000);
     expect(caret()).toBe("typing");
-  });
-
-  it("keeps the first sentence still while Motion is off", async () => {
-    try {
-      await act(async () => setUiStylePrefs({ lcdMotion: "off" }));
-      await render();
-      expect(text()).toBe("ab");
-      expect(host.querySelector("[data-composer-caret]")).toBeNull();
-      await tick(500);
-      expect(text()).toBe("ab");
-      await act(async () => setUiStylePrefs({ lcdMotion: "on" }));
-      await tick(60);
-      expect(host.querySelector("[data-composer-caret]")).not.toBeNull();
-    } finally {
-      await act(async () => setUiStylePrefs({ lcdMotion: "on" }));
-    }
   });
 
   it("pauses on focus and resumes on blur", async () => {

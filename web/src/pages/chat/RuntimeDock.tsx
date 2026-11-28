@@ -30,7 +30,6 @@ import { buildRuntimeDockTickerEntries } from "./runtimeDockTickerEntries";
 import { buildRuntimeDockItems, type RuntimeDockItem } from "./runtimeDockItems";
 import { getRuntimeRingTone, type RuntimeRingTone } from "../../utils/runtimeRingTone";
 import { useStartupInputWaiting } from "../../hooks/useStartupInputWaiting";
-import { useUiStylePrefs, type LcdMotion } from "../../utils/uiStyle";
 
 function lcdRingDelay(): number {
   const value = getComputedStyle(document.documentElement)
@@ -45,7 +44,7 @@ function lcdRingDelay(): number {
 }
 
 /** Align a newly visible ring without resetting its phase on ordinary renders. */
-function useLcdRingDelay(moving: boolean, motionPreference: LcdMotion): number {
+function useLcdRingDelay(moving: boolean): number {
   const [delay, setDelay] = useState(0);
   useLayoutEffect(() => {
     if (!moving) return;
@@ -56,7 +55,7 @@ function useLcdRingDelay(moving: boolean, motionPreference: LcdMotion): number {
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     reduced?.addEventListener?.("change", align);
     return () => reduced?.removeEventListener?.("change", align);
-  }, [moving, motionPreference]);
+  }, [moving]);
   return delay;
 }
 
@@ -221,7 +220,6 @@ function RuntimeDockActorButtonView({
 }) {
   const { t } = useTranslation(["chat", "actors", "common"]);
   const chipStatusId = useId();
-  const { lcdMotion: motionPreference } = useUiStylePrefs();
   const { isRunning, workingState } = useActorDisplayState({
     groupId,
     actor: item.actor,
@@ -238,7 +236,7 @@ function RuntimeDockActorButtonView({
     ringTone === "active" &&
     (workingState === "working" || item.liveWorkCard?.phase === "streaming");
   const moving = working && !hidden && motionVisible;
-  const delay = useLcdRingDelay(moving, motionPreference);
+  const delay = useLcdRingDelay(moving);
   const { attentionFlash, flourish } = useLcdTileTransitions({
     groupId,
     actorId: item.actorId,

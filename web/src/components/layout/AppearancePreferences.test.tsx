@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { TextScale, Theme } from "../../types";
 import { AppSettingsMenu } from "./AppSettingsMenu";
 import { MobileMenuSheet } from "./MobileMenuSheet";
-import { applyUiStylePrefs, getUiStylePrefs, setUiStylePrefs } from "../../utils/uiStyle";
 import { useUIStore } from "../../stores/useUIStore";
 
 const { changeLanguage } = vi.hoisted(() => ({ changeLanguage: vi.fn() }));
@@ -114,7 +113,7 @@ describe("appearance choices inside their real hosts", () => {
         );
       expect(more.getAttribute("aria-expanded")).toBe("false");
       expect(folded.hidden).toBe(true);
-      expect(names(folded)).toEqual(["lcdMotion", "textScale"]);
+      expect(names(folded)).toEqual(["textScale"]);
       const preferences = document.querySelector("[data-appearance-preferences]")!;
       expect(names(preferences).filter((name) => !names(folded).includes(name))).toEqual([
         "theme",
@@ -172,56 +171,17 @@ describe("appearance choices inside their real hosts", () => {
   }
 
   for (const host of ["desktop", "sheet"] as const) {
-    it(`${host}: offers motion and no choice of interface style`, async () => {
+    it(`${host}: offers no choice of interface style or motion`, async () => {
       await renderHost(host, "light");
-      const choice = (name: string) =>
-        document.querySelector<HTMLElement>(
-          `[data-appearance-preferences] [data-appearance-choice="${name}"]`,
-        );
-      const radios = (name: string) => [
-        ...(choice(name)?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? []),
-      ];
-      // Preview is the only style: nothing to choose between, and no pixel-only options.
-      for (const gone of ["style", "lcdBody", "lcdWidth", "pendingPrompts"]) {
-        expect(choice(gone), gone).toBeNull();
-      }
-      try {
-        expect(radios("lcdMotion").map((radio) => radio.textContent)).toEqual([
-          "lcdMotionOn",
-          "lcdMotionOff",
-        ]);
-        await click(radios("lcdMotion")[1]!);
-        expect(document.documentElement.dataset.lcdMotion).toBe("off");
-        expect(document.querySelector("[data-lcd-motion-system]")).toBeNull();
-        expect(outerOpen(host)).toBe(true);
-      } finally {
-        await act(async () => setUiStylePrefs({ lcdMotion: "on" }));
+      // Preview is the only style and its motion is always on.
+      for (const gone of ["style", "lcdBody", "lcdWidth", "lcdMotion", "pendingPrompts"]) {
+        expect(
+          document.querySelector(
+            `[data-appearance-preferences] [data-appearance-choice="${gone}"]`,
+          ),
+          gone,
+        ).toBeNull();
       }
     });
   }
-
-  it("says under Motion when the system's reduced-motion setting keeps the interface still", async () => {
-    vi.spyOn(window, "matchMedia").mockImplementation(
-      (query: string) =>
-        ({
-          media: query,
-          matches: query.includes("prefers-reduced-motion"),
-          addEventListener: noop,
-          removeEventListener: noop,
-        }) as unknown as MediaQueryList,
-    );
-    try {
-      await act(async () => {
-        applyUiStylePrefs(getUiStylePrefs());
-      });
-      await renderHost("sheet", "light");
-      const hint = document.querySelector("[data-lcd-motion-system]");
-      expect(hint?.textContent).toBe("lcdMotionSystemStill");
-      // The stored choice stays the user's; only what shows is still.
-      expect(document.documentElement.dataset.lcdMotion).toBe("off");
-    } finally {
-      vi.restoreAllMocks();
-      await act(async () => applyUiStylePrefs(getUiStylePrefs()));
-    }
-  });
 });
