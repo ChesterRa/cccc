@@ -12,10 +12,12 @@ function Probe({
   value = longText,
   enabled = true,
   scale = 1,
+  slot = false,
 }: {
   value?: string;
   enabled?: boolean;
   scale?: number;
+  slot?: boolean;
 }) {
   const footerRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -26,21 +28,27 @@ function Probe({
     minHeight: enabled ? resize.minHeight : 52,
     maxHeight: enabled ? resize.maxHeight : 128,
   });
+  const footer = (
+    <footer ref={footerRef}>
+      {enabled ? <ComposerResizeHandle {...resize} label="Input height" /> : null}
+      <textarea
+        ref={composerRef}
+        value={value}
+        readOnly
+        style={{ minHeight: "var(--composer-min-height)", maxHeight: "var(--composer-max-height)" }}
+      />
+    </footer>
+  );
   return (
     <section data-panel>
       <div data-chat-work-surface />
-      <footer ref={footerRef}>
-        {enabled ? <ComposerResizeHandle {...resize} label="Input height" /> : null}
-        <textarea
-          ref={composerRef}
-          value={value}
-          readOnly
-          style={{
-            minHeight: "var(--composer-min-height)",
-            maxHeight: "var(--composer-max-height)",
-          }}
-        />
-      </footer>
+      {slot ? (
+        <div className="contents" data-work-view-composer="visible">
+          {footer}
+        </div>
+      ) : (
+        footer
+      )}
     </section>
   );
 }
@@ -166,6 +174,15 @@ describe("composer height interaction", () => {
     await act(async () => handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     expect(useUIStore.getState().composerHeight).toBeNull();
     expect(host.querySelector("textarea")!.style.height).toBe("150px");
+  });
+  it("measures the chat panel when the footer sits in the work view's composer slot", async () => {
+    await render({ slot: true });
+    const handle = host.querySelector('[role="separator"]')!;
+    await pointer("pointerdown", 600, handle);
+    await pointer("pointermove", 400);
+    await pointer("pointerup", 400);
+    expect(useUIStore.getState().composerHeight).toBe(264);
+    expect(host.querySelector("textarea")!.style.height).toBe("264px");
   });
   it("cancels a drag without persisting and restores existing body styles", async () => {
     await render();

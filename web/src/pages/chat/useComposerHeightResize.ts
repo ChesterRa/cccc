@@ -45,7 +45,8 @@ export function useComposerHeightResize({
   useLayoutEffect(() => {
     if (!enabled) return;
     const footer = footerRef.current;
-    const panel = footer?.parentElement;
+    // The chat panel holds the message area and the composer's slot, which wraps the footer.
+    const panel = (footer?.closest("[data-work-view-composer]") ?? footer)?.parentElement;
     const textarea = composerRef.current;
     if (!panel || !footer || !textarea) return;
     const messages = panel.querySelector(":scope > [data-chat-work-surface]");
