@@ -1708,6 +1708,7 @@ export function AppModals({
         actorId={editingActor?.id || ""}
         groupRole={editingActor?.role || "peer"}
         avatarUrl={editingActor?.avatar_url || undefined}
+        avatarBadge={editingActor?.avatar_badge || undefined}
         hasCustomAvatar={!!editingActor?.has_custom_avatar}
         isRunning={!!(editingActor && (editingActor.running ?? editingActor.enabled ?? false))}
         savedRuntime={editingActor?.runtime || "codex"}
@@ -1757,6 +1758,7 @@ export function AppModals({
                 ...current,
                 updated_at: updated.updated_at,
                 avatar_asset_path: updated.avatar_asset_path,
+                avatar_badge: updated.avatar_badge,
               }),
             );
           }

@@ -73,7 +73,12 @@ pub(super) fn prepare(data: &mut Map<String, Value>) -> Result<bool, OpError> {
 /// What a stored message records about its sender's current state rather
 /// than about the request; a retry after the sender's title changed is still
 /// the same request.
-const SENDER_SNAPSHOT: [&str; 3] = ["sender_title", "sender_runtime", "sender_avatar_path"];
+const SENDER_SNAPSHOT: [&str; 4] = [
+    "sender_title",
+    "sender_runtime",
+    "sender_avatar_path",
+    "sender_avatar_badge",
+];
 
 /// A question is created once per client_id: a retry of the same normalized
 /// request returns the first one, anything else under that client_id

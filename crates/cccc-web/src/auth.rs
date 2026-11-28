@@ -109,7 +109,12 @@ pub async fn authorize(
         return failure_text(
             StatusCode::UNAUTHORIZED,
             "bootstrap_required",
-            "remote Web access requires an administrator access token",
+            if crate::local_browser_auth::loopback_script_write(&state, &request) {
+                "local API writes from scripts require an administrator access token; \
+                 agents should use their CCCC MCP or CLI tools"
+            } else {
+                "remote Web access requires an administrator access token"
+            },
         );
     }
     if principal.is_some()

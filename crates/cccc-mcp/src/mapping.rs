@@ -62,6 +62,7 @@ pub fn daemon_call(
             "context_get"
         }
         "cccc_context_sync" => "context_sync",
+        "cccc_actor_avatar" => "actor_avatar_update",
         "cccc_capability_search" => "capability_search",
         "cccc_capability_state" => "capability_state",
         "cccc_capability_enable" => {

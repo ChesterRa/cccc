@@ -31,6 +31,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         "actor_prompt" => Operation::new(Read, prompt),
         "actor_add" => Operation::new(Write, add),
         "actor_update" => Operation::new(Write, update),
+        "actor_avatar_update" => Operation::new(Write, super::actor_avatar::update),
         "actor_remove" => Operation::new(Write, remove),
         "actor_start" => Operation::new(Write, |home, request| {
             lifecycle(home, request, "actor.start")

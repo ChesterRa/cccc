@@ -18,10 +18,18 @@ import { supportsAcpMode } from "../../types";
 import { GrokActorSetup } from "../webModel/GrokActorSetup";
 import { isWebModelRuntime } from "../../types";
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
-import { type Actor, ActorProfile, GroupDoc, RuntimeInfo, SupportedRuntime } from "../../types";
+import {
+  type Actor,
+  type ActorAvatarBadge,
+  type ActorAvatarBadgeColor,
+  ActorProfile,
+  GroupDoc,
+  RuntimeInfo,
+  SupportedRuntime,
+} from "../../types";
 import { useTranslation } from "react-i18next";
 import { BASIC_MCP_CONFIG_SNIPPET } from "../../utils/mcpConfigSnippets";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as api from "../../services/api";
 import { useModalA11y } from "../../hooks/useModalA11y";
@@ -132,6 +140,7 @@ export interface EditActorConfigProps extends ActorConfigBaseProps {
   actorId: string;
   groupRole?: "foreman" | "peer" | string;
   avatarUrl?: string | null;
+  avatarBadge?: ActorAvatarBadge | null;
   hasCustomAvatar?: boolean;
   isRunning: boolean;
   savedRuntime: string;
@@ -194,6 +203,7 @@ export interface CreateActorConfigProps extends ActorConfigBaseProps {
     runtimeMode?: RuntimeMode,
     defaultScopeKey?: string,
     environment?: ActorSecretSaveChanges,
+    avatarBadge?: ActorAvatarBadge | null,
   ) => Promise<boolean> | boolean;
   onSelectGroup?: (groupId: string) => void;
 }
@@ -350,6 +360,8 @@ function CreateActorConfigModal({
   const [defaultScopeKey, setDefaultScopeKey] = useState("");
   const [directoryBusy, setDirectoryBusy] = useState(false);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarBadgeDraft, setAvatarBadgeDraft] = useState<ActorAvatarBadge | null>(null);
+  const [avatarBadgeInvalid, setAvatarBadgeInvalid] = useState(false);
   const [capabilitiesPrimed, setCapabilitiesPrimed] = useState(false);
   const [advancedTab, setAdvancedTab] = useState<AdvancedTabId | null>(null);
   const [advancedOpenChoice, setAdvancedOpenChoice] = useState<boolean | null>(null);
@@ -369,6 +381,9 @@ function CreateActorConfigModal({
       setAdvancedTab(null);
       setAdvancedOpenChoice(null);
       setCapabilitiesPrimed(false);
+      setAvatarFile(null);
+      setAvatarBadgeDraft(null);
+      setAvatarBadgeInvalid(false);
     }
   }, [isOpen]);
 
@@ -393,6 +408,11 @@ function CreateActorConfigModal({
   useEffect(() => {
     setDefaultScopeKey("");
   }, [groupId, isOpen]);
+
+  const handleDraftBadgeChange = useCallback((badge: ActorAvatarBadge | null, invalid: boolean) => {
+    setAvatarBadgeDraft(badge);
+    setAvatarBadgeInvalid(invalid);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -480,17 +500,38 @@ function CreateActorConfigModal({
       onChangeError(t("profileRequired"));
       return;
     }
+    if (avatarBadgeInvalid) {
+      onChangeError(t("avatarInvalidInitials"));
+      return;
+    }
     try {
+      const resolvedRuntimeMode = supportsAcpMode(runtime) ? runtimeMode : "default";
       const ok = await Promise.resolve(
         runtime === "deepseek" && !useProfile
-          ? onCreate(avatarFile, "default", defaultScopeKey, deepSeekSaveChanges)
-          : onCreate(
-              avatarFile,
-              supportsAcpMode(runtime) ? runtimeMode : "default",
-              defaultScopeKey,
-            ),
+          ? avatarBadgeDraft
+            ? onCreate(
+                avatarFile,
+                "default",
+                defaultScopeKey,
+                deepSeekSaveChanges,
+                avatarBadgeDraft,
+              )
+            : onCreate(avatarFile, "default", defaultScopeKey, deepSeekSaveChanges)
+          : avatarBadgeDraft
+            ? onCreate(
+                avatarFile,
+                resolvedRuntimeMode,
+                defaultScopeKey,
+                undefined,
+                avatarBadgeDraft,
+              )
+            : onCreate(avatarFile, resolvedRuntimeMode, defaultScopeKey),
       );
-      if (ok) setAvatarFile(null);
+      if (ok) {
+        setAvatarFile(null);
+        setAvatarBadgeDraft(null);
+        setAvatarBadgeInvalid(false);
+      }
     } catch (e) {
       onChangeError(e instanceof Error ? e.message : t("failedToAddAgent"));
     }
@@ -498,6 +539,8 @@ function CreateActorConfigModal({
 
   const handleCancel = () => {
     setAvatarFile(null);
+    setAvatarBadgeDraft(null);
+    setAvatarBadgeInvalid(false);
     onCancel();
   };
 
@@ -632,9 +675,11 @@ function CreateActorConfigModal({
                 identityLabel={t("sectionBasics")}
                 runtimeLabel={t("sectionRuntime", "Runtime & Profile")}
                 identity={
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-[88px_minmax(0,1fr)] sm:items-start">
+                  <div className="space-y-4">
                     <ActorAvatarField
                       label={null}
+                      mode="create"
+                      actorId={previewTitle}
                       avatarUrl={undefined}
                       previewUrl={avatarPreviewUrl}
                       runtime={previewRuntime}
@@ -642,9 +687,20 @@ function CreateActorConfigModal({
                       isDark={isDark}
                       sizeClassName="h-16 w-16 sm:h-[4.5rem] sm:w-[4.5rem]"
                       disabled={busy === "actor-add"}
-                      resetDisabled={!avatarFile}
-                      onSelectFile={setAvatarFile}
-                      onReset={() => setAvatarFile(null)}
+                      resetDisabled={!avatarFile && !avatarBadgeDraft}
+                      onSelectFile={(file) => {
+                        setAvatarFile(file);
+                        if (file) {
+                          setAvatarBadgeDraft(null);
+                          setAvatarBadgeInvalid(false);
+                        }
+                      }}
+                      onDraftBadgeChange={handleDraftBadgeChange}
+                      onReset={() => {
+                        setAvatarFile(null);
+                        setAvatarBadgeDraft(null);
+                        setAvatarBadgeInvalid(false);
+                      }}
                     />
 
                     <div className="min-w-0 space-y-4">
@@ -1084,6 +1140,7 @@ function EditActorConfigModal({
   actorId,
   groupRole,
   avatarUrl,
+  avatarBadge,
   hasCustomAvatar = false,
   scopes = [],
   activeScopeKey,
@@ -1300,7 +1357,7 @@ function EditActorConfigModal({
     setConnectionUnresolved(false);
   }, [groupId, actorId, isOpen]);
   const [localNotice, setLocalNotice] = useState("");
-  const [avatarBusy, setAvatarBusy] = useState<"" | "upload" | "clear">("");
+  const [avatarBusy, setAvatarBusy] = useState<"" | "upload" | "badge" | "clear">("");
   const [capabilitiesPrimed, setCapabilitiesPrimed] = useState(false);
   const [advancedTab, setAdvancedTab] = useState<AdvancedTabId | null>(null);
   const [advancedOpenChoice, setAdvancedOpenChoice] = useState<boolean | null>(null);
@@ -1722,7 +1779,7 @@ function EditActorConfigModal({
   };
 
   const handleUploadAvatar = async (file: File | null) => {
-    if (!file || !groupId || !actorId) return;
+    if (!file || !groupId || !actorId || avatarBusy !== "") return;
     const visit = avatarVisitRef.current;
     setAvatarBusy("upload");
     setSecretsError("");
@@ -1749,8 +1806,39 @@ function EditActorConfigModal({
     }
   };
 
+  const handleApplyAvatarBadge = async (payload: {
+    initials: string;
+    color: ActorAvatarBadgeColor;
+  }) => {
+    if (!groupId || !actorId || avatarBusy !== "") return;
+    const visit = avatarVisitRef.current;
+    setAvatarBusy("badge");
+    setSecretsError("");
+    setLocalNotice("");
+    try {
+      const resp = await api.setActorAvatarBadge(groupId, actorId, payload);
+      if (avatarVisitRef.current !== visit) return;
+      if (!resp.ok) {
+        setSecretsError(formatDaemonError(resp.error, t("saveFailed")));
+        return;
+      }
+      const adopted = await onAvatarChanged?.(resp.result.actor, savedActor);
+      if (avatarVisitRef.current !== visit) return;
+      if (adopted === false) {
+        setManagedSwitchBlocked(true);
+        setSecretsError(joinRuntimeSentences([t("avatarSaved"), t("runtimeSwitch.conflict")]));
+        return;
+      }
+      setLocalNotice(t("avatarSaved"));
+    } catch {
+      if (avatarVisitRef.current === visit) setSecretsError(t("saveFailed"));
+    } finally {
+      if (avatarVisitRef.current === visit) setAvatarBusy("");
+    }
+  };
+
   const handleClearAvatar = async () => {
-    if (!groupId || !actorId) return;
+    if (!groupId || !actorId || avatarBusy !== "") return;
     const visit = avatarVisitRef.current;
     setAvatarBusy("clear");
     setSecretsError("");
@@ -2201,23 +2289,26 @@ function EditActorConfigModal({
             identityLabel={t("sectionBasics", "Basics")}
             runtimeLabel={t("sectionRuntime", "Runtime & Profile")}
             identity={
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[88px_minmax(0,1fr)] sm:items-start">
-                <div className="justify-self-start">
-                  <ActorAvatarField
-                    label={null}
-                    avatarUrl={avatarUrl}
-                    runtime={runtime}
-                    title={title || actorId}
-                    isDark={isDark}
-                    sizeClassName="h-16 w-16 sm:h-[4.5rem] sm:w-[4.5rem]"
-                    disabled={busy === "actor-update" || avatarBusy !== "" || switchPending}
-                    resetDisabled={!hasCustomAvatar}
-                    uploadBusy={avatarBusy === "upload"}
-                    resetBusy={avatarBusy === "clear"}
-                    onSelectFile={(file) => void handleUploadAvatar(file)}
-                    onReset={() => void handleClearAvatar()}
-                  />
-                </div>
+              <div className="space-y-4">
+                <ActorAvatarField
+                  label={null}
+                  mode="edit"
+                  actorId={actorId}
+                  avatarUrl={avatarUrl}
+                  avatarBadge={avatarBadge}
+                  runtime={runtime}
+                  title={title || actorId}
+                  isDark={isDark}
+                  sizeClassName="h-16 w-16 sm:h-[4.5rem] sm:w-[4.5rem]"
+                  disabled={busy === "actor-update" || avatarBusy !== "" || switchPending}
+                  resetDisabled={!hasCustomAvatar}
+                  uploadBusy={avatarBusy === "upload"}
+                  badgeBusy={avatarBusy === "badge"}
+                  resetBusy={avatarBusy === "clear"}
+                  onSelectFile={(file) => void handleUploadAvatar(file)}
+                  onApplyBadge={(payload) => void handleApplyAvatarBadge(payload)}
+                  onReset={() => void handleClearAvatar()}
+                />
 
                 <div className="min-w-0">
                   <label className="block text-xs font-medium mb-2 text-[var(--color-text-muted)]">

@@ -14,6 +14,7 @@ import {
   LedgerEvent,
   PresentationMessageRef,
   ReplyTarget,
+  Task,
   VoiceDocumentMessageRef,
 } from "../../types";
 import { classNames } from "../../utils/classNames";
@@ -45,6 +46,10 @@ import {
 import { ChatMentionMenu } from "./ChatMentionMenu";
 import { useComposerMentionInput } from "./useComposerMentionInput";
 import { useGroupTaskIndex } from "../../hooks/chat/useGroupTaskIndex";
+import {
+  extractMessageTaskCandidateIds,
+  type MessageTaskToken,
+} from "../../utils/mentionHighlight";
 import {
   addComposerTaskMentionSuggestions,
   isComposerTaskMentionFilter,
@@ -191,6 +196,8 @@ export interface ChatComposerProps {
   setShowMentionMenu: Dispatch<SetStateAction<boolean>>;
   mentionSuggestions: ComposerMentionSuggestion[];
   taskMentionFilter?: string;
+  taskById?: ReadonlyMap<string, Task>;
+  pathRoot?: string;
   connectMentionStatus?: "loading" | "incomplete";
   mentionSelectedIndex: number;
   setMentionSelectedIndex: Dispatch<SetStateAction<number>>;
@@ -250,6 +257,8 @@ export function ChatComposer({
   setShowMentionMenu,
   mentionSuggestions,
   taskMentionFilter,
+  taskById,
+  pathRoot,
   connectMentionStatus,
   mentionSelectedIndex,
   setMentionSelectedIndex,
@@ -436,9 +445,22 @@ export function ChatComposer({
     isComposerTaskMentionFilter(taskMentionFilter)
       ? taskMentionFilter
       : undefined;
-  const { ready: taskIndexReady, entries: taskIndex } = useGroupTaskIndex(
-    selectedGroupId,
-    taskFilter !== undefined,
+  const draftTaskIds = useMemo(
+    () => (composerGroupSettled ? extractMessageTaskCandidateIds(composerText) : []),
+    [composerGroupSettled, composerText],
+  );
+  const {
+    ready: taskIndexReady,
+    entries: taskIndex,
+    byId: indexedTasksById,
+  } = useGroupTaskIndex(selectedGroupId, taskFilter !== undefined || draftTaskIds.length > 0);
+  const draftTaskTokens = useMemo<readonly MessageTaskToken[]>(
+    () =>
+      draftTaskIds.flatMap((id) => {
+        const task = indexedTasksById.get(id) ?? taskById?.get(id);
+        return task ? [{ id, muted: task.status === "done" || task.status === "archived" }] : [];
+      }),
+    [draftTaskIds, indexedTasksById, taskById],
   );
   const visibleMentions = useMemo(
     () =>
@@ -935,6 +957,11 @@ export function ChatComposer({
       : compactViewport
         ? t("messagePlaceholder")
         : t("messagePlaceholderDesktop");
+  const composerTextLayout = classNames(
+    "whitespace-pre-wrap break-words",
+    compactViewport ? "py-2" : "py-3",
+    showSuggestedUserMessage ? "pl-11 pr-4" : "px-4",
+  );
   const compact = Boolean(
     compactViewport &&
     selectedGroupId &&
@@ -1234,13 +1261,17 @@ export function ChatComposer({
                   <span>{compactRecipients}</span>
                 </button>
               ) : null}
-              {liveGroupMentionTokens.length || liveAgentMentionTokens.length ? (
+              {liveGroupMentionTokens.length ||
+              liveAgentMentionTokens.length ||
+              draftTaskTokens.length ? (
                 <ComposerMentionOverlay
                   text={composerText}
                   groupTokens={liveGroupMentionTokens}
                   agentTokens={liveAgentMentionTokens}
+                  taskTokens={draftTaskTokens}
+                  pathRoot={pathRoot}
                   scrollTop={composerScrollTop}
-                  compact={compactViewport}
+                  textLayout={composerTextLayout}
                   minHeight={expandedMinHeight}
                   maxHeight={expandedMaxHeight}
                   fontSize={composerFontSize}
@@ -1251,8 +1282,7 @@ export function ChatComposer({
                 ref={composerRef as RefObject<HTMLTextAreaElement>}
                 className={classNames(
                   "relative w-full bg-transparent border-none resize-none overflow-y-auto scrollbar-hide focus:outline-none focus:ring-0 focus-visible:shadow-none text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]",
-                  compactViewport ? "py-2" : "py-3",
-                  showSuggestedUserMessage ? "pl-11 pr-4" : "px-4",
+                  composerTextLayout,
                 )}
                 style={{
                   minHeight: compact

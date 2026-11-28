@@ -92,6 +92,40 @@ pub async fn run(client: &DaemonClient, home: &HomeLayout, args: ActorArgs) -> R
             )
             .await?
         }
+        ActorAction::Avatar {
+            actor_id,
+            group_id,
+            initials,
+            color,
+            image,
+            reset,
+            by,
+        } => {
+            let by = by
+                .or_else(|| std::env::var("CCCC_ACTOR_ID").ok())
+                .map(|by| by.trim().to_owned())
+                .filter(|by| !by.is_empty())
+                .unwrap_or_else(|| "user".into());
+            let mut args = json!({"group_id":group(home,group_id)?,"actor_id":actor_id,"by":by});
+            if reset {
+                args["mode"] = json!("default");
+            } else if let Some(image) = image {
+                // Relative to where the command runs, like `cccc send --file`; the daemon still
+                // keeps an agent inside its workspace.
+                let path = std::path::absolute(&image)?;
+                args["mode"] = json!("image");
+                args["path"] = json!(path.to_string_lossy());
+            } else {
+                args["mode"] = json!("badge");
+                if let Some(initials) = initials {
+                    args["initials"] = json!(initials);
+                }
+                if let Some(color) = color {
+                    args["color"] = json!(color);
+                }
+            }
+            call(client, "actor_avatar_update", args).await?
+        }
         ActorAction::Switch {
             actor_id,
             group_id,

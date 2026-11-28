@@ -275,19 +275,22 @@
   font-weight: 600;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-message-task] {
+:root[data-ui-style="lcd"] [data-lcd-scope] :is([data-message-task], [data-composer-task]) {
   --mention: var(--lcd-link);
-  color: var(--mention);
   background: color-mix(in oklab, var(--mention) 20%, var(--lcd-bg));
-  font-weight: 600;
-  cursor: pointer;
-  padding-inline: 0.15em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
 
-:root[data-ui-style="lcd"].dark [data-lcd-scope] [data-message-task] {
+:root[data-ui-style="lcd"].dark [data-lcd-scope] :is([data-message-task], [data-composer-task]) {
   background: color-mix(in oklab, var(--mention) 24%, var(--lcd-bg));
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-message-task] {
+  color: var(--mention);
+  font-weight: 600;
+  cursor: pointer;
+  padding-inline: 0.15em;
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-message-task]:is(:hover, :focus-visible) {
@@ -295,15 +298,26 @@
   text-underline-offset: 0.2em;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-message-task][data-status-tone="muted"] {
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  :is([data-message-task], [data-composer-task])[data-status-tone="muted"] {
   --mention: var(--lcd-dim);
-  color: var(--lcd-dim);
   background: color-mix(in oklab, var(--lcd-dim) 13%, var(--lcd-bg));
+}
+
+:root[data-ui-style="lcd"].dark
+  [data-lcd-scope]
+  :is([data-message-task], [data-composer-task])[data-status-tone="muted"] {
+  background: color-mix(in oklab, var(--lcd-dim) 16%, var(--lcd-bg));
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-message-task][data-status-tone="muted"] {
+  color: var(--mention);
   font-weight: 500;
 }
 
-:root[data-ui-style="lcd"].dark [data-lcd-scope] [data-message-task][data-status-tone="muted"] {
-  background: color-mix(in oklab, var(--lcd-dim) 16%, var(--lcd-bg));
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-composer-task][data-status-tone="muted"] {
+  color: transparent;
 }
 
 /* Browsers draw the player as a rounded, tinted pill; frame it like the file chips. */

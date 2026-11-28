@@ -5437,6 +5437,47 @@ Result:
 { group_id: string; actor_id: string; keys: string[] }
 ```
 
+#### `actor_avatar_update`
+
+Set one Actor's avatar: initials on a palette color, an image, or the runtime icon.
+
+Args:
+```ts
+{
+  group_id: string
+  actor_id: string
+  by?: string                          // default "user"
+  mode: "badge" | "image" | "default"
+  initials?: string                    // badge: 1–2 Unicode scalar values, no whitespace or control characters
+  color?: "slate" | "rust" | "amber" | "olive" | "teal" | "cobalt" | "plum" | "rose"
+  path?: string                        // image: file to read
+}
+```
+
+- `by` `"user"`, `"system"` or empty may change any Actor. An Actor may change only itself
+  (`by == actor_id`); any other caller fails with `permission_denied`. Like every operation on
+  the local socket, `by` is the caller's declaration, not a credential (§7.1); MCP sessions bound
+  by their host supply it from the binding.
+- `badge` stores `avatar_badge: { text, color }`. An omitted `initials` takes the first two
+  visible characters of the title, or of the Actor ID when the title is empty; an omitted `color`
+  is chosen deterministically from the Actor ID. Invalid initials or colors fail with
+  `invalid_args`.
+- `image` reads `path`, checks it (at most 2 MiB; PNG, JPEG, GIF, WebP, BMP, AVIF or ICO by its
+  leading bytes, so SVG and HTML are refused), stores it as a Group blob and sets
+  `avatar_asset_path`. For the user `path` MUST be absolute. For an Actor it is resolved against
+  that Actor's effective scope and MUST stay inside it; Web Model Actors, Actors running on a
+  paired computer and Actors without a scope fail with `missing_workspace`. Errors:
+  `avatar_too_large`, `avatar_unsupported_type`, `invalid_path`, `not_found`.
+- `default` clears both fields, returning to the runtime icon.
+
+An Actor holds an image or a badge, never both. Setting one clears the other, here and through
+`actor_update` and `actor_add`; a single save that sets both fails. The operation appends an
+`actor.update` event whose `patch` holds the fields this request set (the other field is cleared
+by the rule above), and returns `{ actor, event }`, where `actor` is the stored result. If the
+event cannot be appended, the Actor is restored and the operation fails. Messages an Actor sends carry `sender_avatar_badge` beside
+`sender_avatar_path`, so a message keeps the custom avatar its sender had; reply-request
+idempotency ignores both, like the other sender fields.
+
 #### Local native sessions
 
 Local sessions are same-OS-user sources connected to this `CCCC_HOME`, independent of Group membership. Source IDs are opaque routing identifiers, not credentials. Registration MUST NOT create Groups/Actors or change the global active Group. Native adapters MAY persist whitelisted lifecycle identity under `state/local_sessions/`; they MUST NOT scan or copy native conversation history. Current receive capability, rather than a loaded-thread cache or a stale MCP environment, determines directory presence.

@@ -1,4 +1,11 @@
-import type { Actor, ActorProfile, ActorProfileUsage } from "../../types";
+import type {
+  Actor,
+  ActorAvatarBadge,
+  ActorAvatarBadgeColor,
+  ActorProfile,
+  ActorProfileUsage,
+} from "../../types";
+import { normalizeAvatarBadge } from "../../utils/actorAvatarBadge";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
 import { getGroupBlobUrl } from "./groups";
 import {
@@ -95,12 +102,19 @@ function buildProfileDeleteQuery(opts?: ProfileDeleteOptions): string {
 
 export function actorWithAvatar(groupId: string, actor: Actor): Actor {
   const avatarUrl = getGroupBlobUrl(groupId, actor.avatar_asset_path || "");
+  const avatarBadge = normalizeAvatarBadge(actor.avatar_badge);
   const projected = { ...actor };
   if (avatarUrl) {
     projected.avatar_url = avatarUrl;
+    delete projected.avatar_badge;
+    projected.has_custom_avatar = true;
+  } else if (avatarBadge) {
+    delete projected.avatar_url;
+    projected.avatar_badge = avatarBadge;
     projected.has_custom_avatar = true;
   } else {
     delete projected.avatar_url;
+    delete projected.avatar_badge;
     delete projected.has_custom_avatar;
   }
   return projected;
@@ -157,6 +171,7 @@ export async function addActor(
     defaultScopeKey?: string;
     capabilityAutoload?: string[];
     capabilityHidden?: string[];
+    avatarBadge?: ActorAvatarBadge | null;
   },
 ) {
   invalidateGroupActorsReads(groupId);
@@ -180,6 +195,7 @@ export async function addActor(
         capability_hidden: Array.isArray(options?.capabilityHidden) ? options.capabilityHidden : [],
         title: options?.title || "",
         default_scope_key: options?.defaultScopeKey || "",
+        ...(options?.avatarBadge ? { avatar_badge: options.avatarBadge } : {}),
         by: "user",
       }),
     });
@@ -239,6 +255,25 @@ export async function uploadActorAvatar(groupId: string, actorId: string, file: 
     return await apiForm<{ actor: Actor }>(
       `/api/v1/groups/${encodeURIComponent(groupId)}/actors/${encodeURIComponent(actorId)}/avatar`,
       form,
+    );
+  } finally {
+    invalidateGroupActorsReads(groupId, false);
+  }
+}
+
+export async function setActorAvatarBadge(
+  groupId: string,
+  actorId: string,
+  payload: { initials?: string; color?: ActorAvatarBadgeColor },
+) {
+  invalidateGroupActorsReads(groupId, false);
+  const body: Record<string, string> = {};
+  if (payload.initials !== undefined) body.initials = payload.initials;
+  if (payload.color !== undefined) body.color = payload.color;
+  try {
+    return await apiJson<{ actor: Actor }>(
+      `/api/v1/groups/${encodeURIComponent(groupId)}/actors/${encodeURIComponent(actorId)}/avatar`,
+      { method: "PUT", body: JSON.stringify(body) },
     );
   } finally {
     invalidateGroupActorsReads(groupId, false);

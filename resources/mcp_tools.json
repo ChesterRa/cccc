@@ -2894,6 +2894,58 @@
     }
   },
   {
+    "name": "cccc_actor_avatar",
+    "description": "Change your own avatar in this Group: mode=badge shows one or two characters on a palette color (initials default to the first two characters of your title, color to one picked from your ID); mode=image uses a PNG, JPEG, GIF, WebP, BMP, AVIF or ICO file of at most 2 MiB from your workspace on this computer; mode=default returns to the runtime icon. You can only change your own avatar.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "group_id": {
+          "type": "string",
+          "description": "Working group ID (optional if CCCC_GROUP_ID is set)"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "badge",
+            "image",
+            "default"
+          ]
+        },
+        "initials": {
+          "type": "string",
+          "description": "mode=badge: one or two characters, such as Fe."
+        },
+        "color": {
+          "type": "string",
+          "enum": [
+            "slate",
+            "rust",
+            "amber",
+            "olive",
+            "teal",
+            "cobalt",
+            "plum",
+            "rose"
+          ],
+          "description": "mode=badge: palette color."
+        },
+        "path": {
+          "type": "string",
+          "description": "mode=image: image file, relative to or inside your workspace."
+        }
+      },
+      "required": [
+        "mode"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "cccc_headless",
     "description": "Headless runner control: action=status|set_status. A bound session reads or updates only its own status. To check another member, use cccc_actor(action=\"list\") and look at that member's effective_working_state and effective_working_reason.",
     "inputSchema": {

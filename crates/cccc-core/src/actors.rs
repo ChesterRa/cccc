@@ -200,6 +200,11 @@ pub fn add(group: &mut GroupDoc, mut actor: Actor) -> io::Result<Actor> {
             "internal actors cannot use web_model runtime",
         ));
     }
+    let (image_set, badge_set) = (
+        !actor.avatar_asset_path.is_empty(),
+        actor.avatar_badge.is_some(),
+    );
+    settle_avatar(&mut actor, image_set, badge_set)?;
     actor.role = None;
     actor.generation = uuid::Uuid::new_v4().to_string();
     actor.capability_autoload = dedupe(actor.capability_autoload);
@@ -248,6 +253,14 @@ pub fn update(
     }
     object.insert("updated_at".into(), Value::String(utc_now()));
     let mut actor: Actor = serde_json::from_value(value).map_err(io::Error::other)?;
+    let image_set = patch
+        .get("avatar_asset_path")
+        .and_then(Value::as_str)
+        .is_some_and(|path| !path.is_empty());
+    let badge_set = patch
+        .get("avatar_badge")
+        .is_some_and(|badge| !badge.is_null());
+    settle_avatar(&mut actor, image_set, badge_set)?;
     let current = &group.actors[index];
     if !current.external_session_id.is_empty()
         && (actor.runtime != current.runtime
@@ -272,6 +285,26 @@ pub fn update(
     group.actors[index] = actor.clone();
     actor.role = effective_role(group, actor_id);
     Ok(actor)
+}
+
+/// A member shows either an image or a badge. A save that sets one clears the other; a save
+/// that sets both at once is refused, as is a badge outside the rules.
+fn settle_avatar(actor: &mut Actor, image_set: bool, badge_set: bool) -> io::Result<()> {
+    if image_set && badge_set {
+        return Err(io::Error::other(
+            "an avatar is either an image or initials, not both",
+        ));
+    }
+    if image_set {
+        actor.avatar_badge = None;
+    }
+    // Only a badge this save sets is checked: a stored one must not block start, stop or
+    // other edits of the member.
+    if badge_set && let Some(badge) = actor.avatar_badge.take() {
+        actor.avatar_badge = Some(crate::avatar::validate_badge(&badge).map_err(io::Error::other)?);
+        actor.avatar_asset_path.clear();
+    }
+    Ok(())
 }
 
 pub fn remove(group: &mut GroupDoc, actor_id: &str) -> io::Result<Actor> {

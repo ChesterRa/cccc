@@ -1,12 +1,11 @@
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
+use cccc_core::avatar::{AvatarError, MAX_AVATAR_BYTES};
 use serde_json::{Value, json};
 
 use crate::AppState;
 use crate::api::{ApiError, ApiResult, body_object, call, format_byte_limit, object};
-
-const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -16,7 +15,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/api/v1/groups/{group_id}/actors/{actor_id}/avatar",
-            get(avatar_get).post(avatar_upload).delete(avatar_clear),
+            get(avatar_get)
+                .post(avatar_upload)
+                .put(avatar_badge)
+                .delete(avatar_clear),
         )
         .layer(DefaultBodyLimit::max(MAX_AVATAR_BYTES + 64 * 1024))
 }
@@ -106,9 +108,38 @@ async fn avatar_upload(
     if data.is_empty() {
         return Err(ApiError::bad("avatar file is required"));
     }
+    // Checked before storing, so a refused file leaves no blob behind.
+    match cccc_core::avatar::validate_image(&data) {
+        Ok(_) => {}
+        Err(AvatarError::TooLarge) => return Err(avatar_too_large()),
+        Err(error) => {
+            return Err(ApiError::bad_code(
+                error.code(),
+                error.to_string(),
+                json!({"accepted": ["PNG", "JPEG", "GIF", "WebP", "BMP", "AVIF", "ICO"]}),
+            ));
+        }
+    }
     let blob = cccc_core::blobs::store(&state.home, &group_id, &data)
         .map_err(|error| ApiError::bad(error.to_string()))?;
     call(&state,"actor_update",object(json!({"group_id":group_id,"actor_id":actor_id,"avatar_asset_path":blob.path,"by":"user"}))).await
+}
+
+/// Initials on a palette colour: `{initials?, color?}`; what is left out comes from the member.
+async fn avatar_badge(
+    State(state): State<AppState>,
+    Path((group_id, actor_id)): Path<(String, String)>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let body = body_object(body)?;
+    let mut args =
+        object(json!({"group_id":group_id,"actor_id":actor_id,"mode":"badge","by":"user"}));
+    for key in ["initials", "color"] {
+        if let Some(value) = body.get(key) {
+            args.insert(key.into(), value.clone());
+        }
+    }
+    call(&state, "actor_avatar_update", args).await
 }
 
 async fn avatar_clear(
@@ -117,8 +148,8 @@ async fn avatar_clear(
 ) -> ApiResult {
     call(
         &state,
-        "actor_update",
-        object(json!({"group_id":group_id,"actor_id":actor_id,"avatar_asset_path":"","by":"user"})),
+        "actor_avatar_update",
+        object(json!({"group_id":group_id,"actor_id":actor_id,"mode":"default","by":"user"})),
     )
     .await
 }

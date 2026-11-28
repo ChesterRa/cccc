@@ -261,6 +261,10 @@ pub struct Actor {
     pub internal_kind: Option<String>,
     #[serde(default)]
     pub avatar_asset_path: String,
+    /// Initials on a palette colour, shown instead of the runtime icon. Never set together with
+    /// `avatar_asset_path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_badge: Option<ActorAvatarBadge>,
     #[serde(default)]
     pub profile_id: String,
     #[serde(default = "global_scope")]
@@ -277,6 +281,18 @@ pub struct Actor {
     #[serde(default)]
     pub updated_at: String,
 }
+
+/// One or two characters on one of the palette colours (`ACTOR_AVATAR_COLORS`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActorAvatarBadge {
+    pub text: String,
+    pub color: String,
+}
+
+/// The palette an avatar badge may use; the Web defines each colour for light and dark.
+pub const ACTOR_AVATAR_COLORS: &[&str] = &[
+    "slate", "rust", "amber", "olive", "teal", "cobalt", "plum", "rose",
+];
 
 impl Actor {
     #[must_use]
@@ -302,6 +318,7 @@ impl Actor {
             external_session_id: String::new(),
             internal_kind: None,
             avatar_asset_path: String::new(),
+            avatar_badge: None,
             profile_id: String::new(),
             profile_scope: global_scope(),
             profile_owner: String::new(),

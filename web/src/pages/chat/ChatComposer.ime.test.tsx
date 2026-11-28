@@ -173,11 +173,11 @@ async function render(
   return host.querySelector("textarea")!;
 }
 
-async function type(textarea: HTMLTextAreaElement, value: string) {
+async function type(textarea: HTMLTextAreaElement, value: string, input: InputEventInit = {}) {
   const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
   await act(async () => {
     setValue.call(textarea, value);
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    textarea.dispatchEvent(new InputEvent("input", { ...input, bubbles: true }));
   });
 }
 
@@ -254,7 +254,6 @@ it("leaves Group options during composition, then inserts a selected task as pla
   await act(async () =>
     textarea.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })),
   );
-  expect(taskIndex).toHaveBeenLastCalledWith("g", false);
   expect(options()).toEqual(["#T5 Group"]);
   await act(async () =>
     textarea.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })),
@@ -265,6 +264,45 @@ it("leaves Group options during composition, then inserts a selected task as pla
   expect(composerText()).toBe("Check T005 ");
   expect(useComposerStore.getState().composerGroupMentionTokens).toEqual([]);
   expect(spies.send).not.toHaveBeenCalled();
+});
+
+it("scrolls the task backdrop with the textarea and keeps unknown IDs plain", async () => {
+  const draft = "A long draft\n".repeat(20) + "关于 T005：T999";
+  const textarea = await render(draft);
+  expect(taskIndex).toHaveBeenLastCalledWith("g", true);
+  const mirror = host.querySelector<HTMLElement>("[data-composer-mention-overlay]")!;
+  expect(mirror.textContent).toBe(draft);
+  expect(mirror.querySelector("[data-composer-task]")?.textContent).toBe("T005");
+  expect(mirror.querySelectorAll("[data-composer-task]")).toHaveLength(1);
+  await act(async () => {
+    textarea.scrollTop = 64;
+    textarea.dispatchEvent(new Event("scroll"));
+  });
+  expect(mirror.firstElementChild?.getAttribute("style")).toContain("translateY(-64px)");
+  expect(textarea.value).toBe(draft);
+});
+
+it("leaves composition and undo to the native textarea while showing a task backdrop", async () => {
+  const textarea = await render("关于 T005：");
+  expect(host.querySelector("[data-composer-task]")?.textContent).toBe("T005");
+  await act(async () =>
+    textarea.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })),
+  );
+  await type(textarea, "关于 T005：正在核对", {
+    inputType: "insertCompositionText",
+    isComposing: true,
+  });
+  expect(textarea.value).toBe("关于 T005：正在核对");
+  expect(composerText()).toBe(textarea.value);
+  expect(await press(textarea, "Enter", { isComposing: true })).toBe(false);
+  expect(spies.send).not.toHaveBeenCalled();
+  await act(async () =>
+    textarea.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })),
+  );
+  expect(await press(textarea, "z", { ctrlKey: true })).toBe(false);
+  await type(textarea, "", { inputType: "historyUndo" });
+  expect(composerText()).toBe("");
+  expect(host.querySelector("[data-composer-task]")).toBeNull();
 });
 
 it("blocks a bare task prefix on the button and shortcut but lets an attachment through", async () => {

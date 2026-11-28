@@ -411,7 +411,7 @@ the task's details. A finished task's ID is dimmed. IDs inside code, links and f
 messages copied in from another Group, stay plain. To mention a task, type `#` in the composer: the
 Group's most recent open tasks are listed below the Groups, and typing `T9` or a keyword from a title
 narrows the list (the search ends at a space). Choosing one inserts its ID as plain text. `#` followed only by digits, as in
-`PR #233`, lists no tasks.
+`PR #233`, lists no tasks. Known task IDs use the same highlight tint while you type in the composer.
 
 **A task's conversation.** Choose **View conversation** in a task's details, and the chat shows
 only that task's messages. The filters make way for a bar that names
@@ -1240,6 +1240,33 @@ Switch to **Terminals** for the paged multi-Agent view, or open one Agent's
 inspector from its entry. Runtime restart and session-reset actions have different
 semantics; use the action's explanation before discarding a session.
 Use the Runtime terminal's native scrolling to review earlier output.
+
+### Agent avatars
+
+When creating or editing an Agent, choose one of three avatar modes:
+
+- **Default**: shows the Agent's runtime icon.
+- **Initials**: shows 1–2 visible characters on one of eight palette colours
+  tuned for both light and dark themes. The form starts with the first two
+  visible characters of the Agent's display name (or ID) and a colour picked
+  from its ID, and you can edit either before applying.
+- **Image**: upload a PNG, JPEG, GIF, WebP, BMP, AVIF or ICO image up to 2 MiB
+  (SVG is not supported). Uploads are checked against supported image
+  signatures before being stored.
+
+Avatar changes apply immediately without restarting the Agent. Messages sent in
+a Group while an Agent has a custom avatar (an uploaded image or an initials
+badge) retain that snapshot in chat history; messages sent while the Agent used
+the default runtime icon follow its current avatar.
+
+Agents running on this instance can also change their own avatar without calling
+local Web HTTP write routes: find the on-demand `cccc_actor_avatar` tool with
+`cccc_capability_search` (for example with `"avatar"`) and enable and run it in
+one call with `cccc_capability_use`, or use `cccc actor avatar` from the CLI.
+Agents can change only their own avatar. Web Model agents have no local
+workspace, so they can set an initials badge or reset to default; image uploads
+for them, and all avatar changes for sessions on paired computers, are managed
+on the host Web UI or CLI.
 
 ### Claude workspace trust
 

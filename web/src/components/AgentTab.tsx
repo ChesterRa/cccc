@@ -842,6 +842,7 @@ export function AgentTab({
               <span aria-hidden="true">
                 <ActorAvatar
                   avatarUrl={actor.avatar_url || undefined}
+                  avatarBadge={actor.avatar_badge || undefined}
                   runtime={actor.runtime}
                   title={actor.title || actor.id}
                   isDark={isDark}
@@ -923,6 +924,7 @@ export function AgentTab({
             <div className="relative flex-shrink-0">
               <ActorAvatar
                 avatarUrl={actor.avatar_url || undefined}
+                avatarBadge={actor.avatar_badge || undefined}
                 runtime={actor.runtime}
                 title={actor.title || actor.id}
                 isDark={isDark}

@@ -44,6 +44,7 @@ import {
   getSenderDisplayName,
 } from "./messageBubble/model";
 import { ActorAvatar } from "./ActorAvatar";
+import { normalizeAvatarBadge } from "../utils/actorAvatarBadge";
 import { formatEventLine, mayContainMarkdown } from "./messageBubble/helpers";
 import { AgentStateTooltip } from "./messageBubble/AgentStateTooltip";
 import { MessageContent } from "./messageBubble/MessageContent";
@@ -275,6 +276,10 @@ export const MessageBubble = memo(
       typeof msgData?.sender_avatar_path === "string"
         ? String(msgData.sender_avatar_path || "").trim()
         : "";
+    const senderSnapshotAvatarBadge = useMemo(
+      () => normalizeAvatarBadge(msgData?.sender_avatar_badge),
+      [msgData?.sender_avatar_badge],
+    );
     const displayedMessageMode = projectMessageMode(msgData);
     const replyRequested = displayedMessageMode === "request_reply";
     // With 'Waiting for you' indicators off, a request to the user reads as an
@@ -590,12 +595,27 @@ export const MessageBubble = memo(
       senderSnapshotTitle,
       t,
     ]);
-    const senderAvatarUrl = useMemo(() => {
-      return (
-        buildSenderAvatarUrl(blobGroupId, senderSnapshotAvatarPath) ||
-        String(senderActor?.avatar_url || "").trim()
-      );
-    }, [blobGroupId, senderActor?.avatar_url, senderSnapshotAvatarPath]);
+    const { senderAvatarUrl, senderAvatarBadge } = useMemo(() => {
+      const snapshotAvatarUrl = buildSenderAvatarUrl(blobGroupId, senderSnapshotAvatarPath);
+      const hasEventAvatarSnapshot = Boolean(snapshotAvatarUrl || senderSnapshotAvatarBadge);
+      return {
+        senderAvatarUrl: snapshotAvatarUrl
+          ? snapshotAvatarUrl
+          : hasEventAvatarSnapshot
+            ? ""
+            : String(senderActor?.avatar_url || "").trim(),
+        senderAvatarBadge: snapshotAvatarUrl
+          ? null
+          : senderSnapshotAvatarBadge ||
+            (hasEventAvatarSnapshot ? null : normalizeAvatarBadge(senderActor?.avatar_badge)),
+      };
+    }, [
+      blobGroupId,
+      senderActor?.avatar_badge,
+      senderActor?.avatar_url,
+      senderSnapshotAvatarBadge,
+      senderSnapshotAvatarPath,
+    ]);
     const senderRuntime = senderSnapshotRuntime || String(senderActor?.runtime || "").trim();
     const sourceLabel = useMemo(() => {
       if (msgData?.src_instance_id)
@@ -885,6 +905,7 @@ export const MessageBubble = memo(
               {isUserMessage ? null : (
                 <ActorAvatar
                   avatarUrl={senderAvatarUrl || undefined}
+                  avatarBadge={senderAvatarBadge || undefined}
                   runtime={senderRuntime || undefined}
                   title={senderDisplayName}
                   isDark={isDark}

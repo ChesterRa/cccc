@@ -1713,6 +1713,8 @@ export function ChatTab({
                         taskMentionFilter={
                           mentionKind === "group" ? (mentionFilter ?? "") : undefined
                         }
+                        taskById={taskById}
+                        pathRoot={messagePaths?.rootPath}
                         isSmallScreen={isSmallScreen}
                         keepExpanded={mobileAppHeaderReserved}
                         selectedGroupId={selectedGroupId}

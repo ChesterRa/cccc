@@ -176,6 +176,7 @@ export const BUILTIN_CAPABILITY_DESCRIPTION_KEYS: ReadonlyMap<string, string> = 
   ["pack:headless-notify", "capabilityCenter.builtin.headlessNotify"],
   ["pack:diagnostics", "capabilityCenter.builtin.workspaceUtilities"],
   ["pack:capability-admin", "capabilityCenter.builtin.capabilityAdmin"],
+  ["pack:actor-avatar", "capabilityCenter.builtin.actorAvatar"],
 ]);
 
 export function capabilityCenterDescription(

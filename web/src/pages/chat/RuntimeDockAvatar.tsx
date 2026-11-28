@@ -23,6 +23,7 @@ export function RuntimeDockAvatar({
     <>
       <ActorAvatar
         avatarUrl={item.actor.avatar_url || undefined}
+        avatarBadge={item.actor.avatar_badge || undefined}
         runtime={item.runtime}
         title={item.actorLabel}
         isDark={isDark}

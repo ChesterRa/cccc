@@ -240,6 +240,7 @@ export type ChatMessageData = {
   sender_title?: string;
   sender_runtime?: string;
   sender_avatar_path?: string;
+  sender_avatar_badge?: ActorAvatarBadge | null;
   source_platform?: string;
   source_user_id?: string;
   source_user_name?: string;
@@ -351,6 +352,18 @@ export type WebModelDeliveryStatusPayload = {
 
 export type RuntimeMode = "default" | "acp";
 
+export type ActorAvatarBadgeColor =
+  | "slate"
+  | "rust"
+  | "amber"
+  | "olive"
+  | "teal"
+  | "cobalt"
+  | "plum"
+  | "rose";
+
+export type ActorAvatarBadge = { text: string; color: ActorAvatarBadgeColor };
+
 export type Actor = {
   /** User-owned native runtime; CCCC manages collaboration access only. */
   external_session_id?: string;
@@ -364,6 +377,7 @@ export type Actor = {
   title?: string;
   model_label?: string;
   avatar_asset_path?: string;
+  avatar_badge?: ActorAvatarBadge | null;
   avatar_url?: string | null;
   has_custom_avatar?: boolean;
   enabled?: boolean;

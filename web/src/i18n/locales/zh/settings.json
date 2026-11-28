@@ -404,7 +404,8 @@
       "contextDelegation": "让智能体以任务加关联消息的方式委派工作，并批量修改共享上下文。",
       "headlessNotify": "让无终端运行的智能体汇报自己的状态，并让智能体发送系统通知。",
       "workspaceUtilities": "让智能体只读查看工作区、发布到展示区，以及读取终端输出和日志。",
-      "capabilityAdmin": "让智能体在权限范围内查看、启用、安装、导入、阻止和卸载能力。"
+      "capabilityAdmin": "让智能体在权限范围内查看、启用、安装、导入、阻止和卸载能力。",
+      "actorAvatar": "让智能体修改自己的头像：设置 1–2 个字的徽章、使用工作区图片，或恢复默认运行时图标。"
     },
     "searchPlaceholder": "搜索 capability id、名称、来源、标签或工具...",
     "typeFilter": "类型筛选",

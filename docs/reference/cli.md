@@ -302,7 +302,17 @@ cccc actor remove <actor_id>       # Remove actor
 cccc actor update <actor_id> --scope /path/to/project
 cccc actor update <actor_id> --model-label "gpt-5-codex"   # An empty value clears it
 cccc actor secrets <actor_id> ...  # Manage runtime-only secrets
+cccc actor avatar <actor_id> --initials Fe --color amber   # Initials on a palette color
+cccc actor avatar <actor_id> --image ./fe.png              # PNG, JPEG, GIF, WebP, BMP, AVIF or ICO, at most 2 MiB
+cccc actor avatar <actor_id> --reset                       # Back to the runtime icon
 ```
+
+`cccc actor avatar` with no option shows the first two characters of the agent's
+title on a color chosen from its ID. The colors are `slate`, `rust`, `amber`,
+`olive`, `teal`, `cobalt`, `plum` and `rose`. Run from an agent's shell, it acts
+for that agent (`CCCC_ACTOR_ID`), which may change only its own avatar and use
+only an image inside its workspace. `--by user` is for the person operating
+this computer; like every local CLI call it is a declaration, not a credential.
 
 Agent scope arguments are project paths at the CLI boundary. CCCC resolves them
 to the attached scope key before persistence.

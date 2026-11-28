@@ -118,6 +118,13 @@ pub fn all() -> Vec<Capability> {
             &["cccc_space"],
             &["space", "notebooklm", "knowledge"],
         ),
+        // Alone in its pack: recalling it must not bind the Group and Runtime tools.
+        pack(
+            "pack:actor-avatar",
+            "Member Avatar",
+            &["cccc_actor_avatar"],
+            &["avatar", "actor", "badge"],
+        ),
         pack(
             "pack:automation",
             "Automation",

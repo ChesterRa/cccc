@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import {
   type Actor,
+  type ActorAvatarBadge,
   type ActorProfile,
   isWebModelRuntime,
   RUNTIME_INFO,
@@ -11,6 +12,7 @@ import {
 } from "../../types";
 import * as api from "../../services/api";
 import { useGroupStore, useUIStore } from "../../stores";
+import { sameAvatarBadge } from "../../utils/actorAvatarBadge";
 import { actorProfileIdentityKey, actorProfileMatchesRef } from "../../utils/actorProfiles";
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
 import { formatDaemonError } from "../../utils/daemonErrorText";
@@ -758,11 +760,13 @@ export function useAppModalActorActions(args: {
     // secret edits belong to the open draft.
     if (
       editingActor.avatar_url !== latest.avatar_url ||
+      !sameAvatarBadge(editingActor.avatar_badge, latest.avatar_badge) ||
       editingActor.has_custom_avatar !== latest.has_custom_avatar
     ) {
       setEditingActor({
         ...editingActor,
         avatar_url: latest.avatar_url,
+        avatar_badge: latest.avatar_badge,
         has_custom_avatar: latest.has_custom_avatar,
       });
     }
@@ -960,6 +964,7 @@ export function useAppModalActorActions(args: {
     runtimeMode?: "default" | "acp",
     defaultScopeKey = "",
     environment?: ActorSecretSaveChanges,
+    avatarBadge?: ActorAvatarBadge | null,
   ): Promise<boolean> => {
     if (!selectedGroupId) return false;
     const creationGroupId = selectedGroupId;
@@ -1015,11 +1020,13 @@ export function useAppModalActorActions(args: {
               profileOwner: String(selectedProfile?.owner_id || "").trim() || undefined,
               capabilityAutoload,
               defaultScopeKey,
+              ...(!avatarFile && avatarBadge ? { avatarBadge } : {}),
             }
           : {
               capabilityAutoload,
               defaultScopeKey,
               ...(supportsAcpMode(newActorRuntime) ? { runtimeMode } : {}),
+              ...(!avatarFile && avatarBadge ? { avatarBadge } : {}),
             },
       );
       if (!resp.ok) {
