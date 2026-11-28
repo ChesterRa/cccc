@@ -37,3 +37,21 @@
     animation: none;
   }
 }
+
+/* A newly opened conversation stays veiled while it draws, measures and moves to its place,
+   then shows once where it will stay (useOpeningVeil). The veil is on the scrolling list
+   only; the page around it does not blink. */
+:root[data-ui-style="preview"] .chat-message-view > .chat-reading-scroller {
+  transition: opacity var(--preview-motion-fast) var(--preview-ease-out);
+}
+
+:root[data-ui-style="preview"] .chat-message-view[data-chat-view-opening] > .chat-reading-scroller {
+  opacity: 0;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui-style="preview"] .chat-message-view > .chat-reading-scroller {
+    transition: none;
+  }
+}

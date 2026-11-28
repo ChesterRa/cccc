@@ -211,10 +211,13 @@ export function SortableGroupItem({
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={classNames(
-                "text-sm truncate",
+                // One weight for every row: a name that turned bold when chosen changed width,
+                // so the row's text shifted on every switch. The chosen row is told apart by
+                // its colour and its background.
+                "text-sm font-medium truncate",
                 isActive
-                  ? "font-semibold text-[rgb(35,36,37)] dark:text-white"
-                  : "font-normal text-[var(--color-text-primary)] group-hover/item:text-[var(--color-text-primary)]",
+                  ? "text-[rgb(35,36,37)] dark:text-white"
+                  : "text-[var(--color-text-secondary)] group-hover/item:text-[var(--color-text-primary)]",
               )}
               title={group.title || gid}
             >

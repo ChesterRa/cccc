@@ -37,6 +37,7 @@ import { useScrollAnchorRestoration as useAnchorRestoration } from "./virtualMes
 import { useInitialMessageScroll } from "./virtualMessageList/useInitialMessageScroll";
 import { getReadingFocus, useReadingEngagement } from "./virtualMessageList/useReadingEngagement";
 import { useMarginWheel } from "./virtualMessageList/useMarginWheel";
+import { useOpeningVeil } from "./virtualMessageList/useOpeningVeil";
 import { useMessageTailAutoFollow } from "./virtualMessageList/useMessageTailAutoFollow";
 import { usePendingReplyFollow } from "./virtualMessageList/usePendingReplyFollow";
 import { cacheMessageRowHeight } from "./virtualMessageList/rowHeightCache";
@@ -1411,6 +1412,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     isLoadingHistory ||
     (!contextWindow && !hasMoreHistory && !shortForHistory);
   const nonVirtualTopMargin = getNonVirtualMessageListTopMargin({ topInset });
+  const opening = useOpeningVeil(parentRef, displayMessages.length === 0 && isLoadingHistory);
   const scrollLatestLabel = t("scrollToBottom");
   const unreadDisplayCount = chatUnreadCount > 99 ? "99+" : String(chatUnreadCount);
   const unreadLabel =
@@ -1422,7 +1424,12 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     <div
       className={`${CHAT_MESSAGE_VIEW_CLASS} relative flex-1 min-h-0 flex flex-col overflow-hidden`}
       // A view change waits for this before it shows the new messages.
-      {...{ [CHAT_VIEW_SETTLED_ATTRIBUTE]: displayMessages.length > 0 || !isLoadingHistory }}
+      {...{
+        [CHAT_VIEW_SETTLED_ATTRIBUTE]:
+          (displayMessages.length > 0 || !isLoadingHistory) && !opening,
+      }}
+      // Veiled until the newly opened view has stopped moving (previewMotion.css).
+      data-chat-view-opening={opening || undefined}
     >
       <div
         ref={(el) => {
