@@ -1,5 +1,6 @@
 import {
   getDisplayedTaskView,
+  useDisplayedTaskView,
   useEndTaskViewOnGroupChange,
   useTaskView,
 } from "../features/taskView/taskViewStore";
@@ -224,9 +225,12 @@ export function useChatTab({
   const taskView = useTaskView(selectedGroupId);
   useEndTaskViewOnGroupChange(selectedGroupId);
   const taskViewPrefix = useCallback((taskId: string) => t("taskViewPrefill", { taskId }), [t]);
+  // The prefix follows the view on screen: a message's context window hides the task's
+  // conversation, so a draft started there must not carry the task's number.
+  const displayedTaskView = useDisplayedTaskView(selectedGroupId);
   const { prefixOnlyDraft, refillAfterSend } = useTaskViewPrefill(
     selectedGroupId,
-    taskView,
+    displayedTaskView,
     !webReadOnly,
     taskViewPrefix,
   );

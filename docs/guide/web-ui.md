@@ -154,7 +154,10 @@ An answer already being sent keeps its form until it is confirmed, so it can be 
 A question's options can take a note: after you choose one, **+ Add a note (optional)** beside
 **Send answer** opens a box, and the requester receives your choice and your words in one reply.
 A blank note sends the choice alone; **Other** keeps its own box, and switching between them keeps
-what you wrote in each. Browser
+what you wrote in each. When a member is removed, the Group closes the unanswered parts of the
+requests it sent there; a question for you shows that the requester was removed, and a request to
+another member shows it as cancelled. A question left waiting by an earlier removal, whose requester
+is no longer in the Group, offers **Close**. Browser
 notifications keep their own switch under Settings → This instance → Notifications. The indicators show by default;
 the choice is saved in this browser.
 In the Pixel style, **Message area width** under Appearance sets how wide the conversation runs on
@@ -424,8 +427,9 @@ shows its most recent ones and says so. An empty draft in this view starts with 
 (`Re T98: `), which you can edit or delete; while it holds only that start and no file, it cannot
 be sent. The ID in the text is what ties a message to the task: a message you send without it,
 other than a reply within the task's thread, is not shown in the view, and CCCC says so. The view is not saved: it ends when you exit, switch Groups
-or reload, and your filters are as you left them. A read-only exhibit opens the task's details
-instead.
+or reload, and your filters are as you left them. Opening a message's context, from search or a
+link, covers the view; an untouched start leaves the draft then and returns with the view. A
+read-only exhibit does not offer **View conversation**.
 
 Changing a filter keeps your place. If you were reading earlier messages, the message you were
 reading travels with you: the last one you clicked, tapped or reached with Tab while it remains on

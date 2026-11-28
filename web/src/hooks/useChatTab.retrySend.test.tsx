@@ -15,6 +15,7 @@ vi.mock("../services/api", () => ({
   sendCrossGroupMessage: vi.fn(),
   searchChatMessages: vi.fn(),
   fetchTasksByIds: vi.fn(),
+  fetchMessageWindow: vi.fn(),
 }));
 vi.mock("./useSlashCommandState", () => ({
   useSlashCommandState: () => ({ items: [], loading: false }),
@@ -139,6 +140,36 @@ it("keeps an edited prefix and clears an untouched one when the view ends", asyn
   expect(chat.prefixOnlyDraft).toBe(false);
   await act(async () => useTaskViewStore.getState().close());
   expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+});
+
+it("takes back an untouched prefix when a message's context window covers the task's view", async () => {
+  // The window's read stays pending: the window is on screen while it loads.
+  vi.mocked(api.fetchMessageWindow).mockReturnValue(new Promise(() => {}));
+  vi.mocked(api.sendMessage).mockImplementation(acceptedText("from the window"));
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+  await act(async () => {
+    void useGroupStore.getState().openChatWindow("g-a", "unrelated-event");
+  });
+  expect(useComposerStore.getState().composerText).toBe("");
+  expect(chat.prefixOnlyDraft).toBe(false);
+
+  // What the user types there is sent as written. Sending closes the window, which shows the
+  // task's view again, so the next empty draft starts with the task's number once more.
+  await send("from the window");
+  expect(vi.mocked(api.sendMessage).mock.calls[0][1]).toBe("from the window");
+  expect(useGroupStore.getState().chatByGroup["g-a"]?.chatWindow).toBeFalsy();
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+});
+
+it("keeps an edited draft when a message's context window covers the task's view", async () => {
+  vi.mocked(api.fetchMessageWindow).mockReturnValue(new Promise(() => {}));
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  await act(async () => useComposerStore.getState().setComposerText("taskViewPrefill and more"));
+  await act(async () => {
+    void useGroupStore.getState().openChatWindow("g-a", "unrelated-event");
+  });
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill and more");
 });
 
 it("leaves a draft the user already started untouched on entering the view", async () => {

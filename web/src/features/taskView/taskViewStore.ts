@@ -52,7 +52,22 @@ export function getDisplayedTaskView(groupId: string): TaskView | null {
   return getTaskView(groupId);
 }
 
-/** Both entry points leave other chat surfaces before activating a task filter. */
+/**
+ * The task view while its conversation is on screen, as `getDisplayedTaskView` decides, kept up
+ * to date: a message's context window or another surface over the chat hides the view.
+ */
+export function useDisplayedTaskView(groupId: string): TaskView | null {
+  const view = useTaskView(groupId);
+  const shown = useGroupStore(
+    (state) =>
+      state.selectedGroupId === groupId &&
+      state.chatByGroup[groupId]?.chatWindow?.groupId !== groupId,
+  );
+  const visible = useUIStore((state) => !state.webReadOnly && groupMessagesVisible(groupId, state));
+  return view && shown && visible ? view : null;
+}
+
+/** Opening a task's conversation leaves other chat surfaces before the view starts. */
 export function openTaskConversation(groupId: string, taskId: string, title = "") {
   const groups = useGroupStore.getState();
   const ui = useUIStore.getState();

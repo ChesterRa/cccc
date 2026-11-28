@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { hasComposerDraft, useComposerStore } from "../../stores/useComposerStore";
 import type { ReplyTarget } from "../../types";
 import type { TaskView } from "./taskViewStore";
-import { getTaskView } from "./taskViewStore";
+import { getDisplayedTaskView } from "./taskViewStore";
 
 function isRemoteReply(target: ReplyTarget): boolean {
   return (
@@ -99,7 +99,7 @@ export function useTaskViewPrefill(
 
   const refillAfterSend = useCallback(
     (sentGroupId: string, sentTaskId: string) => {
-      if (!enabled || getTaskView(sentGroupId)?.taskId !== sentTaskId) return;
+      if (!enabled || getDisplayedTaskView(sentGroupId)?.taskId !== sentTaskId) return;
       if (composerTakesPrefill(sentGroupId)) write(sentGroupId, sentTaskId);
     },
     [enabled, write],
