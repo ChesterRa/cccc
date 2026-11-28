@@ -216,3 +216,15 @@
     height: 1.5rem;
   }
 }
+
+/* A filtered view offers "Show in chat" once per message. Where the hover bar under the
+   message carries it (a fine pointer and a column wide enough for the bar, the same
+   conditions that show the bar in chatMessage.css), the chip after the time is dropped;
+   on touch and in a narrow column there is no bar, so the chip stays. */
+@media (hover: hover) and (pointer: fine) {
+  @container messages (width >= 28rem) {
+    :root[data-ui-style="preview"] .lcd-row-jump {
+      display: none;
+    }
+  }
+}
