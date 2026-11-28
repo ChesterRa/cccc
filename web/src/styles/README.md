@@ -1,21 +1,13 @@
 # Interface style hooks
 
-Pixel (`lcd`) is the default style and uses the LCD rules in this folder. Preview is the
-modern alternative, entered through `preview.css`: `previewShell.css`, `previewMessage.css`,
-`previewDock.css` and `previewContext.css` hold its layout, and `previewTheme.css`, imported
-last so it wins equal-specificity ties, holds its palette and refinements. The theme defines
-one set of tokens for dark (`.dark`) and one for light (`:not(.dark)`); component rules read
-the tokens, so a new surface needs no per-theme rule. Every preview rule is scoped to
-`:root[data-ui-style="preview"]` and must not reach the pixel style (`previewTheme.test.ts`,
-`previewCascade.test.ts`). Shared components carry `data-*` hooks used by both styles; check
-Pixel and Preview, light and dark, when changing a shared surface.
+Pixel (`lcd`) is the only interface style and uses the LCD rules in this folder. Shared
+components carry `data-*` hooks for it; check light and dark when changing a shared surface.
 
 ## Scope
 
-- `index.html` applies the stored `data-ui-style` on `<html>` before first paint and
-  `data-lcd-scope` on `<body>`. Pixel rules start with `:root[data-ui-style="lcd"]`;
-  preview rules start with `:root[data-ui-style="preview"]`. Both cover
-  content portalled into the body.
+- `index.html` sets `data-ui-style="lcd"` on `<html>` and `data-lcd-scope` on `<body>`.
+  Pixel rules start with `:root[data-ui-style="lcd"]`, which also covers content portalled
+  into the body.
 - Every colour should resolve to an `--lcd-*` token. A Tailwind palette class
   (`text-rose-600`, `bg-black/5`) needs a hook below; do not add an LCD rule keyed on the
   palette class.

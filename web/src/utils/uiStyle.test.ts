@@ -33,8 +33,8 @@ describe("LCD appearance preferences", () => {
     expect(normalizeUiStylePrefs({ lcdBody: "pixel", lcdWidth: "full", lcdMotion: "off" })).toEqual(
       { style: "lcd", lcdBody: "pixel", lcdWidth: "full", lcdMotion: "off" },
     );
-    expect(normalizeUiStylePrefs({ style: "preview" }).style).toBe("preview");
-    // The classic style was removed: a browser that stored it returns to the pixel default.
+    // The other styles were removed: a browser that stored one returns to the pixel style.
+    expect(normalizeUiStylePrefs({ style: "preview" }).style).toBe("lcd");
     expect(normalizeUiStylePrefs({ style: "classic" }).style).toBe("lcd");
     expect(normalizeUiStylePrefs({ lcdWidth: "wide" }).lcdWidth).toBe("wide");
     expect(normalizeUiStylePrefs({ lcdBody: "mono" }).lcdBody).toBe("mono");

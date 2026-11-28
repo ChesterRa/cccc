@@ -178,6 +178,8 @@ describe("composer height interaction", () => {
   it("measures the chat panel when the footer sits in the work view's composer slot", async () => {
     await render({ slot: true });
     const handle = host.querySelector('[role="separator"]')!;
+    // The room to grow comes from the panel, not from the slot, which has no box of its own.
+    expect(Number(handle.getAttribute("aria-valuemax"))).toBeGreaterThan(64);
     await pointer("pointerdown", 600, handle);
     await pointer("pointermove", 400);
     await pointer("pointerup", 400);

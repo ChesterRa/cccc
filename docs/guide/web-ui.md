@@ -139,9 +139,8 @@ whose menu you opened. Only incoming invitations ask which local Group should ac
 the connection.
 **Settings and more** opens with your account, where your access includes it, and the full
 settings entry, then Appearance:
-theme, interface style and language stay in view. **More appearance settings** unfolds
-‘Waiting for you’ indicators and text size; the Pixel style also offers body font, message
-area width and motion. The menu opens folded each
+theme and language stay in view. **More appearance settings** unfolds body font, message
+area width, motion, ‘Waiting for you’ indicators and text size. The menu opens folded each
 time. A choice applies with one click or tap and keeps the menu open; arrow keys move a
 choice's selection. Narrow headers use the overflow sheet with the same choices and access
 rules; message area width is offered only on screens 768px and wider.
@@ -1700,11 +1699,8 @@ For end-to-end setup details, see [Group Space + NotebookLM](./group-space-noteb
 
 Switch between Light, Dark, or Auto theme. Auto follows the light or dark setting of your system.
 
-**Interface style** under Appearance selects **Pixel** or **Preview**, independently of the
-light/dark theme. Pixel is the default terminal-screen appearance; its additional body-font,
-width and motion choices are shown while it is selected. Preview is a modern look with neutral
-surfaces, rounded message cards and the system font; it hides the Group state symbols and the
-‘Waiting for you’ counts in the sidebar. The choice is saved in this browser.
+The interface uses the Pixel terminal-screen appearance in both themes; its body-font, width
+and motion choices are under **More appearance settings** and are saved in this browser.
 Text size also scales side-panel titles, file paths and settings labels; terminal text keeps its
 own sizing.
 

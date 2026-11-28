@@ -673,6 +673,9 @@ export function ChetTimeline({
     <div
       ref={scrollRef}
       className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
+      // The containing block of the screen-reader-only labels inside it, so they cannot
+      // stretch Chet's outer body into a second scroll area that hides the composer.
+      style={{ position: "relative" }}
       data-chet-timeline
       onScroll={(event) => {
         const element = event.currentTarget;
