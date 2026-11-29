@@ -196,6 +196,14 @@ describe("GroupSidebarItem mobile actions", () => {
       const name = host.querySelector<HTMLElement>("[data-sidebar-group-name]")!;
       const subline = host.querySelector<HTMLElement>("[data-sidebar-group-subline]");
       expect(row.getAttribute("data-sidebar-group-status")).toBe(item.expectedStatus);
+      expect(row.classList.contains("md:py-0")).toBe(true);
+      expect(row.classList.contains("md:py-0.5")).toBe(false);
+      expect(row.classList.contains("md:min-h-9")).toBe(true);
+      expect(button.classList.contains("md:py-1.5")).toBe(true);
+      expect(button.classList.contains("md:min-h-[2.125rem]")).toBe(true);
+      expect(name.classList.contains("text-[0.9375rem]")).toBe(true);
+      expect(name.classList.contains("leading-[1.3333]")).toBe(true);
+      expect(name.parentElement?.classList.contains("gap-0.5")).toBe(true);
       expect(row.querySelector(".lcd-group-symbol")).toBeNull();
       expect(button.getAttribute("title")).toBe(item.expectedTitle);
       expect(name.getAttribute("title")).toBe(item.expectedTitle);

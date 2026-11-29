@@ -27,7 +27,11 @@ import { useBrandingStore } from "../../stores";
 import { resolveThemeAwareLogoUrl } from "../../utils/branding";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
-import { getSidebarReorderActivation, groupSidebarScrollClass } from "./groupSidebarModel";
+import {
+  getSidebarReorderActivation,
+  groupSidebarListClass,
+  groupSidebarScrollClass,
+} from "./groupSidebarModel";
 import { CodexVoiceSidebarDock } from "../../features/codexVoice/CodexVoiceShellSurfaces";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
@@ -278,7 +282,7 @@ export function GroupSidebar({
         );
       }
       return (
-        <div className={classNames(isCollapsed ? "flex flex-col items-center gap-2" : "space-y-1")}>
+        <div className={groupSidebarListClass(isCollapsed)}>
           {groups.map((g) => {
             const gid = String(g.group_id || "");
             return (

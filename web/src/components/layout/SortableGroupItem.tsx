@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import {
   formatSidebarGroupTooltip,
+  groupSidebarButtonClass,
   groupSidebarRowClass,
   sidebarGroupSubline,
 } from "./groupSidebarModel";
@@ -210,7 +211,7 @@ export function SortableGroupItem({
           aria-keyshortcuts={keyboardReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
           title={rowTitle}
           className={classNames(
-            "flex-1 min-w-0 min-h-[44px] md:min-h-8 pointer-coarse:min-h-[44px] flex items-center text-left",
+            groupSidebarButtonClass,
             !dragDisabled && "!cursor-grab active:!cursor-grabbing",
           )}
           onClick={onSelect}
@@ -218,11 +219,11 @@ export function SortableGroupItem({
           onMouseEnter={onWarm}
           onFocus={onWarm}
         >
-          <div className="flex min-w-0 flex-1 flex-col items-start justify-center">
+          <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-0.5">
             <span
               data-sidebar-group-name=""
               className={classNames(
-                "max-w-full truncate text-sm leading-snug",
+                "max-w-full truncate text-[0.9375rem] leading-[1.3333]",
                 isActive
                   ? "font-semibold text-[rgb(35,36,37)] dark:text-white"
                   : "font-normal text-[var(--color-text-primary)] group-hover/item:text-[var(--color-text-primary)]",

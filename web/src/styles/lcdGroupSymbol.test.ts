@@ -47,6 +47,19 @@ it("scopes sidebar sub-line and inactive name fading strictly to sidebar rows wi
     );
     expect(hiddenSymbols).toEqual([]);
 
+    const rootRule = rules.find((item) => item.selectorText === ':root[data-ui-style="lcd"]');
+    const jaRootRule = rules.find(
+      (item) => item.selectorText === ':root[data-ui-style="lcd"]:lang(ja)',
+    );
+    const propFont = rootRule?.style.getPropertyValue("--lcd-font-proportional") || "";
+    const jaPropFont = jaRootRule?.style.getPropertyValue("--lcd-font-proportional") || "";
+    expect(propFont).toContain("IBM Plex Sans");
+    expect(propFont).toContain("Yu Gothic");
+    expect(jaPropFont).toContain("IBM Plex Sans");
+    expect(jaPropFont.indexOf("CJK JP")).toBeGreaterThanOrEqual(0);
+    expect(jaPropFont.indexOf("CJK JP")).toBeLessThan(jaPropFont.indexOf("CJK SC"));
+    expect(jaPropFont).toContain("PingFang SC");
+
     const sublineRules = rules.filter((item) =>
       item.selectorText.includes("[data-sidebar-group-subline]"),
     );
@@ -54,8 +67,18 @@ it("scopes sidebar sub-line and inactive name fading strictly to sidebar rows wi
     expect(
       sublineRules.some(
         (item) =>
+          !item.selectorText.includes(".glass-group-item-active") &&
+          item.style.color === "var(--lcd-muted)" &&
+          item.style.opacity === "1" &&
+          item.style.fontFamily === "var(--lcd-font-proportional)",
+      ),
+    ).toBe(true);
+    expect(
+      sublineRules.some(
+        (item) =>
           item.selectorText.includes(".glass-group-item-active[data-sidebar-group-row]") &&
-          item.style.color === "inherit",
+          item.style.color === "inherit" &&
+          item.style.opacity === "0.72",
       ),
     ).toBe(true);
 
