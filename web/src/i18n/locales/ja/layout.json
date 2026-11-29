@@ -104,6 +104,8 @@
   "statusOffline": "オフライン",
   "statusStopped": "停止済み",
   "statusUnknown": "状態不明",
+  "sidebarStatusRunning": "{{count}} 名が実行中",
+  "sidebarStatusIdle": "待機中 · {{count}} 名稼働中",
   "switchToTheme": "{{theme}} テーマに切り替え",
   "switchToLanguage": "{{language}} に切り替え",
   "currentLanguage": "現在の言語： {{language}}",

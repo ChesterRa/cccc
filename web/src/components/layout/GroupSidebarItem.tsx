@@ -1,13 +1,17 @@
-import { groupSidebarRowClass } from "./groupSidebarModel";
+import { useTranslation } from "react-i18next";
+import {
+  formatSidebarGroupTooltip,
+  groupSidebarRowClass,
+  sidebarGroupSubline,
+} from "./groupSidebarModel";
 import { GroupArchiveIcon, GroupArchiveRestoreIcon } from "../Icons";
 import { useGroupConnectionMenuItem } from "../../features/connect/groupConnectionMenuItem";
 import type { GroupConnectionCount } from "../../features/connect/protocol";
 import { GroupMeta } from "../../types";
-import { getGroupStatusFromSource } from "../../utils/groupStatus";
+import { GROUP_STATUS_LABEL_KEYS, getGroupStatusFromSource } from "../../utils/groupStatus";
 import { classNames } from "../../utils/classNames";
 import { GroupItemMenuTrigger } from "./GroupItemMenuTrigger";
 import { useGroupMenu, type GroupMenuActionItem } from "./useGroupMenu";
-import { GroupStatusIndicator } from "./GroupStatusIndicator";
 import { GroupPendingIndicator } from "../../features/pendingReplies/PendingIndicator";
 import { usePendingGroupLabel } from "../../features/pendingReplies/usePendingGroupLabel";
 
@@ -71,12 +75,18 @@ export function GroupSidebarItem({
       : []),
     ...(trailingActions ?? []),
   ]);
+  const { t } = useTranslation("layout");
   const status = getGroupStatusFromSource(group);
+  const groupTitle = group.title || gid;
+  const rowTitle = formatSidebarGroupTooltip(groupTitle, t(GROUP_STATUS_LABEL_KEYS[status.key]));
+  const subline = sidebarGroupSubline(group, t);
 
   if (isCollapsed) {
-    const initial = (group.title || gid).charAt(0).toUpperCase();
+    const initial = groupTitle.charAt(0).toUpperCase();
     return (
       <button
+        data-sidebar-group-row="collapsed"
+        data-sidebar-group-status={status.key}
         className={classNames(
           "w-11 h-11 rounded-xl flex items-center justify-center transition-all relative",
           isActive ? "glass-group-item-active" : "glass-group-item hover:scale-105",
@@ -84,13 +94,14 @@ export function GroupSidebarItem({
         onClick={onSelect}
         onMouseEnter={onWarm}
         onFocus={onWarm}
-        title={group.title || gid}
+        title={rowTitle}
         aria-label={collapsedLabel}
       >
         {isActive && (
           <span className="absolute left-0 top-3 bottom-3 w-0.75 rounded-r bg-[rgb(35,36,37)] dark:bg-white animate-in slide-in-from-left-1 duration-200" />
         )}
         <span
+          data-sidebar-group-name=""
           className={classNames(
             "text-sm font-semibold",
             isActive
@@ -100,11 +111,7 @@ export function GroupSidebarItem({
         >
           {initial}
         </span>
-        <GroupStatusIndicator
-          status={status}
-          className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--color-bg-primary)]"
-        />
-        <GroupPendingIndicator groupId={gid} groupName={group.title || gid} collapsed />
+        <GroupPendingIndicator groupId={gid} groupName={groupTitle} collapsed />
       </button>
     );
   }
@@ -112,6 +119,8 @@ export function GroupSidebarItem({
   return (
     <div className="group/item relative">
       <div
+        data-sidebar-group-row=""
+        data-sidebar-group-status={status.key}
         className={classNames(
           groupSidebarRowClass,
           isActive ? "glass-group-item-active" : "glass-group-item",
@@ -123,38 +132,44 @@ export function GroupSidebarItem({
           type="button"
           role="button"
           aria-current={isActive ? "page" : undefined}
-          className="flex-1 min-w-0 min-h-[44px] md:min-h-8 pointer-coarse:min-h-[44px] flex items-center justify-between gap-2 text-left"
+          title={rowTitle}
+          className="flex-1 min-w-0 min-h-[44px] md:min-h-8 pointer-coarse:min-h-[44px] flex items-center text-left"
           onClick={onSelect}
           onKeyDown={menu.onKeyDown}
           onMouseEnter={onWarm}
           onFocus={onWarm}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex min-w-0 flex-1 flex-col items-start justify-center">
             <span
+              data-sidebar-group-name=""
               className={classNames(
-                "text-sm truncate",
+                "max-w-full truncate text-sm leading-snug",
                 isActive
                   ? "font-semibold text-[rgb(35,36,37)] dark:text-white"
                   : "font-normal text-[var(--color-text-primary)] group-hover/item:text-[var(--color-text-primary)]",
               )}
-              title={group.title || gid}
+              title={rowTitle}
             >
-              {group.title || gid}
+              {groupTitle}
             </span>
+            {subline && (
+              <span
+                data-sidebar-group-subline=""
+                className="max-w-full truncate text-[0.6875rem] leading-[1.3]"
+              >
+                {subline}
+              </span>
+            )}
           </div>
-          {/* At the row end, so the row starts with the name and the symbol is not taken
-              for an expand or collapse control. */}
-          <GroupStatusIndicator status={status} />
         </button>
 
-        {/* Fixed slots, present on every row, keep the status, pending count and menu
-            in the same columns whether or not a row has pending replies. The connection
-            count is in the menu. */}
+        {/* Render the pending slot only when a badge is present so rows keep full width for
+            the Group name. The connection count stays in the menu. */}
         <div
-          data-group-pending-slot
-          className="flex w-11 shrink-0 justify-end md:w-10 pointer-coarse:w-11"
+          data-group-pending-slot=""
+          className="flex shrink-0 items-center justify-end empty:hidden"
         >
-          <GroupPendingIndicator groupId={gid} groupName={group.title || gid} />
+          <GroupPendingIndicator groupId={gid} groupName={groupTitle} />
         </div>
         <div className="flex w-8 shrink-0 justify-end pointer-coarse:w-[44px]">
           {menu.available && (

@@ -617,3 +617,26 @@ it("refreshes Groups after an accepted import completes with its settings page c
   expect(groupStore.setSelectedGroupId).not.toHaveBeenCalled();
   expect(groupStore.loadGroup).not.toHaveBeenCalled();
 });
+
+it("lets the empty file-picker prompt wrap while truncating a chosen filename", async () => {
+  const { host, unmount } = await mountTab("g1");
+  try {
+    const emptyLabel = [...host.querySelectorAll("span")].find(
+      (node) => node.textContent === "common:noFileChosen",
+    )!;
+    expect(emptyLabel).toBeDefined();
+    expect(emptyLabel.className).toContain("whitespace-normal");
+    expect(emptyLabel.className).not.toContain("truncate");
+    expect(emptyLabel.getAttribute("title")).toBeNull();
+
+    await choosePackage(host, new File(["zip"], "very-long-exported-group-archive-name.zip"));
+    const chosenLabel = [...host.querySelectorAll("span")].find(
+      (node) => node.textContent === "very-long-exported-group-archive-name.zip",
+    )!;
+    expect(chosenLabel).toBeDefined();
+    expect(chosenLabel.className).toContain("truncate");
+    expect(chosenLabel.getAttribute("title")).toBe("very-long-exported-group-archive-name.zip");
+  } finally {
+    await unmount();
+  }
+});

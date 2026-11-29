@@ -1782,6 +1782,60 @@
   background: currentColor;
 }
 
+/* Sidebar Group list: started, paused and unknown rows carry a quiet sub-line below the
+   name; stopped and offline rows stay single-line with a faded name. Only the name and
+   sub-line soften so the menu key and pending badge keep full contrast. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-sidebar-group-row] [data-sidebar-group-subline] {
+  color: var(--lcd-dim);
+  opacity: 0.78;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  .glass-group-item-active[data-sidebar-group-row]
+  [data-sidebar-group-subline] {
+  color: inherit;
+  opacity: 0.78;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-sidebar-group-row][data-sidebar-group-status="paused"]
+  [data-sidebar-group-name] {
+  opacity: 0.62;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-sidebar-group-row][data-sidebar-group-status="stop"]
+  [data-sidebar-group-name],
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-sidebar-group-row][data-sidebar-group-status="offline"]
+  [data-sidebar-group-name] {
+  opacity: 0.45;
+}
+
+/* Keep an open Group legible on its reversed row when inactive, while still quieter than
+   a running or idle selection. */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  .glass-group-item-active[data-sidebar-group-row][data-sidebar-group-status="paused"]
+  [data-sidebar-group-name] {
+  opacity: 0.78;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  .glass-group-item-active[data-sidebar-group-row][data-sidebar-group-status="stop"]
+  [data-sidebar-group-name],
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  .glass-group-item-active[data-sidebar-group-row][data-sidebar-group-status="offline"]
+  [data-sidebar-group-name] {
+  opacity: 0.65;
+}
+
 /* Counts of requests waiting on you take the one "waiting on you" colour. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-pending-state] {
   border-radius: 0;

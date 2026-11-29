@@ -14,7 +14,7 @@
 
 ### Actor
 
-- **Foreman**: Coordinator + Executor (the first enabled actor automatically becomes foreman)
+- **Foreman**: Coordinator + Executor (the first actor in member order is foreman, whether or not it is running)
 - **Peer**: Independent expert (other actors)
 - CLI Runtimes expose their native terminal; capable Runtimes pair it with a structured background protocol on the same session. Web Model uses browser/remote-MCP delivery.
 

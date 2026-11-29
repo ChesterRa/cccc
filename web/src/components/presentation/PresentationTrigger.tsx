@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { GroupPresentation } from "../../types";
 import { classNames } from "../../utils/classNames";
@@ -6,6 +6,7 @@ import { BookmarkIcon } from "../Icons";
 import { ensurePresentation } from "../../utils/presentation";
 
 export function PresentationTrigger({
+  ref,
   presentation,
   attentionSlots,
   isDark,
@@ -13,6 +14,7 @@ export function PresentationTrigger({
   isOpen = false,
   mobile = false,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   presentation: GroupPresentation | null;
   attentionSlots: Record<string, boolean>;
   isDark: boolean;
@@ -43,6 +45,7 @@ export function PresentationTrigger({
 
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onOpen}
       className={classNames(

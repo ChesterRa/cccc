@@ -48,10 +48,12 @@ describe("GroupSidebarItem mobile actions", () => {
     expect(trigger?.getAttribute("aria-expanded")).toBe("false");
     expect(host.querySelector('[role="button"]')?.getAttribute("aria-current")).toBe("page");
     expect(host.querySelector('[aria-label^="Reorder"]')).toBeNull();
-    // The row starts with the name; the status symbol sits at the row end.
+    // The row has no trailing status column; stopped/offline rows show the name alone.
     const row = host.querySelector('[role="button"]')!;
-    expect(row.firstElementChild?.textContent).toBe("Alpha");
-    expect(row.lastElementChild?.classList.contains("lcd-group-symbol")).toBe(true);
+    expect(row.querySelector("[data-sidebar-group-name]")?.textContent).toBe("Alpha");
+    expect(row.querySelector(".lcd-group-symbol")).toBeNull();
+    expect(row.querySelector("[data-sidebar-group-subline]")).toBeNull();
+    expect(host.querySelector("[data-group-pending-slot]")?.className).toContain("empty:hidden");
 
     await act(async () => trigger?.click());
     expect(trigger?.getAttribute("aria-expanded")).toBe("true");
@@ -61,6 +63,170 @@ describe("GroupSidebarItem mobile actions", () => {
     await act(async () => action?.click());
     expect(onMenuAction).toHaveBeenCalledOnce();
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("renders quiet sub-lines for started, paused and unknown rows and keeps stopped/offline single-line", async () => {
+    const cases: Array<{
+      group: GroupMeta;
+      expectedStatus: string;
+      expectedTitle: string;
+      expectedSubline: string | null;
+      isActive: boolean;
+    }> = [
+      {
+        group: {
+          group_id: "g_run_count",
+          title: "RunGroup",
+          running: true,
+          state: "active",
+          runtime_status: {
+            lifecycle_state: "active",
+            runtime_running: true,
+            running_actor_count: 3,
+          },
+        } as GroupMeta,
+        expectedStatus: "run",
+        expectedTitle: "RunGroup · statusRunning",
+        expectedSubline: "sidebarStatusRunning",
+        isActive: true,
+      },
+      {
+        group: {
+          group_id: "g_run_nocount",
+          title: "RunNoCount",
+          running: true,
+          state: "active",
+        } as GroupMeta,
+        expectedStatus: "run",
+        expectedTitle: "RunNoCount · statusRunning",
+        expectedSubline: "statusRunning",
+        isActive: false,
+      },
+      {
+        group: {
+          group_id: "g_idle_count",
+          title: "IdleGroup",
+          running: true,
+          state: "idle",
+          runtime_status: {
+            lifecycle_state: "idle",
+            runtime_running: true,
+            running_actor_count: 2,
+          },
+        } as GroupMeta,
+        expectedStatus: "idle",
+        expectedTitle: "IdleGroup · statusIdle",
+        expectedSubline: "sidebarStatusIdle",
+        isActive: false,
+      },
+      {
+        group: {
+          group_id: "g_idle_nocount",
+          title: "IdleNoCount",
+          running: true,
+          state: "idle",
+        } as GroupMeta,
+        expectedStatus: "idle",
+        expectedTitle: "IdleNoCount · statusIdle",
+        expectedSubline: "statusIdle",
+        isActive: false,
+      },
+      {
+        group: {
+          group_id: "g_paused",
+          title: "PausedGroup",
+          running: true,
+          state: "paused",
+        } as GroupMeta,
+        expectedStatus: "paused",
+        expectedTitle: "PausedGroup · statusPaused",
+        expectedSubline: "statusPaused",
+        isActive: true,
+      },
+      {
+        group: {
+          group_id: "g_stop",
+          title: "StoppedGroup",
+          running: false,
+          state: "stopped",
+        } as GroupMeta,
+        expectedStatus: "stop",
+        expectedTitle: "StoppedGroup · statusStopped",
+        expectedSubline: null,
+        isActive: false,
+      },
+      {
+        group: {
+          group_id: "g_off",
+          title: "OfflineGroup",
+          running: false,
+          state: "active",
+        } as GroupMeta,
+        expectedStatus: "offline",
+        expectedTitle: "OfflineGroup · statusOffline",
+        expectedSubline: null,
+        isActive: false,
+      },
+      {
+        group: {
+          group_id: "g_unk",
+          title: "UnknownGroup",
+          runtime_status: { lifecycle_state: "active", available: false },
+        } as GroupMeta,
+        expectedStatus: "unknown",
+        expectedTitle: "UnknownGroup · statusUnknown",
+        expectedSubline: "statusUnknown",
+        isActive: false,
+      },
+    ];
+
+    for (const item of cases) {
+      await act(async () =>
+        root.render(
+          <GroupSidebarItem
+            group={item.group}
+            isActive={item.isActive}
+            isCollapsed={false}
+            onSelect={vi.fn()}
+          />,
+        ),
+      );
+      const row = host.querySelector<HTMLElement>("[data-sidebar-group-row]")!;
+      const button = host.querySelector<HTMLButtonElement>('button[role="button"]')!;
+      const name = host.querySelector<HTMLElement>("[data-sidebar-group-name]")!;
+      const subline = host.querySelector<HTMLElement>("[data-sidebar-group-subline]");
+      expect(row.getAttribute("data-sidebar-group-status")).toBe(item.expectedStatus);
+      expect(row.querySelector(".lcd-group-symbol")).toBeNull();
+      expect(button.getAttribute("title")).toBe(item.expectedTitle);
+      expect(name.getAttribute("title")).toBe(item.expectedTitle);
+      if (item.expectedSubline === null) {
+        expect(subline).toBeNull();
+      } else {
+        expect(subline?.textContent).toBe(item.expectedSubline);
+        expect(subline?.className).toContain("text-[0.6875rem]");
+        expect(subline?.className).toContain("leading-[1.3]");
+      }
+
+      await act(async () =>
+        root.render(
+          <GroupSidebarItem
+            group={item.group}
+            isActive={item.isActive}
+            isCollapsed
+            onSelect={vi.fn()}
+          />,
+        ),
+      );
+      const collapsed = host.querySelector<HTMLButtonElement>(
+        '[data-sidebar-group-row="collapsed"]',
+      )!;
+      expect(collapsed.getAttribute("data-sidebar-group-status")).toBe(item.expectedStatus);
+      expect(collapsed.getAttribute("title")).toBe(item.expectedTitle);
+      expect(collapsed.querySelector(".lcd-group-symbol")).toBeNull();
+      expect(collapsed.querySelector("[data-sidebar-group-name]")?.textContent).toBe(
+        item.group.title!.charAt(0).toUpperCase(),
+      );
+    }
   });
   it("names the Group list for screen readers only and draws no empty row", async () => {
     await act(async () => root.render(<GroupSidebarSectionHeader />));

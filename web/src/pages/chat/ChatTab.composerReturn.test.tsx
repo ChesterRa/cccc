@@ -23,7 +23,18 @@ vi.mock("../../components/messageBubble/AttachmentLightbox", () => ({
   AttachmentLightbox: () => null,
 }));
 vi.mock("./GroupWorkArea", () => ({
-  GroupWorkArea: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  GroupWorkArea: ({
+    children,
+    sidePanelControls,
+  }: {
+    children?: ReactNode;
+    sidePanelControls?: ReactNode;
+  }) => (
+    <div>
+      {sidePanelControls}
+      {children}
+    </div>
+  ),
 }));
 vi.mock("./RuntimeDock", () => ({ RuntimeDock: () => null }));
 vi.mock("./ChatFilterTabs", () => ({ ChatFilterTabs: () => null }));
@@ -38,10 +49,14 @@ vi.mock("../../components/layout/ResizableSidePanel", () => ({
 }));
 vi.mock("../../components/resourcePanel/ResourcePanel", () => ({
   ResourcePanel: ({
+    groupId,
     onAttachPath,
+    onCollapse,
     presentation,
   }: {
+    groupId: string;
     onAttachPath?: (path: string) => void;
+    onCollapse?: () => void;
     presentation?: {
       handlers?: {
         onQuoteInChat?: (payload: { slotId: string; ref?: PresentationMessageRef | null }) => void;
@@ -50,8 +65,33 @@ vi.mock("../../components/resourcePanel/ResourcePanel", () => ({
   }) => {
     captured.onAttachPath = onAttachPath ?? null;
     captured.onQuoteInChat = presentation?.handlers?.onQuoteInChat ?? null;
-    return null;
+    return (
+      <button
+        type="button"
+        data-test-close-resources
+        onClick={() => {
+          onCollapse?.();
+          useResourcePanelStore.getState().setOpen(groupId, false);
+        }}
+      >
+        Close resources
+      </button>
+    );
   },
+}));
+vi.mock("../../components/workspace/WorkspaceFilesPanel", () => ({
+  WorkspaceFilesPanel: ({ onClose }: { onClose: () => void }) => (
+    <button type="button" data-test-close-files onClick={onClose}>
+      Close files
+    </button>
+  ),
+}));
+vi.mock("../../components/presentation/PresentationRail", () => ({
+  PresentationRail: ({ onClose }: { onClose: () => void }) => (
+    <button type="button" data-test-close-presentation onClick={onClose}>
+      Close presentation
+    </button>
+  ),
 }));
 vi.mock("./ChatComposer", () => ({
   ChatComposer: ({
@@ -211,9 +251,6 @@ vi.mock("../../hooks/useKeepInlineReplyVisible", () => ({
 vi.mock("./useRuntimeDockWorkCards", () => ({ useRuntimeDockWorkCards: () => [] }));
 vi.mock("./useFloatingDockReserve", () => ({ useFloatingDockReserve: () => 0 }));
 vi.mock("./useWorkspaceTabChoice", () => ({ useWorkspaceTabChoice: () => vi.fn() }));
-vi.mock("../../hooks/useSidePanelSelection", () => ({
-  useSidePanelSelection: () => ({ activeSidePanel: null, selectSidePanel: vi.fn() }),
-}));
 
 import { ChatTab } from "./ChatTab";
 import { useComposerStore, useGroupStore, useUIStore } from "../../stores";
@@ -308,6 +345,8 @@ describe("ChatTab returns from terminals view when external actions populate the
     await act(async () => root.unmount());
     host.remove();
     useUIStore.getState().setGroupWorkView("g1", "messages");
+    useUIStore.getState().setChatFilesPanelOpen("g1", false);
+    useUIStore.getState().setChatPresentationDockOpen("g1", false);
     useResourcePanelStore.getState().setOpen("g1", false);
     useComposerStore.setState({
       destGroupId: "g1",
@@ -375,5 +414,40 @@ describe("ChatTab returns from terminals view when external actions populate the
     expect(slot().hidden).toBe(false);
     expect(document.activeElement).toBe(composerRef.current);
     expect(captured.setQuotedVoiceDocumentRef).toHaveBeenCalledOnce();
+  });
+
+  it("returns focus to the surviving toggle when closing a desktop side panel from within it", async () => {
+    const resourcesToggle = host.querySelector<HTMLButtonElement>("[data-resource-panel-toggle]")!;
+    const collapseResources = host.querySelector<HTMLButtonElement>("[data-test-close-resources]")!;
+    await act(async () => {
+      collapseResources.focus();
+      collapseResources.click();
+    });
+    expect(resourcesToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(resourcesToggle);
+
+    const filesToggle = host.querySelector<HTMLButtonElement>("[data-workspace-files-toggle]")!;
+    await act(async () => filesToggle.click());
+    const closeFiles = host.querySelector<HTMLButtonElement>("[data-test-close-files]")!;
+    await act(async () => {
+      closeFiles.focus();
+      closeFiles.click();
+    });
+    expect(filesToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(filesToggle);
+
+    const presentationToggle = host.querySelector<HTMLButtonElement>(
+      "[data-group-presentation-trigger]",
+    )!;
+    await act(async () => presentationToggle.click());
+    const closePresentation = host.querySelector<HTMLButtonElement>(
+      "[data-test-close-presentation]",
+    )!;
+    await act(async () => {
+      closePresentation.focus();
+      closePresentation.click();
+    });
+    expect(presentationToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(presentationToggle);
   });
 });

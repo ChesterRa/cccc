@@ -31,3 +31,53 @@ it("colours the run symbol alone, in both themes", () => {
     style.remove();
   }
 });
+
+it("scopes sidebar sub-line and inactive name fading strictly to sidebar rows without touching .lcd-group-symbol", () => {
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+  try {
+    const rules = [...style.sheet!.cssRules].filter(
+      (item): item is CSSStyleRule => "selectorText" in item,
+    );
+    const hiddenSymbols = rules.filter(
+      (item) =>
+        item.selectorText.includes(".lcd-group-symbol") &&
+        (item.style.visibility === "hidden" || item.style.display === "none"),
+    );
+    expect(hiddenSymbols).toEqual([]);
+
+    const sublineRules = rules.filter((item) =>
+      item.selectorText.includes("[data-sidebar-group-subline]"),
+    );
+    expect(sublineRules).toHaveLength(2);
+    expect(
+      sublineRules.some(
+        (item) =>
+          item.selectorText.includes(".glass-group-item-active[data-sidebar-group-row]") &&
+          item.style.color === "inherit",
+      ),
+    ).toBe(true);
+
+    const fadeRules = rules.filter(
+      (item) => item.selectorText.includes("[data-sidebar-group-name]") && item.style.opacity,
+    );
+    expect(fadeRules.length).toBe(4);
+    expect(
+      fadeRules.some(
+        (item) =>
+          item.selectorText.includes(".glass-group-item-active[data-sidebar-group-row]") &&
+          item.selectorText.includes('data-sidebar-group-status="paused"'),
+      ),
+    ).toBe(true);
+    expect(
+      fadeRules.some(
+        (item) =>
+          item.selectorText.includes(".glass-group-item-active[data-sidebar-group-row]") &&
+          item.selectorText.includes('data-sidebar-group-status="stop"'),
+      ),
+    ).toBe(true);
+  } finally {
+    style.remove();
+  }
+});

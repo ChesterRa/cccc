@@ -1,3 +1,11 @@
+import type { TFunction } from "i18next";
+import type { GroupMeta } from "../../types";
+import {
+  GROUP_STATUS_LABEL_KEYS,
+  getGroupRuntimeStatus,
+  getGroupStatusFromSource,
+} from "../../utils/groupStatus";
+
 export interface SidebarReorderState {
   isCollapsed: boolean;
   readOnly?: boolean;
@@ -38,3 +46,38 @@ export function groupSidebarScrollClass(isCollapsed: boolean): string {
 // Shared density for sortable and read-only rows; touch targets stay at least 44px.
 export const groupSidebarRowClass =
   "w-full px-2 py-1.5 md:py-0.5 !rounded-lg transition-colors min-h-[44px] md:min-h-9 pointer-coarse:min-h-[44px] pointer-coarse:py-1.5 flex items-center gap-1.5 relative";
+
+export function formatSidebarGroupTooltip(groupTitle: string, statusLabel: string): string {
+  const title = groupTitle.trim();
+  const label = statusLabel.trim();
+  if (!title) return label;
+  if (!label) return title;
+  return `${title} · ${label}`;
+}
+
+/** Quiet second-line status shown in expanded sidebar rows; stopped and offline stay single-line. */
+export function sidebarGroupSubline(group: GroupMeta, t: TFunction<"layout">): string | null {
+  const status = getGroupStatusFromSource(group);
+  const runtime = getGroupRuntimeStatus(group);
+  const runningCount =
+    runtime.available === false
+      ? 0
+      : Math.max(0, Math.floor(Number(runtime.running_actor_count) || 0));
+  switch (status.key) {
+    case "run":
+      return runningCount > 0
+        ? t("sidebarStatusRunning", { count: runningCount })
+        : t(GROUP_STATUS_LABEL_KEYS.run);
+    case "idle":
+      return runningCount > 0
+        ? t("sidebarStatusIdle", { count: runningCount })
+        : t(GROUP_STATUS_LABEL_KEYS.idle);
+    case "paused":
+      return t(GROUP_STATUS_LABEL_KEYS.paused);
+    case "unknown":
+      return t(GROUP_STATUS_LABEL_KEYS.unknown);
+    case "stop":
+    case "offline":
+      return null;
+  }
+}

@@ -350,7 +350,12 @@ export function CopyGroupsTab({ groupId, groupTitle }: CopyGroupsTabProps) {
             {t("common:chooseFile", "Choose File")}
           </label>
           <span
-            className={`min-w-0 flex-1 truncate text-[13px] ${copyFile ? "text-[var(--color-text-primary)]" : "text-[var(--color-text-muted)]"}`}
+            className={
+              copyFile
+                ? "min-w-0 flex-1 truncate text-[13px] text-[var(--color-text-primary)]"
+                : "whitespace-normal break-words text-[13px] text-[var(--color-text-muted)]"
+            }
+            title={copyFile?.name}
           >
             {copyFile?.name || t("common:noFileChosen", "No file chosen")}
           </span>
