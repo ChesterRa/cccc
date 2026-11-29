@@ -224,6 +224,9 @@ fn web_model_tool_authorization_is_role_aware_and_capability_routed() {
     // it through capability use, though not by naming it directly.
     assert!(super::authorize_tool(&home, "cccc_automation", &peer_args, true).is_ok());
     assert!(super::authorize_tool(&home, "cccc_automation", &peer_args, false).is_err());
+    // So is a member's own avatar: the daemon allows only the member itself.
+    assert!(super::authorize_tool(&home, "cccc_actor_avatar", &peer_args, true).is_ok());
+    assert!(super::authorize_tool(&home, "cccc_actor_avatar", &peer_args, false).is_err());
     let native_peer_args = json!({
         "group_id":peer_group.group_id,
         "by":"native-peer"
@@ -789,6 +792,161 @@ async fn capability_use_enables_hidden_pack_and_calls_inferred_builtin() {
     assert_eq!(
         called["structuredContent"]["tool_name"],
         "cccc_context_sync"
+    );
+
+    daemon_task.abort();
+}
+
+#[tokio::test]
+async fn a_member_recalls_the_avatar_tool_alone_and_changes_only_itself() {
+    if crate::lib_tests::isolate_embedded_daemon_test(concat!(
+        module_path!(),
+        "::",
+        "a_member_recalls_the_avatar_tool_alone_and_changes_only_itself"
+    )) {
+        return;
+    }
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = cccc_core::GroupStore::new(home.clone()).expect("groups");
+    let mut group = store.create("avatars", "").expect("group");
+    for id in ["lead", "cobalt"] {
+        let mut actor = cccc_contracts::Actor::new(id);
+        actor.title = if id == "cobalt" {
+            actor.command = vec!["avatar-fixture-command".into()];
+            actor
+                .env
+                .insert("AVATAR_FIXTURE_ENV".into(), "avatar-fixture-value".into());
+            "Cobalt".into()
+        } else {
+            "Lead".into()
+        };
+        cccc_core::actors::add(&mut group, actor).expect("actor");
+    }
+    store.save(&group).expect("save group");
+    let daemon_home = home.clone();
+    let daemon_task = tokio::spawn(async move { cccc_daemon::run(daemon_home).await });
+    let client = cccc_client::DaemonClient::new(home.clone());
+    for _ in 0..100 {
+        if client
+            .call(&cccc_contracts::DaemonRequest {
+                v: 1,
+                op: "group_list".into(),
+                args: serde_json::Map::new(),
+            })
+            .await
+            .is_ok()
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let enabled = |actor: &'static str| {
+        let client = &client;
+        let group_id = group.group_id.clone();
+        async move {
+            super::daemon(
+                client,
+                "capability_state",
+                json!({"group_id":group_id,"actor_id":actor,"by":actor})
+                    .as_object()
+                    .cloned()
+                    .expect("state args"),
+            )
+            .await
+            .expect("capability state")["enabled_capabilities"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        }
+    };
+    assert!(
+        !enabled("cobalt")
+            .await
+            .contains(&json!("pack:actor-avatar"))
+    );
+
+    let context = Some(RequestContext {
+        native_binding: None,
+        binding: None,
+        group_id: &group.group_id,
+        actor_id: "cobalt",
+    });
+    let called = super::call_with_context(
+        &home,
+        &client,
+        "cccc_capability_use",
+        json!({"tool_name":"cccc_actor_avatar","tool_arguments":{"mode":"badge","color":"teal"}})
+            .as_object()
+            .cloned()
+            .expect("call args"),
+        context,
+        false,
+    )
+    .await
+    .expect("set own avatar");
+    assert_eq!(
+        called["structuredContent"]["capability_id"],
+        "pack:actor-avatar"
+    );
+    assert_eq!(called["structuredContent"]["tool_called"], true);
+    let avatar = &called["structuredContent"]["tool_result"];
+    let event_id = avatar["event_id"].as_str().expect("avatar event ID");
+    assert!(!event_id.is_empty());
+    assert_eq!(
+        *avatar,
+        json!({
+            "actor_id": "cobalt",
+            "avatar_badge": {"text": "Co", "color": "teal"},
+            "has_image": false,
+            "event_id": event_id,
+        })
+    );
+    let text = called["content"][0]["text"].as_str().expect("MCP text");
+    assert!(!text.contains("avatar-fixture-"));
+    let text_payload: Value = serde_json::from_str(text).expect("JSON MCP text");
+    assert_eq!(text_payload, called["structuredContent"]);
+    let after = enabled("cobalt").await;
+    assert!(after.contains(&json!("pack:actor-avatar")));
+    assert!(!after.contains(&json!("pack:group-runtime")), "{after:?}");
+    let saved = store.load(&group.group_id).expect("group");
+    let cobalt = cccc_core::actors::find(&saved, "cobalt").expect("cobalt");
+    assert_eq!(cobalt.command, ["avatar-fixture-command"]);
+    assert_eq!(
+        cobalt.env.get("AVATAR_FIXTURE_ENV").map(String::as_str),
+        Some("avatar-fixture-value")
+    );
+    assert_eq!(
+        cobalt
+            .avatar_badge
+            .as_ref()
+            .map(|badge| (badge.text.as_str(), badge.color.as_str())),
+        Some(("Co", "teal"))
+    );
+
+    // Naming another member is refused before anything changes.
+    let foreign = super::call_with_context(
+        &home,
+        &client,
+        "cccc_actor_avatar",
+        json!({"actor_id":"lead","mode":"default"})
+            .as_object()
+            .cloned()
+            .expect("foreign args"),
+        context,
+        false,
+    )
+    .await;
+    assert!(
+        format!("{foreign:?}").contains("can only change its own avatar"),
+        "{foreign:?}"
+    );
+    let saved = store.load(&group.group_id).expect("group");
+    assert!(
+        cccc_core::actors::find(&saved, "lead")
+            .expect("lead")
+            .avatar_badge
+            .is_none()
     );
 
     daemon_task.abort();

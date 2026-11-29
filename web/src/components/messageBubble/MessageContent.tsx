@@ -1,6 +1,6 @@
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { classNames } from "../../utils/classNames";
-import type { MessageMentionToken } from "../../utils/mentionHighlight";
+import type { MessageMentionToken, MessageTaskToken } from "../../utils/mentionHighlight";
 import {
   messageLinkPreview,
   type MessageLinkPreview as Preview,
@@ -16,11 +16,13 @@ function PlainMessageText({
   text,
   className,
   mentionTokens,
+  taskTokens,
   pathRoot,
 }: {
   text: string;
   className?: string;
   mentionTokens: readonly MessageMentionToken[];
+  taskTokens?: readonly MessageTaskToken[];
   pathRoot?: string;
 }) {
   return (
@@ -30,7 +32,12 @@ function PlainMessageText({
         className,
       )}
     >
-      <MessageMentionText text={text} mentionTokens={mentionTokens} pathRoot={pathRoot} />
+      <MessageMentionText
+        text={text}
+        mentionTokens={mentionTokens}
+        taskTokens={taskTokens}
+        pathRoot={pathRoot}
+      />
     </div>
   );
 }
@@ -40,19 +47,47 @@ export function MessageContent(props: {
   shouldRenderMarkdown: boolean;
   isDark: boolean;
   mentionTokens: readonly MessageMentionToken[];
+  taskTokens?: readonly MessageTaskToken[];
   /** Given when this message's file paths can open. */
   paths?: MessagePathTarget | null;
+  /** Opens a task detail panel when an inline task ID is activated. */
+  onOpenTask?: (taskId: string) => void;
+  /** Lazily resolves the native tooltip text on hover/focus without baking titles into HTML. */
+  getTaskTooltip?: (taskId: string) => string;
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const pathAt = (target: EventTarget) =>
     (target as Element | null)?.closest("[data-message-path]")?.getAttribute("data-message-path");
-  const openPathKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const path = event.key === "Enter" || event.key === " " ? pathAt(event.target) : null;
+  const taskElAt = (target: EventTarget) =>
+    (target as Element | null)?.closest<HTMLElement>("[data-message-task]");
+  const applyTaskTooltip = (target: EventTarget) => {
+    if (!props.getTaskTooltip) return;
+    const taskEl = taskElAt(target);
+    const taskId = taskEl?.getAttribute("data-message-task");
+    if (!taskEl || !taskId) return;
+    const title = props.getTaskTooltip(taskId);
+    if (taskEl.title !== title) taskEl.title = title;
+  };
+  const openInlineKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const taskId = taskElAt(event.target)?.getAttribute("data-message-task");
+    if (taskId) {
+      event.preventDefault();
+      props.onOpenTask?.(taskId);
+      return;
+    }
+    const path = pathAt(event.target);
     if (!path) return;
     event.preventDefault();
     props.paths?.open(path);
   };
   const openLinkPreview = (event: MouseEvent<HTMLDivElement>) => {
+    const taskId = taskElAt(event.target)?.getAttribute("data-message-task");
+    if (taskId) {
+      event.preventDefault();
+      props.onOpenTask?.(taskId);
+      return;
+    }
     const path = pathAt(event.target);
     if (path) {
       props.paths?.open(path);
@@ -73,22 +108,27 @@ export function MessageContent(props: {
     event.preventDefault();
     setPreview(next);
   };
+  const handleMouseOver = (event: MouseEvent<HTMLDivElement>) => applyTaskTooltip(event.target);
+  const handleFocus = (event: FocusEvent<HTMLDivElement>) => applyTaskTooltip(event.target);
   const plainText = (
     <PlainMessageText
       text={props.fallbackText}
       className="max-w-full"
       mentionTokens={props.mentionTokens}
+      taskTokens={props.taskTokens}
       pathRoot={props.paths?.rootPath}
     />
   );
   return (
     <>
-      {/* Layout stays the content's own; this element only hears clicks on its links. */}
+      {/* Layout stays the content's own; this element only hears clicks and hover on its inline links. */}
       <div
         className="contents"
         data-message-content
         onClick={openLinkPreview}
-        onKeyDown={openPathKey}
+        onKeyDown={openInlineKey}
+        onMouseOver={handleMouseOver}
+        onFocus={handleFocus}
       >
         {props.shouldRenderMarkdown ? (
           <LazyMarkdownRenderer
@@ -98,6 +138,7 @@ export function MessageContent(props: {
             enableMermaid
             className="max-w-full break-words text-[var(--color-text-primary)] [overflow-wrap:anywhere]"
             mentionTokens={props.mentionTokens}
+            taskTokens={props.taskTokens}
             pathRoot={props.paths?.rootPath}
             fallback={plainText}
           />

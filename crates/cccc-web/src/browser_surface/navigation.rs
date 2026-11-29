@@ -3,6 +3,7 @@ use chromiumoxide::Page;
 use chromiumoxide::cdp::browser_protocol::page::{
     EventDomContentEventFired, GetNavigationHistoryParams, NavigateToHistoryEntryParams,
 };
+use chromiumoxide::error::{CdpError, Result as CdpResult};
 use futures_util::StreamExt;
 use serde::Deserialize;
 
@@ -20,12 +21,33 @@ struct DocumentState {
 pub(super) async fn start_navigation(page: &Page, url: &str) -> Result<()> {
     let encoded_url = serde_json::to_string(url)?;
     let encoded_marker = serde_json::to_string(PREVIOUS_DOCUMENT_MARKER)?;
-    page.evaluate(format!(
-        "globalThis[{encoded_marker}] = true; window.location.assign({encoded_url})"
-    ))
-    .await
-    .context("start browser navigation")?;
-    Ok(())
+    let outcome = page
+        .evaluate(format!(
+            "globalThis[{encoded_marker}] = true; window.location.assign({encoded_url})"
+        ))
+        .await
+        .map(|_| ());
+    complete_navigation_start(page, url, outcome).await
+}
+
+pub(super) async fn complete_navigation_start(
+    page: &Page,
+    url: &str,
+    outcome: CdpResult<()>,
+) -> Result<()> {
+    // Switching renderers can interrupt the evaluation after the navigation has committed.
+    // Shared windows rely on this result without waiting for DOMContentLoaded.
+    if let Err(CdpError::Chrome(error)) = &outcome
+        && error.code == -32000
+        && error.message == "Inspected target navigated or closed"
+        && let Ok(expected) = url::Url::parse(url)
+        && let Ok(state) = document_state(page).await
+        && !state.previous_document
+        && url::Url::parse(&state.document_uri).is_ok_and(|actual| actual == expected)
+    {
+        return Ok(());
+    }
+    outcome.context("start browser navigation")
 }
 
 pub(super) async fn goto_dom_content_loaded(page: &Page, url: &str) -> Result<()> {

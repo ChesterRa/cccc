@@ -12,13 +12,12 @@ function Probe({
   value = longText,
   enabled = true,
   scale = 1,
-  wrapped = false,
+  slot = false,
 }: {
   value?: string;
   enabled?: boolean;
   scale?: number;
-  /** Put the composer inside a box-less wrapper, as the work view's composer slot does. */
-  wrapped?: boolean;
+  slot?: boolean;
 }) {
   const footerRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -43,7 +42,13 @@ function Probe({
   return (
     <section data-panel>
       <div data-chat-work-surface />
-      {wrapped ? <div style={{ display: "contents" }}>{footer}</div> : footer}
+      {slot ? (
+        <div className="contents" data-work-view-composer="visible">
+          {footer}
+        </div>
+      ) : (
+        footer
+      )}
     </section>
   );
 }
@@ -144,17 +149,6 @@ describe("composer height interaction", () => {
     await render({ value: "" });
     expect(host.querySelector("textarea")!.style.height).toBe("64px");
   });
-  it("can still be dragged taller when the composer sits inside a box-less wrapper", async () => {
-    await render({ wrapped: true });
-    const handle = host.querySelector('[role="separator"]')!;
-    // The room to grow comes from the panel, not from the wrapper, which has no height.
-    expect(Number(handle.getAttribute("aria-valuemax"))).toBeGreaterThan(64);
-    await pointer("pointerdown", 600, handle);
-    await pointer("pointermove", 400);
-    expect(host.querySelector("textarea")!.style.height).toBe("264px");
-    await pointer("pointerup", 400);
-    expect(useUIStore.getState().composerHeight).toBe(264);
-  });
   it("supports keyboard bounds, resize clamping, font scale, and double-click reset", async () => {
     await render({ scale: 1.25 });
     const handle = host.querySelector('[role="separator"]')!;
@@ -180,6 +174,17 @@ describe("composer height interaction", () => {
     await act(async () => handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     expect(useUIStore.getState().composerHeight).toBeNull();
     expect(host.querySelector("textarea")!.style.height).toBe("150px");
+  });
+  it("measures the chat panel when the footer sits in the work view's composer slot", async () => {
+    await render({ slot: true });
+    const handle = host.querySelector('[role="separator"]')!;
+    // The room to grow comes from the panel, not from the slot, which has no box of its own.
+    expect(Number(handle.getAttribute("aria-valuemax"))).toBeGreaterThan(64);
+    await pointer("pointerdown", 600, handle);
+    await pointer("pointermove", 400);
+    await pointer("pointerup", 400);
+    expect(useUIStore.getState().composerHeight).toBe(264);
+    expect(host.querySelector("textarea")!.style.height).toBe("264px");
   });
   it("cancels a drag without persisting and restores existing body styles", async () => {
     await render();

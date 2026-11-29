@@ -74,9 +74,12 @@ export function SegmentedChoice<Value extends string | number>({
               }
             }}
             className={classNames(
-              "h-[30px] min-w-0 truncate rounded-lg px-3 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:opacity-50 pointer-coarse:h-10",
-              // When the options wrap, each row fills the width, so the rows stay one block.
-              !fill && "flex-auto",
+              "min-w-0 rounded-lg px-3 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] disabled:opacity-50",
+              // Filled choices stay on one row; wrapping choices allow long localized labels
+              // to break onto a second line instead of clipping on narrow screens.
+              fill
+                ? "h-[30px] truncate pointer-coarse:h-10"
+                : "inline-flex min-h-[30px] max-w-full flex-auto items-center justify-center py-1 text-center leading-snug whitespace-normal [overflow-wrap:anywhere] pointer-coarse:min-h-10",
               checked
                 ? "bg-[var(--color-bg-primary)] font-semibold text-[var(--color-text-primary)] shadow-[0_1px_2px_rgba(24,24,27,0.08),0_0_0_1px_rgba(24,24,27,0.04)]"
                 : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]",

@@ -228,3 +228,40 @@
     }
   }
 }
+
+/* A task ID in a message: a link to the task in the accent colour, on a faint tint. A finished
+   task's ID is dimmed. Behind the composer text, which belongs to the textarea, only the tint
+   shows. */
+:root[data-ui-style="preview"] :is([data-message-task], [data-composer-task]) {
+  --preview-task: var(--color-accent-primary);
+  background: color-mix(in srgb, var(--preview-task) 14%, transparent);
+  border-radius: 0.2em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+:root[data-ui-style="preview"] [data-message-task] {
+  color: var(--preview-task);
+  font-weight: 600;
+  padding-inline: 0.15em;
+  cursor: pointer;
+}
+
+:root[data-ui-style="preview"] [data-message-task]:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+:root[data-ui-style="preview"]
+  :is([data-message-task], [data-composer-task])[data-status-tone="muted"] {
+  --preview-task: var(--color-text-tertiary);
+  background: color-mix(in srgb, var(--preview-task) 12%, transparent);
+}
+
+:root[data-ui-style="preview"] [data-message-task][data-status-tone="muted"] {
+  font-weight: 500;
+}
+
+:root[data-ui-style="preview"] [data-composer-task][data-status-tone="muted"] {
+  color: transparent;
+}

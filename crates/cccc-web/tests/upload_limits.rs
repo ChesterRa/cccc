@@ -247,3 +247,35 @@ async fn group_copy_preview_of_a_non_package_says_so() {
         "{json}"
     );
 }
+
+#[tokio::test]
+async fn an_avatar_that_is_not_an_image_is_refused_before_it_is_stored() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+    let group = GroupStore::new(home.clone())
+        .expect("store")
+        .create("avatar type", "")
+        .expect("group");
+    let blobs = GroupStore::new(home.clone())
+        .expect("store")
+        .state_dir(&group.group_id)
+        .expect("state")
+        .join("blobs");
+    let app = auth_support::authenticated_app(home);
+
+    let (status, json) = post_multipart(
+        &app,
+        &format!("/api/v1/groups/{}/actors/a1/avatar", group.group_id),
+        "avatar-svg-boundary",
+        Body::from(
+            "--avatar-svg-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>\r\n--avatar-svg-boundary--\r\n",
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{json}");
+    assert_eq!(json["error"]["code"], "avatar_unsupported_type", "{json}");
+    assert!(
+        std::fs::read_dir(&blobs).map_or(true, |mut entries| entries.next().is_none()),
+        "a refused avatar leaves no blob"
+    );
+}

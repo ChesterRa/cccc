@@ -46,6 +46,25 @@ fn allowed_with_proxy(request: &Request, trust_proxy: bool, peer_is_loopback: bo
     })
 }
 
+/// A write from a program on this computer that is not a browser: it sends neither Origin nor
+/// Referer. It is refused like any unproven caller; this only picks the words of the refusal.
+pub(crate) fn loopback_script_write(state: &AppState, request: &Request) -> bool {
+    let headers = request.headers();
+    request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|peer| peer.0.ip().is_loopback())
+        && !forwarded_client_is_remote(headers)
+        && !matches!(request.method(), &Method::GET | &Method::HEAD)
+        && !headers.contains_key(header::ORIGIN)
+        && !headers.contains_key(header::REFERER)
+        && crate::request_origin::served_origin_with_proxy(
+            headers,
+            crate::request_origin::proxy_headers_trusted(state),
+        )
+        .is_some_and(|origin| crate::request_origin::origin_is_loopback(&origin))
+}
+
 fn forwarded_client_is_remote(headers: &axum::http::HeaderMap) -> bool {
     let mut values = ["cf-connecting-ip", "x-real-ip", "x-forwarded-for"]
         .into_iter()
@@ -128,6 +147,34 @@ mod tests {
             .body(Body::empty())
             .expect("request");
         assert!(allowed_with_proxy(&local_write, false, true));
+    }
+
+    #[test]
+    fn only_a_loopback_write_without_browser_headers_reads_as_a_script() {
+        let request = |method: Method, origin: Option<&str>| {
+            let mut builder = Request::builder()
+                .method(method)
+                .uri("/api/v1/groups")
+                .header(header::HOST, "127.0.0.1:8848");
+            if let Some(origin) = origin {
+                builder = builder.header(header::ORIGIN, origin);
+            }
+            let mut request = builder.body(Body::empty()).expect("request");
+            request
+                .extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50000))));
+            request
+        };
+        let temp = tempfile::tempdir().expect("tempdir");
+        let state = crate::test_state(
+            cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home"),
+        );
+        assert!(loopback_script_write(&state, &request(Method::POST, None)));
+        assert!(!loopback_script_write(&state, &request(Method::GET, None)));
+        assert!(!loopback_script_write(
+            &state,
+            &request(Method::POST, Some("https://evil.example"))
+        ));
     }
 
     #[test]

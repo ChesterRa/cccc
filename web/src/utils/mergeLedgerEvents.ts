@@ -120,10 +120,15 @@ export function mergeUserRequestStatus(
 ): UserReplyRequestStatus | undefined {
   if (!obligations) return incoming ?? existing;
   const user = obligations.user;
-  // Keep the closing reply with the completed obligation when a stale pending
-  // snapshot arrives. A terminal snapshot owns the outcome and its author.
-  if (incoming && user && !user.replied && !user.cancelled && existing?.reply_event_id) {
-    return { ...incoming, reply_event_id: existing.reply_event_id, reply_by: existing.reply_by };
+  // Keep the closing reply or cancel reason with the completed obligation when
+  // a stale pending snapshot arrives. A terminal snapshot owns the outcome.
+  if (incoming && user && !user.replied && !user.cancelled) {
+    if (existing?.reply_event_id) {
+      return { ...incoming, reply_event_id: existing.reply_event_id, reply_by: existing.reply_by };
+    }
+    if (existing?.cancel_reason) {
+      return { ...incoming, cancel_reason: existing.cancel_reason };
+    }
   }
   return incoming;
 }

@@ -15,6 +15,7 @@ const DAEMON_ERROR_KEY_BY_CODE: Record<string, string> = {
   no_enabled_recipients: "common:daemonErrors.no_enabled_recipients",
   file_too_large: "common:daemonErrors.file_too_large",
   avatar_too_large: "common:daemonErrors.avatar_too_large",
+  avatar_unsupported_type: "common:daemonErrors.avatar_unsupported_type",
   branding_asset_too_large: "common:daemonErrors.branding_asset_too_large",
   group_copy_too_large: "common:daemonErrors.group_copy_too_large",
   branding_asset_unsupported_type: "common:daemonErrors.branding_asset_unsupported_type",
@@ -27,6 +28,11 @@ const LIMIT_REQUIRED_CODES = new Set([
   "avatar_too_large",
   "branding_asset_too_large",
   "group_copy_too_large",
+]);
+
+const ACCEPTED_TYPES_REQUIRED_CODES = new Set([
+  "avatar_unsupported_type",
+  "branding_asset_unsupported_type",
 ]);
 
 function asString(value: unknown): string {
@@ -76,7 +82,7 @@ export function formatDaemonError(
       if (limit) {
         return i18n.t(key, { code, limit });
       }
-    } else if (code === "branding_asset_unsupported_type") {
+    } else if (ACCEPTED_TYPES_REQUIRED_CODES.has(code)) {
       const types = readAcceptedTypes(error?.details);
       if (types) {
         return i18n.t(key, { code, types });

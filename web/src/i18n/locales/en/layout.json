@@ -88,6 +88,8 @@
   "statusOffline": "Offline",
   "statusStopped": "Stopped",
   "statusUnknown": "Unknown",
+  "sidebarStatusRunning": "{{count}} running",
+  "sidebarStatusIdle": "Idle · {{count}} online",
   "switchToTheme": "Switch to {{theme}} theme",
   "switchToLanguage": "Switch to {{language}}",
   "currentLanguage": "Current language: {{language}}",

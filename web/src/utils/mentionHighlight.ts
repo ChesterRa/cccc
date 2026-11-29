@@ -13,6 +13,58 @@ export type MessageMentionRange = {
 };
 
 export type MessageLinkRange = { start: number; end: number; href: string };
+export type MessageTaskToken = { id: string; muted: boolean };
+export type MessageTaskRange = { start: number; end: number; taskId: string; muted: boolean };
+
+// Exact ASCII word-boundary rule shared with daemon `ledger_search.task_id`
+// and `taskConversationModel`: bounded by start/end or any char outside [A-Za-z0-9_].
+const TASK_ID_TOKEN = /(^|[^A-Za-z0-9_])([Tt][0-9]+)(?![A-Za-z0-9_])/g;
+
+/**
+ * Extracts canonical uppercase task IDs (e.g. `t42` -> `T42`) from raw `data.text`
+ * using the exact ASCII word boundary rule. Serving as the display upper bound guarantees
+ * Markdown artifacts such as `_T42_` or `T&#55;` never highlight unless also matched in raw text.
+ */
+export function extractMessageTaskCandidateIds(text: string): string[] {
+  const source = String(text || "");
+  if (!source || !/[Tt][0-9]/.test(source)) return [];
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  TASK_ID_TOKEN.lastIndex = 0;
+  for (const match of source.matchAll(TASK_ID_TOKEN)) {
+    const id = match[2].toUpperCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+/** Finds known task ID occurrences in display text, matching ASCII case-insensitively on word boundaries. */
+export function findMessageTaskRanges(
+  text: string,
+  taskTokens: readonly MessageTaskToken[],
+): MessageTaskRange[] {
+  if (!taskTokens.length || !text || !/[Tt][0-9]/.test(text)) return [];
+  const lookup = new Map<string, MessageTaskToken>();
+  for (const token of taskTokens) {
+    const id = String(token.id || "")
+      .trim()
+      .toUpperCase();
+    if (id && !lookup.has(id)) lookup.set(id, { id, muted: Boolean(token.muted) });
+  }
+  if (!lookup.size) return [];
+  const ranges: MessageTaskRange[] = [];
+  TASK_ID_TOKEN.lastIndex = 0;
+  for (const match of text.matchAll(TASK_ID_TOKEN)) {
+    const rawId = match[2];
+    const token = lookup.get(rawId.toUpperCase());
+    if (!token) continue;
+    const start = match.index + match[1].length;
+    ranges.push({ start, end: start + rawId.length, taskId: token.id, muted: token.muted });
+  }
+  return ranges;
+}
 
 /** The selectors the composer suggests next to this Group's agents. */
 const SELECTOR_MENTIONS = ["@all", "@foreman", "@peers", CHET_SELECTOR];

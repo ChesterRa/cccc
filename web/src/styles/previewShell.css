@@ -122,3 +122,39 @@
     animation: none;
   }
 }
+
+/* Sidebar Group list: a running, idle, paused or unknown Group carries a quiet line under its
+   name; a stopped or offline Group stays on one line with a faded name. Only the name and the
+   line soften, so the menu key and the pending badge keep full contrast. */
+:root[data-ui-style="preview"] [data-sidebar-group-row] [data-sidebar-group-subline] {
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui-style="preview"]
+  [data-sidebar-group-row][data-sidebar-group-status="paused"]
+  [data-sidebar-group-name] {
+  opacity: 0.62;
+}
+
+:root[data-ui-style="preview"]
+  [data-sidebar-group-row][data-sidebar-group-status="stop"]
+  [data-sidebar-group-name],
+:root[data-ui-style="preview"]
+  [data-sidebar-group-row][data-sidebar-group-status="offline"]
+  [data-sidebar-group-name] {
+  opacity: 0.45;
+}
+
+/* The open Group stays legible while it is paused, stopped or offline. */
+:root[data-ui-style="preview"]
+  .glass-group-item-active[data-sidebar-group-row][data-sidebar-group-status="paused"]
+  [data-sidebar-group-name],
+:root[data-ui-style="preview"]
+  .glass-group-item-active[data-sidebar-group-row][data-sidebar-group-status="stop"]
+  [data-sidebar-group-name],
+:root[data-ui-style="preview"]
+  .glass-group-item-active[data-sidebar-group-row][data-sidebar-group-status="offline"]
+  [data-sidebar-group-name] {
+  opacity: 0.8;
+}

@@ -271,6 +271,38 @@ describe("processLedgerEvent obligation facts", () => {
     expect(updateObligationStatus).toHaveBeenCalledWith("message-1", { cancelled: true }, "g1");
     expect(appendEvent).not.toHaveBeenCalled();
   });
+
+  it("forwards cancel reason when a removed requester's request is closed by system", () => {
+    const { deps, appendEvent, updateObligationStatus } = processorDeps();
+    processLedgerEvent(
+      "g1",
+      {
+        kind: "chat.reply_request.cancelled",
+        by: "system",
+        data: { source_event_id: "message-2", reason: "requester_removed", actor_id: "peer-1" },
+      } as LedgerEvent,
+      deps,
+    );
+
+    expect(updateObligationStatus).toHaveBeenCalledWith(
+      "message-2",
+      { cancelled: true, cancelReason: "requester_removed" },
+      "g1",
+    );
+    expect(appendEvent).not.toHaveBeenCalled();
+
+    updateObligationStatus.mockClear();
+    processLedgerEvent(
+      "g1",
+      {
+        kind: "chat.reply_request.cancelled",
+        by: "user",
+        data: { source_event_id: "message-3", reason: "requester_removed" },
+      } as LedgerEvent,
+      deps,
+    );
+    expect(updateObligationStatus).toHaveBeenCalledWith("message-3", { cancelled: true }, "g1");
+  });
 });
 
 describe("Group work view unread state", () => {

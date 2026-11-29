@@ -543,6 +543,84 @@ async fn page_with_stalled_subresource() -> (String, JoinHandle<()>) {
 }
 
 #[tokio::test]
+async fn navigation_accepts_a_committed_document_when_evaluation_is_interrupted() {
+    use chromiumoxide::cdp::browser_protocol::page::EventDomContentEventFired;
+    use chromiumoxide::error::CdpError;
+    use futures_util::StreamExt;
+
+    require_chrome!();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("listen");
+    let url = format!("http://{}/", listener.local_addr().expect("address"));
+    let app = axum::Router::new().route(
+        "/",
+        axum::routing::get(|| async {
+            (
+                [("cross-origin-opener-policy", "same-origin")],
+                axum::response::Html("<!doctype html><title>Committed document</title>"),
+            )
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    let temp = tempfile::tempdir().expect("tempdir");
+    let mut owner = BrowserOwner::launch(
+        temp.path(),
+        800,
+        600,
+        BrowserMode::Headless,
+        false,
+        None,
+        None,
+    )
+    .await
+    .expect("launch Chrome");
+    let page = owner
+        .browser
+        .new_page("about:blank")
+        .await
+        .expect("blank tab");
+    let mut dom_content_loaded = page
+        .event_listener::<EventDomContentEventFired>()
+        .await
+        .expect("listen before navigation");
+    let encoded_url = serde_json::to_string(&url).expect("encode URL");
+    // Keep Runtime.evaluate pending while COOP forces a different renderer.
+    let evaluation = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        page.evaluate(format!(
+            "window.location.assign({encoded_url}); new Promise(() => {{}})"
+        )),
+    )
+    .await;
+    let result = async {
+        let Ok(Err(CdpError::Chrome(error))) = evaluation else {
+            anyhow::bail!("expected an evaluation interrupted by navigation: {evaluation:?}");
+        };
+        anyhow::ensure!(
+            error.code == -32000 && error.message == "Inspected target navigated or closed",
+            "unexpected Chrome error: {error}"
+        );
+        navigation::complete_navigation_start(&page, &url, Err(CdpError::Chrome(error.clone())))
+            .await?;
+        tokio::time::timeout(std::time::Duration::from_secs(5), dom_content_loaded.next())
+            .await
+            .context("wait for DOMContentLoaded after renderer switch")?
+            .context("browser closed before DOMContentLoaded")?;
+        let wrong_url = format!("{url}other");
+        let wrong_document =
+            navigation::complete_navigation_start(&page, &wrong_url, Err(CdpError::Chrome(error)))
+                .await;
+        anyhow::ensure!(wrong_document.is_err(), "accepted an unrelated document");
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+    owner.stop().await.expect("stop Chrome");
+    server.abort();
+    result.expect("accept the committed navigation");
+}
+
+#[tokio::test]
 async fn restores_seeded_cookie_and_detects_real_auth_tokens() {
     require_chrome!();
     let (url, server) = local_page(

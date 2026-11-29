@@ -199,6 +199,7 @@ export function ResourcePanel({
   onLocateMessage,
   onAttachPath,
   onRestore,
+  onCollapse,
   onEmptied,
 }: {
   groupId: string;
@@ -230,6 +231,8 @@ export function ResourcePanel({
    * show in; by default the panel reopens it itself.
    */
   onRestore?: (entry: ClosedEntry) => void;
+  /** Returns focus when a control inside the panel collapses it. */
+  onCollapse?: () => void;
   /**
    * The last tab was closed. The panel stays open, empty, unless the page collapses it here, as
    * where a surface beneath it should come back.
@@ -592,9 +595,10 @@ export function ResourcePanel({
   const allKeys = () => tabs.map((tab) => tab.key);
 
   const collapse = useCallback(() => {
+    if (root.current?.contains(document.activeElement)) onCollapse?.();
     leaveSplit();
     setOpen(groupId, false);
-  }, [groupId, leaveSplit, setOpen]);
+  }, [groupId, leaveSplit, onCollapse, setOpen]);
 
   const toggleSplit = () => {
     if (split) leaveSplit();

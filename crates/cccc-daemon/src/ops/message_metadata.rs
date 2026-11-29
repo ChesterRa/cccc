@@ -4,6 +4,17 @@ use serde_json::{Map, Value};
 
 const QUOTE_PREVIEW_CHARS: usize = 100;
 
+pub(super) fn is_inbound_copy(event: &Event) -> bool {
+    event.by.starts_with("group_bridge:")
+        || ["src_group_id", "src_instance_id"].iter().any(|key| {
+            event
+                .data
+                .get(*key)
+                .and_then(Value::as_str)
+                .is_some_and(|value| !value.is_empty())
+        })
+}
+
 pub fn add_sender_snapshot(group: &GroupDoc, by: &str, data: &mut Map<String, Value>) {
     let Some(actor) = actors::find(group, by) else {
         return;
@@ -18,6 +29,18 @@ pub fn add_sender_snapshot(group: &GroupDoc, by: &str, data: &mut Map<String, Va
             .unwrap_or_default(),
     );
     insert_snapshot(data, "sender_avatar_path", actor.avatar_asset_path.clone());
+    match actor
+        .avatar_badge
+        .as_ref()
+        .and_then(|badge| serde_json::to_value(badge).ok())
+    {
+        Some(badge) => {
+            data.insert("sender_avatar_badge".into(), badge);
+        }
+        None => {
+            data.remove("sender_avatar_badge");
+        }
+    }
 }
 
 pub fn add_sender_title_snapshot(group: &GroupDoc, by: &str, data: &mut Map<String, Value>) {

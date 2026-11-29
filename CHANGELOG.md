@@ -6,6 +6,50 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.62]
+
+### Added
+
+- Task IDs written in message text, such as `T98`, link to the Group's task: hover for its title
+  and status, activate to open its details; finished and archived tasks are dimmed. IDs in code,
+  links, paths and messages copied in from another Group stay plain.
+- Type `#` in the composer to pick a task; the task ID is inserted as plain text. Known task IDs
+  are tinted while you type.
+- **View conversation** in a task's details filters chat to that task's messages and their reply
+  context, searching the Group's full history through the new optional `task_id` filter of
+  `ledger_search`.
+- Member avatars: the runtime icon, an initials badge on one of eight palette colours, or an
+  uploaded image (PNG, JPEG, GIF, WebP, BMP, AVIF or ICO, at most 2 MiB; SVG refused). Agents on
+  this instance can change their own avatar with `cccc_actor_avatar` or `cccc actor avatar`; the daemon operation
+  is `actor_avatar_update`. In the Edit dialog, **Save** applies new initials when nothing else
+  changed and otherwise asks you to apply them first.
+- Message audio clips with a known duration get a seek bar and an elapsed/total readout.
+
+### Changed
+
+- Removing a member closes the unanswered parts of the local reply requests it sent in that
+  Group (`requester_removed`), and the removal confirmation says so; waiting questions left from
+  earlier removals offer **Close**.
+- With unattended mode on, an administrator's sidebar badges separate requests that need you from
+  requests Chet is handling (`include_chet_breakdown` on `user_reply_requests_summary`).
+- Chet start failures report Hermes setup, start timeouts and other failures in plain language;
+  late results from a runtime you switched away from are ignored.
+- **Add Agent** puts **CCCC managed**, **Web Model** and **Add existing sessions** in top-level
+  tabs; Agent settings are reorganized with one collapsible **Advanced** section.
+- The terminal view shows up to two terminals at full height per page and hides the composer
+  while keeping its draft.
+- The sidebar shows running, idle, paused and unknown status in a small line under the Group name,
+  with larger names and even spacing; the collapsed rail fades stopped, offline and paused Groups.
+
+### Fixed
+
+- The in-panel close control for Resources, Workspace Files and Presentation returns keyboard
+  focus to its desktop toolbar button; Escape in Resources does the same.
+- Dragging to resize the composer works again, including after reloading on the terminal view.
+- Chet no longer opens a second scroll area that could hide the composer.
+- Fixed a navigation error when Chrome had already reached the requested URL.
+- Long Japanese settings choices and the Copy Groups file label wrap on narrow phones.
+
 ## [0.4.61]
 
 ### Added

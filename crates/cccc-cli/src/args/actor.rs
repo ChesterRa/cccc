@@ -97,6 +97,31 @@ pub enum ActorAction {
         #[arg(long, default_value = "user")]
         by: String,
     },
+    /// Set an agent's avatar: initials on a palette color, an image file, or the runtime icon.
+    Avatar {
+        /// Agent ID within the Group.
+        actor_id: String,
+        /// Target Group ID; omit to use the current Group.
+        #[arg(long = "group")]
+        group_id: Option<String>,
+        /// One or two characters shown on the color; omitted, the first two of the title.
+        #[arg(long, conflicts_with_all = ["image", "reset"])]
+        initials: Option<String>,
+        /// Palette color for the initials; omitted, one chosen from the agent ID.
+        #[arg(long, conflicts_with_all = ["image", "reset"], value_parser = [
+            "slate", "rust", "amber", "olive", "teal", "cobalt", "plum", "rose",
+        ])]
+        color: Option<String>,
+        /// Image file (PNG, JPEG, GIF, WebP, BMP, AVIF or ICO, at most 2 MiB).
+        #[arg(long, conflicts_with = "reset")]
+        image: Option<std::path::PathBuf>,
+        /// Return to the runtime icon.
+        #[arg(long)]
+        reset: bool,
+        /// Author identity: user or an agent ID; omitted, the agent this shell runs for, else user.
+        #[arg(long)]
+        by: Option<String>,
+    },
     /// Switch the runtime that runs an agent: another connected native session, a
     /// CCCC-managed runtime or a Web Model. The agent keeps its identity, tasks
     /// and history.

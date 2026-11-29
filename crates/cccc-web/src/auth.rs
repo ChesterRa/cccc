@@ -109,7 +109,12 @@ pub async fn authorize(
         return failure_text(
             StatusCode::UNAUTHORIZED,
             "bootstrap_required",
-            "remote Web access requires an administrator access token",
+            if crate::local_browser_auth::loopback_script_write(&state, &request) {
+                "local API writes from scripts require an administrator access token; \
+                 agents should use their CCCC MCP or CLI tools"
+            } else {
+                "remote Web access requires an administrator access token"
+            },
         );
     }
     if principal.is_some()
@@ -294,8 +299,24 @@ fn requires_admin(method: &Method, path: &str) -> bool {
         || path == "/api/v1/capabilities/block"
         || path == "/api/v1/capabilities/update"
         || (path == "/api/v1/groups" && *method == Method::POST)
-        || (*method == Method::DELETE && group_from_path(path).is_some())
+        // Resetting an avatar is the same member edit a Group token may already make by
+        // setting one, not a removal.
+        || (*method == Method::DELETE
+            && group_from_path(path).is_some()
+            && !is_actor_avatar_path(path))
         || path.ends_with("/reset")
+}
+
+/// `/api/v1/groups/{group}/actors/{actor}/avatar`, and nothing else ending in `/avatar`
+/// (a member may be named `avatar`).
+fn is_actor_avatar_path(path: &str) -> bool {
+    let Some(tail) = path.strip_prefix("/api/v1/groups/") else {
+        return false;
+    };
+    matches!(
+        tail.split('/').collect::<Vec<_>>().as_slice(),
+        [group, "actors", actor, "avatar"] if !group.is_empty() && !actor.is_empty()
+    )
 }
 
 fn is_codex_voice_path(path: &str) -> bool {

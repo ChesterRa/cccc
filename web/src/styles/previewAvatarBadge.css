@@ -1,0 +1,72 @@
+/* Initials badges: the same eight plates the pixel style draws, so a member keeps its colour
+   whichever build shows it. Dark ink on muted plates in the dark theme, light ink on deep
+   plates in the light one (WCAG >= 6.4:1 either way). The badge fills its avatar, and the
+   swatches in the avatar editor show the same plates. */
+:root[data-ui-style="preview"] {
+  --preview-avatar-fg: #f7f6f2;
+  --preview-avatar-slate: #434b56;
+  --preview-avatar-rust: #8c3b20;
+  --preview-avatar-amber: #785214;
+  --preview-avatar-olive: #3b5b32;
+  --preview-avatar-teal: #1c5b5e;
+  --preview-avatar-cobalt: #264b7a;
+  --preview-avatar-plum: #5f3b6e;
+  --preview-avatar-rose: #82314e;
+}
+
+:root[data-ui-style="preview"].dark {
+  --preview-avatar-fg: #181715;
+  --preview-avatar-slate: #a8b1bd;
+  --preview-avatar-rust: #e29273;
+  --preview-avatar-amber: #dfb25e;
+  --preview-avatar-olive: #96bd82;
+  --preview-avatar-teal: #73bdbd;
+  --preview-avatar-cobalt: #8db0e0;
+  --preview-avatar-plum: #bf9dd1;
+  --preview-avatar-rose: #e192ad;
+}
+
+:root[data-ui-style="preview"]
+  :is([data-avatar-badge], [data-avatar-swatch])[data-avatar-badge-color] {
+  color: var(--preview-avatar-fg);
+}
+
+:root[data-ui-style="preview"] [data-avatar-badge-color="slate"] {
+  --preview-avatar-plate: var(--preview-avatar-slate);
+}
+:root[data-ui-style="preview"] [data-avatar-badge-color="rust"] {
+  --preview-avatar-plate: var(--preview-avatar-rust);
+}
+:root[data-ui-style="preview"] [data-avatar-badge-color="amber"] {
+  --preview-avatar-plate: var(--preview-avatar-amber);
+}
+:root[data-ui-style="preview"] [data-avatar-badge-color="olive"] {
+  --preview-avatar-plate: var(--preview-avatar-olive);
+}
+:root[data-ui-style="preview"] [data-avatar-badge-color="teal"] {
+  --preview-avatar-plate: var(--preview-avatar-teal);
+}
+:root[data-ui-style="preview"] [data-avatar-badge-color="cobalt"] {
+  --preview-avatar-plate: var(--preview-avatar-cobalt);
+}
+:root[data-ui-style="preview"] [data-avatar-badge-color="plum"] {
+  --preview-avatar-plate: var(--preview-avatar-plum);
+}
+:root[data-ui-style="preview"] [data-avatar-badge-color="rose"] {
+  --preview-avatar-plate: var(--preview-avatar-rose);
+}
+
+:root[data-ui-style="preview"]
+  :is([data-avatar-badge], [data-avatar-swatch])[data-avatar-badge-color] {
+  background: var(--preview-avatar-plate);
+}
+
+:root[data-ui-style="preview"] [data-avatar-swatch] {
+  border-radius: 999px;
+  border: 1px solid var(--glass-border-subtle);
+}
+
+:root[data-ui-style="preview"] [data-avatar-swatch][aria-pressed="true"] {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}

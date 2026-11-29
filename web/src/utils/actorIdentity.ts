@@ -6,7 +6,7 @@ export function actorGenerationIdentity(actor: Actor): string | undefined {
   return typeof actor.created_at === "string" ? `legacy:${actor.created_at}` : undefined;
 }
 
-/** An avatar write must not rebase an editor over other saved Actor changes. */
+/** An avatar write (image or badge) must not rebase an editor over other saved Actor changes. */
 export function sameActorConfiguration(before: Actor, after: Actor): boolean {
   const generation = actorGenerationIdentity(before);
   return (

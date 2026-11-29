@@ -236,7 +236,7 @@ fn task_filter(request: &DaemonRequest) -> Result<Option<String>, OpError> {
 }
 
 fn matches_task(event: &Event, task_id: &str) -> bool {
-    if event.kind != "chat.message" {
+    if event.kind != "chat.message" || super::message_metadata::is_inbound_copy(event) {
         return false;
     }
     if event

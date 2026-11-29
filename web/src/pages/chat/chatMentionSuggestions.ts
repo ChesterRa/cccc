@@ -1,10 +1,11 @@
 import type { Actor, GroupMeta } from "../../types";
 import type { ConnectMentionGroup } from "../../hooks/useConnectMentionGroups";
+import type { GroupTaskIndexEntry } from "../../hooks/chat/useGroupTaskIndex";
 
 export type ComposerMentionKind = "agent" | "group";
 
 export type ComposerMentionSuggestion = {
-  kind: ComposerMentionKind;
+  kind: ComposerMentionKind | "task";
   value: string;
   label: string;
   badgeKind?: "remote";
@@ -12,6 +13,7 @@ export type ComposerMentionSuggestion = {
   meta?: string;
   keywords?: string[];
   remote?: ConnectMentionGroup;
+  taskStatus?: string;
 };
 
 export function getGroupRouteDisplayName(group: GroupMeta): string {
@@ -307,4 +309,51 @@ export function buildComposerMentionSuggestions({
   return kind === "agent"
     ? buildAgentMentionSuggestions(recipientActors, needle)
     : buildGroupMentionSuggestions(groups, needle, remoteGroups);
+}
+
+export function isComposerTaskMentionFilter(filter: string | undefined): filter is string {
+  return filter !== undefined && !/^[0-9]+$/.test(filter);
+}
+
+function taskNumber(id: string): string {
+  return id.slice(1).replace(/^0+(?=[0-9])/, "");
+}
+
+export function addComposerTaskMentionSuggestions(
+  groups: ComposerMentionSuggestion[],
+  filter: string,
+  entries: readonly GroupTaskIndexEntry[],
+): ComposerMentionSuggestion[] {
+  if (!isComposerTaskMentionFilter(filter)) return groups;
+  const upper = filter.toUpperCase();
+  const byNumber = /^T[0-9]+$/.test(upper);
+  // The Group index is already in descending task number order.
+  let matches: readonly GroupTaskIndexEntry[];
+  if (byNumber) {
+    const number = taskNumber(upper);
+    matches = entries.filter(
+      (entry) => entry.id.startsWith(upper) || taskNumber(entry.id).startsWith(number),
+    );
+    const exact =
+      matches.find((entry) => entry.id === upper) ||
+      matches.find((entry) => taskNumber(entry.id) === number);
+    if (exact) matches = [exact, ...matches.filter((entry) => entry !== exact)];
+  } else if (filter) {
+    const needle = filter.toLowerCase();
+    matches = entries.filter((entry) => entry.title.toLowerCase().includes(needle));
+  } else {
+    matches = entries.filter((entry) => entry.status === "active" || entry.status === "planned");
+  }
+  if (!matches.length) return groups;
+  const tasks = matches
+    .slice(0, filter ? 8 : 5)
+    .map(
+      (entry): ComposerMentionSuggestion => ({
+        kind: "task",
+        value: entry.id,
+        label: entry.title,
+        taskStatus: entry.status,
+      }),
+    );
+  return byNumber ? [...tasks, ...groups] : [...groups, ...tasks];
 }

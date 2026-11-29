@@ -99,6 +99,37 @@ describe.each(Object.entries(mergers))("late %s response", (_, merge) => {
     expect(merge(live.next, cancelled)[0]._user_request?.reply_by).toBeUndefined();
   });
 
+  it("keeps the live requester_removed cancel_reason through a stale pending snapshot", () => {
+    const request: LedgerEvent = {
+      ...source,
+      by: "worker",
+      data: { message_mode: "request_reply", to: ["user"] },
+      _obligation_status: { user: pending },
+      _user_request: { question: "valid", requester: "available" },
+    };
+    const live = updateObligationAtIndex([request], 0, {
+      cancelled: true,
+      cancelReason: "requester_removed",
+    });
+    expect(live.changed).toBe(true);
+    expect(merge(live.next, request)[0]).toMatchObject({
+      _obligation_status: { user: { cancelled: true } },
+      _user_request: { cancel_reason: "requester_removed" },
+    });
+    const answeredFirst: LedgerEvent = {
+      ...request,
+      _obligation_status: { user: { ...pending, replied: true } },
+      _user_request: { question: "valid", requester: "available", reply_event_id: "r1" },
+    };
+    expect(merge(live.next, answeredFirst)[0]._user_request?.cancel_reason).toBeUndefined();
+    const plainCancel: LedgerEvent = {
+      ...request,
+      _obligation_status: { user: { ...pending, cancelled: true } },
+      _user_request: { question: "valid", requester: "unavailable" },
+    };
+    expect(merge(live.next, plainCancel)[0]._user_request?.cancel_reason).toBeUndefined();
+  });
+
   it("keeps a delivery's reason with its state", () => {
     const failed = updateObligationAtIndex([source], 0, {
       actorId: "worker",

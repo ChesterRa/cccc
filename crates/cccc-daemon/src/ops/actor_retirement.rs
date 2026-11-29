@@ -1,32 +1,57 @@
-//! What a removed Actor leaves behind is settled when it is removed, so no
-//! work is left waiting on a member that no longer exists.
-//!
-//! Its unfinished tasks pass to the Foreman. This runs after the removal is
-//! committed: a failure here is logged and never undoes the removal.
+//! After an Actor's removal commits, clear its open task references and working
+//! state, and close its open local reply requests. Log any cleanup failures.
 
 use cccc_contracts::Event;
 use cccc_core::context::ContextStore;
-use cccc_core::{GroupStore, HomeLayout, actors, ledger};
+use cccc_core::{GroupStore, HomeLayout, ledger};
 use serde_json::{Map, Value, json};
 
 /// Settles everything the removed Actor left open. `by` is who removed it.
-pub(super) fn settle(home: &HomeLayout, group_id: &str, actor_id: &str, by: &str) {
+pub(super) fn settle(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+    by: &str,
+) -> (usize, usize) {
     if let Err(error) = retire_actor_context(home, group_id, actor_id, by) {
         tracing::warn!(%error, %group_id, %actor_id, "post-commit Actor context cleanup failed");
     }
+    retire_actor_requests(home, group_id, actor_id)
 }
 
-/// The member that takes over a removed Actor's unfinished tasks: the Group's
-/// Foreman as it is after the removal. `None` when no member is left.
-fn heir(home: &HomeLayout, group_id: &str) -> std::io::Result<Option<String>> {
-    let group = GroupStore::new(home.clone())?.load(group_id)?;
-    Ok(actors::visible(&group).next().map(|actor| actor.id.clone()))
+/// The removal has committed. Keep closing other requests after a write failure.
+fn retire_actor_requests(home: &HomeLayout, group_id: &str, actor_id: &str) -> (usize, usize) {
+    let source_ids = match super::messaging_status::open_local_requests_by_actor(
+        home, group_id, actor_id,
+    ) {
+        Ok(ids) => ids,
+        Err(error) => {
+            tracing::warn!(error = %error.message, %group_id, %actor_id, "could not find removed Actor's open requests");
+            return (0, 1);
+        }
+    };
+    let mut closed = 0;
+    let mut failed = 0;
+    for source_event_id in source_ids {
+        match super::messaging::append_local_reply_request_cancel(
+            home,
+            group_id,
+            &source_event_id,
+            "system",
+            Some(actor_id),
+        ) {
+            Ok(_) => closed += 1,
+            Err(error) => {
+                failed += 1;
+                tracing::warn!(error = %error.message, %group_id, %actor_id, %source_event_id, "could not close removed Actor's request");
+            }
+        }
+    }
+    (closed, failed)
 }
 
-/// Hand a removed Actor's unfinished tasks to the Foreman and clear its
-/// working state. A task it owned gets the Foreman as assignee; a handoff
-/// aimed at it is cleared. Task progress, content, other Actors and finished
-/// ownership stay unchanged. One `context.sync` event records the cleanup.
+/// Retire open task references and working state belonging to a removed Actor.
+/// One `context.sync` event records the cleanup.
 fn retire_actor_context(
     home: &HomeLayout,
     group_id: &str,
@@ -34,7 +59,6 @@ fn retire_actor_context(
     by: &str,
 ) -> std::io::Result<()> {
     let contexts = ContextStore::new(home.clone())?;
-    let heir = heir(home, group_id)?;
     // The version check retries when the board changes between read and write.
     for _ in 0..3 {
         let document = contexts.load(group_id)?;
@@ -58,11 +82,10 @@ fn retire_actor_context(
                     ("op".into(), json!("task.update")),
                     ("task_id".into(), json!(task_id)),
                 ]);
-                if task.get("assignee").and_then(Value::as_str) == Some(actor_id) {
-                    operation.insert("assignee".into(), json!(heir));
-                }
-                if task.get("handoff_to").and_then(Value::as_str) == Some(actor_id) {
-                    operation.insert("handoff_to".into(), Value::Null);
+                for field in ["assignee", "handoff_to"] {
+                    if task.get(field).and_then(Value::as_str) == Some(actor_id) {
+                        operation.insert(field.into(), Value::Null);
+                    }
                 }
                 Some(operation)
             })

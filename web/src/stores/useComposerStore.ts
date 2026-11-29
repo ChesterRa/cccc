@@ -59,6 +59,8 @@ export interface FailedSend extends GroupDraft {
   id: string;
   originGroupId: string;
   destGroupId: string;
+  /** The task that supplied the entire text, if it was sent with an untouched prefix. */
+  taskPrefillId?: string;
   /** An unchanged restored request may reuse its original ID when this key still matches. */
   retryKey: string | null;
 }
@@ -88,6 +90,7 @@ export interface ComposerState {
   preferredMessageMode: ComposerMessageMode;
   // Current active state
   composerText: string;
+  taskPrefillId: string;
   composerFiles: File[];
   toText: string;
   replyTarget: ReplyTarget;
@@ -104,6 +107,7 @@ export interface ComposerState {
 
   // Actions
   setComposerText: (text: string | ((prev: string) => string)) => void;
+  setTaskPrefill: (taskId: string, text: string) => void;
   setComposerFiles: (files: File[]) => void;
   appendComposerFiles: (files: File[]) => void;
   setToText: (text: string) => void;
@@ -165,6 +169,7 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
   activeGroupId: "",
   preferredMessageMode: initialMessageMode,
   composerText: "",
+  taskPrefillId: "",
   composerFiles: [],
   toText: "",
   replyTarget: null,
@@ -182,9 +187,12 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
       const next = typeof text === "function" ? text(state.composerText) : text;
       return {
         composerText: next,
+        taskPrefillId: next === state.composerText ? state.taskPrefillId : "",
         retryCandidate: next === state.composerText ? state.retryCandidate : null,
       };
     }),
+  setTaskPrefill: (taskId, text) =>
+    set({ composerText: text, taskPrefillId: taskId, retryCandidate: null }),
   setComposerFiles: (files) =>
     set((state) => ({
       composerFiles: files,
@@ -307,6 +315,7 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
         composerGroupMentionTokens: [],
         composerAgentMentionTokens: [],
         composerText: "",
+        taskPrefillId: "",
         composerFiles: [],
         toText: normalToText,
         replyTarget: null,
@@ -329,8 +338,10 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
 
     // Save current state as draft for the old group (if any content)
     if (normalizedFromGroupId) {
+      // A task view ends when leaving its Group. Only the user's draft goes with it.
+      const composerText = state.taskPrefillId ? "" : state.composerText;
       const hasContent =
-        state.composerText.length > 0 ||
+        composerText.length > 0 ||
         state.composerFiles.length > 0 ||
         state.replyTarget ||
         state.quotedPresentationRef ||
@@ -340,11 +351,11 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
         newDrafts[normalizedFromGroupId] = {
           composerGroupMentionTokens: state.composerGroupMentionTokens,
           composerAgentMentionTokens: state.composerAgentMentionTokens,
-          composerText: state.composerText,
+          composerText,
           composerFiles: state.composerFiles,
           toText: state.toText,
           destGroupId: state.destGroupId || normalizedFromGroupId,
-          retryCandidate: state.retryCandidate,
+          retryCandidate: state.taskPrefillId ? null : state.retryCandidate,
           replyTarget: state.replyTarget,
           quotedPresentationRef: state.quotedPresentationRef,
           quotedVoiceDocumentRef: state.quotedVoiceDocumentRef,
@@ -370,6 +381,7 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
       composerGroupMentionTokens: draft?.composerGroupMentionTokens || [],
       composerAgentMentionTokens: draft?.composerAgentMentionTokens || [],
       composerText: draft?.composerText || "",
+      taskPrefillId: "",
       composerFiles: draft?.composerFiles || [],
       toText: nextToText,
       replyTarget: draft?.replyTarget || null,
@@ -439,6 +451,7 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
       composerGroupMentionTokens: snapshot.composerGroupMentionTokens || [],
       composerAgentMentionTokens: snapshot.composerAgentMentionTokens || [],
       composerText: snapshot.composerText,
+      taskPrefillId: snapshot.taskPrefillId || "",
       composerFiles: snapshot.composerFiles,
       toText: snapshot.toText,
       replyTarget: snapshot.replyTarget,

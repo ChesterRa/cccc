@@ -1028,6 +1028,7 @@ export type ObligationStatusPatch = {
   actorId?: string;
   replied?: true;
   cancelled?: true;
+  cancelReason?: string;
   deliveryState?: string;
   deliveryReason?: string;
   deliveryEvidence?: string;
@@ -1103,6 +1104,16 @@ export function updateObligationAtIndex(
         reply_event_id: patch.reply.id,
         reply_by: isChetAnswer(patch.reply) ? CHET_PRINCIPAL : "user",
       };
+    }
+    if (
+      recipientId === "user" &&
+      userRequest &&
+      updated.reply_requested &&
+      updated.cancelled &&
+      !previous.cancelled &&
+      patch.cancelReason
+    ) {
+      userRequest = { ...userRequest, cancel_reason: patch.cancelReason };
     }
     changed = true;
   }

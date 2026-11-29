@@ -1,4 +1,5 @@
 pub(crate) mod actor_activity;
+mod actor_avatar;
 pub(crate) mod actor_delivery;
 pub(crate) mod actor_delivery_preamble;
 mod actor_delivery_render;

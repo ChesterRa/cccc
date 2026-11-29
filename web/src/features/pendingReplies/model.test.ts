@@ -63,6 +63,28 @@ describe("pending user reply projection", () => {
     expect(
       pendingReplyView(event, {
         ...pending,
+        obligation_status: { user: { ...user, cancelled: true } },
+        user_request: {
+          question: "valid",
+          requester: "unavailable",
+          cancel_reason: "requester_removed",
+        },
+      }),
+    ).toEqual({ state: "withdrawn", question, cancelReason: "requester_removed" });
+    expect(
+      pendingReplyView(event, {
+        ...pending,
+        obligation_status: { user: { ...user, replied: true } },
+        user_request: {
+          question: "valid",
+          requester: "available",
+          cancel_reason: "requester_removed",
+        },
+      }),
+    ).toEqual({ state: "answered", question });
+    expect(
+      pendingReplyView(event, {
+        ...pending,
         obligation_status: { user: { ...user, replied: true, cancelled: true } },
       })?.state,
     ).toBe("unknown");
@@ -259,6 +281,16 @@ describe("answer receipt prefixes", () => {
     if (language === "en") {
       expect(`${selected}Third`).toBe("Selected C: Third");
       expect(`${other}Later`).toBe("Other: Later");
+    }
+    for (const key of [
+      "pendingReply.requesterRemoved",
+      "pendingReply.closeRequest",
+      "pendingReply.closing",
+      "pendingReply.closeFailed",
+    ]) {
+      const text = String(i18n.t(key));
+      expect(text).not.toBe(key);
+      expect(text.trim().length).toBeGreaterThan(0);
     }
   });
 });

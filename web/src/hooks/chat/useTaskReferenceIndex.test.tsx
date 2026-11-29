@@ -107,4 +107,106 @@ describe("useTaskReferenceIndex", () => {
     });
     expect(host.textContent).toBe("loaded|undefined");
   });
+
+  it("caches confirmed-absent IDs within the same version and skips inbound copies", async () => {
+    const groupTaskIndex = {
+      ready: true,
+      byId: new Map([["T042", { id: "T042", title: "Active", status: "active" }]]),
+    };
+    fetchByIds.mockImplementation(async (_groupId, batch) => ({
+      ok: true,
+      result: {
+        tasks: batch.includes("T100") ? [task("T100", "Archived")] : [],
+        tasksVersion: "tasksv:1",
+      },
+    }));
+
+    function BodyProbe({ events, version }: { events: LedgerEvent[]; version: string }) {
+      const map = useTaskReferenceIndex({
+        groupId: "g-test",
+        events,
+        tasksVersion: version,
+        groupTaskIndex,
+      });
+      return <div>{map.get("T100")?.title || "none"}</div>;
+    }
+
+    const baseEvents: LedgerEvent[] = [
+      { kind: "chat.message", data: { text: "Check T042, t100 and missing T999" } },
+      {
+        kind: "chat.message",
+        by: "peer",
+        data: {
+          src_group_id: "g-other",
+          text: "Foreign T555",
+          refs: [{ kind: "task_ref", task_id: "T556" }],
+        },
+      },
+      { kind: "chat.message", by: "group_bridge:old", data: { text: "Legacy bridge T557" } },
+    ];
+
+    await act(async () => root.render(<BodyProbe events={baseEvents} version="tasksv:1" />));
+    // T042 is already in groupTaskIndex, foreign T555/T556/T557 are excluded -> only T100 & T999 fetched.
+    expect(fetchByIds).toHaveBeenCalledTimes(1);
+    expect(fetchByIds).toHaveBeenLastCalledWith(
+      "g-test",
+      ["T100", "T999"],
+      expect.any(AbortSignal),
+    );
+    expect(host.textContent).toBe("Archived");
+
+    // Another event mentions T998 -> T999 was confirmed absent in tasksv:1, so only T998 is fetched.
+    await act(async () =>
+      root.render(
+        <BodyProbe
+          events={[...baseEvents, { kind: "chat.message", data: { text: "Also T998" } }]}
+          version="tasksv:1"
+        />,
+      ),
+    );
+    expect(fetchByIds).toHaveBeenCalledTimes(2);
+    expect(fetchByIds).toHaveBeenLastCalledWith("g-test", ["T998"], expect.any(AbortSignal));
+
+    // Version bumps -> absent cache resets and re-checks.
+    await act(async () =>
+      root.render(
+        <BodyProbe
+          events={[...baseEvents, { kind: "chat.message", data: { text: "Also T998" } }]}
+          version="tasksv:2"
+        />,
+      ),
+    );
+    expect(fetchByIds).toHaveBeenCalledTimes(3);
+    expect(fetchByIds).toHaveBeenLastCalledWith(
+      "g-test",
+      ["T100", "T998", "T999"],
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("does not expose the previous group's tasks on the first render after a group switch", async () => {
+    fetchByIds.mockResolvedValueOnce({
+      ok: true,
+      result: { tasks: [task("T001", "Group A task")], tasksVersion: "tasksv:1" },
+    });
+
+    const firstFrameTitles: string[] = [];
+    function SwitchProbe({ groupId }: { groupId: string }) {
+      const map = useTaskReferenceIndex({
+        groupId,
+        events: [event("T001")],
+        tasksVersion: "tasksv:1",
+      });
+      firstFrameTitles.push(`${groupId}:${map.get("T001")?.title ?? "empty"}`);
+      return null;
+    }
+
+    await act(async () => root.render(<SwitchProbe groupId="g-a" />));
+    expect(firstFrameTitles.at(-1)).toBe("g-a:Group A task");
+
+    fetchByIds.mockImplementationOnce(() => new Promise(() => {}));
+    const beforeSwitch = firstFrameTitles.length;
+    await act(async () => root.render(<SwitchProbe groupId="g-b" />));
+    expect(firstFrameTitles[beforeSwitch]).toBe("g-b:empty");
+  });
 });

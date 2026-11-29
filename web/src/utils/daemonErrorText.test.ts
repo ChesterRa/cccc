@@ -89,29 +89,31 @@ describe("formatDaemonError", () => {
   });
 
   it.each(["en", "zh", "ja"] as const)(
-    "names the accepted branding image types from details.accepted for %s",
+    "names the accepted image types from details.accepted for %s",
     async (lang) => {
       await i18n.changeLanguage(lang);
-      const code = "branding_asset_unsupported_type";
-      const formatted = formatDaemonError({
-        code,
-        message: "unsupported favicon type: text/plain",
-        details: { accepted: ["PNG", "SVG", "ICO"] },
-      });
-      expect(formatted).not.toContain("text/plain");
-      expect(formatted).not.toContain("{{types}}");
-      expect(formatted).toContain("PNG, SVG, ICO");
-      expect(formatted).toContain(lang === "en" ? `(${code})` : `（${code}）`);
+      for (const code of ["branding_asset_unsupported_type", "avatar_unsupported_type"] as const) {
+        const formatted = formatDaemonError({
+          code,
+          message: "unsupported asset type: text/plain",
+          details: { accepted: ["PNG", "JPEG", "WebP"] },
+        });
+        expect(formatted).not.toContain("text/plain");
+        expect(formatted).not.toContain("{{types}}");
+        expect(formatted).toContain("PNG, JPEG, WebP");
+        expect(formatted).toContain(lang === "en" ? `(${code})` : `（${code}）`);
+      }
     },
   );
 
   it("falls back to the raw message when the accepted types are missing", async () => {
     await i18n.changeLanguage("zh");
-    const code = "branding_asset_unsupported_type";
-    expect(formatDaemonError({ code, message: "raw type text" }, "failed")).toBe("raw type text");
-    expect(formatDaemonError({ code, message: "raw type text", details: { accepted: [] } })).toBe(
-      `${code}: raw type text`,
-    );
+    for (const code of ["branding_asset_unsupported_type", "avatar_unsupported_type"] as const) {
+      expect(formatDaemonError({ code, message: "raw type text" }, "failed")).toBe("raw type text");
+      expect(formatDaemonError({ code, message: "raw type text", details: { accepted: [] } })).toBe(
+        `${code}: raw type text`,
+      );
+    }
   });
 
   it("preserves raw message or fallback for unmapped errors when a fallback is supplied", async () => {

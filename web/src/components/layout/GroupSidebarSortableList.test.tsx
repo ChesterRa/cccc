@@ -50,13 +50,37 @@ describe("GroupSidebarSortableList mobile controls", () => {
 
     // Each row has an accessible Group button and a separate menu trigger.
     expect(host.querySelectorAll("button")).toHaveLength(groups.length * 2);
-    // Each row starts with the name; the status symbol sits at the row end.
+    // Each row shows its name without a trailing status symbol; running rows carry a sub-line.
     const groupRows = host.querySelectorAll('[role="button"]');
     expect(groupRows).toHaveLength(groups.length);
     groupRows.forEach((row, index) => {
-      expect(row.firstElementChild?.textContent).toBe(groups[index].title);
-      expect(row.lastElementChild?.classList.contains("lcd-group-symbol")).toBe(true);
+      expect(row.querySelector("[data-sidebar-group-name]")?.textContent).toBe(groups[index].title);
+      expect(row.querySelector(".lcd-group-symbol")).toBeNull();
     });
+    expect(groupRows[0].querySelector("[data-sidebar-group-subline]")?.textContent).toBe(
+      "statusRunning",
+    );
+    expect(groupRows[1].querySelector("[data-sidebar-group-subline]")).toBeNull();
+    const rowContainers = host.querySelectorAll<HTMLElement>("[data-sidebar-group-row]");
+    expect(Array.from(rowContainers, (el) => el.getAttribute("data-sidebar-group-status"))).toEqual(
+      ["run", "offline"],
+    );
+    const listContainer = rowContainers[0].closest(".space-y-0\\.5");
+    expect(listContainer).not.toBeNull();
+    expect(listContainer?.classList.contains("md:space-y-1")).toBe(true);
+    expect(rowContainers[0].classList.contains("md:py-0")).toBe(true);
+    expect(rowContainers[0].classList.contains("md:py-0.5")).toBe(false);
+    expect(groupRows[0].classList.contains("md:py-1.5")).toBe(true);
+    expect(
+      groupRows[0]
+        .querySelector("[data-sidebar-group-name]")
+        ?.classList.contains("text-[0.9375rem]"),
+    ).toBe(true);
+    expect(groupRows[0].getAttribute("title")).toBe("Alpha · statusRunning");
+    expect(groupRows[1].getAttribute("title")).toBe("Beta · statusOffline");
+    expect(groupRows[1].querySelector("[data-sidebar-group-name]")?.getAttribute("title")).toBe(
+      "Beta · statusOffline",
+    );
 
     const actions = host.querySelector<HTMLButtonElement>('button[aria-label="Actions · Alpha"]');
     await act(async () => actions?.click());
@@ -179,16 +203,19 @@ describe("GroupSidebarSortableList mobile controls", () => {
         ),
       );
     await render({ counts: { g_alpha: 7, g_beta: null }, expires_at: future });
-    // No connection control on the rows; each row has the same two trailing slots.
+    // No connection control on the rows; the pending slot collapses when empty so names keep full width.
     expect(host.querySelector('[aria-label^="groupConnections."]')).toBeNull();
     const rows = [...host.querySelectorAll('[aria-current], button[role="button"]')];
-    expect(rows.map((row) => row.textContent)).toEqual(["Alpha", "Beta", "Gamma"]);
+    expect(rows.map((row) => row.querySelector("[data-sidebar-group-name]")?.textContent)).toEqual([
+      "Alpha",
+      "Beta",
+      "Gamma",
+    ]);
     rows.forEach((row) => {
       expect(row.parentElement?.children).toHaveLength(3);
       const pendingSlot = row.parentElement?.children[1];
-      expect(pendingSlot?.className).toContain("md:w-10");
-      expect(pendingSlot?.className).toContain("pointer-coarse:w-11");
-      expect(pendingSlot?.className).not.toContain("empty:hidden");
+      expect(pendingSlot?.className).toContain("empty:hidden");
+      expect(pendingSlot?.className).not.toContain("md:w-10");
     });
     expect(host.querySelector('button[aria-label="Actions · Alpha"]')!.className).toContain(
       "pointer-coarse:min-w-[44px]",

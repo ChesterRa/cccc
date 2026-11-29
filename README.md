@@ -46,17 +46,17 @@ When several coding agents share work, you need to know who owns a task, whether
 - **Chet**, a global assistant you can write or talk to.
 - **CCCC Connect** links Groups across machines and teams; each instance keeps its own state.
 - **Local-first.** Runtime state stays in `CCCC_HOME` (default `~/.cccc/`), outside your repository.
-- **Interface styles.** The Web UI offers the Pixel terminal style (the default) and a modern Preview style, each in light and dark.
 
-## What's new in 0.4.61
+## What's new in 0.4.62
 
-- **Add sessions from another computer (Experimental).** In a Group's **Add Agent → Add existing sessions**, choose **Pair a computer**, run the copied command on the other computer and paste the one-time ticket. Its Codex, Claude Code, Pi and OpenCode sessions registered with CCCC on that computer then appear in the same list; each keeps its own application, account, files and approvals. Only text is carried for now. Tested on Linux with two isolated CCCC homes on one machine; two physical computers, cross-network relay, macOS and Windows are not verified yet.
-- **Existing sessions moved into Add Agent and Settings.** Add running sessions from **Add Agent → Add existing sessions** or **New → Create from existing sessions**; manage sessions and paired computers in **Settings → This instance → Session access**. Each row shows the application, title and path. A session that cannot receive is marked, with the reason when CCCC can confirm it.
-- **Hear about handoffs that get no reply.** When a member accepts a **Send + Reply** handoff but does not answer in time, the member who sent it gets one reminder as well.
+- **Tasks in messages.** A task ID written in a message, such as `T98`, links to that task when it exists in the Group: hover for its title and status, click to open it. Type `#` in the composer to pick a task. In a task's details, **View conversation** shows the task's messages and their reply context.
+- **Member avatars.** Give an agent an initials badge on a palette colour or an uploaded image instead of the runtime icon. Agents can change their own avatar.
+- **Removing a member closes its open requests.** The unanswered parts of the local requests it sent in that Group close automatically; its unfinished tasks are unassigned, as before. With unattended mode on, an administrator's sidebar separates requests that need you from requests Chet is handling.
+- **A calmer sidebar and roomier settings.** Group status moves to a small line under the Group name where it applies. **Add Agent** puts its three ways to add an agent in top-level tabs, and the terminal view gives up to two terminals the full height.
 
-**Upgrade notes.** Your Groups, members, settings, messages, tasks and Group connections are kept. The sidebar's **Connect sessions** entry is gone; use the entries above. Sessions on another computer need 0.4.61 on both computers. Without `--runtime`, `cccc setup` only reports how each runtime connects and what explicit setup would change. Building from source needs Rust 1.91 or newer.
+**Upgrade notes.** Your Groups, members, settings, messages, tasks and Group connections are kept. Restart the daemon and Web together after updating. Agents that were already running keep their CCCC tool list until their CCCC MCP integration is reloaded; `cccc actor avatar` works at once.
 
-Details: [0.4.61 release notes](https://chesterra.github.io/cccc/release/v0.4.61_release_notes).
+Details: [0.4.62 release notes](https://chesterra.github.io/cccc/release/v0.4.62_release_notes).
 
 ## Quick start
 

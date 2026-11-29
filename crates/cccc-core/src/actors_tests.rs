@@ -146,3 +146,30 @@ fn reserved_actor_ids_are_named_as_reserved() {
     }
     assert_eq!(actors::validate_actor_id(" lead ").expect("lead"), "lead");
 }
+
+#[test]
+fn a_stored_badge_outside_the_rules_does_not_block_other_saves() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home).expect("store");
+    let mut group = store.create("Imported badge", "").expect("group");
+    actors::add(&mut group, Actor::new("peer")).expect("add");
+    // As a hand-edited file or an imported package might hold it.
+    group.actors[0].avatar_badge = Some(cccc_contracts::ActorAvatarBadge {
+        text: "Fee".into(),
+        color: "neon".into(),
+    });
+    group.actors[0].avatar_asset_path = "state/blobs/x.png".into();
+    let patch = json!({"enabled": false})
+        .as_object()
+        .cloned()
+        .expect("patch");
+    let saved = actors::update(&mut group, "peer", &patch).expect("unrelated save");
+    assert!(!saved.enabled);
+    assert_eq!(saved.avatar_asset_path, "state/blobs/x.png");
+    let badge = json!({"avatar_badge": {"text": "Fee", "color": "teal"}})
+        .as_object()
+        .cloned()
+        .expect("badge patch");
+    assert!(actors::update(&mut group, "peer", &badge).is_err());
+}

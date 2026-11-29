@@ -56,6 +56,7 @@
     "no_enabled_recipients": "没有可接收这条消息的成员。请先添加成员，或改选其他收件人（{{code}}）。",
     "file_too_large": "文件超出上传大小上限。请改用更小的文件，或改为固定 URL、从工作区选择文件（{{code}}）。",
     "avatar_too_large": "头像图片超出 {{limit}} 上限。请换一张不超过 {{limit}} 的图片（{{code}}）。",
+    "avatar_unsupported_type": "该文件类型不能用作头像。请选择 {{types}} 格式的图片（{{code}}）。",
     "branding_asset_too_large": "品牌图片超出 {{limit}} 上限。请换一张不超过 {{limit}} 的图片（{{code}}）。",
     "group_copy_too_large": "工作组复制包超出 {{limit}} 上限。请减小文件体积后重试（{{code}}）。",
     "branding_asset_unsupported_type": "这里不能用这种文件类型。请选择 {{types}} 格式的图片（{{code}}）。",

@@ -44,7 +44,7 @@ export function isReplyRequestCancelledEvent(
   ev: unknown,
 ): ev is BaseLedgerEvent & {
   kind: "chat.reply_request.cancelled";
-  data: { source_event_id?: string; connect_cancel?: unknown };
+  data: { source_event_id?: string; connect_cancel?: unknown; reason?: unknown };
 } {
   return (
     ev !== null &&
@@ -276,6 +276,13 @@ export function extractFailedExit(ev: LedgerEvent): { actorId: string; code: num
 export function extractCancelledSourceEventId(ev: unknown): string {
   if (!isReplyRequestCancelledEvent(ev)) return "";
   return String(ev.data?.source_event_id || "").trim();
+}
+
+export function extractCancelledReason(ev: unknown): "requester_removed" | undefined {
+  if (!isReplyRequestCancelledEvent(ev)) return undefined;
+  return ev.by === "system" && ev.data?.reason === "requester_removed"
+    ? "requester_removed"
+    : undefined;
 }
 
 /**

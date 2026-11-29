@@ -1,3 +1,5 @@
+#[path = "suite/actor_avatar.rs"]
+mod actor_avatar;
 #[path = "suite/actor_context_cleanup.rs"]
 mod actor_context_cleanup;
 #[path = "suite/admin_ops.rs"]

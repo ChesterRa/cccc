@@ -285,15 +285,15 @@ it("does not let a late inbox response replace a newly opened inbox", async () =
 it.each([
   [
     "en",
-    'Remove "Native fixture" from this Group? Its unfinished tasks will be unassigned and its collaboration state will not be transferred. Resolve outstanding work first. The native application and session will not be stopped.',
+    'Remove "Native fixture" from this Group? Its unfinished tasks will be unassigned, its unanswered requests in this Group closed, and its collaboration state will not be transferred. Resolve outstanding work first. The native application and session will not be stopped.',
   ],
   [
     "zh",
-    "从本工作组移除“Native fixture”？其未完成任务会解除指派，协作状态不会转移，请先处理未结事项。原生应用或会话不会停止。",
+    "从本工作组移除“Native fixture”？其未完成任务会解除指派，在本组没得到回答的请求会被关闭，协作状态不会转移，请先处理未结事项。原生应用或会话不会停止。",
   ],
   [
     "ja",
-    "「Native fixture」をこのグループから削除しますか？未完了タスクの担当は解除され、作業状態は引き継がれません。先に未処理の作業を済ませてください。元のアプリやセッションは停止しません。",
+    "「Native fixture」をこのグループから削除しますか？未完了タスクの担当は解除され、このグループでの未回答のリクエストは閉じられ、作業状態は引き継がれません。先に未処理の作業を済ませてください。元のアプリやセッションは停止しません。",
   ],
 ])(
   "confirms non-terminating native membership removal and respects cancellation in %s",

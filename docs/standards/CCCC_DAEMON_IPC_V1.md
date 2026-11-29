@@ -4813,12 +4813,13 @@ Args:
 Notes:
 - A foreman MAY remove a peer but MUST NOT remove itself; a peer MAY remove itself. User and system removal remain allowed. In CCCC, the first visible Actor is the foreman, so removing it promotes the next visible Actor, if any. The daemon emits `group.foreman_change` with `{from: actor_id, to: successor_id | null}` after the committed removal; the actor list remains the authority for role selection.
 - Planned and active tasks clear `assignee` and/or `handoff_to` when the corresponding field names the removed Actor, preserving their status, content and references to other Actors. Finished and archived task references remain historical. The removed Actor's existing `agent_state` is cleared through `agent_state.clear` (both `hot` and `warm`), so its working context does not carry into a later registration with the same ID. The cleanup is recorded as `context.sync`; failure of this post-commit cleanup is logged without undoing the Actor removal.
+- After `actor.remove` is committed, the daemon cancels this Group's open local reply requests from the removed Actor ID as specified in CCCS §6.3. Each `chat.reply_request.cancelled` is written by `system` with `source_event_id`, `reason: "requester_removed"` and `actor_id`. The result reports the number of recorded cancellations and the number of cleanup failures. Failure to read the requests counts as one cleanup failure. The daemon logs failures and continues processing other requests after a failed write. Cleanup failure does not undo the committed removal.
 - Removing an actor ends that actor id's current generation. Actor-generation-scoped browser target, bootstrap, delivery receipt, delivery preference, and persisted runner/turn state MUST be retired before the operation reports success. A shared provider login profile MAY remain.
 - Every Web Model binding and pending pairing belonging to the removed Actor generation MUST be retired before success. Shared connector credentials and other Actors remain intact. Re-adding the same Actor ID MUST NOT restore an earlier generation’s authority.
 
 Result:
 ```ts
-{ actor_id: string; event: CCCSEventV1 }
+{ actor_id: string; event: CCCSEventV1; reply_cleanup: { closed: number; failed: number } }
 ```
 
 #### `actor_start` / `actor_stop` / `actor_restart`
@@ -5436,6 +5437,47 @@ Result:
 { group_id: string; actor_id: string; keys: string[] }
 ```
 
+#### `actor_avatar_update`
+
+Set one Actor's avatar: initials on a palette color, an image, or the runtime icon.
+
+Args:
+```ts
+{
+  group_id: string
+  actor_id: string
+  by?: string                          // default "user"
+  mode: "badge" | "image" | "default"
+  initials?: string                    // badge: 1–2 Unicode scalar values, no whitespace or control characters
+  color?: "slate" | "rust" | "amber" | "olive" | "teal" | "cobalt" | "plum" | "rose"
+  path?: string                        // image: file to read
+}
+```
+
+- `by` `"user"`, `"system"` or empty may change any Actor. An Actor may change only itself
+  (`by == actor_id`); any other caller fails with `permission_denied`. Like every operation on
+  the local socket, `by` is the caller's declaration, not a credential (§7.1); MCP sessions bound
+  by their host supply it from the binding.
+- `badge` stores `avatar_badge: { text, color }`. An omitted `initials` takes the first two
+  visible characters of the title, or of the Actor ID when the title is empty; an omitted `color`
+  is chosen deterministically from the Actor ID. Invalid initials or colors fail with
+  `invalid_args`.
+- `image` reads `path`, checks it (at most 2 MiB; PNG, JPEG, GIF, WebP, BMP, AVIF or ICO by its
+  leading bytes, so SVG and HTML are refused), stores it as a Group blob and sets
+  `avatar_asset_path`. For the user `path` MUST be absolute. For an Actor it is resolved against
+  that Actor's effective scope and MUST stay inside it; Web Model Actors, Actors running on a
+  paired computer and Actors without a scope fail with `missing_workspace`. Errors:
+  `avatar_too_large`, `avatar_unsupported_type`, `invalid_path`, `not_found`.
+- `default` clears both fields, returning to the runtime icon.
+
+An Actor holds an image or a badge, never both. Setting one clears the other, here and through
+`actor_update` and `actor_add`; a single save that sets both fails. The operation appends an
+`actor.update` event whose `patch` holds the fields this request set (the other field is cleared
+by the rule above), and returns `{ actor, event }`, where `actor` is the stored result. If the
+event cannot be appended, the Actor is restored and the operation fails. Messages an Actor sends carry `sender_avatar_badge` beside
+`sender_avatar_path`, so a message keeps the custom avatar its sender had; reply-request
+idempotency ignores both, like the other sender fields.
+
 #### Local native sessions
 
 Local sessions are same-OS-user sources connected to this `CCCC_HOME`, independent of Group membership. Source IDs are opaque routing identifiers, not credentials. Registration MUST NOT create Groups/Actors or change the global active Group. Native adapters MAY persist whitelisted lifecycle identity under `state/local_sessions/`; they MUST NOT scan or copy native conversation history. Current receive capability, rather than a loaded-thread cache or a stale MCP environment, determines directory presence.
@@ -5949,10 +5991,14 @@ Filters combine with AND; `by_any` matches any identity in its set. Both sender
 filters may be used together, in which case both must match. Entries in `by_any`
 MUST be nonblank strings; invalid collections return `invalid_args`.
 Recipient filtering matches a stored recipient identity; it does not expand roles or
-selectors. Events without that recipient do not match. The task filter matches chat
-messages with that exact structured `task_ref` or the ID in the message's own
-`data.text`, ignoring ASCII case for text. Text matches must be bounded by the start
-or end of the text or by characters other than ASCII letters, digits and underscore.
+selectors. Events without that recipient do not match. For the task filter, a
+non-empty string in `data.src_group_id` or `data.src_instance_id`, or an
+`event.by` starting with `group_bridge:`, identifies an inbound copy and
+excludes it. Original messages with only destination fields are eligible.
+The filter matches eligible chat messages with that exact structured
+`task_ref` or the ID in the message's own `data.text`, ignoring ASCII case
+for text. Text matches must be bounded by the start or end of the text or
+by characters other than ASCII letters, digits and underscore.
 Timestamp bounds compare
 instants (including offsets), not timestamp strings. Invalid or blank filter
 values and a lower bound later than the upper bound return `invalid_args`.
@@ -5978,6 +6024,7 @@ user_request: {
   requester: "available" | "unavailable" | "unknown" | "unsupported"
   reply_event_id?: string     // the reply that closed the user's request
   reply_by?: "user" | "svc:chet" // that reply's recorded author
+  cancel_reason?: "requester_removed" // the winning cancel was recorded by the daemon on removal
   reply_route?: "composer"    // with "unsupported": answer with an ordinary reply
 }
 ```

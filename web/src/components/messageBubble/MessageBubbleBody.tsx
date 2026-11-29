@@ -23,6 +23,7 @@ export function MessageBubbleBody({
   voiceDocumentRefs,
   taskRefs,
   taskById,
+  foreignCopy,
   insight,
   blobAttachments,
   blobGroupId,
@@ -43,6 +44,7 @@ export function MessageBubbleBody({
   voiceDocumentRefs: VoiceDocumentMessageRef[];
   taskRefs: TaskMessageRef[];
   taskById: Map<string, Task>;
+  foreignCopy?: boolean;
   insight: string;
   blobAttachments: Array<{
     kind: string;
@@ -87,6 +89,7 @@ export function MessageBubbleBody({
         voiceDocumentRefs={voiceDocumentRefs}
         taskRefs={taskRefs}
         taskById={taskById}
+        foreignCopy={foreignCopy}
         sectionClassName={supportingSectionClass}
         onOpenPresentationRef={onOpenPresentationRef}
         onOpenTaskRef={onOpenTaskRef}

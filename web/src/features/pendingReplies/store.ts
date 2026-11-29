@@ -15,6 +15,9 @@ export type ReplyEntry = {
   attempt: Attempt | null;
   error: string | null;
   closed: "answered" | "withdrawn" | null;
+  cancelReason?: string;
+  closingToken?: string | null;
+  closeError?: string | null;
   confirmed: boolean;
 };
 
@@ -41,6 +44,9 @@ type PendingReplyStore = {
   close: (key: string, clientId: string, state: "answered" | "withdrawn") => void;
   /** The user withdrew the question: it is closed, whatever draft it held. */
   withdraw: (key: string) => void;
+  beginClose: (key: string) => string | null;
+  completeClose: (key: string, token: string, cancelReason?: string) => void;
+  failClose: (key: string, token: string, error: string) => void;
   clear: (key: string) => void;
   retainGroups: (groupIds: readonly string[]) => void;
   clearAll: () => void;
@@ -55,23 +61,24 @@ export function replyKey(groupId: string, eventId: string): string {
 
 /** In-memory only: drafts and retry identity survive virtual-row unmounts. */
 export function createPendingReplyStore(): PendingReplyStoreApi {
+  let closeSeq = 0;
   return createStore<PendingReplyStore>((set, get) => ({
     entries: {},
     setDraft: (key, draft) =>
       set((state) => {
         const current = state.entries[key] ?? EMPTY_REPLY_ENTRY;
-        if (current.attempt || current.closed) return state;
+        if (current.attempt || current.closed || current.closingToken) return state;
         return { entries: { ...state.entries, [key]: { ...current, draft, error: null } } };
       }),
     setError: (key, error) =>
       set((state) => {
         const current = state.entries[key] ?? EMPTY_REPLY_ENTRY;
-        if (current.attempt || current.closed) return state;
+        if (current.attempt || current.closed || current.closingToken) return state;
         return { entries: { ...state.entries, [key]: { ...current, error } } };
       }),
     begin: (key, answer, newId, question) => {
       const current = get().entries[key] ?? EMPTY_REPLY_ENTRY;
-      if (current.closed) return null;
+      if (current.closed || current.closingToken) return null;
       if (current.attempt?.phase === "sending") return null;
       if (current.attempt && JSON.stringify(current.attempt.answer) !== JSON.stringify(answer))
         return null;
@@ -124,13 +131,61 @@ export function createPendingReplyStore(): PendingReplyStoreApi {
         return {
           entries: {
             ...state.entries,
-            [key]: { ...current, attempt: null, error: null, closed, confirmed: false },
+            [key]: {
+              ...current,
+              attempt: null,
+              error: null,
+              closed,
+              cancelReason: undefined,
+              confirmed: false,
+            },
+          },
+        };
+      }),
+    beginClose: (key) => {
+      const current = get().entries[key] ?? EMPTY_REPLY_ENTRY;
+      if (current.attempt || current.closed || current.closingToken) return null;
+      const token = `close:${++closeSeq}`;
+      set((state) => ({
+        entries: { ...state.entries, [key]: { ...current, closingToken: token, closeError: null } },
+      }));
+      return token;
+    },
+    completeClose: (key, token, cancelReason) =>
+      set((state) => {
+        const current = state.entries[key];
+        if (!current || current.closingToken !== token) return state;
+        return {
+          entries: {
+            ...state.entries,
+            [key]: {
+              ...current,
+              attempt: null,
+              error: null,
+              closingToken: null,
+              closeError: null,
+              closed: "withdrawn",
+              cancelReason,
+              confirmed: false,
+            },
+          },
+        };
+      }),
+    failClose: (key, token, error) =>
+      set((state) => {
+        const current = state.entries[key];
+        if (!current || current.closingToken !== token) return state;
+        return {
+          entries: {
+            ...state.entries,
+            [key]: { ...current, closingToken: null, closeError: error },
           },
         };
       }),
     clear: (key) =>
       set((state) => {
-        if (!state.entries[key] || state.entries[key].attempt) return state;
+        if (!state.entries[key] || state.entries[key].attempt || state.entries[key].closingToken)
+          return state;
         const entries = { ...state.entries };
         delete entries[key];
         return { entries };

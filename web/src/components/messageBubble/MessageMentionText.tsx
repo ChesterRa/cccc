@@ -2,17 +2,28 @@ import { useMemo, type ReactNode } from "react";
 import {
   findMessageLinkRanges,
   findMessageMentionRanges,
+  findMessageTaskRanges,
   type MessageMentionToken,
+  type MessageTaskToken,
 } from "../../utils/mentionHighlight";
 import { findMessagePathRanges } from "../../utils/messagePaths";
+
+function overlaps(
+  target: { start: number; end: number },
+  others: readonly { start: number; end: number }[],
+): boolean {
+  return others.some((other) => target.start < other.end && other.start < target.end);
+}
 
 export function MessageMentionText({
   text,
   mentionTokens,
+  taskTokens,
   pathRoot,
 }: {
   text: string;
   mentionTokens: readonly MessageMentionToken[];
+  taskTokens?: readonly MessageTaskToken[];
   pathRoot?: string;
 }) {
   const content = useMemo(() => {
@@ -29,7 +40,17 @@ export function MessageMentionText({
     const visibleMentions = mentions.filter(
       (mention) => !paths.some((path) => mention.start < path.end && path.start < mention.end),
     );
-    const ranges = [...visibleMentions, ...links, ...paths].sort((a, b) => a.start - b.start);
+    const visibleTasks = taskTokens?.length
+      ? findMessageTaskRanges(text, taskTokens)
+          .filter(
+            (task) =>
+              !overlaps(task, links) && !overlaps(task, paths) && !overlaps(task, visibleMentions),
+          )
+          .map((range) => ({ ...range, type: "task" as const }))
+      : [];
+    const ranges = [...visibleMentions, ...links, ...paths, ...visibleTasks].sort(
+      (a, b) => a.start - b.start,
+    );
     if (!ranges.length) return text;
     const parts: ReactNode[] = [];
     let cursor = 0;
@@ -56,6 +77,16 @@ export function MessageMentionText({
           >
             {text.slice(range.start, range.end)}
           </span>
+        ) : range.type === "task" ? (
+          <span
+            key={range.start}
+            role="button"
+            tabIndex={0}
+            data-message-task={range.taskId}
+            data-status-tone={range.muted ? "muted" : undefined}
+          >
+            {text.slice(range.start, range.end)}
+          </span>
         ) : (
           <span
             key={range.start}
@@ -70,6 +101,6 @@ export function MessageMentionText({
     }
     parts.push(text.slice(cursor));
     return parts;
-  }, [mentionTokens, pathRoot, text]);
+  }, [mentionTokens, pathRoot, taskTokens, text]);
   return <>{content}</>;
 }

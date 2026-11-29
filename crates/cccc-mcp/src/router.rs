@@ -104,7 +104,7 @@ async fn call_scoped(
     }
     crate::tools::apply_default_action(name, &mut arguments);
     remove_untrusted_authority(&mut arguments);
-    if name == "cccc_headless"
+    if matches!(name, "cccc_headless" | "cccc_actor_avatar")
         && let Some(context) = context
         && arguments
             .get("actor_id")
@@ -112,7 +112,11 @@ async fn call_scoped(
             .map(str::trim)
             .is_some_and(|target| !target.is_empty() && target != context.actor_id)
     {
-        return Err("invalid_args: A bound session can only use this tool for itself. Use cccc_actor(action=\"list\") to check another member.".into());
+        return Err(if name == "cccc_actor_avatar" {
+            "invalid_args: A bound session can only change its own avatar.".into()
+        } else {
+            "invalid_args: A bound session can only use this tool for itself. Use cccc_actor(action=\"list\") to check another member.".into()
+        });
     }
     // The bound identity replaces `actor_id` below. A read of another member's state names
     // that member in the same field, so keep the target the caller gave for the projection,
@@ -251,6 +255,18 @@ async fn call_scoped(
                 Err(error) => return Err(error.into()),
             };
             let mut result = daemon(client, &op, args).await?;
+            if name == "cccc_actor_avatar" {
+                // The Web editor uses the full Actor. The MCP tool only needs its avatar state.
+                let actor = result.get("actor").unwrap_or(&Value::Null);
+                return Ok(tool_result(json!({
+                    "actor_id": actor["id"],
+                    "avatar_badge": actor["avatar_badge"],
+                    "has_image": actor["avatar_asset_path"]
+                        .as_str()
+                        .is_some_and(|path| !path.is_empty()),
+                    "event_id": result.get("event").and_then(|event| event.get("id")),
+                })));
+            }
             match &agent_state_target {
                 Some(target) => {
                     let mut projection = arguments.clone();
@@ -325,8 +341,9 @@ fn authorize_tool(
         let role = cccc_core::actors::effective_role(group, actor_id)
             .unwrap_or(cccc_contracts::ActorRole::Peer);
         // The daemon authorizes each automation change by the caller's role, so a peer
-        // manages only reminders to itself; a Web Model peer may reach it like any peer.
-        let open_to_peers = name == "cccc_automation";
+        // manages only reminders to itself, and each avatar change by the caller's identity,
+        // so a member changes only its own; a Web Model peer may reach both like any peer.
+        let open_to_peers = matches!(name, "cccc_automation" | "cccc_actor_avatar");
         if cccc_core::web_model_tool_names().any(|tool| tool == name)
             || (via_capability_use
                 && (role == cccc_contracts::ActorRole::Foreman || open_to_peers)

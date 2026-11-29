@@ -15,6 +15,7 @@ vi.mock("../services/api", () => ({
   sendCrossGroupMessage: vi.fn(),
   searchChatMessages: vi.fn(),
   fetchTasksByIds: vi.fn(),
+  fetchMessageWindow: vi.fn(),
 }));
 vi.mock("./useSlashCommandState", () => ({
   useSlashCommandState: () => ({ items: [], loading: false }),
@@ -80,7 +81,7 @@ beforeEach(async () => {
     groupContext: null,
     chatByGroup: {},
   });
-  useUIStore.setState({ chatSessions: {}, busy: "", errorMsg: "" });
+  useUIStore.setState({ chatSessions: {}, busy: "", errorMsg: "", notice: null });
   useComposerStore.getState().switchGroup(null, "g-a");
   host = document.createElement("div");
   document.body.append(host);
@@ -97,38 +98,203 @@ afterEach(async () => {
   useTaskViewStore.getState().close();
 });
 
-it("tags a send only while the task is the current conversation", async () => {
-  vi.mocked(api.sendMessage).mockImplementation(async (...args) => accepted(String(args[5])));
-  await act(async () => useTaskViewStore.getState().open("g-a", "T7", "Ship it"));
-  await send("from the task");
-  expect(vi.mocked(api.sendMessage).mock.calls[0][6]).toEqual([
-    { kind: "task_ref", task_id: "T7", title: "Ship it" },
-  ]);
-
-  await act(async () =>
-    useGroupStore
-      .getState()
-      .setChatWindow(
-        {
-          groupId: "g-a",
-          centerEventId: "old",
-          centerIndex: 0,
-          events: [],
-          hasMoreBefore: false,
-          hasMoreAfter: true,
+const acceptedText =
+  (text: string) =>
+  (...args: unknown[]) =>
+    Promise.resolve({
+      ok: true as const,
+      result: {
+        event: {
+          id: `event-${text}`,
+          kind: "chat.message",
+          ts: "2026-11-04T00:00:00Z",
+          by: "user",
+          group_id: "g-a",
+          data: { text, client_id: String(args[5]) },
         },
-        "g-a",
-      ),
-  );
-  expect(chat.taskView).toBeNull();
-  await send("from the history window");
-  expect(vi.mocked(api.sendMessage).mock.calls[1][6]).toEqual([]);
+      },
+    });
+
+it("sends from a task's view without adding a task reference, then starts the next draft", async () => {
+  vi.mocked(api.sendMessage).mockImplementation(acceptedText("T7 from the task"));
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7", "Ship it"));
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+  expect(chat.prefixOnlyDraft).toBe(true);
+
+  await send("T7 from the task");
+  expect(vi.mocked(api.sendMessage).mock.calls[0][6]).toEqual([]);
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+  expect(useUIStore.getState().notice).toBeFalsy();
+});
+
+it("keeps an edited prefix and clears an untouched one when the view ends", async () => {
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+  await act(async () => useTaskViewStore.getState().close());
+  expect(useComposerStore.getState().composerText).toBe("");
+
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  // Deleting the prefix and typing it again still makes the draft the user's.
+  await act(async () => useComposerStore.getState().setComposerText(""));
+  await act(async () => useComposerStore.getState().setComposerText("taskViewPrefill"));
+  expect(chat.prefixOnlyDraft).toBe(false);
+  await act(async () => useTaskViewStore.getState().close());
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+});
+
+it("keeps a failed attachment draft's untouched prefix owned by the task", async () => {
+  const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+  vi.mocked(api.sendMessage).mockResolvedValueOnce(lost);
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  await act(async () => useComposerStore.getState().setComposerFiles([file]));
+
+  await send();
+
+  expect(useComposerStore.getState().composerFiles).toEqual([file]);
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+  expect(chat.prefixOnlyDraft).toBe(true);
+  await act(async () => useComposerStore.getState().setComposerFiles([]));
+  await send();
+  expect(clientIds()).toHaveLength(1);
+  await act(async () => useTaskViewStore.getState().close());
+  expect(useComposerStore.getState().composerText).toBe("");
+});
+
+it("reuses the failed attachment send's ID when the task draft has stayed untouched", async () => {
+  const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+  vi.mocked(api.sendMessage)
+    .mockResolvedValueOnce(lost)
+    .mockImplementationOnce(async (...args) => accepted(String(args[5])));
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  await act(async () => useComposerStore.getState().setComposerFiles([file]));
+
+  await send();
+  await send();
+
+  const [first, retry] = clientIds();
+  expect(first).toMatch(/^local_/);
+  expect(retry).toBe(first);
+  expect(vi.mocked(api.sendMessage).mock.calls.map((call) => call[3])).toEqual([[file], [file]]);
+});
+
+it("keeps a real edit to the prefix after an attachment send fails and the view ends", async () => {
+  const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+  vi.mocked(api.sendMessage).mockResolvedValueOnce(lost);
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  await act(async () => useComposerStore.getState().setComposerFiles([file]));
+
+  await send("taskViewPrefill my notes");
+  await act(async () => useTaskViewStore.getState().close());
+
+  expect(chat.prefixOnlyDraft).toBe(false);
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill my notes");
+  expect(useComposerStore.getState().composerFiles).toEqual([file]);
+});
+
+it.each(["ordinary chat", "another task"])(
+  "restores files to %s after leaving the original task",
+  async (target) => {
+    const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+    let finish!: (response: typeof lost) => void;
+    vi.mocked(api.sendMessage).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+    await act(async () => useComposerStore.getState().setComposerFiles([file]));
+    let sending!: Promise<void>;
+    await act(async () => {
+      sending = chat.sendMessage();
+    });
+    await act(async () => {
+      useGroupStore.setState({ selectedGroupId: "g-b" });
+      useComposerStore.getState().switchGroup("g-a", "g-b");
+      useComposerStore.getState().setComposerText("a draft in Group B");
+    });
+    await act(async () => {
+      finish(lost);
+      await sending;
+    });
+    expect(useComposerStore.getState().composerText).toBe("a draft in Group B");
+    const failed = useComposerStore.getState().failedSendsByGroup["g-a"][0];
+    expect(failed.taskPrefillId).toBe("T7");
+
+    await act(async () => {
+      useGroupStore.setState({ selectedGroupId: "g-a" });
+      useComposerStore.getState().switchGroup("g-b", "g-a");
+    });
+    if (target === "another task") {
+      await act(async () => useTaskViewStore.getState().open("g-a", "T8"));
+      await act(async () => useComposerStore.getState().setComposerText(""));
+    }
+    await act(async () => {
+      expect(useComposerStore.getState().restoreFailedSend("g-a", failed.id)).toBe(true);
+    });
+    expect(useComposerStore.getState().composerText).toBe("");
+    expect(useComposerStore.getState().composerFiles).toEqual([file]);
+    expect(useComposerStore.getState().retryCandidate).toBeNull();
+    expect(useComposerStore.getState().drafts["g-b"]?.composerText).toBe("a draft in Group B");
+  },
+);
+
+it("takes back an untouched prefix when a message's context window covers the task's view", async () => {
+  // The window's read stays pending: the window is on screen while it loads.
+  vi.mocked(api.fetchMessageWindow).mockReturnValue(new Promise(() => {}));
+  vi.mocked(api.sendMessage).mockImplementation(acceptedText("from the window"));
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+  await act(async () => {
+    void useGroupStore.getState().openChatWindow("g-a", "unrelated-event");
+  });
+  expect(useComposerStore.getState().composerText).toBe("");
+  expect(chat.prefixOnlyDraft).toBe(false);
+
+  // What the user types there is sent as written. Sending closes the window, which shows the
+  // task's view again, so the next empty draft starts with the task's number once more.
+  await send("from the window");
+  expect(vi.mocked(api.sendMessage).mock.calls[0][1]).toBe("from the window");
+  expect(useGroupStore.getState().chatByGroup["g-a"]?.chatWindow).toBeFalsy();
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+});
+
+it("keeps an edited draft when a message's context window covers the task's view", async () => {
+  vi.mocked(api.fetchMessageWindow).mockReturnValue(new Promise(() => {}));
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  await act(async () => useComposerStore.getState().setComposerText("taskViewPrefill and more"));
+  await act(async () => {
+    void useGroupStore.getState().openChatWindow("g-a", "unrelated-event");
+  });
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill and more");
+});
+
+it("leaves a draft the user already started untouched on entering the view", async () => {
+  await act(async () => useComposerStore.getState().setComposerText("half written"));
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  expect(useComposerStore.getState().composerText).toBe("half written");
+  expect(chat.prefixOnlyDraft).toBe(false);
 });
 
 it.each([
   { eventId: "connect-event", by: "another peer", text: "", connectInstanceId: "remote" },
   { eventId: "cross-group-event", by: "g-other::peer", text: "" },
-])("keeps the task ref out of a reply to $eventId", async (target) => {
+])("takes back an untouched prefix when a reply to $eventId starts", async (target) => {
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
+  await act(async () => useComposerStore.getState().setReplyTarget(target));
+  expect(useComposerStore.getState().composerText).toBe("");
+  expect(chat.prefixOnlyDraft).toBe(false);
+});
+
+it("tells the user when a message sent in a task's view is not part of it", async () => {
+  vi.mocked(api.sendMessage).mockImplementation(acceptedText("about something else"));
+  await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+  await send("about something else");
+  expect(useUIStore.getState().notice?.message).toBe("sentOutsideTaskView");
+});
+
+it.each([
+  { eventId: "connect-event", by: "another peer", text: "", connectInstanceId: "remote" },
+  { eventId: "cross-group-event", by: "g-other::peer", text: "" },
+])("adds no task reference to a reply to $eventId from a task's view", async (target) => {
   vi.mocked(api.replyMessage).mockResolvedValueOnce(lost);
   await act(async () => {
     useTaskViewStore.getState().open("g-a", "T7");

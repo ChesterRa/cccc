@@ -1,7 +1,7 @@
 /**
  * Props for a two-way mode choice rendered as a pair of buttons (agent role, runtime
  * configuration mode). The pressed state is exposed to assistive technology, and
- * data-mode-choice lets a style (previewTheme.css) restyle the pair as one family.
+ * data-mode-choice lets a style restyle the pair as one family.
  */
 export function modeChoiceProps(selected: boolean) {
   return {

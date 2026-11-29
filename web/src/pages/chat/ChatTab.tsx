@@ -39,7 +39,7 @@ import { ComposerFailedSends } from "./ComposerFailedSends";
 import { ChatFilterTabs } from "./ChatFilterTabs";
 import { SidePanelPresence } from "../../components/layout/SidePanelPresence";
 import { TaskViewBanner } from "../../features/taskView/TaskViewBanner";
-import { openTaskConversation, useTaskViewStore } from "../../features/taskView/taskViewStore";
+import { useTaskViewStore } from "../../features/taskView/taskViewStore";
 import { usePinnedIds } from "../../features/pins/pinStore";
 import { GroupWorkArea, type RuntimeActorRenderer } from "./GroupWorkArea";
 import { WorkViewComposerSlot } from "./WorkViewComposerSlot";
@@ -296,6 +296,7 @@ export function ChatTab({
     retryPinned,
     pinnedTabOffered,
     taskView,
+    prefixOnlyDraft,
     taskViewLoading,
     taskViewError,
     taskViewTruncated,
@@ -509,6 +510,9 @@ export function ChatTab({
       : null;
   // One right-hand column, two surfaces. The activity rail selects which one occupies it.
   const { activeSidePanel, selectSidePanel } = useSidePanelSelection(selectedGroupId);
+  const workspaceFilesTriggerRef = useRef<HTMLButtonElement>(null);
+  const resourcePanelTriggerRef = useRef<HTMLButtonElement>(null);
+  const presentationTriggerRef = useRef<HTMLButtonElement>(null);
   const resourceDock = useResourcePanelStore((state) => state.dock);
   const resourcePanel = useGroupResourcePanel(selectedGroupId);
   const setResourcePanelOpen = useResourcePanelStore((state) => state.setOpen);
@@ -804,12 +808,10 @@ export function ChatTab({
     (ref: TaskMessageRef, _event?: LedgerEvent) => {
       const taskId = String(ref.task_id || "").trim();
       if (!taskId) return;
-      // In the conversation a task opens its own conversation; the banner leads to its details.
-      // An exhibit or a Group not yet chosen keeps the details, which need no chat view.
-      if (readOnly || !selectedGroupId) openContextTask(taskId);
-      else openTaskConversation(selectedGroupId, taskId, String(ref.title || ""));
+      // A task named in a message opens its details, which lead on to its conversation.
+      openContextTask(taskId);
     },
-    [openContextTask, readOnly, selectedGroupId],
+    [openContextTask],
   );
 
   const pinPresentationSlot = useCallback(
@@ -1288,15 +1290,18 @@ export function ChatTab({
                     !selectedGroupId ? undefined : !isSmallScreen ? (
                       <>
                         <ResourcePanelTrigger
+                          ref={resourcePanelTriggerRef}
                           groupId={selectedGroupId}
                           shown={resourcePanelVisible}
                           onToggle={toggleResourcePanel}
                         />
                         <WorkspaceFilesTrigger
+                          ref={workspaceFilesTriggerRef}
                           active={columnSurface === "files"}
                           onToggle={() => selectColumnSurface("files")}
                         />
                         <PresentationTrigger
+                          ref={presentationTriggerRef}
                           presentation={groupPresentation}
                           attentionSlots={presentationAttention}
                           isDark={isDark}
@@ -1710,6 +1715,12 @@ export function ChatTab({
                     <WorkViewComposerSlot groupId={selectedGroupId}>
                       <ChatComposer
                         isDark={isDark}
+                        prefixOnlyDraft={prefixOnlyDraft}
+                        taskMentionFilter={
+                          mentionKind === "group" ? (mentionFilter ?? "") : undefined
+                        }
+                        taskById={taskById}
+                        pathRoot={messagePaths?.rootPath}
                         isSmallScreen={isSmallScreen}
                         keepExpanded={mobileAppHeaderReserved}
                         selectedGroupId={selectedGroupId}
@@ -1815,7 +1826,10 @@ export function ChatTab({
                             readOnly={!!readOnly}
                             // Routed through the selector so closing clears the column instead of
                             // letting the other surface pop up in its place.
-                            onClose={() => selectSidePanel("files")}
+                            onClose={() => {
+                              workspaceFilesTriggerRef.current?.focus({ preventScroll: true });
+                              selectSidePanel("files");
+                            }}
                             onAttachPath={attachWorkspacePath}
                             onPinPath={pinWorkspacePath}
                           />
@@ -1835,7 +1849,10 @@ export function ChatTab({
                             attentionSlots={presentationAttention}
                             onOpenSlot={openPresentationSlot}
                             onPinSlot={pinPresentationSlot}
-                            onClose={() => selectSidePanel("presentation")}
+                            onClose={() => {
+                              presentationTriggerRef.current?.focus({ preventScroll: true });
+                              selectSidePanel("presentation");
+                            }}
                           />
                         </div>
                       </Suspense>
@@ -1865,6 +1882,7 @@ export function ChatTab({
                 onLocateMessage={locateMessageFromPanel}
                 onAttachPath={attachWorkspacePath}
                 onRestore={restoreResourceEntry}
+                onCollapse={() => resourcePanelTriggerRef.current?.focus({ preventScroll: true })}
                 // Files or Presentation in the right column comes back when the last tab closes,
                 // as when the panel collapses; otherwise the empty panel waits for the next one.
                 onEmptied={activeSidePanel ? closeResourcePanel : undefined}

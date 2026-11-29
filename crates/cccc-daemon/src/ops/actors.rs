@@ -31,6 +31,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         "actor_prompt" => Operation::new(Read, prompt),
         "actor_add" => Operation::new(Write, add),
         "actor_update" => Operation::new(Write, update),
+        "actor_avatar_update" => Operation::new(Write, super::actor_avatar::update),
         "actor_remove" => Operation::new(Write, remove),
         "actor_start" => Operation::new(Write, |home, request| {
             lifecycle(home, request, "actor.start")
@@ -771,7 +772,7 @@ fn remove(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if let Err(error) = runtime_session::native_acp::retire_all(home, &group_id, &actor_id) {
         tracing::warn!(%error,%group_id,%actor_id,"post-commit native ACP receipt cleanup failed");
     }
-    super::actor_retirement::settle(home, &group_id, &actor_id, &event.by);
+    let (closed, failed) = super::actor_retirement::settle(home, &group_id, &actor_id, &event.by);
     // Not with the removal itself: a removal that fails restores the member,
     // which still needs its records. A leftover record names no member and
     // has no effect.
@@ -787,7 +788,9 @@ fn remove(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     {
         tracing::warn!(error = %error.message, %group_id, %actor_id, "post-commit switch record cleanup failed");
     }
-    object(json!({"actor_id": actor_id, "event": event}))
+    object(
+        json!({"actor_id": actor_id, "event": event, "reply_cleanup": {"closed": closed, "failed": failed}}),
+    )
 }
 
 fn restore_removed_and_runtime(

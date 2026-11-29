@@ -407,7 +407,8 @@
       "contextDelegation": "Lets agents delegate work as a task with a linked message, and apply batched changes to shared context.",
       "headlessNotify": "Lets headless agents report their status, and lets agents send system notifications.",
       "workspaceUtilities": "Lets agents read the workspace, publish to Presentation, and read terminal output and logs.",
-      "capabilityAdmin": "Lets agents, within their permissions, check, enable, install, import, block and uninstall capabilities."
+      "capabilityAdmin": "Lets agents, within their permissions, check, enable, install, import, block and uninstall capabilities.",
+      "actorAvatar": "Lets an agent change its own avatar: set a 1–2 character initials badge, choose a workspace image, or reset to the default runtime icon."
     },
     "searchPlaceholder": "Search capability id, name, source, tag, or tool...",
     "typeFilter": "Type filter",

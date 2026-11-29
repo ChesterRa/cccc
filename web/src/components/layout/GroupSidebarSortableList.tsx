@@ -13,7 +13,7 @@ import { useCallback } from "react";
 import { GroupMeta } from "../../types";
 import { SortableGroupItem } from "./SortableGroupItem";
 import type { GroupMenuActionItem } from "./useGroupMenu";
-import { getSidebarSensorActivationConstraints } from "./groupSidebarModel";
+import { getSidebarSensorActivationConstraints, groupSidebarListClass } from "./groupSidebarModel";
 
 interface GroupSidebarSortableListProps {
   groups: GroupMeta[];
@@ -100,7 +100,7 @@ export function GroupSidebarSortableList({
       }
     >
       <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
-        <div className={isCollapsed ? "flex flex-col items-center gap-2" : "space-y-0.5"}>
+        <div className={groupSidebarListClass(isCollapsed)}>
           {groups.map((group, index) => {
             const gid = String(group.group_id || "");
             return (

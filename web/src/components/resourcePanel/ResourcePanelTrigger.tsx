@@ -1,4 +1,5 @@
 import { AppWindow } from "lucide-react";
+import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { useGroupResourcePanel } from "../../stores/useResourcePanelStore";
 import { classNames } from "../../utils/classNames";
@@ -13,10 +14,12 @@ const triggerClass =
  * in.
  */
 export function ResourcePanelTrigger({
+  ref,
   groupId,
   shown,
   onToggle,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   groupId: string;
   /** Whether the panel is on screen now, not only whether it is expanded. */
   shown: boolean;
@@ -31,6 +34,7 @@ export function ResourcePanelTrigger({
       : t("resourcePanel.showEmpty");
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onToggle}
       title={label}

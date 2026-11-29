@@ -610,31 +610,33 @@ fn ledger_search_filters_exact_task_membership_before_paging() {
     let home = HomeLayout::from_path(temp.path()).expect("home");
     let created = call(&home, "group_create", json!({"title":"task filters"}));
     let group_id = created.result["group"]["group_id"].as_str().expect("group");
-    for (id, kind, data) in [
-        (
-            "old-ref",
-            "chat.message",
-            json!({"text":"starting work","refs":[{"kind":"task_ref","task_id":"T7"}]}),
-        ),
-        ("text", "chat.message", json!({"text":"已完成t7。"})),
-        ("larger", "chat.message", json!({"text":"T701 is separate"})),
-        ("word", "chat.message", json!({"text":"_T7 is a token"})),
-        (
-            "quote",
-            "chat.message",
-            json!({"text":"unrelated","quote_text":"T7","refs":[{"kind":"task_ref","task_id":"T701"}]}),
-        ),
-        ("notify", "system.notify", json!({"text":"T7"})),
-    ] {
-        let mut event = Event::new(kind, group_id);
+    let fixture: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/task_conversation_membership.json"
+    )))
+    .expect("task membership fixture");
+    let task_id = fixture["task_id"].as_str().expect("task ID");
+    let mut expected = Vec::new();
+    for case in fixture["cases"].as_array().expect("membership cases") {
+        let id = case["id"].as_str().expect("event id");
+        let mut event = Event::new(case["kind"].as_str().unwrap_or("chat.message"), group_id);
         event.id = id.into();
-        event.by = "user".into();
-        event.data = data.as_object().expect("message data").clone();
+        event.by = case["by"].as_str().unwrap_or("user").into();
+        event.data = case["data"].as_object().expect("message data").clone();
         call(&home, "event_append", json!({"event":event}));
+        if case["matches"].as_bool().expect("whether it matches") {
+            expected.push(id);
+        }
     }
-    let query = json!({"group_id":group_id,"task_id":"T7","limit":1});
+    let all = call(
+        &home,
+        "ledger_search",
+        json!({"group_id":group_id,"task_id":task_id}),
+    );
+    assert_eq!(ids(&all), expected);
+    let query = json!({"group_id":group_id,"task_id":task_id,"limit":1});
     let first = call(&home, "ledger_search", query.clone());
-    assert_eq!(ids(&first), ["text"]);
+    assert_eq!(ids(&first), ["outbound"]);
     assert_eq!(first.result["has_more"], true);
     let mut older = query.clone();
     older["before"] = json!("text");
@@ -647,9 +649,9 @@ fn ledger_search_filters_exact_task_membership_before_paging() {
     let plain = call(
         &home,
         "ledger_search",
-        json!({"group_id":group_id,"kind":"chat","q":"T7","limit":1}),
+        json!({"group_id":group_id,"kind":"chat","q":"via the group bridge","limit":1}),
     );
-    assert_eq!(ids(&plain), ["quote"]);
+    assert_eq!(ids(&plain), ["inbound-bridge"]);
 }
 
 #[test]

@@ -44,9 +44,10 @@ The local Group list scrolls independently from the collapsible **CCCC Connect**
 section and the Voice dock below it. CCCC Connect starts collapsed; click its heading
 to expand or collapse the instance list. The product name in the sidebar header shows
 the local instance card with its full name and copyable public address (hover on
-desktop, or tap / press Enter or Space to toggle). Group rows are more compact, while their
-ordering stays unchanged. Each row ends with the Group's status, its pending-reply
-count and its **⋮** menu, each in a fixed column; menus are visible on touchscreens.
+desktop, or tap / press Enter or Space to toggle). Running, idle, paused and unknown
+Groups show a small status line under the name, such as "3 running"; stopped and offline
+Groups stay on one line with a faded name. Each row ends with its pending-reply badge, shown
+only when present, and its **⋮** menu; menus are visible on touchscreens.
 A Group's connection count is in its **⋮** menu, on the **Group connections** entry.
 
 The composer uses one send control with an adjacent mode arrow. The primary action
@@ -153,10 +154,13 @@ An answer already being sent keeps its form until it is confirmed, so it can be 
 A question's options can take a note: after you choose one, **+ Add a note (optional)** beside
 **Send answer** opens a box, and the requester receives your choice and your words in one reply.
 A blank note sends the choice alone; **Other** keeps its own box, and switching between them keeps
-what you wrote in each. Browser
+what you wrote in each. When a member is removed, the Group closes the unanswered parts of the
+requests it sent there; a question for you shows that the requester was removed, and a request to
+another member shows it as cancelled. A question left waiting by an earlier removal, whose requester
+is no longer in the Group, offers **Close**. Browser
 notifications keep their own switch under Settings → This instance → Notifications. The indicators show by default;
 the choice is saved in this browser.
-In the Pixel style, **Message area width** under Appearance sets how wide the conversation runs on
+**Message area width** under Appearance sets how wide the conversation runs on
 screens 768px and wider: **Medium** keeps a centered reading column, **Wide** gives tables and
 code more room and **Full** uses the whole chat area. With **Medium** or **Wide**, the
 conversation's scrollbar sits beside the column, and the mouse wheel scrolls the conversation
@@ -165,7 +169,7 @@ does not appear on narrower screens, where the conversation already has no width
 The members' status floats in a compact centered row above the composer. Text scrolled
 behind the member keys fades out, while messages remain visible and interactive on either
 side; the scrollable tail lets the final message move fully above the member controls.
-In the Pixel style, activity and feedback move in whole steps: a busy member's ring of pixel dots, three blinks when
+Activity and feedback move in whole steps: a busy member's ring of pixel dots, three blinks when
 the page sees a member start needing attention, a pixel spinner for waits longer than a quarter of
 a second, and a block cursor that can follow a headless agent's live text, though not after code
 blocks, tables and some other structures. **Motion** under Appearance stills these and the typing
@@ -187,7 +191,7 @@ editor; **Discard changes** remains explicit.
 
 The **Group status button** combines the status dot with run controls, without a dropdown arrow.
 When space allows, the header also shows the state text; narrow headers keep a compact button.
-The sidebar keeps a passive status dot and places run actions in each Group’s **⋮** menu
+The sidebar shows Group status below the name where applicable and places run actions in each Group’s **⋮** menu
 and context menu. These actions target that exact Group without switching views. **Start Group** starts enabled
 Agents. **Pause message delivery** pauses CCCC delivery; work already in progress may continue.
 **Resume running** resumes delivery, starting enabled Agents if none are running. **Stop Group**
@@ -401,18 +405,32 @@ page becomes visible. A read-only exhibit neither shows nor changes them, and ag
 them in messages or tools. A Group keeps up to 100 pins. When a pinned message can no longer be
 read, the tab says so and offers to remove its pin.
 
-**A task's conversation.** Click a task tag on a message, or **View conversation** in a task's
-details, and the chat shows only that task's messages. The filters make way for a bar that names
-the task, counts its messages and offers **Task details** and **Exit**; Escape also exits. The
+**Tasks in messages.** A task ID written in a message, such as `T98`, is highlighted when the
+task exists in this Group; pointing at it shows the task's title and status, and clicking it opens
+the task's details. A finished task's ID is dimmed. IDs inside code, links and file paths, and in
+messages copied in from another Group, stay plain. To mention a task, type `#` in the composer: the
+Group's most recent open tasks are listed below the Groups, and typing `T9` or a keyword from a title
+narrows the list (the search ends at a space). Choosing one inserts its ID as plain text. `#` followed only by digits, as in
+`PR #233`, lists no tasks. Known task IDs use the same highlight tint while you type in the composer.
+
+**A task's conversation.** Choose **View conversation** in a task's details, and the chat shows
+only that task's messages. The filters make way for a bar that names
+the task, counts its messages and offers **Task details** and **Exit**; you can also press
+Escape outside a field, dialog or menu. The
 view holds messages that carry a reference to the task, messages whose text names its ID as a
-whole word (`T98` does not match `T981`), and the replies around them. It reads the Group's whole
+whole word (`T98` does not match `T981`), and the replies around them. Messages copied in from
+another Group do not join by ID or by a task reference, since every Group numbers its tasks from
+`T001`; they can still appear as context around the task's messages. It reads the Group's whole
 history, not only the loaded part, and a message that arrives while it is open joins it. A reply
 chain is followed only through messages already found or loaded; when an earlier message in a
 chain is missing, the bar says some context is not loaded. A task named in very many messages
-shows its most recent ones and says so. A message you send from this view carries the task's
-reference, so it stays with the task. The view is not saved: it ends when you exit, switch Groups
-or reload, and your filters are as you left them. A read-only exhibit opens the task's details
-instead.
+shows its most recent ones and says so. An empty draft in this view starts with the task's ID
+(`Re T98: `), which you can edit or delete; while it holds only that start and no file, it cannot
+be sent. The ID in the text is what ties a message to the task: a message you send without it,
+other than a reply within the task's thread, is not shown in the view, and CCCC says so. The view is not saved: it ends when you exit, switch Groups
+or reload, and your filters are as you left them. Opening a message's context, from search or a
+link, covers the view; an untouched start leaves the draft then and returns with the view. A
+read-only exhibit does not offer **View conversation**.
 
 Changing a filter keeps your place. If you were reading earlier messages, the message you were
 reading travels with you: the last one you clicked, tapped or reached with Tab while it remains on
@@ -1223,6 +1241,33 @@ Switch to **Terminals** for the paged multi-Agent view, or open one Agent's
 inspector from its entry. Runtime restart and session-reset actions have different
 semantics; use the action's explanation before discarding a session.
 Use the Runtime terminal's native scrolling to review earlier output.
+
+### Agent avatars
+
+When creating or editing an Agent, choose one of three avatar modes:
+
+- **Default**: shows the Agent's runtime icon.
+- **Initials**: shows 1–2 visible characters on one of eight palette colours
+  tuned for both light and dark themes. The form starts with the first two
+  visible characters of the Agent's display name (or ID) and a colour picked
+  from its ID, and you can edit either before applying.
+- **Image**: upload a PNG, JPEG, GIF, WebP, BMP, AVIF or ICO image up to 2 MiB
+  (SVG is not supported). Uploads are checked against supported image
+  signatures before being stored.
+
+Avatar changes apply immediately without restarting the Agent. Messages sent in
+a Group while an Agent has a custom avatar (an uploaded image or an initials
+badge) retain that snapshot in chat history; messages sent while the Agent used
+the default runtime icon follow its current avatar.
+
+Agents running on this instance can also change their own avatar without calling
+local Web HTTP write routes: find the on-demand `cccc_actor_avatar` tool with
+`cccc_capability_search` (for example with `"avatar"`) and enable and run it in
+one call with `cccc_capability_use`, or use `cccc actor avatar` from the CLI.
+Agents can change only their own avatar. Web Model agents have no local
+workspace, so they can set an initials badge or reset to default; image uploads
+for them, and all avatar changes for sessions on paired computers, are managed
+on the host Web UI or CLI.
 
 ### Claude workspace trust
 

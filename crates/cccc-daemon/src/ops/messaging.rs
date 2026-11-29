@@ -1115,6 +1115,8 @@ pub(super) fn reject_retired_reply(home: &HomeLayout, target: &Event) -> Result<
     Ok(())
 }
 
+pub(super) const REQUESTER_REMOVED_REASON: &str = "requester_removed";
+
 fn reply_request_cancel(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = load(home, request)?;
     let source_event_id = required_arg(request, "source_event_id")?;
@@ -1159,17 +1161,26 @@ fn reply_request_cancel(home: &HomeLayout, request: &DaemonRequest) -> OpResult 
             "event":existing,"duplicate":true,"propagation":cancellation::propagate(home, &source, &existing)
         }));
     }
-    let event = append(
-        home,
-        &group.group_id,
-        "chat.reply_request.cancelled",
-        &by,
-        json!({"source_event_id":source_event_id})
-            .as_object()
-            .cloned()
-            .expect("reply cancellation data"),
-    )?;
+    let event =
+        append_local_reply_request_cancel(home, &group.group_id, &source_event_id, &by, None)?;
     object(json!({"event":event,"propagation":cancellation::propagate(home, &source, &event)}))
+}
+
+/// Append a local cancellation once the caller has checked authority and duplicates.
+pub(super) fn append_local_reply_request_cancel(
+    home: &HomeLayout,
+    group_id: &str,
+    source_event_id: &str,
+    by: &str,
+    removed_actor_id: Option<&str>,
+) -> Result<Event, OpError> {
+    let mut data = Map::new();
+    data.insert("source_event_id".into(), json!(source_event_id));
+    if let Some(actor_id) = removed_actor_id {
+        data.insert("reason".into(), json!(REQUESTER_REMOVED_REASON));
+        data.insert("actor_id".into(), json!(actor_id));
+    }
+    append(home, group_id, "chat.reply_request.cancelled", by, data)
 }
 
 fn message_deliver(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
