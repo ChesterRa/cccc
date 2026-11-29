@@ -1080,7 +1080,11 @@ export function useChatTab({
     const originGroupId = routingSnapshot.selectedGroupId;
     const draftTextSnapshot = String(composerStateSnapshot.composerText || "").trim();
     const draftFilesSnapshot = composerStateSnapshot.composerFiles.slice();
-    if (!draftTextSnapshot && draftFilesSnapshot.length === 0) return;
+    if (
+      draftFilesSnapshot.length === 0 &&
+      (!draftTextSnapshot || composerStateSnapshot.taskPrefillId)
+    )
+      return;
     const dstGroup = routingSnapshot.destGroupId;
     const isCrossGroup = routingSnapshot.isCrossGroup;
     const toTextSnapshot = composerStateSnapshot.toText;

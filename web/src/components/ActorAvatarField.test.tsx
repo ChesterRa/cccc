@@ -215,3 +215,47 @@ it("keeps initials mode and custom draft when clearing input or editing actor ID
     host.remove();
   }
 });
+
+it("reports unapplied initials in edit mode so the dialog's Save can apply them", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onDraftBadgeChange = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        <ActorAvatarField
+          mode="edit"
+          actorId="iron-1"
+          title="Fe"
+          avatarBadge={{ text: "Fe", color: "rust" }}
+          isDark={false}
+          onSelectFile={vi.fn()}
+          onApplyBadge={vi.fn()}
+          onDraftBadgeChange={onDraftBadgeChange}
+          onReset={vi.fn()}
+        />,
+      ),
+    );
+    // The saved badge itself is not pending.
+    expect(onDraftBadgeChange).toHaveBeenLastCalledWith(null, false);
+
+    const input = host.querySelector<HTMLInputElement>("[data-avatar-initials-input]")!;
+    const setInput = async (value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, value);
+      await act(async () => input.dispatchEvent(new Event("input", { bubbles: true })));
+    };
+    await setInput("Cu");
+    expect(onDraftBadgeChange).toHaveBeenLastCalledWith({ text: "Cu", color: "rust" }, false);
+    await setInput("FeO");
+    expect(onDraftBadgeChange).toHaveBeenLastCalledWith(null, true);
+    // Typing the saved initials back clears the pending state.
+    await setInput("Fe");
+    expect(onDraftBadgeChange).toHaveBeenLastCalledWith(null, false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

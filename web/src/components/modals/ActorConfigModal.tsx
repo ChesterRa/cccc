@@ -1355,9 +1355,22 @@ function EditActorConfigModal({
     setConnectionBusy(false);
     setConnectionEnabled(undefined);
     setConnectionUnresolved(false);
+    setPendingBadge({ badge: null, invalid: false });
   }, [groupId, actorId, isOpen]);
   const [localNotice, setLocalNotice] = useState("");
   const [avatarBusy, setAvatarBusy] = useState<"" | "upload" | "badge" | "clear">("");
+  // Initials chosen in the avatar field but not yet applied; Save applies them first.
+  const [pendingBadge, setPendingBadge] = useState<{
+    badge: ActorAvatarBadge | null;
+    invalid: boolean;
+  }>({ badge: null, invalid: false });
+  const handlePendingBadgeChange = useCallback(
+    (badge: ActorAvatarBadge | null, invalid: boolean) =>
+      setPendingBadge((prev) =>
+        prev.badge === badge && prev.invalid === invalid ? prev : { badge, invalid },
+      ),
+    [],
+  );
   const [capabilitiesPrimed, setCapabilitiesPrimed] = useState(false);
   const [advancedTab, setAdvancedTab] = useState<AdvancedTabId | null>(null);
   const [advancedOpenChoice, setAdvancedOpenChoice] = useState<boolean | null>(null);
@@ -1437,7 +1450,9 @@ function EditActorConfigModal({
             scope: linkedProfileScope || "global",
             owner_id: linkedProfileOwner || "",
           })));
-  const hasChanges = basicsChanged || otherChanges || secretEditorOpen;
+  const formChanges = basicsChanged || otherChanges || secretEditorOpen;
+  const badgePending = Boolean(pendingBadge.badge) || pendingBadge.invalid;
+  const hasChanges = formChanges || badgePending;
   const showRuntimeSetup = !effectiveLinked && editMode === "custom" && runtime === "custom";
   const editAdvancedTabIds: AdvancedTabId[] = [
     ...(showRuntimeSetup ? ["connection" as const] : []),
@@ -1806,35 +1821,67 @@ function EditActorConfigModal({
     }
   };
 
+  /** Resolves true once the badge is saved and adopted, so a caller may continue. */
   const handleApplyAvatarBadge = async (payload: {
     initials: string;
     color: ActorAvatarBadgeColor;
-  }) => {
-    if (!groupId || !actorId || avatarBusy !== "") return;
+  }): Promise<boolean> => {
+    if (!groupId || !actorId || avatarBusy !== "") return false;
     const visit = avatarVisitRef.current;
     setAvatarBusy("badge");
     setSecretsError("");
     setLocalNotice("");
     try {
       const resp = await api.setActorAvatarBadge(groupId, actorId, payload);
-      if (avatarVisitRef.current !== visit) return;
+      if (avatarVisitRef.current !== visit) return false;
       if (!resp.ok) {
         setSecretsError(formatDaemonError(resp.error, t("saveFailed")));
-        return;
+        return false;
       }
       const adopted = await onAvatarChanged?.(resp.result.actor, savedActor);
-      if (avatarVisitRef.current !== visit) return;
+      if (avatarVisitRef.current !== visit) return false;
       if (adopted === false) {
         setManagedSwitchBlocked(true);
         setSecretsError(joinRuntimeSentences([t("avatarSaved"), t("runtimeSwitch.conflict")]));
-        return;
+        return false;
       }
       setLocalNotice(t("avatarSaved"));
+      return true;
     } catch {
       if (avatarVisitRef.current === visit) setSecretsError(t("saveFailed"));
+      return false;
     } finally {
       if (avatarVisitRef.current === visit) setAvatarBusy("");
     }
+  };
+
+  /**
+   * Initials chosen but not applied. Alone, Save applies them. With other changes, saving waits
+   * for Apply: those saves can still be cancelled at a confirmation, and an applied badge
+   * replaces a stored image and is copied into messages sent afterwards.
+   * Returns true when the caller may continue.
+   */
+  const applyPendingBadge = async (otherChanges: boolean): Promise<boolean> => {
+    if (!badgePending) return true;
+    if (pendingBadge.invalid || !pendingBadge.badge) {
+      setSecretsError(t("avatarInvalidInitials"));
+      return false;
+    }
+    if (otherChanges) {
+      setSecretsError(t("avatarDraftIncomplete"));
+      return false;
+    }
+    return handleApplyAvatarBadge({
+      initials: pendingBadge.badge.text,
+      color: pendingBadge.badge.color,
+    });
+  };
+
+  /** Footer saves: settle pending initials, then save the form (or restart) or close. */
+  const saveFromFooter = async (restart: boolean) => {
+    if (!(await applyPendingBadge(formChanges || restart))) return;
+    if (formChanges || restart) await submit(restart);
+    else closeEdit();
   };
 
   const handleClearAvatar = async () => {
@@ -1847,7 +1894,7 @@ function EditActorConfigModal({
       const resp = await api.clearActorAvatar(groupId, actorId);
       if (avatarVisitRef.current !== visit) return;
       if (!resp.ok) {
-        setSecretsError(resp.error?.message || t("saveFailed"));
+        setSecretsError(formatDaemonError(resp.error, t("saveFailed")));
         return;
       }
       const adopted = await onAvatarChanged?.(resp.result.actor, savedActor);
@@ -2213,16 +2260,19 @@ function EditActorConfigModal({
                   (basicsChanged && !onSaveBasics)
                 }
                 onClick={() => {
-                  if (!basicsChanged) {
-                    closeEdit();
-                    return;
-                  }
-                  void onSaveBasics?.().catch((error: unknown) =>
-                    setSecretsError(error instanceof Error ? error.message : t("saveFailed")),
-                  );
+                  void (async () => {
+                    if (!(await applyPendingBadge(basicsChanged))) return;
+                    if (!basicsChanged) {
+                      closeEdit();
+                      return;
+                    }
+                    await onSaveBasics?.().catch((error: unknown) =>
+                      setSecretsError(error instanceof Error ? error.message : t("saveFailed")),
+                    );
+                  })();
                 }}
               >
-                {t(basicsChanged ? "common:save" : "common:done")}
+                {t(basicsChanged || badgePending ? "common:save" : "common:done")}
               </Button>
             </div>
           ) : (
@@ -2233,17 +2283,19 @@ function EditActorConfigModal({
                   variant="secondary"
                   className="w-full sm:w-auto transition-all ease-spring duration-300"
                   onClick={closeEdit}
-                  disabled={busy === "actor-update" || secretsBusy || connectionBusy}
+                  disabled={
+                    busy === "actor-update" || secretsBusy || connectionBusy || avatarBusy !== ""
+                  }
                 >
                   {t("common:cancel")}
                 </Button>
               )}
-              {(hasChanges || linked) && (!applyRunningTarget || stagingGrok) && (
+              {(formChanges || linked) && (!applyRunningTarget || stagingGrok) && (
                 <Button
                   type="button"
                   variant="outline"
                   className="w-full sm:w-auto font-semibold transition-all ease-spring duration-300"
-                  onClick={() => void submit(true)}
+                  onClick={() => void saveFromFooter(true)}
                   disabled={saveDisabled || switchPending || managedSwitchBlocked}
                 >
                   {t("saveAndRestart")}
@@ -2252,11 +2304,11 @@ function EditActorConfigModal({
               <Button
                 type="button"
                 className="w-full sm:w-auto font-semibold transition-all ease-spring duration-300"
-                onClick={() => (hasChanges ? void submit(false) : closeEdit())}
+                onClick={() => (hasChanges ? void saveFromFooter(false) : closeEdit())}
                 disabled={
                   hasChanges
                     ? saveDisabled || switchPending || managedSwitchBlocked
-                    : busy === "actor-update" || secretsBusy || connectionBusy
+                    : busy === "actor-update" || secretsBusy || connectionBusy || avatarBusy !== ""
                 }
               >
                 {t(
@@ -2307,6 +2359,7 @@ function EditActorConfigModal({
                   resetBusy={avatarBusy === "clear"}
                   onSelectFile={(file) => void handleUploadAvatar(file)}
                   onApplyBadge={(payload) => void handleApplyAvatarBadge(payload)}
+                  onDraftBadgeChange={handlePendingBadgeChange}
                   onReset={() => void handleClearAvatar()}
                 />
 

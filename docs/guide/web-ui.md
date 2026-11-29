@@ -44,9 +44,10 @@ The local Group list scrolls independently from the collapsible **CCCC Connect**
 section and the Voice dock below it. CCCC Connect starts collapsed; click its heading
 to expand or collapse the instance list. The product name in the sidebar header shows
 the local instance card with its full name and copyable public address (hover on
-desktop, or tap / press Enter or Space to toggle). Group rows are more compact, while their
-ordering stays unchanged. Each row ends with the Group's status, its pending-reply
-count and its **⋮** menu, each in a fixed column; menus are visible on touchscreens.
+desktop, or tap / press Enter or Space to toggle). Running, idle, paused and unknown
+Groups show a small status line under the name, such as "3 running"; stopped and offline
+Groups stay on one line with a faded name. Each row ends with its pending-reply badge, shown
+only when present, and its **⋮** menu; menus are visible on touchscreens.
 A Group's connection count is in its **⋮** menu, on the **Group connections** entry.
 
 The composer uses one send control with an adjacent mode arrow. The primary action
@@ -191,7 +192,7 @@ editor; **Discard changes** remains explicit.
 
 The **Group status button** combines the status dot with run controls, without a dropdown arrow.
 When space allows, the header also shows the state text; narrow headers keep a compact button.
-The sidebar keeps a passive status dot and places run actions in each Group’s **⋮** menu
+The sidebar shows Group status below the name where applicable and places run actions in each Group’s **⋮** menu
 and context menu. These actions target that exact Group without switching views. **Start Group** starts enabled
 Agents. **Pause message delivery** pauses CCCC delivery; work already in progress may continue.
 **Resume running** resumes delivery, starting enabled Agents if none are running. **Stop Group**
@@ -415,7 +416,8 @@ narrows the list (the search ends at a space). Choosing one inserts its ID as pl
 
 **A task's conversation.** Choose **View conversation** in a task's details, and the chat shows
 only that task's messages. The filters make way for a bar that names
-the task, counts its messages and offers **Task details** and **Exit**; Escape also exits. The
+the task, counts its messages and offers **Task details** and **Exit**; you can also press
+Escape outside a field, dialog or menu. The
 view holds messages that carry a reference to the task, messages whose text names its ID as a
 whole word (`T98` does not match `T981`), and the replies around them. Messages copied in from
 another Group do not join by ID or by a task reference, since every Group numbers its tasks from

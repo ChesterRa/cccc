@@ -36,6 +36,7 @@ export function captureSendComposerState(
     composerGroupMentionTokens: state.composerGroupMentionTokens.slice(),
     composerAgentMentionTokens: state.composerAgentMentionTokens.slice(),
     composerText: state.composerText,
+    ...(state.taskPrefillId ? { taskPrefillId: state.taskPrefillId } : {}),
     composerFiles: state.composerFiles.slice(),
     toText: state.toText,
     replyTarget: state.replyTarget,

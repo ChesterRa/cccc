@@ -139,13 +139,21 @@ export function ActorAvatarField({
   const initialsInvalid = activeMode === "initials" && !validatedInitials.ok;
 
   useEffect(() => {
-    if (mode !== "create" || !onDraftBadgeChange) return;
-    if (activeMode === "initials") {
-      onDraftBadgeChange(draftBadge, initialsInvalid);
-    } else {
-      onDraftBadgeChange(null, false);
+    if (!onDraftBadgeChange) return;
+    if (mode === "create") {
+      if (activeMode === "initials") {
+        onDraftBadgeChange(draftBadge, initialsInvalid);
+      } else {
+        onDraftBadgeChange(null, false);
+      }
+      return;
     }
-  }, [activeMode, draftBadge, initialsInvalid, mode, onDraftBadgeChange]);
+    // Edit: report only initials that differ from the saved badge and have not been applied,
+    // so the dialog's Save can apply them instead of dropping them.
+    const pending =
+      activeMode === "initials" && (initialsInvalid || !sameAvatarBadge(savedBadge, draftBadge));
+    onDraftBadgeChange(pending ? draftBadge : null, pending && initialsInvalid);
+  }, [activeMode, draftBadge, initialsInvalid, mode, onDraftBadgeChange, savedBadge]);
 
   const effectiveLabel = label === undefined ? t("avatarTitle") : label;
   const busyStatus = uploadBusy
