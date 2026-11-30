@@ -11,32 +11,40 @@ import { primaryButtonClass } from "./types";
 export function SettingsPage({
   title,
   description,
+  actions,
   children,
   footer,
 }: {
   title: ReactNode;
   description?: ReactNode;
+  actions?: ReactNode;
   children: ReactNode;
   /** Usually a SettingsSaveBar; it sticks to the bottom of the scrolling page. */
   footer?: ReactNode;
 }) {
+  const heading = (
+    <>
+      <h2
+        className="text-xl font-semibold text-[var(--color-text-primary)]"
+        data-settings-page-title
+      >
+        {title}
+      </h2>
+      {description ? (
+        <p className="mt-1.5 text-[13px] leading-6 text-[var(--color-text-secondary)]">
+          {description}
+        </p>
+      ) : null}
+    </>
+  );
   return (
     <div
       className="@container/settings flex min-w-0 flex-col gap-5 [overflow-wrap:anywhere]"
       data-settings-page
     >
-      <header>
-        <h2
-          className="text-xl font-semibold text-[var(--color-text-primary)]"
-          data-settings-page-title
-        >
-          {title}
-        </h2>
-        {description ? (
-          <p className="mt-1.5 text-[13px] leading-6 text-[var(--color-text-secondary)]">
-            {description}
-          </p>
-        ) : null}
+      <header className={actions ? "flex items-start justify-between gap-3" : undefined}>
+        {actions ? <div className="min-w-0">{heading}</div> : heading}
+        {actions}
       </header>
       {children}
       {footer}

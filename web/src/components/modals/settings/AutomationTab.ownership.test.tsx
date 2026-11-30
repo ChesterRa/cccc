@@ -3,8 +3,8 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AutomationRuleSet, AutomationSnippetCatalog } from "../../../types";
-import type { AutomationRuleEditorModal } from "./AutomationRuleEditorModal";
-import type { AutomationSnippetModal } from "./AutomationSnippetModal";
+import type { AutomationRuleEditor } from "./AutomationRuleEditor";
+import type { AutomationSnippetsPage } from "./AutomationSnippetsPage";
 import type { AutomationRuleList } from "./AutomationRuleList";
 
 const mocks = vi.hoisted(() => ({
@@ -24,49 +24,50 @@ vi.mock("../../../services/api", () => ({
   runAutomationRule: (...args: unknown[]) => mocks.runAutomationRule(...args),
 }));
 
-vi.mock("./AutomationRuleEditorModal", () => ({
-  AutomationRuleEditorModal: ({
+vi.mock("./AutomationRuleEditor", () => ({
+  AutomationRuleEditor: ({
     ruleDraft,
     errorMessage,
     saveBusy,
+    onClose,
     onRuleChange,
     onSave,
-  }: ComponentProps<typeof AutomationRuleEditorModal>) =>
-    ruleDraft ? (
-      <div data-editor="rule">
-        <output>{ruleDraft.id}</output>
-        <input
-          aria-label="Rule draft"
-          value={ruleDraft.id}
-          onChange={(event) => onRuleChange({ ...ruleDraft, id: event.target.value })}
-        />
-        <output data-editor-error>{errorMessage}</output>
-        <button disabled={saveBusy} onClick={() => void onSave()} data-save-rule>
-          Save rule
-        </button>
-      </div>
-    ) : null,
+  }: ComponentProps<typeof AutomationRuleEditor>) => (
+    <div data-editor="rule">
+      <output>{ruleDraft.id}</output>
+      <input
+        aria-label="Rule draft"
+        value={ruleDraft.id}
+        onChange={(event) => onRuleChange({ ...ruleDraft, id: event.target.value })}
+      />
+      <output data-editor-error>{errorMessage}</output>
+      <button onClick={onClose}>Back to rules</button>
+      <button disabled={saveBusy} onClick={() => void onSave()} data-save-rule>
+        Save rule
+      </button>
+    </div>
+  ),
 }));
-vi.mock("./AutomationSnippetModal", () => ({
-  AutomationSnippetModal: ({
-    open,
+vi.mock("./AutomationSnippetsPage", () => ({
+  AutomationSnippetsPage: ({
     snippets,
     saveBusy,
+    onClose,
     onUpdateSnippet,
     onSave,
-  }: ComponentProps<typeof AutomationSnippetModal>) =>
-    open ? (
-      <div data-editor="snippet">
-        <input
-          aria-label="Snippet draft"
-          value={snippets.note || ""}
-          onChange={(event) => onUpdateSnippet("note", event.target.value)}
-        />
-        <button disabled={saveBusy} onClick={() => void onSave()} data-save-snippet>
-          Save snippet
-        </button>
-      </div>
-    ) : null,
+  }: ComponentProps<typeof AutomationSnippetsPage>) => (
+    <div data-editor="snippet">
+      <input
+        aria-label="Snippet draft"
+        value={snippets.note || ""}
+        onChange={(event) => onUpdateSnippet("note", event.target.value)}
+      />
+      <button onClick={onClose}>Back to rules</button>
+      <button disabled={saveBusy} onClick={() => void onSave()} data-save-snippet>
+        Save snippet
+      </button>
+    </div>
+  ),
 }));
 vi.mock("./AutomationRuleList", () => ({
   AutomationRuleList: ({
@@ -87,7 +88,11 @@ vi.mock("./AutomationRuleList", () => ({
         data-group-state={groupState}
       >
         {visibleRules.map((rule) => (
-          <button key={rule.id} disabled={rulesBusy} onClick={() => onEditRule(rule.id)}>
+          <button
+            key={rule.id}
+            disabled={rulesBusy}
+            onClick={(event) => onEditRule(rule.id, event.currentTarget)}
+          >
             {rule.id}
           </button>
         ))}
@@ -161,10 +166,20 @@ describe("AutomationTab group ownership fencing", () => {
   let host: HTMLDivElement;
   let root: Root;
 
-  const renderTab = async (groupId?: string, groupState?: string) => {
+  const renderTab = async (
+    groupId?: string,
+    groupState?: string,
+    onBeforeLeaveChange?: (guard: () => boolean) => void,
+  ) => {
     await act(async () => {
       root.render(
-        <AutomationTab isDark={false} groupId={groupId} groupState={groupState} devActors={[]} />,
+        <AutomationTab
+          isDark={false}
+          groupId={groupId}
+          groupState={groupState}
+          devActors={[]}
+          onBeforeLeaveChange={onBeforeLeaveChange}
+        />,
       );
     });
   };
@@ -197,6 +212,50 @@ describe("AutomationTab group ownership fencing", () => {
     await act(async () => root.unmount());
     host.remove();
     vi.unstubAllGlobals();
+  });
+
+  it("keeps a rule draft when either Back or the settings leave guard is declined", async () => {
+    mocks.fetchAutomation.mockResolvedValue(makeAutomationResponse("reminder", "/path/a"));
+    const confirm = vi.fn(() => false);
+    const register = vi.fn<(guard: () => boolean) => void>();
+    vi.stubGlobal("confirm", confirm);
+    await renderTab("g_a", "active", register);
+    const opener = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "reminder",
+    )!;
+    await click("reminder");
+    expect(register.mock.lastCall![0]()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    await editDraft("my edited rule");
+    expect(register.mock.lastCall![0]()).toBe(false);
+    await click("Back to rules");
+    expect(host.querySelector<HTMLInputElement>('[data-editor="rule"] input')?.value).toBe(
+      "my edited rule",
+    );
+    expect(opener.closest("[hidden]")).not.toBeNull();
+
+    confirm.mockReturnValue(true);
+    await click("Back to rules");
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(host.querySelector('[data-editor="rule"]')).toBeNull();
+    expect(opener.closest("[hidden]")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(register.mock.lastCall![0]()).toBe(true);
+  });
+
+  it("guards snippet drafts and keeps their values after cancelling Back", async () => {
+    mocks.fetchAutomation.mockResolvedValue(makeAutomationResponse("reminder", "/path/a"));
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    await renderTab("g_a");
+    await click("automation.snippets");
+    await editDraft("new snippet text");
+    await click("Back to rules");
+    expect(confirm).toHaveBeenCalledWith("automation.discardChanges");
+    expect(host.querySelector<HTMLInputElement>('[data-editor="snippet"] input')?.value).toBe(
+      "new snippet text",
+    );
+    expect(mocks.updateAutomation).not.toHaveBeenCalled();
   });
 
   it("passes Group state to the list without reloading a draft", async () => {

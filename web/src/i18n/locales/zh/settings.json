@@ -421,7 +421,7 @@
     },
     "typeOptions": { "all": "全部", "skill": "Skills", "mcp": "MCP", "pack": "Packs" },
     "filters": "筛选",
-    "attention": { "title": "需要先设置", "open": "查看设置" },
+    "attention": { "title": "要先设置", "open": "查看设置" },
     "library": { "backToList": "返回列表" },
     "stateOptions": {
       "all": "全部状态",
@@ -429,7 +429,7 @@
       "slash_visible": "/ 可见",
       "slash_hidden": "/ 已隐藏",
       "blocked": "已阻止",
-      "needs_setup": "需配置"
+      "needs_setup": "要先设置"
     },
     "stats": { "skills": "Skills", "mcp": "MCP", "packs": "Packs", "enabled": "已启用" },
     "sidebarSummary": "{{capabilities}} 个能力 · {{sources}} 个来源",
@@ -451,8 +451,8 @@
       "enabled": "已启用",
       "disabled": "已禁用",
       "blocked": "已阻止",
-      "setup": "需配置",
-      "needsSetup": "需配置",
+      "setup": "要先设置",
+      "needsSetup": "要先设置",
       "legacySearchUnverified": "未核实的旧搜索结果",
       "legacySearchUnverifiedHint": "来自已停用的远程搜索，名称和内容可能不匹配。现有绑定不变；要使用时请核对可信来源并按支持的方式重新导入。",
       "ready": "就绪"
@@ -914,6 +914,8 @@
     "notebookSectionLockedConnecting": "完成当前 Google 登录后，这里会显示工作 / 记忆笔记本的查看、绑定与管理。"
   },
   "automation": {
+    "backToRules": "返回规则列表",
+    "discardChanges": "确认放弃未保存的自动化改动？",
     "title": "自动化",
     "description": "配置定时规则。设置存储在",
     "configPathFallback": "CCCC_HOME/…/group.yaml",
@@ -943,7 +945,7 @@
     "builtInSnippetReserved": "\"{{id}}\" 是内建模板 ID。请直接编辑或重置，不要创建同名自定义模板。",
     "snippetInvalid": "模板名称无效。请使用字母/数字/_/-（最多 64 个字符）。",
     "snippetExists": "模板已存在：{{id}}",
-    "editHint": "编辑会在弹窗中打开完整规则设置；消息模板也在这里集中管理，供规则复用。",
+    "editHint": "同一条消息模板可以在多条规则中复用。",
     "draftHint": "更改会立即应用到草稿。点击「规则与模板」中的保存以持久化。",
     "saving": "保存中…",
     "createRuleTitle": "创建规则",
@@ -1017,6 +1019,12 @@
     "removeRegistryConfirm": "从注册表中移除 {{count}} 个缺失的工作组条目？"
   },
   "ruleEditor": {
+    "whenHeading": "何时执行",
+    "actionHeading": "执行动作",
+    "targetHeading": "对象和内容",
+    "advancedHeading": "高级",
+    "statusHeading": "状态",
+    "convertToOneTime": "改为一次性计划",
     "editRule": "编辑规则：",
     "unnamed": "未命名",
     "last": "上次：",

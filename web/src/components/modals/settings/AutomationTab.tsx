@@ -1,5 +1,5 @@
 // AutomationTab configures scheduled rules.
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import * as api from "../../../services/api";
@@ -20,9 +20,9 @@ import {
   isValidId,
   nowId,
 } from "./automationUtils";
-import { AutomationRuleEditorModal } from "./AutomationRuleEditorModal";
+import { AutomationRuleEditor } from "./AutomationRuleEditor";
 import { AutomationRuleList } from "./AutomationRuleList";
-import { AutomationSnippetModal } from "./AutomationSnippetModal";
+import { AutomationSnippetsPage } from "./AutomationSnippetsPage";
 import { cardClass, dangerButtonClass, primaryButtonClass, secondaryButtonClass } from "./types";
 
 interface AutomationTabProps {
@@ -30,6 +30,7 @@ interface AutomationTabProps {
   groupId?: string;
   groupState?: string;
   devActors: Actor[];
+  onBeforeLeaveChange?: (guard: () => boolean) => void;
 }
 
 type PersistCopy = { failureMessage: string; versionConflictMessage: string };
@@ -52,7 +53,7 @@ function createRuleDraft(seed?: Partial<AutomationRule>): AutomationRule {
 }
 
 export function AutomationTab(props: AutomationTabProps) {
-  const { isDark } = props;
+  const { isDark, onBeforeLeaveChange } = props;
   const { t } = useTranslation("settings");
 
   const [rulesBusy, setRulesBusy] = useState(false);
@@ -87,12 +88,40 @@ export function AutomationTab(props: AutomationTabProps) {
   const [editingRuleIsNew, setEditingRuleIsNew] = useState(false);
   const [editingOneShotMode, setEditingOneShotMode] = useState<"after" | "exact">("after");
   const [editingOneShotAfterMinutes, setEditingOneShotAfterMinutes] = useState(30);
+  const ruleBaseline = useRef<AutomationRule | null>(null);
+  const snippetBaseline = useRef<Record<string, string>>({});
+  const listOpener = useRef<HTMLButtonElement | null>(null);
+  const newRuleButton = useRef<HTMLButtonElement | null>(null);
 
   const [showCompletedRules, setShowCompletedRules] = useState(false);
   const groupVisit = useRef({ groupId: props.groupId, request: 0 });
   if (groupVisit.current.groupId !== props.groupId) {
     groupVisit.current = { groupId: props.groupId, request: 0 };
   }
+
+  const listDirty = useMemo(
+    () => ruleset !== null && JSON.stringify(ruleset) !== JSON.stringify(savedRuleset),
+    [ruleset, savedRuleset],
+  );
+  const ruleDirty =
+    editingRuleDraft !== null &&
+    JSON.stringify(editingRuleDraft) !== JSON.stringify(ruleBaseline.current);
+  const snippetsDirty =
+    snippetManagerOpen &&
+    (newSnippetId.trim() !== "" ||
+      JSON.stringify(snippetDrafts) !== JSON.stringify(snippetBaseline.current));
+  const confirmDiscard = useCallback(
+    (dirty: boolean) => {
+      if (!dirty) return true;
+      if (rulesBusy) return false;
+      return window.confirm(t("automation.discardChanges"));
+    },
+    [rulesBusy, t],
+  );
+  useEffect(() => {
+    onBeforeLeaveChange?.(() => confirmDiscard(listDirty || ruleDirty || snippetsDirty));
+    return () => onBeforeLeaveChange?.(() => true);
+  }, [confirmDiscard, listDirty, onBeforeLeaveChange, ruleDirty, snippetsDirty]);
 
   const beginOperation = () => {
     const visit = groupVisit.current;
@@ -248,39 +277,29 @@ export function AutomationTab(props: AutomationTabProps) {
     return { ...source, rules: normalizedRules };
   };
 
-  const normalizeRuleForEditor = (rule: AutomationRule): AutomationRule => {
-    const next = cloneRule(rule);
-    const kind = actionKind(next.action);
-    const triggerKind = String(next.trigger?.kind || "interval");
-    if (kind !== "notify" && triggerKind !== "at") {
-      next.trigger = { kind: "at", at: new Date(Date.now() + 30 * 60 * 1000).toISOString() };
-    }
-    return next;
-  };
-
   const openRuleEditor = (
     rule: AutomationRule,
-    options: { sourceId: string | null; isNew: boolean },
+    options: { sourceId: string | null; isNew: boolean; opener: HTMLButtonElement },
   ) => {
-    const normalized = normalizeRuleForEditor(rule);
-    setEditingRuleDraft(normalized);
+    const initialRule = cloneRule(rule);
+    ruleBaseline.current = initialRule;
+    listOpener.current = options.opener;
+    setEditingRuleDraft(initialRule);
     setEditingRuleSourceId(options.sourceId);
     setEditingRuleIsNew(options.isNew);
-    setEditingOneShotMode(
-      String(normalized.trigger?.kind || "interval") === "at" && !options.isNew ? "exact" : "after",
-    );
+    setEditingOneShotMode(initialRule.trigger?.kind === "at" && !options.isNew ? "exact" : "after");
     setEditingOneShotAfterMinutes(30);
     setRulesErr("");
   };
 
-  const openNewRule = () => {
-    openRuleEditor(createRuleDraft(), { sourceId: null, isNew: true });
+  const openNewRule = (event: React.MouseEvent<HTMLButtonElement>) => {
+    openRuleEditor(createRuleDraft(), { sourceId: null, isNew: true, opener: event.currentTarget });
   };
 
-  const openExistingRule = (ruleId: string) => {
+  const openExistingRule = (ruleId: string, opener: HTMLButtonElement) => {
     const rule = draft.rules.find((item) => String(item.id || "").trim() === ruleId);
     if (!rule) return;
-    openRuleEditor(rule, { sourceId: ruleId, isNew: false });
+    openRuleEditor(rule, { sourceId: ruleId, isNew: false, opener });
   };
 
   const closeRuleEditor = () => {
@@ -289,6 +308,20 @@ export function AutomationTab(props: AutomationTabProps) {
     setEditingRuleIsNew(false);
     setEditingOneShotMode("after");
     setEditingOneShotAfterMinutes(30);
+  };
+
+  const refocusList = () => {
+    requestAnimationFrame(() => {
+      const opener = listOpener.current;
+      (opener?.isConnected ? opener : newRuleButton.current)?.focus();
+    });
+  };
+
+  const returnFromRule = () => {
+    if (!confirmDiscard(ruleDirty)) return;
+    closeRuleEditor();
+    setRulesErr("");
+    refocusList();
   };
 
   const setEditingOneShotModeValue = (mode: "after" | "exact") => {
@@ -323,11 +356,14 @@ export function AutomationTab(props: AutomationTabProps) {
     );
   };
 
-  const openSnippetManager = () => {
+  const openSnippetManager = (event: React.MouseEvent<HTMLButtonElement>) => {
     setTemplateErr("");
     setRulesErr("");
     setNewSnippetId("");
-    setSnippetDrafts({ ...builtinSnippetDefaults, ...(draft.snippets || {}) });
+    const initialSnippets = { ...builtinSnippetDefaults, ...(draft.snippets || {}) };
+    snippetBaseline.current = initialSnippets;
+    listOpener.current = event.currentTarget;
+    setSnippetDrafts(initialSnippets);
     setSnippetManagerOpen(true);
   };
 
@@ -335,6 +371,13 @@ export function AutomationTab(props: AutomationTabProps) {
     setTemplateErr("");
     setNewSnippetId("");
     setSnippetManagerOpen(false);
+  };
+
+  const returnFromSnippets = () => {
+    if (!confirmDiscard(snippetsDirty)) return;
+    closeSnippetManager();
+    setRulesErr("");
+    refocusList();
   };
 
   const addSnippet = () => {
@@ -538,7 +581,10 @@ export function AutomationTab(props: AutomationTabProps) {
         versionConflictMessage: t("automation.versionConflict"),
       },
     );
-    if (ok) closeRuleEditor();
+    if (ok) {
+      closeRuleEditor();
+      refocusList();
+    }
   };
 
   const saveSnippetManager = async (): Promise<void> => {
@@ -549,7 +595,10 @@ export function AutomationTab(props: AutomationTabProps) {
         versionConflictMessage: t("automation.versionConflict"),
       },
     );
-    if (ok) closeSnippetManager();
+    if (ok) {
+      closeSnippetManager();
+      refocusList();
+    }
   };
 
   const removeRule = (ruleId: string) => {
@@ -675,145 +724,154 @@ export function AutomationTab(props: AutomationTabProps) {
     editingRuleSourceId && status[editingRuleSourceId] ? status[editingRuleSourceId] : {};
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300">
-      <div>
-        <h3
-          className="text-sm font-medium text-[var(--color-text-secondary)]"
-          data-settings-page-title
+    <>
+      <div
+        hidden={editingRuleDraft !== null || snippetManagerOpen}
+        className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-300"
+      >
+        <div>
+          <h3
+            className="text-sm font-medium text-[var(--color-text-secondary)]"
+            data-settings-page-title
+          >
+            {t("automation.title")}
+          </h3>
+          <p className="text-xs mt-1 text-[var(--color-text-muted)]">
+            {t("automation.description")}{" "}
+            <span className="font-mono break-all">
+              {configPath || t("automation.configPathFallback")}
+            </span>
+            .
+          </p>
+        </div>
+
+        <Section
+          isDark={isDark}
+          icon={SparkIcon}
+          title={t("automation.rulesTitle")}
+          description={t("automation.rulesDescription")}
         >
-          {t("automation.title")}
-        </h3>
-        <p className="text-xs mt-1 text-[var(--color-text-muted)]">
-          {t("automation.description")}{" "}
-          <span className="font-mono break-all">
-            {configPath || t("automation.configPathFallback")}
-          </span>
-          .
-        </p>
+          {rulesErr ? (
+            <div className="text-xs text-rose-600 dark:text-rose-300" data-status-tone="error">
+              {rulesErr}
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                <button
+                  ref={newRuleButton}
+                  type="button"
+                  className={`${secondaryButtonClass()} w-full sm:w-auto sm:whitespace-nowrap`}
+                  onClick={openNewRule}
+                  disabled={rulesBusy}
+                  title={t("automation.createRuleTitle")}
+                >
+                  {t("automation.newRule")}
+                </button>
+                <button
+                  type="button"
+                  className={`${secondaryButtonClass()} w-full sm:w-auto sm:whitespace-nowrap`}
+                  onClick={openSnippetManager}
+                  disabled={rulesBusy}
+                  title={t("automation.manageSnippetsTitle")}
+                >
+                  {t("automation.snippets")}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                <button
+                  type="button"
+                  className={`${dangerButtonClass()} w-full sm:w-auto sm:whitespace-nowrap`}
+                  onClick={resetToBaseline}
+                  disabled={rulesBusy}
+                  title={t("automation.resetTitle")}
+                >
+                  {t("automation.resetToDefaults")}
+                </button>
+                <button
+                  type="button"
+                  className={`${primaryButtonClass(rulesBusy)} w-full sm:w-auto sm:whitespace-nowrap`}
+                  onClick={() => void saveRules()}
+                  disabled={rulesBusy}
+                  title={t("automation.saveTitle")}
+                >
+                  {rulesBusy ? t("automation.saving") : t("common:save")}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <AutomationRuleList
+            isDark={isDark}
+            groupState={props.groupState}
+            visibleRules={visibleRules}
+            status={status}
+            serverNow={serverNow}
+            rulesBusy={rulesBusy}
+            showCompletedRules={showCompletedRules}
+            completedRuleIds={completedRuleIds}
+            onToggleShowCompleted={setShowCompletedRules}
+            onClearCompleted={clearCompletedRules}
+            onToggleRuleEnabled={(ruleId, enabled) => updateRule(ruleId, { enabled })}
+            onEditRule={openExistingRule}
+            onRunRule={(ruleId) => void runRuleNow(ruleId)}
+            runNotice={runNotice}
+            onDeleteRule={removeRule}
+          />
+
+          <div className="mt-2 text-xs text-[var(--color-text-muted)]">
+            {t("automation.editHint")}
+          </div>
+        </Section>
       </div>
 
-      <Section
-        isDark={isDark}
-        icon={SparkIcon}
-        title={t("automation.rulesTitle")}
-        description={t("automation.rulesDescription")}
-      >
-        {rulesErr ? (
-          <div className="text-xs text-rose-600 dark:text-rose-300" data-status-tone="error">
-            {rulesErr}
-          </div>
-        ) : null}
-
-        <div className="space-y-2">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-              <button
-                type="button"
-                className={`${secondaryButtonClass()} w-full sm:w-auto sm:whitespace-nowrap`}
-                onClick={openNewRule}
-                disabled={rulesBusy}
-                title={t("automation.createRuleTitle")}
-              >
-                {t("automation.newRule")}
-              </button>
-              <button
-                type="button"
-                className={`${secondaryButtonClass()} w-full sm:w-auto sm:whitespace-nowrap`}
-                onClick={openSnippetManager}
-                disabled={rulesBusy}
-                title={t("automation.manageSnippetsTitle")}
-              >
-                {t("automation.snippets")}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-              <button
-                type="button"
-                className={`${dangerButtonClass()} w-full sm:w-auto sm:whitespace-nowrap`}
-                onClick={resetToBaseline}
-                disabled={rulesBusy}
-                title={t("automation.resetTitle")}
-              >
-                {t("automation.resetToDefaults")}
-              </button>
-              <button
-                type="button"
-                className={`${primaryButtonClass(rulesBusy)} w-full sm:w-auto sm:whitespace-nowrap`}
-                onClick={() => void saveRules()}
-                disabled={rulesBusy}
-                title={t("automation.saveTitle")}
-              >
-                {rulesBusy ? t("automation.saving") : t("common:save")}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <AutomationRuleList
+      {editingRuleDraft ? (
+        <AutomationRuleEditor
           isDark={isDark}
-          groupState={props.groupState}
-          visibleRules={visibleRules}
-          status={status}
+          ruleDraft={editingRuleDraft}
+          ruleStatus={editingRuleStatus}
           serverNow={serverNow}
-          rulesBusy={rulesBusy}
-          showCompletedRules={showCompletedRules}
-          completedRuleIds={completedRuleIds}
-          onToggleShowCompleted={setShowCompletedRules}
-          onClearCompleted={clearCompletedRules}
-          onToggleRuleEnabled={(ruleId, enabled) => updateRule(ruleId, { enabled })}
-          onEditRule={openExistingRule}
-          onRunRule={(ruleId) => void runRuleNow(ruleId)}
-          runNotice={runNotice}
-          onDeleteRule={removeRule}
+          isNewRule={editingRuleIsNew}
+          errorMessage={rulesErr}
+          saveBusy={rulesBusy}
+          snippetIds={snippetIds}
+          snippets={{ ...builtinSnippetDefaults, ...(draft.snippets || {}) }}
+          actorTargetOptions={actorTargetOptions}
+          oneShotMode={editingOneShotMode}
+          oneShotAfterMinutes={editingOneShotAfterMinutes}
+          onRuleChange={setEditingRuleDraft}
+          onClose={returnFromRule}
+          onSetRulesErr={setRulesErr}
+          onSetOneShotMode={setEditingOneShotModeValue}
+          onSetOneShotAfterMinutes={setEditingOneShotAfterMinutesValue}
+          onSave={saveRuleEditor}
         />
+      ) : null}
 
-        <div className="mt-2 text-xs text-[var(--color-text-muted)]">
-          {t("automation.editHint")}
-        </div>
-      </Section>
-
-      <AutomationRuleEditorModal
-        isDark={isDark}
-        ruleDraft={editingRuleDraft}
-        ruleStatus={editingRuleStatus}
-        serverNow={serverNow}
-        isNewRule={editingRuleIsNew}
-        errorMessage={rulesErr}
-        saveBusy={rulesBusy}
-        snippetIds={snippetIds}
-        snippets={{ ...builtinSnippetDefaults, ...(draft.snippets || {}) }}
-        actorTargetOptions={actorTargetOptions}
-        oneShotMode={editingOneShotMode}
-        oneShotAfterMinutes={editingOneShotAfterMinutes}
-        onRuleChange={setEditingRuleDraft}
-        onClose={closeRuleEditor}
-        onSetRulesErr={setRulesErr}
-        onSetOneShotMode={setEditingOneShotModeValue}
-        onSetOneShotAfterMinutes={setEditingOneShotAfterMinutesValue}
-        onSave={saveRuleEditor}
-      />
-
-      <AutomationSnippetModal
-        open={snippetManagerOpen}
-        isDark={isDark}
-        templateErr={templateErr}
-        saveErr={rulesErr}
-        saveBusy={rulesBusy}
-        newSnippetId={newSnippetId}
-        supportedVars={supportedVars}
-        snippetIds={snippetModalIds}
-        snippets={snippetDrafts}
-        builtinSnippetDefaults={builtinSnippetDefaults}
-        builtinOverrideIds={Array.from(builtinOverrideIds)}
-        onClose={closeSnippetManager}
-        onNewSnippetIdChange={setNewSnippetId}
-        onAddSnippet={addSnippet}
-        onDeleteSnippet={deleteSnippet}
-        onResetBuiltinSnippet={resetBuiltinSnippet}
-        onUpdateSnippet={updateSnippet}
-        onSave={saveSnippetManager}
-      />
-    </div>
+      {snippetManagerOpen ? (
+        <AutomationSnippetsPage
+          isDark={isDark}
+          templateErr={templateErr}
+          saveErr={rulesErr}
+          saveBusy={rulesBusy}
+          newSnippetId={newSnippetId}
+          supportedVars={supportedVars}
+          snippetIds={snippetModalIds}
+          snippets={snippetDrafts}
+          builtinSnippetDefaults={builtinSnippetDefaults}
+          builtinOverrideIds={Array.from(builtinOverrideIds)}
+          onClose={returnFromSnippets}
+          onNewSnippetIdChange={setNewSnippetId}
+          onAddSnippet={addSnippet}
+          onDeleteSnippet={deleteSnippet}
+          onResetBuiltinSnippet={resetBuiltinSnippet}
+          onUpdateSnippet={updateSnippet}
+          onSave={saveSnippetManager}
+        />
+      ) : null}
+    </>
   );
 }

@@ -603,7 +603,7 @@
         "group": "このグループで有効",
         "member": "メンバーが自分で有効化",
         "available": "使えるメンバーはいるが、まだ誰も有効化していない",
-        "setup": "先に設定が必要",
+        "setup": "設定が必要",
         "pending": "設定済み。次回の使用時に確認",
         "unknown": "メンバー自身のツール次第で、CCCC では判断できない",
         "uncertain": "使えるかどうかまだ分からない",
@@ -654,7 +654,7 @@
       "member": {
         "compatible": "利用可",
         "pending": "次回の使用時に自身のトークンで確認",
-        "needs_setup": "先に設定が必要",
+        "needs_setup": "設定が必要",
         "unknown": "未確認",
         "unsupported": "利用不可",
         "blocked": "ブロック中",
@@ -917,6 +917,8 @@
     "notebookSectionLockedConnecting": "現在の Google サインインが完了すると、ここに作業 / メモリノートブックの表示・バインド・管理が現れます。"
   },
   "automation": {
+    "backToRules": "ルール一覧に戻る",
+    "discardChanges": "自動化の未保存の変更を破棄しますか？",
     "title": "自動化",
     "description": "スケジュール済みルールを構成します。設定は次の場所に保存されます",
     "configPathFallback": "CCCC_HOME/.../group.yaml",
@@ -946,7 +948,7 @@
     "builtInSnippetReserved": "\"{{id}}\" は組み込みスニペット ID です。同名のカスタム作成ではなく、編集またはリセットを使ってください。",
     "snippetInvalid": "スニペット名が無効です。英数字/_/-（最大64文字）を使用してください。",
     "snippetExists": "スニペットはすでに存在します： {{id}}",
-    "editHint": "編集ではルールの詳細をモーダルで開きます。スニペットもこのセクションで管理し、複数のルールから再利用できます。",
+    "editHint": "同じメッセージスニペットを複数のルールで再利用できます。",
     "draftHint": "変更はドラフトに即時反映されます。「ルールとスニペットの保存」をクリックして永続化してください。",
     "saving": "保存中…",
     "createRuleTitle": "ルールを作成する",
@@ -1020,6 +1022,12 @@
     "removeRegistryConfirm": "欠損しているグループエントリを {{count}} 件レジストリから削除しますか？"
   },
   "ruleEditor": {
+    "whenHeading": "実行タイミング",
+    "actionHeading": "アクション",
+    "targetHeading": "対象と内容",
+    "advancedHeading": "詳細設定",
+    "statusHeading": "状態",
+    "convertToOneTime": "一回限りのスケジュールに変更",
     "editRule": "ルールの編集：",
     "unnamed": "名前のない",
     "last": "最後：",

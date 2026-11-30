@@ -43,7 +43,7 @@ vi.mock("../../SelectCombobox", () => ({
   ),
 }));
 
-import { AutomationRuleEditorModal } from "./AutomationRuleEditorModal";
+import { AutomationRuleEditor } from "./AutomationRuleEditor";
 import { AutomationRuleList } from "./AutomationRuleList";
 import { AUTOMATION_TIME_FORMAT } from "./automationUtils";
 
@@ -81,7 +81,7 @@ async function renderEditor(
 ) {
   await act(async () => {
     root.render(
-      <AutomationRuleEditorModal
+      <AutomationRuleEditor
         isDark={false}
         ruleDraft={rule}
         ruleStatus={status}
@@ -326,6 +326,63 @@ it("keeps the limit between repeating schedules and drops it for a one-time rule
   });
   expect(change.mock.lastCall![0].trigger).toMatchObject({ kind: "at" });
   expect(change.mock.lastCall![0].trigger).not.toHaveProperty("max_runs");
+});
+
+it("keeps each action draft and the exact send time across action changes", async () => {
+  const change = vi.fn();
+  const rule: AutomationRule = {
+    ...intervalRule(),
+    trigger: { kind: "at", at: "2030-01-01T08:20:19Z" },
+    action: { kind: "notify", message: "my backup reminder", snippet_ref: "important" },
+    to: ["alice", "bob"],
+  };
+  const select = async (label: string, value: string) => {
+    const control = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+    await act(async () => {
+      control.value = value;
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const updated = change.mock.lastCall![0] as AutomationRule;
+    expect(updated.trigger).toEqual(rule.trigger);
+    await renderEditor(updated, {}, change);
+    return updated;
+  };
+
+  await renderEditor(rule, {}, change);
+  await select("ruleEditor.action", "group_state");
+  await select("ruleEditor.groupStatusTarget", "idle");
+  const restored = await select("ruleEditor.action", "notify");
+  expect(restored.action).toEqual(rule.action);
+  expect(restored.to).toEqual(rule.to);
+  expect((await select("ruleEditor.action", "group_state")).action).toEqual({
+    kind: "group_state",
+    state: "idle",
+  });
+});
+
+it("shows the saved repeating schedule and requires an explicit conversion", async () => {
+  const rule: AutomationRule = {
+    ...intervalRule(),
+    action: { kind: "group_state", state: "idle" },
+  };
+  const change = vi.fn();
+  await renderEditor(rule, {}, change);
+  const schedule = () =>
+    host.querySelector<HTMLSelectElement>('select[aria-label="ruleEditor.scheduleType"]')!;
+  const save = () => host.querySelector<HTMLButtonElement>("[data-settings-save-bar] button")!;
+  expect(schedule().value).toBe("interval");
+  expect(save().disabled).toBe(true);
+  expect(change).not.toHaveBeenCalled();
+  const convert = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "ruleEditor.convertToOneTime",
+  );
+  await act(async () => convert!.click());
+  const updated = change.mock.lastCall![0] as AutomationRule;
+  expect(updated.action).toEqual(rule.action);
+  expect(updated.trigger?.kind).toBe("at");
+  await renderEditor(updated, {}, change);
+  expect(schedule().value).toBe("at");
+  expect(save().disabled).toBe(false);
 });
 
 it("allows enabling a completed repeating rule after raising its limit", async () => {

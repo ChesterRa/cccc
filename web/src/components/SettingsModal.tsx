@@ -134,9 +134,12 @@ export function SettingsModal({
   const [voiceAudioRequest, setVoiceAudioRequest] = useState(0);
   const [voiceFeatureRequest, setVoiceFeatureRequest] = useState(0);
   const [voiceAnalystRequest, setVoiceAnalystRequest] = useState(0);
-  const voiceBeforeLeave = useRef<() => boolean>(() => true);
+  const settingsBeforeLeave = useRef<() => boolean>(() => true);
+  const registerBeforeLeave = useCallback((guard: () => boolean) => {
+    settingsBeforeLeave.current = guard;
+  }, []);
   const requestClose = () => {
-    if (voiceBeforeLeave.current()) onClose();
+    if (settingsBeforeLeave.current()) onClose();
   };
   const initialVoiceFocus = useRef<HTMLElement | null>(null);
   const { modalRef } = useModalA11y(isOpen, requestClose, { initialFocusRef: initialVoiceFocus });
@@ -519,7 +522,7 @@ export function SettingsModal({
   useEffect(() => {
     if (!isOpen || !settingsTarget) return;
     if (settingsTarget.checkRelease && !globalSettingsEnabled) return;
-    if (!voiceBeforeLeave.current()) {
+    if (!settingsBeforeLeave.current()) {
       clearSettingsTarget();
       return;
     }
@@ -649,13 +652,13 @@ export function SettingsModal({
           tabs={tabs}
           activeTab={activeTab}
           onScopeChange={(nextScope) => {
-            if (nextScope !== scope && !voiceBeforeLeave.current()) return;
+            if (nextScope !== scope && !settingsBeforeLeave.current()) return;
             setAccountReturnToWebAccess(false);
             setFocusReachOnOpen(false);
             setScope(nextScope);
           }}
           onTabChange={(tab) => {
-            if (tab !== activeTab && !voiceBeforeLeave.current()) return;
+            if (tab !== activeTab && !settingsBeforeLeave.current()) return;
             setActiveTab(tab as GroupTabId | GlobalTabId);
           }}
         />
@@ -704,7 +707,7 @@ export function SettingsModal({
                       </div>
                       <ExistingSessionsHint
                         onOpen={() => {
-                          if (!canOpenExistingSessions(groupId) || !voiceBeforeLeave.current())
+                          if (!canOpenExistingSessions(groupId) || !settingsBeforeLeave.current())
                             return;
                           onClose();
                           useModalStore.getState().openExistingSessions(groupId);
@@ -735,6 +738,7 @@ export function SettingsModal({
                         : undefined
                     }
                     devActors={devActors}
+                    onBeforeLeaveChange={registerBeforeLeave}
                   />
                 )}
 
@@ -890,9 +894,7 @@ export function SettingsModal({
                     onSectionChange={setVoiceSection}
                     isDark={isDark}
                     isActive={isOpen}
-                    onBeforeLeaveChange={(guard) => {
-                      voiceBeforeLeave.current = guard;
-                    }}
+                    onBeforeLeaveChange={registerBeforeLeave}
                   />
                 )}
 

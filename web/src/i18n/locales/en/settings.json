@@ -603,7 +603,7 @@
         "group": "Enabled for this group",
         "member": "A member enabled it",
         "available": "A member can use it; nobody has enabled it yet",
-        "setup": "Needs setup first",
+        "setup": "Needs setup",
         "pending": "Set up; checked on next use",
         "unknown": "Depends on the member's own tools; CCCC can't tell",
         "uncertain": "Not yet known whether it works",
@@ -917,6 +917,8 @@
     "notebookSectionLockedConnecting": "Finish the current Google sign-in flow and the Work and Memory notebook controls will appear here."
   },
   "automation": {
+    "backToRules": "Back to rules",
+    "discardChanges": "Discard your unsaved automation changes?",
     "title": "Automation",
     "description": "Configure scheduled rules. Settings are stored in",
     "configPathFallback": "CCCC_HOME/.../group.yaml",
@@ -946,7 +948,7 @@
     "builtInSnippetReserved": "\"{{id}}\" is a built-in snippet id. Edit or reset it instead of creating a custom snippet with the same name.",
     "snippetInvalid": "Snippet name is invalid. Use letters/numbers/_/- (max 64 chars).",
     "snippetExists": "Snippet already exists: {{id}}",
-    "editHint": "Edit opens full rule settings in a modal. Snippets are managed here for reuse across rules.",
+    "editHint": "You can reuse a message snippet across several rules.",
     "draftHint": "Changes apply to draft immediately. Click Save in Rules & Snippets to persist.",
     "saving": "Saving...",
     "createRuleTitle": "Create a rule",
@@ -1020,6 +1022,12 @@
     "removeRegistryConfirm": "Remove {{count}} missing group entries from registry?"
   },
   "ruleEditor": {
+    "whenHeading": "When",
+    "actionHeading": "Action",
+    "targetHeading": "Targets and content",
+    "advancedHeading": "Advanced",
+    "statusHeading": "Status",
+    "convertToOneTime": "Switch to a one-time schedule",
     "editRule": "Edit Rule:",
     "unnamed": "unnamed",
     "last": "Last:",

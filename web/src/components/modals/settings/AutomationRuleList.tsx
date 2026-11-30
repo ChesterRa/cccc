@@ -31,7 +31,7 @@ interface AutomationRuleListProps {
   onToggleShowCompleted: (value: boolean) => void;
   onClearCompleted: () => void;
   onToggleRuleEnabled: (ruleId: string, enabled: boolean) => void;
-  onEditRule: (ruleId: string) => void;
+  onEditRule: (ruleId: string, opener: HTMLButtonElement) => void;
   /** Sends a saved notify rule's notification once, outside its schedule. */
   onRunRule?: (ruleId: string) => void;
   /** The outcome of the last run started from this list, shown on that rule. */
@@ -263,7 +263,7 @@ export function AutomationRuleList({
                 <button
                   type="button"
                   className={secondaryButtonClass("sm")}
-                  onClick={() => onEditRule(ruleId)}
+                  onClick={(event) => onEditRule(ruleId, event.currentTarget)}
                 >
                   {t("common:edit")}
                 </button>
