@@ -404,7 +404,7 @@ export function DeveloperTab({
 
       <SettingsCard
         tone="danger"
-        title={t("developer.clearTruncate")}
+        title={t("developer.clearTruncateTitle")}
         actions={
           <button
             type="button"

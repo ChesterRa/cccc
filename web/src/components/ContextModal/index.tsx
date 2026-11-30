@@ -1737,7 +1737,7 @@ export function ContextModal({
                           tabs={[
                             {
                               id: "board",
-                              label: tr("context.tasks", "Tasks"),
+                              label: tr("context.taskBoard", "Task board"),
                               panelId: "context-tasks-view-panel",
                             },
                             {

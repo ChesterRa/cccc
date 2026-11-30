@@ -847,12 +847,6 @@ export function CapabilityCenterWorkspace({
     >
       <div className={capabilityCenterFrameClass()}>
         <aside className="hidden w-[248px] shrink-0 border-r border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] md:flex md:flex-col">
-          <div className="border-b border-[var(--glass-border-subtle)] px-4 py-4">
-            <div className="text-sm font-semibold">{t("capabilityCenter.title")}</div>
-            <div className="mt-1 text-xs text-[var(--color-text-muted)]">
-              {t("capabilityCenter.subtitle")}
-            </div>
-          </div>
           <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-3" data-capability-nav>
             {localizedSections.map((item) => {
               const Icon = item.icon;

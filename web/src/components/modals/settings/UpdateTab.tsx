@@ -321,6 +321,11 @@ export function UpdateTab({
             ) : null}
           </SettingsRow>
         ) : null}
+        {status && !status.automatic ? (
+          <p className="px-5 py-3.5 text-xs leading-5 text-[var(--color-text-secondary)]">
+            {t("update.automaticUnavailable")}
+          </p>
+        ) : null}
         <SettingsRow label={t("update.installed")}>
           <span className="font-mono text-[13px] text-[var(--color-text-secondary)]">
             {status?.current || "—"}

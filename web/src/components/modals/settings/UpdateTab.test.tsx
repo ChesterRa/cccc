@@ -139,6 +139,22 @@ it("turns off automatic checking with the instance preference and keeps manual c
   expect(api.checkForUpdate).not.toHaveBeenCalled();
 });
 
+it("explains the missing automatic toggle when the installation cannot schedule checks", async () => {
+  vi.mocked(api.fetchUpdateStatus).mockResolvedValue(status());
+  await render();
+  expect(text()).toContain("update.automaticUnavailable");
+  expect(host.querySelector('[role="switch"]')).toBeNull();
+  expect(button("update.check")?.disabled).toBe(false);
+});
+
+it("hides the unavailable note when automatic checking exists", async () => {
+  const automatic = { enabled: true, disabled_by_environment: false, notice: null };
+  vi.mocked(api.fetchUpdateStatus).mockResolvedValue(status({ automatic }));
+  await render();
+  expect(text()).not.toContain("update.automaticUnavailable");
+  expect(host.querySelector('[role="switch"]')).not.toBeNull();
+});
+
 it("shows a failed check as failed, never as up to date", async () => {
   vi.mocked(api.checkForUpdate).mockResolvedValue({
     ok: true,

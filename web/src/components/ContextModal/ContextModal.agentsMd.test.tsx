@@ -164,7 +164,7 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
       [...host.querySelectorAll('[data-underline-tabs] [role="tab"]')].map(
         (tab) => tab.textContent,
       ),
-    ).toEqual(["Tasks", "Backlog"]);
+    ).toEqual(["Task board", "Backlog"]);
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       "Tasks",
       "AGENTS.md",

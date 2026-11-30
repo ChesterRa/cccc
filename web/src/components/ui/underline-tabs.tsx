@@ -29,6 +29,8 @@ type UnderlineTabsProps = {
   activation?: "automatic" | "manual";
   /** Spread the tabs across the full width instead of sizing them to their labels. */
   fill?: boolean;
+  /** Hide the divider when the surrounding header already draws one. */
+  showDivider?: boolean;
   className?: string;
 };
 
@@ -41,6 +43,7 @@ export function UnderlineTabs({
   idBase,
   activation = "automatic",
   fill = false,
+  showDivider = true,
   className,
 }: UnderlineTabsProps) {
   const generatedId = useId();
@@ -112,7 +115,8 @@ export function UnderlineTabs({
         aria-label={ariaLabel}
         data-underline-tabs
         className={classNames(
-          "min-w-full border-b border-[var(--glass-border-subtle)]",
+          "min-w-full",
+          showDivider && "border-b border-[var(--glass-border-subtle)]",
           fill ? "flex" : "inline-flex items-end gap-1",
         )}
       >

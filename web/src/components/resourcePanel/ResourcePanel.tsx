@@ -81,13 +81,7 @@ const PresentationResourceView = lazy(() =>
   })),
 );
 
-/**
- * Every key in the panel's bar has one height; a key with a word or a count grows sideways.
- * Built without the shared button sizes: the larger of two heights wins in the stylesheet, so a
- * smaller one added after a size never applies.
- */
-const barKey =
-  "inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-md border border-transparent px-1.5 text-xs font-medium tabular-nums text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] pointer-coarse:h-10 pointer-coarse:min-w-10";
+const barTextKey = `${toolbarTextKey} shrink-0 tabular-nums`;
 /**
  * Keeps the panel on top of whichever area it is docked to.
  *
@@ -702,11 +696,15 @@ export function ResourcePanel({
     ? `${hideLabel} · ${t("workView.unread", { count: unread })}`
     : hideLabel;
 
+  const attachmentLabel =
+    active?.kind === "attachment" && active.sender
+      ? `${active.title} · ${active.sender}`
+      : active?.title;
   const toolbar =
     active?.kind === "attachment" ? (
-      <div className="flex h-9 max-sm:h-12 pointer-coarse:h-12 shrink-0 items-center gap-1 border-b border-[var(--glass-border-subtle)] px-2 text-xs text-[var(--color-text-tertiary)]">
-        <span className="min-w-0 flex-1 truncate" title={active.title}>
-          {active.sender ? `${active.title} · ${active.sender}` : active.title}
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--glass-border-subtle)] px-2 py-1 text-xs text-[var(--color-text-tertiary)]">
+        <span className="min-w-0 flex-1 basis-24 truncate" title={attachmentLabel}>
+          {attachmentLabel}
         </span>
         {active.eventId ? (
           <button
@@ -762,7 +760,7 @@ export function ResourcePanel({
       data-maximized={maximized || undefined}
     >
       <div
-        className="flex h-10 pointer-coarse:h-12 shrink-0 items-stretch border-b border-[var(--glass-border-subtle)]"
+        className="flex min-h-11 pointer-coarse:min-h-12 shrink-0 items-stretch border-b border-[var(--glass-border-subtle)]"
         // Esc belongs to the panel only from its own bar; editors and viewers keep theirs. It
         // leaves the side-by-side view first, then restores a maximized panel, then collapses it.
         onKeyDown={(event) => {
@@ -778,7 +776,7 @@ export function ResourcePanel({
           <button
             type="button"
             // A key like the bar's others, the same height, not a taller segment.
-            className={`${barKey} mx-1 self-center px-2`}
+            className={`${barTextKey} mx-1 self-center`}
             onClick={collapse}
             title={t("resourcePanel.hide")}
             data-resource-collapse
@@ -878,7 +876,7 @@ export function ResourcePanel({
                 </button>
                 <button
                   type="button"
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-60 hover:bg-[var(--glass-tab-bg)] hover:opacity-100"
+                  className="toolbar-icon-key inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-transparent max-sm:h-11 max-sm:w-11"
                   aria-label={t("resourcePanel.closeTab", { name: tab.title })}
                   title={t("resourcePanel.closeTab", { name: tab.title })}
                   onClick={() => close([tab.key])}
@@ -896,7 +894,7 @@ export function ResourcePanel({
                 <button
                   ref={listAnchor}
                   type="button"
-                  className={`${barKey} px-2`}
+                  className={barTextKey}
                   onClick={() => setListOpen((value) => !value)}
                   aria-expanded={listOpen}
                   aria-haspopup="listbox"
@@ -932,7 +930,7 @@ export function ResourcePanel({
           {tabs.length ? (
             <button
               type="button"
-              className={barKey}
+              className={toolbarIconKey}
               aria-label={t(split ? "resourcePanel.unsplit" : "resourcePanel.split")}
               title={t(split ? "resourcePanel.unsplit" : "resourcePanel.split")}
               aria-pressed={!!split}
@@ -951,7 +949,7 @@ export function ResourcePanel({
               {fullScreen ? (
                 <button
                   type="button"
-                  className={barKey}
+                  className={toolbarIconKey}
                   aria-label={t("resourcePanel.viewFullScreen")}
                   title={t("resourcePanel.viewFullScreen")}
                   onClick={viewFullScreen}
@@ -963,7 +961,7 @@ export function ResourcePanel({
               ) : empty ? null : (
                 <button
                   type="button"
-                  className={barKey}
+                  className={toolbarIconKey}
                   aria-label={t(maximized ? "resourcePanel.restore" : "resourcePanel.maximize")}
                   title={t(maximized ? "resourcePanel.restore" : "resourcePanel.maximize")}
                   aria-pressed={maximized}
@@ -977,7 +975,7 @@ export function ResourcePanel({
               {!maximized && !empty ? (
                 <button
                   type="button"
-                  className={barKey}
+                  className={toolbarIconKey}
                   aria-label={t(
                     dock === "right" ? "resourcePanel.moveLeft" : "resourcePanel.moveRight",
                   )}
@@ -997,7 +995,7 @@ export function ResourcePanel({
                   shows how many arrived, as the terminal view's switch does. */}
               <button
                 type="button"
-                className={barKey}
+                className={unreadShown ? barTextKey : toolbarIconKey}
                 aria-label={collapseLabel}
                 title={collapseLabel}
                 onClick={collapse}

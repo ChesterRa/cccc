@@ -16,8 +16,9 @@ afterEach(() => {
   root = null;
 });
 
-function render(status: WorkspaceChanges) {
+function render(status: WorkspaceChanges | null, scopeAvailable = true) {
   const files = {
+    scopeAvailable,
     changes: { loading: false, error: "", status, selection: null, open: vi.fn() },
     setMode: vi.fn(),
     locatePath: vi.fn(),
@@ -25,6 +26,13 @@ function render(status: WorkspaceChanges) {
   root ??= createRoot(host);
   act(() => root!.render(<WorkspaceChangesPanel files={files} />));
 }
+
+it("explains a missing workspace without confusing it with an unresolved changes response", () => {
+  render(null, false);
+  expect(host.textContent).toBe("workspaceNoScope");
+  render(null);
+  expect(host.textContent).toBe("");
+});
 
 it("does not call an incomplete list without entries clean", () => {
   // A workspace that is itself a new folder too large to list arrives with no entries.

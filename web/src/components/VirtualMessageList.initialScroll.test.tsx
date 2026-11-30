@@ -9,7 +9,10 @@ import { VirtualMessageList } from "./VirtualMessageList";
 // The opening place, bottom follow and anchor restoration run for real here; only rendering
 // and unrelated follow hooks are stubbed.
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-const virtualizerCalls = vi.hoisted(() => [] as boolean[]);
+const { virtualizerCalls, scrollToBottom } = vi.hoisted(() => ({
+  virtualizerCalls: [] as boolean[],
+  scrollToBottom: vi.fn(),
+}));
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: (options: { enabled: boolean }) => {
     virtualizerCalls.push(options.enabled);
@@ -53,10 +56,7 @@ vi.mock("./virtualMessageList/MessageRows", () => ({
   ),
 }));
 vi.mock("./virtualMessageList/useBottomScrollController", () => ({
-  useBottomScrollController: () => ({
-    activeRequestRef: { current: null },
-    scrollToBottom: () => {},
-  }),
+  useBottomScrollController: () => ({ activeRequestRef: { current: null }, scrollToBottom }),
 }));
 vi.mock("./virtualMessageList/useMessageTailAutoFollow", () => ({
   useMessageTailAutoFollow: () => {},
@@ -161,6 +161,36 @@ it("leaves the place to a reader who acts before that frame", async () => {
   await act(async () => flushFrames());
   expect(anchorMarked()).toBe(false);
 });
+
+it.each([false, true])(
+  "follows a dock height change only after the reader returns to latest (returned=%s)",
+  async (returned) => {
+    const values = { ...props(), initialScrollAnchorId: undefined, showScrollButton: true };
+    await act(async () => root.render(<VirtualMessageList {...values} bottomInsetPx={54} />));
+    const log = host.querySelector<HTMLElement>('[role="log"]')!;
+    await act(async () => {
+      flushFrames();
+      flushFrames();
+      log.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -20 }));
+      log.scrollTop = 300;
+      log.dispatchEvent(new Event("scroll"));
+      flushFrames();
+    });
+    if (returned) {
+      const latest = host.querySelector<HTMLButtonElement>("[data-scroll-latest]")!;
+      await act(async () => latest.click());
+      // The explicit action resumes follow even before the browser reports a scroll.
+      log.scrollTop = 600;
+    }
+    scrollToBottom.mockClear();
+    await act(async () => root.render(<VirtualMessageList {...values} bottomInsetPx={78} />));
+    await act(async () => {
+      flushFrames();
+      flushFrames();
+    });
+    expect(scrollToBottom).toHaveBeenCalledTimes(returned ? 1 : 0);
+  },
+);
 
 it("does not move a reader from a context after they have begun scrolling", async () => {
   const onContextReady = vi.fn();

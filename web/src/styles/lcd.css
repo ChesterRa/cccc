@@ -90,6 +90,9 @@
   --lcd-shadow-color: #1a1915;
   --lcd-shadow-sm: 2px 2px 0 var(--lcd-shadow-color);
   --lcd-shadow-md: 3px 3px 0 var(--lcd-shadow-color);
+  /* The frame: sidebar, desktop top bar and right panel share this one step below the
+     paper, so the reading column stands out as the sheet. */
+  --lcd-side: #e2dfd8;
   --lcd-sidebar-texture: radial-gradient(rgba(23, 22, 18, 0.11) 0.7px, transparent 0.9px);
   /* The line between messages. */
   --lcd-sep: #cbc8c1;
@@ -169,6 +172,7 @@
   --lcd-shadow-color: #000000;
   --lcd-shadow-sm: 2px 2px 0 var(--lcd-shadow-color);
   --lcd-shadow-md: 3px 3px 0 var(--lcd-shadow-color);
+  --lcd-side: #1a1917;
   --lcd-sidebar-texture: radial-gradient(rgba(228, 225, 217, 0.1) 0.7px, transparent 0.9px);
   /* Message separation follows the same quiet rule tone in the fusion palette. */
   --lcd-sep: #3d3b37;
@@ -388,6 +392,34 @@
 
   :root[data-ui-style="lcd"] [data-lcd-scope] button[data-status-tone="ok"]:hover:not(:disabled) {
     background-color: var(--lcd-sel-soft);
+  }
+}
+
+/* A message that did not reach a member keeps its outcome under the message, but as a
+   small danger mark and quiet text rather than a red framed key: it is status, not an
+   action, and it repeats under every message to a stopped member. The full reason stays
+   in the tip, and the line still opens the delivery details. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-delivery-failed] {
+  padding-inline: 0;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--lcd-dim);
+  font-weight: 400;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-delivery-mark] {
+  width: 0.375rem;
+  height: 0.375rem;
+  flex-shrink: 0;
+  background-color: var(--lcd-danger);
+}
+
+@media (hover: hover) {
+  :root[data-ui-style="lcd"] [data-lcd-scope] button[data-delivery-failed]:hover:not(:disabled) {
+    background-color: transparent;
+    color: var(--lcd-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 }
 
@@ -1260,29 +1292,44 @@
   margin-left: -1px;
 }
 
-/* The view switch is one control, framed in ink; the current view is set in reverse. */
+/* Messages and Terminal swap the same work area, so the view switch is the underline
+   strip used for every switch between peer views (design language: selection role 1),
+   not a pair of reversed keys. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-group-view-switch] {
+  gap: 1.25rem;
+}
+
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-view-switch] > button {
   height: 2rem;
-  padding: 0 1.5ch;
-  border: 1px solid var(--lcd-ink);
-  color: var(--lcd-ink);
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--lcd-dim);
   box-shadow: none;
 }
 
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-group-view-switch] > button + button {
+  margin-left: 0;
+}
+
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-view-switch] > button[aria-pressed="true"] {
-  background: var(--lcd-sel-bg);
-  color: var(--lcd-sel-fg);
+  border-bottom-color: var(--lcd-ink);
+  color: var(--lcd-ink);
+  font-weight: 600;
 }
 
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   [data-group-view-switch]
   > button[aria-pressed="false"]:hover {
-  background: var(--lcd-sel-soft);
+  color: var(--lcd-ink);
 }
 
-/* Header tools are keys framed in the strong rule; the key under the pointer is set
-   in reverse. On a phone the view switch folds into one toggle, a key like these. */
+/* Header tools are icon keys: no frame at rest, an ink frame under the pointer or focus,
+   and set in reverse (pressed) while their panel or menu is open. On a phone the view
+   switch folds into one toggle, a key like these. */
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   :is([data-group-work-shortcuts], [data-group-side-panel-controls-host])
@@ -1290,7 +1337,17 @@
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   :is([data-app-settings-trigger], [data-group-view-toggle]) {
-  border: 1px solid var(--lcd-rule-strong);
+  border: 1px solid transparent;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  :is([data-group-work-shortcuts], [data-group-side-panel-controls-host])
+  > button:is([aria-expanded="true"], [aria-pressed="true"]),
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-app-settings-trigger][aria-expanded="true"] {
+  border-color: var(--lcd-sel-bg);
+  background: var(--lcd-sel-bg);
+  color: var(--lcd-sel-fg);
 }
 
 /* Past the phone layout the header menu key is the size of the other header keys. */
@@ -1301,10 +1358,10 @@
   }
 }
 
-/* The run control is a key at every width: the state shape and ▾ share one frame,
-   reversed under the pointer and while its menu is open. */
+/* The run control is an icon key too: the state shape and ▾ share one frame that shows
+   under the pointer, and the key is reversed while its menu is open. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-run-controls] > span {
-  border-color: var(--lcd-rule-strong);
+  border-color: transparent;
   color: var(--lcd-ink);
 }
 
@@ -1339,7 +1396,8 @@
   padding-left: 0;
 }
 
-/* Only for a real pointer: a tapped key would otherwise stay reversed. */
+/* Only for a real pointer: the frame appears under it, and keyboard focus keeps its own
+   ring. A pressed (open) key stays reversed. */
 @media (hover: hover) {
   :root[data-ui-style="lcd"]
     [data-lcd-scope]
@@ -1349,31 +1407,13 @@
     [data-lcd-scope]
     :is([data-app-settings-trigger], [data-group-view-toggle]):hover,
   :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-run-controls]:hover > span {
-    background: var(--lcd-sel-bg);
-    color: var(--lcd-sel-fg);
-  }
-
-  :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-run-controls]:hover > svg {
-    color: var(--lcd-sel-fg);
+    border-color: var(--lcd-ink);
   }
 }
 
-/* On a phone the header keys keep their full-size hitboxes, but not five competing
-   frames. The glyph alone is the resting shape; open, hover and focus states still draw
-   their feedback. The run key's chevron sits inside the same 44px hitbox instead of
-   widening it. */
+/* On a phone the header keys keep their full-size hitboxes. The run key's chevron sits
+   inside the same 44px hitbox instead of widening it. */
 @media (max-width: 767px) {
-  :root[data-ui-style="lcd"]
-    [data-lcd-scope]
-    :is([data-group-work-shortcuts], [data-group-side-panel-controls-host])
-    > button,
-  :root[data-ui-style="lcd"]
-    [data-lcd-scope]
-    :is([data-app-settings-trigger], [data-group-view-toggle]) {
-    border-color: transparent;
-    box-shadow: none;
-  }
-
   :root[data-ui-style="lcd"]
     [data-lcd-scope]
     :is(
@@ -1404,25 +1444,49 @@
   }
 }
 
-/* A secondary key beside a primary one (mark it with data-lcd-key): framed at rest,
-   reversed under the pointer, so it reads as a button without colour. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-lcd-key] {
+/* Secondary keys keep a frame. In Open Documents, shared toolbar icons take the
+   tool treatment below, including when a preview also marks them as secondary. */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-lcd-key]:not(:where([data-resource-panel] .toolbar-icon-key)) {
   border: 1px solid var(--lcd-rule-strong);
   color: var(--lcd-ink);
   transition: none;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-lcd-key]:hover:not(:disabled) {
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-lcd-key]:hover:not(:disabled, :where([data-resource-panel] .toolbar-icon-key)) {
   border-color: var(--lcd-sel-bg);
   background: var(--lcd-sel-bg);
   color: var(--lcd-sel-fg);
 }
 
-/* The resource bar's toggles, side by side and maximize, stay in reverse while on. */
+/* Open documents use the same quiet icon keys for window actions and document tools.
+   Text actions keep their own outline and focus gets the shared ink ring. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-resource-panel] .toolbar-icon-key {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--lcd-dim);
+  transition: none;
+}
+
+@media (hover: hover) {
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    [data-resource-panel]
+    .toolbar-icon-key:hover:not(:disabled, [aria-pressed="true"], [aria-expanded="true"]) {
+    border-color: var(--lcd-ink);
+    background: transparent;
+    color: var(--lcd-ink);
+  }
+}
+
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   [data-resource-bar]
-  [data-lcd-key][aria-pressed="true"] {
+  :is([aria-pressed="true"], [aria-expanded="true"]) {
   border-color: var(--lcd-sel-bg);
   background: var(--lcd-sel-bg);
   color: var(--lcd-sel-fg);
@@ -1441,6 +1505,19 @@
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-lcd-primary]:hover:not(:disabled) {
   border-color: var(--lcd-ink-strong);
   background: var(--lcd-ink-strong);
+}
+
+/* A disabled primary key keeps its outline but not its ink fill: it takes the resting
+   look of a secondary key at the shared disabled strength, so every disabled key reads
+   the same and none is a solid grey block (design language: keys). */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  :is(.primary-key, [data-lcd-primary], [data-composer-send-primary]):disabled {
+  border: 1px solid var(--lcd-rule-strong);
+  background: transparent;
+  color: var(--lcd-ink);
+  box-shadow: none;
+  opacity: 0.5;
 }
 
 /* A text field or select built by hand (mark it with data-lcd-field) is a control, framed
@@ -1522,26 +1599,6 @@
   position: relative;
   min-width: 2.5rem;
   height: 2.5rem;
-}
-
-/* The member whose terminal or live work is open: underlined, like a chosen tab. In
-   the row the line runs under the key, clear of the busy ring. */
-:root[data-ui-style="lcd"] .lcd-member[data-active] {
-  box-shadow: inset 0 -2px 0 var(--lcd-ink);
-}
-
-:root[data-ui-style="lcd"] .lcd-member[data-active]:not([data-listed]) {
-  box-shadow: none;
-}
-
-:root[data-ui-style="lcd"] .lcd-member[data-active]:not([data-listed])::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: -0.3125rem;
-  left: 0;
-  height: 2px;
-  background: var(--lcd-ink);
 }
 
 /* The tile covers the key's hover background, so its thin line darkens instead;
@@ -1775,8 +1832,28 @@
   box-shadow: var(--lcd-shadow-sm);
 }
 
-/* Fusion foreground objects: the composer and clickable task/file references also carry
-   small hard shadows. Read-only references, message text, quotes and code stay flat. */
+/* Objects lifted off the paper carry the hard shadow: the composer (md) and a message's
+   own attachment card (sm). A task reference inside the text is framed at rest, which
+   already says it opens, and lifts with the small shadow only under the pointer or
+   keyboard focus. Read-only references, message text, quotes and code stay flat. */
+/* The Chet composer is the same kind of input surface as the message composer (design
+   language: input fields are lifted objects): one raised box with the ink edge and the
+   hard shadow, the field inside it bare. Its own control order and error handling are
+   unchanged. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-chet-composer-box] {
+  border: 1px solid var(--lcd-edge);
+  border-radius: 2px;
+  background: var(--lcd-raised);
+  box-shadow: var(--lcd-shadow-md);
+  padding: 0.5rem 0.75rem;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-chet-composer-box] textarea {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-composer-surface] {
   border-color: var(--lcd-edge);
   background: var(--lcd-raised);
@@ -1789,9 +1866,18 @@
   box-shadow: var(--lcd-shadow-sm);
 }
 
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-clickable-ref] {
+  box-shadow: none;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-clickable-ref]:focus-visible {
+  box-shadow: var(--lcd-shadow-sm);
+}
+
 @media (hover: hover) {
   :root[data-ui-style="lcd"] [data-lcd-scope] [data-clickable-ref]:hover {
     background: var(--lcd-sel-soft);
+    box-shadow: var(--lcd-shadow-sm);
   }
 }
 
@@ -1809,24 +1895,35 @@
   animation: none;
 }
 
-/* Sidebar: the paper surface carries the approved texture. Its colour stays scoped to
-   the sidebar rather than becoming a generic panel token. */
+/* The frame: the sidebar, the desktop top bar and the right panel share the side tone.
+   Only the sidebar carries the dot texture, CCCC's mark of where you are; the top bar
+   loses its soft shadow (one light, hard shadows only). Phone headers keep their own
+   transparent treatment. */
 :root[data-ui-style="lcd"] [data-lcd-scope] .glass-sidebar {
-  --color-sidebar-bg: #e2dfd8;
+  --color-sidebar-bg: var(--lcd-side);
   background-image: var(--lcd-sidebar-texture);
   background-size: 3px 3px;
 }
 
-:root[data-ui-style="lcd"].dark [data-lcd-scope] .glass-sidebar {
-  --color-sidebar-bg: #1a1917;
+@media (min-width: 768px) {
+  :root[data-ui-style="lcd"] [data-lcd-scope] .glass-header {
+    background: var(--lcd-side);
+    border-bottom-color: var(--lcd-rule);
+    box-shadow: none;
+  }
 }
 
-/* Sidebar: the open Group is a raised, clickable foreground object; status is a shape,
-   never only a colour. */
+:root[data-ui-style="lcd"] [data-lcd-scope] #group-side-panel {
+  border-left-color: var(--lcd-rule);
+  background-color: var(--lcd-side);
+}
+
+/* Sidebar: the open Group is the current position in the list — a leading ink line on
+   one lighter paper step, not a raised object. The base 1px transparent border keeps
+   row geometry identical to its siblings; status stays a shape, never only a colour. */
 :root[data-ui-style="lcd"] [data-lcd-scope] .glass-group-item-active {
-  border-color: var(--lcd-edge);
   background: var(--lcd-raised);
-  box-shadow: var(--lcd-shadow-md);
+  box-shadow: inset 3px 0 0 var(--lcd-ink);
   color: var(--lcd-ink);
 }
 
@@ -1834,7 +1931,7 @@
   color: inherit;
 }
 
-/* The active row is raised rather than reversed. Its menu key takes the existing soft
+/* The active row is marked by its leading line rather than reversed. Its menu key takes the existing soft
    hover fill with the row's ink text while open or hovered. */
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
@@ -2040,8 +2137,10 @@
   opacity: 0.45;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-lcd-dock-button][data-active] {
-  background: var(--lcd-sel-soft);
+/* An open member inspector uses the pressed tool state. The tile still shows runtime status. */
+:root[data-ui-style="lcd"] [data-lcd-scope] :is(.lcd-member, [data-lcd-dock-button])[data-active] {
+  background: var(--lcd-sel-bg);
+  color: var(--lcd-sel-fg);
 }
 
 /* An empty slot, the size of a tile, as in the header strip. */
@@ -2307,8 +2406,9 @@
   color: var(--lcd-bg);
 }
 
-/* Workspace files read like a listing: rows in ink, the open one in reverse. A git
-   status is its letter; only a conflict takes the danger tone. File text is ink. */
+/* Workspace files read like a listing: rows in ink, the open one marked as the current
+   location (design language: selection role 2), a leading ink rule on raised paper. A
+   git status is its letter; only a conflict takes the danger tone. File text is ink. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-workspace-row] {
   background: transparent;
   color: var(--lcd-ink);
@@ -2320,26 +2420,18 @@
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-workspace-row][aria-selected="true"] {
-  background: var(--lcd-sel-bg);
-  color: var(--lcd-sel-fg);
+  background: var(--lcd-raised);
+  color: var(--lcd-ink);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--lcd-ink);
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-workspace-row] [data-git-status] {
   color: inherit;
 }
 
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  [data-workspace-row]:not([aria-selected="true"])
-  [data-git-status="conflicted"] {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-workspace-row] [data-git-status="conflicted"] {
   color: var(--lcd-danger);
-}
-
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  [data-workspace-row][aria-selected="true"]
-  [data-status-dot] {
-  background: var(--lcd-sel-fg);
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-workspace-text] {

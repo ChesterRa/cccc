@@ -47,9 +47,89 @@
     transition: none;
   }
 }
-/* The action sits in the controls row. Only its unread count floats over the key. */
+/* The dock floats above the timeline. Its reserve belongs to the content's tail,
+   so toggling the controls never changes the scroll viewport. */
+[data-chat-bottom-row][data-floating] {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 30;
+  pointer-events: none;
+  container: chat-bottom-row / inline-size;
+  --chat-latest-shadow: var(--lcd-shadow-sm);
+}
+
+[data-chat-bottom-controls] {
+  position: relative;
+  --chat-latest-gutter: 3.25rem;
+  --chat-latest-edge: 0px;
+  --chat-latest-lift: 0px;
+}
+
+[data-chat-bottom-controls][data-read-only] {
+  --chat-latest-gutter: 0px;
+}
+
+/* Keep equal, permanent gutters on narrow columns. When there is room beyond
+   the reading column, move the return key there and give both gutters back. */
+@container chat-bottom-row (min-width: 64rem) {
+  :root[data-ui-style="lcd"]:not([data-lcd-width="wide"], [data-lcd-width="full"])
+    [data-chat-bottom-controls] {
+    --chat-latest-gutter: 0px;
+    --chat-latest-edge: -3.25rem;
+    --chat-latest-lift: 0.75rem;
+  }
+}
+
+@container chat-bottom-row (min-width: 88rem) {
+  :root[data-ui-style="lcd"][data-lcd-width="wide"] [data-chat-bottom-controls] {
+    --chat-latest-gutter: 0px;
+    --chat-latest-edge: -3.25rem;
+    --chat-latest-lift: 0.75rem;
+  }
+}
+
+[data-chat-member-dock] {
+  position: relative;
+  isolation: isolate;
+  margin-inline: var(--chat-latest-gutter);
+}
+
+/* The backing matches the paper underneath, so only the passing text reveals it.
+   Tiles, badges and focus outlines stay above it. */
+[data-chat-member-dock]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: color-mix(in srgb, var(--lcd-bg) 80%, transparent);
+  backdrop-filter: blur(3px);
+  mask-image:
+    linear-gradient(transparent, #000 0.75rem),
+    linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 0.75rem), transparent);
+  mask-composite: intersect;
+}
+
+[data-chat-member-dock] .lcd-member-tile {
+  background-color: var(--lcd-raised);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-chat-member-dock]::before {
+    background-color: var(--lcd-bg);
+    backdrop-filter: none;
+    mask-image: none;
+  }
+}
+
+[data-chat-bottom-row][data-floating] [data-chat-latest-host] {
+  position: absolute;
+  inset-inline-end: var(--chat-latest-edge);
+  inset-block-end: var(--chat-latest-lift);
+}
+
 [data-scroll-latest] {
   position: relative;
+  pointer-events: auto;
   display: inline-flex;
   margin-block: 0.25rem;
   margin-inline-start: auto;
@@ -101,7 +181,7 @@
   border-color: var(--lcd-ink);
   border-radius: 0;
   background: var(--lcd-panel);
-  box-shadow: none;
+  box-shadow: var(--chat-latest-shadow, none);
   color: var(--lcd-ink);
   transition: none;
   animation: none;

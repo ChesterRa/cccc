@@ -1291,6 +1291,7 @@
     "noActors": "（无智能体）",
     "maxChars": "最大字符数",
     "clearTruncate": "清除（截断）",
+    "clearTruncateTitle": "日志缓冲区",
     "stripAnsi": "去除 ANSI",
     "compactFrames": "压缩重复帧"
   },
@@ -1425,6 +1426,7 @@
     "automaticCheck": "自动检查更新",
     "automaticHelp": "大约每天检查一次，由你决定何时更新。",
     "automaticEnvironment": "环境变量 CCCC_DISABLE_UPDATE_CHECK 已关闭自动检查。",
+    "automaticUnavailable": "这个安装不自动检查更新，需要时请用上面的手动检查。",
     "automaticSaveFailed": "无法保存这个设置。",
     "dismissNoticeFailed": "未能关闭更新提示，请重试。",
     "updateAndRestart": "更新并重启智能体",
@@ -1512,6 +1514,7 @@
     "daemonDiagnostics": "守护进程诊断",
     "lines": "行数",
     "clearTruncate": "清除（截断）",
+    "clearTruncateTitle": "日志文件",
     "refresh": "刷新",
     "clear": "清除",
     "webSource": "Web 服务源码",
@@ -1568,7 +1571,7 @@
       "protected": "登录已生效",
       "protectedHint": "已配置 {{count}} 个远程登录访问令牌；通过本机地址直接访问仍免登录。"
     },
-    "cards": { "reachability": "可达性", "accessControl": "Web 登录" },
+    "cards": { "reachability": "当前可达性", "accessControl": "Web 登录" },
     "accessControlTitle": "访问令牌",
     "accessControlDescription": "管理 Web 登录使用的管理员或工作组受限凭据。",
     "userIdLabel": "用户标识",

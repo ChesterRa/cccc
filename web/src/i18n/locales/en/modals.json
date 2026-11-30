@@ -287,6 +287,7 @@
     "completed": "completed {{time}}",
     "outcomes": "outcomes: ",
     "tasks": "Tasks",
+    "taskBoard": "Task board",
     "tasksSummary": "total {{total}} · active {{active}} · planned {{planned}} · done {{done}}",
     "tasksSummaryLifecycle": "total {{total}} · active {{active}} · planned {{planned}} · done {{done}} · archived {{archived}}",
     "agentSummaryInline": "agents {{agents}} · blocked {{blocked}}",

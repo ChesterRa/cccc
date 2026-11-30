@@ -30,6 +30,7 @@ type MessageRowsProps = Pick<
   virtualItems: { key: React.Key; index: number; start: number }[];
   totalVirtualSize: number;
   nonVirtualTopMargin: number;
+  nonVirtualBottomInset: number;
   contentRef: MutableRefObject<HTMLDivElement | null>;
   messageTextById: ReadonlyMap<string, string>;
   actorById: Map<string, Actor>;
@@ -46,6 +47,7 @@ export function MessageRows({
   virtualItems,
   totalVirtualSize,
   nonVirtualTopMargin,
+  nonVirtualBottomInset,
   contentRef,
   messageTextById,
   actorById,
@@ -180,6 +182,9 @@ export function MessageRows({
           </div>
         );
       })}
+      {nonVirtualBottomInset > 0 && (
+        <div aria-hidden="true" style={{ height: nonVirtualBottomInset }} />
+      )}
     </div>
   );
 }

@@ -211,7 +211,7 @@ export function TranscriptTab({
 
       <SettingsCard
         tone="danger"
-        title={t("transcript.clearTruncate")}
+        title={t("transcript.clearTruncateTitle")}
         actions={
           <button
             type="button"

@@ -6,7 +6,7 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm hover:brightness-95",
+          "primary-key bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm hover:brightness-95",
         secondary: "glass-btn text-[var(--color-text-secondary)]",
         destructive:
           "destructive-key border border-[color-mix(in_srgb,var(--destructive)_30%,transparent)] bg-[color-mix(in_srgb,var(--destructive)_12%,transparent)] text-[var(--destructive)] hover:bg-[color-mix(in_srgb,var(--destructive)_18%,transparent)]",

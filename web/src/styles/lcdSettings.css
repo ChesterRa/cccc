@@ -1,7 +1,7 @@
 /* ---------- Settings (T048) ----------
    Settings read as one configuration file on the screen: the contents on the left,
-   the open page on the right. The current scope and the open page are set in
-   reverse, as everywhere else; fields are framed controls and actions are keys. */
+   the open page on the right. The scope is an underline strip and the open page is
+   marked by a leading ink rule; fields are framed controls and actions are keys. */
 
 /* A scope label wraps rather than being cut: "This instance" stays whole in every
    language. */
@@ -24,7 +24,47 @@
   }
 }
 
-/* The group's name under its key takes the key's colour, reversed with it. */
+/* The scope swaps the whole settings list, so it is the underline strip (design
+   language: selection role 1), not a pair of reversed keys. The group's name under its
+   label takes the label's colour. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-scope-switch] {
+  gap: 1.25rem;
+  padding: 0;
+  border-width: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-scope-switch] > button {
+  padding-inline: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--lcd-dim);
+  font-weight: 400;
+  box-shadow: none;
+  transition: none;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-settings-scope-switch]
+  > button[aria-pressed="true"] {
+  border-bottom-color: var(--lcd-ink);
+  color: var(--lcd-ink);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    [data-settings-scope-switch]
+    > button[aria-pressed="false"]:hover {
+    color: var(--lcd-ink);
+  }
+}
+
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-scope-switch] > button * {
   color: inherit;
 }
@@ -36,7 +76,8 @@
   padding-block: 0.25rem;
 }
 
-/* The pages are a list in ink; the open one is set in reverse. */
+/* The pages are a list in ink; the open one is the current location (design language:
+   selection role 2): a leading ink rule on raised paper, in semibold. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-nav] nav button {
   color: var(--lcd-ink);
   font-weight: 400;
@@ -44,8 +85,10 @@
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-nav] nav button[aria-current="page"] {
-  background: var(--lcd-sel-bg);
-  color: var(--lcd-sel-fg);
+  background: var(--lcd-raised);
+  color: var(--lcd-ink);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--lcd-ink);
 }
 
 /* Every page has one title, above its card titles. Pages that build their own

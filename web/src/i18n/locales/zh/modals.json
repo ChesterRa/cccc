@@ -287,6 +287,7 @@
     "completed": "完成于 {{time}}",
     "outcomes": "成果： ",
     "tasks": "任务",
+    "taskBoard": "任务看板",
     "tasksSummary": "共 {{total}} · 进行中 {{active}} · 计划中 {{planned}} · 已完成 {{done}}",
     "tasksSummaryLifecycle": "共 {{total}} · 进行中 {{active}} · 计划中 {{planned}} · 已完成 {{done}} · 已归档 {{archived}}",
     "agentSummaryInline": "智能体 {{agents}} · 受阻 {{blocked}}",

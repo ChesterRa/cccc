@@ -140,7 +140,7 @@ it("keeps destructive maintenance in danger cards with their guards", async () =
   await render(props);
   const danger = [...host.querySelectorAll('[data-settings-card="danger"]')];
   expect(danger.map((node) => node.querySelector("h3")?.textContent)).toEqual([
-    "developer.clearTruncate",
+    "developer.clearTruncateTitle",
     "developer.registryTitle",
   ]);
   expect(button("developer.clearTruncate", danger[0]).disabled).toBe(true);

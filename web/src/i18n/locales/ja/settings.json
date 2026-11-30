@@ -1294,6 +1294,7 @@
     "noActors": "（エージェントなし）",
     "maxChars": "最大文字数",
     "clearTruncate": "クリア（切り捨て）",
+    "clearTruncateTitle": "ログバッファ",
     "stripAnsi": "ANSI を除去",
     "compactFrames": "繰り返しフレームを圧縮"
   },
@@ -1428,6 +1429,7 @@
     "automaticCheck": "アップデートを自動確認",
     "automaticHelp": "およそ 1 日に 1 回確認し、更新するタイミングは自分で選べます。",
     "automaticEnvironment": "CCCC_DISABLE_UPDATE_CHECK により無効になっています。",
+    "automaticUnavailable": "このインストールでは自動確認を行いません。必要なときは上の手動確認を使ってください。",
     "automaticSaveFailed": "この設定を保存できませんでした。",
     "dismissNoticeFailed": "更新通知を閉じられませんでした。もう一度お試しください。",
     "updateAndRestart": "更新してエージェントを再起動",
@@ -1515,6 +1517,7 @@
     "daemonDiagnostics": "デーモン診断",
     "lines": "行",
     "clearTruncate": "クリア（切り捨て）",
+    "clearTruncateTitle": "ログファイル",
     "refresh": "リフレッシュ",
     "clear": "クリア",
     "webSource": "Web サーバーのソース",
@@ -1571,7 +1574,7 @@
       "protected": "ログイン有効",
       "protectedHint": "リモートログイン用のアクセストークンを {{count}} 個設定済みです。localhost への直接アクセスは引き続きログイン不要です。"
     },
-    "cards": { "reachability": "到達性", "accessControl": "Web ログイン" },
+    "cards": { "reachability": "現在の到達性", "accessControl": "Web ログイン" },
     "accessControlTitle": "アクセストークン",
     "accessControlDescription": "Web サインイン用の管理者資格情報とグループ限定資格情報を管理します。",
     "userIdLabel": "ユーザーラベル",

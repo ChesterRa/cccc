@@ -16,6 +16,16 @@ import {
 } from "./workspaceFilesTestSupport";
 
 describe("workspace files surfaces", () => {
+  it("puts the view tabs and expandable workspace path in the same header", async () => {
+    fetchWorkspaceListing.mockResolvedValue(listing("", ROOT_ITEMS));
+    await mount();
+
+    const header = panel().querySelector("[data-side-panel-header]");
+    expect(header?.querySelectorAll('[role="tab"]')).toHaveLength(2);
+    expect(header?.querySelector("details > summary")?.textContent).toBe("repo");
+    expect(header?.querySelector("details > code")?.textContent).toBe("/repo");
+  });
+
   it("removes only the collapsed symlink branch without accumulating shared file rows", async () => {
     fetchWorkspaceListing.mockImplementation(async (_group: string, path: string) =>
       listing(

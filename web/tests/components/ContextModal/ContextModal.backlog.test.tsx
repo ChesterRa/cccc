@@ -107,7 +107,7 @@ async function render(groupId = "g_a") {
   });
 }
 
-// Tasks and Backlog are the underlined tabs inside the Tasks section.
+// Task board and Backlog are the underlined tabs inside the Tasks section.
 function viewTab(label: string): HTMLButtonElement | undefined {
   return [...host.querySelectorAll<HTMLButtonElement>('[data-underline-tabs] [role="tab"]')].find(
     (item) => item.textContent?.trim() === label,
@@ -144,7 +144,7 @@ it("reads the backlog once on opening and shows it beside the board when chosen"
   await render();
   expect(mocks.fetchBacklog).toHaveBeenCalledTimes(1);
   expect(mocks.fetchBacklog).toHaveBeenCalledWith("g_a", "s_one", "/repo");
-  expect(viewTab("Tasks")?.getAttribute("aria-selected")).toBe("true");
+  expect(viewTab("Task board")?.getAttribute("aria-selected")).toBe("true");
   expect(host.querySelector("[data-backlog-panel]")).toBeNull();
 
   await act(async () => viewTab("Backlog")?.click());
@@ -157,7 +157,7 @@ it("reads the backlog once on opening and shows it beside the board when chosen"
   });
 
   await render("g_b");
-  expect(viewTab("Tasks")?.getAttribute("aria-selected")).toBe("true");
+  expect(viewTab("Task board")?.getAttribute("aria-selected")).toBe("true");
   await render("g_a");
   expect(viewTab("Backlog")?.getAttribute("aria-selected")).toBe("true");
 });

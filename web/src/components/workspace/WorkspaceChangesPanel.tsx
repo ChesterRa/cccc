@@ -19,7 +19,10 @@ export function WorkspaceChangesPanel({ files }: { files: WorkspaceFilesControll
         {changes.error}
       </p>
     );
-  if (!changes.status) return null;
+  if (!changes.status)
+    return files.scopeAvailable ? null : (
+      <p className="p-3 text-sm text-[var(--color-text-secondary)]">{t("workspaceNoScope")}</p>
+    );
   const status = changes.status;
   if (!status.repository)
     return (

@@ -196,7 +196,8 @@ export function MessageFooter({
         ) : null}
         {undelivered.length > 0 ? (
           readOnly ? (
-            <span className={STATUS_LABEL_CLASS} data-status-tone="error">
+            <span className={STATUS_LABEL_CLASS} data-status-tone="error" data-delivery-failed>
+              <span aria-hidden="true" data-delivery-mark />
               <span className={undeliveredTextClass}>{undeliveredLabel}</span>
             </span>
           ) : (
@@ -204,9 +205,11 @@ export function MessageFooter({
               type="button"
               className={classNames("touch-target-sm text-left", STATUS_LABEL_CLASS)}
               data-status-tone="error"
+              data-delivery-failed
               title={undeliveredReason}
               onClick={onShowRecipients}
             >
+              <span aria-hidden="true" data-delivery-mark />
               <span className={undeliveredTextClass}>{undeliveredLabel}</span>
             </button>
           )

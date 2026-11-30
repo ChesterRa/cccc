@@ -70,6 +70,7 @@ import {
   readChatGptAppPermissionHintDismissed,
 } from "../../utils/chatGptAppPermissionHint";
 import { useRuntimeDockWorkCards } from "./useRuntimeDockWorkCards";
+import { useRuntimeDockHeight } from "./useRuntimeDockHeight";
 import { useWorkspaceTabChoice } from "./useWorkspaceTabChoice";
 import { usePreloadQuickReplyTemplates } from "../../features/quickReplies/templateStore";
 import { type ComposerMentionKind } from "./chatMentionSuggestions";
@@ -1207,6 +1208,13 @@ export function ChatTab({
     closeModal("search");
   };
   const [scrollLatestHost, setScrollLatestHost] = useState<HTMLDivElement | null>(null);
+  const [memberDock, setMemberDock] = useState<HTMLDivElement | null>(null);
+  const floatingMemberDock =
+    workView === "messages" && !chatWindowProps && runtimeActors.length > 0;
+  const memberDockHeight = useRuntimeDockHeight(
+    floatingMemberDock ? memberDock : null,
+    selectedGroupId,
+  );
   const hideMemberDock = hideDockForKeyboard || reading.hidden;
   useKeepInlineReplyVisible(
     scrollRef,
@@ -1218,13 +1226,8 @@ export function ChatTab({
     const reachedGroup = reachedLatestWhileHidden.current;
     reachedLatestWhileHidden.current = "";
     if (reachedGroup !== selectedGroupId) return;
-    const scroll = scrollRef.current;
-    if (!scroll) return;
-    // Restoring the Dock reduces the viewport after the user has reached the
-    // end. Keep the newest message visible and resume the existing follow mode.
-    scroll.scrollTop = scroll.scrollHeight;
     handleScrollButtonClick();
-  }, [handleScrollButtonClick, reading.hidden, scrollRef, selectedGroupId]);
+  }, [handleScrollButtonClick, reading.hidden, selectedGroupId]);
 
   return (
     <div className="flex flex-col h-full w-full overflow-hidden bg-transparent">
@@ -1615,6 +1618,7 @@ export function ChatTab({
                               webModelDeliveryStatusByEventId={webModelDeliveryStatusByEventId}
                               viewKey={chatViewKey}
                               topInsetPx={overlayMobileChrome ? MOBILE_READING_CHROME_HEIGHT_PX : 0}
+                              bottomInsetPx={memberDockHeight}
                               followOnViewChangeKey={projectionActive ? undefined : chatViewKey}
                               initialScrollTargetId={
                                 projectionActive ? undefined : chatInitialScrollTargetId
@@ -1700,14 +1704,27 @@ export function ChatTab({
                       </PendingReplyEditingContext.Provider>
                     )}
 
-                    <div className="shrink-0 px-3 sm:px-4" data-chat-bottom-row>
-                      <div className="chat-reading-width flex min-w-0 items-end gap-2">
-                        {!chatWindowProps && runtimeActors.length > 0 && (
+                    <div
+                      className={classNames(
+                        "shrink-0 px-3 sm:px-4",
+                        floatingMemberDock && chatCovered && "hidden",
+                      )}
+                      data-chat-bottom-row
+                      data-floating={floatingMemberDock || undefined}
+                    >
+                      <div
+                        className="chat-reading-width flex min-w-0 items-end"
+                        data-chat-bottom-controls
+                        data-read-only={readOnly || undefined}
+                      >
+                        {floatingMemberDock && (
                           <div
+                            ref={setMemberDock}
                             className={classNames(
                               "min-w-0 flex-1 py-1",
                               hideMemberDock && "hidden",
                             )}
+                            data-chat-member-dock
                             data-runtime-dock-keyboard-hidden={hideDockForKeyboard || undefined}
                           >
                             <RuntimeDock
@@ -1726,7 +1743,11 @@ export function ChatTab({
                             />
                           </div>
                         )}
-                        <div ref={setScrollLatestHost} className="ml-auto shrink-0 empty:hidden" />
+                        <div
+                          ref={setScrollLatestHost}
+                          className="ml-auto shrink-0 empty:hidden"
+                          data-chat-latest-host
+                        />
                       </div>
                     </div>
                   </div>

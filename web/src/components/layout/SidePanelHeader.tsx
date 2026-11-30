@@ -25,12 +25,14 @@ export function SidePanelButton({
 export function SidePanelHeader({
   title,
   subtitle,
+  headingContent,
   children,
   onClose,
   closeLabel,
 }: {
   title: string;
   subtitle?: string;
+  headingContent?: ReactNode;
   children?: ReactNode;
   onClose?: () => void;
   closeLabel: string;
@@ -41,9 +43,13 @@ export function SidePanelHeader({
       data-side-panel-header
     >
       <div className="min-w-0 flex-1 px-1">
-        <h2 className="truncate text-sm font-semibold" title={title}>
+        <h2
+          className={headingContent ? "sr-only" : "truncate text-sm font-semibold"}
+          title={headingContent ? undefined : title}
+        >
           {title}
         </h2>
+        {headingContent}
         {subtitle && (
           <p className="truncate text-xs text-[var(--color-text-tertiary)]" title={subtitle}>
             {subtitle}

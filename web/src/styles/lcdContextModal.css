@@ -1,40 +1,23 @@
 /* ---------- Context modal (T047) ----------
    The context modal is one LCD scope. Its chrome takes the chat header's key
-   language; the board is a log of task records in rule-framed columns.
+   language for tools and the underline strip for its sections; the board is a log of task records in rule-framed columns.
    Keys are sized by pointer, not width, as in every LCD dialog (lcdModal.css). */
 
-/* The sections are one row of keys sharing edges, the current one in reverse,
-   like the chat page's view switch. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-context-tabs] {
-  gap: 0;
-  padding-block: 0.375rem;
-}
-
+/* The sections switch peer views, so they are the underline strip used for every such
+   switch (design language: selection role 1); the markup draws it, LCD sets the ink. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-context-tabs] > [role="tab"] {
-  min-height: 44px;
-  padding: 0 1.5ch;
-  border: 1px solid var(--lcd-ink);
-  color: var(--lcd-ink);
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-context-tabs] > [role="tab"] + [role="tab"] {
-  margin-left: -1px;
+  color: var(--lcd-dim);
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-context-tabs] > [aria-selected="true"] {
-  background: var(--lcd-sel-bg);
-  color: var(--lcd-sel-fg);
-}
-
-@media (pointer: fine) {
-  :root[data-ui-style="lcd"] [data-lcd-scope] [data-context-tabs] > [role="tab"] {
-    min-height: 2rem;
-  }
+  border-bottom-color: var(--lcd-ink);
+  color: var(--lcd-ink);
+  font-weight: 600;
 }
 
 @media (hover: hover) {
   :root[data-ui-style="lcd"] [data-lcd-scope] [data-context-tabs] > [aria-selected="false"]:hover {
-    background: var(--lcd-sel-soft);
+    color: var(--lcd-ink);
   }
 }
 
@@ -441,12 +424,14 @@
 }
 
 /* ---------- Columns ---------- */
-/* A column is a rule frame on the main ground: the panel surface would lower the
-   text's contrast. The head reads "Active 4"; a drop target's frame turns dashed.
-   A Backlog section is the same frame. */
+/* A column is grouped by its head and the space between columns, not by a box: a frame
+   means "press or type here" (design language: borders). The head reads "Active 4" over
+   a rule; while a task is dragged over it, the column shows a dashed ink frame as its
+   drop zone. A Backlog section is the same group. The transparent border keeps the
+   geometry the drop frame needs. */
 :root[data-ui-style="lcd"] [data-lcd-scope] :is([data-task-column], [data-backlog-section]) {
   padding: 0;
-  border: 1px solid var(--lcd-rule-strong);
+  border: 1px solid transparent;
   background: transparent;
 }
 
@@ -486,11 +471,6 @@
   :is([data-task-column-items], [data-backlog-section-items])
   > * {
   margin-block: 0;
-}
-
-/* A folded closed section, or an empty one, is its head alone: the frame closes it. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-backlog-section-head]:last-child {
-  border-bottom-width: 0;
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-task-column-empty] {

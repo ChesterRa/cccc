@@ -69,7 +69,9 @@ export function MessageBubbleBody({
 }) {
   const { t } = useTranslation("chat");
   const supportingSectionClass = classNames(
-    "mt-3 border-t pt-3",
+    // A section that opens the body sits right under the message head: a rule there
+    // would read as the divider between messages, so only later sections draw it.
+    "mt-3 border-t pt-3 first:mt-0 first:border-t-0 first:pt-0",
     "border-[var(--glass-border-subtle)]",
   );
   return (

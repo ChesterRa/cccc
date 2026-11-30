@@ -138,6 +138,10 @@ function FilesPanel({
   const rootError = files.scopeAvailable
     ? rootDirectory?.error || ""
     : t("workspaceNoScope", { defaultValue: "Attach a workspace to this Group to browse files." });
+  const scopePath = files.rootPath || files.scopeUrl;
+  const scopeName = scopePath?.split(/[\\/]/).filter(Boolean).at(-1) || scopePath;
+  const filesLabel = t("workspaceFilesTitle", { defaultValue: "Files" });
+  const changesLabel = t("workspaceGit.changes");
 
   return (
     <div
@@ -148,8 +152,39 @@ function FilesPanel({
       onKeyDownCapture={completeReveal}
     >
       <SidePanelHeader
-        title={t("workspaceFilesTitle", { defaultValue: "Files" })}
-        subtitle={files.rootPath || files.scopeUrl || undefined}
+        title={files.mode === "changes" ? changesLabel : filesLabel}
+        headingContent={
+          <>
+            <UnderlineTabs
+              ariaLabel={t("workspaceGit.view")}
+              idBase="workspace-mode"
+              showDivider={false}
+              tabs={[
+                { id: "files", label: filesLabel, panelId: "workspace-mode-panel" },
+                { id: "changes", label: changesLabel, panelId: "workspace-mode-panel" },
+              ]}
+              activeId={files.mode}
+              onChange={(mode) => {
+                setMenu(null);
+                files.setMode(mode as WorkspaceFilesController["mode"]);
+              }}
+            />
+            {scopePath && (
+              <div className="px-1 font-mono text-xs text-[var(--color-text-secondary)]">
+                {scopeName === scopePath ? (
+                  <p className="break-all">{scopePath}</p>
+                ) : (
+                  <details key={scopePath}>
+                    <summary className="cursor-pointer truncate" title={scopePath}>
+                      {scopeName}
+                    </summary>
+                    <code className="block whitespace-pre-wrap break-all">{scopePath}</code>
+                  </details>
+                )}
+              </div>
+            )}
+          </>
+        }
         onClose={onClose}
         closeLabel={t("workspaceClose", { defaultValue: "Close files" })}
       >
@@ -176,20 +211,6 @@ function FilesPanel({
         )}
       </SidePanelHeader>
 
-      <UnderlineTabs
-        className="shrink-0 px-2"
-        ariaLabel={t("workspaceGit.view")}
-        idBase="workspace-mode"
-        tabs={[
-          { id: "files", label: t("workspaceFilesTitle"), panelId: "workspace-mode-panel" },
-          { id: "changes", label: t("workspaceGit.changes"), panelId: "workspace-mode-panel" },
-        ]}
-        activeId={files.mode}
-        onChange={(mode) => {
-          setMenu(null);
-          files.setMode(mode as WorkspaceFilesController["mode"]);
-        }}
-      />
       <div
         role="tabpanel"
         id="workspace-mode-panel"

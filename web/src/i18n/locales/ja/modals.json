@@ -287,6 +287,7 @@
     "completed": "完了 {{time}}",
     "outcomes": "成果： ",
     "tasks": "タスク",
+    "taskBoard": "タスクボード",
     "tasksSummary": "合計 {{total}} · 実行中 {{active}} · 計画中 {{planned}} · 完了 {{done}}",
     "tasksSummaryLifecycle": "合計 {{total}} · 実行中 {{active}} · 計画中 {{planned}} · 完了 {{done}} · アーカイブ {{archived}}",
     "agentSummaryInline": "エージェント {{agents}} · ブロック {{blocked}}",

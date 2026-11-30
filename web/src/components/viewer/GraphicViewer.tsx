@@ -197,7 +197,7 @@ function GraphicViewport(graphic: Graphic) {
             title={t("graphicViewer.actual")}
             aria-label={t("graphicViewer.actual")}
           >
-            100%
+            <span>{t("graphicViewer.actual")}</span>
           </button>
         </div>
         <div className="flex items-center gap-1">

@@ -184,7 +184,6 @@ export function IMBridgeTab({
   const [weixinQrCopyState, setWeixinQrCopyState] = useState<"idle" | "done" | "failed">("idle");
   const [weixinVerifyCode, setWeixinVerifyCode] = useState("");
   const sectionTitleClass = "text-sm font-semibold text-[var(--color-text-primary)]";
-  const sectionHintClass = "mt-1 text-xs text-[var(--color-text-tertiary)]";
   const compactSecondaryButtonClass = secondaryButtonClass("sm");
   const compactDangerButtonClass = dangerButtonClass("sm");
   const weixinStatus = String(weixinLoginStatus?.status || "")
@@ -540,7 +539,6 @@ export function IMBridgeTab({
           <div className={settingsWorkspaceSectionClass}>
             <div>
               <div className={sectionTitleClass}>{t("imBridge.platform")}</div>
-              <div className={sectionHintClass}>{t("imBridge.description")}</div>
             </div>
             <div className="mt-4 space-y-3">
               <div>
