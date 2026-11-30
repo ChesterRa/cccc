@@ -2028,7 +2028,7 @@
     "asr": "识别服务",
     "sharedAsrHint": "识别属于语音秘书；供应商凭据和本地模型全局共享。",
     "realtime": "Chet",
-    "realtimeHint": "Chet 的语音通话可选 Codex 或 Grok；通话偏好与消息通知共用。偏好自动保存，运行环境的更改需手动保存。",
+    "realtimeHint": "Chet 的语音通话可选 Codex 或 Grok；通话偏好与通话播报共用。偏好自动保存，运行环境的更改需手动保存。",
     "discardChanges": "放弃尚未保存的语音设置？",
     "waitForSave": "请等待当前保存或检查完成。",
     "groupHint": "本组保留文档、转写和工作规则；任务由全局语音秘书处理，运行时与模型统一配置。",

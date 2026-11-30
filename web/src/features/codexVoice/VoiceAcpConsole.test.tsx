@@ -85,6 +85,57 @@ it("renders manual investigation results as Markdown", async () => {
   await act(async () => root.unmount());
 });
 
+it("leaves mod+Enter with the input method while composing", async () => {
+  const analyst = { ...baseAnalyst, last_result: "**Ready**" };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <VoiceAcpConsole
+        analyst={analyst}
+        visible={true}
+        // The input form only renders while a call generation is active or text is held.
+        call={
+          {
+            analyst_generation: analyst.generation,
+            connected: true,
+            mode: "assistant",
+            generation: "call-gen-1",
+          } as never
+        }
+        onAnalystSnapshot={() => {}}
+      />,
+    ),
+  );
+  // The console re-renders on its polling reads, so the textarea is re-located
+  // at each step instead of held across them.
+  const field = () => host.querySelector<HTMLTextAreaElement>("textarea")!;
+  await act(async () => {
+    // React's value tracker hides direct assignments; the prototype setter bypasses it.
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      field(),
+      "Investigate",
+    );
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const press = (init: KeyboardEventInit) =>
+    act(async () => {
+      field().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, ...init }),
+      );
+    });
+  const control = vi.mocked(controlCodexVoiceAnalyst);
+  control.mockClear();
+  await press({ isComposing: true });
+  // Safari can report an input method's confirming Enter by keyCode 229 alone.
+  await press({ keyCode: 229 } as KeyboardEventInit);
+  expect(control).not.toHaveBeenCalled();
+  await press({});
+  expect(control).toHaveBeenCalled();
+  await act(async () => root.unmount());
+});
+
 it("keeps its snapshot through transient reads, warns on sustained failure and clears on recovery", async () => {
   vi.useFakeTimers();
   const analyst = { ...baseAnalyst, last_result: "Previous answer" };

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { PendingReplyCard } from "./PendingReplyCard";
 import type { ReplyDraft } from "../../features/pendingReplies/types";
 import { PendingReplyEditingContext } from "./PendingReplyEditingContext";
+import { setComposerSendKey } from "../../stores/composerSendKey";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -136,6 +137,50 @@ it("sends the Other answer with Ctrl+Enter or ⌘+Enter, not while an input meth
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "other", text: "見送り" });
   await press({ metaKey: true });
   expect(onSubmit).toHaveBeenCalledTimes(2);
+});
+
+const pressEnterOn = (init: KeyboardEventInit) =>
+  act(async () => {
+    host
+      .querySelector("textarea")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }),
+      );
+  });
+
+it("follows the composer send-key preference: bare Enter only in the enter preference", async () => {
+  const onSubmit = vi.fn();
+  await render({ state: "pending", onSubmit });
+  await changeText("Reply");
+  // Default preference: a bare Enter starts a new line, Ctrl+Enter sends.
+  await pressEnterOn({});
+  expect(onSubmit).not.toHaveBeenCalled();
+  await pressEnterOn({ ctrlKey: true });
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+it("sends on a bare Enter after a live switch to the enter preference, but not on Shift or Alt+Enter", async () => {
+  const onSubmit = vi.fn();
+  try {
+    await render({ state: "pending", onSubmit });
+    await changeText("Reply");
+    // Mounted under the default preference, a bare Enter starts a new line.
+    await pressEnterOn({});
+    expect(onSubmit).not.toHaveBeenCalled();
+    // Switching the preference reaches the mounted editor without a remount.
+    await act(async () => setComposerSendKey("enter"));
+    await pressEnterOn({ shiftKey: true });
+    await pressEnterOn({ altKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    // An Enter ending input-method composition still belongs to it in this preference.
+    await pressEnterOn({ isComposing: true });
+    await pressEnterOn({ keyCode: 229 } as KeyboardEventInit);
+    expect(onSubmit).not.toHaveBeenCalled();
+    await pressEnterOn({});
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "other", text: "Reply" });
+  } finally {
+    setComposerSendKey("mod_enter");
+  }
 });
 
 it("counts Unicode scalars without truncating an answer that exceeds the limit", async () => {

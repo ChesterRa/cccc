@@ -171,6 +171,9 @@ export const useModalStore = create<ModalState>((set) => ({
       },
     })),
   clearSettingsTarget: () => set({ settingsTarget: null }),
+  // Chet's gear opens Chet's own Runtime tab. The call tabs only apply during voice calls,
+  // and someone who only types to Chet should land on what runs it; a call problem still
+  // opens the call preferences through openSettingsTarget.
   openCodexVoiceSettings: () =>
     set((state) => ({
       modals: { ...state.modals, settings: true },
@@ -178,6 +181,7 @@ export const useModalStore = create<ModalState>((set) => ({
         scope: "global",
         tab: "voice",
         voiceSection: "realtime",
+        voiceAnalyst: true,
         nonce: Date.now(),
       },
     })),

@@ -2031,7 +2031,7 @@
     "asr": "Recognition services",
     "sharedAsrHint": "Recognition is part of Voice Secretary; provider credentials and local models are shared.",
     "realtime": "Chet",
-    "realtimeHint": "Chet's voice calls can use Codex or Grok; call preferences and message notifications are shared. Preferences save automatically; save runtime changes explicitly.",
+    "realtimeHint": "Chet's voice calls can use Codex or Grok; call preferences and call announcements are shared. Preferences save automatically; save runtime changes explicitly.",
     "discardChanges": "Discard unsaved voice settings?",
     "waitForSave": "Wait for the current save or check to finish.",
     "groupHint": "This Group owns its documents, transcripts and work rules. A single global Voice Secretary handles its tasks; runtime and model settings are shared.",

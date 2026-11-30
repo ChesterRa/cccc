@@ -402,13 +402,6 @@ function RuntimeDockActorButtonView({
 
   return (
     <div className="relative flex items-end">
-      <span
-        // Shown at once on hover or focus, and held for 3 s after; no fade.
-        className="pointer-events-none absolute -top-[1.4rem] left-1/2 z-30 hidden max-w-[3.75rem] -translate-x-1/2 truncate text-center text-[9px] font-medium leading-[1.2] tracking-[0.01em] text-[var(--color-text-primary)] opacity-0 transition-opacity delay-[3000ms] duration-0 group-hover/runtime-dock:opacity-100 group-hover/runtime-dock:delay-0 group-has-[:focus-visible]/runtime-dock:opacity-100 group-has-[:focus-visible]/runtime-dock:delay-0 sm:block"
-        aria-hidden="true"
-      >
-        {item.actorLabel}
-      </span>
       <button
         type="button"
         onClick={handleOpenInspector}
@@ -609,7 +602,7 @@ export function RuntimeDock({
       <div className="mx-auto flex w-full max-w-[1400px] justify-center">
         <div
           className={classNames(
-            "group/runtime-dock pointer-events-none relative flex justify-center",
+            "pointer-events-none relative flex justify-center",
             isSmallScreen ? "w-full min-w-0 flex-col items-center" : "",
           )}
         >

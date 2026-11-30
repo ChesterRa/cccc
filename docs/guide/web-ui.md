@@ -278,7 +278,7 @@ independent of these brief progress previews. The same rules apply to every mana
 
 Files and Presentation share one resizable sidebar with matching header controls. Each Group remembers its expanded width and Presentation density. Files always opens at the expanded width; its file draft survives switching to Presentation and back.
 
-Presentation keeps four fixed slots. New Groups open a compact button rail by default. Open a filled slot to read it in the resource panel; empty slots open the pin flow. The expanded overview uses image thumbnails and compact titled entries for other resources, without starting interactive browser/PDF sessions or clearing update indicators.
+Presentation keeps four fixed slots. New Groups open a compact button rail by default. The rail lists filled slots; open one to read it in the resource panel. Its plus entry opens the pin form for the first empty slot, and while a slot is open, its slot list offers every empty slot. The expanded overview uses image thumbnails and compact titled entries for other resources, without starting interactive browser/PDF sessions or clearing update indicators.
 
 Collapse returns to the compact rail; closing the sidebar only hides it and keeps its contents. Dragging to the minimum width also returns to compact slots. The divider supports arrow keys, and Enter toggles density.
 
@@ -791,11 +791,12 @@ the divider to adjust the pane widths; focus it and use Left/Right or Home/End f
 Double-click the divider to restore the default ratio. This browser remembers the chosen ratio,
 while both panes retain a readable minimum width. Resizing does not reconnect the terminal. On narrow screens,
 **Conversation** and **Activity** switch between the two panes.
-Settings replace the console body inside the same panel; call controls stay available.
-**Back to conversation** or Escape returns to the console without disconnecting its terminal.
-Chet settings drafts survive tab changes and panel minimization until explicitly saved or discarded.
+Chet's gear opens **Settings → Voice → Chet** on its **Runtime** tab. A call warning opens
+**Call preferences** when only the call is affected, and **Runtime** when Chet itself is not ready.
+Runtime drafts survive tab changes and closing Settings until explicitly saved or discarded.
 The minimize control keeps the call running; **Stop voice** ends live audio.
-Its settings tabs are **Call preferences**, **Message notifications**, and **Runtime**.
+Its settings tabs are **Call preferences**, **Call announcements**, and **Runtime**. The first two
+apply only to voice calls; **Runtime** is what runs Chet for typed and spoken requests alike.
 Microphone and supported speaker choices are shared with Voice Secretary in the global audio section.
 Call preferences contain the voice service and speaking voice, alongside response detail
 (concise / standard / detailed) and speaking style (natural / direct / patient). Expression defaults
@@ -833,9 +834,9 @@ conversation language. A saved choice is preserved until the
 host catalog confirms it is unavailable. Account eligibility, service availability and subscription
 limits remain provider-owned; CCCC does not promise free or unlimited voice usage.
 
-#### Message notifications and source links
+#### Call announcements and source links
 
-Notifications are off for every Group by default. In **Message notifications**, choose **To user**
+Notifications are off for every Group by default. In **Call announcements**, choose **To user**
 or **All chat messages** for the Groups you want to hear from; enabling a scope starts at the
 current ledger boundary, not old history. Explicit replies to work requested through Voice are
 followed independently of subscriptions. Both acknowledgements and later replies are retained,

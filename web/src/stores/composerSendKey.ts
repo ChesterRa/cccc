@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 // Which keystroke sends the composer's message. This browser remembers the choice.
 export type ComposerSendKey = "mod_enter" | "enter";
 
@@ -8,7 +10,7 @@ export function normalizeComposerSendKey(value: unknown): ComposerSendKey {
   return value === "enter" ? "enter" : DEFAULT_COMPOSER_SEND_KEY;
 }
 
-export function loadComposerSendKeyPreference(): ComposerSendKey {
+function loadComposerSendKeyPreference(): ComposerSendKey {
   try {
     if (typeof localStorage === "undefined") return DEFAULT_COMPOSER_SEND_KEY;
     return normalizeComposerSendKey(localStorage.getItem(COMPOSER_SEND_KEY_STORAGE_KEY));
@@ -18,13 +20,49 @@ export function loadComposerSendKeyPreference(): ComposerSendKey {
   }
 }
 
-export function saveComposerSendKeyPreference(sendKey: ComposerSendKey): void {
+function saveComposerSendKeyPreference(sendKey: ComposerSendKey): void {
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.setItem(COMPOSER_SEND_KEY_STORAGE_KEY, sendKey);
   } catch (error) {
     console.warn("Failed to persist composer send key to localStorage:", error);
   }
+}
+
+// One page holds exactly one value: rendering and key handling in every composer read it,
+// and writes go through setComposerSendKey. localStorage is only how a new page learns the
+// saved choice — storage events are deliberately not followed, so each page keeps its own
+// value until its user changes it there.
+const sendKeyListeners = new Set<() => void>();
+let pageSendKey: ComposerSendKey | undefined;
+
+function readComposerSendKey(): ComposerSendKey {
+  pageSendKey ??= loadComposerSendKeyPreference();
+  return pageSendKey;
+}
+
+function subscribeComposerSendKey(listener: () => void): () => void {
+  sendKeyListeners.add(listener);
+  return () => {
+    sendKeyListeners.delete(listener);
+  };
+}
+
+/** Changes this page's send key at once, then persists it; a failed save still applies here. */
+export function setComposerSendKey(next: ComposerSendKey): void {
+  pageSendKey = next;
+  saveComposerSendKeyPreference(next);
+  for (const notify of sendKeyListeners) notify();
+}
+
+/** The page's one send-key value; every subscriber re-renders when it changes. */
+export function useComposerSendKey(): ComposerSendKey {
+  // Static markup has no subscription; server renders settle on the default key.
+  return useSyncExternalStore(
+    subscribeComposerSendKey,
+    readComposerSendKey,
+    () => DEFAULT_COMPOSER_SEND_KEY,
+  );
 }
 
 type EnterKeystroke = Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey">;

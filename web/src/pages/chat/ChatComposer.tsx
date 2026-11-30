@@ -78,10 +78,9 @@ import { useShortTouchViewport } from "../../hooks/useShortTouchViewport";
 import { CHET_SELECTOR } from "../../utils/chetIdentity";
 import { messageModeForRecipients } from "../../stores/composerMessageMode";
 import {
-  type ComposerSendKey,
   isComposerSendKeystroke,
-  loadComposerSendKeyPreference,
-  saveComposerSendKeyPreference,
+  setComposerSendKey,
+  useComposerSendKey,
 } from "../../stores/composerSendKey";
 import {
   buildComposerHistoryEntries,
@@ -280,11 +279,7 @@ export function ChatComposer({
   const composerHistoryRef = useRef<ComposerHistorySession | null>(null);
   const [showModeMenu, setShowModeMenu] = useState(false);
   const [mentionComposing, setMentionComposing] = useState(false);
-  const [sendKey, setSendKeyState] = useState<ComposerSendKey>(loadComposerSendKeyPreference);
-  const setSendKey = useCallback((next: ComposerSendKey) => {
-    saveComposerSendKeyPreference(next);
-    setSendKeyState(next);
-  }, []);
+  const sendKey = useComposerSendKey();
   const [composerFocused, setComposerFocused] = useState(false);
   const [expandedGroup, setExpandedGroup] = useState("");
   const [voiceBlocksCompact, setVoiceBlocksCompact] = useState(false);
@@ -1474,7 +1469,7 @@ export function ChatComposer({
                 onOpenChange={setShowModeMenu}
                 onModeChange={setMessageMode}
                 sendKey={sendKey}
-                onSendKeyChange={setSendKey}
+                onSendKeyChange={setComposerSendKey}
                 modEnterShortcutLabel={modEnterShortcutLabel}
                 onSend={onSendMessage}
                 busy={busy === "send" || sendInFlight}

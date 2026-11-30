@@ -104,6 +104,7 @@ describe("useCodexVoiceShell", () => {
       scope: "global",
       tab: "voice",
       voiceSection: "realtime",
+      voiceAnalyst: true,
     });
     expect(controller.start).not.toHaveBeenCalled();
     await act(async () => useModalStore.getState().closeModal("settings"));

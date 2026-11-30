@@ -21,6 +21,7 @@ import type {
   ReplyState,
 } from "../../features/pendingReplies/types";
 import { MAX_REPLY_SCALARS } from "../../features/pendingReplies/types";
+import { isComposerSendKeystroke, useComposerSendKey } from "../../stores/composerSendKey";
 
 /** A controlled draft survives a virtualized message row being unmounted. */
 export function PendingReplyCard({
@@ -67,6 +68,7 @@ export function PendingReplyCard({
   onUseComposer?: () => void;
   onCloseRequest?: () => void;
 }) {
+  const sendKey = useComposerSendKey();
   const { t } = useTranslation("chat");
   const groupName = useId();
   const textId = useId();
@@ -383,11 +385,13 @@ export function PendingReplyCard({
         )
       }
       onKeyDown={(event) => {
-        // Ctrl+Enter, or ⌘+Enter on a Mac, sends the answer as it sends a message from the
-        // composer. While an input method is composing, its Enter stays with it.
+        // The same send key as the composer: Ctrl+Enter or ⌘+Enter always sends, and a bare
+        // Enter sends when the composer preference says so. While an input method is
+        // composing, its Enter stays with it.
         const native = event.nativeEvent as KeyboardEvent & { keyCode?: number };
         if (native.isComposing || native.keyCode === 229) return;
-        if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+        if (event.key !== "Enter") return;
+        if (!isComposerSendKeystroke(sendKey, event)) return;
         event.preventDefault();
         send();
       }}

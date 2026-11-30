@@ -64,6 +64,9 @@ export function VoicePanelInputBar({
   const showCaptureStatus = active || recordingFinishing;
   const primary = actions.find((action) => action.primary && !action.disabled);
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // An Enter that ends an input-method composition belongs to it, not to the action.
+    const native = event.nativeEvent as globalThis.KeyboardEvent & { keyCode?: number };
+    if (native.isComposing || native.keyCode === 229) return;
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || !primary) return;
     event.preventDefault();
     primary.onClick();

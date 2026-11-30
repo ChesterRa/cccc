@@ -3,7 +3,7 @@ import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { useComposerStore } from "../../stores/useComposerStore";
-import { COMPOSER_SEND_KEY_STORAGE_KEY } from "../../stores/composerSendKey";
+import { COMPOSER_SEND_KEY_STORAGE_KEY, setComposerSendKey } from "../../stores/composerSendKey";
 import { useGroupStore } from "../../stores";
 import type { LedgerEvent } from "../../types";
 import { ChatComposer } from "./ChatComposer";
@@ -388,8 +388,8 @@ it.each([undefined, "loading", "incomplete"] as const)(
 );
 
 describe("with Enter chosen as the send key", () => {
-  beforeEach(() => localStorage.setItem(COMPOSER_SEND_KEY_STORAGE_KEY, "enter"));
-  afterEach(() => localStorage.removeItem(COMPOSER_SEND_KEY_STORAGE_KEY));
+  beforeEach(() => setComposerSendKey("enter"));
+  afterEach(() => setComposerSendKey("mod_enter"));
 
   it("sends on a bare Enter and keeps Shift+Enter and Alt+Enter for new lines", async () => {
     const textarea = await render("hello");

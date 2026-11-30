@@ -6,6 +6,7 @@ import { Textarea } from "../../components/ui/textarea";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { chetRefusalText } from "./chetText";
 import type { ChetComposerProblem } from "./useChetConversation";
+import { isComposerSendKeystroke, useComposerSendKey } from "../../stores/composerSendKey";
 
 function Notice({
   tone,
@@ -62,6 +63,7 @@ export function ChetComposer({
   /** Voice controls placed beside Send. */
   voiceActions?: ReactNode;
 }) {
+  const sendKey = useComposerSendKey();
   const { t } = useTranslation("modals");
 
   let notice: ReactNode = null;
@@ -116,15 +118,19 @@ export function ChetComposer({
             rows={2}
             aria-label={t("chet.composer.inputLabel")}
             placeholder={t("chet.composer.placeholder")}
-            title={t("chet.composer.sendHint")}
+            title={
+              // The title mirrors the composer's send-key preference: Enter sends only
+              // when that preference is set, and the hint says so.
+              sendKey === "enter" ? t("chat:sendKeyEnter") : t("chet.composer.sendHint")
+            }
             onChange={(event) => onText(event.target.value)}
             onKeyDown={(event) => {
               const native = event.nativeEvent as KeyboardEvent & { keyCode?: number };
               if (native.isComposing || native.keyCode === 229) return;
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault();
-                onSend();
-              }
+              if (event.key !== "Enter") return;
+              if (!isComposerSendKeystroke(sendKey, event)) return;
+              event.preventDefault();
+              onSend();
             }}
           />
           <div className="flex min-w-0 flex-wrap items-center gap-2" data-chet-composer-actions>

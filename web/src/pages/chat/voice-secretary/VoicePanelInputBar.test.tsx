@@ -87,4 +87,22 @@ describe("VoicePanelInputBar", () => {
     expect(update).toHaveBeenCalledTimes(1);
     expect(ask).not.toHaveBeenCalled();
   });
+
+  it("leaves mod+Enter with the input method while composing", async () => {
+    const update = vi.fn();
+    await render({ actions: [{ key: "update", label: "Update", onClick: update, primary: true }] });
+    const field = host.querySelector("textarea")!;
+    const press = (init: KeyboardEventInit) =>
+      act(async () => {
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, ...init }),
+        );
+      });
+    await press({ isComposing: true });
+    // Safari can report an input method's confirming Enter by keyCode 229 alone.
+    await press({ keyCode: 229 } as KeyboardEventInit);
+    expect(update).not.toHaveBeenCalled();
+    await press({});
+    expect(update).toHaveBeenCalledTimes(1);
+  });
 });

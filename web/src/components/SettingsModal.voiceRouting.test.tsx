@@ -81,7 +81,7 @@ async function render(isOpen = true) {
   );
 }
 
-it("forwards the Analyst destination through settings and clears it for a normal gear visit", async () => {
+it("forwards the Analyst destination through settings and clears it for a call problem", async () => {
   useModalStore
     .getState()
     .openSettingsTarget({
@@ -93,25 +93,33 @@ it("forwards the Analyst destination through settings and clears it for a normal
   await render();
   await vi.waitFor(() => expect(voice.props?.analystRequest).toBeGreaterThan(0));
   expect(voice.props?.section).toBe("realtime");
-  await act(async () => useModalStore.getState().openCodexVoiceSettings());
+  await act(async () =>
+    useModalStore
+      .getState()
+      .openSettingsTarget({ scope: "global", tab: "voice", voiceSection: "realtime" }),
+  );
   expect(voice.props?.analystRequest).toBe(0);
   expect(voice.props?.section).toBe("realtime");
 });
 
-it("does not reuse the previous Analyst destination when a normal gear visit reopens settings", async () => {
-  useModalStore
-    .getState()
-    .openSettingsTarget({
-      scope: "global",
-      tab: "voice",
-      voiceSection: "realtime",
-      voiceAnalyst: true,
-    });
-  await render();
+it("opens Chet's Runtime tab from its gear, and the call preferences for a call problem", async () => {
   const visiblePanel = () => host.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
+  await act(async () => useModalStore.getState().openCodexVoiceSettings());
+  await render();
+  expect(voice.props?.section).toBe("realtime");
+  expect(voice.props?.analystRequest).toBeGreaterThan(0);
   await vi.waitFor(() => expect(visiblePanel().id).toContain("analyst"));
   await render(false);
-  await act(async () => useModalStore.getState().openCodexVoiceSettings());
+  await act(async () =>
+    useModalStore
+      .getState()
+      .openSettingsTarget({
+        scope: "global",
+        tab: "voice",
+        voiceSection: "realtime",
+        voiceAnalyst: false,
+      }),
+  );
   await render();
   expect(voice.props?.analystRequest).toBe(0);
   expect(visiblePanel().id).toContain("audio");

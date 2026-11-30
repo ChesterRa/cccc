@@ -307,7 +307,8 @@ export function VoiceAcpConsole({
                 if (
                   event.key === "Enter" &&
                   (event.ctrlKey || event.metaKey) &&
-                  !event.nativeEvent.isComposing
+                  !event.nativeEvent.isComposing &&
+                  (event.nativeEvent as KeyboardEvent & { keyCode?: number }).keyCode !== 229
                 ) {
                   event.preventDefault();
                   submit();

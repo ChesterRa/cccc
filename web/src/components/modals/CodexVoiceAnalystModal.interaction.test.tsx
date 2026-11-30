@@ -166,7 +166,7 @@ describe("CodexVoiceAnalystModal settings navigation", () => {
     await act(async () => root.unmount());
   });
 
-  it("opens the common realtime settings without starting or stopping the call", async () => {
+  it("opens Chet's Runtime settings from the gear without starting or stopping the call", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -190,8 +190,8 @@ describe("CodexVoiceAnalystModal settings navigation", () => {
       scope: "global",
       tab: "voice",
       voiceSection: "realtime",
+      voiceAnalyst: true,
     });
-    expect(useModalStore.getState().settingsTarget?.voiceAnalyst).toBeUndefined();
     expect(host.querySelector("[data-codex-voice-settings-panel]")).toBeNull();
     expect(voice.start).not.toHaveBeenCalled();
     expect(voice.disconnect).not.toHaveBeenCalled();
@@ -200,7 +200,7 @@ describe("CodexVoiceAnalystModal settings navigation", () => {
   });
 
   it.each(["", "codexVoiceAnalystRuntimeMissing"])(
-    "takes an Analyst setup problem directly to settings after error=%s without changing the gear",
+    "takes an Analyst setup problem directly to settings after error=%s, as the gear does",
     async (error) => {
       const host = document.createElement("div");
       document.body.append(host);
@@ -244,12 +244,54 @@ describe("CodexVoiceAnalystModal settings navigation", () => {
         voiceAnalyst: true,
       });
       await act(async () => buttonByLabel(host, "codexVoiceSettings").click());
-      expect(useModalStore.getState().settingsTarget?.voiceAnalyst).toBeUndefined();
+      expect(useModalStore.getState().settingsTarget?.voiceAnalyst).toBe(true);
       expect(voice.start).not.toHaveBeenCalled();
       expect(voice.disconnect).not.toHaveBeenCalled();
       await act(async () => root.unmount());
     },
   );
+
+  it("takes a problem that only blocks the call to the call preferences", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const voice = controller();
+    voice.phase = "idle";
+    voice.isEngaged = false;
+    voice.owned = false;
+    voice.readiness = {
+      ...voice.readiness!,
+      analyst_runtime_available: true,
+      realtime_credentials_available: false,
+    };
+    try {
+      await act(async () =>
+        root.render(
+          <CodexVoiceAnalystModal
+            isOpen
+            isDark={false}
+            isSmallScreen={false}
+            controller={voice}
+            chet={chetConversationStub()}
+            onClose={vi.fn()}
+          />,
+        ),
+      );
+      const warning = host.querySelector<HTMLButtonElement>('button[data-status-tone="warning"]');
+      expect(warning, "a blocked call shows its warning as a key").not.toBeNull();
+      await act(async () => warning!.click());
+      expect(useModalStore.getState().settingsTarget).toMatchObject({
+        scope: "global",
+        tab: "voice",
+        voiceSection: "realtime",
+        voiceAnalyst: false,
+      });
+      expect(voice.start).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
 
   it("remembers hiding only the optional ChatGPT voice login row", async () => {
     const preference = "cccc.chet.voiceLoginReminder.dismissed";
