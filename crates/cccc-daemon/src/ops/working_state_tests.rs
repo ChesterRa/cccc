@@ -378,6 +378,81 @@ mod terminal_output {
         assert!(state["pty_last_output_at"].is_string(), "{state:?}");
     }
 
+    /// Reports over OSC 7501, advancing to the next report when the test
+    /// creates the named file.
+    const PROGRAM_STATUS_STEPS: &str = "step() { while [ ! -f \"$1\" ]; do sleep 0.02; done; }; \
+        printf '\\033]7501;state=working:app=test\\033\\\\'; step blocked; \
+        printf '\\033]7501;state=blocked:kind=permission:msg=VHJ1c3QgdGhpcyBmb2xkZXI/\\007'; step done; \
+        printf '\\033]7501;state=done\\033\\\\'; step prompt; \
+        printf '\\033]133;A\\007'; exec sleep 30";
+
+    fn wait_for_state(
+        home: &HomeLayout,
+        actor: &Actor,
+        group_id: &str,
+        state: &str,
+    ) -> Map<String, Value> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let fields = fields(home, actor, group_id, true, "pty");
+            if fields["effective_working_state"] == state || Instant::now() >= deadline {
+                return fields;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn pty_program_status_reports_drive_working_state_and_mail_notices() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("init home");
+        let group_id = "g_program_status_working_state";
+        let _stop = start_terminal(group_id, temp.path(), PROGRAM_STATUS_STEPS);
+        let actor = custom_actor();
+        let ready =
+            || super::super::working_state::ready_for_mail_notice(&home, group_id, ACTOR_ID);
+        let session = cccc_runtime::status(group_id, ACTOR_ID).expect("session");
+        let session_ready = || {
+            super::super::agent_status::turn_ended_for_session(&home, group_id, ACTOR_ID, &session)
+        };
+
+        let working = wait_for_state(&home, &actor, group_id, "working");
+        assert_eq!(working["effective_working_state"], "working", "{working:?}");
+        assert_eq!(working["effective_working_reason"], "program_status");
+        assert_eq!(working["effective_status_source"], "program_status");
+        assert!(working["effective_blocked_kind"].is_null());
+        chrono::DateTime::parse_from_rfc3339(
+            working["effective_working_updated_at"]
+                .as_str()
+                .expect("report time"),
+        )
+        .expect("RFC 3339 report time");
+        assert!(!ready() && !session_ready());
+
+        std::fs::write(temp.path().join("blocked"), "").expect("advance");
+        let blocked = wait_for_state(&home, &actor, group_id, "blocked");
+        assert_eq!(blocked["effective_working_state"], "blocked", "{blocked:?}");
+        assert_eq!(blocked["effective_blocked_kind"], "permission");
+        assert_eq!(blocked["effective_status_message"], "Trust this folder?");
+        assert!(!ready() && !session_ready());
+
+        std::fs::write(temp.path().join("done"), "").expect("advance");
+        let done = wait_for_state(&home, &actor, group_id, "idle");
+        assert_eq!(done["effective_working_state"], "idle", "{done:?}");
+        assert_eq!(done["effective_working_reason"], "program_status");
+        assert!(done["effective_blocked_kind"].is_null());
+        assert!(done["effective_status_message"].is_null());
+        assert!(ready() && session_ready());
+
+        // A new shell prompt means the reporting program ended.
+        std::fs::write(temp.path().join("prompt"), "").expect("advance");
+        let ended = wait_for_state(&home, &actor, group_id, "waiting");
+        assert_unknown_state(&ended);
+        assert_eq!(ended["effective_status_source"], "none");
+        assert!(!ready() && !session_ready());
+    }
+
     #[test]
     fn antigravity_pty_projects_hook_working_and_idle_state_for_mail_notices() {
         let temp = tempfile::tempdir().expect("tempdir");

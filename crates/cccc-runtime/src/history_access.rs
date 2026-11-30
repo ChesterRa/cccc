@@ -1,5 +1,6 @@
 use crate::RuntimeError;
 use crate::output::HistoryPage;
+use crate::program_status::ProgramStatus;
 use crate::registry::{completed_history, lookup, with_session};
 use crate::session_history::OutputObservation;
 
@@ -78,6 +79,19 @@ pub fn last_output(
         .map_err(|_| RuntimeError::Poisoned)?
         .history_handle()
         .last_output()
+}
+
+/// What the live session's program last reported about itself over OSC 7501,
+/// or `None` before its first report. A new session starts without one.
+pub fn program_status(
+    group_id: &str,
+    actor_id: &str,
+) -> Result<Option<ProgramStatus>, RuntimeError> {
+    lookup(group_id, actor_id)?
+        .lock()
+        .map_err(|_| RuntimeError::Poisoned)?
+        .history_handle()
+        .program_status()
 }
 
 pub fn active_history_replay(

@@ -1,5 +1,6 @@
 use crate::RuntimeError;
 use crate::output::{HistoryPage, OutputBuffer};
+use crate::program_status::{ProgramStatus, ProgramStatusTracker};
 use crate::terminal_snapshot::TerminalStateMirror;
 use crate::transcript_archive::{HistoryConfig, TranscriptArchive};
 use std::sync::{Arc, Mutex, TryLockError};
@@ -33,6 +34,8 @@ pub struct OutputObservation {
 #[derive(Clone)]
 pub(crate) struct SessionHistory {
     state: Arc<Mutex<SessionHistoryState>>,
+    /// Kept apart from `state` so status reads never wait behind transcript I/O.
+    program_status: Arc<Mutex<ProgramStatusTracker>>,
     changes: watch::Sender<OutputState>,
 }
 
@@ -94,6 +97,7 @@ impl SessionHistory {
                 last_output: None,
                 startup_mirror_warning: false,
             })),
+            program_status: Arc::default(),
             changes,
         })
     }
@@ -126,7 +130,12 @@ impl SessionHistory {
             });
         }
         if !data.is_empty() {
-            state.last_output = Some((Instant::now(), SystemTime::now()));
+            let now = SystemTime::now();
+            state.last_output = Some((Instant::now(), now));
+            self.program_status
+                .lock()
+                .map_err(|_| RuntimeError::Poisoned)?
+                .process(data, now);
         }
         let responses = state.terminal.process(data);
         state.output.push(data);
@@ -269,6 +278,11 @@ impl SessionHistory {
     pub(crate) fn seal_output(&self) -> Result<(), RuntimeError> {
         let mut state = self.state.lock().map_err(|_| RuntimeError::Poisoned)?;
         state.accepting_output = false;
+        // The program that reported its status has ended with this launch.
+        self.program_status
+            .lock()
+            .map_err(|_| RuntimeError::Poisoned)?
+            .clear();
         self.changes.send_replace(OutputState {
             end_cursor: state.output.end_cursor(),
             closed: true,
@@ -290,6 +304,15 @@ impl SessionHistory {
             last_output_at: wall,
             quiet_for: at.elapsed(),
         }))
+    }
+
+    /// The latest root record the program reported over OSC 7501 in this
+    /// launch, or `None` before its first report and after it ended.
+    pub(crate) fn program_status(&self) -> Result<Option<ProgramStatus>, RuntimeError> {
+        self.program_status
+            .lock()
+            .map_err(|_| RuntimeError::Poisoned)
+            .map(|tracker| tracker.current())
     }
 
     pub(crate) fn bracketed_paste_enabled(&self) -> Result<bool, RuntimeError> {

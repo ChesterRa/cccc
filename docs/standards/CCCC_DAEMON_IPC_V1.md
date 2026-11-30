@@ -4663,6 +4663,73 @@ Process liveness or a last message timestamp MUST NOT establish idle state or
 its duration. Existing managed-session and Dots execution observations keep
 precedence over this fallback.
 
+##### Normalized agent status
+
+Every Actor projection (`actor_list`, `actor.activity`, Group runtime status)
+carries one runtime-agnostic status. Consumers (Web, MCP, IM) MUST be able to
+present it without knowing the Actor's runtime:
+
+```ts
+{
+  effective_working_state: "stopped" | "idle" | "working" | "waiting" | "blocked" | "error" | "unknown" | string;
+  effective_working_reason: string;           // the source's detail, e.g. "program_status"
+  effective_working_updated_at: string | null; // when the source last reported
+  effective_active_task_id: string | null;
+  effective_status_source: "managed_session" | "antigravity_hook" | "program_status" | "dots" | "none";
+  effective_blocked_kind: "permission" | "question" | "auth" | null; // only while blocked
+  effective_status_message: string | null;    // the agent's own one-line message
+  effective_progress: number | null;          // 0-100, only while working or blocked
+}
+```
+
+`effective_status_source="none"` means no structured source reported and the
+state is a conservative fallback (`stopped`, `pty_running_state_unknown`,
+`headless_running_state_unknown`, `runtime_owner_unavailable`). Any other source
+is authoritative: clients MUST NOT override it with terminal-output heuristics.
+A source's own state spelling outside the listed vocabulary is passed through
+verbatim. The daemon resolves the status in one place, in this precedence:
+
+1. not running: `stopped` / `runner_not_running`;
+2. a live managed session's state, or `managed_agent_session_pending` while it registers;
+3. a retained Antigravity PTY's lifecycle hook (`antigravity_hook`);
+4. the PTY program's own OSC 7501 report (`program_status`, below);
+5. `managed_agent_session_pending` for an Actor configured for a managed session;
+6. Dots event turns (`dots_event_turn` / `dots_state_unavailable`);
+7. `unknown` / `headless_running_state_unknown` for a headless surface, else
+   `waiting` / `pty_running_state_unknown`.
+
+The new normalized fields are additive. A client that predates them reads the
+same `effective_working_state` / `effective_working_reason` as before.
+
+##### PTY program status (OSC 7501)
+
+A program in a primary PTY MAY report its own state with the Program Status
+Protocol (`ESC ] 7501 ; <key=value>:<key=value>… ST`, ST being `ESC \` or
+BEL; specification: superlogical.com/rex/docs/build/program-status). This is
+the program's explicit self-report, not an inference from output; ordinary
+output still never establishes idle state. The runtime that holds the PTY (the
+session owner when one holds it) MUST:
+
+- answer the query `ESC ] 7501 ; ? ST` with exactly
+  `ESC ] 7501 ; ?:states=idle,working,done,blocked,error:kinds=permission,question,auth ESC \`,
+  without a browser attachment, within the per-read terminal response limit;
+- keep only the latest root record (a report without `id`); child records
+  (`id=…`) do not change it; `state=clear`, a new shell prompt
+  (`ESC ] 133 ; A`) or a full reset (`ESC c`) removes it;
+- discard a sequence over 4096 bytes, without a valid `state`, with a malformed
+  `id`, or whose base64 `msg`/`title` is not single-line UTF-8 text;
+- keep the record per PTY launch: a new launch starts without one, and it ends
+  with the launch's output.
+
+The projection maps `working` to `working`, `blocked` to `blocked` (with
+`effective_blocked_kind` and the decoded `msg` as `effective_status_message`),
+`idle` and `done` to `idle`, and `error` to `error`;
+`effective_working_reason="program_status"` and `effective_working_updated_at`
+is the time the runtime read the report. `progress` is exposed as
+`effective_progress`. The daemon reads the record through the owner's
+`terminal_read` with `read.kind="program_status"`; an owner that predates this
+read rejects it, and the Actor then has no program status.
+
 A primary PTY for a runtime with a startup input gate may publish
 `runtime_startup_input: { generation: string; manual_release?: true }` while its first automatic input
 is waiting for the native chat input region. The generation identifies the
@@ -7190,7 +7257,9 @@ earliest eligible deadline. New Mail does not reset it. Broadcast-like Mail
 remains visible in the Inbox but does not start an active runtime notice timer.
 
 An enabled running actor whose managed Runtime or existing Antigravity lifecycle
-binding positively reports idle may receive one content-free
+binding positively reports idle, or whose PTY program reports over OSC 7501 that
+its turn ended (`idle`, `done` or `error`; never `working` or `blocked`), may
+receive one content-free
 `system.notify(kind="mail_notice")` after
 `min(mail_notice_idle_after_seconds, mail_notice_after_seconds)`. When Mail is
 written while a concrete recipient reports idle, that notice is issued
@@ -7199,11 +7268,14 @@ tick, rather than after the idle delay or at the next tick; the write issues
 only Mail notices, and only for that Mail's recipients. Working or
 unknown Runtime states use `mail_notice_after_seconds`; native PTY output is not
 an idle detector. New Antigravity PTY launches skip lifecycle hook installation
-and launch binding and use ordinary Mail timing. A retained Antigravity PTY
+and launch binding; their idle state comes from OSC 7501 reports
+(`effective_working_reason="program_status"`). A retained Antigravity PTY
 with an existing matching binding can still report
 `effective_working_reason="antigravity_hook"` until the process restarts.
 Before PTY or managed submission, early Mail notices whose `deliver_by` deadline
-has not elapsed are withheld if the recipient is no longer idle. Zero for the
+has not elapsed are withheld if the recipient is no longer idle; for a PTY this
+recheck reads the hook binding or program status of the exact launch that would
+receive the notice. Zero for the
 idle delay disables this early notice, including
 the one issued as Mail is written; zero
 for the ordinary delay disables all Mail notices. Both timers retain the batch's

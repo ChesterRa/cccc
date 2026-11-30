@@ -6,6 +6,8 @@
   "working": "作業中",
   "waiting": "待機中",
   "stuck": "停止気味",
+  "blocked": "入力待ち",
+  "blockedKind": { "permission": "許可待ち", "question": "質問待ち", "auth": "サインインが必要" },
   "stopped": "停止済み",
   "statusUnknown": "状態不明",
   "custom": "カスタム",

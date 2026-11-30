@@ -159,6 +159,14 @@ impl TerminalQueryResponder {
     }
 
     fn finish_osc(&mut self, end_offset: usize, responses: &mut Vec<TerminalQueryResponse>) {
+        if crate::program_status::is_query_payload(&self.osc_payload)
+            && responses.len() < MAX_RESPONSES_PER_READ
+        {
+            responses.push(TerminalQueryResponse {
+                end_offset,
+                reply: TerminalQueryReply::Bytes(crate::program_status::QUERY_REPLY.to_vec()),
+            });
+        }
         append_color_query_responses(&self.osc_payload, end_offset, responses);
         self.reset();
     }
@@ -247,6 +255,27 @@ mod tests {
         assert!(
             responder
                 .process(b"\x1b]10;rgb:ffff/ffff/ffff\x1b\\\x1b]2;title\x07")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn answers_a_split_program_status_query_with_both_terminators() {
+        let mut responder = TerminalQueryResponder::default();
+        let reply = crate::program_status::QUERY_REPLY.to_vec();
+
+        assert!(responder.process(b"\x1b]7501").is_empty());
+        assert_eq!(
+            response_data(responder.process(b";?\x1b\\")),
+            std::slice::from_ref(&reply)
+        );
+        assert_eq!(
+            response_data(responder.process(b"\x1b]7501;?\x07")),
+            [reply]
+        );
+        assert!(
+            responder
+                .process(b"\x1b]7501;state=idle\x07\x1b]7501;??\x07")
                 .is_empty()
         );
     }

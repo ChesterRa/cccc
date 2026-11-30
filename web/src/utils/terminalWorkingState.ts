@@ -214,7 +214,17 @@ export type ActorWorkingStateInput = {
   runtime_state_source?: string;
   effective_working_state?: string;
   effective_working_reason?: string;
+  effective_status_source?: string;
 };
+
+/** True when a structured source (not a fallback) established the daemon's working state,
+ * so terminal output heuristics must not override it. */
+export function hasObservedWorkingState(actor: { effective_status_source?: string }): boolean {
+  const source = String(actor.effective_status_source || "")
+    .trim()
+    .toLowerCase();
+  return source !== "" && source !== "none";
+}
 
 /** Display state of an agent the daemon could not observe at all, because the process that
  * holds it was unavailable. Unlike the daemon's "unknown" turn state of a running agent, it
@@ -250,7 +260,8 @@ export function getActorDisplayWorkingState(
     effectiveRunner === "headless" ||
     stateSource === "managed_session" ||
     stateSource === "app_server" ||
-    workingReason === "antigravity_hook"
+    workingReason === "antigravity_hook" ||
+    hasObservedWorkingState(actor)
   ) {
     return backendState;
   }

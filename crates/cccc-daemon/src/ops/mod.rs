@@ -73,6 +73,7 @@ mod message_metadata;
 mod message_pins;
 mod messaging;
 pub(crate) use messaging::reply_crosses_groups;
+pub(crate) mod agent_status;
 mod messaging_inbox;
 mod messaging_query;
 mod messaging_query_status;

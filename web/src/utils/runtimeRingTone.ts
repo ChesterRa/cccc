@@ -31,6 +31,8 @@ export function getRuntimeRingTone(
     .toLowerCase();
   // The daemon could not observe this agent: neither running nor stopped.
   if (actorState === UNOBSERVABLE_WORKING_STATE) return "attention";
+  // The agent itself reported that it waits for the user.
+  if (isRunning && actorState === "blocked") return "attention";
   // Managed runtimes expose the current daemon-owned state. Task history can
   // retain an older outcome after recovery and must not override this ring.
   if (hasManagedRuntimeOutput(item.actor)) {

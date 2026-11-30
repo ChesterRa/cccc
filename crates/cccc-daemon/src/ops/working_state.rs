@@ -1,5 +1,5 @@
 use crate::session_owner::runtime as cccc_runtime;
-use cccc_contracts::{Actor, ActorRuntime, RunnerKind};
+use cccc_contracts::{Actor, RunnerKind};
 use cccc_core::HomeLayout;
 use serde_json::{Map, Value, json};
 
@@ -17,85 +17,10 @@ fn pty_output_observation(group_id: &str, actor_id: &str) -> (Value, Value) {
     (Value::String(last_output_at), json!(quiet_seconds))
 }
 
-fn live_antigravity_terminal(
-    group_id: &str,
-    actor_id: &str,
-) -> Option<cccc_runtime::SessionStatus> {
-    let status = cccc_runtime::status(group_id, actor_id).ok()?;
-    if !status.running {
-        return None;
-    }
-    #[cfg(unix)]
-    let launched_runtime = crate::session_owner::snapshot(group_id, actor_id)
-        .ok()
-        .flatten()
-        .and_then(|snapshot| snapshot.terminal_launch)
-        .or(status.launch)
-        .map(|launch| launch.runtime);
-    #[cfg(not(unix))]
-    let launched_runtime = status.launch.map(|launch| launch.runtime);
-    if launched_runtime.is_some_and(|runtime| runtime != ActorRuntime::Antigravity) {
-        return None;
-    }
-    Some(status)
-}
-
-pub(crate) fn antigravity_hook_idle_for_status(
-    home: &HomeLayout,
-    group_id: &str,
-    actor_id: &str,
-    status: &cccc_runtime::SessionStatus,
-) -> bool {
-    status.running
-        && cccc_core::antigravity_hook::read_live_state(
-            home,
-            group_id,
-            actor_id,
-            status.pid,
-            &status.started_at,
-        )
-        .is_some_and(|state| state.status == "idle")
-}
-
-/// True when a running Actor reports idle state through either a managed
-/// session or Antigravity's native lifecycle hooks, admitting early Mail
-/// notices without interrupting active work.
+/// True when a running Actor positively reports that its turn ended,
+/// admitting early Mail notices without interrupting active work.
 pub(crate) fn ready_for_mail_notice(home: &HomeLayout, group_id: &str, actor_id: &str) -> bool {
-    if super::local_headless::ready_for_mail_notice(group_id, actor_id) {
-        return true;
-    }
-    live_antigravity_terminal(group_id, actor_id)
-        .is_some_and(|status| antigravity_hook_idle_for_status(home, group_id, actor_id, &status))
-}
-
-fn live_antigravity_hook_state(
-    home: &HomeLayout,
-    group_id: &str,
-    actor_id: &str,
-    configured_runtime: ActorRuntime,
-) -> Option<cccc_core::antigravity_hook::HookState> {
-    let status = live_antigravity_terminal(group_id, actor_id)?;
-    #[cfg(unix)]
-    let launched_runtime = crate::session_owner::snapshot(group_id, actor_id)
-        .ok()
-        .flatten()
-        .and_then(|snapshot| snapshot.terminal_launch)
-        .or(status.launch)
-        .map(|launch| launch.runtime);
-    #[cfg(not(unix))]
-    let launched_runtime = status.launch.map(|launch| launch.runtime);
-    if configured_runtime != ActorRuntime::Antigravity
-        && launched_runtime != Some(ActorRuntime::Antigravity)
-    {
-        return None;
-    }
-    cccc_core::antigravity_hook::read_live_state(
-        home,
-        group_id,
-        actor_id,
-        status.pid,
-        &status.started_at,
-    )
+    super::agent_status::ready_for_mail_notice(home, group_id, actor_id)
 }
 
 pub fn runtime_actor_fields(
@@ -122,6 +47,10 @@ fn runtime_actor_snapshot(
             "effective_working_reason":"runtime_owner_unavailable",
             "effective_working_updated_at":null,
             "effective_active_task_id":null,
+            "effective_status_source":"none",
+            "effective_blocked_kind":null,
+            "effective_status_message":null,
+            "effective_progress":null,
             "runtime_observation_error":error.to_string()
         })
         .as_object()
@@ -152,110 +81,24 @@ pub(super) fn fields(
     running: bool,
     runner_effective: &str,
 ) -> Map<String, Value> {
-    let live_managed = super::local_headless::running(group_id, &actor.id);
-    let configured_managed = super::local_headless::uses_managed_session(actor);
-    let local_state = running
-        .then(|| super::local_headless::status(group_id, &actor.id))
-        .flatten();
-    let (state, reason, updated_at, active_task_id) = if !running {
-        (
-            "stopped".to_owned(),
-            "runner_not_running".to_owned(),
-            None,
-            None,
-        )
-    } else if let Some(local_state) = local_state {
-        (
-            local_state.status,
-            local_state.reason.unwrap_or_else(|| {
-                if runner_effective == "pty" {
-                    "managed_agent_session".to_owned()
-                } else {
-                    "provider_headless_session".to_owned()
-                }
-            }),
-            Some(local_state.updated_at),
-            local_state.task_id,
-        )
-    } else if live_managed {
-        (
-            "waiting".to_owned(),
-            "managed_agent_session_pending".to_owned(),
-            None,
-            None,
-        )
-    } else if runner_effective == "pty"
-        && let Some(hook) = live_antigravity_hook_state(home, group_id, &actor.id, actor.runtime)
-    {
-        (
-            hook.status,
-            "antigravity_hook".to_owned(),
-            Some(hook.updated_at),
-            None,
-        )
-    } else if configured_managed {
-        (
-            "waiting".to_owned(),
-            "managed_agent_session_pending".to_owned(),
-            None,
-            None,
-        )
-    } else if actor.runtime == ActorRuntime::ChatgptDots {
-        match super::runtime_state::actor_state(home, group_id, &actor.id) {
-            Ok(runtime) => (
-                if runtime["active_turn_id"]
-                    .as_str()
-                    .is_some_and(|id| !id.is_empty())
-                {
-                    "working"
-                } else {
-                    "waiting"
-                }
-                .to_owned(),
-                "dots_event_turn".to_owned(),
-                runtime["updated_at"].as_str().map(str::to_owned),
-                runtime["active_turn_id"]
-                    .as_str()
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_owned),
-            ),
-            Err(_) => (
-                "waiting".to_owned(),
-                "dots_state_unavailable".to_owned(),
-                None,
-                None,
-            ),
-        }
-    } else if runner_effective == "headless" {
-        // A running process alone proves neither an idle turn nor its age.
-        (
-            "unknown".to_owned(),
-            "headless_running_state_unknown".to_owned(),
-            None,
-            None,
-        )
-    } else {
-        (
-            "waiting".to_owned(),
-            "pty_running_state_unknown".to_owned(),
-            None,
-            None,
-        )
-    };
+    let status = super::agent_status::resolve(&super::agent_status::StatusQuery {
+        home,
+        actor,
+        group_id,
+        running,
+        runner_effective,
+    });
     let (pty_last_output_at, pty_quiet_seconds) = if running && runner_effective == "pty" {
         pty_output_observation(group_id, &actor.id)
     } else {
         (Value::Null, Value::Null)
     };
-
-    Map::from_iter([
+    let mut fields = Map::from_iter([
         ("idle_seconds".into(), Value::Null),
         ("runner_effective".into(), json!(runner_effective)),
-        ("effective_working_state".into(), json!(state)),
-        ("effective_working_reason".into(), json!(reason)),
-        ("effective_working_updated_at".into(), json!(updated_at)),
-        ("effective_active_task_id".into(), json!(active_task_id)),
         ("pty_last_output_at".into(), pty_last_output_at),
         ("pty_quiet_seconds".into(), pty_quiet_seconds),
-    ])
+    ]);
+    fields.extend(status.fields());
+    fields
 }

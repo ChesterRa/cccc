@@ -457,6 +457,10 @@ export function AgentTab({
     if (workingState === UNOBSERVABLE_WORKING_STATE) return t("statusUnknown");
     if (!isRunning) return t("stopped");
     if (workingState === "error") return t("common:error");
+    if (workingState === "blocked")
+      return actor.effective_blocked_kind
+        ? t(`blockedKind.${actor.effective_blocked_kind}`, { defaultValue: t("blocked") })
+        : t("blocked");
     if (workingState === "working" || workingState === "waiting" || workingState === "stuck")
       return t(workingState);
     return t("running");
@@ -480,6 +484,7 @@ export function AgentTab({
   // Why the status is what it is; the daemon's diagnostic names the next step when it
   // could not observe the agent.
   const runtimeStatusDetail = [
+    !isEventActor && actor.effective_status_message,
     !isEventActor && actor.effective_working_reason,
     !isEventActor && actor.runtime_observation_error,
   ]
@@ -798,7 +803,10 @@ export function AgentTab({
         ? runtimeStatusText
         : !isHeadless && connectionStatus !== "connected"
           ? t(connectionStatus === "disconnected" ? "connectionLost" : "chat:workView.connecting")
-          : workingState === "waiting" || workingState === "stuck" || workingState === "error"
+          : workingState === "waiting" ||
+              workingState === "blocked" ||
+              workingState === "stuck" ||
+              workingState === "error"
             ? runtimeStatusText
             : !isHeadless && terminalReady && !terminalWritable
               ? t("readOnlyConnection")

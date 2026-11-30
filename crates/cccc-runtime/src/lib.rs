@@ -15,6 +15,9 @@ mod manager;
 mod native_codex;
 pub mod process_children;
 pub mod process_recovery;
+mod program_status;
+#[cfg(test)]
+mod program_status_tests;
 pub use native_codex::{
     NativeCodexSessionInfo, NativeCodexSteerOutcome, native_codex_can_receive,
     native_codex_receive_state, native_codex_session_info, native_codex_try_steer,
@@ -67,7 +70,7 @@ pub use command_session::CommandSession;
 pub use executable::{prepare_pty_command, resolve_command_executable, resolve_executable_in_path};
 pub use history_access::{
     active_history_replay, active_history_since, bracketed_paste_enabled, clear, history,
-    history_since, last_output, retained_history, retained_history_tail,
+    history_since, last_output, program_status, retained_history, retained_history_tail,
 };
 pub use manager::{
     PtyHandoff, PtyHandoffReason, reap, release_startup_input, reset_exited_startup_input, resize,
@@ -87,6 +90,7 @@ pub use process_tree::{
     background_tokio_command, force_terminate_owned, owned_process_recovery_pending,
     run_process_watchdog_from_args,
 };
+pub use program_status::{ProgramBlockedKind, ProgramState, ProgramStatus};
 
 #[cfg(test)]
 crate::process_watchdog_test_entry!();

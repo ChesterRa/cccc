@@ -42,6 +42,7 @@ observe!(last_output() -> Option<OutputObservation>, super::protocol::TerminalRe
 observe!(bracketed_paste_enabled() -> bool, super::protocol::TerminalRead::BracketedPaste);
 observe!(attachment_writable(attachment_id: u64) -> bool, super::protocol::TerminalRead::Writable { attachment_id });
 observe!(terminal_size() -> (u16, u16), super::protocol::TerminalRead::Size);
+observe!(program_status() -> Option<ProgramStatus>, super::protocol::TerminalRead::ProgramStatus);
 
 macro_rules! change {
     ($name:ident ($($argument:ident : $kind:ty),*) -> $result:ty, $action:expr) => {

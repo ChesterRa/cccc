@@ -935,9 +935,29 @@ The global entry uses `cccc mcp` on the agent's PATH and inherits instance and
 agent identity, so different installations do not pin each other to one launcher.
 
 New Antigravity native PTY launches do not install lifecycle hooks into the
-user's global Antigravity hooks configuration and use the ordinary Mail notice
-delay. A retained PTY that already carries a matching hook binding continues
-reporting its hook state until its process restarts.
+user's global Antigravity hooks configuration. Antigravity reports its working,
+idle and blocked state through the OSC 7501 Program Status Protocol instead, so
+an idle report admits early Mail notices like any other PTY agent that speaks it.
+A retained PTY that already carries a matching hook binding continues reporting
+its hook state until its process restarts.
+
+### Terminal agents that report their own state (OSC 7501)
+
+Terminal agents that speak the Program Status Protocol (OSC 7501) report
+whether they are working, idle, done, blocked on a permission, question or
+sign-in, or failed, in their own terminal output. Claude Code (2.1.295 and
+later), Codex and Antigravity do; any other program that speaks it works the
+same way. CCCC answers the protocol's capability query for every terminal and
+shows the reported state without any configuration: the agent reads as working,
+idle or "needs input" (with the agent's own message), and an idle or finished
+agent receives early Mail notices just like an idle managed session. A blocked
+agent does not.
+
+The state belongs to one launch: a restarted agent starts without one, and a
+new shell prompt in the terminal clears it. Without these reports, terminal
+agents keep the conservative "waiting" state, because CCCC never infers idle
+from what a terminal prints. A managed session or Antigravity hook binding,
+when present, takes precedence over the terminal report.
 
 The complete CCCC bootstrap accompanies the first native task in one submission,
 including after a process restart. Antigravity allows a brief, cancellable

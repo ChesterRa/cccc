@@ -387,10 +387,24 @@ export type Actor = {
   /** The configured runtime or a retained running session uses a retired runtime. */
   runtime_retired?: true;
   idle_seconds?: number | null; // Legacy idle duration, independent of terminal output activity.
-  effective_working_state?: "stopped" | "idle" | "working" | "waiting" | "stuck" | string;
+  effective_working_state?:
+    | "stopped"
+    | "idle"
+    | "working"
+    | "waiting"
+    | "blocked"
+    | "stuck"
+    | string;
   effective_working_reason?: string;
   effective_working_updated_at?: string | null;
   effective_active_task_id?: string | null;
+  /** Source of the working state: "managed_session", "antigravity_hook", "program_status", "dots" or "none" (a fallback). */
+  effective_status_source?: string;
+  /** While blocked: "permission", "question" or "auth". */
+  effective_blocked_kind?: string | null;
+  /** The agent's own one-line status message, when it reported one. */
+  effective_status_message?: string | null;
+  effective_progress?: number | null;
   /** Set when the daemon could not observe this agent ("unknown" working state, no `running`). */
   runtime_observation_error?: string;
   command?: string[];
@@ -722,10 +736,24 @@ export type ActorRuntimeState = {
   runner_effective?: string;
   running?: boolean;
   idle_seconds?: number | null;
-  effective_working_state?: "stopped" | "idle" | "working" | "waiting" | "stuck" | string;
+  effective_working_state?:
+    | "stopped"
+    | "idle"
+    | "working"
+    | "waiting"
+    | "blocked"
+    | "stuck"
+    | string;
   effective_working_reason?: string;
   effective_working_updated_at?: string | null;
   effective_active_task_id?: string | null;
+  /** Source of the working state: "managed_session", "antigravity_hook", "program_status", "dots" or "none" (a fallback). */
+  effective_status_source?: string;
+  /** While blocked: "permission", "question" or "auth". */
+  effective_blocked_kind?: string | null;
+  /** The agent's own one-line status message, when it reported one. */
+  effective_status_message?: string | null;
+  effective_progress?: number | null;
 };
 
 export type RuntimeInfo = {

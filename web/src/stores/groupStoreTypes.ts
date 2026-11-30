@@ -118,6 +118,10 @@ export interface GroupState {
       effective_working_reason?: string;
       effective_working_updated_at?: string | null;
       effective_active_task_id?: string | null;
+      effective_status_source?: string;
+      effective_blocked_kind?: string | null;
+      effective_status_message?: string | null;
+      effective_progress?: number | null;
       runtime_session_status?: string | null;
       runtime_session_resume_eligible?: boolean | null;
       runtime_session_last_resume_error?: string | null;

@@ -682,6 +682,8 @@ export const useGroupStore = create<GroupState>((set, get) => ({
             !!u && Object.prototype.hasOwnProperty.call(u, "runtime_session_resume_eligible");
           const hasRuntimeSessionLastResumeError =
             !!u && Object.prototype.hasOwnProperty.call(u, "runtime_session_last_resume_error");
+          const hasNormalizedStatus =
+            !!u && Object.prototype.hasOwnProperty.call(u, "effective_status_source");
           if (
             u &&
             (a.idle_seconds !== (u.idle_seconds ?? null) ||
@@ -690,6 +692,11 @@ export const useGroupStore = create<GroupState>((set, get) => ({
               a.effective_working_reason !== u.effective_working_reason ||
               a.effective_working_updated_at !== (u.effective_working_updated_at ?? null) ||
               a.effective_active_task_id !== (u.effective_active_task_id ?? null) ||
+              (hasNormalizedStatus &&
+                (a.effective_status_source !== u.effective_status_source ||
+                  (a.effective_blocked_kind ?? null) !== (u.effective_blocked_kind ?? null) ||
+                  (a.effective_status_message ?? null) !== (u.effective_status_message ?? null) ||
+                  (a.effective_progress ?? null) !== (u.effective_progress ?? null))) ||
               (hasRuntimeSessionStatus &&
                 (a.runtime_session_status ?? null) !== (u.runtime_session_status ?? null)) ||
               (hasRuntimeSessionResumeEligible &&
@@ -709,6 +716,15 @@ export const useGroupStore = create<GroupState>((set, get) => ({
               effective_working_reason: u.effective_working_reason,
               effective_working_updated_at: u.effective_working_updated_at ?? null,
               effective_active_task_id: u.effective_active_task_id ?? null,
+              // The normalized status fields arrive together from daemons that publish them.
+              ...(hasNormalizedStatus
+                ? {
+                    effective_status_source: u.effective_status_source,
+                    effective_blocked_kind: u.effective_blocked_kind ?? null,
+                    effective_status_message: u.effective_status_message ?? null,
+                    effective_progress: u.effective_progress ?? null,
+                  }
+                : {}),
               // Present only while the daemon cannot observe the agent; cleared otherwise.
               runtime_observation_error: u.runtime_observation_error,
               ...(hasRuntimeSessionStatus

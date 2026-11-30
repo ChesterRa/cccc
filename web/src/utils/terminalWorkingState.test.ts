@@ -67,6 +67,27 @@ describe("terminal working state", () => {
     ).toBe("working");
   });
 
+  it("keeps a state the agent reported itself over terminal output heuristics", () => {
+    const now = Date.now();
+    const reported = (state: string, source: string) => ({
+      running: true,
+      runner: "pty",
+      effective_working_state: state,
+      effective_working_reason: source === "none" ? "pty_running_state_unknown" : "program_status",
+      effective_status_source: source,
+    });
+    const working = { kind: "working_output" as const, updatedAt: now };
+    const prompt = { kind: "idle_prompt" as const, updatedAt: now };
+    expect(getActorDisplayWorkingState(reported("idle", "program_status"), working, now)).toBe(
+      "idle",
+    );
+    expect(getActorDisplayWorkingState(reported("blocked", "program_status"), prompt, now)).toBe(
+      "blocked",
+    );
+    // A fallback state still yields to what the terminal shows.
+    expect(getActorDisplayWorkingState(reported("waiting", "none"), working, now)).toBe("working");
+  });
+
   it("detects a prompt when a terminal status line follows it", () => {
     expect(
       isTerminalPromptVisible(

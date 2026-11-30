@@ -284,7 +284,7 @@ pub(super) fn process_batch_tracked(
     }
     let events = jobs.iter().map(|job| job.event.clone()).collect::<Vec<_>>();
     if crate::ops::local_headless::held_batch(&events, chrono::Utc::now())
-        && !crate::ops::working_state::antigravity_hook_idle_for_status(
+        && !crate::ops::agent_status::turn_ended_for_session(
             &job.home,
             &current_group.group_id,
             &current_actor.id,
@@ -374,7 +374,7 @@ pub(super) fn process_batch_tracked(
     // Recheck immediately before writing: startup input-mode / settle waits can
     // span seconds during which PreInvocation may transition the Actor to working.
     if crate::ops::local_headless::held_batch(&events, chrono::Utc::now())
-        && !crate::ops::working_state::antigravity_hook_idle_for_status(
+        && !crate::ops::agent_status::turn_ended_for_session(
             &job.home,
             &current_group.group_id,
             &current_actor.id,
@@ -435,7 +435,7 @@ fn process_owned_pty_batch(
 ) -> BatchOutcome {
     let events = jobs.iter().map(|job| job.event.clone()).collect::<Vec<_>>();
     if crate::ops::local_headless::held_batch(&events, chrono::Utc::now())
-        && !crate::ops::working_state::antigravity_hook_idle_for_status(
+        && !crate::ops::agent_status::turn_ended_for_session(
             home,
             &group.group_id,
             &actor.id,

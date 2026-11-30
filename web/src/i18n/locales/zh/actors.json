@@ -6,6 +6,8 @@
   "working": "工作中",
   "waiting": "等待中",
   "stuck": "卡住了",
+  "blocked": "等待输入",
+  "blockedKind": { "permission": "等待授权", "question": "等待回答", "auth": "需要登录" },
   "stopped": "已停止",
   "statusUnknown": "状态未知",
   "custom": "自定义",

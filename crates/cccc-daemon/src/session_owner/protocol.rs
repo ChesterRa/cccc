@@ -291,6 +291,9 @@ pub(super) enum TerminalRead {
     /// The PTY's `(cols, rows)`, which every attachment shows. An older owner
     /// rejects it, and callers then report no size.
     Size,
+    /// The program's latest OSC 7501 self-report. An older owner rejects it,
+    /// and callers then report no program status.
+    ProgramStatus,
 }
 
 #[derive(Serialize, Deserialize)]

@@ -718,6 +718,40 @@ describe("useGroupStore actors fetch policy", () => {
     ]);
   });
 
+  it("updateActorActivity follows a blocked kind and message the agent reported", () => {
+    const reported = (kind: string | null, message: string | null) => ({
+      id: "peer-1",
+      running: true,
+      idle_seconds: null,
+      effective_working_state: "blocked",
+      effective_working_reason: "program_status",
+      effective_working_updated_at: "2026-11-30T00:00:00Z",
+      effective_active_task_id: null,
+      effective_status_source: "program_status",
+      effective_blocked_kind: kind,
+      effective_status_message: message,
+      effective_progress: null,
+    });
+    useGroupStore.setState({ actors: [{ id: "peer-1", running: true }] });
+
+    useGroupStore.getState().updateActorActivity([reported("auth", "Sign in required")], "g-demo");
+    expect(useGroupStore.getState().actors[0]).toMatchObject({
+      effective_working_state: "blocked",
+      effective_status_source: "program_status",
+      effective_blocked_kind: "auth",
+      effective_status_message: "Sign in required",
+    });
+
+    // Only the kind and message change; the state and reason stay the same.
+    useGroupStore
+      .getState()
+      .updateActorActivity([reported("permission", "Trust this folder?")], "g-demo");
+    expect(useGroupStore.getState().actors[0]).toMatchObject({
+      effective_blocked_kind: "permission",
+      effective_status_message: "Trust this folder?",
+    });
+  });
+
   it("updateActorActivity merges internal runtime actor state", () => {
     useGroupStore.setState({
       selectedGroupId: "g-demo",

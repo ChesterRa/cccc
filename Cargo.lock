@@ -834,6 +834,7 @@ dependencies = [
 name = "cccc-pair-runtime"
 version = "0.4.63"
 dependencies = [
+ "base64 0.22.1",
  "cccc-pair-contracts",
  "cccc-windows-process",
  "dunce",

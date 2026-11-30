@@ -761,7 +761,7 @@ impl Backend {
                         }
                     }
                     if crate::ops::local_headless::held_batch(&events, chrono::Utc::now())
-                        && !crate::ops::working_state::antigravity_hook_idle_for_status(
+                        && !crate::ops::agent_status::turn_ended_for_session(
                             home,
                             &group.group_id,
                             &actor.id,
@@ -1188,6 +1188,7 @@ impl Backend {
                 cccc_runtime::attachment_writable(group, id, attachment_id).map(json)
             }
             TerminalRead::Size => cccc_runtime::terminal_size(group, id).map(json),
+            TerminalRead::ProgramStatus => cccc_runtime::program_status(group, id).map(json),
         };
         value.map_err(runtime_failure)
     }
