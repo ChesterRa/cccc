@@ -68,6 +68,7 @@ interface ModalState {
     voiceSection?: "secretary" | "realtime";
     voiceAudio?: boolean;
     voiceAnalyst?: boolean;
+    checkRelease?: boolean;
     nonce: number;
   } | null;
 
@@ -83,6 +84,7 @@ interface ModalState {
     voiceSection?: "secretary" | "realtime";
     voiceAudio?: boolean;
     voiceAnalyst?: boolean;
+    checkRelease?: boolean;
   }) => void;
   clearSettingsTarget: () => void;
   openCodexVoiceSettings: () => void;
@@ -164,6 +166,7 @@ export const useModalStore = create<ModalState>((set) => ({
         voiceSection: target.voiceSection,
         voiceAudio: target.voiceAudio,
         voiceAnalyst: target.voiceAnalyst,
+        checkRelease: target.checkRelease,
         nonce: Date.now(),
       },
     })),

@@ -101,6 +101,27 @@ pub struct UpdateStatus {
     pub installation: String,
     /// The latest attended update's recorded result, if there is one.
     pub last: Option<LastUpdate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automatic: Option<AutomaticUpdateStatus>,
+}
+
+/// The instance's scheduled check and the notice it currently offers.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct AutomaticUpdateStatus {
+    pub enabled: bool,
+    pub disabled_by_environment: bool,
+    pub notice: Option<ReleaseNotice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ReleaseNotice {
+    pub version: String,
+    pub release_notes_url: String,
+}
+
+pub enum AutomaticUpdateAction {
+    SetEnabled(bool),
+    Dismiss(String),
 }
 
 /// An attended update's result as the host recorded it, with the agents it
@@ -279,6 +300,21 @@ pub trait UpdateChecker: Send + Sync {
     fn status(&self) -> UpdateStatus;
 
     fn check(&self, scope: UpdateCheckScope) -> Pin<Box<dyn Future<Output = UpdateCheck> + Send>>;
+
+    /// Only a serving Web keeps its automatic check running.
+    fn set_serving(&self, _serving: bool) {}
+
+    fn automatic(
+        &self,
+        _action: AutomaticUpdateAction,
+    ) -> Pin<Box<dyn Future<Output = Result<AutomaticUpdateStatus, UpdateRejection>> + Send>> {
+        Box::pin(async {
+            Err(UpdateRejection {
+                code: "automatic_update_unavailable".into(),
+                message: "Automatic update checks are unavailable in this installation".into(),
+            })
+        })
+    }
 }
 
 pub type UpdateCheckHook = Arc<dyn UpdateChecker>;

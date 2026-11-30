@@ -45,6 +45,47 @@ export interface UpdateStatus {
   /** standalone, pip, unmanaged or unrecognized. */
   installation: string;
   last: LastUpdate | null;
+  automatic?: AutomaticUpdateStatus;
+}
+
+export interface ReleaseNotice {
+  version: string;
+  release_notes_url: string;
+}
+
+export interface AutomaticUpdateStatus {
+  enabled: boolean;
+  disabled_by_environment: boolean;
+  notice: ReleaseNotice | null;
+}
+
+const automaticListeners = new Set<(status: AutomaticUpdateStatus) => void>();
+
+export function onAutomaticUpdateChange(listener: (status: AutomaticUpdateStatus) => void) {
+  automaticListeners.add(listener);
+  return () => {
+    automaticListeners.delete(listener);
+  };
+}
+
+async function changeAutomaticUpdate(path: string, method: string, body: object) {
+  const response = await apiJson<{ automatic: AutomaticUpdateStatus }>(path, {
+    method,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (response.ok && response.result.automatic) {
+    for (const listener of automaticListeners) listener(response.result.automatic);
+  }
+  return response;
+}
+
+export function setAutomaticUpdateCheck(enabled: boolean) {
+  return changeAutomaticUpdate("/api/v1/update/automatic", "PUT", { enabled });
+}
+
+export function dismissReleaseNotice(version: string) {
+  return changeAutomaticUpdate("/api/v1/update/notice/dismiss", "POST", { version });
 }
 
 /** Why agents cannot keep running through a restart, for one member or for all of them. */

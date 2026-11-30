@@ -79,8 +79,9 @@ async fn both_update_channels_work_when_the_releases_api_is_rate_limited() {
         assert_eq!(
             fetch_channel_version(&client, &url, "ChesterRa/cccc", channel)
                 .await
-                .expect("static discovery"),
-            expected
+                .expect("static discovery")
+                .as_deref(),
+            Some(expected)
         );
     }
     let requests = task.await.expect("server");
@@ -97,6 +98,38 @@ async fn both_update_channels_work_when_the_releases_api_is_rate_limited() {
         RELEASE_INDEX_URL
     );
     assert!(!RELEASE_INDEX_URL.contains("api.github.com"));
+}
+
+#[test]
+fn an_explicit_empty_rc_channel_differs_from_invalid_release_data() {
+    let mut value = index();
+    value["channels"]["rc"] = serde_json::Value::Null;
+    assert_eq!(
+        index_channel_version(&value, "ChesterRa/cccc", ReleaseChannelArg::Rc)
+            .expect("empty RC channel"),
+        None
+    );
+    value["channels"]["stable"] = serde_json::Value::Null;
+    assert!(index_channel_version(&value, "ChesterRa/cccc", ReleaseChannelArg::Stable).is_err());
+}
+
+#[test]
+fn any_custom_discovery_or_download_source_disables_scheduled_checks() {
+    assert!(official_release_source(|_| None));
+    for (name, value) in [
+        ("CCCC_GITHUB_REPOSITORY", "someone/fork"),
+        (
+            "CCCC_RELEASE_INDEX_URL",
+            "https://mirror.example/releases.json",
+        ),
+        ("CCCC_RELEASE_BASE_URL", "https://mirror.example/releases"),
+        ("CCCC_RELEASE_TAG_PREFIX", "version-"),
+    ] {
+        assert!(
+            !official_release_source(|key| (name == key).then(|| value.into())),
+            "{name}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -144,7 +177,7 @@ fn wrong_repository_schema_channel_and_version_are_rejected() {
             index_channel_version(&value, "ChesterRa/cccc", ReleaseChannelArg::Stable).is_err()
         );
     }
-    for rc in [serde_json::Value::Null, json!("1.3.0"), json!("1.3.0-01")] {
+    for rc in [json!(1), json!("1.3.0"), json!("1.3.0-01")] {
         let mut value = index();
         value["channels"]["rc"] = rc;
         assert!(index_channel_version(&value, "ChesterRa/cccc", ReleaseChannelArg::Rc).is_err());

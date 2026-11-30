@@ -159,9 +159,10 @@ export function AppHeader({
   );
   return (
     <header
-      className={`@container/group-header absolute inset-x-0 top-0 z-20 flex h-[48px] shrink-0 items-center px-[12px] glass-header transition-transform duration-150 motion-reduce:transition-none md:relative md:inset-auto md:h-11 md:px-3 ${mobileReadingHidden ? "pointer-events-none -translate-y-full" : ""}`}
+      className={`@container/group-header fixed inset-x-0 top-[var(--app-mobile-header-top)] z-20 flex h-[var(--app-mobile-header-height)] shrink-0 items-center px-[12px] pt-[var(--app-mobile-header-inset)] glass-header transition-transform duration-150 motion-reduce:transition-none md:relative md:inset-auto md:h-11 md:px-3 md:pt-0 ${mobileReadingHidden ? "pointer-events-none" : ""}`}
       inert={mobileReadingHidden || undefined}
       aria-hidden={mobileReadingHidden || undefined}
+      data-app-header
       data-mobile-reading-hidden={mobileReadingHidden || undefined}
       style={
         mobileReadingOverlay

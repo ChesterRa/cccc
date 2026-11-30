@@ -60,9 +60,14 @@ fn process_recovery_requires_an_administrator_for_reads_and_changes() {
 
 #[test]
 fn attended_update_requires_an_administrator() {
-    for method in [Method::GET, Method::POST] {
-        assert!(requires_admin(&method, "/api/v1/update/start"));
-        assert!(!is_public(&method, "/api/v1/update/start"));
+    for (method, path) in [
+        (Method::GET, "/api/v1/update/status"),
+        (Method::POST, "/api/v1/update/start"),
+        (Method::PUT, "/api/v1/update/automatic"),
+        (Method::POST, "/api/v1/update/notice/dismiss"),
+    ] {
+        assert!(requires_admin(&method, path));
+        assert!(!is_public(&method, path));
     }
 }
 

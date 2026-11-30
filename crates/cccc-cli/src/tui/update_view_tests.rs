@@ -7,7 +7,7 @@ use cccc_web::{
     KeepPreview, KeepRefusal, LocalBuild, LocalCandidate, UpdateCheck, UpdateCheckScope,
     UpdateMode, UpdateRequest, UpdateSource,
 };
-use crossterm::event::{Event, KeyCode, KeyEvent};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use std::time::Instant;
@@ -42,6 +42,40 @@ fn reads(app: &App, text: &str) -> bool {
     let rows = rows(app);
     let lines = rows.iter().map(|row| row.trim()).collect::<Vec<_>>();
     lines.join(" ").contains(text)
+}
+
+#[test]
+fn scheduled_release_renders_at_idle_and_escape_keeps_its_other_actions() {
+    let mut context = context();
+    context.version = "0.4.63";
+    let mut app = App::new(context, running());
+    app.scheduled_release = Some(cccc_web::ReleaseNotice {
+        version: "0.4.64".into(),
+        release_notes_url: "https://github.com/ChesterRa/cccc/releases/tag/v0.4.64".into(),
+    });
+    let message = "CCCC 0.4.64 available   /update   Esc dismiss";
+    let before = rows(&app).join("\n");
+    assert!(before.contains(message));
+    press(&mut app, KeyCode::Char('/'));
+    assert!(!shows(&app, message));
+    assert_eq!(press(&mut app, KeyCode::Esc), None);
+    assert!(app.input.is_empty());
+    app.notice = Some(Notice::Info("Action finished".into()));
+    assert!(!shows(&app, message));
+    assert_eq!(press(&mut app, KeyCode::Esc), None);
+    assert!(app.notice.is_none());
+    assert_eq!(
+        press(&mut app, KeyCode::Esc),
+        Some(Effect::Update(UpdateCommand::Dismiss {
+            version: "0.4.64".into()
+        }))
+    );
+    let held = KeyEvent::new_with_kind(KeyCode::Esc, KeyModifiers::NONE, KeyEventKind::Repeat);
+    assert_eq!(app.handle(Event::Key(held)), None);
+    app.scheduled_release = None;
+    let after = rows(&app).join("\n");
+    assert!(!after.contains(message));
+    println!("Update notice\n{before}\nAfter dismissal\n{after}");
 }
 
 fn newer() -> UpdateCheck {

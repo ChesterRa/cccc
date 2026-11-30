@@ -663,7 +663,13 @@ pub(super) fn notice_line(app: &App, theme: Theme, width: usize) -> Option<Line<
                 theme.dim(),
             )
         }
-        (None, _) => return None,
+        (None, _) => (
+            format!(
+                "CCCC {} available   /update   Esc dismiss",
+                app.release_notice()?.version
+            ),
+            theme.dim(),
+        ),
     };
     Some(Line::styled(
         format!(" {}", text::fit(&message, room)),

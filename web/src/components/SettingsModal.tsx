@@ -2,7 +2,7 @@
 import { GroupConnectionsPanel } from "../features/connect/GroupConnectionsControl";
 import { ExistingSessionsHint } from "../features/connect/ExistingSessionsHint";
 import { canOpenExistingSessions } from "../features/connect/existingSessionsAccess";
-import { lazy, Suspense, useState, useEffect, useRef, useMemo } from "react";
+import { lazy, Suspense, useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { GroupDoc, GroupSettings, WebAccessSession } from "../types";
 import * as api from "../services/api";
@@ -155,8 +155,13 @@ export function SettingsModal({
   }>();
   const settingsTarget = useModalStore((state) => state.settingsTarget);
   const clearSettingsTarget = useModalStore((state) => state.clearSettingsTarget);
+  const [releaseCheckRequest, setReleaseCheckRequest] = useState(0);
+  const consumeReleaseCheck = useCallback(() => setReleaseCheckRequest(0), []);
   useEffect(() => {
-    if (!isOpen) setWebModelFocusTarget(undefined);
+    if (!isOpen) {
+      setWebModelFocusTarget(undefined);
+      setReleaseCheckRequest(0);
+    }
   }, [isOpen]);
 
   // Delivery settings state
@@ -500,6 +505,7 @@ export function SettingsModal({
 
   useEffect(() => {
     if (!isOpen || !settingsTarget) return;
+    if (settingsTarget.checkRelease && !globalSettingsEnabled) return;
     if (!voiceBeforeLeave.current()) {
       clearSettingsTarget();
       return;
@@ -511,6 +517,11 @@ export function SettingsModal({
           ? "group"
           : "";
     const nextTab = String(settingsTarget.tab || "").trim();
+    setReleaseCheckRequest(
+      settingsTarget.checkRelease && nextScope === "global" && nextTab === "update"
+        ? settingsTarget.nonce
+        : 0,
+    );
     if (nextScope === "global") {
       setScope("global");
       setAccountReturnToWebAccess(false);
@@ -535,7 +546,7 @@ export function SettingsModal({
         : undefined,
     );
     clearSettingsTarget();
-  }, [clearSettingsTarget, isOpen, settingsTarget]);
+  }, [clearSettingsTarget, globalSettingsEnabled, isOpen, settingsTarget]);
 
   const groupTabs: { id: GroupTabId; label: string }[] = [
     { id: "guidance", label: t("tabs.guidance") },
@@ -921,7 +932,11 @@ export function SettingsModal({
                 )}
 
                 {activeTab === "update" && (
-                  <UpdateTab isActive={scope === "global" && activeTab === "update"} />
+                  <UpdateTab
+                    isActive={scope === "global" && activeTab === "update"}
+                    releaseCheckRequest={releaseCheckRequest}
+                    onReleaseCheckConsumed={consumeReleaseCheck}
+                  />
                 )}
 
                 {activeTab === "developer" && (

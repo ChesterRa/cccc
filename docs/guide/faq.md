@@ -92,6 +92,23 @@ Newer `cccc update --check` queries the release index and reports current and
 latest versions. Older clients only display local installation information;
 upgrading server-side metadata cannot change that already installed code.
 
+Starting in CCCC 0.4.63, official builds check the public release index about
+once a day while serving the normal Web interface. The Web and terminal
+interface share one check and one dismissible notice per CCCC instance.
+Choose **View update** in the Web or run `/update` in the terminal interface
+to check again and review the available action. In-place updates from these
+screens download the selected release after you confirm. For a pip
+installation, the update page gives the command to run in the owning Python
+environment.
+
+Scheduled checks follow the installed release channel. Pre-release
+installations receive notices for newer release candidates. To check for a
+stable release explicitly, use `cccc update --check --channel stable`.
+
+Turn off **Check for updates automatically** in **Settings → Update**, or
+start CCCC with `CCCC_DISABLE_UPDATE_CHECK=1`. Manual checks remain available.
+Development builds, CI and read-only exhibit mode skip scheduled checks.
+
 ### Why does `cccc` still start an older installation after an upgrade?
 
 CCCC does not delete commands owned by another Python environment or installer.

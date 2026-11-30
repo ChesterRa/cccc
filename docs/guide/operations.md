@@ -261,9 +261,11 @@ python -m pip install -U "cccc-pair>=0.4.36"
 ```
 
 To update from CCCC itself, open **Settings > This instance > Update** in the Web, or
-type `/update` in the terminal interface that `cccc` starts. CCCC looks for a newer
-release only when asked. It shows the installed and latest versions with a link to the
-release notes, and says so when the check fails. On Linux and Apple Silicon Macs,
+type `/update` in the terminal interface that `cccc` starts. Official builds
+serving the normal Web interface check for releases about once a day. You can
+turn off scheduled checks in the Web's Update settings. A manual check shows
+the installed and latest versions with a link to the release notes, or reports
+that the check failed. On Linux and Apple Silicon Macs,
 when the website installer installed CCCC and the `cccc` or `cccc web` that
 serves this Web also started its daemon, select **Update now** in the Web and
 choose how to handle your agents.

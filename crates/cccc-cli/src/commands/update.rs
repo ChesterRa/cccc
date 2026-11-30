@@ -16,6 +16,7 @@ mod check;
 pub(crate) use check::Installation;
 pub(crate) use check::{CheckOutcome, Latest, Status, pip_command};
 
+const RELEASE_REPOSITORY: &str = "ChesterRa/cccc";
 const RELEASE_INDEX_URL: &str = "https://chesterra.github.io/cccc/releases.json";
 const RELEASE_INDEX_MAX_BYTES: usize = 16 * 1024;
 
@@ -105,7 +106,7 @@ pub(crate) const fn channel_name(channel: ReleaseChannelArg) -> &'static str {
 
 async fn latest_channel_version(channel: ReleaseChannelArg) -> Result<String> {
     let repository =
-        std::env::var("CCCC_GITHUB_REPOSITORY").unwrap_or_else(|_| "ChesterRa/cccc".into());
+        std::env::var("CCCC_GITHUB_REPOSITORY").unwrap_or_else(|_| RELEASE_REPOSITORY.into());
     if repository.split('/').count() != 2
         || repository.split('/').any(str::is_empty)
         || repository.bytes().any(|byte| {
@@ -116,17 +117,55 @@ async fn latest_channel_version(channel: ReleaseChannelArg) -> Result<String> {
     }
     let index_url = std::env::var("CCCC_RELEASE_INDEX_URL").ok();
     let url = release_index_url(&repository, index_url.as_deref())?;
-    let client = reqwest::Client::builder()
+    fetch_channel_version(&release_index_client()?, &url, &repository, channel)
+        .await?
+        .with_context(|| {
+            format!(
+                "no complete CCCC {} release is published in the index",
+                channel_name(channel)
+            )
+        })
+}
+
+fn release_index_client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
-        .build()?;
-    fetch_channel_version(&client, &url, &repository, channel).await
+        .build()?)
+}
+
+pub(crate) fn uses_official_release_source() -> bool {
+    official_release_source(|variable| std::env::var_os(variable))
+}
+
+fn official_release_source(read: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    let matches = |variable, expected| read(variable).is_none_or(|value| value == expected);
+    matches("CCCC_GITHUB_REPOSITORY", RELEASE_REPOSITORY)
+        && matches("CCCC_RELEASE_INDEX_URL", RELEASE_INDEX_URL)
+        && matches(
+            "CCCC_RELEASE_BASE_URL",
+            "https://github.com/ChesterRa/cccc/releases",
+        )
+        && matches("CCCC_RELEASE_TAG_PREFIX", "v")
+}
+
+/// A scheduled check only reads the official index. An empty RC channel is a valid answer.
+pub(crate) async fn check_official_release(channel: ReleaseChannelArg) -> Result<Option<String>> {
+    let url = release_index_url(RELEASE_REPOSITORY, None)?;
+    fetch_channel_version(&release_index_client()?, &url, RELEASE_REPOSITORY, channel).await
+}
+
+pub(crate) fn is_newer_release(current: &str, latest: &str) -> bool {
+    matches!(
+        (release_version(current), release_version(latest)),
+        (Ok(current), Ok(latest)) if latest.cmp_precedence(&current).is_gt()
+    )
 }
 
 fn release_index_url(repository: &str, configured: Option<&str>) -> Result<reqwest::Url> {
     let url = match configured {
         Some(value) => value,
-        None if repository.eq_ignore_ascii_case("ChesterRa/cccc") => RELEASE_INDEX_URL,
+        None if repository.eq_ignore_ascii_case(RELEASE_REPOSITORY) => RELEASE_INDEX_URL,
         None => bail!(
             "set CCCC_RELEASE_INDEX_URL to the fork's HTTPS release index when using CCCC_GITHUB_REPOSITORY"
         ),
@@ -147,7 +186,7 @@ async fn fetch_channel_version(
     url: &reqwest::Url,
     repository: &str,
     channel: ReleaseChannelArg,
-) -> Result<String> {
+) -> Result<Option<String>> {
     let mut response = client
         .get(url.clone())
         .header(reqwest::header::USER_AGENT, "cccc-standalone-updater")
@@ -185,7 +224,7 @@ fn index_channel_version(
     index: &serde_json::Value,
     repository: &str,
     channel: ReleaseChannelArg,
-) -> Result<String> {
+) -> Result<Option<String>> {
     if index["schema_version"].as_u64() != Some(1) {
         bail!("unsupported CCCC release index schema");
     }
@@ -195,10 +234,14 @@ fn index_channel_version(
     {
         bail!("the CCCC release index belongs to a different repository");
     }
-    let version = index["channels"][channel_name(channel)]
-        .as_str()
-        .ok_or_else(|| {
-            anyhow::anyhow!(
+    let version = index["channels"].get(channel_name(channel));
+    if channel == ReleaseChannelArg::Rc && version.is_some_and(serde_json::Value::is_null) {
+        return Ok(None);
+    }
+    let version = version
+        .and_then(serde_json::Value::as_str)
+        .with_context(|| {
+            format!(
                 "no complete CCCC {} release is published in the index",
                 channel_name(channel)
             )
@@ -207,7 +250,7 @@ fn index_channel_version(
     if parsed.pre.is_empty() != (channel == ReleaseChannelArg::Stable) {
         bail!("the CCCC release index mixes stable and prerelease channels");
     }
-    Ok(version.to_owned())
+    Ok(Some(version.to_owned()))
 }
 
 fn release_version(value: &str) -> Result<semver::Version> {
@@ -434,12 +477,15 @@ mod tests {
         });
         assert_eq!(
             index_channel_version(&index, "ChesterRa/cccc", ReleaseChannelArg::Stable)
-                .expect("stable"),
-            "1.2.3"
+                .expect("stable")
+                .as_deref(),
+            Some("1.2.3")
         );
         assert_eq!(
-            index_channel_version(&index, "ChesterRa/cccc", ReleaseChannelArg::Rc).expect("rc"),
-            "1.3.0-rc2"
+            index_channel_version(&index, "ChesterRa/cccc", ReleaseChannelArg::Rc)
+                .expect("rc")
+                .as_deref(),
+            Some("1.3.0-rc2")
         );
     }
 }

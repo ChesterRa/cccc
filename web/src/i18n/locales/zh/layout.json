@@ -16,6 +16,8 @@
   "daemonVersionMismatchDetail": "Web 服务：{{webVersion}}；daemon：{{daemonVersion}}。如有异常，请先完成当前工作，确认安装路径后用同一安装重启 daemon 和 Web 服务；远程用户请联系管理员。",
   "daemonVersionMismatchDismiss": "关闭版本提示",
   "webUpdateAvailable": "服务器上的页面已更改。",
+  "releaseUpdateAvailable": "CCCC {{version}} 已发布。",
+  "releaseUpdateView": "查看更新",
   "webUpdateReload": "刷新页面",
   "webUpdateLater": "稍后",
   "webUpdateReloadConfirm": "刷新可能会丢失此页面中未保存的内容。继续吗？",

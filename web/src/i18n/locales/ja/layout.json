@@ -16,6 +16,8 @@
   "daemonVersionMismatchDetail": "Web サーバー: {{webVersion}}、daemon: {{daemonVersion}}。問題がある場合は作業を終え、インストール先を確認してから、同じインストールの daemon と Web を再起動してください。リモートユーザーは管理者に連絡してください。",
   "daemonVersionMismatchDismiss": "バージョンの通知を閉じる",
   "webUpdateAvailable": "サーバーの画面が変わりました。",
+  "releaseUpdateAvailable": "CCCC {{version}} が公開されました。",
+  "releaseUpdateView": "アップデートを確認",
   "webUpdateReload": "ページを更新",
   "webUpdateLater": "後で",
   "webUpdateReloadConfirm": "ページを更新すると未保存の内容が失われる場合があります。続行しますか？",

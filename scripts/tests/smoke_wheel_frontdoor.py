@@ -166,6 +166,7 @@ class InstalledWheelSmoke:
         for key in ("CCCC_LAUNCHER_PATH", "CCCC_RUST_BINARY", "PYTHONPATH", "VIRTUAL_ENV"):
             self.env.pop(key, None)
         self.env["CCCC_HOME"] = str(self.home)
+        self.env["CCCC_DISABLE_UPDATE_CHECK"] = "1"
         self.env["PYTHONNOUSERSITE"] = "1"
         self.env["PATH"] = str(self.scripts) + os.pathsep + self.env.get("PATH", "")
 

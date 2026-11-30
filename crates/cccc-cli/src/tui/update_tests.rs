@@ -12,6 +12,7 @@ impl cccc_web::UpdateChecker for Newer {
             current: "0.4.45".into(),
             installation: "standalone".into(),
             last: None,
+            automatic: None,
         }
     }
 

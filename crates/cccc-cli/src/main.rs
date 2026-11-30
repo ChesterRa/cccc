@@ -9,6 +9,7 @@ mod daemon_takeover;
 #[cfg(any(windows, test))]
 mod detached_daemon_owner;
 mod host_state;
+mod periodic_update;
 mod process_recovery;
 mod shutdown;
 mod tui;

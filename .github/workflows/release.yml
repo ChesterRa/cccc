@@ -63,6 +63,8 @@ jobs:
         with:
           key: x86_64-unknown-linux-gnu-release
       - name: Build the release executable once
+        env:
+          CCCC_RELEASE_ARTIFACT: ${{ github.repository == 'ChesterRa/cccc' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && '1' || '0' }}
         run: |
           touch web/dist/index.html
           cargo build --release --locked --features standalone -p cccc --bin cccc
@@ -140,6 +142,7 @@ jobs:
           key: ${{ matrix.target }}-release
       - name: Build the release executable once
         env:
+          CCCC_RELEASE_ARTIFACT: ${{ github.repository == 'ChesterRa/cccc' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && '1' || '0' }}
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
           touch web/dist/index.html

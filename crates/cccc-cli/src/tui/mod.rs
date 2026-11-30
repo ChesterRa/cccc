@@ -120,6 +120,10 @@ pub(crate) async fn start(
     let (entered_tx, entered) = oneshot::channel();
     let (done_tx, done) = oneshot::channel();
     let initial = host.borrow().clone();
+    let automatic_update = update
+        .as_ref()
+        .and_then(crate::update_checker::UpdateEntry::automatic)
+        .map(crate::periodic_update::PeriodicUpdate::subscribe);
     let ui = Ui {
         app: App::new(
             Context::new(&home, offer, local_restart, release_keep),
@@ -142,6 +146,7 @@ pub(crate) async fn start(
         reply_progress,
         update_commands,
         update_progress,
+        automatic_update,
         finish: Arc::clone(&finish),
     };
     std::thread::Builder::new()
@@ -316,6 +321,7 @@ struct Ui {
     reply_progress: watch::Receiver<pending::Progress>,
     update_commands: mpsc::UnboundedSender<UpdateCommand>,
     update_progress: watch::Receiver<UpdateProgress>,
+    automatic_update: Option<watch::Receiver<cccc_web::AutomaticUpdateStatus>>,
     finish: Arc<AtomicBool>,
 }
 
@@ -434,6 +440,12 @@ impl Ui {
         }
         if self.update_progress.has_changed().unwrap_or(false) {
             self.app.update = self.update_progress.borrow_and_update().clone();
+            changed = true;
+        }
+        if let Some(automatic) = &mut self.automatic_update
+            && automatic.has_changed().unwrap_or(false)
+        {
+            self.app.scheduled_release = automatic.borrow_and_update().notice.clone();
             changed = true;
         }
         changed

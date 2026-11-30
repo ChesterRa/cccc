@@ -21,6 +21,9 @@ pub(super) enum UpdateCommand {
     },
     /// Ends a running check, or gives up an update still being prepared.
     Cancel,
+    Dismiss {
+        version: String,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -111,6 +114,7 @@ pub(super) async fn run(
                 }
             }
             UpdateCommand::Cancel => {}
+            UpdateCommand::Dismiss { version } => entry.dismiss_release(version).await,
         }
     }
 }

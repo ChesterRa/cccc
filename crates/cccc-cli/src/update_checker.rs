@@ -10,12 +10,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use cccc_core::HomeLayout;
 use cccc_core::update_image::FileIdentity;
 use cccc_web::{
-    LastUpdate, LocalBuild, LocalCandidate, UpdateCheck, UpdateCheckHook, UpdateCheckScope,
-    UpdateRejection, UpdateRequest, UpdateStatus, UpdateTrigger,
+    AutomaticUpdateAction, AutomaticUpdateStatus, LastUpdate, LocalBuild, LocalCandidate,
+    UpdateCheck, UpdateCheckHook, UpdateCheckScope, UpdateRejection, UpdateRequest, UpdateStatus,
+    UpdateTrigger,
 };
 use sha2::{Digest, Sha256};
 
 use crate::commands::update::{self, CheckOutcome, InstallationOwner, Latest, Status};
+use crate::periodic_update::{self, PeriodicUpdate};
 use crate::update_host::LastResult;
 
 /// The serving Web's in-process update entry; empty while no Web serves.
@@ -52,6 +54,7 @@ pub(crate) struct UpdateEntry {
     in_place: bool,
     local_restart: bool,
     release_keep: bool,
+    automatic: Option<PeriodicUpdate>,
 }
 
 impl UpdateEntry {
@@ -68,6 +71,7 @@ impl UpdateEntry {
             in_place,
             local_restart,
             release_keep,
+            automatic: None,
         }
     }
 
@@ -90,6 +94,23 @@ impl UpdateEntry {
         self.checker.check(scope).await
     }
 
+    pub(crate) fn with_automatic(mut self, automatic: Option<PeriodicUpdate>) -> Self {
+        self.automatic = automatic;
+        self
+    }
+
+    pub(crate) fn automatic(&self) -> Option<&PeriodicUpdate> {
+        self.automatic.as_ref()
+    }
+
+    pub(crate) async fn dismiss_release(&self, version: String) {
+        if let Some(automatic) = &self.automatic {
+            let _ = automatic
+                .change(AutomaticUpdateAction::Dismiss(version))
+                .await;
+        }
+    }
+
     /// Resolves once the update is prepared and the Web has closed for it.
     /// Dropping this future before then gives the update up.
     pub(crate) async fn start(&self, request: UpdateRequest) -> Result<String, UpdateRejection> {
@@ -105,11 +126,20 @@ pub(crate) struct HostChecker {
     home: HomeLayout,
     /// Only a host that can carry out a local restart has one.
     launch: Option<LaunchProgram>,
+    automatic: Option<PeriodicUpdate>,
 }
 
 impl HostChecker {
-    pub(crate) fn new(home: HomeLayout, launch: Option<LaunchProgram>) -> Self {
-        Self { home, launch }
+    pub(crate) fn new(
+        home: HomeLayout,
+        launch: Option<LaunchProgram>,
+        automatic: Option<PeriodicUpdate>,
+    ) -> Self {
+        Self {
+            home,
+            launch,
+            automatic,
+        }
     }
 }
 
@@ -243,6 +273,7 @@ impl cccc_web::UpdateChecker for HostChecker {
             current: crate::PRODUCT_VERSION.into(),
             installation: current_installation().into(),
             last: last_update(&self.home),
+            automatic: self.automatic.as_ref().map(PeriodicUpdate::snapshot),
         }
     }
 
@@ -265,6 +296,25 @@ impl cccc_web::UpdateChecker for HostChecker {
                     ..UpdateCheck::default()
                 },
             }
+        })
+    }
+
+    fn set_serving(&self, serving: bool) {
+        if let Some(automatic) = &self.automatic {
+            automatic.set_serving(serving);
+        }
+    }
+
+    fn automatic(
+        &self,
+        action: AutomaticUpdateAction,
+    ) -> Pin<Box<dyn Future<Output = Result<AutomaticUpdateStatus, UpdateRejection>> + Send>> {
+        let automatic = self.automatic.clone();
+        Box::pin(async move {
+            automatic
+                .ok_or_else(periodic_update::unavailable)?
+                .change(action)
+                .await
         })
     }
 }
@@ -336,7 +386,7 @@ fn status_name(status: Status) -> &'static str {
 }
 
 /// The release page of `version`, in the repository releases come from.
-fn release_notes_url(version: &str) -> String {
+pub(crate) fn release_notes_url(version: &str) -> String {
     let repository =
         std::env::var("CCCC_GITHUB_REPOSITORY").unwrap_or_else(|_| "ChesterRa/cccc".into());
     let prefix = std::env::var("CCCC_RELEASE_TAG_PREFIX").unwrap_or_else(|_| "v".into());

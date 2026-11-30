@@ -5,7 +5,7 @@ import { DropOverlay } from "./components/DropOverlay";
 const AppModals = lazy(() =>
   import("./components/AppModals").then((m) => ({ default: m.AppModals })),
 );
-import { WebUpdateNotice } from "./components/app/WebUpdateNotice";
+import { ReleaseUpdateNotice, WebUpdateNotice } from "./components/app/WebUpdateNotice";
 import { AppFeedback } from "./components/app/AppFeedback";
 import { DaemonVersionNotice } from "./components/app/DaemonVersionNotice";
 import { useCodexVoiceShell } from "./features/codexVoice/useCodexVoiceShell";
@@ -29,6 +29,7 @@ import {
   useViewportHeight,
 } from "./hooks/useViewportHeight";
 import { useAppChrome } from "./hooks/useAppChrome";
+import { useReleaseNotice } from "./hooks/useReleaseNotice";
 import { useAppGroupLifecycle } from "./hooks/useAppGroupLifecycle";
 import { useAppTabState } from "./hooks/useAppTabState";
 import {
@@ -119,6 +120,7 @@ export default function App({
   const activeTab = useUIStore((s) => s.activeTab);
   const isSmallScreen = useUIStore((s) => s.isSmallScreen);
   const webReadOnly = useUIStore((s) => s.webReadOnly);
+  const isWebAdmin = useUIStore((s) => s.isWebAdmin);
   const showError = useUIStore((s) => s.showError);
   const dismissError = useUIStore((s) => s.dismissError);
   const dismissNotice = useUIStore((s) => s.dismissNotice);
@@ -426,15 +428,54 @@ export default function App({
   });
 
   const codexVoice = useCodexVoiceShell(!webReadOnly && canManageGroups && !connectEmbedded);
+  const releaseUpdate = useReleaseNotice(
+    webModeKnown && !webReadOnly && isWebAdmin === true,
+    sseStatus,
+    showError,
+  );
+  const hasNotice = Boolean(daemonVersionMismatch || webUpdateAvailable || releaseUpdate.notice);
+  const topNoticeRef = React.useRef<HTMLDivElement>(null);
+  const [topNoticeHeight, setTopNoticeHeight] = React.useState(0);
+
+  const offsetMobileHeader = hasNotice && isSmallScreen;
+  React.useLayoutEffect(() => {
+    if (!offsetMobileHeader) {
+      setTopNoticeHeight(0);
+      return;
+    }
+    const notice = topNoticeRef.current;
+    if (!notice) return;
+    const update = () => setTopNoticeHeight(notice.getBoundingClientRect().height);
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(notice);
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [offsetMobileHeader]);
+
+  const appViewportStyle = {
+    ...APP_VIEWPORT_BOX,
+    ...(offsetMobileHeader
+      ? {
+          "--app-mobile-header-top": `calc(env(safe-area-inset-top, 0px) + ${topNoticeHeight}px)`,
+          "--app-mobile-header-height": "48px",
+          "--app-mobile-header-inset": "0px",
+        }
+      : {}),
+  } as React.CSSProperties;
 
   return (
     <div
-      className={`relative min-h-0 w-full overflow-hidden bg-[var(--color-body-bg)] text-[var(--color-text-primary)] ${daemonVersionMismatch || webUpdateAvailable ? "grid grid-rows-[auto_minmax(0,1fr)]" : ""}`}
-      style={APP_VIEWPORT_BOX}
+      className={`relative min-h-0 w-full overflow-hidden bg-[var(--color-body-bg)] text-[var(--color-text-primary)] ${hasNotice ? "grid grid-rows-[auto_minmax(0,1fr)]" : ""}`}
+      style={appViewportStyle}
       {...{ [VISUAL_VIEWPORT_BOX_ATTRIBUTE]: "" }}
     >
-      {daemonVersionMismatch || webUpdateAvailable ? (
+      {hasNotice ? (
         <div
+          ref={topNoticeRef}
           className="relative z-10 min-h-0 overflow-y-auto overscroll-contain"
           style={{
             maxHeight: "max(4.5rem, min(14rem, calc(var(--app-viewport-height, 100dvh) - 200px)))",
@@ -447,6 +488,14 @@ export default function App({
             />
           ) : webUpdateAvailable ? (
             <WebUpdateNotice onDismiss={dismissWebUpdate} onReload={reloadPage} />
+          ) : releaseUpdate.notice ? (
+            <ReleaseUpdateNotice
+              notice={releaseUpdate.notice}
+              onOpenUpdate={() =>
+                openSettingsTarget({ scope: "global", tab: "update", checkRelease: true })
+              }
+              onDismiss={releaseUpdate.dismiss}
+            />
           ) : null}
         </div>
       ) : null}

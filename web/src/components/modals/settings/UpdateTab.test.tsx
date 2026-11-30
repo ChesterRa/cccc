@@ -10,6 +10,7 @@ vi.mock("../../../services/api", () => ({
   fetchUpdateStatus: vi.fn(),
   checkForUpdate: vi.fn(),
   startUpdate: vi.fn(),
+  setAutomaticUpdateCheck: vi.fn(),
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -79,6 +80,63 @@ it("opens with local facts only and asks release discovery once per click", asyn
   expect(api.checkForUpdate).toHaveBeenCalledTimes(1);
   expect(text()).toContain("0.4.59");
   expect(host.querySelector("a")?.getAttribute("href")).toBe(newer.release_notes_url);
+});
+
+it("checks from a notice once and waits for confirmation of the fresh version", async () => {
+  const consumed = vi.fn();
+  vi.mocked(api.checkForUpdate).mockResolvedValue({
+    ok: true,
+    result: { check: { ...newer, latest: "0.4.61" }, in_place: true, local_restart: false },
+  });
+  const open = () =>
+    act(async () =>
+      root.render(<UpdateTab releaseCheckRequest={17} onReleaseCheckConsumed={consumed} />),
+    );
+  await open();
+  await open();
+  expect(api.checkForUpdate).toHaveBeenCalledTimes(1);
+  expect(consumed).toHaveBeenCalledTimes(1);
+  expect(text()).toContain('update.confirmText {"version":"0.4.61"}');
+  expect(api.startUpdate).not.toHaveBeenCalled();
+  await click("common:cancel");
+  expect(api.startUpdate).not.toHaveBeenCalled();
+});
+
+it("uses the pip command from the new check and never offers an in-place update", async () => {
+  vi.mocked(api.checkForUpdate).mockResolvedValue({
+    ok: true,
+    result: {
+      check: {
+        ...newer,
+        installation: "pip",
+        command: 'python -m pip install --upgrade "cccc-pair==0.4.59"',
+      },
+      in_place: false,
+      local_restart: false,
+    },
+  });
+  await act(async () => root.render(<UpdateTab releaseCheckRequest={1} />));
+  expect(api.checkForUpdate).toHaveBeenCalledTimes(1);
+  expect(text()).toContain("cccc-pair==0.4.59");
+  expect(button("update.updateNow")).toBeUndefined();
+  expect(api.startUpdate).not.toHaveBeenCalled();
+});
+
+it("turns off automatic checking with the instance preference and keeps manual checks", async () => {
+  const automatic = { enabled: true, disabled_by_environment: false, notice: null };
+  vi.mocked(api.fetchUpdateStatus).mockResolvedValue(status({ automatic }));
+  vi.mocked(api.setAutomaticUpdateCheck).mockResolvedValue({
+    ok: true,
+    result: { automatic: { ...automatic, enabled: false } },
+  });
+  await render();
+  const control = host.querySelector<HTMLInputElement>('[role="switch"]');
+  expect(control?.checked).toBe(true);
+  await act(async () => control?.click());
+  expect(api.setAutomaticUpdateCheck).toHaveBeenCalledWith(false);
+  expect(control?.checked).toBe(false);
+  expect(button("update.check")?.disabled).toBe(false);
+  expect(api.checkForUpdate).not.toHaveBeenCalled();
 });
 
 it("shows a failed check as failed, never as up to date", async () => {

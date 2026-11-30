@@ -16,6 +16,8 @@
   "daemonVersionMismatchDetail": "Web server: {{webVersion}}; daemon: {{daemonVersion}}. If a feature fails, finish current work, check the installations, then restart the daemon and Web from the same installation. Remote users should contact an administrator.",
   "daemonVersionMismatchDismiss": "Dismiss version notice",
   "webUpdateAvailable": "The page on the server has changed.",
+  "releaseUpdateAvailable": "CCCC {{version}} is available.",
+  "releaseUpdateView": "View update",
   "webUpdateReload": "Refresh page",
   "webUpdateLater": "Later",
   "webUpdateReloadConfirm": "Refreshing may discard unsaved changes on this page. Continue?",

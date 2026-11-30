@@ -1,12 +1,14 @@
 use super::*;
-use crate::update_hook::{UpdateHost, UpdatePreparation};
+use crate::update_hook::{AutomaticUpdateStatus, UpdateHost, UpdatePreparation};
 use crate::{browser_surface, im_runtime, ledger_event_hub};
-use axum::http::StatusCode;
+use axum::body::{Body, to_bytes};
+use axum::http::{Method, Request, StatusCode};
 use axum::response::IntoResponse;
 use cccc_client::DaemonClient;
 use cccc_core::HomeLayout;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, oneshot};
+use tower::ServiceExt;
 
 /// A host whose preparation finishes only when the test says so.
 struct PausedHost {
@@ -167,8 +169,10 @@ async fn an_update_is_handed_over_only_while_its_administrator_keeps_access() {
 }
 
 /// A host check that answers from fixed facts and records what was requested.
+#[derive(Default)]
 struct FixedChecker {
     checks: Mutex<Vec<UpdateCheckScope>>,
+    automatic_actions: Mutex<Vec<AutomaticUpdateAction>>,
 }
 
 impl crate::UpdateChecker for FixedChecker {
@@ -177,7 +181,34 @@ impl crate::UpdateChecker for FixedChecker {
             current: "0.4.58".into(),
             installation: "standalone".into(),
             last: None,
+            automatic: Some(AutomaticUpdateStatus {
+                enabled: true,
+                disabled_by_environment: false,
+                notice: Some(crate::ReleaseNotice {
+                    version: "0.4.59".into(),
+                    release_notes_url: "https://example.test/0.4.59".into(),
+                }),
+            }),
         }
+    }
+
+    fn automatic(
+        &self,
+        action: AutomaticUpdateAction,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<AutomaticUpdateStatus, UpdateRejection>> + Send,
+        >,
+    > {
+        let enabled = !matches!(&action, AutomaticUpdateAction::SetEnabled(false));
+        self.automatic_actions.lock().expect("actions").push(action);
+        Box::pin(async move {
+            Ok(AutomaticUpdateStatus {
+                enabled,
+                disabled_by_environment: false,
+                notice: None,
+            })
+        })
     }
 
     fn check(
@@ -228,9 +259,7 @@ fn result(response: ApiResult) -> Value {
 async fn status_and_check_come_from_the_host_and_say_whether_it_can_update_itself() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let checker = Arc::new(FixedChecker {
-        checks: Default::default(),
-    });
+    let checker = Arc::new(FixedChecker::default());
     let (finish, ready) = oneshot::channel();
     drop(finish);
     let host = Arc::new(PausedHost {
@@ -346,6 +375,74 @@ async fn status_and_check_come_from_the_host_and_say_whether_it_can_update_itsel
         .await
         .expect_err("no host check");
     assert_eq!(error.into_response().status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn automatic_update_routes_read_the_snapshot_and_forward_changes() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().to_owned()).expect("home");
+    let checker = Arc::new(FixedChecker::default());
+    let (state, _, _closed) = state_with(
+        home,
+        crate::UpdateServices {
+            checker: Some(checker.clone()),
+            ..Default::default()
+        },
+    );
+    let router = super::routes().with_state(state);
+    let send = |method: Method, path: &str, body: &'static str| {
+        router.clone().oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body))
+                .expect("request"),
+        )
+    };
+    let response = send(Method::GET, "/api/v1/update/status", "")
+        .await
+        .expect("status response");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let body = to_bytes(response.into_body(), 8192).await.expect("body");
+    let json: Value = serde_json::from_slice(&body).expect("status JSON");
+    assert_eq!(
+        json["result"]["status"]["automatic"]["notice"]["version"],
+        "0.4.59"
+    );
+    assert!(
+        checker
+            .automatic_actions
+            .lock()
+            .expect("actions")
+            .is_empty()
+    );
+
+    for (method, endpoint, body) in [
+        (
+            Method::PUT,
+            "/api/v1/update/automatic",
+            r#"{"enabled":false}"#,
+        ),
+        (
+            Method::POST,
+            "/api/v1/update/notice/dismiss",
+            r#"{"version":"0.4.59"}"#,
+        ),
+    ] {
+        let response = send(method, endpoint, body).await.expect("change response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 8192).await.expect("body");
+        let json: Value = serde_json::from_slice(&body).expect("change JSON");
+        assert!(json["result"]["automatic"]["notice"].is_null());
+    }
+    assert!(matches!(
+        checker.automatic_actions.lock().expect("actions").as_slice(),
+        [AutomaticUpdateAction::SetEnabled(false), AutomaticUpdateAction::Dismiss(version)]
+            if version == "0.4.59"
+    ));
+    assert!(checker.checks.lock().expect("checks").is_empty());
 }
 
 #[tokio::test]

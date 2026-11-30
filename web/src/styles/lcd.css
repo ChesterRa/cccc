@@ -252,6 +252,10 @@
   --color-border-secondary: var(--lcd-rule);
   --color-border-focus: var(--lcd-ink);
 
+  --app-mobile-header-top: 0px;
+  --app-mobile-header-height: calc(48px + env(safe-area-inset-top, 0px));
+  --app-mobile-header-inset: env(safe-area-inset-top, 0px);
+
   --color-text-primary: var(--lcd-ink);
   --color-text-secondary: var(--lcd-dim);
   --color-text-tertiary: var(--lcd-muted);
@@ -1199,6 +1203,10 @@
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-message-actions-inline] > button:hover {
   background: var(--lcd-sel-bg);
   color: var(--lcd-sel-fg);
+}
+
+:root[data-ui-style="lcd"] [data-app-header][data-mobile-reading-hidden] {
+  transform: translateY(calc(-100% - var(--app-mobile-header-top, 0px)));
 }
 
 /* S2: on desktop, members and tools share the header's right half (AppHeader), as

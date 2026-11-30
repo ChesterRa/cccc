@@ -16,7 +16,7 @@ use super::tasks::{Request as TaskRequest, Selection as TaskSelection, Snapshot 
 use super::text;
 use super::update::{UpdateCommand, UpdateProgress};
 use crate::commands::sessions::setup::SetupInspection;
-use crate::host_state::{HostIntent, HostPhase, HostState, UpdateResult};
+use crate::host_state::{HostIntent, HostPhase, HostState, UpdateResult, WebState};
 use cccc_contracts::local_session::{LocalSessionRuntime, LocalSessionSource};
 use cccc_contracts::reply_question::{Answer, MAX_ANSWER_CHARS};
 use cccc_core::HomeLayout;
@@ -344,6 +344,7 @@ pub(super) struct App {
     pub(super) setup: SetupProgress,
     pub(super) flow: Option<SetupFlow>,
     pub(super) update: UpdateProgress,
+    pub(super) scheduled_release: Option<cccc_web::ReleaseNotice>,
     pub(super) update_flow: Option<UpdateFlow>,
     pub(super) screen: Screen,
     pub(super) input: String,
@@ -387,6 +388,7 @@ impl App {
             setup: SetupProgress::default(),
             flow: None,
             update: UpdateProgress::default(),
+            scheduled_release: None,
             update_flow: None,
             screen: Screen::Main,
             input: String::new(),
@@ -933,6 +935,11 @@ impl App {
                 }
             }
             KeyCode::Esc => {
+                if press && let Some(release) = self.release_notice() {
+                    return Some(Effect::Update(UpdateCommand::Dismiss {
+                        version: release.version.clone(),
+                    }));
+                }
                 if self.input == "/" {
                     self.clear_input();
                 } else if !self.candidates().is_empty() {
@@ -947,6 +954,21 @@ impl App {
             _ => {}
         }
         None
+    }
+
+    pub(super) fn release_notice(&self) -> Option<&cccc_web::ReleaseNotice> {
+        if self.screen == Screen::Main
+            && self.input.is_empty()
+            && self.notice.is_none()
+            && !matches!(self.host.web, WebState::Error { .. })
+            && !matches!(self.host.phase, HostPhase::Updating { .. })
+            && !self.stopping()
+            && self.busy_action().is_none()
+        {
+            self.scheduled_release.as_ref()
+        } else {
+            None
+        }
     }
 
     fn edited(&mut self) {

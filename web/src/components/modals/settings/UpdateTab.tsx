@@ -15,7 +15,13 @@ import type {
   UpdateTarget,
 } from "../../../services/api";
 import { copyTextToClipboard } from "../../../utils/copy";
-import { SettingsCard, SettingsNotice, SettingsPage, SettingsRow } from "./SettingsKit";
+import {
+  SettingsCard,
+  SettingsNotice,
+  SettingsPage,
+  SettingsRow,
+  SettingsSwitch,
+} from "./SettingsKit";
 import { primaryButtonClass, secondaryButtonClass } from "./types";
 
 // While CCCC replaces itself this page cannot reach it; it asks again until
@@ -50,7 +56,15 @@ type Phase =
       late: null | "notBack" | "noResult";
     };
 
-export function UpdateTab({ isActive = true }: { isActive?: boolean }) {
+export function UpdateTab({
+  isActive = true,
+  releaseCheckRequest = 0,
+  onReleaseCheckConsumed,
+}: {
+  isActive?: boolean;
+  releaseCheckRequest?: number;
+  onReleaseCheckConsumed?: () => void;
+}) {
   const { t, i18n } = useTranslation("settings");
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [inPlace, setInPlace] = useState(false);
@@ -65,7 +79,11 @@ export function UpdateTab({ isActive = true }: { isActive?: boolean }) {
   const [localError, setLocalError] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [copied, setCopied] = useState(false);
+  const [savingAutomatic, setSavingAutomatic] = useState(false);
+  const [automaticError, setAutomaticError] = useState(false);
   const mounted = useRef(true);
+  const lastReleaseRequest = useRef(0);
+  const checkSequence = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -133,13 +151,14 @@ export function UpdateTab({ isActive = true }: { isActive?: boolean }) {
     };
   }, [updating]);
 
-  const runCheck = async () => {
+  const runCheck = useCallback(async (confirmNewer = false) => {
+    const sequence = ++checkSequence.current;
     setChecking(true);
     setCheckError("");
     setCopied(false);
     setPhase({ kind: "idle" });
     const response = await api.checkForUpdate();
-    if (!mounted.current) return;
+    if (!mounted.current || sequence !== checkSequence.current) return;
     setChecking(false);
     if (!response.ok) {
       setCheck(null);
@@ -147,9 +166,36 @@ export function UpdateTab({ isActive = true }: { isActive?: boolean }) {
       else setCheckError(response.error.message);
       return;
     }
-    setCheck(response.result.check);
-    setInPlace(response.result.in_place);
-    setReleaseKeep(response.result.release_keep === true);
+    const result = response.result;
+    setCheck(result.check);
+    setInPlace(result.in_place);
+    setReleaseKeep(result.release_keep === true);
+    if (confirmNewer && result.in_place && result.check.status === "newer" && result.check.latest) {
+      setPhase({ kind: "confirming", target: { source: "release", version: result.check.latest } });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isActive || !releaseCheckRequest || lastReleaseRequest.current === releaseCheckRequest)
+      return;
+    lastReleaseRequest.current = releaseCheckRequest;
+    onReleaseCheckConsumed?.();
+    void runCheck(true);
+  }, [isActive, onReleaseCheckConsumed, releaseCheckRequest, runCheck]);
+
+  const changeAutomatic = async (enabled: boolean) => {
+    setSavingAutomatic(true);
+    setAutomaticError(false);
+    const response = await api.setAutomaticUpdateCheck(enabled);
+    if (!mounted.current) return;
+    setSavingAutomatic(false);
+    if (!response.ok) {
+      setAutomaticError(true);
+      return;
+    }
+    setStatus((previous) =>
+      previous ? { ...previous, automatic: response.result.automatic } : previous,
+    );
   };
 
   const checkRestart = async () => {
@@ -252,6 +298,29 @@ export function UpdateTab({ isActive = true }: { isActive?: boolean }) {
           )
         }
       >
+        {status?.automatic ? (
+          <SettingsRow
+            label={t("update.automaticCheck")}
+            labelId="automatic-update-label"
+            help={
+              status.automatic.disabled_by_environment
+                ? t("update.automaticEnvironment")
+                : t("update.automaticHelp")
+            }
+          >
+            <SettingsSwitch
+              checked={status.automatic.enabled}
+              labelledBy="automatic-update-label"
+              disabled={savingAutomatic || status.automatic.disabled_by_environment}
+              onChange={(enabled) => void changeAutomatic(enabled)}
+            />
+            {automaticError ? (
+              <span role="alert" className="text-xs text-[var(--color-accent-danger)]">
+                {t("update.automaticSaveFailed")}
+              </span>
+            ) : null}
+          </SettingsRow>
+        ) : null}
         <SettingsRow label={t("update.installed")}>
           <span className="font-mono text-[13px] text-[var(--color-text-secondary)]">
             {status?.current || "—"}

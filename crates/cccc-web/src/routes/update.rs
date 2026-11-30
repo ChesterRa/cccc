@@ -3,7 +3,9 @@
 //! finish it. The Web never replaces files itself.
 
 use axum::extract::{Query, State};
-use axum::routing::{get, post};
+use axum::http::{HeaderValue, header};
+use axum::response::Response;
+use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use serde_json::{Value, json};
 
@@ -12,15 +14,27 @@ use crate::api::{ApiError, ApiResult};
 use crate::codex_voice::CodexVoiceSessions;
 use crate::codex_voice::restart::VoiceGateError;
 use crate::update_hook::{
-    UpdateCheckHook, UpdateCheckScope, UpdateHook, UpdateMode, UpdateRejection, UpdateRequest,
-    UpdateSource,
+    AutomaticUpdateAction, UpdateCheckHook, UpdateCheckScope, UpdateHook, UpdateMode,
+    UpdateRejection, UpdateRequest, UpdateSource,
 };
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/update/status", get(status))
+        .route(
+            "/api/v1/update/status",
+            get(status).layer(axum::middleware::map_response(no_store)),
+        )
         .route("/api/v1/update/check", post(check))
         .route("/api/v1/update/start", post(start))
+        .route("/api/v1/update/automatic", put(set_automatic))
+        .route("/api/v1/update/notice/dismiss", post(dismiss_notice))
+}
+
+async fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// Local facts only. Reading them never uses the network, so a page can read
@@ -32,6 +46,36 @@ async fn status(State(state): State<AppState>) -> ApiResult {
         "in_place":hook.as_ref().is_some_and(|hook| hook.release_in_place()),
         "local_restart":hook.as_ref().is_some_and(|hook| hook.local_restart())
     }})))
+}
+
+#[derive(serde::Deserialize)]
+struct AutomaticPreference {
+    enabled: bool,
+}
+
+async fn set_automatic(
+    State(state): State<AppState>,
+    Json(body): Json<AutomaticPreference>,
+) -> ApiResult {
+    change_automatic(&state, AutomaticUpdateAction::SetEnabled(body.enabled)).await
+}
+
+#[derive(serde::Deserialize)]
+struct DismissNotice {
+    version: String,
+}
+
+async fn dismiss_notice(
+    State(state): State<AppState>,
+    Json(body): Json<DismissNotice>,
+) -> ApiResult {
+    change_automatic(&state, AutomaticUpdateAction::Dismiss(body.version)).await
+}
+
+async fn change_automatic(state: &AppState, action: AutomaticUpdateAction) -> ApiResult {
+    let (checker, _) = update_services(state)?;
+    let automatic = checker.automatic(action).await.map_err(rejected)?;
+    Ok(Json(json!({"ok":true,"result":{"automatic":automatic}})))
 }
 
 #[derive(Default, serde::Deserialize)]

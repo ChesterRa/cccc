@@ -83,7 +83,7 @@ fn a_current_release_offers_nothing_to_run() {
 fn the_last_update_is_read_from_its_record_and_a_broken_record_is_left_out() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let checker = HostChecker::new(home.clone(), None);
+    let checker = HostChecker::new(home.clone(), None, None);
     assert!(checker.status().last.is_none());
 
     let path = home.root().join("update/last.json");

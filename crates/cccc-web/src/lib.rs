@@ -43,10 +43,10 @@ use tower_http::trace::TraceLayer;
 
 pub use readonly::WebMode;
 pub use update_hook::{
-    KeepPreview, KeepRefusal, LastUpdate, LocalBuild, LocalCandidate, UpdateAgent, UpdateAgents,
-    UpdateCheck, UpdateCheckHook, UpdateCheckScope, UpdateChecker, UpdateHook, UpdateHost,
-    UpdateMode, UpdatePreparation, UpdateRejection, UpdateRequest, UpdateServices, UpdateSource,
-    UpdateStatus,
+    AutomaticUpdateAction, AutomaticUpdateStatus, KeepPreview, KeepRefusal, LastUpdate, LocalBuild,
+    LocalCandidate, ReleaseNotice, UpdateAgent, UpdateAgents, UpdateCheck, UpdateCheckHook,
+    UpdateCheckScope, UpdateChecker, UpdateHook, UpdateHost, UpdateMode, UpdatePreparation,
+    UpdateRejection, UpdateRequest, UpdateServices, UpdateSource, UpdateStatus,
 };
 pub use web_banner::print as print_listening_banner;
 
@@ -706,6 +706,7 @@ where
     }
     tracing::info!(%address, "CCCC Rust Web listening");
     let (web_shutdown, _) = broadcast::channel(1);
+    let update_checker = update.checker.clone();
     let restart = (!matches!(restart_behavior, RestartBehavior::Disabled))
         .then(|| Arc::new(RestartHandle::new(web_shutdown.clone(), update)));
     let mut restart_rx = web_shutdown.subscribe();
@@ -760,9 +761,13 @@ where
         chet_group_input::spawn(app_state.clone());
     }
     routes::spawn_dots_events(app_state);
+    if let Some(checker) = &update_checker {
+        checker.set_serving(true);
+    }
     // Also notify shutdown subscribers if the server fails before its graceful
     // shutdown future fires.
     let shutdown_after_server = web_shutdown.clone();
+    let checker_at_shutdown = update_checker.clone();
     let server = async move {
         axum::serve(
             listener,
@@ -773,6 +778,9 @@ where
                 _ = shutdown => {},
                 _ = shutdown_signal() => {},
                 _ = restart_rx.recv() => {},
+            }
+            if let Some(checker) = &checker_at_shutdown {
+                checker.set_serving(false);
             }
             let _ = web_shutdown.send(());
             let _ = shutdown_started.send(());
@@ -795,6 +803,9 @@ where
         }
     };
     if !shutdown_was_sent {
+        if let Some(checker) = &update_checker {
+            checker.set_serving(false);
+        }
         let _ = shutdown_after_server.send(());
     }
     let other_shutdown = async {

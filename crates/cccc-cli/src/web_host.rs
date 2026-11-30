@@ -383,11 +383,15 @@ async fn launch_with(
         });
     // An administrator can check for a release. The host only offers the
     // maintenance actions it can carry out.
+    let automatic = (mode == cccc_web::WebMode::Normal)
+        .then(|| crate::periodic_update::PeriodicUpdate::for_release(home.clone()))
+        .flatten();
     let update_checker: Option<cccc_web::UpdateCheckHook> = (mode == cccc_web::WebMode::Normal)
         .then(|| {
             std::sync::Arc::new(crate::update_checker::HostChecker::new(
                 home.clone(),
                 launch_program,
+                automatic.clone(),
             )) as cccc_web::UpdateCheckHook
         });
     // The terminal interface starts an update through the Web serving now.
@@ -406,6 +410,7 @@ async fn launch_with(
                 .as_ref()
                 .is_some_and(cccc_web::UpdateHost::release_keep),
         )
+        .with_automatic(automatic)
     });
 
     let (mut interface, startup_error) = if let Some(control) = &terminal_control {
