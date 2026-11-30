@@ -22,6 +22,7 @@ import {
   settingsDialogPanelClass,
 } from "./types";
 import { SettingsCard, SettingsPage, SettingsRow } from "./SettingsKit";
+import { useScrimEntry } from "../../ui/useScrimEntry";
 
 type PromptKind = "preamble" | "help";
 type PromptInfo = api.GroupPromptInfo;
@@ -64,6 +65,7 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
   const [savedContent, setSavedContent] = useState<Record<PromptKind, string> | null>(null);
   const [actors, setActors] = useState<Actor[]>([]);
   const [expandedKind, setExpandedKind] = useState<PromptKind | null>(null);
+  const expandedScrimRef = useScrimEntry<HTMLDivElement>(expandedKind !== null);
   const [helpViewMode, setHelpViewMode] = useState<HelpViewMode>("structured");
   const [helpStructured, setHelpStructured] = useState<ParsedHelpMarkdown>(EMPTY_HELP);
   const [helpTouchedRaw, setHelpTouchedRaw] = useState(false);
@@ -405,7 +407,7 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
             disabled={busy}
             title={t("guidance.expandTitle")}
           >
-            {t("guidance.expand")}
+            <span>{t("guidance.expand")}</span>
           </button>
         ) : null}
         {source === "home" ? (
@@ -713,17 +715,20 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
           <div
             ref={expandedModalRef}
             key={expandedKind}
-            className="fixed inset-0 z-[1000] animate-fade-in"
+            className="fixed inset-0 z-[1000]"
             role="dialog"
             aria-modal="true"
             aria-label={t(
               expandedKind === "help" ? "guidance.helpTitle" : "guidance.preambleTitle",
             )}
-            onPointerDown={(e) => {
-              if (e.target === e.currentTarget) setExpandedKind(null);
-            }}
           >
-            <div className="absolute inset-0 glass-overlay" />
+            {/* The prompt drafts live in this tab, so collapsing from the dark area keeps them. */}
+            <div
+              ref={expandedScrimRef}
+              className="absolute inset-0 glass-overlay"
+              onPointerDown={() => setExpandedKind(null)}
+              aria-hidden="true"
+            />
             <div className={settingsDialogPanelClass("xl")}>
               <div className="flex shrink-0 justify-end border-b border-[var(--glass-border-subtle)] px-3 py-2 sm:px-4 sm:py-3">
                 <button

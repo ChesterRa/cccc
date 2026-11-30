@@ -37,7 +37,7 @@ impl ResolvedAgentRuntime {
             let mut inherited_environment;
             let environment = if matches!(self.runtime, ActorRuntime::Qoder | ActorRuntime::Vibe) {
                 inherited_environment = self.environment.clone();
-                cccc_runtime::inherit_acp_preview_environment(
+                cccc_runtime::inherit_acp_login_environment(
                     self.runtime,
                     &mut inherited_environment,
                 );

@@ -100,11 +100,12 @@ it.each(["", "Native editor"])(
   },
 );
 
-it("shows a window again at once and keeps it visible while it fades out", () => {
+it("opens and closes a kept-mounted window at once", () => {
   // A window kept mounted while closed, such as a presentation slot visited before,
   // opens again by its classes alone. Were its visibility to fade in with its opacity,
   // it would still count as hidden on the frame focus moves into it, and focus would
-  // fall to the page.
+  // fall to the page. Closing is immediate too: nothing stays on screen that no longer
+  // takes clicks.
   const frame = (isOpen: boolean) => {
     act(() =>
       root.render(
@@ -125,8 +126,8 @@ it("shows a window again at once and keeps it visible while it fades out", () =>
   };
   const closed = frame(false);
   expect(closed).toContain("invisible");
-  expect(closed).toContain("transition-[opacity,visibility]");
+  expect(closed).not.toContain("transition");
   const open = frame(true);
   expect(open).toContain("visible");
-  expect(open).not.toContain("visibility");
+  expect(open).not.toContain("transition");
 });

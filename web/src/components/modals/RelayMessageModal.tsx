@@ -5,6 +5,7 @@ import { classNames } from "../../utils/classNames";
 import { MOBILE_VIEWPORT_MEDIA_QUERY } from "../../utils/responsiveLayout";
 import * as api from "../../services/api";
 import { useModalA11y } from "../../hooks/useModalA11y";
+import { useScrimEntry } from "../ui/useScrimEntry";
 import { useChatObscuringViewOnPhone } from "../../hooks/useChatObscuringView";
 import { Button } from "../ui/button";
 import { Surface } from "../ui/surface";
@@ -122,6 +123,7 @@ export function RelayMessageModal({
   };
 
   const { modalRef } = useModalA11y(isOpen, onCancel);
+  const scrimRef = useScrimEntry<HTMLDivElement>(isOpen);
 
   useEffect(() => {
     if (!isOpen || !window.matchMedia(MOBILE_VIEWPORT_MEDIA_QUERY).matches) return;
@@ -155,17 +157,20 @@ export function RelayMessageModal({
 
   return (
     <div
-      className="fixed inset-0 backdrop-blur-sm flex items-stretch sm:items-start justify-center p-0 sm:p-6 z-50 animate-fade-in glass-overlay"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onCancel();
-      }}
+      className="fixed inset-0 flex items-stretch sm:items-start justify-center p-0 sm:p-6 z-50"
       role="dialog"
       aria-modal="true"
       aria-labelledby="relay-modal-title"
     >
       <div
+        ref={scrimRef}
+        className="absolute inset-0 glass-overlay backdrop-blur-sm"
+        onPointerDown={onCancel}
+        aria-hidden="true"
+      />
+      <div
         ref={modalRef}
-        className="w-full h-full min-h-0 sm:h-auto sm:max-h-[calc(100dvh-7rem)] sm:max-w-2xl sm:mt-14 shadow-2xl animate-scale-in overflow-hidden flex flex-col rounded-none sm:rounded-2xl glass-modal"
+        className="relative w-full h-full min-h-0 sm:h-auto sm:max-h-[calc(100dvh-7rem)] sm:max-w-2xl sm:mt-14 shadow-2xl overflow-hidden flex flex-col rounded-none sm:rounded-2xl glass-modal"
       >
         <div className="px-6 py-4 border-b safe-area-inset-top border-[var(--glass-border-subtle)]">
           <div

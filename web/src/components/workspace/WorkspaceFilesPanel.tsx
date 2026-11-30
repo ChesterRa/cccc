@@ -85,9 +85,16 @@ function FilesPanel({
     [files],
   );
 
-  const copy = useCallback((value: string) => {
-    void navigator.clipboard?.writeText(value);
-  }, []);
+  // The menu closes on select, so the result shows in the global notice.
+  const copy = useCallback(
+    (value: string) => {
+      void copyWithFeedback(value, {
+        successMessage: t("common:copied"),
+        errorMessage: t("common:copyFailed"),
+      });
+    },
+    [copyWithFeedback, t],
+  );
 
   const menuItems = (entry: WorkspaceEntry): WorkspaceMenuItem[] => {
     const absolute = workspaceAbsolutePath(files.rootPath, entry.path);

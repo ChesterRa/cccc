@@ -37,7 +37,7 @@ import { formatCapabilityIdInput, parseCapabilityIdInput } from "../../utils/cap
 import { formatDaemonError } from "../../utils/daemonErrorText";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
 import { formatRuntimeCommand, runtimeCommandHint } from "./runtimeProfileControlsModel";
-import { initialRuntimeMode, runtimePreviewKeys } from "../../utils/runtimePreview";
+import { commandChangesWithMode, initialRuntimeMode } from "../../utils/runtimeModes";
 import { CapabilityPicker } from "../CapabilityPicker";
 import { ActorAvatarField } from "../ActorAvatarField";
 import { Button } from "../ui/button";
@@ -700,7 +700,7 @@ function CreateActorConfigModal({
               <div className="w-full sm:w-auto sm:min-w-[14rem]">
                 <Button
                   type="button"
-                  className="w-full font-semibold shadow-sm transition-all duration-200 active:scale-[0.99] dark:bg-gradient-to-b dark:from-white dark:to-zinc-200 dark:text-zinc-950 dark:hover:from-white dark:hover:to-zinc-100 dark:shadow-[0_2px_12px_rgba(255,255,255,0.15),inset_0_1px_0_rgba(255,255,255,0.8)]"
+                  className="w-full font-semibold shadow-sm transition-all duration-200 dark:bg-gradient-to-b dark:from-white dark:to-zinc-200 dark:text-zinc-950 dark:hover:from-white dark:hover:to-zinc-100 dark:shadow-[0_2px_12px_rgba(255,255,255,0.15),inset_0_1px_0_rgba(255,255,255,0.8)]"
                   onClick={() => void handleSubmit()}
                   disabled={
                     !canSubmit || scopeUnavailable || directoryBusy || Boolean(deepSeekError)
@@ -887,7 +887,7 @@ function CreateActorConfigModal({
                                 value={runtimeMode}
                                 onChange={(mode) => {
                                   setRuntimeMode(mode);
-                                  if (useDefaultCommand && runtimePreviewKeys(runtime)) {
+                                  if (useDefaultCommand && commandChangesWithMode(runtime)) {
                                     onChangeCommand(runtimeCommandHint(runtime, mode));
                                   }
                                 }}
@@ -1256,29 +1256,12 @@ function EditActorConfigModal({
   useEffect(() => {
     if (!isOpen || suspended || !sharedSettingsRequested) return;
     const modal = modalRef.current;
-    const overlay = modal?.parentElement;
-    let restored = false;
-    let focusFrame = 0;
-    const restoreFocus = () => {
+    // The window shows again at once, so focus can return on the next frame.
+    const focusFrame = requestAnimationFrame(() => {
       const trigger = sharedSettingsTriggerRef.current;
-      if (restored || !modal || !trigger || !modal.contains(trigger)) return;
-      // The overlay can remain hidden throughout its visibility transition.
-      if (getComputedStyle(modal).visibility !== "visible") return;
-      restored = true;
-      overlay?.removeEventListener("transitionend", onTransitionEnd);
-      trigger.focus();
-    };
-    const onTransitionEnd = (event: Event) => {
-      if (event.target !== overlay) return;
-      cancelAnimationFrame(focusFrame);
-      focusFrame = requestAnimationFrame(restoreFocus);
-    };
-    overlay?.addEventListener("transitionend", onTransitionEnd);
-    focusFrame = requestAnimationFrame(restoreFocus);
-    return () => {
-      cancelAnimationFrame(focusFrame);
-      overlay?.removeEventListener("transitionend", onTransitionEnd);
-    };
+      if (modal && trigger && modal.contains(trigger)) trigger.focus();
+    });
+    return () => cancelAnimationFrame(focusFrame);
   }, [actorId, groupId, isOpen, modalRef, sharedSettingsRequested, suspended]);
   const openSharedSettings = () => {
     const trigger = document.activeElement;
@@ -2556,7 +2539,7 @@ function EditActorConfigModal({
                                 onChange={(mode) => {
                                   setRuntimeMode(mode);
                                   if (
-                                    runtimePreviewKeys(runtime) &&
+                                    commandChangesWithMode(runtime) &&
                                     command.trim() === defaultCommand
                                   ) {
                                     onChangeCommand(runtimeCommandHint(runtime, mode));

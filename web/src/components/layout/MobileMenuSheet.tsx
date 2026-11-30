@@ -4,6 +4,7 @@ import { GroupDoc, TextScale, Theme } from "../../types";
 import { getGroupStatusFromSource } from "../../utils/groupStatus";
 import { classNames } from "../../utils/classNames";
 import { useModalA11y } from "../../hooks/useModalA11y";
+import { useScrimEntry } from "../ui/useScrimEntry";
 import { AppearancePreferences } from "./AppearancePreferences";
 import {
   SearchIcon,
@@ -65,6 +66,7 @@ export function MobileMenuSheet({
   onOpenGroupEdit,
 }: MobileMenuSheetProps) {
   const { modalRef } = useModalA11y(isOpen, onClose);
+  const scrimRef = useScrimEntry<HTMLDivElement>(isOpen);
   const { t } = useTranslation("layout");
   const selectedStatus = selectedGroupId
     ? getGroupStatusFromSource({
@@ -82,8 +84,9 @@ export function MobileMenuSheet({
   if (!isOpen) return null;
 
   return (
-    <div className="mobile-menu-viewport fixed inset-0 z-50 animate-fade-in">
+    <div className="mobile-menu-viewport fixed inset-0 z-50">
       <div
+        ref={scrimRef}
         className="absolute inset-0 glass-overlay"
         onPointerDown={(e) => {
           if (e.target === e.currentTarget) onClose();
@@ -93,7 +96,7 @@ export function MobileMenuSheet({
 
       <div
         ref={modalRef}
-        className="mobile-menu-panel rounded-t-3xl glass-modal animate-slide-up transform transition-transform"
+        className="mobile-menu-panel rounded-t-3xl glass-modal"
         role="dialog"
         aria-modal="true"
         aria-label={t("menu")}

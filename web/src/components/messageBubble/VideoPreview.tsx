@@ -91,11 +91,15 @@ export function VideoPreview({
           playsInline
           tabIndex={-1}
           aria-hidden="true"
+          data-press-static
           className="pointer-events-none block max-h-[22rem] min-h-36 w-full object-contain"
           onError={fail}
         />
-        <span className="absolute inset-0 flex items-center justify-center bg-black/10 transition-colors group-hover:bg-black/25">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/90 text-black shadow-md transition-transform group-hover:scale-105">
+        <span
+          className="absolute inset-0 flex items-center justify-center bg-black/10 transition-colors group-hover:bg-black/25"
+          data-press-static
+        >
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/90 text-black shadow-md group-active:translate-x-px group-active:translate-y-px">
             <PlayIcon size={22} className="translate-x-px" />
           </span>
         </span>

@@ -195,6 +195,25 @@ it("gives the expanded editor its own ids so its labels reach the dialog's contr
   }
 });
 
+it("collapses the expanded editor from the dark area around it and keeps its draft", async () => {
+  await mount();
+  await type(host.querySelectorAll("textarea")[0], "Edited preamble");
+  await act(async () => button("guidance.expand", cards()[0]).click());
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  // A press inside the editor leaves it open; the scrim around it collapses it.
+  await act(async () => {
+    dialog.querySelector("textarea")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  await act(async () => {
+    dialog
+      .querySelector(".glass-overlay")!
+      .dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(host.querySelectorAll("textarea")[0].value).toBe("Edited preamble");
+});
+
 it("does not let a late Group A read replace Group B guidance or become its saved content", async () => {
   const oldRead = deferred<ReturnType<typeof groupPrompts>>();
   api.fetchGroupPrompts.mockImplementation((group: string) =>

@@ -90,7 +90,7 @@ export function GroupSidebarItem({
         data-sidebar-group-status={status.key}
         className={classNames(
           "w-11 h-11 rounded-xl flex items-center justify-center transition-all relative",
-          isActive ? "glass-group-item-active" : "glass-group-item hover:scale-105",
+          isActive ? "glass-group-item-active" : "glass-group-item",
         )}
         onClick={onSelect}
         onMouseEnter={onWarm}

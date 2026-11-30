@@ -1890,11 +1890,81 @@
    explicit entrances, not every button with a primary variant; disabled keys stay flat. */
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
-  :is([data-setup-step] [data-lcd-primary], [data-task-save], [data-create-first-group]):not(
-    :disabled
-  ) {
+  :is(
+    [data-setup-step] [data-lcd-primary],
+    [data-task-save],
+    [data-create-first-group],
+    [data-terminal-primary-action]
+  ):not(:disabled) {
   border-color: var(--lcd-edge);
   box-shadow: var(--lcd-shadow-sm);
+  --press-travel: 2px;
+  --press-face-fill: var(--lcd-ink);
+}
+
+/* These shared primary keys have no border in their enabled state. */
+:root[data-ui-style="lcd"] [data-lcd-scope] :is([data-task-save], [data-create-first-group]) {
+  --press-face-border-width: 0px;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  :is([data-setup-step] [data-lcd-primary], [data-terminal-primary-action]):hover {
+  --press-face-fill: var(--lcd-ink-strong);
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-clickable-ref] {
+  --press-face-offset: 0px;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-scroll-latest] {
+  --press-travel: 2px;
+  --press-face-fill: var(--lcd-panel);
+  --press-face-edge: var(--lcd-ink);
+}
+
+@media (hover: hover) {
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-scroll-latest]:hover {
+    --press-face-fill: var(--lcd-sel-soft);
+  }
+}
+
+/* On a press, paint the raised face at its shadow's offset. The original
+   button still owns its hit box and focus ring. */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  :is(
+    [data-setup-step] [data-lcd-primary],
+    [data-task-save],
+    [data-create-first-group],
+    [data-terminal-primary-action],
+    [data-image-frame],
+    [data-clickable-ref],
+    [data-scroll-latest]
+  ) {
+  transition: none;
+
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    position: relative;
+    isolation: isolate;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: calc(0px - var(--press-face-border-width, 1px));
+      z-index: -1;
+      border: var(--press-face-border-width, 1px) solid var(--press-face-edge, var(--lcd-edge));
+      border-radius: inherit;
+      background: var(--press-face-fill, var(--lcd-raised));
+      pointer-events: none;
+      translate: var(--press-face-offset, var(--press-travel))
+        var(--press-face-offset, var(--press-travel));
+    }
+  }
 }
 
 /* Objects lifted off the paper carry the hard shadow: the composer (md) and a message's
@@ -1937,19 +2007,25 @@
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-clickable-ref]:focus-visible {
   box-shadow: var(--lcd-shadow-sm);
+  --press-travel: 2px;
+  --press-face-offset: 2px;
 }
 
 @media (hover: hover) {
   :root[data-ui-style="lcd"] [data-lcd-scope] [data-clickable-ref]:hover {
     background: var(--lcd-sel-soft);
     box-shadow: var(--lcd-shadow-sm);
+    --press-travel: 2px;
+    --press-face-offset: 2px;
+    --press-face-fill: var(--lcd-sel-soft);
   }
 }
 
 /* Inside the scope, Tailwind shadow utilities are cleared so depth comes only from
    the explicit fusion shadow tokens above. Rings stay (some controls draw their border
-   with one) and entrance or exit motion stays off. Spinners keep turning; they report
-   work in progress. */
+   with one) and entrance or exit motion stays off: whatever takes input is in place and
+   opaque on its first frame, and a layer closes at once. The one exception is a scrim's
+   colour (below). Spinners keep turning; they report work in progress. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [class*="shadow-"] {
   --tw-shadow: 0 0 #0000;
 }
@@ -1958,6 +2034,38 @@
 :root[data-ui-style="lcd"] [data-lcd-scope] [class*="animate-scale"],
 :root[data-ui-style="lcd"] [data-lcd-scope] [class*="animate-fade"] {
   animation: none;
+}
+
+/* Nothing in the scope transitions. Hover, press, focus, selection, a column resizing or a
+   control appearing all show the new state at once, in its final form; the transition
+   classes still in components no longer move anything. Clearing the property list rather
+   than the duration matters: the system's reduced-motion rule (index.css) only shortens
+   durations, so with the list left at its default it would turn every style change into a
+   one-frame transition that still paints the old value first. An inline transition, such as
+   dnd-kit's sorting motion while a list is reordered, keeps its own. */
+:root[data-ui-style="lcd"] [data-lcd-scope] *,
+:root[data-ui-style="lcd"] [data-lcd-scope] *::before,
+:root[data-ui-style="lcd"] [data-lcd-scope] *::after {
+  transition-property: none;
+}
+
+/* A layer that opens over the page darkens it gradually: the scrim takes clicks from its
+   first frame and only its colour moves, from a quarter to full in 100ms, eased like paper
+   rather than stepped like the pixel marks. useScrimEntry sets data-scrim-enter only when no
+   other scrim was showing, so replacing or stacking a layer never flashes lighter, and drops
+   it when the fade ends. The rule needs motion on, and its five attribute parts outrank the
+   animate-fade rule above (four) whatever their order. A closing Radix overlay
+   (data-state="closed") loses the animation so it unmounts at once. */
+@keyframes lcd-scrim-in {
+  from {
+    opacity: 0.25;
+  }
+}
+
+:root[data-ui-style="lcd"][data-lcd-motion="on"]
+  [data-lcd-scope]
+  [data-scrim-enter]:where(:not([data-state="closed"])) {
+  animation: lcd-scrim-in 100ms cubic-bezier(0, 0, 0.2, 1) backwards;
 }
 
 /* The frame: the sidebar, the desktop top bar and the right panel share the side tone.
@@ -2525,10 +2633,12 @@
   background: var(--lcd-raised);
   box-shadow: var(--lcd-shadow-sm);
   color: var(--lcd-ink);
+  --press-travel: 2px;
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-image-frame]:hover {
   background: var(--lcd-sel-soft);
+  --press-face-fill: var(--lcd-sel-soft);
 }
 
 :root[data-ui-style="lcd"] :where([data-lcd-scope] [data-image-frame] *) {

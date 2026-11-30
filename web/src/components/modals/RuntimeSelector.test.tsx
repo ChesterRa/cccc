@@ -84,7 +84,7 @@ describe("RuntimeSelector status line", () => {
   });
 
   it.each(["qoder", "vibe"] as const)(
-    "marks %s as a preview and checks availability for the selected mode",
+    "shows the %s setup hint and checks availability for the selected mode",
     async (runtime) => {
       useGroupStore.setState({
         runtimes: [
@@ -100,8 +100,8 @@ describe("RuntimeSelector status line", () => {
       await act(async () =>
         root.render(<RuntimeSelector value={runtime} onChange={vi.fn()} showHint={false} />),
       );
-      expect(host.textContent).toContain(`${runtime}PreviewLabel`);
-      expect(host.textContent).toContain(`${runtime}PreviewHint`);
+      expect(host.textContent).toContain(`${runtime}RuntimeHint`);
+      expect(host.textContent).not.toContain("Preview");
       expect(status()).toBe("TUI: runtimeDetection.missing");
       await act(async () =>
         root.render(

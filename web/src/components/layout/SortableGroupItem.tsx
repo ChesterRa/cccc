@@ -140,7 +140,7 @@ export function SortableGroupItem({
             "w-11 h-11 rounded-xl flex items-center justify-center transition-all relative",
             !dragDisabled && "cursor-grab select-none active:cursor-grabbing",
             isDragging && "opacity-50 shadow-lg",
-            isActive ? "glass-group-item-active" : "glass-group-item hover:scale-105",
+            isActive ? "glass-group-item-active" : "glass-group-item",
           )}
           onClick={onSelect}
           onContextMenu={menu.onContextMenu}

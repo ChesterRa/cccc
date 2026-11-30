@@ -206,7 +206,7 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
             }
             (ActorRuntime::Vibe, _) => {
                 return Err(invalid(
-                    "The Mistral Vibe ACP preview accepts `vibe-acp` without arguments. Set the provider and model in Vibe's configuration",
+                    "Mistral Vibe ACP accepts `vibe-acp` without arguments. Set the provider and model in Vibe's configuration",
                 ));
             }
             (_, "--model")
@@ -409,8 +409,8 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
-fn preview_version_supported(agent_info: &Value, identity: &str, minimum: &str) -> bool {
-    let minimum = semver::Version::parse(minimum).expect("ACP preview minimum is a stable semver");
+fn stable_version_supported(agent_info: &Value, identity: &str, minimum: &str) -> bool {
+    let minimum = semver::Version::parse(minimum).expect("the ACP minimum is a stable semver");
     agent_info["name"] == identity
         && agent_info["version"]
             .as_str()
@@ -434,7 +434,7 @@ pub(super) async fn initialize(
             "Official ACP server did not negotiate supported protocol version 1",
         ));
     }
-    let preview = match runtime {
+    let pinned = match runtime {
         ActorRuntime::Qoder => Some(("Qoder CLI", "qoder-cli", cccc_runtime::QODER_ACP_VERSION)),
         ActorRuntime::Vibe => Some((
             "Mistral Vibe",
@@ -443,12 +443,12 @@ pub(super) async fn initialize(
         )),
         _ => None,
     };
-    if let Some((label, identity, minimum)) = preview
-        && !preview_version_supported(&capabilities["agentInfo"], identity, minimum)
+    if let Some((label, identity, minimum)) = pinned
+        && !stable_version_supported(&capabilities["agentInfo"], identity, minimum)
     {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            format!("The {label} ACP preview requires stable {label} {minimum} or newer"),
+            format!("{label} ACP requires stable {label} {minimum} or newer"),
         ));
     }
     if resume.is_some()

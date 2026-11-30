@@ -145,7 +145,11 @@ export function UnderlineTabs({
                 disabled ? "opacity-45" : "",
               )}
             >
-              {tab.label}
+              {typeof tab.label === "string" ? (
+                <span className="inline-block">{tab.label}</span>
+              ) : (
+                tab.label
+              )}
             </button>
           );
         })}

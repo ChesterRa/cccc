@@ -46,9 +46,12 @@ function renderManager(
 }
 
 function clearAllButton(markup: string) {
-  return [...markup.matchAll(/<button\b[^>]*>.*?<\/button>/gs)]
-    .map(([button]) => button)
-    .find((button) => button.includes("Clear all</button>"));
+  return (
+    [...markup.matchAll(/<button\b[^>]*>.*?<\/button>/gs)]
+      .map(([button]) => button)
+      // The shared Button keeps its label in a span so the press can sink it.
+      .find((button) => /Clear all(?:<\/span>)?<\/button>/.test(button))
+  );
 }
 
 describe("ActorSecretManager", () => {

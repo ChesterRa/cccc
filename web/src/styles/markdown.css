@@ -215,10 +215,6 @@
   border-color: rgba(255, 255, 255, 0.12);
 }
 
-.copy-button:active {
-  transform: scale(0.94);
-}
-
 .copy-button.copied {
   color: #16a34a;
   background-color: #f0fdf4;

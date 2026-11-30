@@ -1,5 +1,5 @@
 import { RUNTIME_INFO, supportsAcpMode, type ActorProfile, type RuntimeMode } from "../../types";
-import { runtimePreviewKeys } from "../../utils/runtimePreview";
+import { commandChangesWithMode } from "../../utils/runtimeModes";
 
 export const RUNTIME_DEFAULT_COMMANDS: Record<string, string> = {
   amp: "amp",
@@ -43,14 +43,14 @@ export function runtimeCommandHint(
   mode: RuntimeMode,
   detectedCommand?: string,
 ): string {
-  return runtimePreviewKeys(runtime)
+  return commandChangesWithMode(runtime)
     ? defaultCommandForRuntime(runtime, mode)
     : detectedCommand || "";
 }
 
 export function commandOverrideForRuntime(runtime: string, mode: RuntimeMode, command: string) {
   const value = command.trim();
-  return runtimePreviewKeys(runtime) && value === defaultCommandForRuntime(runtime, mode)
+  return commandChangesWithMode(runtime) && value === defaultCommandForRuntime(runtime, mode)
     ? ""
     : value;
 }
@@ -61,15 +61,11 @@ export function supportsRuntimeDefaultCommand(runtime: string): boolean {
 
 export function runtimeProfileRuntimeLabel(
   profile: Pick<ActorProfile, "runtime" | "runtime_mode">,
-  t: (key: string) => string,
 ): string {
   const runtime = String(profile.runtime || "")
     .trim()
     .toLowerCase();
-  const preview = runtimePreviewKeys(runtime);
-  const label = preview
-    ? t(`actors:${preview.label}`)
-    : RUNTIME_INFO[runtime]?.label || String(profile.runtime || "").trim();
+  const label = RUNTIME_INFO[runtime]?.label || String(profile.runtime || "").trim();
   const mode =
     runtime === "pi"
       ? "RPC"

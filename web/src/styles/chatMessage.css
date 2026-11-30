@@ -236,11 +236,6 @@
   }
 }
 
-/* After hover, as a press shrinks the key even under the pointer. */
-[data-scroll-latest]:active {
-  transform: scale(0.95);
-}
-
 @media (pointer: coarse) {
   [data-scroll-latest] {
     width: max(2.75rem, 44px);

@@ -131,7 +131,11 @@ export function MessageActions(props: MessageActionsProps) {
           title={action.key === "copy" ? action.label : undefined}
           onClick={action.run}
         >
-          {action.key === "copy" ? <CopyIcon size={14} aria-hidden="true" /> : action.label}
+          {action.key === "copy" ? (
+            <CopyIcon size={14} aria-hidden="true" />
+          ) : (
+            <span>{action.label}</span>
+          )}
         </Button>
       ))}
       {barMenu.length ? (

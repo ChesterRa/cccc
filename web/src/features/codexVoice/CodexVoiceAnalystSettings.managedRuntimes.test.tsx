@@ -121,7 +121,6 @@ for (const candidate of [
     id: "voice-vibe",
     name: "Voice Vibe",
     label: "Mistral Vibe",
-    previewLabel: "vibePreviewLabel",
     command: "vibe-acp",
   },
 ] as const) {
@@ -184,9 +183,7 @@ for (const candidate of [
       buttons.find((button) => button.textContent === "fromActorProfile")?.click(),
     );
     expect(host.textContent).toContain(candidate.name);
-    expect(host.textContent).toContain(
-      "previewLabel" in candidate ? candidate.previewLabel : candidate.label,
-    );
+    expect(host.textContent).toContain(candidate.label);
     if (candidate.runtime === "opencode" || candidate.runtime === "kilo") {
       expect(host.textContent).toContain("opencodeManagedModelHint");
     } else {

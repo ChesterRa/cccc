@@ -5,6 +5,7 @@ import {
   CapabilityUsageSummary,
 } from "../../../types";
 import { useModalA11y } from "../../../hooks/useModalA11y";
+import { useScrimEntry } from "../../ui/useScrimEntry";
 import { BodyPortal } from "../../ui/BodyPortal";
 import {
   inputClass,
@@ -140,6 +141,7 @@ export function SkillAssignmentManagerModal({
   onSaveActorAssignments,
 }: SkillAssignmentManagerModalProps) {
   const { modalRef } = useModalA11y(true, onClose);
+  const scrimRef = useScrimEntry<HTMLDivElement>();
   const sourceId = String(candidate.source_id || "");
   const writeBusy = busyKey.startsWith("manage");
 
@@ -148,14 +150,19 @@ export function SkillAssignmentManagerModal({
       <div
         key={capabilityId}
         ref={modalRef}
-        className="fixed inset-0 z-[1000] flex items-end justify-center glass-overlay px-3 py-4 sm:items-center"
+        className="fixed inset-0 z-[1000] flex items-end justify-center px-3 py-4 sm:items-center"
         role="dialog"
         aria-modal="true"
         aria-labelledby="skill-assignment-manager-title"
-        onPointerDown={onClose}
       >
         <div
-          className="w-full max-w-4xl max-h-[88vh] overflow-hidden rounded-2xl border border-[var(--glass-border-subtle)] bg-[var(--color-bg-elevated)] shadow-2xl"
+          ref={scrimRef}
+          className="absolute inset-0 glass-overlay"
+          onPointerDown={onClose}
+          aria-hidden="true"
+        />
+        <div
+          className="relative w-full max-w-4xl max-h-[88vh] overflow-hidden rounded-2xl border border-[var(--glass-border-subtle)] bg-[var(--color-bg-elevated)] shadow-2xl"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="flex items-start justify-between gap-3 border-b border-[var(--glass-border-subtle)] px-4 py-3">

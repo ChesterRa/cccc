@@ -34,7 +34,8 @@ import {
 } from "../runtimeProfileControlsModel";
 import { RuntimeSelector } from "../RuntimeSelector";
 import { structuredVoiceRuntimes } from "../../../features/voice/voiceRuntimeOptions";
-import { initialRuntimeMode } from "../../../utils/runtimePreview";
+import { initialRuntimeMode } from "../../../utils/runtimeModes";
+import { useScrimEntry } from "../../ui/useScrimEntry";
 
 interface ActorProfilesTabProps {
   isDark: boolean;
@@ -115,6 +116,7 @@ export function ActorProfilesTab({
   const [usageBusyProfileId, setUsageBusyProfileId] = useState("");
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const editorScrimRef = useScrimEntry<HTMLDivElement>(editorOpen);
   const editorVisit = useRef(0);
   const listVisit = useRef(0);
   const usageVisit = useRef(0);
@@ -223,7 +225,7 @@ export function ActorProfilesTab({
         }
       }}
     >
-      <div className="absolute inset-0 glass-overlay" />
+      <div ref={editorScrimRef} className="absolute inset-0 glass-overlay" />
       <div className="glass-modal relative flex h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--glass-border-subtle)] shadow-2xl sm:h-auto sm:max-h-[calc(100dvh-2rem)]">
         <div className={settingsDialogHeaderClass}>
           <div className="text-base font-semibold text-[var(--color-text-primary)]">
@@ -1050,7 +1052,7 @@ export function ActorProfilesTab({
                             : "border-black/8 bg-black/[0.03] text-[var(--color-text-secondary)]"
                         }`}
                       >
-                        {runtimeProfileRuntimeLabel(profile, t)}
+                        {runtimeProfileRuntimeLabel(profile)}
                       </span>
                     </div>
                     <div className="mt-1 text-xs text-[var(--color-text-tertiary)]">

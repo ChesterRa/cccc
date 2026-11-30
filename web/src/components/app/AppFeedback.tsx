@@ -78,7 +78,7 @@ export function AppFeedback({
             onClick={dismissError}
             aria-label={t("layout:dismissError")}
           >
-            ×
+            <span aria-hidden="true">×</span>
           </button>
         </div>
       ) : null}
@@ -96,7 +96,7 @@ export function AppFeedback({
               onClick={handleNoticeAction}
               data-lcd-key
             >
-              {notice.actionLabel}
+              <span className="inline-block">{notice.actionLabel}</span>
             </button>
           ) : null}
           <button
@@ -105,7 +105,7 @@ export function AppFeedback({
             onClick={dismissNotice}
             aria-label={t("common:dismiss")}
           >
-            ×
+            <span aria-hidden="true">×</span>
           </button>
         </div>
       ) : null}

@@ -103,7 +103,7 @@ export function SettingsNavigation({
                     : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
                 }`}
               >
-                {label}
+                <span className="inline-block max-w-full truncate">{label}</span>
               </button>
             ))}
           </div>
@@ -121,7 +121,7 @@ export function SettingsNavigation({
                 aria-current={activeTab === tab.id ? "page" : undefined}
                 className={tabButtonClass(activeTab === tab.id)}
               >
-                {tab.label}
+                {typeof tab.label === "string" ? <span>{tab.label}</span> : tab.label}
               </button>
             ))}
           </div>

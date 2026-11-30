@@ -43,6 +43,7 @@ import type { GroupContext, AgentsMdInfo, BacklogSource, Task } from "../../type
 import { evaluateTaskWorkflow, getTaskTypeDefinition } from "../../utils/taskWorkflow";
 import { classNames } from "../../utils/classNames";
 import { useModalA11y } from "../../hooks/useModalA11y";
+import { useScrimEntry } from "../ui/useScrimEntry";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { setWorkspaceDirty } from "../../stores/workspaceNavigation";
 import { ModalFrame } from "../modals/ModalFrame";
@@ -1067,6 +1068,7 @@ export function ContextModal({
   }, []);
   const closeAgentsMdExpanded = useCallback(() => setAgentsMdExpanded(false), []);
   const { modalRef: agentsMdExpandedRef } = useModalA11y(agentsMdExpanded, closeAgentsMdExpanded);
+  const agentsMdScrimRef = useScrimEntry<HTMLDivElement>(agentsMdExpanded);
 
   const handleSaveBrief = useCallback(async () => {
     if (!groupId) return;
@@ -1867,15 +1869,18 @@ export function ContextModal({
       {agentsMdExpanded && typeof document !== "undefined"
         ? createPortal(
             <div
-              className="fixed inset-0 z-[70] animate-fade-in"
+              className="fixed inset-0 z-[70]"
               role="dialog"
               aria-modal="true"
               aria-label={tr("context.agentsMd", "AGENTS.md")}
-              onPointerDown={(event) => {
-                if (event.target === event.currentTarget) setAgentsMdExpanded(false);
-              }}
             >
-              <div className="absolute inset-0 glass-overlay" />
+              {/* The draft lives in this modal, so collapsing from the dark area keeps it. */}
+              <div
+                ref={agentsMdScrimRef}
+                className="absolute inset-0 glass-overlay"
+                onPointerDown={closeAgentsMdExpanded}
+                aria-hidden="true"
+              />
               <div ref={agentsMdExpandedRef} className={settingsDialogPanelClass("xl")}>
                 <div className="flex shrink-0 justify-end border-b border-[var(--glass-border-subtle)] px-3 py-2 sm:px-4 sm:py-3">
                   <button

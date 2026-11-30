@@ -11,7 +11,7 @@ import { SelectCombobox } from "../SelectCombobox";
 import { inputClass } from "./settings/types";
 import { SettingsCard, SettingsRow } from "./settings/SettingsKit";
 import type { ActorProfile } from "../../types";
-import { runtimePreviewKeys } from "../../utils/runtimePreview";
+import { runtimeSetupHintKey } from "../../utils/runtimeModes";
 import {
   structuredVoiceRuntimes,
   structuredVoiceRuntimeLabel,
@@ -54,7 +54,7 @@ export function StructuredRuntimeSettingsFields({
 }) {
   const { t } = useTranslation("modals");
   const { t: tActors } = useTranslation("actors");
-  const preview = runtimePreviewKeys(form.settings.runtime);
+  const setupHintKey = runtimeSetupHintKey(form.settings.runtime);
   return (
     <SettingsCard title={tActors("sectionRuntime")} description={runtimeHint}>
       <div className="py-3.5">
@@ -93,14 +93,14 @@ export function StructuredRuntimeSettingsFields({
                   ...(allowUnconfigured ? [{ value: "", label: tActors("selectRuntime") }] : []),
                   ...availableRuntimes.map((runtime) => ({
                     value: runtime,
-                    label: structuredVoiceRuntimeLabel(runtime, tActors),
+                    label: structuredVoiceRuntimeLabel(runtime),
                   })),
                 ]}
               />
               <OpenCodeManagedModelHint runtime={form.settings.runtime} />
-              {preview && (
+              {setupHintKey && (
                 <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
-                  {tActors(preview.hint)}
+                  {tActors(setupHintKey)}
                 </p>
               )}
               {form.settings.runtime === "antigravity" && (

@@ -611,11 +611,13 @@ export function TaskEditorPanel({
               className={ui.buttonPrimaryClass}
               data-task-save
             >
-              {syncBusy
-                ? tr("context.saving", "Saving…")
-                : isCreate
-                  ? tr("context.createTask", "Create task")
-                  : tr("context.saveTask", "Save task")}
+              <span>
+                {syncBusy
+                  ? tr("context.saving", "Saving…")
+                  : isCreate
+                    ? tr("context.createTask", "Create task")
+                    : tr("context.saveTask", "Save task")}
+              </span>
             </button>
           </div>
         </div>

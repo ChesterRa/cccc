@@ -94,7 +94,13 @@ export function SegmentedChoice<Value extends string | number>({
                 : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]",
             )}
           >
-            {option.label}
+            {fill ? (
+              // A filled choice truncates on the button; the inline-block span keeps the
+              // ellipsis and lets the press sink reach the label.
+              <span className="inline-block max-w-full truncate">{option.label}</span>
+            ) : (
+              <span>{option.label}</span>
+            )}
           </button>
         );
       })}

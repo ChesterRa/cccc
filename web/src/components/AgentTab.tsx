@@ -1306,7 +1306,7 @@ export function AgentTab({
                   data-terminal-primary-action
                 >
                   <PlayIcon size={16} />
-                  {isBusy ? t("launching") : t("launchAgent")}
+                  <span>{isBusy ? t("launching") : t("launchAgent")}</span>
                 </button>
               ) : null}
             </div>

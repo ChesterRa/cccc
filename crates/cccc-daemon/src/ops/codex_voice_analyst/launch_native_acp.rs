@@ -14,7 +14,7 @@ impl AnalystSession {
         viewer: bool,
     ) -> io::Result<Self> {
         let options = native_acp::options(runtime, &command)?;
-        cccc_runtime::inherit_acp_preview_environment(runtime, &mut env);
+        cccc_runtime::inherit_acp_login_environment(runtime, &mut env);
         let admission = nonempty_environment_values(&env);
         let private_values = match &actor {
             Some(actor) => acp::PrivateValues::SeparateAdmission {

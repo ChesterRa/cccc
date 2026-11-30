@@ -265,7 +265,7 @@ export function AppShell({
   return (
     <PendingReplyNavigationContext.Provider value={openPendingReplies}>
       <div
-        className={`relative h-full min-h-0 transition-[grid-template-columns] duration-300 ease-out ${connectEmbedded ? "" : "md:grid md:[grid-template-columns:var(--sidebar-width)_minmax(0,1fr)]"}`}
+        className={`relative h-full min-h-0 ${connectEmbedded ? "" : "md:grid md:[grid-template-columns:var(--sidebar-width)_minmax(0,1fr)]"}`}
         style={shellStyle}
       >
         {!connectEmbedded ? (

@@ -414,26 +414,35 @@ select {
    Touch Feedback (Active/Pressed States)
    ============================================ */
 
-/* Universal press feedback — subtle scale + opacity for all buttons */
-button:active:not(:disabled),
-[role="button"]:active:not(:disabled) {
-  opacity: 0.85;
-  transform: scale(0.97);
+/* Press: the key, its frame and its hit area stay where they are; only the marks inside it
+   sink toward the shadow side, one pixel by default (a key with a hard shadow sets
+   --press-travel to its shadow depth). Scaling the whole key moved its edges, so a press near
+   the edge of a wide key could release outside it and lose the click. Text has to sit in an
+   element to move (the shared Button wraps its text runs). data-press-static keeps a child
+   that carries layout or hit area in place, or keeps a whole control still when its own
+   feedback is different. A key that holds another control does not sink, so the inner
+   control keeps its own hit area while pressed. Download links are keys too. */
+:is(button:not(:disabled), [role="button"], a[download]):not(
+    [aria-disabled="true"],
+    [data-press-static]
+  ):active:not(:has(button, a[href], input, select, textarea, [role="button"]))
+  > :not([data-press-static]) {
+  translate: var(--press-travel, 1px) var(--press-travel, 1px);
 }
 
-/* Colored background buttons get a brightness shift instead of opacity */
-button[class*="bg-blue"]:active:not(:disabled),
-button[class*="bg-emerald"]:active:not(:disabled),
-button[class*="bg-green"]:active:not(:disabled),
-button[class*="bg-rose"]:active:not(:disabled),
-button[class*="bg-red"]:active:not(:disabled),
-button[class*="bg-amber"]:active:not(:disabled),
-button[class*="bg-violet"]:active:not(:disabled),
-button[class*="bg-indigo"]:active:not(:disabled),
-button[class*="bg-cyan"]:active:not(:disabled) {
-  opacity: 1;
+/* Colored background buttons also darken while pressed. */
+:is(
+  button[class*="bg-blue"],
+  button[class*="bg-emerald"],
+  button[class*="bg-green"],
+  button[class*="bg-rose"],
+  button[class*="bg-red"],
+  button[class*="bg-amber"],
+  button[class*="bg-violet"],
+  button[class*="bg-indigo"],
+  button[class*="bg-cyan"]
+):active:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(0.88);
-  transform: scale(0.97);
 }
 
 /* Reduced motion preference */
@@ -814,8 +823,7 @@ select {
   transition:
     background 0.2s cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   cursor: pointer;
   position: relative;
   overflow: hidden;
@@ -840,10 +848,6 @@ select {
   .dark :where(.glass-btn-accent:hover) {
     background: var(--glass-accent-bg-hover);
   }
-}
-
-:where(.glass-btn-accent:active) {
-  transform: scale(0.97);
 }
 
 :where(.glass-btn-accent:disabled) {

@@ -244,7 +244,7 @@ export function GroupWorkArea({
                     className={`${buttonClass} text-sm ${session.workView === view ? "bg-[var(--glass-tab-bg-active)] ring-1 ring-inset ring-[var(--glass-tab-border-active)] font-semibold text-[var(--color-text-primary)]" : "text-[var(--color-text-tertiary)]"}`}
                     onClick={() => setView(groupId, view)}
                   >
-                    {t(`workView.${view}`)}
+                    <span>{t(`workView.${view}`)}</span>
                     {view === "messages" ? unread : null}
                   </button>
                 ))}

@@ -203,7 +203,8 @@ describe("CodexVoiceAnalystModal", () => {
     expect(html).not.toContain('aria-label="codexVoiceProviderLabel"');
     expect(html).not.toContain('aria-label="codexVoiceVoiceLabel"');
     expect(html).toContain('aria-label="codexVoiceMute"');
-    expect(html).toContain("codexVoiceStop</button>");
+    // The shared Button keeps its label in a span so the press can sink it.
+    expect(html).toMatch(/>codexVoiceStop(?:<\/span>)?<\/button>/);
   });
 
   it("shows ACP setup guidance for first use instead of a missing native runtime", () => {

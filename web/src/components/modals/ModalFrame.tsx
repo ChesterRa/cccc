@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import { CloseIcon } from "../Icons";
+import { useScrimEntry } from "../ui/useScrimEntry";
 import { getModalOverlayStyle } from "./modalOverlayStyle";
 
 interface ModalFrameProps {
@@ -47,6 +48,8 @@ export function ModalFrame({
   children,
 }: ModalFrameProps) {
   const hasHeaderContent = Boolean(title) || Boolean(headerActions);
+  // An inline frame (a tiled terminal) hides its scrim, so it does not count as one.
+  const scrimRef = useScrimEntry<HTMLDivElement>(isOpen && !inline);
 
   const closeButtonElement = (
     <button
@@ -66,12 +69,11 @@ export function ModalFrame({
       className={
         inline
           ? `relative flex h-full min-h-0 min-w-0 flex-col ${isOpen ? "" : "hidden"}`
-          : `fixed inset-0 z-50 flex items-stretch justify-center p-0 duration-200 sm:items-center sm:p-4 ${
-              // A window shows at once, so focus can enter it on the frame it opens;
-              // it stays visible while it fades out.
-              isOpen
-                ? "visible opacity-100 animate-fade-in transition-opacity"
-                : "pointer-events-none invisible opacity-0 transition-[opacity,visibility]"
+          : `fixed inset-0 z-50 flex items-stretch justify-center p-0 sm:items-center sm:p-4 ${
+              // A window opens and closes at once: focus can enter it on the frame it
+              // opens, and nothing stays on screen that no longer takes clicks. Only its
+              // scrim fades in (useScrimEntry).
+              isOpen ? "visible opacity-100" : "pointer-events-none invisible opacity-0"
             }`
       }
       style={getModalOverlayStyle({ inline })}
@@ -79,7 +81,8 @@ export function ModalFrame({
       inert={!isOpen ? true : undefined}
     >
       <div
-        className={`${inline ? "hidden" : ""} absolute inset-0 glass-overlay transition-opacity duration-200 ${isOpen ? "opacity-100" : "opacity-0"}`}
+        ref={scrimRef}
+        className={`${inline ? "hidden" : ""} absolute inset-0 glass-overlay ${isOpen ? "opacity-100" : "opacity-0"}`}
         onPointerDown={isOpen && !closeDisabled ? onClose : undefined}
         aria-hidden="true"
       />
@@ -88,10 +91,8 @@ export function ModalFrame({
         className={
           inline
             ? "relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
-            : `relative flex flex-col rounded-none border shadow-2xl transition-[opacity,transform] duration-200 ${surface === "solid" ? "sm:rounded-2xl overflow-hidden border-[var(--glass-border-subtle)] bg-[var(--color-bg-primary)]" : "sm:rounded-[28px] glass-modal"} ${panelClassName} ${
-                isOpen
-                  ? "opacity-100 animate-scale-in"
-                  : "pointer-events-none translate-y-2 scale-[0.985] opacity-0"
+            : `relative flex flex-col rounded-none border shadow-2xl ${surface === "solid" ? "sm:rounded-2xl overflow-hidden border-[var(--glass-border-subtle)] bg-[var(--color-bg-primary)]" : "sm:rounded-[28px] glass-modal"} ${panelClassName} ${
+                isOpen ? "opacity-100" : "pointer-events-none opacity-0"
               }`
         }
         ref={modalRef}

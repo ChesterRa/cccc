@@ -26,6 +26,7 @@ import {
   shouldReuseProjectedBrowserSession,
   type ProjectedBrowserViewerMode,
 } from "./projectedBrowserViewerMode";
+import { useScrimEntry } from "../ui/useScrimEntry";
 
 type RfbInstance = {
   viewOnly: boolean;
@@ -1474,10 +1475,12 @@ export function ProjectedBrowserSurfacePanel({
     </div>
   );
 
+  const expandedScrimRef = useScrimEntry<HTMLDivElement>(isExpanded && visible);
   if (isExpanded && visible && typeof document !== "undefined") {
     return createPortal(
-      <div className="fixed inset-0 z-[1000] animate-fade-in">
+      <div className="fixed inset-0 z-[1000]">
         <div
+          ref={expandedScrimRef}
           className="absolute inset-0 glass-overlay"
           onPointerDown={(event) => {
             if (event.target === event.currentTarget) {

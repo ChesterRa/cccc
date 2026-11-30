@@ -15,6 +15,7 @@ import { activateMermaidBlocks, isMermaidFenceLanguage, toggleMermaidView } from
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useChatObscuringView } from "../hooks/useChatObscuringView";
 import type { MessageMentionToken, MessageTaskToken } from "../utils/mentionHighlight";
+import { useScrimEntry } from "./ui/useScrimEntry";
 
 const copyIconMarkup = renderToStaticMarkup(
   <CopyIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />,
@@ -61,6 +62,7 @@ function MermaidPreviewDialog({
   const [copied, setCopied] = useState(false);
   const titleId = useId();
   const { modalRef } = useModalA11y(true, onClose);
+  const scrimRef = useScrimEntry<HTMLDivElement>();
   useChatObscuringView(true);
 
   useEffect(() => {
@@ -77,6 +79,7 @@ function MermaidPreviewDialog({
     <FloatingPortal>
       <div className="fixed inset-0 z-[90] flex items-center justify-center sm:p-4">
         <div
+          ref={scrimRef}
           className="absolute inset-0 glass-overlay"
           onPointerDown={onClose}
           aria-hidden="true"
@@ -348,7 +351,7 @@ export function MarkdownRenderer({
           '<div class="mermaid-status" data-cccc-mermaid-status role="status">' +
           escapedRendering +
           "</div>" +
-          '<div class="mermaid-render-target" data-cccc-mermaid-target role="button" tabindex="0" aria-label="' +
+          '<div class="mermaid-render-target" data-cccc-mermaid-target data-press-static role="button" tabindex="0" aria-label="' +
           escapedExpandDiagram +
           '" title="' +
           escapedExpandDiagram +

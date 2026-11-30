@@ -627,7 +627,7 @@ mod structured_admission {
     }
 
     #[test]
-    fn vibe_preview_rejects_old_and_prerelease_versions_and_admits_newer_stable() {
+    fn vibe_acp_rejects_old_and_prerelease_versions_and_admits_newer_stable() {
         for version in ["3.1.4", "3.1.6-rc.1", "3.1.6"] {
             let (fixture, actor) = Fixture::unstarted(ActorRuntime::Vibe, RuntimeMode::Acp, &[]);
             std::fs::write(fixture.temp.path().join("v3_vibe_version"), version)

@@ -198,7 +198,7 @@ export function SetupChecklist({
             onClick={onAddAgent}
             data-lcd-primary
           >
-            {t("addAgentButton")}
+            <span className="inline-block">{t("addAgentButton")}</span>
           </button>
         </div>
       )}
@@ -308,11 +308,13 @@ export function SetupChecklist({
             disabled={busy === "group-start"}
             data-lcd-primary
           >
-            {busy === "group-start"
-              ? t("starting")
-              : isCompact
-                ? t("start")
-                : t("startGroupButton")}
+            <span className="inline-block">
+              {busy === "group-start"
+                ? t("starting")
+                : isCompact
+                  ? t("start")
+                  : t("startGroupButton")}
+            </span>
           </button>
         </div>
       )}

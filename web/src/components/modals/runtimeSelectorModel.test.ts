@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vite-plus/test";
+import type { RuntimeInfo } from "../../types";
+import { runtimeSelectorItems } from "./runtimeSelectorModel";
+
+describe("runtimeSelectorItems", () => {
+  const items = (runtimes: RuntimeInfo[]) =>
+    runtimeSelectorItems({
+      runtimes,
+      status: "ready",
+      allowUndetected: false,
+      notDetectedGroup: "notDetected",
+      detectionLabel: (key) => key,
+    });
+
+  it("sorts each group by name and keeps Custom last among the detected runtimes", () => {
+    const list = items([
+      { name: "codex", available: true } as RuntimeInfo,
+      { name: "claude", available: true } as RuntimeInfo,
+      { name: "amp", available: true } as RuntimeInfo,
+      { name: "cline", available: false } as RuntimeInfo,
+      { name: "auggie", available: false } as RuntimeInfo,
+    ]);
+    const detected = list.filter((item) => !item.group).map((item) => item.value);
+    const missing = list.filter((item) => item.group).map((item) => item.value);
+    expect(detected.at(-1)).toBe("custom");
+    expect(detected.indexOf("amp")).toBeLessThan(detected.indexOf("claude"));
+    expect(detected.indexOf("claude")).toBeLessThan(detected.indexOf("codex"));
+    expect(missing.indexOf("auggie")).toBeLessThan(missing.indexOf("cline"));
+    expect(list.findIndex((item) => item.group)).toBeGreaterThan(detected.length - 1);
+    const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
+    for (const labels of [
+      list.filter((item) => !item.group && item.value !== "custom").map((item) => item.label),
+      list.filter((item) => item.group).map((item) => item.label),
+    ]) {
+      expect(labels).toEqual([...labels].sort(byName));
+    }
+  });
+
+  it("shows two states only where the daemon checks the two modes separately", () => {
+    const both = { default: true, acp: false };
+    const list = items([
+      { name: "vibe", available: true, mode_availability: both } as RuntimeInfo,
+      { name: "antigravity", available: true, mode_availability: both } as RuntimeInfo,
+      {
+        name: "qoder",
+        available: true,
+        mode_availability: { default: true, acp: true },
+      } as RuntimeInfo,
+      {
+        name: "kimi",
+        available: true,
+        mode_availability: { default: true, acp: true },
+      } as RuntimeInfo,
+    ]);
+    const description = (value: string) => list.find((item) => item.value === value)?.description;
+    expect(description("vibe")).toBe("TUI: detected · ACP: missing");
+    expect(description("antigravity")).toBe("TUI: detected · ACP: missing");
+    expect(description("qoder")).toBeUndefined();
+    expect(description("kimi")).toBeUndefined();
+    expect(list.find((item) => item.value === "qoder")?.label).toBe("Qoder CLI");
+    expect(list.find((item) => item.value === "vibe")?.label).toBe("Mistral Vibe");
+  });
+});

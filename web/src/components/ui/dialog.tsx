@@ -3,6 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 import { CloseIcon } from "../Icons";
 import { cn } from "@/lib/utils";
+import { useScrimEntry } from "./useScrimEntry";
 
 const Dialog = DialogPrimitive.Root;
 const DialogTrigger = DialogPrimitive.Trigger;
@@ -12,13 +13,25 @@ const DialogClose = DialogPrimitive.Close;
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    className={cn("fixed inset-0 z-[1000] glass-overlay", className)}
-    {...props}
-  />
-));
+>(({ className, ...props }, ref) => {
+  const scrimRef = useScrimEntry<HTMLDivElement>();
+  const setRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      scrimRef.current = node;
+      // A forwarded callback may return a cleanup; React then calls it instead of null.
+      if (typeof ref === "function") return ref(node);
+      if (ref) ref.current = node;
+    },
+    [ref, scrimRef],
+  );
+  return (
+    <DialogPrimitive.Overlay
+      ref={setRef}
+      className={cn("fixed inset-0 z-[1000] glass-overlay", className)}
+      {...props}
+    />
+  );
+});
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 type AutoFocusHandlers = Pick<
@@ -66,8 +79,11 @@ const DialogContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         aria-describedby={ariaDescribedBy}
+        // pointer-events-auto: Radix turns pointer events off on <body> a frame before it gives
+        // the open layer its own inline value, so without it the first frame's clicks reach the
+        // overlay. A lower layer's inline none still wins.
         className={cn(
-          "!fixed left-1/2 top-1/2 z-[1001] flex w-[min(calc(100vw-1rem),40rem)] max-h-[calc(100dvh-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl glass-modal",
+          "!fixed left-1/2 top-1/2 z-[1001] pointer-events-auto flex w-[min(calc(100vw-1rem),40rem)] max-h-[calc(100dvh-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border shadow-2xl glass-modal",
           className,
         )}
         {...props}
@@ -97,7 +113,7 @@ const DialogSheetContent = React.forwardRef<
         ref={ref}
         aria-describedby={ariaDescribedBy}
         className={cn(
-          "!fixed right-0 z-[1001] flex w-[min(96vw,88rem)] max-w-none flex-col overflow-hidden rounded-none border-l p-3 pt-12 shadow-2xl glass-modal sm:w-[min(92vw,88rem)] sm:rounded-l-3xl sm:rounded-r-none",
+          "!fixed right-0 z-[1001] pointer-events-auto flex w-[min(96vw,88rem)] max-w-none flex-col overflow-hidden rounded-none border-l p-3 pt-12 shadow-2xl glass-modal sm:w-[min(92vw,88rem)] sm:rounded-l-3xl sm:rounded-r-none",
           className,
         )}
         style={{ top: 0, right: 0, bottom: 0, height: "100dvh", ...style }}

@@ -103,7 +103,7 @@ export function ChatFilterTabs({
               <span className="sr-only">{label}</span>
             </>
           ) : (
-            label
+            <span>{label}</span>
           )}
           {key === "pending_user" && waiting ? <PendingIndicatorText indicator={waiting} /> : null}
           {key === "pinned" && pinned?.count ? (

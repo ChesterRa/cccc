@@ -3,9 +3,10 @@ import { useEffect } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
 import { useGroupStore } from "../../stores";
-import { RUNTIME_INFO, SUPPORTED_RUNTIMES, type RuntimeMode } from "../../types";
+import type { RuntimeMode } from "../../types";
 import { runtimeDetectionKey } from "../../utils/runtimeDetection";
-import { runtimePreviewKeys } from "../../utils/runtimePreview";
+import { runtimeSetupHintKey } from "../../utils/runtimeModes";
+import { runtimeSelectorItems } from "./runtimeSelectorModel";
 import { SelectCombobox } from "../SelectCombobox";
 import { Button } from "../ui/button";
 import { LcdSpinner } from "../LcdSpinner";
@@ -54,7 +55,7 @@ export function RuntimeSelector({
   // A Web Model or custom runtime has no local CLI to find, so there is nothing to recheck.
   const showDetection = !quietWhenDetected || !["web", "custom"].includes(captionKey);
   const showStatus = !quietWhenDetected || captionKey !== "detected";
-  const preview = runtimePreviewKeys(value);
+  const setupHintKey = runtimeSetupHintKey(value);
   const modeLabel = supportsAcpMode(value)
     ? runtimeMode === "acp"
       ? "ACP"
@@ -75,35 +76,14 @@ export function RuntimeSelector({
         onChange={onChange}
         disabled={disabled}
         ariaLabel={ariaLabel || t("runtime")}
-        items={SUPPORTED_RUNTIMES.filter(
-          (runtime) => !allowedRuntimes || allowedRuntimes.includes(runtime),
-        )
-          .map((runtime) => {
-            const runtimePreview = runtimePreviewKeys(runtime);
-            const info = runtimes.find((item) => item.name === runtime);
-            const key = runtimeDetectionKey(runtime, info, status);
-            const showBothModes = runtime === "antigravity" || Boolean(runtimePreview);
-            const acp = showBothModes ? runtimeDetectionKey(runtime, info, status, "acp") : null;
-            const missing = key === "missing" && (acp === null || acp === "missing");
-            const description =
-              acp !== null
-                ? `TUI: ${t(`runtimeDetection.${key}`)} · ACP: ${t(`runtimeDetection.${acp}`)}`
-                : key === "failed" || key === "unknown"
-                  ? t(`runtimeDetection.${key}`)
-                  : undefined;
-            return {
-              value: runtime,
-              label: runtimePreview
-                ? t(runtimePreview.label)
-                : runtime === "pi"
-                  ? `${RUNTIME_INFO[runtime].label} (RPC)`
-                  : RUNTIME_INFO[runtime]?.label || runtime,
-              description,
-              group: missing ? t("runtimeSwitch.notDetected") : undefined,
-              disabled: !allowUndetected && runtime !== "antigravity" && missing,
-            };
-          })
-          .sort((left, right) => Number(Boolean(left.group)) - Number(Boolean(right.group)))}
+        items={runtimeSelectorItems({
+          runtimes,
+          status,
+          allowedRuntimes,
+          allowUndetected,
+          notDetectedGroup: t("runtimeSwitch.notDetected"),
+          detectionLabel: (key) => t(`runtimeDetection.${key}`),
+        })}
         searchable
       />
       {showDetection ? (
@@ -152,11 +132,11 @@ export function RuntimeSelector({
           </Button>
         </div>
       ) : null}
-      {showHint || value === "pi" || preview ? (
+      {showHint || value === "pi" || setupHintKey ? (
         <p className="text-[11px] leading-4 text-[var(--color-text-muted)]">
           {showHint ? t("runtimeDetection.scope") : null}
           {value === "pi" ? ` ${t("piRuntimeHint")}` : ""}
-          {preview ? ` ${t(preview.hint)}` : ""}
+          {setupHintKey ? ` ${t(setupHintKey)}` : ""}
         </p>
       ) : null}
     </div>

@@ -348,10 +348,10 @@ pub fn unicode_environment() -> impl Iterator<Item = (String, String)> {
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
 }
 
-/// The verified Qoder ACP preview version and the minimum accepted stable release.
+/// The verified Qoder ACP version and the minimum accepted stable release.
 pub const QODER_ACP_VERSION: &str = "1.1.101";
 
-/// The verified Mistral Vibe ACP preview version and the minimum accepted stable release.
+/// The verified Mistral Vibe ACP version and the minimum accepted stable release.
 pub const VIBE_ACP_VERSION: &str = "3.1.5";
 
 /// The official installer publishes `qoder`; the direct CLI may be installed as `qodercli`.
@@ -361,9 +361,9 @@ pub fn qoder_executable(path_override: Option<&str>) -> Option<PathBuf> {
         .or_else(|| resolve_executable_in_path("qodercli", path_override))
 }
 
-/// Include the storage and login selectors that the ACP preview providers inherit.
+/// Include the storage and login selectors that Qoder and Vibe ACP launches inherit.
 /// The caller's explicit Runtime Profile environment takes precedence.
-pub fn inherit_acp_preview_environment(
+pub fn inherit_acp_login_environment(
     runtime: ActorRuntime,
     environment: &mut BTreeMap<String, String>,
 ) {

@@ -1486,7 +1486,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     >
       <ArrowDownIcon className="h-5 w-5" aria-hidden="true" />
       {unreadLabel ? (
-        <span data-scroll-latest-count title={unreadLabel} aria-hidden="true">
+        <span data-scroll-latest-count data-press-static title={unreadLabel} aria-hidden="true">
           {unreadDisplayCount}
         </span>
       ) : null}

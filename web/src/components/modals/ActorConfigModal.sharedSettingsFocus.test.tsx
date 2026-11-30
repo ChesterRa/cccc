@@ -93,43 +93,16 @@ describe("Actor editor and shared settings focus handoff", () => {
   let root: ReturnType<typeof createRoot>;
   let nextFrame: number;
   let frames: Map<number, FrameRequestCallback>;
-  let rejectActorFocus: boolean;
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     useModalStore.getState().closeModal("settings");
     nextFrame = 0;
     frames = new Map();
-    rejectActorFocus = false;
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frames.set(++nextFrame, callback);
       return nextFrame;
     });
     vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
-    const focus = HTMLElement.prototype.focus;
-    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
-      this: HTMLElement,
-      options?: FocusOptions,
-    ) {
-      // Chromium rejects focus while the returning ModalFrame's visibility
-      // transition is still hidden on its first animation frame.
-      if (rejectActorFocus && this.closest('[aria-labelledby="edit-actor-title"]')) return;
-      focus.call(this, options);
-    });
-    const computedStyle = getComputedStyle;
-    vi.stubGlobal("getComputedStyle", (element: Element) => {
-      const style = computedStyle(element);
-      if (element.closest('[aria-labelledby="edit-actor-title"]')) {
-        return new Proxy(style, {
-          get: (target, key) =>
-            key === "visibility"
-              ? rejectActorFocus
-                ? "hidden"
-                : "visible"
-              : Reflect.get(target, key),
-        });
-      }
-      return style;
-    });
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -150,7 +123,7 @@ describe("Actor editor and shared settings focus handoff", () => {
     await act(async () => button.click());
   };
   it.each(["chatgpt_dots", "web_model"] as const)(
-    "returns to the %s shared-settings trigger after visibility resumes, retaining Escape and Tab boundaries",
+    "returns to the %s shared-settings trigger on the next frame, retaining Escape and Tab boundaries",
     async (runtime) => {
       await act(async () => root.render(<Fixture runtime={runtime} />));
       const controls = host.querySelector<HTMLButtonElement>("#actor-controls")!;
@@ -165,33 +138,19 @@ describe("Actor editor and shared settings focus handoff", () => {
       expect(
         document.activeElement?.closest('[aria-labelledby="shared-settings-title"]'),
       ).not.toBeNull();
-      rejectActorFocus = true;
       await act(async () => {
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
       });
       expect(useModalStore.getState().modals.settings).toBe(false);
-      await frame();
-      await frame();
-      rejectActorFocus = false;
-      const editor = host.querySelector<HTMLElement>('[aria-labelledby="edit-actor-title"]')!;
-      await act(async () => {
-        shared.dispatchEvent(new Event("transitionend", { bubbles: true }));
-      });
-      await frame();
-      expect(document.activeElement).toBe(controls);
-      await act(async () => {
-        editor.parentElement!.dispatchEvent(new Event("transitionend", { bubbles: true }));
-      });
+      // The editor shows again at once, so focus returns to its trigger on the next frame.
       await frame();
       expect(document.activeElement).toBe(shared);
+      const editor = host.querySelector<HTMLElement>('[aria-labelledby="edit-actor-title"]')!;
       const first = editor.querySelector<HTMLButtonElement>('button[aria-label="common:close"]')!;
       const last = [...editor.querySelectorAll<HTMLButtonElement>("button")].find(
         (button) => button.textContent === "common:done",
       )!;
       first.focus();
-      await act(async () => {
-        editor.parentElement!.dispatchEvent(new Event("transitionend", { bubbles: true }));
-      });
       await frame();
       expect(document.activeElement).toBe(first);
       document.dispatchEvent(

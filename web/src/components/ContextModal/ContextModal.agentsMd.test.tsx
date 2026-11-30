@@ -227,6 +227,36 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
     expect(document.activeElement).toBe(tabs[0]);
   });
 
+  it("collapses the expanded AGENTS.md editor from the dark area and keeps the draft", async () => {
+    mocks.apiJson.mockResolvedValue({
+      ok: true,
+      result: { exists: true, path: "/a/AGENTS.md", content: "Saved rules" },
+    });
+    await renderModal();
+    await clickButton("Edit");
+    await clickTab("AGENTS.md");
+    await clickButton("Edit");
+    await changeText(
+      host.querySelector<HTMLTextAreaElement>('textarea[aria-label="AGENTS.md"]')!,
+      "Unsaved repository rules",
+    );
+    await clickButton("Expand");
+    const expanded = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
+        (el) => el.getAttribute("aria-label") === "AGENTS.md",
+      );
+    expect(expanded()).toBeDefined();
+    await act(async () => {
+      expanded()!
+        .querySelector(".glass-overlay")!
+        .dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(expanded()).toBeUndefined();
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="AGENTS.md"]')?.value).toBe(
+      "Unsaved repository rules",
+    );
+  });
+
   it("retains file and summary drafts across sections and still guards closing", async () => {
     mocks.apiJson.mockResolvedValue({
       ok: true,

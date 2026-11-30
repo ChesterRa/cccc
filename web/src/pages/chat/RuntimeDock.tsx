@@ -415,9 +415,7 @@ function RuntimeDockActorButtonView({
         className={classNames(
           "group pointer-events-auto relative flex h-[50px] shrink-0 items-center justify-center rounded-full shadow-[0_14px_34px_-30px_rgba(15,23,42,0.52)] transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(143,163,187)]/40 focus-visible:ring-offset-0",
           "w-[50px] bg-transparent",
-          isInspectorOpen
-            ? classNames("scale-[1.04] shadow-[0_18px_40px_-28px_rgba(62,80,103,0.32)]")
-            : "hover:scale-[1.05] active:scale-[0.95]",
+          isInspectorOpen && "scale-[1.04] shadow-[0_18px_40px_-28px_rgba(62,80,103,0.32)]",
         )}
         data-lcd-dock-button
         data-tone={ringTone}
@@ -447,6 +445,7 @@ function RuntimeDockActorButtonView({
             aria-hidden="true"
             title={queuedLabel}
             data-dock-badge="queue"
+            data-press-static
           >
             {queuedCount > 99 ? "99+" : queuedCount}
           </span>
@@ -463,6 +462,7 @@ function RuntimeDockActorButtonView({
             aria-hidden="true"
             title={mailLabel}
             data-dock-badge="mail"
+            data-press-static
           >
             <LcdIcon
               icon={Mail}
@@ -581,8 +581,7 @@ export function RuntimeDock({
         type="button"
         onClick={onAddAgent}
         className={classNames(
-          "group/add-agent pointer-events-auto relative flex h-[50px] w-[50px] flex-shrink-0 items-center justify-center rounded-full shadow-[0_14px_34px_-30px_rgba(15,23,42,0.52)] transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(143,163,187)]/35 active:scale-[0.97]",
-          "bg-transparent hover:scale-[1.02]",
+          "group/add-agent pointer-events-auto relative flex h-[50px] w-[50px] flex-shrink-0 items-center justify-center rounded-full bg-transparent shadow-[0_14px_34px_-30px_rgba(15,23,42,0.52)] transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(143,163,187)]/35",
           isSmallScreen && "mb-1",
         )}
         aria-label={t("addAgent", { defaultValue: "Add an agent" })}

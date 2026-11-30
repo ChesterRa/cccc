@@ -241,6 +241,7 @@ import {
   documentContentLoadingMatches,
   documentNeedsContentLoad,
 } from "./voice-secretary/documentContentLoad";
+import { useScrimEntry } from "../../components/ui/useScrimEntry";
 export type VoiceSecretaryComposerControlProps = {
   isDark: boolean;
   selectedGroupId: string;
@@ -3589,6 +3590,7 @@ export function VoiceSecretaryComposerControl({
   // stays mounted, so the existing stack can restore focus on the way back.
   const { modalRef } = useModalA11y(open, closePanel, { preserveTerminalKeys: true });
   useChatObscuringView(open && !settingsOpen);
+  const panelScrimRef = useScrimEntry<HTMLDivElement>(open && !settingsOpen);
   const previousSettingsOpenRef = useRef(settingsOpen);
   useEffect(() => {
     const closed = previousSettingsOpenRef.current && !settingsOpen;
@@ -6498,6 +6500,7 @@ export function VoiceSecretaryComposerControl({
               aria-hidden={settingsOpen || undefined}
             >
               <div
+                ref={panelScrimRef}
                 className="absolute inset-0 glass-overlay"
                 onPointerDown={(event) => {
                   if (event.target === event.currentTarget) closePanel();
@@ -7144,7 +7147,6 @@ export function VoiceSecretaryComposerControl({
                     : isDark
                       ? "text-[var(--color-text-secondary)] hover:bg-white/10 hover:text-[var(--color-text-primary)]"
                       : "text-[var(--color-text-secondary)] hover:bg-black/5 hover:text-gray-900",
-                !controlDisabled && !actionBusy && "active:scale-[0.96]",
               )}
               onClick={(event) => void handleAssistantRowRecordClick(event)}
               disabled={
@@ -7365,10 +7367,6 @@ export function VoiceSecretaryComposerControl({
                       : isDark
                         ? "text-[var(--color-text-secondary)] hover:bg-white/10 hover:text-[var(--color-text-primary)]"
                         : "text-[var(--color-text-secondary)] hover:bg-black/5 hover:text-gray-900",
-                    !controlDisabled &&
-                      !actionBusy &&
-                      canOptimizeComposerPrompt &&
-                      "active:scale-[0.96]",
                   )}
                   onClick={(event) => handlePromptOptimizeClick(event)}
                   disabled={controlDisabled || !!actionBusy || !canOptimizeComposerPrompt}
@@ -7397,7 +7395,7 @@ export function VoiceSecretaryComposerControl({
                     }
                     aria-label={`${t("voiceSecretaryLanguage", { defaultValue: "Language" })}: ${configuredRecognitionLanguageLabel}`}
                   >
-                    {configuredRecognitionLanguageShortLabel}
+                    <span>{configuredRecognitionLanguageShortLabel}</span>
                     <ChevronDownIcon size={12} data-voice-language-chevron aria-hidden="true" />
                   </button>
                 </PopoverTrigger>
@@ -7481,7 +7479,6 @@ export function VoiceSecretaryComposerControl({
                     : isDark
                       ? "text-[var(--color-text-secondary)] hover:bg-white/10 hover:text-[var(--color-text-primary)]"
                       : "text-[var(--color-text-secondary)] hover:bg-black/5 hover:text-gray-900",
-                  !controlDisabled && "active:scale-[0.96]",
                 )}
                 onClick={() => {
                   if (open) closePanel();

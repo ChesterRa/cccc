@@ -36,7 +36,7 @@ import {
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
 import { runtimeDetectionKey } from "../../utils/runtimeDetection";
-import { initialRuntimeMode, runtimePreviewKeys } from "../../utils/runtimePreview";
+import { commandChangesWithMode, initialRuntimeMode } from "../../utils/runtimeModes";
 import {
   joinRuntimeSentences,
   runtimeSwitchErrorMessage,
@@ -377,7 +377,7 @@ export function RuntimeSwitchControls({
                   value={runtimeMode}
                   onChange={(mode) => {
                     setRuntimeMode(mode);
-                    if (runtimePreviewKeys(runtime) && command.trim() === commandHint) {
+                    if (commandChangesWithMode(runtime) && command.trim() === commandHint) {
                       setCommand(runtimeCommandHint(runtime, mode));
                     }
                   }}

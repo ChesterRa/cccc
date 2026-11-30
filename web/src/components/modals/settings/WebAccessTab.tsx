@@ -48,6 +48,7 @@ import {
   webApplyErrorText,
   type AccessGoal,
 } from "./webAccessReachabilityModel";
+import { useScrimEntry } from "../../ui/useScrimEntry";
 
 interface WebAccessTabProps {
   isDark: boolean;
@@ -1018,230 +1019,234 @@ export function WebAccessTab({
     }
   };
 
-  const createDialog =
-    (canAccessGlobalSettings || Boolean(newToken)) && createDialogOpen ? (
-      <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 sm:p-6 animate-fade-in">
-        <button
-          type="button"
-          aria-label={t("webAccess.close")}
-          onClick={() => closeCreateDialog()}
-          className="absolute inset-0 glass-overlay"
-        />
-        <div
-          ref={createDialogRef}
-          role="dialog"
-          aria-modal="true"
-          aria-label={newToken ? t("webAccess.newTokenTitle") : t("webAccess.createAccessToken")}
-          className="glass-modal relative z-[1001] flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[var(--glass-border-subtle)] shadow-2xl text-[var(--color-text-primary)]"
-        >
-          <div className={settingsDialogHeaderClass}>
-            <div>
-              <h5 className={`text-base font-semibold text-[var(--color-text-primary)]`}>
-                {newToken ? t("webAccess.newTokenTitle") : t("webAccess.createAccessToken")}
-              </h5>
-              <p className={`mt-1 text-xs leading-6 text-[var(--color-text-muted)]`}>
-                {newToken ? t("webAccess.newTokenHint") : t("webAccess.accessControlDescription")}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => closeCreateDialog()}
-              className={`${secondaryButtonClass("sm")} ml-auto`}
-            >
-              {t("webAccess.close")}
-            </button>
+  const createDialogShown = (canAccessGlobalSettings || Boolean(newToken)) && createDialogOpen;
+  const createScrimRef = useScrimEntry<HTMLButtonElement>(createDialogShown);
+  const restartScrimRef = useScrimEntry<HTMLButtonElement>(Boolean(restartDialog));
+  const createDialog = createDialogShown ? (
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 sm:p-6">
+      <button
+        ref={createScrimRef}
+        type="button"
+        aria-label={t("webAccess.close")}
+        onClick={() => closeCreateDialog()}
+        className="absolute inset-0 glass-overlay"
+      />
+      <div
+        ref={createDialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={newToken ? t("webAccess.newTokenTitle") : t("webAccess.createAccessToken")}
+        className="glass-modal relative z-[1001] flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[var(--glass-border-subtle)] shadow-2xl text-[var(--color-text-primary)]"
+      >
+        <div className={settingsDialogHeaderClass}>
+          <div>
+            <h5 className={`text-base font-semibold text-[var(--color-text-primary)]`}>
+              {newToken ? t("webAccess.newTokenTitle") : t("webAccess.createAccessToken")}
+            </h5>
+            <p className={`mt-1 text-xs leading-6 text-[var(--color-text-muted)]`}>
+              {newToken ? t("webAccess.newTokenHint") : t("webAccess.accessControlDescription")}
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={() => closeCreateDialog()}
+            className={`${secondaryButtonClass("sm")} ml-auto`}
+          >
+            {t("webAccess.close")}
+          </button>
+        </div>
 
-          {newToken ? (
-            <>
-              <div className={`${settingsDialogBodyClass} space-y-5`}>
+        {newToken ? (
+          <>
+            <div className={`${settingsDialogBodyClass} space-y-5`}>
+              <div
+                className="rounded-xl border border-emerald-500/30 bg-emerald-500/15 p-4"
+                data-status-tone="ok"
+              >
                 <div
-                  className="rounded-xl border border-emerald-500/30 bg-emerald-500/15 p-4"
+                  className="break-all rounded-lg border border-emerald-500/20 bg-[var(--color-bg-primary)] px-3 py-3 text-xs font-mono text-emerald-600 dark:text-emerald-400"
                   data-status-tone="ok"
                 >
-                  <div
-                    className="break-all rounded-lg border border-emerald-500/20 bg-[var(--color-bg-primary)] px-3 py-3 text-xs font-mono text-emerald-600 dark:text-emerald-400"
-                    data-status-tone="ok"
-                  >
-                    {newToken}
+                  {newToken}
+                </div>
+                <div
+                  className="mt-3 space-y-1 text-xs leading-6 text-emerald-600 dark:text-emerald-400"
+                  data-status-tone="ok"
+                >
+                  <div>
+                    {newTokenAutoBound
+                      ? t("webAccess.newTokenAutoLoginHint")
+                      : t("webAccess.newTokenNoAutoLoginHint")}
                   </div>
-                  <div
-                    className="mt-3 space-y-1 text-xs leading-6 text-emerald-600 dark:text-emerald-400"
-                    data-status-tone="ok"
-                  >
-                    <div>
-                      {newTokenAutoBound
-                        ? t("webAccess.newTokenAutoLoginHint")
-                        : t("webAccess.newTokenNoAutoLoginHint")}
-                    </div>
-                    <div>{t("webAccess.newTokenVerifyHint")}</div>
-                  </div>
+                  <div>{t("webAccess.newTokenVerifyHint")}</div>
                 </div>
               </div>
-              <div className={settingsDialogFooterClass}>
-                <button
-                  type="button"
-                  onClick={() => void copyNewToken()}
-                  className={primaryButtonClass(false)}
-                >
-                  {copiedNewToken ? t("webAccess.copied") : t("webAccess.copyToken")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => closeCreateDialog()}
-                  className={secondaryButtonClass()}
-                >
-                  {t("webAccess.close")}
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className={`${settingsDialogBodyClass} space-y-4`}>
-                <div className="grid gap-3 lg:grid-cols-2">
-                  <div className="space-y-3">
-                    <div>
-                      <label className={labelClass()}>{t("webAccess.userIdLabel")}</label>
-                      <input
-                        value={userId}
-                        onChange={(e) => setUserId(e.target.value)}
-                        className={inputClass()}
-                        placeholder={t("webAccess.userIdPlaceholder")}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={labelClass()}>{t("webAccess.customTokenLabel")}</label>
-                      <input
-                        value={customToken}
-                        onChange={(e) => setCustomToken(e.target.value)}
-                        className={inputClass()}
-                        placeholder={t("webAccess.customTokenPlaceholder")}
-                      />
-                    </div>
-                    {session?.principal_kind !== "local" &&
-                    (session?.bootstrap_required || knownAccessTokenCount === 0) ? (
-                      <div>
-                        <label className={labelClass()}>{t("webAccess.bootstrapTokenLabel")}</label>
-                        <input
-                          value={bootstrapToken}
-                          onChange={(e) => setBootstrapToken(e.target.value)}
-                          className={inputClass()}
-                          placeholder={t("webAccess.bootstrapTokenPlaceholder")}
-                          autoComplete="one-time-code"
-                        />
-                        <div className={`mt-1 text-xs text-[var(--color-text-muted)]`}>
-                          {t("webAccess.bootstrapTokenHint")}
-                        </div>
-                      </div>
-                    ) : null}
+            </div>
+            <div className={settingsDialogFooterClass}>
+              <button
+                type="button"
+                onClick={() => void copyNewToken()}
+                className={primaryButtonClass(false)}
+              >
+                {copiedNewToken ? t("webAccess.copied") : t("webAccess.copyToken")}
+              </button>
+              <button
+                type="button"
+                onClick={() => closeCreateDialog()}
+                className={secondaryButtonClass()}
+              >
+                {t("webAccess.close")}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={`${settingsDialogBodyClass} space-y-4`}>
+              <div className="grid gap-3 lg:grid-cols-2">
+                <div className="space-y-3">
+                  <div>
+                    <label className={labelClass()}>{t("webAccess.userIdLabel")}</label>
+                    <input
+                      value={userId}
+                      onChange={(e) => setUserId(e.target.value)}
+                      className={inputClass()}
+                      placeholder={t("webAccess.userIdPlaceholder")}
+                    />
                   </div>
 
-                  <div className="space-y-3">
-                    <label
-                      className={`flex items-start gap-3 rounded-lg border px-3 py-3 border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)]`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={!hasAdminToken || isAdmin}
-                        onChange={(e) => setIsAdmin(e.target.checked)}
-                        disabled={!hasAdminToken}
-                        className="mt-1"
-                      />
-                      <div>
-                        <div className={`text-sm font-medium text-[var(--color-text-primary)]`}>
-                          {t("webAccess.adminTokenLabel")}
-                        </div>
-                        <div className={`mt-1 text-xs text-[var(--color-text-muted)]`}>
-                          {!hasAdminToken
-                            ? t("webAccess.firstTokenAdminHint")
-                            : t("webAccess.adminTokenHint")}
-                        </div>
-                      </div>
-                    </label>
+                  <div>
+                    <label className={labelClass()}>{t("webAccess.customTokenLabel")}</label>
+                    <input
+                      value={customToken}
+                      onChange={(e) => setCustomToken(e.target.value)}
+                      className={inputClass()}
+                      placeholder={t("webAccess.customTokenPlaceholder")}
+                    />
                   </div>
+                  {session?.principal_kind !== "local" &&
+                  (session?.bootstrap_required || knownAccessTokenCount === 0) ? (
+                    <div>
+                      <label className={labelClass()}>{t("webAccess.bootstrapTokenLabel")}</label>
+                      <input
+                        value={bootstrapToken}
+                        onChange={(e) => setBootstrapToken(e.target.value)}
+                        className={inputClass()}
+                        placeholder={t("webAccess.bootstrapTokenPlaceholder")}
+                        autoComplete="one-time-code"
+                      />
+                      <div className={`mt-1 text-xs text-[var(--color-text-muted)]`}>
+                        {t("webAccess.bootstrapTokenHint")}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
 
-                {hasAdminToken && !isAdmin ? (
-                  <div
-                    className={`mt-4 rounded-lg border p-3 border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)]`}
+                <div className="space-y-3">
+                  <label
+                    className={`flex items-start gap-3 rounded-lg border px-3 py-3 border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)]`}
                   >
-                    <div className="flex flex-col gap-1">
+                    <input
+                      type="checkbox"
+                      checked={!hasAdminToken || isAdmin}
+                      onChange={(e) => setIsAdmin(e.target.checked)}
+                      disabled={!hasAdminToken}
+                      className="mt-1"
+                    />
+                    <div>
                       <div className={`text-sm font-medium text-[var(--color-text-primary)]`}>
-                        {t("webAccess.groupScopeTitle")}
+                        {t("webAccess.adminTokenLabel")}
                       </div>
-                      <div className={`text-xs text-[var(--color-text-muted)]`}>
-                        {t("webAccess.scopedTokenGroupsHint")}
+                      <div className={`mt-1 text-xs text-[var(--color-text-muted)]`}>
+                        {!hasAdminToken
+                          ? t("webAccess.firstTokenAdminHint")
+                          : t("webAccess.adminTokenHint")}
                       </div>
                     </div>
-                    <div className="mt-3 max-h-44 overflow-y-auto scrollbar-subtle space-y-2 pr-1">
-                      {groups.length === 0 ? (
-                        <div className={`text-xs text-[var(--color-text-muted)]`}>
-                          {t("webAccess.noGroups")}
-                        </div>
-                      ) : (
-                        groups.map((group) => {
-                          const groupId = group.group_id;
-                          return (
-                            <label key={groupId} className="flex items-center gap-2 text-sm">
-                              <input
-                                type="checkbox"
-                                checked={selectedGroups.has(groupId)}
-                                onChange={(e) => {
-                                  setSelectedGroups((prev) => {
-                                    const next = new Set(prev);
-                                    if (e.target.checked) next.add(groupId);
-                                    else next.delete(groupId);
-                                    return next;
-                                  });
-                                }}
-                              />
-                              <span className="text-[var(--color-text-primary)]">
-                                {group.title || groupId}
-                              </span>
-                            </label>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                ) : null}
+                  </label>
+                </div>
+              </div>
 
-                {createError && (
-                  <div
-                    className={`mt-3 text-xs text-red-600 dark:text-red-400`}
-                    data-status-tone="error"
-                  >
-                    {createError}
+              {hasAdminToken && !isAdmin ? (
+                <div
+                  className={`mt-4 rounded-lg border p-3 border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)]`}
+                >
+                  <div className="flex flex-col gap-1">
+                    <div className={`text-sm font-medium text-[var(--color-text-primary)]`}>
+                      {t("webAccess.groupScopeTitle")}
+                    </div>
+                    <div className={`text-xs text-[var(--color-text-muted)]`}>
+                      {t("webAccess.scopedTokenGroupsHint")}
+                    </div>
                   </div>
-                )}
-              </div>
-              <div className={settingsDialogFooterClass}>
-                <button
-                  type="button"
-                  onClick={() => void handleCreateAccessToken()}
-                  disabled={createBusy}
-                  className={primaryButtonClass(createBusy)}
+                  <div className="mt-3 max-h-44 overflow-y-auto scrollbar-subtle space-y-2 pr-1">
+                    {groups.length === 0 ? (
+                      <div className={`text-xs text-[var(--color-text-muted)]`}>
+                        {t("webAccess.noGroups")}
+                      </div>
+                    ) : (
+                      groups.map((group) => {
+                        const groupId = group.group_id;
+                        return (
+                          <label key={groupId} className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={selectedGroups.has(groupId)}
+                              onChange={(e) => {
+                                setSelectedGroups((prev) => {
+                                  const next = new Set(prev);
+                                  if (e.target.checked) next.add(groupId);
+                                  else next.delete(groupId);
+                                  return next;
+                                });
+                              }}
+                            />
+                            <span className="text-[var(--color-text-primary)]">
+                              {group.title || groupId}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
+              {createError && (
+                <div
+                  className={`mt-3 text-xs text-red-600 dark:text-red-400`}
+                  data-status-tone="error"
                 >
-                  {createBusy ? t("webAccess.creating") : t("webAccess.createAccessToken")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => closeCreateDialog()}
-                  className={secondaryButtonClass()}
-                >
-                  {t("webAccess.cancel")}
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+                  {createError}
+                </div>
+              )}
+            </div>
+            <div className={settingsDialogFooterClass}>
+              <button
+                type="button"
+                onClick={() => void handleCreateAccessToken()}
+                disabled={createBusy}
+                className={primaryButtonClass(createBusy)}
+              >
+                {createBusy ? t("webAccess.creating") : t("webAccess.createAccessToken")}
+              </button>
+              <button
+                type="button"
+                onClick={() => closeCreateDialog()}
+                className={secondaryButtonClass()}
+              >
+                {t("webAccess.cancel")}
+              </button>
+            </div>
+          </>
+        )}
       </div>
-    ) : null;
+    </div>
+  ) : null;
 
   const restartRequiredDialog = restartDialog ? (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 sm:p-6 animate-fade-in">
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 sm:p-6">
       <button
+        ref={restartScrimRef}
         type="button"
         aria-label={t("webAccess.close")}
         onClick={closeRestartDialog}
