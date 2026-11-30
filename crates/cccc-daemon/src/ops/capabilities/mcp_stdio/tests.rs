@@ -78,6 +78,86 @@ fn waits_for_handshake_and_response_then_closes_a_live_server() {
 }
 
 #[test]
+fn discovery_and_calls_only_forward_platform_and_explicit_environment() {
+    const WORKER: &str = "CCCC_STDIO_FIXTURE_ENV_WORKER";
+    const AUTHENTICATED_PROXY: &str = "http://fixture-user:fixture-token@127.0.0.1:1";
+    if std::env::var_os(WORKER).is_none() {
+        let full_name = concat!(
+            module_path!(),
+            "::discovery_and_calls_only_forward_platform_and_explicit_environment"
+        );
+        let name = full_name.split_once("::").expect("test module").1;
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", name, "--test-threads=1"])
+            .env(WORKER, "1")
+            .env("CCCC_STDIO_FIXTURE_DECLARED", "fixture-parent")
+            .env("CCCC_STDIO_FIXTURE_AMBIENT", "fixture-ambient")
+            .env("PYTHONPATH", "synthetic-module-path")
+            .env("HTTP_PROXY", "http://127.0.0.1:1")
+            .env("HTTPS_PROXY", AUTHENTICATED_PROXY)
+            .env("SSL_CERT_FILE", "fixture-ca-bundle")
+            .output()
+            .expect("isolated environment worker");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "stdio environment worker failed: {stdout}"
+        );
+        return;
+    }
+
+    let fixture = Fixture::new("environment");
+    let mut env = Map::from_iter([(
+        "CCCC_STDIO_FIXTURE_DECLARED".into(),
+        json!("fixture-explicit"),
+    )]);
+    let timeout = Duration::from_secs(4);
+    list_tools(&fixture.command, &env, timeout).expect("discovery");
+    env.insert("HTTPS_PROXY".into(), json!(AUTHENTICATED_PROXY));
+    call_tool(&fixture.command, &env, "echo", Map::new(), timeout).expect("call");
+    let observations = fixture
+        .rows()
+        .into_iter()
+        .filter_map(|row| row.get("child_environment").cloned())
+        .collect::<Vec<_>>();
+    let discovery = json!({
+        "path":true, "declared":true, "ambient":false, "pythonpath":false,
+        "proxy":true, "proxy_with_credentials":false, "ca_bundle":true
+    });
+    let mut call = discovery.clone();
+    call["proxy_with_credentials"] = json!(true);
+    assert_eq!(observations, [discovery, call]);
+}
+
+#[test]
+fn proxy_defaults_accept_only_plain_addresses() {
+    for value in [
+        "",
+        "proxy.example:3128",
+        "http://127.0.0.1:7890/",
+        "socks5h://[::1]:7890",
+    ] {
+        assert!(
+            super::plain_proxy_address(value),
+            "plain address should pass"
+        );
+    }
+    for value in [
+        "http://user:password@proxy.example:3128",
+        "user:password@proxy.example:3128",
+        "https://proxy.example/credential/..",
+        "https://proxy.example/?token=fixture",
+        "https://proxy.example/#fixture",
+        "not a proxy address",
+    ] {
+        assert!(
+            !super::plain_proxy_address(value),
+            "address should require an explicit declaration"
+        );
+    }
+}
+
+#[test]
 fn failed_install_preserves_the_reason_and_redacts_private_values() {
     let fixture = Fixture::new("exit");
     let error = list_tools(

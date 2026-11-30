@@ -476,6 +476,12 @@ fn normalize_record(raw: &Value) -> Result<Value, OpError> {
         let enable_supported = qualification != "blocked" && unsupported_reason.is_empty();
         record.insert("install_mode".into(), json!(install_mode));
         record.insert("install_spec".into(), Value::Object(install_spec));
+        if let Some(keys) = raw.get("required_env").and_then(Value::as_array) {
+            record.insert(
+                "required_env".into(),
+                json!(keys.iter().filter_map(Value::as_str).collect::<Vec<_>>()),
+            );
+        }
         record.insert("qualification_status".into(), json!(qualification));
         record.insert("qualification_reasons".into(), json!(reasons));
         record.insert("enable_supported".into(), json!(enable_supported));

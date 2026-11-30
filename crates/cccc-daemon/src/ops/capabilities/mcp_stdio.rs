@@ -14,6 +14,96 @@ mod tests;
 
 const STDERR_BYTES: usize = 8 * 1024;
 
+#[cfg(not(windows))]
+const PLATFORM_ENV_KEYS: &[&str] = &[
+    "PATH",
+    "HOME",
+    "LOGNAME",
+    "USER",
+    "SHELL",
+    "TERM",
+    "TMPDIR",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "LC_COLLATE",
+    "LC_CTYPE",
+    "LC_MESSAGES",
+    "LC_MONETARY",
+    "LC_NUMERIC",
+    "LC_TIME",
+];
+
+#[cfg(windows)]
+const PLATFORM_ENV_KEYS: &[&str] = &[
+    "PATH",
+    "PATHEXT",
+    "COMSPEC",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "HOME",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "USERNAME",
+    "PROCESSOR_ARCHITECTURE",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
+];
+
+const NETWORK_ENV_KEYS: &[&str] = &[
+    "NO_PROXY",
+    #[cfg(not(windows))]
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
+];
+
+const PROXY_ENV_KEYS: &[&str] = &[
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    #[cfg(not(windows))]
+    "http_proxy",
+    #[cfg(not(windows))]
+    "https_proxy",
+    #[cfg(not(windows))]
+    "all_proxy",
+];
+
+fn plain_proxy_address(value: &str) -> bool {
+    if value.is_empty() {
+        return true;
+    }
+    let (scheme, address) = value.split_once("://").unwrap_or(("http", value));
+    // Inspect the raw authority before URL parsing can normalize away a path.
+    let authority = address.strip_suffix('/').unwrap_or(address);
+    if authority.contains(['@', '/', '\\', '?', '#'])
+        || value
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return false;
+    }
+    url::Url::parse(&format!("{scheme}://{authority}")).is_ok_and(|proxy| {
+        proxy.has_host()
+            && matches!(
+                proxy.scheme(),
+                "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h"
+            )
+    })
+}
+
 #[cfg(test)]
 pub(super) const STDIO_FIXTURE: &str = include_str!("mcp_stdio/fixture.py");
 
@@ -150,6 +240,19 @@ async fn exchange_guarded(
     let mut process = cccc_runtime::background_tokio_command(&resolved[0]);
     process
         .args(&command[1..])
+        .env_clear()
+        .envs(
+            PLATFORM_ENV_KEYS
+                .iter()
+                .chain(NETWORK_ENV_KEYS)
+                .filter_map(|&key| std::env::var_os(key).map(|value| (key, value))),
+        )
+        .envs(
+            PROXY_ENV_KEYS
+                .iter()
+                .filter_map(|&key| std::env::var_os(key).map(|value| (key, value)))
+                .filter(|(_, value)| value.to_str().is_some_and(plain_proxy_address)),
+        )
         .envs(&child_env)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

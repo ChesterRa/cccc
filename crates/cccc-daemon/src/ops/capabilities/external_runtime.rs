@@ -180,8 +180,7 @@ fn call_stdio_inner(
                 "external capability command is missing",
             )
         })?;
-    // These values were already inherited from the daemon. Making them explicit
-    // lets diagnostics redact required keys whose names do not look like secrets.
+    // Explicitly forward declared keys and redact their values in diagnostics.
     let mut env = super::package_install::required_environment_values(record);
     if let Some(overrides) = invoker.get("env").and_then(Value::as_object) {
         env.extend(overrides.clone());

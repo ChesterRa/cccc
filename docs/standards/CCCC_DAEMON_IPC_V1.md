@@ -1273,6 +1273,18 @@ and deduplicated. Missing or blank values in the daemon's startup environment
 produce `needs_setup` with `missing_daemon_environment`, using the same check as
 installation. No environment values are included in the projection; the public
 requirements summary names the required setup.
+
+When CCCC starts a stdio server, it passes a platform allowlist of startup
+variables, plain proxy addresses, proxy exclusions, and CA file or directory
+settings. Proxy URLs that contain credentials require an explicit declaration.
+Keys declared in `required_env` authorize forwarding the corresponding daemon
+values. A probe uses the recipe it is preparing. A tool call resolves the
+declared keys from the current catalog record and uses the installed command.
+An explicit invoker environment entry overrides the declared value for the same
+key. Other daemon environment variables are excluded.
+CCCC passes package arguments without expanding environment references such as
+`{NAME}`, including in structured argument entries saved to the install artifact.
+
 Managed members support remote HTTP Bearer references declared as
 `support.credential = {kind: "bearer", env: "ENVIRONMENT_KEY"}`. Only the referenced
 key is selected from the member's effective custom/private environment or linked
@@ -1923,7 +1935,8 @@ Notes:
    The complete UTF-8 text is preserved, up to the same 2 MiB limit as `SKILL.md`
    target installation. An oversized import is rejected before changing an existing record;
    it is not silently shortened.
-4. `dry_run=true` validates/probes only (no catalog persistence).
+4. `dry_run=true` skips catalog persistence. A fresh install probe can start the
+   stdio server with the ordinary install environment and cache the installation.
 5. `command*` and `fallback_command*` may be provided as top-level shortcuts; daemon copies them into
    `install_spec` when missing. A string names one executable, spaces included, and is never split
    by a shell. Arguments need an argv array: its first item names a non-empty executable, and the
@@ -1933,6 +1946,8 @@ Notes:
    no part. Any other type, an empty argv or a non-string item is rejected. `package` mode runs its
    package recipe when the registry is supported and the identifier is non-empty, and otherwise the
    same declared commands. A failed install does not move on to another candidate.
+   For stdio recipes, include environment-key names in `record.required_env` or
+   `install_spec.required_env`.
 6. `record.source_id` is optional; empty or unknown source ids are normalized to `manual_import`.
 7. `record.source_id=agent_self_proposed` preserves autonomous skill-proposal provenance. Default policy treats
    `kind=skill` capsule records from this source as mounted, while non-skill toolpacks remain indexed unless

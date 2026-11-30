@@ -93,7 +93,7 @@ fn install_stdio(
     ))
 }
 
-/// Read inherited values only when starting a probe or call; artifacts retain no values.
+/// Read declared values when starting a probe or call. The artifact stores no values from this lookup.
 pub(super) fn required_environment_values(record: &Value) -> Map<String, Value> {
     required_environment_names(record)
         .into_iter()
@@ -395,7 +395,7 @@ fn arguments(value: Option<&Value>) -> Vec<String> {
                 return Vec::new();
             };
             let name = text_map(entry, "name");
-            let value = expand_environment(&text_map(entry, "value"));
+            let value = text_map(entry, "value");
             [name, value]
                 .into_iter()
                 .filter(|item| !item.is_empty())
@@ -434,14 +434,6 @@ fn resolve_declared_command(spec: &Map<String, Value>) -> Result<Vec<String>, Op
     } else {
         "no available command candidate"
     }))
-}
-
-fn expand_environment(value: &str) -> String {
-    let mut output = value.to_owned();
-    for (key, current) in cccc_runtime::unicode_environment() {
-        output = output.replace(&format!("{{{key}}}"), &current);
-    }
-    output
 }
 
 fn ensure_command_available(command: &str) -> Result<(), OpError> {
@@ -563,6 +555,21 @@ mod tests {
         assert_eq!(
             resolve_command("package", oci.as_object().expect("oci object")).expect("oci command"),
             ["docker", "run", "-i", "--rm", "ghcr.io/example/mcp:1"]
+        );
+    }
+
+    #[test]
+    fn package_arguments_keep_environment_references_literal() {
+        let spec = json!({
+            "registry_type":"npm",
+            "identifier":"@example/mcp",
+            "package_arguments":[{"name":"--config", "value":"{PATH}"}]
+        });
+        let command =
+            resolve_command("package", spec.as_object().expect("spec")).expect("package command");
+        assert!(
+            command.ends_with(&["--config".into(), "{PATH}".into()]),
+            "package arguments must keep the literal placeholder"
         );
     }
 
