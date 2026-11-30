@@ -147,3 +147,39 @@ describe("useComposerStore voice document drafts", () => {
     expect(useComposerStore.getState().drafts["group-a"]?.quotedVoiceDocumentRef).toBeNull();
   });
 });
+
+describe("useComposerStore failed-send restore", () => {
+  const snapshot = {
+    id: "local-1",
+    originGroupId: "group-a",
+    destGroupId: "group-a",
+    retryKey: "key",
+    composerText: "lost words",
+    composerFiles: [],
+    toText: "",
+    replyTarget: null,
+    quotedPresentationRef: null,
+    quotedVoiceDocumentRef: null,
+    messageMode: "send" as const,
+  };
+  const seed = (composerText: string, taskPrefillId: string) =>
+    useComposerStore.setState({
+      ...useComposerStore.getInitialState(),
+      activeGroupId: "group-a",
+      composerText,
+      taskPrefillId,
+      failedSendsByGroup: { "group-a": [snapshot] },
+    });
+
+  it("replaces an untouched task prefix", () => {
+    seed("[T7] ", "T7");
+    expect(useComposerStore.getState().restoreFailedSend("group-a", "local-1")).toBe(true);
+    expect(useComposerStore.getState().composerText).toBe("lost words");
+  });
+
+  it("keeps an edited prefix", () => {
+    seed("[T7] my reply", "");
+    expect(useComposerStore.getState().restoreFailedSend("group-a", "local-1")).toBe(false);
+    expect(useComposerStore.getState().composerText).toBe("[T7] my reply");
+  });
+});

@@ -25,7 +25,11 @@ import {
   isComposerGroupSettled,
   normalizeReplyMessageMode,
 } from "../stores/useComposerStore";
-import { CHAT_SCROLL_SNAPSHOT_COORDINATE_VERSION, getChatSession } from "../stores/useUIStore";
+import {
+  CHAT_SCROLL_SNAPSHOT_COORDINATE_VERSION,
+  type ChatScrollSnapshot,
+  getChatSession,
+} from "../stores/useUIStore";
 import { useChatOutboxStore, selectOutboxEntries } from "../stores/chatOutboxStore";
 import { beginPendingPageWork } from "../stores/usePendingPageWork";
 import type { Actor, LedgerEvent, MessageRef } from "../types";
@@ -964,6 +968,36 @@ export function useChatTab({
     },
     [chatWindow, exitChatWindow, inChatWindow, scrollRef, selectedGroupId, setChatScrollSnapshot],
   );
+  // Leaving search puts the reader back in the view and at the place saved when search opened,
+  // whatever opening its results did to the list. The list being left saves its own place as
+  // it unmounts, so the restored place is written again after that.
+  const pendingChatPlaceRef = useRef<{ groupId: string; place: ChatScrollSnapshot } | null>(null);
+  const restoreChatPlace = useCallback(
+    (snapshot: ChatScrollSnapshot | null) => {
+      if (!selectedGroupId) return;
+      const place: ChatScrollSnapshot = {
+        ...(snapshot ?? {
+          coordinateVersion: CHAT_SCROLL_SNAPSHOT_COORDINATE_VERSION,
+          mode: "follow",
+          anchorId: "",
+          offsetPx: 0,
+        }),
+        updatedAt: Date.now(),
+      };
+      setChatScrollSnapshot(selectedGroupId, place);
+      pendingChatPlaceRef.current = { groupId: selectedGroupId, place };
+      setLiveJump(null);
+      if (inChatWindow) exitChatWindow();
+    },
+    [exitChatWindow, inChatWindow, selectedGroupId, setChatScrollSnapshot],
+  );
+  useLayoutEffect(() => {
+    const pending = pendingChatPlaceRef.current;
+    if (!pending) return;
+    pendingChatPlaceRef.current = null;
+    if (useGroupStore.getState().selectedGroupId === pending.groupId)
+      setChatScrollSnapshot(pending.groupId, pending.place);
+  });
   const handleScrollButtonForView = useCallback(() => {
     if (inChatWindow) return void returnToLatest();
     handleScrollButtonClick();
@@ -1592,6 +1626,7 @@ export function useChatTab({
     openSourceMessage,
     exitChatWindow,
     returnToLatest,
+    restoreChatPlace,
     handleScrollButtonClick: handleScrollButtonForView,
     handleScrollChange,
     onContextReady,

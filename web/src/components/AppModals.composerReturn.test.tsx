@@ -8,7 +8,6 @@ const captured = vi.hoisted(() => ({
   onQuoteInChat: null as
     | ((payload: { slotId: string; ref?: PresentationMessageRef | null }) => void)
     | null,
-  onSearchReply: null as ((ev: LedgerEvent) => void) | null,
 }));
 
 vi.mock("react-i18next", async (original) => ({
@@ -27,12 +26,6 @@ vi.mock("./modals/InboxModal", () => ({ InboxModal: () => null }));
 vi.mock("./presentation/PresentationPinModal", () => ({ PresentationPinModal: () => null }));
 vi.mock("./modals/RelayMessageModal", () => ({ RelayMessageModal: () => null }));
 vi.mock("./modals/RecipientsModal", () => ({ RecipientsModal: () => null }));
-vi.mock("./SearchModal", () => ({
-  SearchModal: ({ onReply }: { onReply?: (ev: LedgerEvent) => void }) => {
-    captured.onSearchReply = onReply ?? null;
-    return null;
-  },
-}));
 vi.mock("./presentation/PresentationViewerModal", () => ({
   PresentationViewerModal: ({
     onQuoteInChat,
@@ -60,7 +53,6 @@ describe("AppModals returns from terminals view when quoting or replying into th
   beforeEach(async () => {
     vi.useFakeTimers();
     captured.onQuoteInChat = null;
-    captured.onSearchReply = null;
     onStartReply = vi.fn<(ev: LedgerEvent) => void>();
 
     host = document.createElement("div");
@@ -147,32 +139,5 @@ describe("AppModals returns from terminals view when quoting or replying into th
     expect(composerRef.current?.value).toBe("kept draft");
     expect(document.activeElement).toBe(composerRef.current);
     expect(useComposerStore.getState().quotedPresentationRef?.slot_id).toBe("slot-1");
-  });
-
-  it("switches from terminals to messages, keeps the draft, and focuses the composer when replying from SearchModal", async () => {
-    const slot = () => host.querySelector<HTMLElement>("[data-work-view-composer]")!;
-    expect(slot().hidden).toBe(true);
-    expect(captured.onSearchReply).not.toBeNull();
-
-    const event: LedgerEvent = {
-      id: "evt-1",
-      kind: "chat.message",
-      by: "peer-1",
-      ts: "2026-11-27T00:00:00Z",
-      data: { text: "Hello", to: ["user"] },
-    };
-    await act(async () => {
-      captured.onSearchReply!(event);
-    });
-    await act(async () => {
-      vi.runAllTimers();
-    });
-
-    expect(useUIStore.getState().chatSessions.g1?.workView).toBe("messages");
-    expect(slot().hidden).toBe(false);
-    expect(slot().hasAttribute("inert")).toBe(false);
-    expect(composerRef.current?.value).toBe("kept draft");
-    expect(document.activeElement).toBe(composerRef.current);
-    expect(onStartReply).toHaveBeenCalledWith(event);
   });
 });

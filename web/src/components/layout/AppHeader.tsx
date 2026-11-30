@@ -32,6 +32,8 @@ export interface AppHeaderProps {
   onOpenSidebar: () => void;
   onOpenGroupEdit?: () => void;
   onOpenSearch: () => void;
+  /** Search is open over the messages on a desktop; the button then reads as pressed. */
+  searchOpen?: boolean;
   onOpenContext: () => void;
   /** Opens the Group run menu from the status badge; absent when the viewer cannot control Groups. */
   onControlGroup?: (groupId: string, control: GroupControl) => void;
@@ -59,6 +61,7 @@ export function AppHeader({
   onOpenSidebar,
   onOpenGroupEdit,
   onOpenSearch,
+  searchOpen = false,
   onOpenContext,
   onControlGroup,
   onOpenSettings,
@@ -128,8 +131,14 @@ export function AppHeader({
             size="sm"
             onClick={onOpenSearch}
             disabled={!selectedGroupId}
-            className="text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
+            aria-pressed={searchOpen}
+            className={
+              searchOpen
+                ? "text-[var(--color-text-primary)]"
+                : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
+            }
             label={t("searchMessages")}
+            data-message-search-trigger
           >
             <SearchIcon size={18} strokeWidth={1.25} />
           </IconButton>

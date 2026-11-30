@@ -1,4 +1,14 @@
-import { memo, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState } from "react";
+import {
+  memo,
+  useRef,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { measureElement as measureVirtualElement, useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
 import { ArrowDownIcon } from "./Icons";
@@ -89,6 +99,8 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   className,
   topInsetPx = 0,
   scrollRef,
+  captureSnapshotRef,
+  scrollLatestHost,
   onReply,
   onShowRecipients,
   onCopyLink,
@@ -251,28 +263,6 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     setUnscrollable(!!el && !shouldVirtualize && el.scrollHeight - el.clientHeight < 8);
   }, [displayMessages, shouldVirtualize]);
 
-  // Short lists cannot scroll far enough to rearm the top-load gate after a page
-  // with no visible results. Observe both the viewport and the message content:
-  // resizing the window or expanding an attachment can change that distance.
-  const [shortForHistory, setShortForHistory] = useState(false);
-  useLayoutEffect(() => {
-    const el = parentRef.current;
-    if (!el) return;
-    const measure = () => {
-      setShortForHistory(
-        el.clientHeight > 0 && el.scrollHeight - el.clientHeight <= HISTORY_TOP_REARM_PX,
-      );
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", measure);
-      return () => window.removeEventListener("resize", measure);
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    if (contentRef.current) observer.observe(contentRef.current);
-    return () => observer.disconnect();
-  }, [displayMessages.length, shouldVirtualize, topInset]);
   // A stand-in for a message the reader did not see here is marked once the view opens on it,
   // as long as a reply jump's mark.
   const [arrivalHighlightId, setArrivalHighlightId] = useState("");
@@ -511,7 +501,13 @@ const VirtualMessageListInner = function VirtualMessageListInner({
 
   useLayoutEffect(() => {
     captureScrollSnapshotRef.current = captureCurrentScrollSnapshot;
-  }, [captureCurrentScrollSnapshot]);
+    if (!captureSnapshotRef) return;
+    captureSnapshotRef.current = captureCurrentScrollSnapshot;
+    return () => {
+      if (captureSnapshotRef.current === captureCurrentScrollSnapshot)
+        captureSnapshotRef.current = null;
+    };
+  }, [captureCurrentScrollSnapshot, captureSnapshotRef]);
 
   const { activeRequestRef: activeSendScrollRequestRef, scrollToBottom } =
     useBottomScrollController({
@@ -536,6 +532,40 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     forceStickToBottomRef,
     scrollToBottom,
   });
+
+  // The viewport and the content both affect how far the reader can scroll.
+  const [shortForHistory, setShortForHistory] = useState(false);
+  const previousViewportHeight = useRef(0);
+  const followResizedViewport = useEffectEvent(() => {
+    if (!contextWindow && didInitialScrollRef.current && followModeRef.current === "follow") {
+      scheduleForceStickToBottom();
+    }
+  });
+  useLayoutEffect(() => {
+    const el = parentRef.current;
+    if (!el) return;
+    const measure = () => {
+      const height = el.clientHeight;
+      if (height > 0) {
+        // Retain the previous viewport across renders, including when a
+        // simultaneous message update rebuilds the observer.
+        if (previousViewportHeight.current > 0 && previousViewportHeight.current !== height) {
+          followResizedViewport();
+        }
+        previousViewportHeight.current = height;
+      }
+      setShortForHistory(height > 0 && el.scrollHeight - height <= HISTORY_TOP_REARM_PX);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (contentRef.current) observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, [displayMessages.length, shouldVirtualize, topInset]);
 
   const applyRestoredAnchor = useCallback(
     ({ anchorId, offsetPx }: { anchorId: string; offsetPx: number }) => {
@@ -1413,6 +1443,47 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     chatUnreadCount > 0
       ? t("scrollToBottomUnread", { count: chatUnreadCount, displayCount: unreadDisplayCount })
       : "";
+  const latestButton = !readOnly && showScrollButton && !(unscrollable && chatUnreadCount <= 0) && (
+    <button
+      type="button"
+      data-scroll-latest
+      onClick={(event) => {
+        // Focus the log before the key disappears or a context view is replaced.
+        if (
+          (event.detail === 0 || contextWindow) &&
+          document.activeElement === event.currentTarget
+        ) {
+          parentRef.current?.focus({ preventScroll: true });
+        }
+        markEngaged();
+        cancelPendingReplyFollow();
+        anchorRestoration.cancel();
+        if (contextWindow) {
+          onScrollButtonClick();
+          return;
+        }
+        scrollToBottom({ force: true });
+        onScrollButtonClick();
+        const appendAnchor = captureContextAppend(parentRef.current?.scrollTop ?? 0);
+        if (onReachedContextEndRef.current?.(false, true) === true) {
+          prependCompensation.begin(appendAnchor);
+          lastScrollTopRef.current = parentRef.current?.scrollTop ?? 0;
+          setAtBottom(false);
+          setFollowMode("detached");
+          cancelPendingBottomScroll();
+        }
+      }}
+      aria-label={unreadLabel ? `${scrollLatestLabel} · ${unreadLabel}` : scrollLatestLabel}
+      title={unreadLabel ? `${scrollLatestLabel} · ${unreadLabel}` : scrollLatestLabel}
+    >
+      <ArrowDownIcon className="h-5 w-5" aria-hidden="true" />
+      {unreadLabel ? (
+        <span data-scroll-latest-count title={unreadLabel} aria-hidden="true">
+          {unreadDisplayCount}
+        </span>
+      ) : null}
+    </button>
+  );
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -1610,50 +1681,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
         )}
       </div>
 
-      {/* Float over the log so returning to the latest message takes no reading height. */}
-      {!readOnly && showScrollButton && !(unscrollable && chatUnreadCount <= 0) && (
-        <button
-          type="button"
-          data-scroll-latest
-          onClick={(event) => {
-            // The button disappears after activation. Keep its focus in the log
-            // instead of dropping it onto the body when a context view is replaced.
-            // Focus first: entering the log cancels any earlier forced follow.
-            if (
-              (event.detail === 0 || contextWindow) &&
-              document.activeElement === event.currentTarget
-            ) {
-              parentRef.current?.focus({ preventScroll: true });
-            }
-            markEngaged();
-            cancelPendingReplyFollow();
-            anchorRestoration.cancel();
-            if (contextWindow) {
-              onScrollButtonClick();
-              return;
-            }
-            scrollToBottom({ force: true });
-            onScrollButtonClick();
-            const appendAnchor = captureContextAppend(parentRef.current?.scrollTop ?? 0);
-            if (onReachedContextEndRef.current?.(false, true) === true) {
-              prependCompensation.begin(appendAnchor);
-              lastScrollTopRef.current = parentRef.current?.scrollTop ?? 0;
-              setAtBottom(false);
-              setFollowMode("detached");
-              cancelPendingBottomScroll();
-            }
-          }}
-          aria-label={unreadLabel ? `${scrollLatestLabel} · ${unreadLabel}` : scrollLatestLabel}
-          title={unreadLabel ? `${scrollLatestLabel} · ${unreadLabel}` : scrollLatestLabel}
-        >
-          <ArrowDownIcon className="h-5 w-5" aria-hidden="true" />
-          {unreadLabel ? (
-            <span data-scroll-latest-count title={unreadLabel} aria-hidden="true">
-              {unreadDisplayCount}
-            </span>
-          ) : null}
-        </button>
-      )}
+      {scrollLatestHost ? createPortal(latestButton, scrollLatestHost) : latestButton}
     </div>
   );
 };

@@ -66,6 +66,7 @@ export function ChatSenderFilter({
         </PopoverTrigger>
         <PopoverContent
           ref={content}
+          data-lcd-floating
           aria-label={t("senderFilter")}
           align="start"
           sideOffset={4}

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { create } from "zustand";
+import { onAuthChange } from "../../services/api/base";
 import { fetchTaskPages } from "../../services/api/tasks";
 import { useGroupStore } from "../../stores";
 
@@ -30,24 +31,24 @@ interface CachedGroupTaskIndex extends GroupTaskIndexResult {
 
 interface GroupTaskIndexStoreState {
   byGroup: Record<string, CachedGroupTaskIndex>;
+  authEpoch: number;
   setGroupIndex: (snapshot: CachedGroupTaskIndex) => void;
   reset: () => void;
 }
 
 const useGroupTaskIndexStore = create<GroupTaskIndexStoreState>((set) => ({
   byGroup: {},
+  authEpoch: 0,
   setGroupIndex: (snapshot) =>
     set((state) => ({ byGroup: { ...state.byGroup, [snapshot.groupId]: snapshot } })),
-  reset: () => set({ byGroup: {} }),
+  reset: () => set((state) => ({ byGroup: {}, authEpoch: state.authEpoch + 1 })),
 }));
 
 interface InFlightRequest {
-  epoch: number;
   version: string;
   controller: AbortController;
 }
 
-const epochByGroup = new Map<string, number>();
 const inFlightByGroup = new Map<string, InFlightRequest>();
 
 function normalizeIndexEntries(
@@ -91,27 +92,25 @@ export function ensureGroupTaskIndex(groupId: string, tasksVersion: string): voi
   if (active && (!targetVersion || active.version === targetVersion)) {
     return;
   }
-  if (active) {
-    active.controller.abort();
+  active?.controller.abort();
+  const request = { version: targetVersion, controller: new AbortController() };
+  inFlightByGroup.set(gid, request);
+  // Compare the request itself so a response before a version or credential
+  // change cannot publish data or remove the new request.
+  const finish = () => {
+    if (inFlightByGroup.get(gid) !== request) return false;
     inFlightByGroup.delete(gid);
-  }
-
-  const epoch = (epochByGroup.get(gid) ?? 0) + 1;
-  epochByGroup.set(gid, epoch);
-  const controller = new AbortController();
-  inFlightByGroup.set(gid, { epoch, version: targetVersion, controller });
+    return true;
+  };
 
   void fetchTaskPages(gid, {
     statuses: ["active"],
     limit: 1,
     includeIndex: true,
-    signal: controller.signal,
+    signal: request.controller.signal,
   }).then(
     (response) => {
-      const current = inFlightByGroup.get(gid);
-      if (current?.epoch === epoch) inFlightByGroup.delete(gid);
-      if (controller.signal.aborted || epochByGroup.get(gid) !== epoch) return;
-      if (!response.ok) return;
+      if (!finish() || !response.ok) return;
       const liveVersion = getCurrentGroupTasksVersion(gid);
       const expectedVersion = liveVersion || targetVersion;
       const responseVersion = String(response.result.tasksVersion || "").trim();
@@ -130,8 +129,7 @@ export function ensureGroupTaskIndex(groupId: string, tasksVersion: string): voi
         });
     },
     () => {
-      const current = inFlightByGroup.get(gid);
-      if (current?.epoch === epoch) inFlightByGroup.delete(gid);
+      finish();
     },
   );
 }
@@ -163,11 +161,12 @@ export function useGroupTaskCandidateKey(groupId: string, candidateIds: readonly
   const tasksVersion = useGroupStore((state) =>
     state.selectedGroupId === gid ? String(state.groupContext?.tasks_version || "").trim() : "",
   );
+  const authEpoch = useGroupTaskIndexStore((state) => state.authEpoch);
 
   useEffect(() => {
     if (!enabled) return;
     ensureGroupTaskIndex(gid, tasksVersion);
-  }, [enabled, gid, tasksVersion]);
+  }, [authEpoch, enabled, gid, tasksVersion]);
 
   return useGroupTaskIndexStore((state) => {
     if (!enabled) return "";
@@ -199,11 +198,12 @@ export function useGroupTaskIndex(groupId: string, enabled: boolean): GroupTaskI
   const tasksVersion = useGroupStore((state) =>
     state.selectedGroupId === gid ? String(state.groupContext?.tasks_version || "").trim() : "",
   );
+  const authEpoch = useGroupTaskIndexStore((state) => state.authEpoch);
 
   useEffect(() => {
     if (!enabled || !gid) return;
     ensureGroupTaskIndex(gid, tasksVersion);
-  }, [enabled, gid, tasksVersion]);
+  }, [authEpoch, enabled, gid, tasksVersion]);
 
   const cached = useGroupTaskIndexStore((state) => (gid ? state.byGroup[gid] : undefined));
   if (!gid || !cached || cached.groupId !== gid) {
@@ -212,11 +212,14 @@ export function useGroupTaskIndex(groupId: string, enabled: boolean): GroupTaskI
   return cached;
 }
 
-export function resetGroupTaskIndexStoreForTests(): void {
+function clearGroupTaskIndex(): void {
   for (const request of inFlightByGroup.values()) {
     request.controller.abort();
   }
   inFlightByGroup.clear();
-  epochByGroup.clear();
   useGroupTaskIndexStore.getState().reset();
 }
+
+onAuthChange(clearGroupTaskIndex);
+
+export { clearGroupTaskIndex as resetGroupTaskIndexStoreForTests };

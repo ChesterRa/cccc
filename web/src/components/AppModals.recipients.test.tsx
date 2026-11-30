@@ -25,7 +25,6 @@ vi.mock("../services/api", () => ({
   cancelReplyRequest: (...args: unknown[]) => mocks.cancelReplyRequest(...args),
 }));
 vi.mock("./modals/ActorConfigModal", () => ({ ActorConfigModal: () => null }));
-vi.mock("./SearchModal", () => ({ SearchModal: () => null }));
 vi.mock("./layout/MobileMenuSheet", () => ({ MobileMenuSheet: () => null }));
 vi.mock("./modals/CreateGroupModal", () => ({ CreateGroupModal: () => null }));
 vi.mock("./modals/GroupEditModal", () => ({ GroupEditModal: () => null }));

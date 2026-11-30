@@ -3,9 +3,11 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { clearAuthToken } from "../../services/api/base";
 import * as tasksApi from "../../services/api/tasks";
 import { useGroupStore } from "../../stores";
 import {
+  ensureGroupTaskIndex,
   getGroupTaskIndexEntry,
   resetGroupTaskIndexStoreForTests,
   useGroupTaskCandidateKey,
@@ -139,6 +141,52 @@ describe("useGroupTaskIndex", () => {
       title: "Fresh",
       status: "active",
     });
+  });
+
+  it("clears cached titles and replaces in-flight work on a credential change", async () => {
+    type Result = Awaited<ReturnType<typeof tasksApi.fetchTaskPages>>;
+    const snapshot = (tasksVersion: string, title: string): Result => ({
+      ok: true,
+      result: {
+        pages: {},
+        tasksVersion,
+        facets: {
+          statusCounts: {},
+          blocked: 0,
+          waitingUser: 0,
+          pendingHandoffs: 0,
+          unassigned: 0,
+          assignees: [],
+        },
+        taskIndex: [{ id: "T001", title, status: "active" }],
+      },
+    });
+    let finishPrevious!: (result: Result) => void;
+    let finishCurrent!: (result: Result) => void;
+    fetchTaskPages
+      .mockResolvedValueOnce(snapshot("tasksv:1", "Cached title"))
+      .mockImplementationOnce(() => new Promise((resolve) => (finishPrevious = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (finishCurrent = resolve)));
+
+    await act(async () => root.render(<Probe groupId="g1" enabled />));
+    expect(host.textContent).toContain("Cached title");
+    await act(async () => useGroupStore.setState({ groupContext: { tasks_version: "tasksv:2" } }));
+    const previous = fetchTaskPages.mock.calls[1]?.[1];
+    expect(previous?.signal?.aborted).toBe(false);
+
+    await act(async () => clearAuthToken());
+    expect(previous?.signal?.aborted).toBe(true);
+    expect(host.textContent).toBe("");
+    expect(getGroupTaskIndexEntry("g1", "T001")).toBeNull();
+    expect(fetchTaskPages).toHaveBeenCalledTimes(3);
+
+    await act(async () => finishPrevious(snapshot("tasksv:2", "Late title")));
+    expect(host.textContent).toBe("");
+    ensureGroupTaskIndex("g1", "tasksv:2");
+    expect(fetchTaskPages).toHaveBeenCalledTimes(3);
+
+    await act(async () => finishCurrent(snapshot("tasksv:2", "Current title")));
+    expect(host.textContent).toContain("Current title");
   });
 
   it("drops a stale response started before tasks_version was known and does not poll on failure", async () => {

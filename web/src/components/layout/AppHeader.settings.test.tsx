@@ -103,6 +103,9 @@ describe("header settings menu", () => {
     });
     expect(onOpenContext).toHaveBeenCalledOnce();
     expect(onOpenGroupEdit).toHaveBeenCalledOnce();
+    expect(host.querySelector("[data-message-search-trigger]")?.getAttribute("aria-label")).toBe(
+      "searchMessages",
+    );
     expect(document.querySelector('[role="menu"][aria-label="groupActions"]')).toBeNull();
     expect(host.querySelector('[aria-label="account"]')).toBeNull();
     const panel = await openMenu();

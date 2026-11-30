@@ -5,6 +5,7 @@ import { groupMessagesVisible } from "../stores/useUIStore";
 import type { Actor } from "../types";
 import { useShortTouchViewport } from "./useShortTouchViewport";
 import { isLiveChatBottom } from "./chat/chatScrollFocus";
+import { useTypeToFocusComposer } from "./chat/useTypeToFocusComposer";
 
 export function isChatViewportAtBottom(
   scrollHeight: number,
@@ -64,6 +65,7 @@ export function useAppTabState({
   const actorsRef = useRef<Actor[]>([]);
 
   const messagesVisible = useUIStore((state) => groupMessagesVisible(selectedGroupId, state));
+  useTypeToFocusComposer(selectedGroupId, composerRef);
 
   // Creation modals unmount before delayed Actor hydration; this app-level owner remains.
   const pending = useRef<CreatedNativeActorNavigation | null>(null);
@@ -144,7 +146,7 @@ export function useAppTabState({
 
   // Arriving at the messages on a wide screen puts the focus in the composer.
   // A viewport change alone, such as turning a phone, moves nobody's focus,
-  // and an open dialog keeps the focus it has.
+  // and dialogs, search and its return targets keep their focus.
   const wideScreenRef = useRef(false);
   useLayoutEffect(() => {
     wideScreenRef.current = !isSmallScreen && !shortTouchViewport;
@@ -152,7 +154,10 @@ export function useAppTabState({
   useEffect(() => {
     if (!messagesVisible || !wideScreenRef.current) return;
     const frame = requestAnimationFrame(() => {
-      if (document.activeElement?.closest('[aria-modal="true"]')) return;
+      const keepFocus = document.activeElement?.closest(
+        '[aria-modal="true"], [data-message-search], [data-message-search-trigger], [data-group-header-menu]',
+      );
+      if (keepFocus) return;
       composerRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);

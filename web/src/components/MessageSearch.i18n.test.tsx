@@ -10,17 +10,20 @@ import chatJa from "../i18n/locales/ja/chat.json";
 import chatZh from "../i18n/locales/zh/chat.json";
 import { apiJson } from "../services/api";
 import type { Actor } from "../types";
-import { SearchModal } from "./SearchModal";
+import { MessageSearch } from "./MessageSearch";
 
 vi.mock("../services/api", () => ({ apiJson: vi.fn() }));
+vi.mock("../hooks/chat/useGroupTaskIndex", () => ({
+  useGroupTaskIndex: () => ({ ready: true, entries: [], byId: new Map() }),
+}));
 
 it.each([
-  ["en", chatEn, "Reply to Review lead", "Reply to User", "Reply to System", "Reply"],
-  ["zh", chatZh, "回复 Review lead", "回复 用户", "回复 系统", "回复"],
-  ["ja", chatJa, "Review leadに返信", "ユーザーに返信", "システムに返信", "返信"],
+  ["en", chatEn, "Reply to Review lead", "Reply to You", "Reply to System", "Reply", "4 results"],
+  ["zh", chatZh, "回复 Review lead", "回复 你", "回复 系统", "回复", "4 条"],
+  ["ja", chatJa, "Review leadに返信", "あなたに返信", "システムに返信", "返信", "4 件"],
 ])(
-  "localizes search result reply labels in %s",
-  async (language, chat, worker, user, system, empty) => {
+  "localizes search result reply labels and the result count in %s",
+  async (language, chat, worker, user, system, empty, count) => {
     const i18n = createInstance();
     await i18n
       .use(initReactI18next)
@@ -39,13 +42,12 @@ it.each([
       await act(async () => {
         root.render(
           <I18nextProvider i18n={i18n}>
-            <SearchModal
-              isOpen
-              groupId="fixture"
+            <MessageSearch
+              groupId={`fixture-${language}`}
               actors={[{ id: "worker", title: "Review lead" } as Actor]}
-              isDark={false}
               onClose={() => {}}
               onReply={() => {}}
+              onJumpToMessage={() => {}}
             />
           </I18nextProvider>,
         );
@@ -68,10 +70,13 @@ it.each([
           .querySelector("form")!
           .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       });
-      const resultLabels = Array.from(host.querySelectorAll("article button[aria-label]")).map(
-        (button) => button.getAttribute("aria-label"),
-      );
+      const resultLabels = Array.from(
+        host.querySelectorAll("[data-search-result] > span button[aria-label]"),
+      ).map((button) => button.getAttribute("aria-label"));
       for (const label of [worker, user, system, empty]) expect(resultLabels).toContain(label);
+      expect(host.querySelector('[role="status"]')!.textContent).toMatch(
+        new RegExp(` · ${count}$`),
+      );
     } finally {
       await act(async () => root.unmount());
       host.remove();

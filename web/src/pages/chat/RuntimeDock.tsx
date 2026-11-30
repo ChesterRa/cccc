@@ -603,12 +603,12 @@ export function RuntimeDock({
     ) : null;
 
   return (
-    <div className="pointer-events-none relative z-30 px-3 md:px-4 md:pt-2.5">
+    <div className="pointer-events-none relative z-30 md:px-4 md:pt-2.5">
       <div className="mx-auto flex w-full max-w-[1400px] justify-center">
         <div
           className={classNames(
             "group/runtime-dock pointer-events-none relative flex justify-center",
-            isSmallScreen ? "w-full max-w-[calc(100vw-2.5rem)] flex-col items-center" : "",
+            isSmallScreen ? "w-full min-w-0 flex-col items-center" : "",
           )}
         >
           <RuntimeDockTicker

@@ -72,7 +72,6 @@ vi.mock("../SelectCombobox", () => ({
     </select>
   ),
 }));
-vi.mock("../SearchModal", () => ({ SearchModal: () => null }));
 vi.mock("../layout/MobileMenuSheet", () => ({ MobileMenuSheet: () => null }));
 vi.mock("./CreateGroupModal", () => ({ CreateGroupModal: () => null }));
 vi.mock("./GroupEditModal", () => ({ GroupEditModal: () => null }));

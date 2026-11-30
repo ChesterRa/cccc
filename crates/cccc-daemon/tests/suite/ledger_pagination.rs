@@ -51,6 +51,70 @@ fn chat_pagination_filters_noise_before_applying_limit() {
 }
 
 #[test]
+fn messages_kind_pages_chat_and_notifications_without_internal_events() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+    let created = call(&home, "group_create", json!({"title":"messages"}));
+    let group_id = created.result["group"]["group_id"]
+        .as_str()
+        .expect("group id");
+    for index in 0..3 {
+        append(&home, group_id, "chat.message", &format!("chat-{index}"));
+        append(
+            &home,
+            group_id,
+            "runtime.delivery",
+            &format!("noise-{index}"),
+        );
+        append(&home, group_id, "system.notify", &format!("notify-{index}"));
+        append(&home, group_id, "mail.read", &format!("read-{index}"));
+    }
+
+    let latest = call(
+        &home,
+        "ledger_search",
+        json!({"group_id":group_id,"kind":"messages","limit":4}),
+    );
+    assert_eq!(ids(&latest), ["chat-1", "notify-1", "chat-2", "notify-2"]);
+    assert_eq!(latest.result["count"], 4);
+    assert_eq!(latest.result["has_more"], true);
+    let older = call(
+        &home,
+        "ledger_search",
+        json!({"group_id":group_id,"kind":"messages","before":"chat-1","limit":4}),
+    );
+    assert_eq!(ids(&older), ["chat-0", "notify-0"]);
+    assert_eq!(older.result["has_more"], false);
+
+    let all = call(
+        &home,
+        "ledger_search",
+        json!({"group_id":group_id,"kind":"all","limit":2}),
+    );
+    assert_eq!(ids(&all), ["notify-2", "read-2"]);
+
+    let window = call(
+        &home,
+        "ledger_window",
+        json!({"group_id":group_id,"kind":"messages","center":"notify-1","before":1,"after":1}),
+    );
+    assert_eq!(ids(&window), ["chat-1", "notify-1", "chat-2"]);
+
+    for limit in [0, 5] {
+        let tail = call_raw(
+            &home,
+            "ledger_tail",
+            json!({"group_id":group_id,"kind":"messages","limit":limit}),
+        );
+        assert_eq!(
+            tail.error.map(|error| error.code).as_deref(),
+            Some("invalid_args"),
+            "ledger_tail must reject kind=messages (limit {limit})"
+        );
+    }
+}
+
+#[test]
 fn sender_union_uses_one_history_cursor_and_filters_before_limiting() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
@@ -676,4 +740,77 @@ fn ledger_search_rejects_invalid_recipient_and_time_filters() {
         assert!(!response.ok, "invalid filter accepted: {patch}");
         assert_eq!(response.error.expect("error").code, "invalid_args");
     }
+}
+
+#[test]
+fn ledger_search_keywords_match_only_what_a_reader_sees() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path()).expect("home");
+    let created = call(&home, "group_create", json!({"title":"keyword scope"}));
+    let group_id = created.result["group"]["group_id"].as_str().expect("group");
+    let cases = [
+        (
+            "plain",
+            "chat.message",
+            json!({"text":"Deploy the 紫色 banner","to":["peer-1"],"client_id":"local_77"}),
+        ),
+        (
+            "insight",
+            "chat.message",
+            json!({"text":"done","insight":"cache warmed first"}),
+        ),
+        (
+            "quoted",
+            "chat.message",
+            json!({"text":"agreed","quote_text":"Deploy the banner"}),
+        ),
+        (
+            "file",
+            "chat.message",
+            json!({"text":"see file","attachments":[
+                {"kind":"file","path":"state/blobs/abc_report-q3.pdf","title":""},
+                {"kind":"file","path":"state/blobs/def","title":"Roadmap draft"}
+            ]}),
+        ),
+        (
+            "task",
+            "chat.message",
+            json!({"text":"status","refs":[{"kind":"task_ref","task_id":"T42","title":"Ship search"}]}),
+        ),
+        (
+            "notice",
+            "system.notify",
+            json!({"kind":"error","title":"Delivery failed","message":"peer offline","target_actor_id":"peer-2"}),
+        ),
+    ];
+    for (id, kind, data) in cases {
+        let mut event = Event::new(kind, group_id);
+        event.id = id.into();
+        event.by = "user".into();
+        event.data = data.as_object().expect("data").clone();
+        call(&home, "event_append", json!({"event":event}));
+    }
+    let search = |q: &str| -> Vec<String> {
+        let response = call(&home, "ledger_search", json!({"group_id":group_id,"q":q}));
+        ids(&response).into_iter().map(String::from).collect()
+    };
+    // Field names, recipients, client IDs and kinds are not text a reader sees.
+    for metadata in ["chat", "text", "peer-1", "local_77", "user"] {
+        assert!(search(metadata).is_empty(), "{metadata} matched metadata");
+    }
+    assert_eq!(search("deploy"), ["plain"]);
+    assert_eq!(search("紫色"), ["plain"]);
+    assert_eq!(search("BANNER deploy"), ["plain"]);
+    assert!(search("deploy roadmap").is_empty());
+    assert_eq!(search("warmed"), ["insight"]);
+    assert_eq!(search("report-q3"), ["file"]);
+    assert_eq!(search("roadmap"), ["file"]);
+    assert!(search("blobs").is_empty());
+    assert_eq!(search("t42"), ["task"]);
+    assert_eq!(search("ship search"), ["task"]);
+    assert_eq!(search("offline peer-2"), ["notice"]);
+    assert_eq!(search("error"), ["notice"]);
+    // A blank query is no keyword at all, as an empty one.
+    assert_eq!(search("   "), search(""));
+    assert!(search("").len() > 6);
 }

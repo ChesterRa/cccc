@@ -243,6 +243,25 @@ it("restores into an empty composer and blocks restore while a draft is present"
   expect(rows().map((row) => row.dataset.failedSend)).toEqual(["local-2"]);
 });
 
+it("lets restore replace an untouched task prefix but not an edited one or a file", () => {
+  render(<ComposerFailedSends groupId="g-a" isDark={false} />);
+  act(() => useComposerStore.getState().setTaskPrefill("T7", "[T7] "));
+  expect(button(rows()[0], "failedSendRestore").disabled).toBe(false);
+  expect(host.textContent).not.toContain("failedSendRestoreBlocked");
+
+  act(() => useComposerStore.getState().setComposerFiles([new File(["x"], "x.txt")]));
+  expect(button(rows()[0], "failedSendRestore").disabled).toBe(true);
+  act(() => useComposerStore.getState().setComposerFiles([]));
+
+  act(() => useComposerStore.getState().setComposerText("[T7] edited"));
+  expect(button(rows()[0], "failedSendRestore").disabled).toBe(true);
+
+  act(() => useComposerStore.getState().setTaskPrefill("T7", "[T7] "));
+  act(() => button(rows()[0], "failedSendRestore").click());
+  expect(useComposerStore.getState().composerText).toBe("First line\nsecond line");
+  expect(useComposerStore.getState().taskPrefillId).toBe("");
+});
+
 it("discards one send and keeps the rest", () => {
   render(<ComposerFailedSends groupId="g-a" isDark={false} />);
   act(() => button(rows()[1], "failedSendDiscard").click());

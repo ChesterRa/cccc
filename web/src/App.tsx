@@ -135,6 +135,7 @@ export default function App({
   const openModal = useModalStore((s) => s.openModal);
   const openSettingsTarget = useModalStore((s) => s.openSettingsTarget);
   const groupEditOpen = useModalStore((s) => s.modals.groupEdit);
+  const searchOpen = useModalStore((s) => s.modals.search);
   const addActorOpen = useModalStore((s) => s.modals.addActor);
   const editingActor = useModalStore((s) => s.editingActor);
   const shouldRenderAppModals = useModalStore((s) =>
@@ -537,7 +538,13 @@ export default function App({
                 }
               : undefined
           }
-          onOpenSearch={() => openModal("search")}
+          searchOpen={searchOpen && !isSmallScreen}
+          onOpenSearch={() => {
+            // Search is a mode of the message area; the header button opens and closes it.
+            if (useModalStore.getState().modals.search)
+              useModalStore.getState().closeModal("search");
+            else openModal("search");
+          }}
           onOpenContext={() => {
             if (selectedGroupId && !groupContext) void fetchContext(selectedGroupId);
             openModal("context");

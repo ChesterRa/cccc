@@ -20,7 +20,6 @@ vi.mock("./capabilities/CapabilityCenterWorkspace", () => ({
     </div>
   ),
 }));
-vi.mock("./SearchModal", () => ({ SearchModal: () => null }));
 vi.mock("./layout/MobileMenuSheet", () => ({ MobileMenuSheet: () => null }));
 vi.mock("./modals/CreateGroupModal", () => ({ CreateGroupModal: () => null }));
 vi.mock("./modals/GroupEditModal", () => ({ GroupEditModal: () => null }));

@@ -5970,8 +5970,8 @@ Read events from one Group without delivering messages or creating runtime work.
 ```ts
 {
   group_id: string
-  kind?: "all" | "chat" | "notify" // default all
-  q?: string                     // case-insensitive text search; default empty
+  kind?: "all" | "chat" | "notify" | "messages" // default all
+  q?: string                     // keyword terms over displayed text; default empty
   task_id?: string               // a task ID in T<number> format
   by?: string                    // exact event.by filter; empty means unrestricted
   by_any?: string[]              // OR of concrete event.by identities; empty/omitted means unrestricted
@@ -5987,9 +5987,22 @@ Read events from one Group without delivering messages or creating runtime work.
 ```
 
 Result: `{ events: CCCSEventV1[], count: number, has_more: boolean }`.
+`kind` selects event kinds before any other filter: `chat` is `chat.message`,
+`notify` is `system.notify`, `messages` is both of those, and `all` is every
+event kind, including internal ones. `ledger_window` accepts the same values;
+`ledger_tail` rejects `messages` with `invalid_args`.
 Filters combine with AND; `by_any` matches any identity in its set. Both sender
 filters may be used together, in which case both must match. Entries in `by_any`
 MUST be nonblank strings; invalid collections return `invalid_args`.
+`q` is split on Unicode whitespace into terms; a blank `q` is unrestricted.
+Every term MUST occur, ignoring case, as a substring of the event's displayed
+text: for `chat.message`, `data.text`, `data.insight`, each attachment's
+`title` (or the last segment of its `path` when the title is blank), and each
+`task_ref` entry's `task_id` and `title` in `data.refs`; for `system.notify`,
+`data.kind`, `data.target_actor_id`, `data.title` and `data.message`. Other
+event kinds have no displayed text and match only an unrestricted `q`. Field
+names, envelope IDs, sender and recipient metadata, `data.quote_text` and any
+field not listed here are not searched.
 Recipient filtering matches a stored recipient identity; it does not expand roles or
 selectors. Events without that recipient do not match. For the task filter, a
 non-empty string in `data.src_group_id` or `data.src_instance_id`, or an

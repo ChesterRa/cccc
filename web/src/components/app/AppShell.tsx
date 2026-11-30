@@ -97,6 +97,7 @@ type AppShellProps = {
   onOpenSidebar: () => void;
   onOpenGroupEdit: (() => void) | undefined;
   onOpenSearch: () => void;
+  searchOpen?: boolean;
   onOpenContext: () => void;
   onStartGroup: () => void;
   onOpenSettings: () => void;
@@ -184,6 +185,7 @@ export function AppShell({
   onOpenSidebar,
   onOpenGroupEdit,
   onOpenSearch,
+  searchOpen,
   onOpenContext,
   onStartGroup,
   onOpenSettings,
@@ -323,6 +325,7 @@ export function AppShell({
                 onOpenSidebar={onOpenSidebar}
                 onOpenGroupEdit={onOpenGroupEdit}
                 onOpenSearch={onOpenSearch}
+                searchOpen={searchOpen}
                 onOpenContext={onOpenContext}
                 onControlGroup={webReadOnly ? undefined : onControlGroup}
                 onOpenSettings={onOpenSettings}

@@ -153,6 +153,17 @@ export function hasComposerDraft(
   );
 }
 
+/**
+ * Like hasComposerDraft, but an untouched task prefix is not the user's draft: the store clears
+ * `taskPrefillId` on any text edit, so while it is set the text is the prefix alone. Restoring a
+ * failed send may replace that prefix.
+ */
+export function hasUserComposerDraft(
+  state: Parameters<typeof hasComposerDraft>[0] & Pick<ComposerState, "taskPrefillId">,
+): boolean {
+  return hasComposerDraft(state.taskPrefillId ? { ...state, composerText: "" } : state);
+}
+
 export const useComposerStore = create<ComposerState>((set, get) => ({
   composerGroupMentionTokens: [],
   composerAgentMentionTokens: [],
@@ -439,7 +450,7 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
 
   restoreFailedSend: (groupId, id) => {
     const state = get();
-    if (state.activeGroupId !== groupId || hasComposerDraft(state)) return false;
+    if (state.activeGroupId !== groupId || hasUserComposerDraft(state)) return false;
     const queue = state.failedSendsByGroup[groupId] || [];
     const snapshot = queue.find((item) => item.id === id);
     if (!snapshot) return false;

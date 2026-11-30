@@ -5,7 +5,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from "react-i18next";
 import { LcdSpinner } from "./LcdSpinner";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { SearchModal } from "./SearchModal";
 import { MobileMenuSheet } from "./layout/MobileMenuSheet";
 import { CreateGroupModal } from "./modals/CreateGroupModal";
 import { useCreateGroupDirectoryBrowser } from "./modals/useCreateGroupDirectoryBrowser";
@@ -1443,35 +1442,6 @@ export function AppModals({
           onSubmit={(dstGroupId, to, note) => void handleRelayMessage(dstGroupId, to, note)}
         />
       ) : null}
-
-      <SearchModal
-        groupTitle={groupDoc?.title}
-        isOpen={modals.search}
-        onClose={() => closeModal("search")}
-        groupId={selectedGroupId}
-        actors={actors}
-        isDark={isDark}
-        onReply={(ev) => {
-          onStartReply(ev);
-          setActiveTab("chat");
-          if (selectedGroupId) setGroupWorkView(selectedGroupId, "messages");
-          closeModal("search");
-          window.setTimeout(() => composerRef.current?.focus(), 0);
-        }}
-        onJumpToMessage={(eventId) => {
-          const gid = String(selectedGroupId || "").trim();
-          const eid = String(eventId || "").trim();
-          if (!gid || !eid) return;
-          setActiveTab("chat");
-          closeModal("search");
-          const url = new URL(window.location.href);
-          url.searchParams.set("group", gid);
-          url.searchParams.set("event", eid);
-          url.searchParams.set("tab", "chat");
-          window.history.replaceState({}, "", url.pathname + "?" + url.searchParams.toString());
-          void openChatWindow(gid, eid);
-        }}
-      />
 
       <PresentationPinModal
         key={

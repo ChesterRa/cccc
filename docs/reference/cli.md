@@ -433,11 +433,16 @@ cccc ledger search -q release --since 2026-11-01T00:00:00Z
 cccc ledger search --before <event_id> -n 20         # The page before an event
 ```
 
-`--kind` accepts `all` (default), `chat` or `notify`. `--since` and `--until`
+`--kind` accepts `all` (default, every event including internal ones), `chat`,
+`notify`, or `messages` (chat and notifications together). `--since` and `--until`
 are inclusive RFC 3339 times; `--before` and `--after` take event IDs and are
-exclusive. `-q` matches text anywhere in the event, ignoring case. The daemon
-clamps `--limit` (default 50) to 1–200. Without `--group`, the current Group
-is searched.
+exclusive. `-q` takes words separated by spaces; each must appear, ignoring
+case, in what a reader sees: a message's text, sender perspective, attachment
+names and linked task IDs and titles, or a notification's kind, target, title
+and message. Field names, event IDs, sender and recipient metadata and other
+unlisted fields do not match, and other events never match a non-empty `-q`.
+The daemon clamps `--limit` (default 50) to 1–200. Without `--group`, the
+current Group is searched.
 
 ## IM Bridge Commands
 

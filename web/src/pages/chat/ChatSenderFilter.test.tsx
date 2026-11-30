@@ -48,6 +48,7 @@ afterEach(() => {
 it("lists each sender once with the foreman role on the person's row", () => {
   act(() => root.render(<Harness />));
   act(() => trigger().click());
+  expect(document.querySelector("[data-lcd-floating]")).not.toBeNull();
   expect(choices().map((input) => input.value)).toEqual(["user", "leader", "peer"]);
   expect(choices()[1].closest("label")?.textContent).toContain("senderForeman");
   expect(choices()[2].closest("label")?.textContent).not.toContain("senderForeman");
@@ -111,4 +112,9 @@ it("does not let an old close callback steal focus after reopening", () => {
   expect(document.activeElement).toBe(selected);
   act(() => selected.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })));
   expect(document.activeElement).toBe(choices()[0]);
+  act(() =>
+    choices()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+  );
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(trigger());
 });

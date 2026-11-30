@@ -37,6 +37,7 @@ vi.mock("./GroupWorkArea", () => ({
   ),
 }));
 vi.mock("./RuntimeDock", () => ({ RuntimeDock: () => null }));
+vi.mock("../../components/MessageSearch", () => ({ MessageSearch: () => null }));
 vi.mock("./ChatFilterTabs", () => ({ ChatFilterTabs: () => null }));
 vi.mock("./ChatSenderFilter", () => ({ ChatSenderFilter: () => null }));
 vi.mock("./ComposerFailedSends", () => ({ ComposerFailedSends: () => null }));
@@ -202,6 +203,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     openSourceMessage: vi.fn(),
     exitChatWindow: vi.fn(),
     returnToLatest: vi.fn(),
+    restoreChatPlace: vi.fn(),
     handleScrollButtonClick: vi.fn(),
     handleScrollChange: vi.fn(),
     onContextReady: vi.fn(),
@@ -249,11 +251,11 @@ vi.mock("../../hooks/useKeepInlineReplyVisible", () => ({
   useKeepInlineReplyVisible: () => undefined,
 }));
 vi.mock("./useRuntimeDockWorkCards", () => ({ useRuntimeDockWorkCards: () => [] }));
-vi.mock("./useFloatingDockReserve", () => ({ useFloatingDockReserve: () => 0 }));
 vi.mock("./useWorkspaceTabChoice", () => ({ useWorkspaceTabChoice: () => vi.fn() }));
 
 import { ChatTab } from "./ChatTab";
 import { useComposerStore, useGroupStore, useUIStore } from "../../stores";
+import { useModalStore } from "../../stores/useModalStore";
 import { useResourcePanelStore } from "../../stores/useResourcePanelStore";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -263,6 +265,7 @@ describe("ChatTab returns from terminals view when external actions populate the
   let host: HTMLDivElement;
   let root: Root;
   let composerRef: RefObject<HTMLTextAreaElement | null>;
+  let header: HTMLElement;
 
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -276,6 +279,10 @@ describe("ChatTab returns from terminals view when external actions populate the
 
     host = document.createElement("div");
     document.body.append(host);
+    header = document.createElement("header");
+    const workControlsHost = document.createElement("div");
+    header.append(workControlsHost);
+    host.before(header);
     root = createRoot(host);
     composerRef = createRef<HTMLTextAreaElement>();
 
@@ -323,6 +330,7 @@ describe("ChatTab returns from terminals view when external actions populate the
           recipientActors={[]}
           scrollRef={{ current: null }}
           composerRef={composerRef}
+          workControlsHost={workControlsHost}
           fileInputRef={{ current: null }}
           appendComposerFiles={vi.fn()}
           onStartGroup={vi.fn()}
@@ -344,6 +352,7 @@ describe("ChatTab returns from terminals view when external actions populate the
   afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
+    header.remove();
     useUIStore.getState().setGroupWorkView("g1", "messages");
     useUIStore.getState().setChatFilesPanelOpen("g1", false);
     useUIStore.getState().setChatPresentationDockOpen("g1", false);
@@ -450,4 +459,26 @@ describe("ChatTab returns from terminals view when external actions populate the
     expect(presentationToggle.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(presentationToggle);
   });
+
+  it.each([true, false])(
+    "returns focus to the available search entry (direct: %s)",
+    async (direct) => {
+      const search = document.createElement("button");
+      search.dataset.messageSearchTrigger = "";
+      const menu = document.createElement("button");
+      menu.dataset.groupHeaderMenu = "";
+      header.append(search, menu);
+      search.hidden = !direct;
+      menu.hidden = direct;
+      const trigger = direct ? search : menu;
+      trigger.style.visibility = "visible";
+      const rects = [new DOMRect(0, 0, 36, 36)];
+      vi.spyOn(trigger, "getClientRects").mockReturnValue(
+        Object.assign(rects, { item: (index: number) => rects[index] ?? null }),
+      );
+      await act(async () => useModalStore.getState().openModal("search"));
+      await act(async () => useModalStore.getState().closeModal("search"));
+      expect(document.activeElement).toBe(trigger);
+    },
+  );
 });

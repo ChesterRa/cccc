@@ -203,10 +203,12 @@ pub struct SearchArgs {
     /// Inclusive RFC3339 upper bound on event time.
     #[arg(long, value_name = "RFC3339")]
     pub until: Option<String>,
-    /// Event kind to include: all, chat or notify.
-    #[arg(long, default_value = "all", value_parser = ["all", "chat", "notify"])]
+    /// Event kind to include: all, chat, notify, or messages (chat and notify together).
+    #[arg(long, default_value = "all", value_parser = ["all", "chat", "notify", "messages"])]
     pub kind: String,
-    /// Case-insensitive text search over the whole event.
+    /// Words that must all appear, ignoring case, in what a reader sees: message text,
+    /// sender perspective, attachment names and linked tasks, or a notice's kind, target,
+    /// title and message. Other events never match a non-empty query.
     #[arg(short = 'q', long = "query", alias = "q")]
     pub query: Option<String>,
     /// Exclusive event ID to search before.
