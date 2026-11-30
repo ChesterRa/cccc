@@ -19,3 +19,39 @@
 .workspace-diff .diff-code {
   white-space: pre;
 }
+/* A line's own number starts a note on it. It reads as a number until pointed at. */
+.workspace-diff .workspace-diff-line-key {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.workspace-diff .workspace-diff-line-key:hover,
+.workspace-diff .workspace-diff-line-key:focus-visible {
+  outline: 1px solid var(--color-text-secondary);
+  outline-offset: -1px;
+}
+/* Notes sit in the diff as prose, not as code. */
+.workspace-diff .diff-widget-content {
+  padding: 0;
+}
+.workspace-diff .workspace-diff-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.375rem 0.5rem;
+  white-space: normal;
+}
+.workspace-diff-note {
+  max-width: 44rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--glass-border-subtle);
+  border-left: 3px solid #f59e0b;
+  border-radius: 0.5rem;
+  background: var(--glass-panel-bg);
+}

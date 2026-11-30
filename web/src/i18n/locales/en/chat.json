@@ -1051,6 +1051,28 @@
     "unreadableDrop": "Some selected items could not be read. Nothing was uploaded.",
     "destinationDraft": "The destination has unsaved edits. Choose another path to keep both drafts."
   },
+  "workspaceNotes": {
+    "addOnLine": "Add a note on line {{line}}",
+    "lines": "Line {{range}}",
+    "shiftHint": "Shift-click another line number to cover more lines",
+    "placeholder": "What should the agent know about this?",
+    "save": "Save note",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "delete": "Delete",
+    "stale": "no longer in this diff",
+    "count": "Notes: {{count}}",
+    "recipient": "Send notes to",
+    "noRecipient": "No agent in this Group can receive them",
+    "send": "Send notes",
+    "sending": "Sending…",
+    "sent": "Notes sent to {{name}}.",
+    "sendFailed": "The notes could not be sent.",
+    "messageHeading": "Notes on the changes ({{count}})",
+    "messageStaged": "staged",
+    "messageRemoved": "removed line {{line}}",
+    "messageMore": "… {{count}} more lines"
+  },
   "workspaceGit": {
     "view": "Workspace view",
     "changes": "Changes",

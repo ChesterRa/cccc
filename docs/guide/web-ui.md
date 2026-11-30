@@ -558,9 +558,21 @@ inspection. The view uses saved content; unsaved drafts remain intact when switc
 views. **Refresh directory** refreshes the current Git view as well. Lists are read
 on entry and after local writes while visible, without periodic background scanning.
 
-Changes is read-only: CCCC does not stage, discard, commit or push on behalf of the
-user. These remain terminal operations because agents may share the repository's
-index. Large lists/diffs show an explicit limit; Git failures are not shown as a
+To tell an agent what you think of a change, write notes on its diff. Select a line's
+number to start a note on that line; Shift-select a second number in the same hunk to
+cover the lines between them. A saved note stays under its last line, where you can edit
+or delete it. Notes on several files collect in the bar under the diff, which lists them
+all, and they are kept in this browser, per workspace, while you open other files or
+reload the page. Choose an agent in the bar and select **Send notes** to send every note
+as one message: each has the file and line as a link (`src/main.rs:12`), the diff lines it
+is about, and your comment. The notes are cleared once the message is sent and are kept
+if sending fails. A note whose lines are no longer in the diff, because the file changed
+again, stays in the list and is still sent with the lines it was written on. On a phone
+you can add, read and send notes on single lines.
+
+Changes never writes to Git: CCCC does not stage, discard, commit or push on behalf of the
+user, and notes do not change any file. These remain terminal operations because agents
+may share the repository's index. Large lists/diffs show an explicit limit; Git failures are not shown as a
 clean workspace. Phones retain their existing read-only Files behavior and can view
 Git changes in the same full-screen surface.
 

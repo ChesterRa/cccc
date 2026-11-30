@@ -1051,6 +1051,28 @@
     "unreadableDrop": "選択した項目の一部を読み取れませんでした。アップロードしていません。",
     "destinationDraft": "移動先には未保存の編集があります。両方の編集を残すため、別のパスを選んでください。"
   },
+  "workspaceNotes": {
+    "addOnLine": "{{line}} 行目にメモを追加",
+    "lines": "{{range}} 行目",
+    "shiftHint": "Shift を押しながら別の行番号をクリックすると複数行を対象にできます",
+    "placeholder": "エージェントに伝えたいことは？",
+    "save": "メモを保存",
+    "cancel": "キャンセル",
+    "edit": "編集",
+    "delete": "削除",
+    "stale": "この差分にはもうありません",
+    "count": "メモ：{{count}} 件",
+    "recipient": "メモの送信先",
+    "noRecipient": "このグループには受け取れるエージェントがいません",
+    "send": "メモを送信",
+    "sending": "送信中…",
+    "sent": "メモを {{name}} に送信しました。",
+    "sendFailed": "メモを送信できませんでした。",
+    "messageHeading": "変更へのメモ（{{count}} 件）",
+    "messageStaged": "ステージ済み",
+    "messageRemoved": "削除された {{line}} 行目",
+    "messageMore": "… ほか {{count}} 行"
+  },
   "workspaceGit": {
     "view": "ワークスペース表示",
     "changes": "変更",

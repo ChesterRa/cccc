@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- Notes on a diff in the workspace's **Changes**: select a line number to comment on that line,
+  Shift-select a second one to cover a run of lines, and send every note to an agent as one
+  message with the file and line, the diff lines and your comment. Notes are kept in the
+  browser per workspace until they are sent.
+
 ## [0.4.63]
 
 ### Added

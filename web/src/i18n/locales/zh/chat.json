@@ -1051,6 +1051,28 @@
     "unreadableDrop": "部分所选内容无法读取，尚未上传。",
     "destinationDraft": "目标路径留有未保存的修改，请选择其他路径以保留两份草稿。"
   },
+  "workspaceNotes": {
+    "addOnLine": "在第 {{line}} 行添加批注",
+    "lines": "第 {{range}} 行",
+    "shiftHint": "按住 Shift 点击另一个行号可覆盖多行",
+    "placeholder": "想让智能体知道什么？",
+    "save": "保存批注",
+    "cancel": "取消",
+    "edit": "编辑",
+    "delete": "删除",
+    "stale": "已不在当前 diff 中",
+    "count": "批注：{{count}} 条",
+    "recipient": "批注发送给",
+    "noRecipient": "此工作组没有可以接收的智能体",
+    "send": "发送批注",
+    "sending": "正在发送…",
+    "sent": "批注已发送给 {{name}}。",
+    "sendFailed": "批注没有发送成功。",
+    "messageHeading": "对改动的批注（{{count}} 条）",
+    "messageStaged": "已暂存",
+    "messageRemoved": "已删除的第 {{line}} 行",
+    "messageMore": "… 还有 {{count}} 行"
+  },
   "workspaceGit": {
     "view": "工作区视图",
     "changes": "变更",

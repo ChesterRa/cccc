@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Diff, Hunk, parseDiff } from "react-diff-view";
+import { Diff, Hunk, parseDiff, type HunkData } from "react-diff-view";
 import "react-diff-view/style/index.css";
 import "./workspaceDiff.css";
 import { SidePanelButton, SidePanelHeader } from "../layout/SidePanelHeader";
 import { RefreshCw, File } from "lucide-react";
 import type { WorkspaceFilesController } from "./useWorkspaceFiles";
 import { LcdIcon } from "../Icons";
+import { DiffNotesBar } from "../../features/diffNotes/DiffNotesBar";
+import { useDiffNotes } from "../../features/diffNotes/useDiffNotes";
+
+const NO_HUNKS: HunkData[] = [];
 
 export function WorkspaceDiffViewer({ files }: { files: WorkspaceFilesController }) {
   const { t } = useTranslation("chat");
@@ -30,6 +34,14 @@ export function WorkspaceDiffViewer({ files }: { files: WorkspaceFilesController
     }
   }, [changes.patch]);
   const selection = changes.selection;
+  // One path is one file; a patch that parses into several is shown without notes.
+  const notes = useDiffNotes({
+    groupId: files.groupId,
+    scopeKey: files.scopeKey,
+    path: selection?.path ?? "",
+    side: selection?.side ?? "worktree",
+    hunks: parsed?.length === 1 ? parsed[0].hunks : NO_HUNKS,
+  });
   if (!selection) return null;
   const entry = changes.status?.entries.find((e) => e.path === selection.path);
   const canOpen = entry && entry.worktree !== "D" && entry.index !== "D";
@@ -115,6 +127,13 @@ export function WorkspaceDiffViewer({ files }: { files: WorkspaceFilesController
               diffType={file.type}
               hunks={file.hunks}
               gutterType="default"
+              {...(parsed.length === 1
+                ? {
+                    widgets: notes.widgets,
+                    renderGutter: notes.renderGutter,
+                    selectedChanges: notes.selectedChanges,
+                  }
+                : {})}
             >
               {(hunks) => hunks.map((hunk) => <Hunk key={hunk.content} hunk={hunk} />)}
             </Diff>
@@ -123,6 +142,7 @@ export function WorkspaceDiffViewer({ files }: { files: WorkspaceFilesController
           <pre className="p-4 text-xs">{changes.patch.patch}</pre>
         )}
       </div>
+      <DiffNotesBar groupId={files.groupId} scopeKey={files.scopeKey} staleIds={notes.staleIds} />
     </div>
   );
 }
