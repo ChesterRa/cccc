@@ -2394,6 +2394,7 @@ fn native_codex_rejects_oversized_rendered_payload_before_claim() {
             "{label}: invalid argv must be rejected before durable claim"
         );
         let failed = receipts.last().expect("explicit failure");
+        assert!(!failed.data.contains_key("reason_code"));
         assert_ne!(
             failed.data.get("retryable"),
             Some(&json!(true)),
@@ -2440,6 +2441,10 @@ fn native_codex_started_timeout_is_ambiguous_and_not_replayed() {
     let receipts = fixture.wait_state(&id, "ambiguous");
     assert_eq!(receipts.len(), 2);
     assert_ne!(receipts[1].data.get("retryable"), Some(&json!(true)));
+    assert_eq!(
+        receipts[1].data["reason_code"],
+        "native_receiver_unconfirmed"
+    );
     assert_eq!(fixture.calls().len(), 1, "queue started before timeout");
     let next = fixture.send("Small message after ambiguous timeout");
     fixture.wait_state(&next, "accepted");

@@ -236,6 +236,35 @@ describe("processLedgerEvent obligation facts", () => {
     expect(appendEvent).not.toHaveBeenCalled();
   });
 
+  it("carries a failed delivery's cause code with its diagnostic text", () => {
+    const { deps, updateObligationStatus } = processorDeps();
+    processLedgerEvent(
+      "g1",
+      {
+        kind: "runtime.delivery",
+        data: {
+          source_event_id: "message-1",
+          actor_id: "peer1",
+          state: "failed",
+          reason: "The agent exited (code 1); check its terminal, then retry",
+          reason_code: "agent_not_running",
+        },
+      } as LedgerEvent,
+      deps,
+    );
+
+    expect(updateObligationStatus).toHaveBeenCalledWith(
+      "message-1",
+      {
+        actorId: "peer1",
+        deliveryState: "failed",
+        deliveryReason: "The agent exited (code 1); check its terminal, then retry",
+        deliveryReasonCode: "agent_not_running",
+      },
+      "g1",
+    );
+  });
+
   it("says when a member ends on its own with an error, once", () => {
     const { deps, showError } = processorDeps();
     const stop = (data: Record<string, unknown>) =>

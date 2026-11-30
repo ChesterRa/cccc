@@ -285,6 +285,7 @@ fn history_event(
                 for status in obligations.values_mut() {
                     if let Some(fields) = status.as_object_mut() {
                         fields.remove("delivery_reason");
+                        fields.remove("delivery_reason_code");
                     }
                 }
             }
@@ -523,6 +524,28 @@ mod tests {
         assert_eq!(
             user["obligation_status"]["structured"]["delivery_reason"],
             "fixture diagnostics"
+        );
+        let mut failed = Event::new("runtime.delivery", &group.group_id);
+        failed.by = "system".into();
+        failed.data = json!({
+            "actor_id":"structured","source_event_id":event.id,"state":"failed",
+            "reason":"fixture diagnostics","reason_code":"agent_not_running"
+        })
+        .as_object()
+        .expect("receipt")
+        .clone();
+        ledger::append(&path, &failed).expect("append receipt");
+        for principal in ["sender", "structured"] {
+            let agent = read(principal, principal, true).expect("agent view");
+            let status = &agent["obligation_status"]["structured"];
+            assert_eq!(status["delivery_state"], "failed");
+            assert!(status.get("delivery_reason").is_none());
+            assert!(status.get("delivery_reason_code").is_none());
+        }
+        let user = read("user", "structured", true).expect("operator view");
+        assert_eq!(
+            user["obligation_status"]["structured"]["delivery_reason_code"],
+            "agent_not_running"
         );
         assert!(read("outside", "outside", true).is_err());
         assert!(read("terminal", "structured", true).is_err());

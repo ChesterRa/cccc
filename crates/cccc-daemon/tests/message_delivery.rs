@@ -1677,6 +1677,69 @@ fn local_cross_group_reply_request_cancellation_reaches_the_relayed_event_once()
 }
 
 #[test]
+fn tracked_send_to_a_member_by_title_assigns_its_actor_id() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+    let created = call(
+        &home,
+        "group_create",
+        json!({"title":"tracked-title","by":"user"}),
+    );
+    let group_id = created.result["group"]["group_id"]
+        .as_str()
+        .expect("group id")
+        .to_owned();
+    call(
+        &home,
+        "actor_add",
+        json!({"group_id":group_id,"actor_id":"worker","by":"user"}),
+    );
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.load(&group_id).expect("group");
+    group
+        .actors
+        .iter_mut()
+        .find(|actor| actor.id == "worker")
+        .expect("worker")
+        .title = "Reviewer".into();
+    store.save(&group).expect("save group");
+    // Both tokens reach the member. The title also makes it the task holder, under its actor
+    // ID; an `@` mention leaves the task unassigned.
+    for (token, title, holder) in [
+        ("reviewer", "By title", "worker"),
+        ("@worker", "By mention", ""),
+    ] {
+        let sent = call(
+            &home,
+            "tracked_send",
+            json!({
+                "group_id":group_id,"by":"user","to":[token],"title":title,
+                "text":"check the report"
+            }),
+        );
+        assert_eq!(sent.result["event"]["data"]["to"], json!(["worker"]));
+        let task_id = sent.result["task_id"].as_str().expect("task id");
+        let context = call(
+            &home,
+            "context_get",
+            json!({"group_id":group_id,"by":"user"}),
+        );
+        let task = context.result["coordination"]["tasks"]
+            .as_array()
+            .expect("tasks")
+            .iter()
+            .find(|task| task["id"] == task_id)
+            .cloned()
+            .expect("tracked task");
+        assert_eq!(
+            task["assignee"].as_str().unwrap_or_default(),
+            holder,
+            "holder for {token}"
+        );
+    }
+}
+
+#[test]
 fn tracked_send_creates_links_and_recovers_idempotently() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");

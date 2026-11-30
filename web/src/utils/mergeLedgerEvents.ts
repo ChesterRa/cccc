@@ -52,11 +52,13 @@ export function keepLiveReceipts(
             current &&
             (current.delivery_state !== prior?.delivery_state ||
               current.delivery_reason !== prior?.delivery_reason ||
+              current.delivery_reason_code !== prior?.delivery_reason_code ||
               current.delivery_evidence !== prior?.delivery_evidence ||
               current.waiting_reason !== prior?.waiting_reason)
           ) {
             next.delivery_state = current.delivery_state;
             next.delivery_reason = current.delivery_reason;
+            next.delivery_reason_code = current.delivery_reason_code;
             next.delivery_evidence = current.delivery_evidence;
             next.waiting_reason = current.waiting_reason;
           }

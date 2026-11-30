@@ -103,7 +103,7 @@ export function SettingsNavigation({
                     : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
                 }`}
               >
-                <span className="inline-block max-w-full truncate">{label}</span>
+                <span className="inline-block max-w-full">{label}</span>
               </button>
             ))}
           </div>

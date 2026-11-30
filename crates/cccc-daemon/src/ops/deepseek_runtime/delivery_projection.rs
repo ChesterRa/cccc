@@ -1,5 +1,6 @@
 use super::RuntimeEntry;
 use super::delivery::TurnDelivery;
+use crate::ops::runtime_delivery::DeliveryReason;
 use cccc_contracts::{Actor, Event};
 use cccc_core::{GroupDoc, HomeLayout};
 use cccc_runtime::deepseek_supervisor::DeepSeekSupervisor;
@@ -303,7 +304,14 @@ pub(super) fn persist_terminal(
     match (failed, cancelled) {
         (false, _) => TurnDelivery::Completed,
         (true, true) => TurnDelivery::Incomplete,
-        (true, false) => TurnDelivery::Failed(reason),
+        (true, false) => {
+            let reason = if manual_restart_required {
+                DeliveryReason::coded(reason, reason_code)
+            } else {
+                reason.into()
+            };
+            TurnDelivery::Failed(reason)
+        }
     }
 }
 

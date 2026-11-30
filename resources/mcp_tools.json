@@ -1814,7 +1814,7 @@
   },
   {
     "name": "cccc_capability_import",
-    "description": "Foreman/admin governance tool to import an agent-prepared normalized capability record (mcp_toolpack or skill). Alternatively pass source_uri for a GitHub skill repository; repositories containing multiple skills/*/SKILL.md files are expanded into one CCCC skill capability per SKILL.md and may be enabled together. Use source_id=agent_self_proposed and capability_id=skill:agent_self_proposed:<stable-slug> for low-risk autonomous capsule skill proposals. Self-proposed skills must include When to use, Avoid when, Procedure, Pitfalls, and Verification sections; reuse the same capability_id for updates instead of duplicating. record.source_id is optional; empty/unknown values are normalized to manual_import. Use dry_run before unclear-risk records or immediate enablement; reuse the same capability_id to update stale/incomplete/wrong self-proposed skills instead of duplicating; import results report scope/import_action/record_changed/already_active/active_after_import; import_action is the primary create/update/unchanged signal, while record_changed only compares an existing record; already_active is the pre-import binding and active_after_import is the post-import runnable binding; when active/readiness_preview.active, do not enable again; verify activation in capability_state and read the full capsule with cccc_capability_use(capability_id=...); use scope=session for a temporary trial, scope=actor for cross-session reusable self-proposed skills, and scope=group only for shared team-wide behavior. Dry runs return readiness_preview; external capability actionability follows external capability safety mode.",
+    "description": "Foreman/admin governance tool to import an agent-prepared normalized capability record (mcp_toolpack or skill). Alternatively pass source_uri for a GitHub skill repository; repositories containing multiple skills/*/SKILL.md files are expanded into one CCCC skill capability per SKILL.md and may be enabled together. Use source_id=agent_self_proposed and capability_id=skill:agent_self_proposed:<stable-slug> for low-risk autonomous capsule skill proposals. Self-proposed skills must include When to use, Avoid when, Procedure, Pitfalls, and Verification sections; reuse the same capability_id for updates instead of duplicating. record.source_id is optional; empty/unknown values are normalized to manual_import. Use dry_run before unclear-risk records or immediate enablement; reuse the same capability_id to update stale/incomplete/wrong self-proposed skills instead of duplicating; import results report scope/import_action/record_changed/already_active/active_after_import; import_action is the primary create/update/unchanged signal, while record_changed only compares an existing record; already_active is the pre-import binding and active_after_import is the post-import runnable binding; when active/readiness_preview.active, do not enable again; verify activation in capability_state and read the full capsule with cccc_capability_use(capability_id=...); use scope=session for a temporary trial, scope=actor for cross-session reusable self-proposed skills, and scope=group only for shared team-wide behavior. Dry runs return readiness_preview. An indexed import leaves activation to explicit enable by ID. Existing active bindings remain usable, subject to ordinary qualification and block checks.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2563,7 +2563,7 @@
         },
         "assignee": {
           "type": "string",
-          "description": "The actor responsible for the task. On create or update, a peer may assign only itself; the foreman or the user may assign anyone. With action=list, lists only this actor's tasks."
+          "description": "The actor responsible for the task: a current group member actor_id or \"user\"; anything else is rejected with the valid ids. On create or update, a peer may assign only itself; the foreman or the user may assign anyone. With action=list, lists only this actor's tasks."
         },
         "priority": {
           "type": "string"
@@ -2593,7 +2593,7 @@
         },
         "handoff_to": {
           "type": "string",
-          "description": "Actor the task is handed to. Besides the foreman and the user, only the assignee or the handoff target may update, move, restore or delete a task; a peer may also claim a planned or active task that has neither by assigning itself."
+          "description": "Actor the task is handed to: a current group member actor_id or \"user\", same validation as assignee. Besides the foreman and the user, only the assignee or the handoff target may update, move, restore or delete a task; a peer may also claim a planned or active task that has neither by assigning itself."
         },
         "notes": {
           "type": "string",

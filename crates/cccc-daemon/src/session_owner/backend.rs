@@ -659,15 +659,7 @@ impl Backend {
                     let result = deepseek_runtime::deliver_prepared(
                         home, &group, &actor, generation, event, &text, &cancelled, &started,
                     );
-                    let mut response = json!({
-                        "backend":"deepseek",
-                        "outcome":result,
-                        "started":started.load(Ordering::Acquire),
-                    });
-                    if result == deepseek_runtime::TurnDelivery::Completed {
-                        response["delivery_evidence"] = json!(DeliveryEvidence::ChannelAccepted);
-                    }
-                    Ok(response)
+                    Ok(result.owner_result(started.load(Ordering::Acquire)))
                 } else if let Some(OwnerIdentity::Managed {
                     generation: Some(generation),
                 }) = &verified_owner

@@ -236,7 +236,9 @@ describe("AppModals RecipientsModal status refresh", () => {
               replied: false,
               reply_requested: false,
               cancelled: false,
-              delivery_state: "",
+              delivery_state: "failed",
+              delivery_reason: "member is not running",
+              delivery_reason_code: "agent_not_running",
               waiting_reason: "group_paused",
             },
           },
@@ -247,6 +249,7 @@ describe("AppModals RecipientsModal status refresh", () => {
 
     expect(latestRecipientsProps().entries[0]).toMatchObject({
       deliveryState: "accepted",
+      deliveryReasonCode: undefined,
       deliveryEvidence: "terminal_written",
       waitingReason: undefined,
     });

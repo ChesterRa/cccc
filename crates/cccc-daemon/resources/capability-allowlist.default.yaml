@@ -7,8 +7,8 @@ description: >
   predictable runtime behavior.
 
 level_semantics:
-  indexed: "Synced in local catalog only; not shown in normal search results."
-  mounted: "Visible/discoverable; can be enabled on demand. (formerly: enabled merged into mounted)"
+  indexed: "Import into the local catalog. Enable explicitly by ID when needed."
+  mounted: "Import may enable the capability when requested."
   pinned: "Mounted + long-lived baseline intent; typically mapped into actor/profile autoload defaults."
 
 defaults:

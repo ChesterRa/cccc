@@ -2,11 +2,10 @@ import { useTranslation } from "react-i18next";
 import type { ChatMessageData, LedgerEvent } from "../../types";
 import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
 import { classNames } from "../../utils/classNames";
+import { CHET_WAIT_EXPIRED_REASON, deliveryReasonText } from "../../utils/deliveryReasonText";
 import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
 import { WebModelDeliveryRecovery } from "../webModel/WebModelDeliveryRecovery";
 
-/** Daemon reason: the host held a request to Chet until its wait expired. */
-const CHET_WAIT_EXPIRED_REASON = "chet_wait_expired";
 // A framed label in the status tone: no fill, no rounding.
 const STATUS_LABEL_CLASS =
   "inline-flex min-w-0 max-w-full items-center gap-1.5 border px-2 py-0.5 text-xs font-semibold tracking-tight";
@@ -79,8 +78,12 @@ export function MessageFooter({
   );
   // Chet is addressed alone. CCCC proved this request never reached it, so the
   // whole outcome is shown, not only a reason on hover.
+  // Older receipts carry the code as their reason.
   const chetNotSent = undelivered.some(
-    ([id, status]) => id === CHET_PRINCIPAL && status.delivery_reason === CHET_WAIT_EXPIRED_REASON,
+    ([id, status]) =>
+      id === CHET_PRINCIPAL &&
+      (status.delivery_reason_code === CHET_WAIT_EXPIRED_REASON ||
+        status.delivery_reason === CHET_WAIT_EXPIRED_REASON),
   );
   const undeliveredLabel = chetNotSent
     ? t("chetRequestNotSent")
@@ -89,9 +92,13 @@ export function MessageFooter({
           names: undelivered.map(([id]) => displayNameMap.get(id) || id).join(", "),
         })
       : "";
+  // Only a recognized cause gets a hover tip; the recipient list keeps the
+  // daemon's diagnostic text.
   const undeliveredReason = chetNotSent
     ? undefined
-    : undelivered.find(([, status]) => status.delivery_reason)?.[1].delivery_reason;
+    : undelivered
+        .map(([, status]) => deliveryReasonText(t, status.delivery_reason_code, "failed"))
+        .find(Boolean) || undefined;
   const undeliveredTextClass = chetNotSent ? "min-w-0 whitespace-normal" : "truncate";
   const deliveryLabel = webModelDeliveryStatus
     ? t(`webModelDelivery.${webModelDeliveryStatus.state}`)

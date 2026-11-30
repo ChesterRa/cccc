@@ -473,6 +473,7 @@ data: {
   transport: string
   delivery_evidence?: "terminal_written" | "channel_accepted"
   reason?: string | null
+  reason_code?: string
   retryable?: boolean
 }
 ```
@@ -522,6 +523,12 @@ data: {
   native history.
 - `ambiguous` means external side effects may have occurred but cannot be
   proven. Automatic retry MUST NOT follow `accepted` or `ambiguous`.
+- A `failed` or `ambiguous` receipt MAY include a stable daemon-defined
+  snake_case `reason_code` for the cause established by that attempt.
+  `reason` remains diagnostic text. Clients may localize recognized codes
+  with guidance appropriate to the delivery state. A missing or unknown code
+  calls for generic status text. Clients MUST NOT derive a code from
+  free-form diagnostic text.
 - `withdrawn` means the source became obsolete before handoff, and the owner
   established that no external submission occurred. It is terminal and MUST NOT
   be automatically retried. A claim without its active projection is not proof
@@ -532,13 +539,16 @@ data: {
 - A Group message addressed to Chet MAY carry one `runtime.delivery` with
   `actor_id="svc:chet"` and `transport="chet_group"`. It records only that the
   host never handed the request to Chet: `state="failed"`,
-  `reason="chet_wait_expired"`, `retryable=false`, with no preceding `claimed`,
+  `reason="chet_wait_expired"`, `reason_code="chet_wait_expired"`,
+  `retryable=false`, with no preceding `claimed`,
   because no external submission was attempted. The daemon appends it at most
   once per source event, derives `delivery_id` from the source event, the
   service principal and the Group generation, and appends it only after Chet's
   private history durably records that the input will never be submitted.
   Clients show it on the source message as "not sent to Chet and not run; send
-  it again if still needed". It reveals nothing about Chet's other work.
+  it again if still needed". Clients may recognize the older Chet receipt
+  whose `reason` is that exact code. It reveals nothing about Chet's other
+  work.
 
 ### 6.6 `chat.reaction` (Optional)
 

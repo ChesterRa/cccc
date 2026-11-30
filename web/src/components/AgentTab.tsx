@@ -56,6 +56,7 @@ import {
 import { ActorQuickControls } from "./agentTerminal/ActorQuickControls";
 import { SessionReplacedMark } from "./agentTerminal/SessionReplacedMark";
 import { ScrollFade } from "./ScrollFade";
+import { Button } from "./ui/button";
 import { getRuntimeIndicatorState } from "../utils/statusIndicators";
 import { UNOBSERVABLE_WORKING_STATE } from "../utils/terminalWorkingState";
 import { NATIVE_SESSION_AVAILABLE, nativeSessionStatusKey } from "../utils/nativeSessionStatus";
@@ -514,13 +515,6 @@ export function AgentTab({
       ) : null}
     </div>
   ) : null;
-  const primaryActionButtonClass =
-    "inline-flex items-center gap-1.5 rounded-xl border border-[rgb(35,36,37)] bg-[rgb(35,36,37)] px-3.5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-black disabled:opacity-50 disabled:cursor-not-allowed dark:border-white dark:bg-white dark:text-[rgb(35,36,37)] dark:hover:bg-white/92";
-  const secondaryActionButtonClass =
-    "inline-flex items-center gap-1.5 rounded-xl border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] disabled:opacity-50 disabled:cursor-not-allowed";
-  const ghostActionButtonClass =
-    "inline-flex items-center gap-1.5 rounded-xl border border-transparent px-3 py-2.5 text-sm font-medium text-[var(--color-text-tertiary)] transition-colors hover:border-[var(--glass-border-subtle)] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)] disabled:opacity-50 disabled:cursor-not-allowed";
-
   useEffect(() => {
     terminalOptionsSnapshotRef.current.canControl = canControl;
     if (terminalRef.current) {
@@ -1244,15 +1238,16 @@ export function AgentTab({
                   </div>
                 ) : null}
                 {canControl && (
-                  <button
+                  <Button
+                    type="button"
+                    variant="default"
                     onClick={requestReconnect}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium min-h-[44px] transition-colors"
                     data-lcd-primary
                     data-terminal-primary-action
                   >
                     <RefreshIcon size={16} />
                     {t("reconnect")}
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -1297,17 +1292,18 @@ export function AgentTab({
                 </>
               )}
               {canControl ? (
-                <button
+                <Button
+                  type="button"
+                  variant="default"
                   onClick={onLaunch}
                   disabled={isBusy}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium disabled:opacity-50 min-h-[44px] transition-colors"
                   aria-label={t("launchAgentLabel")}
                   data-lcd-primary
                   data-terminal-primary-action
                 >
                   <PlayIcon size={16} />
                   <span>{isBusy ? t("launching") : t("launchAgent")}</span>
-                </button>
+                </Button>
               ) : null}
             </div>
             {stoppedTerminalLoading || stoppedTerminalOutputText ? (
@@ -1338,100 +1334,116 @@ export function AgentTab({
         >
           {lifecycleActive ? (
             <>
-              <button
+              <Button
+                type="button"
+                variant="outline"
                 onClick={onQuit}
                 disabled={isBusy}
                 data-lcd-key
-                className={`${secondaryActionButtonClass} flex-shrink-0 whitespace-nowrap`}
+                className="flex-shrink-0"
                 aria-label={t(accessOnly ? "dotsPause" : "quitAgent")}
                 title={accessOnly ? t("dotsPauseHint") : undefined}
               >
                 <StopIcon size={16} />
                 {!isSmallScreen && t(accessOnly ? "dotsPause" : "quit")}
-              </button>
+              </Button>
               {!accessOnly ? (
-                <button
+                <Button
+                  type="button"
+                  variant="ghost"
                   onClick={sendInterrupt}
                   disabled={connectionStatus !== "connected" || !terminalWritable}
                   data-lcd-key
-                  className={`${ghostActionButtonClass} flex-shrink-0 whitespace-nowrap`}
+                  className="flex-shrink-0"
                   title={t("sendInterruptTitle")}
                   aria-label={t("sendInterruptLabel")}
                 >
                   ⌃C
-                </button>
+                </Button>
               ) : null}
               {!accessOnly ? (
-                <button
+                <Button
+                  type="button"
+                  variant="outline"
                   onClick={onRelaunch}
                   disabled={isBusy}
                   data-lcd-key
-                  className={`${secondaryActionButtonClass} flex-shrink-0 whitespace-nowrap`}
+                  className="flex-shrink-0"
                   aria-label={t("relaunchAgent")}
                 >
                   <RefreshIcon size={16} />
                   {!isSmallScreen && t("relaunch")}
-                </button>
+                </Button>
               ) : null}
               {canStartNewSession ? (
-                <button
+                <Button
+                  type="button"
+                  variant="outline"
                   onClick={handleNewSession}
                   disabled={isBusy}
                   data-lcd-key
-                  className={`${secondaryActionButtonClass} flex-shrink-0 whitespace-nowrap`}
+                  className="flex-shrink-0"
                   aria-label={t("newSessionAgent")}
                 >
                   <PlusIcon size={16} />
                   {!isSmallScreen && t("newSession")}
-                </button>
+                </Button>
               ) : null}
-              <button
+              <Button
+                type="button"
+                variant="ghost"
                 onClick={onEdit}
                 disabled={isBusy}
                 data-lcd-key
-                className={`${ghostActionButtonClass} flex-shrink-0 whitespace-nowrap`}
+                className="flex-shrink-0"
                 aria-label={t("editAgentConfig")}
               >
                 <EditIcon size={16} />
                 {!isSmallScreen && t("common:edit")}
-              </button>
+              </Button>
             </>
           ) : (
             <>
               {!stoppedTerminal ? (
-                <button
+                <Button
+                  type="button"
+                  variant="default"
                   onClick={onLaunch}
                   disabled={isBusy}
-                  className={`${primaryActionButtonClass} flex-shrink-0 whitespace-nowrap`}
+                  className="flex-shrink-0"
                   aria-label={t(accessOnly ? eventStartKey : "launchAgentLabel")}
                   data-lcd-primary
                 >
                   <PlayIcon size={16} />
                   {isBusy ? t("common:loading") : t(accessOnly ? eventStartKey : "launch")}
-                </button>
+                </Button>
               ) : null}
               {canStartNewSession ? (
-                <button
+                <Button
+                  type="button"
+                  variant="outline"
                   onClick={handleNewSession}
                   disabled={isBusy}
                   data-lcd-key
-                  className={`${secondaryActionButtonClass} flex-shrink-0 whitespace-nowrap`}
+                  className="flex-shrink-0"
                   aria-label={t("newSessionAgent")}
                 >
                   <PlusIcon size={16} />
                   {t("newSession")}
-                </button>
+                </Button>
               ) : null}
-              <button
+              <Button
+                type="button"
+                variant="ghost"
                 onClick={onEdit}
                 disabled={isBusy}
                 data-lcd-key
-                className={`${ghostActionButtonClass} flex-shrink-0 whitespace-nowrap`}
+                className="flex-shrink-0"
                 aria-label={t("editAgentConfig")}
               >
                 <EditIcon size={16} />
                 {!isSmallScreen && t("common:edit")}
-              </button>
+              </Button>
             </>
           )}
           <button
@@ -1439,7 +1451,7 @@ export function AgentTab({
             data-lcd-key
             data-status-tone="neutral"
             className={classNames(
-              "ml-auto flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-sm min-h-[44px] transition-colors flex-shrink-0 whitespace-nowrap border",
+              "ml-auto flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm min-h-[44px] transition-colors flex-shrink-0 whitespace-nowrap border",
               unreadCount > 0
                 ? isDark
                   ? "border-white/12 bg-white/[0.08] text-white hover:bg-white/[0.12]"
@@ -1469,7 +1481,7 @@ export function AgentTab({
             onClick={onRemove}
             disabled={isBusy}
             className={classNames(
-              "flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-sm disabled:opacity-50 min-h-[44px] transition-colors flex-shrink-0 whitespace-nowrap",
+              "flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm disabled:opacity-50 min-h-[44px] transition-colors flex-shrink-0 whitespace-nowrap",
               "destructive-key text-rose-600 hover:bg-rose-500/10 dark:text-rose-400",
             )}
             title={t("removeAgent")}

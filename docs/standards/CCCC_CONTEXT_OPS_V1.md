@@ -245,6 +245,11 @@ Rules:
   whole; a retry of that batch, after a lost reply or a storage failure,
   returns the tasks already written and creates only the missing ones.
 - Peer actors MUST NOT create a task assigned to another peer.
+- A non-empty `assignee` or `handoff_to` MUST exactly match the actor_id of a current
+  group member or the literal `user`; anything else rejects the batch as invalid_args
+  naming the valid ids. Empty or null leaves the task unheld. Disabled members remain
+  members. This validation applies only to values the operation writes: a replayed
+  `client_request_id` creates nothing and is not validated again.
 - If `task_type` is provided, it MUST be one of the allowed task-type ids above.
 - If `task_type` is omitted, the daemon MUST persist `standard` for a root task and `free` for a subtask.
 - `task_type` stores the durable work kind. It MUST NOT be treated as lifecycle state or parent/child structure.
@@ -275,6 +280,11 @@ Rules:
 Permission: assignee / handoff target / foreman / user. A peer MAY also claim a
 planned or active task that has neither an assignee nor a handoff target by
 setting `assignee` to itself in this update.
+
+A changed non-empty `assignee` or `handoff_to` follows the same membership rule
+as task.create. A field that carries the task's stored value unchanged writes
+nothing new and is not validated, so tasks holding legacy values stay editable;
+clearing the field or setting a valid value passes this membership validation; permission and revision rules still apply.
 
 Omitted `source` preserves the existing association; null removes it. Setting a
 source follows the same task authorization and revision guard as other fields.

@@ -1644,52 +1644,19 @@ export function ContextModal({
       >
         <div
           ref={navigationRef}
-          role="tablist"
           data-context-tabs
-          aria-label={tr("context.tabsAria", "Context sections")}
-          className="flex shrink-0 gap-5 overflow-x-auto scroll-px-4 sm:scroll-px-5 border-b border-[var(--glass-border-subtle)] bg-[var(--color-bg-primary)] px-4 sm:px-5"
-          onKeyDown={(event) => {
-            const tabs = Array.from(
-              event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-            );
-            const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
-            if (current < 0) return;
-            const next =
-              event.key === "ArrowRight"
-                ? (current + 1) % tabs.length
-                : event.key === "ArrowLeft"
-                  ? (current + tabs.length - 1) % tabs.length
-                  : event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? tabs.length - 1
-                      : -1;
-            if (next < 0) return;
-            event.preventDefault();
-            tabs[next].focus();
-            tabs[next].scrollIntoView?.({ block: "nearest", inline: "nearest" });
-          }}
+          className="shrink-0 border-b border-[var(--glass-border-subtle)] bg-[var(--color-bg-primary)]"
         >
-          {views.map(({ value, label }) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              id={`${navigationId}-tab-${value}`}
-              aria-controls={`${navigationId}-panel-${value}`}
-              aria-selected={activeView === value}
-              tabIndex={activeView === value ? 0 : -1}
-              onClick={() => handleSwitchActiveView(value)}
-              className={classNames(
-                "min-h-11 shrink-0 whitespace-nowrap border-b-2 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] focus-visible:outline-offset-[-2px]",
-                activeView === value
-                  ? "border-[var(--color-text-primary)] text-[var(--color-text-primary)]"
-                  : "border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]",
-              )}
-            >
-              {label}
-            </button>
-          ))}
+          <UnderlineTabs
+            ariaLabel={tr("context.tabsAria", "Context sections")}
+            idBase={navigationId}
+            activation="manual"
+            showDivider={false}
+            className="px-4 sm:px-5"
+            activeId={activeView}
+            tabs={views.map(({ value, label }) => ({ id: value, label }))}
+            onChange={(id) => handleSwitchActiveView(id as ContextModalView)}
+          />
         </div>
         <TaskDetailLayout
           scrollRef={contentRef}

@@ -1358,14 +1358,14 @@
 
 /* Messages and Terminal swap the same work area, so the view switch is the underline
    strip used for every switch between peer views (design language: selection role 1),
-   not a pair of reversed keys. */
+   not a pair of reversed keys. Its spacing matches the side panel's strip. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-view-switch] {
-  gap: 1.25rem;
+  gap: 0.25rem;
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-view-switch] > button {
   height: 2rem;
-  padding: 0;
+  padding: 0 0.75rem;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;

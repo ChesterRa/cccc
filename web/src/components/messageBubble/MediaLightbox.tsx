@@ -9,7 +9,14 @@ import { classNames } from "../../utils/classNames";
 import { horizontalSwipeStep } from "../../utils/horizontalSwipeStep";
 import { AuthenticatedDownloadLink } from "../AuthenticatedDownloadLink";
 import { ModalFocusGuard } from "../ModalFocusGuard";
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, DownloadIcon, LcdIcon } from "../Icons";
+import {
+  AttachmentIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  DownloadIcon,
+  LcdIcon,
+} from "../Icons";
 import type { AttachmentResourceMedia } from "../resourcePanel/views/AttachmentResourceView";
 import { dialogIconKey } from "../ui/toolbarKey";
 import { attachmentStepKey } from "./attachmentStepKey";
@@ -231,15 +238,18 @@ export function MediaLightbox({
             <div className="flex min-w-0 flex-1 items-center gap-2" data-media-title>
               <div className="min-w-0">
                 <p className="flex min-w-0 items-baseline gap-2">
+                  {/* A phone's header is too narrow for most file names on one line. */}
                   <span
                     className={classNames(
-                      "truncate text-sm font-medium",
+                      "text-sm font-medium sm:truncate",
+                      "max-sm:line-clamp-2 max-sm:[overflow-wrap:anywhere]",
                       "text-[var(--color-text-primary)]",
                     )}
                   >
                     {title}
                   </span>
                   {stepping ? (
+                    // The mark keeps this count apart from a PDF viewer's own page count.
                     <span
                       className="shrink-0 text-xs tabular-nums text-[var(--color-text-tertiary)]"
                       title={t("attachmentPosition", {
@@ -250,6 +260,11 @@ export function MediaLightbox({
                       aria-atomic="true"
                       data-attachment-position
                     >
+                      <AttachmentIcon
+                        size={12}
+                        className="mr-0.5 inline-block align-[-1px]"
+                        aria-hidden="true"
+                      />
                       {stepping.position + 1}/{stepping.count}
                     </span>
                   ) : null}

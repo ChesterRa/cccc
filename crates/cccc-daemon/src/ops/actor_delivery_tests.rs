@@ -28,16 +28,20 @@ fn closing_work_keeps_what_may_have_been_submitted_uncertain() {
     close_jobs(
         &[submitted.clone(), unsubmitted.clone()],
         &HashSet::from([submitted.event.id.clone()]),
-        "it stopped",
+        &DeliveryReason::coded("it stopped", "agent_not_running"),
     );
 
-    let state = |job: &DeliveryJob| {
-        crate::ops::runtime_delivery::latest_state(&home, &group.group_id, &actor.id, &job.event.id)
-            .expect("state")
-            .map(|(state, _)| state)
+    let receipt = |job: &DeliveryJob| {
+        inbox::latest_delivery_receipt(&home, &group, &actor.id, &job.event.id)
+            .expect("receipt")
+            .expect("recorded")
     };
-    assert_eq!(state(&submitted).as_deref(), Some("ambiguous"));
-    assert_eq!(state(&unsubmitted).as_deref(), Some("failed"));
+    let ambiguous = receipt(&submitted);
+    assert_eq!(ambiguous.data["state"], "ambiguous");
+    assert!(!ambiguous.data.contains_key("reason_code"));
+    let failed = receipt(&unsubmitted);
+    assert_eq!(failed.data["state"], "failed");
+    assert_eq!(failed.data["reason_code"], "agent_not_running");
 }
 
 #[test]
@@ -87,7 +91,7 @@ fn the_sender_hears_how_each_message_ended_once() {
             mail.clone(),
         ],
         &HashSet::from([maybe_sent.event.id.clone()]),
-        "a runtime's own text",
+        &"a runtime's own text".into(),
     );
     drain_group(&home, &group.group_id);
     // The same outcome after a Retry adds nothing, but failed turning

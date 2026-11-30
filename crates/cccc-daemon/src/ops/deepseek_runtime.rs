@@ -7,7 +7,7 @@ mod recovery;
 mod turn_failure;
 mod turn_timeout;
 
-pub use delivery::TurnDelivery;
+pub(crate) use delivery::TurnDelivery;
 #[cfg(test)]
 pub use delivery::deliver;
 pub(crate) use delivery::deliver_marked;

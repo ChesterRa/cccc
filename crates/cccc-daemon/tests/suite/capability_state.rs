@@ -1452,6 +1452,142 @@ fn non_object_capability_state_fails_closed_without_overwrite() {
 }
 
 #[test]
+fn indexed_import_skips_activation_and_preserves_existing_bindings() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let group = GroupStore::new(home.clone())
+        .expect("groups")
+        .create("indexed imports", "")
+        .expect("group");
+    call(
+        &home,
+        "capability_allowlist_update",
+        json!({"by":"user","patch":{"defaults":{"source_level":{"manual_import":"indexed"}}}}),
+    );
+    let capability_id = "mcp:test:indexed-import";
+    let state_path = home.root().join("state/capabilities/state.json");
+    std::fs::create_dir_all(state_path.parent().expect("state directory"))
+        .expect("capability state");
+    write_json(
+        &state_path,
+        json!({"v":1,"session_enabled":{(group.group_id.clone()):{"user":[
+            {"capability_id":capability_id,"expires_at":"2000-01-01T00:00:00Z"}
+        ]}}}),
+    );
+    let script = temp.path().join("indexed-fixture.py");
+    std::fs::write(
+        &script,
+        include_str!("../../src/ops/capabilities/mcp_stdio/fixture.py"),
+    )
+    .expect("stdio fixture");
+    let evidence = temp.path().join("fixture.jsonl");
+    let record = json!({"capability_id":capability_id,"kind":"mcp_toolpack",
+        "name":"Indexed fixture","source_id":"manual_import","install_mode":"command",
+        "install_spec":{"command_candidates":[
+            ["python3","-u",script,"normal",evidence],
+            ["python","-u",script,"normal",evidence]
+        ]}
+    });
+    let initial = call(
+        &home,
+        "capability_import",
+        json!({"group_id":group.group_id,"by":"user","scope":"group","probe":false,
+            "record":record,"enable_after_import":true}),
+    );
+    assert_eq!(initial["enable_block_reason"], "policy_level_indexed");
+    assert_eq!(initial["already_active"], false);
+    assert_eq!(initial["active_after_import"], false);
+    assert_eq!(
+        initial["readiness_preview"]["next_step"],
+        "enable_capability_at_the_narrowest_required_scope"
+    );
+    let search = call(
+        &home,
+        "capability_search",
+        json!({"group_id":group.group_id,"by":"user","query":"Indexed fixture"}),
+    );
+    assert!(
+        search["capabilities"]
+            .as_array()
+            .expect("search matches")
+            .iter()
+            .any(|item| item["id"] == capability_id)
+    );
+
+    let explicit = json!({"group_id":group.group_id,"by":"user",
+        "scope":"group","capability_id":capability_id});
+    let enabled = call(&home, "capability_enable", explicit.clone());
+    assert_eq!(enabled["enabled"], true);
+    let repeated = call(
+        &home,
+        "capability_import",
+        json!({"group_id":group.group_id,"by":"user","probe":false,"scope":"group",
+            "record":record,"enable_after_import":true}),
+    );
+    assert_eq!(repeated["already_active"], true);
+    assert_eq!(repeated["active_after_import"], true);
+    assert_eq!(repeated["state"], "runnable");
+    assert_eq!(repeated["reason"], "policy_level_indexed");
+    assert_eq!(repeated["readiness_preview"]["preview_status"], "active");
+    assert_eq!(repeated["readiness_preview"]["next_step"], "use_capability");
+    let invoked = call(
+        &home,
+        "capability_tool_call",
+        json!({"group_id":group.group_id,"by":"user","capability_id":capability_id,
+            "tool_name":"echo","arguments":{}}),
+    );
+    assert_eq!(
+        invoked["result"]["content"][0]["text"],
+        "stdio-fixture-result"
+    );
+
+    let mut rejected = record.clone();
+    rejected["qualification_status"] = json!("blocked");
+    let preview = call(
+        &home,
+        "capability_import",
+        json!({"group_id":group.group_id,"by":"user","probe":false,"dry_run":true,
+            "record":rejected}),
+    );
+    assert_eq!(preview["readiness_preview"]["preview_status"], "blocked");
+    assert_eq!(
+        preview["readiness_preview"]["next_step"],
+        "inspect_qualification_or_policy"
+    );
+
+    call(&home, "capability_block", explicit.clone());
+    let blocked = call(&home, "capability_enable", explicit);
+    assert_eq!(blocked["enabled"], false);
+    assert_eq!(blocked["state"], "blocked");
+    let preview_args = json!({"group_id":group.group_id,"by":"user","probe":false,"dry_run":true,
+        "record":record,"enable_after_import":true});
+    let blocked_preview = call(&home, "capability_import", preview_args.clone());
+    assert_eq!(blocked_preview["already_active"], false);
+    assert_eq!(blocked_preview["would_enable"], false);
+    assert_eq!(
+        blocked_preview["readiness_preview"]["preview_status"],
+        "blocked"
+    );
+    assert_eq!(
+        blocked_preview["readiness_preview"]["next_step"],
+        "inspect_qualification_or_policy"
+    );
+
+    call(
+        &home,
+        "capability_allowlist_update",
+        json!({"by":"user","patch":{"defaults":{"source_level":{"manual_import":"mounted"}}}}),
+    );
+    let mounted_preview = call(&home, "capability_import", preview_args);
+    assert_eq!(mounted_preview["effective_policy_level"], "mounted");
+    assert_eq!(mounted_preview["would_enable"], false);
+    assert_eq!(
+        mounted_preview["readiness_preview"]["preview_status"],
+        "blocked"
+    );
+}
+
+#[test]
 fn allowlist_expected_revision_is_checked_inside_the_write_lock() {
     use fs2::FileExt;
     use std::fs::OpenOptions;

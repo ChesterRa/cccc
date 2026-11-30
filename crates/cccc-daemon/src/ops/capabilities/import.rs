@@ -84,6 +84,7 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .get("enable_supported")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let qualified_for_enable = qualification == "qualified" && enable_supported;
     let enable_block_reason = if policy_level == "indexed" {
         "policy_level_indexed"
     } else if qualification == "blocked" {
@@ -96,10 +97,19 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let enableable_now = enable_block_reason.is_empty();
     let probe_enabled = bool_arg(request, "probe", true);
     let (probe, diagnostics) = probe_record(home, &record, probe_enabled);
-    let already_active =
-        enabled_for_actor(&store, &capability_id, &context.group_id, &context.actor_id)?;
-    let readiness_preview =
-        readiness_preview(enable_block_reason, &probe, already_active, enableable_now);
+    let (already_active, runtime_blocked) = binding_state(
+        home,
+        &store,
+        &capability_id,
+        &context.group_id,
+        &context.actor_id,
+    )?;
+    let readiness_preview = readiness_preview(
+        enable_block_reason,
+        &probe,
+        already_active,
+        qualified_for_enable && !runtime_blocked,
+    );
     let dry_run = bool_arg(request, "dry_run", false);
     let action_id = format!("cact_{}", &Uuid::new_v4().simple().to_string()[..16]);
     if dry_run {
@@ -117,7 +127,7 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             "record":record,
             "probe":probe,
             "diagnostics":diagnostics,
-            "would_enable":enable_after_import,
+            "would_enable":enable_after_import && enableable_now && !runtime_blocked,
             "effective_policy_level":policy_level,
             "enableable_now":enableable_now,
             "enable_block_reason":enable_block_reason,
@@ -221,14 +231,19 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 }
             }
         } else {
-            state = "blocked".into();
             result_reason = enable_block_reason.into();
         }
     }
-    let active_after_import =
-        enabled_for_actor(&store, &capability_id, &context.group_id, &context.actor_id)?
-            && enableable_now
-            && probe.get("state").and_then(Value::as_str) != Some("failed");
+    let (active_binding, _) = binding_state(
+        home,
+        &store,
+        &capability_id,
+        &context.group_id,
+        &context.actor_id,
+    )?;
+    let active_after_import = active_binding
+        && qualified_for_enable
+        && probe.get("state").and_then(Value::as_str) != Some("failed");
     if active_after_import && kind == "skill" {
         state = "runnable".into();
     } else if probe.get("state").and_then(Value::as_str) == Some("failed")
@@ -602,12 +617,12 @@ fn readiness_preview(
     enable_block_reason: &str,
     probe: &Value,
     already_active: bool,
-    enableable_now: bool,
+    eligible_for_explicit_enable: bool,
 ) -> Value {
     let probe_failed = probe.get("state").and_then(Value::as_str) == Some("failed");
-    let preview_status = if already_active && enableable_now && !probe_failed {
+    let preview_status = if already_active && eligible_for_explicit_enable && !probe_failed {
         "active"
-    } else if !enable_block_reason.is_empty() {
+    } else if !eligible_for_explicit_enable || !enable_block_reason.is_empty() {
         "blocked"
     } else if probe_failed {
         "needs_inspect"
@@ -616,6 +631,13 @@ fn readiness_preview(
     };
     let next_step = match preview_status {
         "active" => "use_capability",
+        "blocked"
+            if enable_block_reason == "policy_level_indexed"
+                && eligible_for_explicit_enable
+                && !probe_failed =>
+        {
+            "enable_capability_at_the_narrowest_required_scope"
+        }
         "blocked" => "inspect_qualification_or_policy",
         "needs_inspect" => "inspect_probe_diagnostics",
         _ => "enable_capability_at_the_narrowest_required_scope",
@@ -629,21 +651,18 @@ fn readiness_preview(
     })
 }
 
-fn enabled_for_actor(
+fn binding_state(
+    home: &HomeLayout,
     store: &CapabilityStore,
     capability_id: &str,
     group_id: &str,
     actor_id: &str,
-) -> Result<bool, OpError> {
-    for scope in ["group", "actor", "session"] {
-        if store
-            .is_enabled_for(capability_id, group_id, actor_id, scope)
-            .map_err(OpError::io)?
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+) -> Result<(bool, bool), OpError> {
+    let native = store.load().map_err(OpError::io)?;
+    let state =
+        super::effective_state::load(home, group_id, actor_id, &native).map_err(OpError::io)?;
+    let blocked = state.blocked.contains(capability_id);
+    Ok((state.enabled.contains(capability_id) && !blocked, blocked))
 }
 
 fn semantic_record(record: &Value, ignore_updated_at_source: bool) -> Value {

@@ -1515,6 +1515,8 @@ Result:
 #### `capability_enable`
 
 Enable or disable a capability by scope.
+An explicit enable by ID can activate an `indexed` record, subject to the
+ordinary scope, qualification, availability, and block checks.
 
 Notes:
 
@@ -1973,6 +1975,13 @@ Notes:
 13. If `readiness_preview.preview_status=active` or `active_after_import=true`, agents must not re-enable the same skill
     just to refresh its capsule text. Use `capability_state` to confirm it is active and MCP
     `cccc_capability_use` by ID to read the full registered text; `capsule_preview` is only a compact display summary.
+14. An `indexed` import leaves activation to an explicit enable by ID. For an
+    eligible record, `policy_level_indexed` explains why `enable_after_import`
+    is unavailable. Existing active bindings remain active and search can still
+    return the record. A runtime block revokes bindings and denies explicit enable.
+    When import skips a requested activation for an already active record,
+    `state` can be `runnable` and `reason` still explains the skipped activation.
+    A dry-run reports `would_enable: false` for an indexed or blocked record.
 
 Args:
 ```ts
@@ -2062,7 +2071,8 @@ Result:
     policy_source?: "external_capability_safety_mode"
     policy_mode?: "conservative"
   }
-  enable_after_import: boolean
+  enable_after_import?: boolean // real import only
+  would_enable?: boolean // dry-run only, based on request, import policy, and runtime block
   enable_result?: Record<string, unknown> // same shape family as capability_enable
   refresh_required: boolean
   state: "blocked" | "enableable" | "needs_inspect" | "activation_pending" | "runnable" | "verified"
@@ -6108,10 +6118,12 @@ user_request: {
 
 Whether the request is open remains `obligation_status.user`.
 
-Each recipient in `obligation_status` also carries `delivery_state` and an optional
-`delivery_reason`: the `state` and `reason` of that recipient's latest
-`runtime.delivery`. The reason is daemon diagnostic text, not localized, and is empty
-or absent when that event has none.
+Each recipient in `obligation_status` carries `delivery_state` and may include
+`delivery_reason` and `delivery_reason_code`. These are the `state`, `reason` and
+`reason_code` of that recipient's latest `runtime.delivery`. The reason is
+unlocalized daemon diagnostic text. The code is an optional stable value
+defined by the daemon for the cause of a failed or ambiguous delivery
+(CCCS §6.5). A later receipt without a code clears it.
 
 For an accepted delivery, `delivery_evidence` is the recognized evidence from
 that same receipt (CCCS §6.5). Retained and historical receipts without this
@@ -7400,8 +7412,8 @@ An exact visible chat read with `with_obligation_status: true` includes
 `obligation_status` as defined by `ledger_statuses`. For an Agent reading a
 message it received, only that Agent's entry is exposed. For its own outgoing
 message, it can see its recipients' entries. Agent results omit
-`delivery_reason`. A visibility failure returns the same `event_not_found`
-as an exact history read without status.
+`delivery_reason` and `delivery_reason_code`. A visibility failure returns the
+same `event_not_found` as an exact history read without status.
 
 For a successful exact read by a native Actor of its own message, the daemon
 MAY prepend a diagnostic when the client does not report `_cccc_mcp_identity`.

@@ -31,6 +31,7 @@ export function isRuntimeDeliveryEvent(
     source_event_id?: string;
     state?: string;
     reason?: string | null;
+    reason_code?: string | null;
     delivery_evidence?: string | null;
     retryable?: boolean | null;
   };
@@ -228,6 +229,7 @@ export interface RuntimeDeliveryData {
   eventId: string;
   state: string;
   reason: string;
+  reasonCode?: string;
   evidence?: string;
   waitingReason?: string;
 }
@@ -258,6 +260,7 @@ export function extractRuntimeDeliveryData(ev: unknown): RuntimeDeliveryData | n
     eventId,
     state,
     reason: String(ev.data?.reason || "").trim(),
+    reasonCode: String(ev.data?.reason_code || "").trim() || undefined,
     evidence,
     waitingReason,
   };

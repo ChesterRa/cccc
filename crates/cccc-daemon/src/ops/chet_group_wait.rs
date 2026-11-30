@@ -96,7 +96,7 @@ fn wait_expired(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         &input.group_generation,
         &input.event_id,
         TRANSPORT,
-        WAIT_EXPIRED_REASON,
+        &super::runtime_delivery::DeliveryReason::coded(WAIT_EXPIRED_REASON, WAIT_EXPIRED_REASON),
     )?;
     // Written on every call, once by its ID: a call that stopped after the
     // delivery fact completes the notice when it is retried.
@@ -288,6 +288,7 @@ mod tests {
         assert_eq!(data["source_event_id"], fixture.event_id.as_str());
         assert_eq!(data["state"], "failed");
         assert_eq!(data["reason"], WAIT_EXPIRED_REASON);
+        assert_eq!(data["reason_code"], WAIT_EXPIRED_REASON);
         assert_eq!(data["retryable"], false);
         assert_eq!(fixture.not_started(), 1);
 
@@ -300,6 +301,7 @@ mod tests {
             [actors::CHET_SERVICE_PRINCIPAL];
         assert_eq!(chet["delivery_state"], "failed");
         assert_eq!(chet["delivery_reason"], WAIT_EXPIRED_REASON);
+        assert_eq!(chet["delivery_reason_code"], WAIT_EXPIRED_REASON);
 
         // Every call writes the notice by its ID; the member is told once.
         assert!(fixture.expire().ok);

@@ -21,20 +21,22 @@ No env/path override compatibility remains. Use overlay APIs only.
 
 Supported level values:
 
-1. `indexed`: kept in local catalog, hidden from normal discovery/exposure
-2. `mounted`: searchable/discoverable, can be enabled on demand
+1. `indexed`: import to the local catalog and leave activation to an explicit enable by ID
+2. `mounted`: import can enable the capability when requested
 3. `enabled`: mounted + preferred baseline intent (does not auto-mutate runtime state by itself)
 4. `pinned`: enabled + long-lived baseline intent (typically applied via actor-profile/role defaults)
 
-Runtime mutation still happens only through explicit enable flows (`capability_enable` / `capability_use`) or actor profile default application on actor start.
+An indexed record can appear in search. An existing active binding remains usable
+when a record is re-imported at this level. Explicit enable by ID follows the
+ordinary scope, qualification, and block checks. Runtime changes come from
+enable requests, including `enable_after_import` when policy permits, or from
+actor profile defaults applied at actor start.
 
 Release baseline policy:
 
-1. third-party sources are discoverable by default (`mounted`)
-2. external capability sources default to usable path (`mounted`) in normal mode
-3. conservative users can switch external capability sources back to `indexed` through `external_capability_safety_mode`
-4. runtime flow has no approval gate; enable path is one-step when `enable_supported=true`
-5. `blocked` is explicit deny state (policy/source/runtime blocklist), reserved for clear deny signals
+1. many third-party sources default to `mounted`
+2. set a source's default in `defaults.source_level` to `indexed` to keep its imports from enabling automatically
+3. `blocked` is the explicit runtime deny state
 
 Runtime blocklist model:
 
@@ -86,10 +88,11 @@ Web routes map to daemon ops:
 
 ## 6. External Capability Safety Mode
 
-`capability_allowlist_get` / `validate` / `update` expose `external_capability_safety_mode` as a thin semantic view over the default posture for external capability sources:
-
-1. `normal` => external capability sources default to `mounted`
-2. `conservative` => external capability sources default to `indexed`
+`capability_allowlist_get`, `capability_allowlist_validate`, and
+`capability_allowlist_update` report `external_capability_safety_mode` from the
+effective `defaults.source_level` map. The reported mode is `conservative` when
+every source default is `indexed` and `normal` otherwise. Change individual
+source defaults through the overlay.
 
 Built-in packs are unaffected. Per-source and per-capability overrides can still be stricter.
 

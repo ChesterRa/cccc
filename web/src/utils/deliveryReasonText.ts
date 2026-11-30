@@ -1,0 +1,38 @@
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+/** The daemon's reason when a Group request to Chet expired before reaching Chet. */
+export const CHET_WAIT_EXPIRED_REASON = "chet_wait_expired";
+
+// Daemon-defined delivery reason codes (CCCS §6.5). Each has copy that says
+// what to do next. Codes that are also daemon errors reuse that copy.
+const DAEMON_ERROR_CODES = new Set(["invalid_project_root"]);
+const DELIVERY_REASON_CODES = new Set([
+  "missing_project_root",
+  "scope_not_attached",
+  "runtime_confirmation_paused",
+  // A message retry does not clear a sign-in pause; the member's Launch does.
+  "qoder_login_required",
+  "vibe_credentials_required",
+  "resume_paused",
+  "credential_rejected",
+  "credential_unavailable",
+  "context_window_exceeded",
+  "agent_not_running",
+  "native_receiver_unavailable",
+  "daemon_restarted_unconfirmed",
+  "native_receiver_unconfirmed",
+]);
+
+/**
+ * Localized text for a failed or uncertain delivery. Only a recognized code
+ * gets a cause; the daemon's diagnostic text is never parsed for one. An
+ * uncertain delivery without one still asks to check before resending, and a
+ * failed one returns an empty string: its state label already says it failed.
+ */
+export function deliveryReasonText(t: Translate, code: string | undefined, state: string): string {
+  const key = String(code || "").trim();
+  if (key === CHET_WAIT_EXPIRED_REASON) return t("chat:chetRequestNotSent");
+  if (DAEMON_ERROR_CODES.has(key)) return t(`common:daemonErrors.${key}`, { code: key });
+  if (DELIVERY_REASON_CODES.has(key)) return t(`chat:deliveryReasons.${key}`);
+  return state === "ambiguous" ? t("chat:deliveryReasons.unknownAmbiguous") : "";
+}

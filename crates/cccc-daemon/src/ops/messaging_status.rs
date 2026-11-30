@@ -112,6 +112,7 @@ pub(super) fn requester_for_event(
 struct DeliveryStatus {
     state: String,
     reason: String,
+    reason_code: Option<String>,
     evidence: Option<DeliveryEvidence>,
     retryable: bool,
 }
@@ -365,6 +366,9 @@ impl StatusSnapshot<'_> {
                 if let Some(record) = delivery {
                     if !record.reason.is_empty() {
                         status["delivery_reason"] = json!(record.reason);
+                    }
+                    if let Some(code) = &record.reason_code {
+                        status["delivery_reason_code"] = json!(code);
                     }
                     if let Some(evidence) = record.evidence {
                         status["delivery_evidence"] = json!(evidence);
@@ -623,6 +627,12 @@ fn collect_message_outcomes_from<'a>(
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned(),
+                reason_code: event
+                    .data
+                    .get("reason_code")
+                    .and_then(Value::as_str)
+                    .filter(|code| !code.is_empty())
+                    .map(str::to_owned),
                 evidence: if state == "accepted" {
                     event
                         .data
@@ -708,7 +718,8 @@ mod tests {
             .expect("data");
         let mut failed = Event::new("runtime.delivery", "g_one");
         failed.data = json!({
-            "source_event_id":"event-1","actor_id":"peer1","state":"failed","reason":"gone"
+            "source_event_id":"event-1","actor_id":"peer1","state":"failed","reason":"gone",
+            "reason_code":"agent_not_running"
         })
         .as_object()
         .cloned()
@@ -734,9 +745,14 @@ mod tests {
         let (statuses, _, _) = collect_message_outcomes(&[claimed.clone(), failed.clone()]);
         assert_eq!(statuses["event-1"]["peer1"].state, "failed");
         assert_eq!(statuses["event-1"]["peer1"].reason, "gone");
+        assert_eq!(
+            statuses["event-1"]["peer1"].reason_code.as_deref(),
+            Some("agent_not_running")
+        );
         let (statuses, _, _) = collect_message_outcomes(&[claimed, failed, written, accepted]);
         assert_eq!(statuses["event-1"]["peer1"].state, "accepted");
         assert_eq!(statuses["event-1"]["peer1"].reason, "");
+        assert_eq!(statuses["event-1"]["peer1"].reason_code, None);
         assert_eq!(statuses["event-1"]["peer1"].evidence, None);
     }
 

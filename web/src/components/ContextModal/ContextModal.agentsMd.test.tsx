@@ -161,7 +161,7 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
     expect(host.querySelectorAll('[role="tablist"]')).toHaveLength(2);
     // Tasks and Backlog are a second, underlined tab list inside the Tasks section.
     expect(
-      [...host.querySelectorAll('[data-underline-tabs] [role="tab"]')].map(
+      [...host.querySelectorAll('[role="tabpanel"] [data-underline-tabs] [role="tab"]')].map(
         (tab) => tab.textContent,
       ),
     ).toEqual(["Task board", "Backlog"]);
@@ -210,20 +210,25 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
   it("moves focus with arrows without activating or fetching another section", async () => {
     await renderModal();
     const tabs = [...host.querySelectorAll<HTMLButtonElement>('[data-context-tabs] [role="tab"]')];
+    // The shared strip moves focus on the next frame.
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
     tabs[0].focus();
-    await act(async () =>
-      tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
-    );
+    await act(async () => {
+      tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await nextFrame();
+    });
     expect(document.activeElement).toBe(tabs[1]);
     expect(tabs[0].getAttribute("aria-selected")).toBe("true");
     expect(mocks.apiJson).not.toHaveBeenCalled();
-    await act(async () =>
-      tabs[1].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })),
-    );
+    await act(async () => {
+      tabs[1].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      await nextFrame();
+    });
     expect(document.activeElement).toBe(tabs[3]);
-    await act(async () =>
-      tabs[3].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })),
-    );
+    await act(async () => {
+      tabs[3].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      await nextFrame();
+    });
     expect(document.activeElement).toBe(tabs[0]);
   });
 

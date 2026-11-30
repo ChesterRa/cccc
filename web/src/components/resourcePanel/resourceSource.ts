@@ -14,7 +14,10 @@ export function resourceSource(
     : t("resourcePanel.fromMessage");
 }
 
-/** Today's messages show the time; older ones the date as well. */
+/**
+ * Today's messages show the time; older ones the date as well. Seconds tell apart two files of
+ * the same name that one member sent within a minute.
+ */
 function sentTime(value: string | undefined, language: string) {
   const date = value ? new Date(value) : null;
   if (!date || Number.isNaN(date.getTime())) return "";
@@ -23,5 +26,6 @@ function sentTime(value: string | undefined, language: string) {
     ...(today ? {} : { month: "numeric", day: "numeric" }),
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
   });
 }

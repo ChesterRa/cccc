@@ -3,24 +3,6 @@
    language for tools and the underline strip for its sections; the board is a log of task records in rule-framed columns.
    Keys are sized by pointer, not width, as in every LCD dialog (lcdModal.css). */
 
-/* The sections switch peer views, so they are the underline strip used for every such
-   switch (design language: selection role 1); the markup draws it, LCD sets the ink. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-context-tabs] > [role="tab"] {
-  color: var(--lcd-dim);
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-context-tabs] > [aria-selected="true"] {
-  border-bottom-color: var(--lcd-ink);
-  color: var(--lcd-ink);
-  font-weight: 600;
-}
-
-@media (hover: hover) {
-  :root[data-ui-style="lcd"] [data-lcd-scope] [data-context-tabs] > [aria-selected="false"]:hover {
-    color: var(--lcd-ink);
-  }
-}
-
 /* Inputs in the modal take the control outline. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-context-scroll] .glass-input {
   border-color: var(--lcd-rule-strong);

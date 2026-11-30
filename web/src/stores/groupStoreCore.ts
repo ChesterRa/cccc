@@ -1031,6 +1031,7 @@ export type ObligationStatusPatch = {
   cancelReason?: string;
   deliveryState?: string;
   deliveryReason?: string;
+  deliveryReasonCode?: string;
   deliveryEvidence?: string;
   waitingReason?: string;
 };
@@ -1069,6 +1070,8 @@ export function updateObligationAtIndex(
     if (patch.deliveryState !== undefined) {
       updated.delivery_state = patch.deliveryState;
       updated.delivery_reason = patch.deliveryReason;
+      // A later receipt without a code clears the earlier one.
+      updated.delivery_reason_code = patch.deliveryReasonCode;
       updated.delivery_evidence = patch.deliveryEvidence;
       updated.waiting_reason =
         patch.waitingReason === "not_submitted" &&
@@ -1083,6 +1086,7 @@ export function updateObligationAtIndex(
     if (
       updated.delivery_state === previous.delivery_state &&
       (updated.delivery_reason || "") === (previous.delivery_reason || "") &&
+      (updated.delivery_reason_code || "") === (previous.delivery_reason_code || "") &&
       (updated.delivery_evidence || "") === (previous.delivery_evidence || "") &&
       (updated.waiting_reason || "") === (previous.waiting_reason || "") &&
       updated.replied === previous.replied &&

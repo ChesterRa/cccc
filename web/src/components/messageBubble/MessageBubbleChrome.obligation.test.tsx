@@ -116,7 +116,10 @@ describe("reply progress summary", () => {
 
 describe("undelivered message", () => {
   function renderDelivery(
-    states: Record<string, { state: string; reason?: string; waitingReason?: string }>,
+    states: Record<
+      string,
+      { state: string; reason?: string; code?: string; waitingReason?: string }
+    >,
     options: { readOnly?: boolean; mode?: string } = {},
   ) {
     const host = document.createElement("div");
@@ -140,7 +143,7 @@ describe("undelivered message", () => {
             by: "user",
             data: { text: "Hello", to: Object.keys(states), message_mode: options.mode ?? "send" },
             _obligation_status: Object.fromEntries(
-              Object.entries(states).map(([id, { state, reason, waitingReason }]) => [
+              Object.entries(states).map(([id, { state, reason, code, waitingReason }]) => [
                 id,
                 {
                   replied: false,
@@ -148,6 +151,7 @@ describe("undelivered message", () => {
                   cancelled: false,
                   delivery_state: state,
                   delivery_reason: reason,
+                  delivery_reason_code: code,
                   waiting_reason: waitingReason,
                 },
               ]),
@@ -159,16 +163,29 @@ describe("undelivered message", () => {
     return Array.from(host.querySelectorAll<HTMLElement>('[data-status-tone="error"]'));
   }
 
-  it("names who did not get it, keeps the reason to hand and opens the recipients", () => {
+  it("names who did not get it, explains a recognized cause and opens the recipients", () => {
     const [label, ...rest] = renderDelivery({
-      peer1: { state: "failed", reason: "The agent stopped right after starting" },
+      peer1: {
+        state: "failed",
+        reason: "The agent could not be kept running; check its command and terminal, then retry",
+        code: "agent_not_running",
+      },
       peer2: { state: "accepted" },
     });
 
     expect(rest).toEqual([]);
     expect(label.textContent).toBe("Delivery failed for Reviewer");
     expect(label.tagName).toBe("BUTTON");
-    expect(label.title).toBe("The agent stopped right after starting");
+    expect(label.title).toBe(
+      "The member isn't running. Check its terminal and launch command, then retry.",
+    );
+
+    // The daemon's diagnostic text stays in the recipient list, not on the message.
+    const [uncoded] = renderDelivery({
+      peer1: { state: "failed", reason: "The agent stopped right after starting" },
+    });
+    expect(uncoded.textContent).toBe("Delivery failed for Reviewer");
+    expect(uncoded.hasAttribute("title")).toBe(false);
   });
 
   it("stays quiet about delivered, sending, uncertain, and retryable waiting work", () => {

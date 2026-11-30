@@ -46,6 +46,45 @@ pub enum DeliveryOutcome<'a> {
     Withdrawn(&'a str),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DeliveryReason {
+    pub(crate) text: String,
+    pub(crate) code: Option<String>,
+}
+
+impl DeliveryReason {
+    pub(crate) fn coded(text: impl Into<String>, code: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            code: Some(code.into()),
+        }
+    }
+}
+
+impl From<String> for DeliveryReason {
+    fn from(text: String) -> Self {
+        Self { text, code: None }
+    }
+}
+
+impl From<&str> for DeliveryReason {
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct DeliveryRecord<'a> {
+    outcome: DeliveryOutcome<'a>,
+    reason_code: Option<&'a str>,
+}
+
+impl<'a> From<DeliveryOutcome<'a>> for DeliveryRecord<'a> {
+    fn from(outcome: DeliveryOutcome<'a>) -> Self {
+        outcome.with_reason_code(None)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum OwnerAcknowledgement {
     Retained,
@@ -55,6 +94,13 @@ pub(crate) enum OwnerAcknowledgement {
 }
 
 impl<'a> DeliveryOutcome<'a> {
+    pub(super) fn with_reason_code(self, reason_code: Option<&'a str>) -> DeliveryRecord<'a> {
+        DeliveryRecord {
+            outcome: self,
+            reason_code,
+        }
+    }
+
     fn parts(self) -> (&'static str, &'a str) {
         match self {
             Self::Claimed => ("claimed", ""),
@@ -79,14 +125,14 @@ pub fn delivery_id(
     format!("delivery:{actor_id}:{}", &digest[..24])
 }
 
-pub fn append_state(
+pub fn append_state<'a>(
     home: &HomeLayout,
     group_id: &str,
     actor_id: &str,
     actor_created_at: &str,
     source_event_id: &str,
     transport: &str,
-    outcome: DeliveryOutcome<'_>,
+    record: impl Into<DeliveryRecord<'a>>,
 ) -> Result<Event, OpError> {
     append_state_with_owner(
         home,
@@ -95,23 +141,27 @@ pub fn append_state(
         actor_created_at,
         source_event_id,
         transport,
-        outcome,
+        record,
         OwnerAcknowledgement::Retained,
     )
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn append_state_with_owner(
+pub(crate) fn append_state_with_owner<'a>(
     home: &HomeLayout,
     group_id: &str,
     actor_id: &str,
     actor_created_at: &str,
     source_event_id: &str,
     transport: &str,
-    outcome: DeliveryOutcome<'_>,
+    record: impl Into<DeliveryRecord<'a>>,
     owner: OwnerAcknowledgement,
 ) -> Result<Event, OpError> {
     let store = GroupStore::new(home.clone()).map_err(OpError::io)?;
+    let DeliveryRecord {
+        outcome,
+        reason_code,
+    } = record.into();
     let (state, reason) = outcome.parts();
     let mut event = Event::new("runtime.delivery", group_id);
     event.by = "system".into();
@@ -126,6 +176,11 @@ pub(crate) fn append_state_with_owner(
     .as_object()
     .cloned()
     .expect("runtime delivery data");
+    if matches!(state, "failed" | "ambiguous")
+        && let Some(code) = reason_code
+    {
+        event.data.insert("reason_code".into(), json!(code));
+    }
     match outcome {
         DeliveryOutcome::Accepted(Some(evidence)) => {
             event
@@ -195,7 +250,7 @@ pub(super) fn record_unsent_service_delivery(
     principal_generation: &str,
     source_event_id: &str,
     transport: &str,
-    reason: &str,
+    reason: &DeliveryReason,
 ) -> Result<(String, bool), OpError> {
     let store = GroupStore::new(home.clone()).map_err(OpError::io)?;
     let ledger_path = store.ledger_path(&group.group_id).map_err(OpError::io)?;
@@ -220,12 +275,15 @@ pub(super) fn record_unsent_service_delivery(
             "delivery_id":delivery_id,
             "state":"failed",
             "transport":transport,
-            "reason":reason,
+            "reason":reason.text,
             "retryable":false,
         })
         .as_object()
         .cloned()
         .expect("runtime delivery data");
+        if let Some(code) = &reason.code {
+            event.data.insert("reason_code".into(), json!(code));
+        }
         ledger::append(&ledger_path, &event)?;
         Ok(true)
     })
@@ -569,7 +627,7 @@ pub fn settle_stranded_claims(home: &HomeLayout, group: &GroupDoc) -> Result<usi
                 &actor.created_at,
                 &source_event_id,
                 &transport,
-                retained_outcome(&retained),
+                retained_outcome(&retained, Some("daemon_restarted_unconfirmed")),
             )
             .map_err(|error| std::io::Error::other(error.message))?;
             settled += 1;
@@ -579,21 +637,30 @@ pub fn settle_stranded_claims(home: &HomeLayout, group: &GroupDoc) -> Result<usi
     .map_err(OpError::io)
 }
 
-fn retained_outcome(fact: &crate::session_owner::RetainedDelivery) -> DeliveryOutcome<'_> {
+fn retained_outcome<'a>(
+    fact: &'a crate::session_owner::RetainedDelivery,
+    unconfirmed_code: Option<&'static str>,
+) -> DeliveryRecord<'a> {
     use crate::session_owner::RetainedDelivery;
     match fact {
         RetainedDelivery::Accepted(evidence) => DeliveryOutcome::Accepted(*evidence),
         RetainedDelivery::Unsubmitted => {
             DeliveryOutcome::Unsubmitted("retained operation ended before native input")
         }
-        RetainedDelivery::Failed(reason) => DeliveryOutcome::Failed(reason),
+        RetainedDelivery::Failed(reason) => {
+            return DeliveryOutcome::Failed(&reason.text).with_reason_code(reason.code.as_deref());
+        }
         RetainedDelivery::Withdrawn => {
             DeliveryOutcome::Withdrawn("retained early Mail notice was withheld")
         }
-        RetainedDelivery::Pending | RetainedDelivery::Unknown => DeliveryOutcome::Ambiguous(
-            "daemon restarted before the claimed handoff recorded a verifiable outcome",
-        ),
+        RetainedDelivery::Pending | RetainedDelivery::Unknown => {
+            return DeliveryOutcome::Ambiguous(
+                "daemon restarted before the claimed handoff recorded a verifiable outcome",
+            )
+            .with_reason_code(unconfirmed_code);
+        }
     }
+    .into()
 }
 
 struct RetainedClaim {
@@ -708,7 +775,9 @@ pub(crate) fn apply_retained_claims(
                         &claim.created,
                         &claim.event_id,
                         &claim.transport,
-                        retained_outcome(&fact),
+                        // Live reconciliation can also follow a worker stop,
+                        // so the observation alone cannot prove a restart.
+                        retained_outcome(&fact, None),
                         OwnerAcknowledgement::AfterWritePermit {
                             known_only: claim.known_only,
                         },
@@ -1519,6 +1588,10 @@ mod tests {
         assert_eq!(states, ["claimed"]);
 
         assert_eq!(settle_stranded_claims(&home, &group).expect("settle"), 1);
+        let settled = inbox::latest_delivery_receipt(&home, &group, &actor.id, "source-1")
+            .expect("receipt")
+            .expect("settled receipt");
+        assert_eq!(settled.data["reason_code"], "daemon_restarted_unconfirmed");
         assert_eq!(
             latest_state(&home, &group.group_id, &actor.id, "source-1")
                 .expect("latest")

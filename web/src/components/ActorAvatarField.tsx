@@ -278,7 +278,7 @@ export function ActorAvatarField({
                   aria-pressed={choice["aria-pressed"]}
                   data-mode-choice={choice["data-mode-choice"]}
                   data-avatar-mode={option.id}
-                  className={classNames(choice.className, "!min-h-[34px] !px-2 !py-1 !text-xs")}
+                  className={choice.className}
                   onClick={() => handleChooseMode(option.id)}
                   disabled={disabled}
                 >

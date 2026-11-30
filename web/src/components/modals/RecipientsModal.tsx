@@ -4,6 +4,7 @@ import { classNames } from "../../utils/classNames";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { ModalFrame } from "./ModalFrame";
 import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
+import { deliveryReasonText } from "../../utils/deliveryReasonText";
 
 export interface RecipientEntry {
   id: string;
@@ -11,6 +12,7 @@ export interface RecipientEntry {
   cleared: boolean;
   deliveryState: string;
   deliveryReason?: string;
+  deliveryReasonCode?: string;
   deliveryEvidence?: string;
   waitingReason?: string;
   read: boolean;
@@ -175,6 +177,12 @@ export function RecipientsModal({
                 : isRead
                   ? t(entry.cleared ? "recipients.statusRead" : "recipients.statusReadPending")
                   : deliveryLabel(entry);
+              // The cause shows in the reader's language; the daemon's own
+              // diagnostic text stays in the hover tip.
+              const reasonApplies = ["failed", "ambiguous"].includes(entry.deliveryState);
+              const reasonText = reasonApplies
+                ? deliveryReasonText(t, entry.deliveryReasonCode, entry.deliveryState)
+                : "";
               return (
                 <div
                   key={entry.id}
@@ -182,7 +190,11 @@ export function RecipientsModal({
                   data-recipient-result={confirmedSuccess ? "success" : undefined}
                   className="flex items-center justify-between gap-3 px-4 py-3"
                 >
-                  <div className="min-w-0" data-recipient-summary>
+                  <div
+                    className="min-w-0"
+                    data-recipient-summary
+                    title={reasonApplies && entry.deliveryReason ? entry.deliveryReason : undefined}
+                  >
                     <div
                       className="truncate text-sm font-medium text-[var(--color-text-primary)]"
                       data-recipient-name
@@ -194,13 +206,12 @@ export function RecipientsModal({
                         {deliveryLabel(entry)}
                       </div>
                     )}
-                    {entry.deliveryReason &&
-                    ["failed", "ambiguous"].includes(entry.deliveryState) ? (
+                    {reasonText ? (
                       <p
                         className="mt-1 text-[11px] break-words text-[var(--color-text-secondary)]"
                         data-recipient-reason
                       >
-                        {entry.deliveryReason}
+                        {reasonText}
                       </p>
                     ) : null}
                   </div>

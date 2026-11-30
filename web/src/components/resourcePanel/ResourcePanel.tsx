@@ -47,6 +47,7 @@ import { WorkspaceEntryMenu } from "../workspace/WorkspaceEntryMenu";
 import { WorkspaceViewer } from "../workspace/WorkspaceViewer";
 import type { WorkspaceFilesController } from "../workspace/useWorkspaceFiles";
 import { ClosedEntryRow, ResourceTabsList } from "./ResourceTabsList";
+import { resourceSource } from "./resourceSource";
 import { resourceTabIcon } from "./resourceTabIcon";
 import { SplitDivider, SplitPaneHeader } from "./ResourceSplit";
 import {
@@ -234,6 +235,7 @@ export function ResourcePanel({
   onEmptied?: () => void;
 }) {
   const { t, i18n } = useTranslation("chat");
+  const language = i18n.resolvedLanguage || i18n.language;
   const panel = useGroupResourcePanel(groupId);
   const tabs = panel.tabs;
   // A slot's own tab is named after the slot's current card, so the strip, All, the tiles and the
@@ -832,7 +834,12 @@ export function ResourcePanel({
                     ? "bg-[var(--glass-tab-bg-active)] font-semibold text-[var(--color-text-primary)] shadow-[inset_0_-2px_0_var(--color-text-primary)]"
                     : "text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)]",
                 )}
-                title={tab.kind === "workspace" ? tab.path : tab.title}
+                // Two files of the same name from different messages are told apart on hover.
+                title={
+                  tab.kind === "workspace"
+                    ? tab.path
+                    : `${tab.title}\n${resourceSource(tab, t, language)}`
+                }
                 onAuxClick={(event) => {
                   if (event.button !== 1) return;
                   event.preventDefault();

@@ -112,7 +112,7 @@ export function CapabilityControlsPanel({
                 : t("capabilityCenter.block.unblockTitle")
               : t("capabilityCenter.block.blockTitle")
           }
-          tone={blocked ? "neutral" : "warn"}
+          tone="neutral"
           busy={busyKey === `block:${capId}` || disabled}
           onClick={() => onToggleBlock(row)}
         />
@@ -152,7 +152,7 @@ function ControlButton({
   glyph: LcdGlyphName;
   label: string;
   meta: string;
-  tone?: "primary" | "neutral" | "warn" | "danger";
+  tone?: "primary" | "neutral" | "danger";
   busy: boolean;
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -161,17 +161,11 @@ function ControlButton({
       type="button"
       size="sm"
       variant={tone === "primary" ? "default" : tone === "danger" ? "destructive" : "outline"}
-      className={cn(
-        "text-sm",
-        tone === "neutral" ? "text-[var(--color-text-primary)]" : "",
-        tone === "warn"
-          ? "border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
-          : "",
-      )}
+      className={cn(tone === "neutral" ? "text-[var(--color-text-primary)]" : "")}
       disabled={busy}
       title={meta}
       onClick={onClick}
-      data-status-tone={tone === "danger" ? "error" : tone === "warn" ? "warning" : undefined}
+      data-status-tone={tone === "danger" ? "error" : undefined}
       data-lcd-key={tone === "neutral" ? "" : undefined}
     >
       <LcdIcon icon={Icon} glyph={glyph} size={14} aria-hidden="true" />

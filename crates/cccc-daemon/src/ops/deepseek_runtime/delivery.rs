@@ -4,6 +4,9 @@ use super::delivery_projection::{
 use super::turn_failure::fail_sent_request;
 use super::turn_timeout::settle_timed_out_request;
 use super::{cancellation_requested, sessions};
+use crate::ops::runtime_delivery::DeliveryReason;
+#[cfg(unix)]
+use cccc_contracts::event::DeliveryEvidence;
 use cccc_contracts::{Actor, Event};
 use cccc_core::{GroupDoc, HomeLayout};
 use serde_json::{Map, Value, json};
@@ -11,14 +14,78 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// What became of one delivery attempt.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum TurnDelivery {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TurnDelivery {
     /// The turn completed, now or in an earlier attempt.
     Completed,
     /// The provider ran the turn and reported it failed, or it timed out.
-    Failed(String),
+    Failed(DeliveryReason),
     /// Nothing conclusive: not sent, cancelled, or the session broke.
     Incomplete,
+}
+
+// The session owner can survive a daemon update. Keep the outcome understood
+// by the previous owner and daemon, with the optional code beside it.
+#[cfg(unix)]
+#[derive(serde::Serialize, serde::Deserialize)]
+enum OwnerOutcome {
+    Completed,
+    Failed(String),
+    Incomplete,
+}
+
+#[cfg(unix)]
+impl TurnDelivery {
+    pub(crate) fn owner_result(self, started: bool) -> Value {
+        let (outcome, reason_code) = match self {
+            Self::Completed => (OwnerOutcome::Completed, None),
+            Self::Failed(reason) => (OwnerOutcome::Failed(reason.text), reason.code),
+            Self::Incomplete => (OwnerOutcome::Incomplete, None),
+        };
+        let mut result = json!({"backend":"deepseek","outcome":outcome,"started":started});
+        if let Some(code) = reason_code {
+            result["reason_code"] = json!(code);
+        }
+        if matches!(outcome, OwnerOutcome::Completed) {
+            result["delivery_evidence"] = json!(DeliveryEvidence::ChannelAccepted);
+        }
+        result
+    }
+
+    pub(crate) fn from_owner_result(result: &Value) -> Option<Self> {
+        match serde_json::from_value(result.get("outcome")?.clone()).ok()? {
+            OwnerOutcome::Completed => Some(Self::Completed),
+            OwnerOutcome::Failed(text) => {
+                let code = result.get("reason_code").and_then(Value::as_str);
+                Some(Self::Failed(DeliveryReason {
+                    text,
+                    code: code.map(str::to_owned),
+                }))
+            }
+            OwnerOutcome::Incomplete => Some(Self::Incomplete),
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn owner_failure_keeps_the_same_wire_outcome_and_carries_an_optional_code() {
+    let expected = TurnDelivery::Failed(DeliveryReason::coded(
+        "provider refused",
+        "credential_rejected",
+    ));
+    let mut result = expected.clone().owner_result(true);
+    assert_eq!(result["outcome"], json!({"Failed":"provider refused"}));
+    assert_eq!(TurnDelivery::from_owner_result(&result), Some(expected));
+
+    result
+        .as_object_mut()
+        .expect("owner result")
+        .remove("reason_code");
+    assert_eq!(
+        TurnDelivery::from_owner_result(&result),
+        Some(TurnDelivery::Failed("provider refused".into()))
+    );
 }
 
 /// Deliver one DeepSeek ACP prompt and persist provider output before the
@@ -86,11 +153,7 @@ pub(crate) fn deliver_marked(
                         .unwrap_or(true),
                     Ordering::Release,
                 );
-                result
-                    .get("outcome")
-                    .cloned()
-                    .and_then(|value| serde_json::from_value(value).ok())
-                    .unwrap_or(TurnDelivery::Incomplete)
+                TurnDelivery::from_owner_result(&result).unwrap_or(TurnDelivery::Incomplete)
             }
             Err(_) => TurnDelivery::Incomplete,
         };

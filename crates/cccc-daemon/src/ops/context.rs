@@ -142,6 +142,12 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             .then_some(TEAM_REVIEW_EVERY_FINISHED_TASKS);
     let mut denied = None;
     let mut finished_sources = std::collections::BTreeSet::new();
+    let holder_ids: std::collections::BTreeSet<String> = group
+        .actors
+        .iter()
+        .map(|actor| actor.id.clone())
+        .chain(["user".to_owned()])
+        .collect();
     let result = contexts
         .sync_checked(
             &group_id,
@@ -161,10 +167,12 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 {
                     finished_sources.insert(task.get("id").and_then(Value::as_str).unwrap_or_default().to_owned());
                 }
-                authorize(role, document, operation, &by).map_err(|error| {
-                    denied = Some(error);
-                    std::io::Error::other("context authorization rejected")
-                })
+                authorize(role, document, operation, &by)
+                    .and_then(|()| validate_task_holders(document, operation, &holder_ids, &by))
+                    .map_err(|error| {
+                        denied = Some(error);
+                        std::io::Error::other("context authorization rejected")
+                    })
             },
         )
         .map_err(|error| {
@@ -279,6 +287,103 @@ fn parse_operations(request: &DaemonRequest) -> Result<Vec<Map<String, Value>>, 
                 .ok_or_else(|| OpError::new("invalid_args", "each context op must be an object"))
         })
         .collect()
+}
+
+/// task.create/task.update may only name current group members or "user" as assignee or
+/// handoff target. Validation applies solely to values the operation actually writes:
+/// a create replayed under an existing client_request_id writes nothing, and an update
+/// that carries the stored value unchanged (the Web editor round-trips full forms) writes
+/// nothing new either. Values are compared exactly; trimming here would validate one
+/// string and store another.
+pub(super) fn validate_task_holders(
+    document: &ContextDoc,
+    operation: &Map<String, Value>,
+    holder_ids: &std::collections::BTreeSet<String>,
+    by: &str,
+) -> Result<(), OpError> {
+    let name = operation.get("op").and_then(Value::as_str).unwrap_or("");
+    let stored = match name {
+        "task.create" => {
+            // The core trims the request id before matching; the replay check must
+            // follow the same normalization or a retry of `" req-1 "` would be treated
+            // as a new write and rejected after the original holder retired.
+            let replayed = operation
+                .get("client_request_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|request_id| !request_id.is_empty())
+                .is_some_and(|request_id| {
+                    document.tasks.iter().any(|task| {
+                        task.get("client_request_id").and_then(Value::as_str) == Some(request_id)
+                            && task.get("created_by").and_then(Value::as_str) == Some(by)
+                    })
+                });
+            if replayed {
+                return Ok(());
+            }
+            None
+        }
+        "task.update" => {
+            let task_id = operation
+                .get("task_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            let Some(task) = document
+                .tasks
+                .iter()
+                .find(|task| task.get("id").and_then(Value::as_str) == Some(task_id))
+            else {
+                // The core reports the missing task itself; a holder error here would
+                // only mask that more fundamental failure.
+                return Ok(());
+            };
+            Some(task)
+        }
+        _ => return Ok(()),
+    };
+    for field in ["assignee", "handoff_to"] {
+        let Some(value) = operation.get(field) else {
+            continue;
+        };
+        if value.is_null() {
+            continue;
+        }
+        // A field carried back unchanged writes nothing new, whatever its type:
+        // legacy stores may hold even non-string values, and resubmitting them
+        // verbatim must not block unrelated edits.
+        if let Some(task) = stored
+            && task.get(field) == Some(value)
+        {
+            continue;
+        }
+        let valid = || {
+            holder_ids
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let Some(text) = value.as_str() else {
+            return Err(OpError::new(
+                "invalid_args",
+                format!("{field} must be a string or null (valid: {})", valid()),
+            ));
+        };
+        if text.is_empty() {
+            continue;
+        }
+        if !holder_ids.contains(text) {
+            return Err(OpError::new(
+                "invalid_args",
+                format!(
+                    "{field} must be a group member or \"user\" (valid: {})",
+                    valid()
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn authorize(

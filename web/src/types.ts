@@ -287,6 +287,8 @@ export type ObligationStatus = {
   cancelled: boolean;
   delivery_state: "" | "claimed" | "accepted" | "failed" | "ambiguous" | string;
   delivery_reason?: string;
+  /** Daemon-defined cause of a failed or uncertain delivery (CCCS §6.5). */
+  delivery_reason_code?: string;
   delivery_evidence?: DeliveryEvidence | string;
   waiting_reason?: DeliveryWaitingReason | string;
 };

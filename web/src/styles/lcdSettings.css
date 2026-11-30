@@ -8,7 +8,7 @@
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-scope-switch] > button {
   height: auto;
   padding: 0.25rem 0.5ch;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   line-height: 1.25rem;
   white-space: normal;
   overflow: visible;
@@ -26,7 +26,8 @@
 
 /* The scope swaps the whole settings list, so it is the underline strip (design
    language: selection role 1), not a pair of reversed keys. The group's name under its
-   label takes the label's colour. */
+   label takes the label's colour. The keys keep no side padding: the sidebar is too
+   narrow for the strip's usual 12px with the longer English and Japanese labels. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-scope-switch] {
   gap: 1.25rem;
   padding: 0;

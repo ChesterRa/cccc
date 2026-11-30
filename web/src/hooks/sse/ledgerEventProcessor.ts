@@ -172,6 +172,7 @@ export function processLedgerEvent(
           actorId: data.actorId,
           deliveryState: data.state,
           deliveryReason: data.reason,
+          deliveryReasonCode: data.reasonCode,
           deliveryEvidence: data.evidence,
           waitingReason: data.waitingReason,
         },

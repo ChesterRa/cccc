@@ -423,13 +423,13 @@ done"#;
             .cloned()
             .expect("event data");
 
-        assert!(!deliver(
-            &home,
-            &group,
-            &actor,
-            &event,
-            &AtomicBool::new(false),
-        ));
+        let TurnDelivery::Failed(reason) =
+            super::deliver(&home, &group, &actor, &event, &AtomicBool::new(false))
+        else {
+            panic!("expected typed credential failure");
+        };
+        assert_eq!(reason.code.as_deref(), Some(code));
+        assert!(reason.text.contains(expected));
         assert!(!running(&group.group_id, &actor.id));
         assert!(manual_restart_required(&home, &group, &actor));
         let events = std::fs::read_to_string(
@@ -507,9 +507,10 @@ done"#;
         TurnDelivery::Failed(reason) => reason,
         other => panic!("expected provider failure, got {other:?}"),
     };
-    assert!(reason.contains("HTTP 404 model"));
-    assert!(reason.contains("was not found"));
-    assert!(reason.contains("[redacted]"));
+    assert!(reason.text.contains("HTTP 404 model"));
+    assert!(reason.text.contains("was not found"));
+    assert!(reason.text.contains("[redacted]"));
+    assert_eq!(reason.code, None);
     assert!(!manual_restart_required(&home, &group, &actor));
     assert!(running(&group.group_id, &actor.id));
     crate::ops::runtime_delivery::append_state(
@@ -519,7 +520,7 @@ done"#;
         &actor.created_at,
         &event.id,
         "deepseek",
-        crate::ops::runtime_delivery::DeliveryOutcome::Failed(&reason),
+        crate::ops::runtime_delivery::DeliveryOutcome::Failed(&reason.text),
     )
     .expect("write delivery reason");
     assert!(matches!(

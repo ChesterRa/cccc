@@ -84,7 +84,7 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .collect();
     super::message_validation::normalize(home, &group, &by, &mut data)?;
     super::super::messaging_recipients::normalize_chat_data(&group, &message_by, &mut data, false)?;
-    let task_assignee = assignee(request);
+    let task_assignee = assignee(request, &data, &group);
     authorize_task_create(&group, &by, &task_assignee)?;
 
     let contexts = ContextStore::new(home.clone()).map_err(OpError::io)?;
@@ -96,7 +96,16 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let (task, context_result, task_created) = if let Some(task) = existing {
         (task, Value::Null, false)
     } else {
-        let operation = task_operation(request, &title, &text, &client_id);
+        let operation = task_operation(request, &title, &text, &client_id, &task_assignee);
+        // Validated here rather than before the existing-task lookup above: a replayed
+        // request writes nothing and must stay valid even after its original holder retired.
+        let holder_ids: std::collections::BTreeSet<String> = group
+            .actors
+            .iter()
+            .map(|actor| actor.id.clone())
+            .chain(["user".to_owned()])
+            .collect();
+        super::super::context::validate_task_holders(&document, &operation, &holder_ids, &by)?;
         let result = contexts
             .sync(&group_id, &[operation], None, &by, false)
             .map_err(OpError::invalid)?;
@@ -169,6 +178,7 @@ fn task_operation(
     title: &str,
     text: &str,
     client_id: &str,
+    assignee: &str,
 ) -> Map<String, Value> {
     let mut task = Map::from_iter([
         ("op".into(), json!("task.create")),
@@ -193,7 +203,7 @@ fn task_operation(
             "waiting_on".into(),
             json!(
                 first_non_blank_arg(request, &["waiting_on"]).unwrap_or_else(|| {
-                    if assignee(request).is_empty() {
+                    if assignee.is_empty() {
                         "none".into()
                     } else {
                         "actor".into()
@@ -226,31 +236,44 @@ fn task_operation(
     if let Some(checklist) = normalize_checklist(request.args.get("checklist")) {
         task.insert("checklist".into(), checklist);
     }
-    let assignee = assignee(request);
     if !assignee.is_empty() {
         task.insert("assignee".into(), json!(assignee));
     }
     task
 }
 
-fn assignee(request: &DaemonRequest) -> String {
+/// The explicit assignee, or else the one recipient named without `@`, taken as resolved so a
+/// member addressed by its title holds the task under its actor ID. `@` tokens (selectors and
+/// mentions) and the user leave the task unassigned.
+fn assignee(
+    request: &DaemonRequest,
+    resolved: &Map<String, Value>,
+    group: &cccc_core::GroupDoc,
+) -> String {
     if let Some(value) = first_non_blank_arg(request, &["assignee"]) {
         return value;
     }
-    let recipients = request
-        .args
-        .get("to")
-        .and_then(Value::as_array)
+    match (
+        recipients(request.args.get("to")).as_slice(),
+        recipients(resolved.get("to")).as_slice(),
+    ) {
+        ([named], [only])
+            if !named.starts_with('@') && group.actors.iter().any(|actor| actor.id == *only) =>
+        {
+            (*only).into()
+        }
+        _ => String::new(),
+    }
+}
+
+fn recipients(to: Option<&Value>) -> Vec<&str> {
+    to.and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .collect::<Vec<_>>();
-    match recipients.as_slice() {
-        [only] if !only.starts_with('@') && *only != "user" => (*only).into(),
-        _ => String::new(),
-    }
+        .collect()
 }
 
 fn message_request(request: &DaemonRequest, client_id: &str) -> DaemonRequest {

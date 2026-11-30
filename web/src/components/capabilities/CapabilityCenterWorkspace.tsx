@@ -905,21 +905,27 @@ export function CapabilityCenterWorkspace({
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="h-10 w-10 bg-[var(--glass-panel-bg)] sm:w-auto sm:px-3"
-                disabled={loading}
-                onClick={() => {
-                  setStickyItems([]);
-                  setRemovedCapabilityIds(new Set());
-                  void refresh();
-                }}
-              >
-                <LcdIcon icon={RefreshCcw} glyph="reload" size={15} aria-hidden="true" />
-                <span className="sr-only sm:not-sr-only">{t("capabilityCenter.refresh")}</span>
-              </Button>
+              <TooltipIconButton label={t("capabilityCenter.refresh")}>
+                {(referenceProps, setReference) => (
+                  <span ref={setReference} {...referenceProps}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="iconSm"
+                      className="text-[var(--color-text-primary)]"
+                      aria-label={t("capabilityCenter.refresh")}
+                      disabled={loading}
+                      onClick={() => {
+                        setStickyItems([]);
+                        setRemovedCapabilityIds(new Set());
+                        void refresh();
+                      }}
+                    >
+                      <LcdIcon icon={RefreshCcw} glyph="reload" size={15} aria-hidden="true" />
+                    </Button>
+                  </span>
+                )}
+              </TooltipIconButton>
               {onClose ? (
                 <TooltipIconButton label={t("capabilityCenter.close")}>
                   {(referenceProps, setReference) => (
@@ -927,10 +933,10 @@ export function CapabilityCenterWorkspace({
                       <Button
                         type="button"
                         variant="outline"
-                        size="icon"
-                        className="h-10 w-10 bg-[var(--glass-panel-bg)]"
+                        size="iconSm"
                         aria-label={t("capabilityCenter.close")}
                         onClick={onClose}
+                        data-modal-close
                       >
                         <LcdIcon icon={X} glyph="close" size={17} aria-hidden="true" />
                       </Button>

@@ -211,11 +211,24 @@ describe("message chrome", () => {
     expect(chet?.textContent).toBe("chetRequestNotSent");
     expect(chet?.hasAttribute("title")).toBe(false);
 
-    // The same text from a member's runtime makes no promise about Chet.
+    // A newer receipt carries it as a code.
+    const coded = failed("svc:chet");
+    coded._obligation_status["svc:chet"] = {
+      ...coded._obligation_status["svc:chet"],
+      delivery_reason: "",
+      delivery_reason_code: "chet_wait_expired",
+    } as (typeof coded._obligation_status)["svc:chet"];
+    host.innerHTML = renderToStaticMarkup(<MessageBubble {...props} event={coded} />);
+    expect(host.querySelector('[data-status-tone="error"]')?.textContent).toBe(
+      "chetRequestNotSent",
+    );
+
+    // The same text from a member's runtime makes no promise about Chet, and
+    // free text gives no hover tip of its own.
     host.innerHTML = renderToStaticMarkup(<MessageBubble {...props} event={failed("worker")} />);
     const member = host.querySelector('[data-status-tone="error"]');
     expect(member?.textContent).toBe("deliveryFailedFor");
-    expect(member?.getAttribute("title")).toBe("chet_wait_expired");
+    expect(member?.hasAttribute("title")).toBe(false);
   });
 
   it("keeps Mail, recipients and failure evidence readable in a read-only grouped row", () => {

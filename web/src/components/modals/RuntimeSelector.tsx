@@ -117,7 +117,7 @@ export function RuntimeSelector({
             variant="ghost"
             data-lcd-key
             size="sm"
-            className="ml-auto min-h-[44px] gap-1.5 text-xs"
+            className="ml-auto gap-1.5 text-xs"
             disabled={disabled || checking}
             onClick={() => void refresh()}
           >

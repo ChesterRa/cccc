@@ -670,6 +670,7 @@ export function AppModals({
                     : ["accepted", "ambiguous"].includes(deliveryState),
               deliveryState,
               deliveryReason: String(os[id]?.delivery_reason || ""),
+              deliveryReasonCode: String(os[id]?.delivery_reason_code || "") || undefined,
               deliveryEvidence: String(os[id]?.delivery_evidence || "") || undefined,
               waitingReason: String(os[id]?.waiting_reason || "") || undefined,
               read: !!rs?.[id],
@@ -714,6 +715,7 @@ export function AppModals({
         cleared: boolean;
         deliveryState: string;
         deliveryReason?: string;
+        deliveryReasonCode?: string;
         deliveryEvidence?: string;
         waitingReason?: string;
         read: boolean;

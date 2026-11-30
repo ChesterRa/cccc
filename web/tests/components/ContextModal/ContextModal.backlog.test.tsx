@@ -107,9 +107,12 @@ async function render(groupId = "g_a") {
   });
 }
 
-// Task board and Backlog are the underlined tabs inside the Tasks section.
+// Task board and Backlog are the underlined tabs inside the Tasks section; the section
+// navigation above it uses the same tabs.
+const VIEW_TABS = '[role="tabpanel"] [data-underline-tabs]';
+
 function viewTab(label: string): HTMLButtonElement | undefined {
-  return [...host.querySelectorAll<HTMLButtonElement>('[data-underline-tabs] [role="tab"]')].find(
+  return [...host.querySelectorAll<HTMLButtonElement>(`${VIEW_TABS} [role="tab"]`)].find(
     (item) => item.textContent?.trim() === label,
   );
 }
@@ -166,7 +169,7 @@ it("offers no backlog on the read-only page, even where this browser last showed
   localStorage.setItem("cccc-context-task-view", JSON.stringify({ g_a: "backlog" }));
   useUIStore.setState({ webReadOnly: true });
   await render();
-  expect(host.querySelector("[data-underline-tabs]")).toBeNull();
+  expect(host.querySelector(VIEW_TABS)).toBeNull();
   // The board, not a backlog view that has nothing to read.
   expect(host.querySelector("[data-goal-strip]")).not.toBeNull();
   expect(mocks.fetchBacklog).not.toHaveBeenCalled();
