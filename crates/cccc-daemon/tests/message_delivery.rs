@@ -377,8 +377,8 @@ fn role_inbox_fixture() -> (
     let mut group = store.create("role inbox", "").expect("group");
     let path = store.ledger_path(&group.group_id).expect("ledger");
     for actor_id in ["lead", "peer1", "sender"] {
-        let actor = cccc_contracts::Actor::new(actor_id);
-        cccc_core::actors::add(&mut group, actor.clone()).expect("actor");
+        let actor = cccc_core::actors::add(&mut group, cccc_contracts::Actor::new(actor_id))
+            .expect("actor");
         role_inbox_event(&group, &path, "actor.add", json!({"actor":actor}));
     }
     store.save(&group).expect("save group");
@@ -553,6 +553,405 @@ fn foreman_role_first_delivery_uses_only_settled_receipts_from_earlier_recipient
     expected.push(notice.id);
     assert_eq!(pending(), expected);
     assert_eq!(gap(), expected);
+}
+
+#[test]
+fn set_foreman_requires_a_stopped_group_and_a_user_selected_visible_member() {
+    let (_temp, home, mut group, path) = role_inbox_fixture();
+    let group_id = &group.group_id;
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut helper = cccc_contracts::Actor::new("helper");
+    helper.internal_kind = Some("test-helper".into());
+    group.actors.insert(0, helper);
+    store.save(&group).expect("save internal actor");
+    let set = |by, actor_id| {
+        call_raw(
+            &home,
+            "group_set_foreman",
+            json!({"group_id":group_id,"actor_id":actor_id,"by":by}),
+        )
+    };
+    let error_code = |response: DaemonResponse| response.error.expect("rejected").code;
+    assert_eq!(error_code(set("user", "peer1")), "group_not_stopped");
+    call(
+        &home,
+        "group_stop",
+        json!({"group_id":group_id,"by":"user"}),
+    );
+    assert_eq!(error_code(set("lead", "peer1")), "permission_denied");
+    assert_eq!(error_code(set("peer1", "peer1")), "permission_denied");
+    let no_caller = call_raw(
+        &home,
+        "group_set_foreman",
+        json!({"group_id":group_id,"actor_id":"peer1"}),
+    );
+    assert_eq!(error_code(no_caller), "permission_denied");
+    for target in ["helper", "missing"] {
+        assert_eq!(error_code(set("user", target)), "invalid_foreman_target");
+    }
+    let snapshot = store.load(group_id).expect("stopped group");
+    let before = std::fs::read(&path).expect("ledger before no-op");
+    let same = set("user", "lead");
+    assert!(same.ok);
+    assert_eq!(
+        Value::Object(same.result),
+        json!({
+            "group_id":group_id,"changed":false,"previous_foreman_id":"lead","foreman_id":"lead",
+        })
+    );
+    assert_eq!(store.load(group_id).expect("group after no-op"), snapshot);
+    assert_eq!(std::fs::read(&path).expect("ledger after no-op"), before);
+
+    if block_ledger_writes(&path) {
+        let refused = set("user", "peer1");
+        allow_ledger_writes(&path);
+        assert!(!refused.ok, "ledger failure must reject the change");
+        assert_eq!(store.load(group_id).expect("rolled back roster"), snapshot);
+        assert_eq!(std::fs::read(&path).expect("rolled back ledger"), before);
+    }
+    let changed = set("user", "peer1");
+    assert!(changed.ok, "{:?}", changed.error);
+    assert_eq!(changed.result["changed"], true);
+    assert_eq!(changed.result["previous_foreman_id"], "lead");
+    assert_eq!(changed.result["foreman_id"], "peer1");
+    let stored = store.load(group_id).expect("updated roster");
+    assert_eq!(stored.state, cccc_contracts::GroupState::Stopped);
+    assert_eq!(
+        stored.actors,
+        [0, 2, 1, 3].map(|i| snapshot.actors[i].clone()),
+        "move one member and preserve the other actor records"
+    );
+    let events = ledger::read_all(&path).expect("ledger");
+    let changes = events
+        .iter()
+        .filter(|event| event.kind == "group.foreman_change")
+        .collect::<Vec<_>>();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].by, "user");
+    assert_eq!(changes[0].data["from"], "lead");
+    assert_eq!(changes[0].data["to"], "peer1");
+
+    let edit = |kind| {
+        call_raw(
+            &home,
+            "actor_update",
+            json!({"group_id":group_id,"actor_id":"peer1","by":"user","patch":{"internal_kind":kind}}),
+        )
+    };
+    assert_eq!(error_code(edit(json!("test-helper"))), "unsupported_field");
+    let echoed = edit(Value::Null);
+    assert!(echoed.ok, "echoing the existing classification is allowed");
+    assert!(
+        echoed.result["event"]["data"]["patch"]
+            .as_object()
+            .expect("update patch")
+            .get("internal_kind")
+            .is_none(),
+        "the echo must not be recorded as a visibility edit"
+    );
+    assert_eq!(
+        cccc_core::actors::effective_role(&store.load(group_id).expect("final roster"), "peer1"),
+        Some(cccc_contracts::ActorRole::Foreman)
+    );
+}
+
+#[test]
+fn set_foreman_waits_for_a_disabled_member_whose_terminal_is_running() {
+    let (temp, home, group, _) = role_inbox_fixture();
+    let group_id = &group.group_id;
+    call(
+        &home,
+        "group_stop",
+        json!({"group_id":group_id,"by":"user"}),
+    );
+    GroupStore::new(home.clone())
+        .expect("store")
+        .mutate(group_id, |group| {
+            group
+                .actors
+                .iter_mut()
+                .find(|actor| actor.id == "sender")
+                .expect("disabled member")
+                .enabled = false;
+            Ok(())
+        })
+        .expect("disable member");
+    cccc_runtime::start(cccc_runtime::LaunchSpec {
+        group_id: group_id.clone(),
+        actor_id: "sender".into(),
+        runner: cccc_contracts::RunnerKind::Pty,
+        command: vec!["sleep".into(), "30".into()],
+        cwd: temp.path().to_owned(),
+        env: Default::default(),
+        cols: 80,
+        rows: 24,
+    })
+    .expect("fixture terminal");
+    let args = json!({"group_id":group_id,"actor_id":"peer1","by":"user"});
+    let rejected = call_raw(&home, "group_set_foreman", args.clone());
+    cccc_runtime::stop(group_id, "sender").expect("stop fixture terminal");
+    assert_eq!(
+        rejected.error.expect("running actor must block").code,
+        "group_not_stopped"
+    );
+    assert_eq!(
+        call(&home, "group_set_foreman", args).result["changed"],
+        true
+    );
+}
+
+#[test]
+fn stopped_foreman_changes_keep_unsettled_messages_from_each_peer_interval() {
+    let (_temp, home, group, path) = role_inbox_fixture();
+    let group_id = &group.group_id;
+    let store = GroupStore::new(home.clone()).expect("store");
+    call(
+        &home,
+        "group_stop",
+        json!({"group_id":group_id,"by":"user"}),
+    );
+    let set = |actor_id| {
+        call(
+            &home,
+            "group_set_foreman",
+            json!({"group_id":group_id,"actor_id":actor_id,"by":"user"}),
+        )
+    };
+    let send = |to: &[&str]| {
+        role_inbox_event(
+            &group,
+            &path,
+            "chat.message",
+            json!({"to":to,"message_mode":"send","text":"fixture"}),
+        )
+        .id
+    };
+    let pending = || {
+        let group = store.load(group_id).expect("current roster");
+        cccc_core::inbox::pending_deliveries(&home, &group, "peer1", 40)
+            .expect("pending")
+            .into_iter()
+            .map(|event| event.id)
+            .collect::<Vec<_>>()
+    };
+    let before = send(&["@peers"]);
+    assert_eq!(pending().as_slice(), std::slice::from_ref(&before));
+    set("peer1");
+    let during_first = send(&["@peers"]);
+    let mixed = send(&["@foreman", "@peers"]);
+    let named = send(&["@peers", "peer1"]);
+    let everyone = send(&["@peers", "@all"]);
+    let recorded = send(&["@peers"]);
+    role_inbox_event(
+        &group,
+        &path,
+        "runtime.delivery",
+        json!({"actor_id":"peer1","source_event_id":recorded,"state":"failed","retryable":true}),
+    );
+    set("lead"); // Restore exactly the initial roster before the next read.
+    assert_eq!(
+        pending(),
+        [
+            before.clone(),
+            mixed.clone(),
+            named.clone(),
+            everyone.clone(),
+            recorded.clone(),
+        ]
+    );
+
+    let between = send(&["@peers"]);
+    set("peer1");
+    let during_second = send(&["@peers"]);
+    set("sender");
+    let after = send(&["@peers"]);
+    let expected = [
+        before,
+        mixed,
+        named,
+        everyone,
+        recorded.clone(),
+        between,
+        after,
+    ];
+    assert_eq!(pending(), expected);
+
+    let gap = cccc_core::inbox::unclaimed_or_unsubmitted_deliveries(
+        &home,
+        &store.load(group_id).expect("roster"),
+        "peer1",
+        None,
+        40,
+    )
+    .expect("gap");
+    assert_eq!(
+        gap.iter().map(|event| &event.id).collect::<Vec<_>>(),
+        expected.iter().collect::<Vec<_>>()
+    );
+    let status_ids = expected
+        .iter()
+        .chain([&during_first, &during_second])
+        .collect::<Vec<_>>();
+    let result = call(
+        &home,
+        "ledger_statuses",
+        json!({"group_id":group_id,"event_ids":status_ids}),
+    );
+    let statuses = &result.result["statuses"];
+    for id in &expected {
+        assert!(statuses[id]["obligation_status"].get("peer1").is_some());
+    }
+    for id in [&during_first, &during_second] {
+        assert!(statuses[id]["obligation_status"].get("peer1").is_none());
+    }
+    assert_eq!(
+        statuses[&recorded]["obligation_status"]["peer1"]["delivery_state"],
+        "failed"
+    );
+}
+
+#[test]
+fn a_legacy_visibility_edit_does_not_hide_pending_peer_messages() {
+    let (_temp, home, mut group, path) = role_inbox_fixture();
+    let group_id = &group.group_id;
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut helper = cccc_contracts::Actor::new("helper");
+    helper.internal_kind = Some("test-helper".into());
+    group.actors.insert(0, helper);
+    store.save(&group).expect("save legacy roster");
+    call(
+        &home,
+        "group_stop",
+        json!({"group_id":group_id,"by":"user"}),
+    );
+
+    let send = |text| {
+        role_inbox_event(
+            &group,
+            &path,
+            "chat.message",
+            json!({"to":["@peers"],"message_mode":"send","text":text}),
+        )
+        .id
+    };
+    let recorded_tenure = send("while lead was Foreman");
+    let legacy_visibility = |kind| {
+        role_inbox_event(
+            &group,
+            &path,
+            "actor.update",
+            json!({"actor_id":"helper","patch":{"internal_kind":kind}}),
+        );
+    };
+    legacy_visibility(Value::Null);
+    let peer_message = send("while the previously hidden helper was Foreman");
+    legacy_visibility(json!("test-helper"));
+
+    call(
+        &home,
+        "group_set_foreman",
+        json!({"group_id":group_id,"actor_id":"peer1","by":"user"}),
+    );
+    let roster = store.load(group_id).expect("current roster");
+    let pending =
+        cccc_core::inbox::pending_deliveries(&home, &roster, "lead", 40).expect("pending");
+    assert_eq!(
+        pending.iter().map(|event| &event.id).collect::<Vec<_>>(),
+        [&peer_message]
+    );
+
+    let result = call(
+        &home,
+        "ledger_statuses",
+        json!({"group_id":group_id,"event_ids":[recorded_tenure,peer_message]}),
+    );
+    let statuses = &result.result["statuses"];
+    assert!(
+        statuses[&recorded_tenure]["obligation_status"]
+            .get("lead")
+            .is_none()
+    );
+    assert!(
+        statuses[&peer_message]["obligation_status"]
+            .get("lead")
+            .is_some()
+    );
+}
+
+#[test]
+fn accepted_role_sends_keep_their_recipient_rows_after_foreman_changes() {
+    let (_temp, home, group, path) = role_inbox_fixture();
+    let group_id = &group.group_id;
+    call(
+        &home,
+        "group_stop",
+        json!({"group_id":group_id,"by":"user"}),
+    );
+    let send_with_receipt = |selector, actor_id, state| {
+        let source = role_inbox_event(
+            &group,
+            &path,
+            "chat.message",
+            json!({"to":[selector],"message_mode":"send","text":"fixture"}),
+        );
+        role_inbox_event(
+            &group,
+            &path,
+            "runtime.delivery",
+            json!({"actor_id":actor_id,"source_event_id":source.id,"state":state,"retryable":false}),
+        );
+        source.id
+    };
+    let foreman_send = send_with_receipt("@foreman", "lead", "accepted");
+    let peer_send = send_with_receipt("@peers", "peer1", "accepted");
+    let failed_send = send_with_receipt("@foreman", "lead", "failed");
+    call(
+        &home,
+        "group_set_foreman",
+        json!({"group_id":group_id,"actor_id":"peer1","by":"user"}),
+    );
+    let statuses = || {
+        call(
+            &home,
+            "ledger_statuses",
+            json!({"group_id":group_id,"event_ids":[foreman_send,peer_send,failed_send]}),
+        )
+        .result
+    };
+    let result = statuses();
+    let rows = &result["statuses"];
+    assert_eq!(
+        rows[&foreman_send]["obligation_status"]["lead"]["delivery_state"],
+        "accepted"
+    );
+    assert!(
+        rows[&foreman_send]["obligation_status"]
+            .get("peer1")
+            .is_none()
+    );
+    assert_eq!(
+        rows[&peer_send]["obligation_status"]["peer1"]["delivery_state"],
+        "accepted"
+    );
+    assert!(
+        rows[&failed_send]["obligation_status"]
+            .get("lead")
+            .is_none()
+    );
+
+    for operation in ["actor_remove", "actor_add"] {
+        call(
+            &home,
+            operation,
+            json!({"group_id":group_id,"actor_id":"lead","by":"user"}),
+        );
+    }
+    assert!(
+        statuses()["statuses"][&foreman_send]["obligation_status"]
+            .get("lead")
+            .is_none(),
+        "a new registration with the same ID has no historical receipt row"
+    );
 }
 
 #[test]

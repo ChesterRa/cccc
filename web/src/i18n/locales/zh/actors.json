@@ -116,6 +116,8 @@
   "groupRole": "组内角色",
   "groupRoleForeman": "领班",
   "groupRolePeer": "协作者",
+  "setForeman": "设为领班",
+  "setForemanStopFirst": "先停止工作组",
   "foremanRole": "★ 领班",
   "foremanExists": "（已存在）",
   "foremanAlreadyConfigured": "已经有领班了",

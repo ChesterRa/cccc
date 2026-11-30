@@ -116,6 +116,8 @@
   "groupRole": "Group role",
   "groupRoleForeman": "Foreman",
   "groupRolePeer": "Peer",
+  "setForeman": "Make Foreman",
+  "setForemanStopFirst": "Stop Group first",
   "foremanRole": "★ Foreman",
   "foremanExists": "(exists)",
   "foremanAlreadyConfigured": "Foreman already configured",

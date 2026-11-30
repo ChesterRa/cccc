@@ -18,6 +18,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/groups/{group_id}/reset", post(reset))
         .route("/api/v1/groups/{group_id}/start", post(start))
         .route("/api/v1/groups/{group_id}/stop", post(stop))
+        .route("/api/v1/groups/{group_id}/foreman", post(set_foreman))
         .route("/api/v1/groups/{group_id}/state", post(set_state))
         .route("/api/v1/groups/{group_id}/attach", post(attach))
         .route(
@@ -212,6 +213,21 @@ async fn stop(State(state): State<AppState>, Path(group_id): Path<String>) -> Ap
         &state,
         "group_stop",
         object(json!({"group_id":group_id,"by":"user"})),
+    )
+    .await
+}
+/// Makes a visible member the Foreman while the whole Group is stopped. The path names the
+/// Group and the caller is always the user, whatever the body says.
+async fn set_foreman(
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let actor_id = body_object(body)?.remove("actor_id").unwrap_or(Value::Null);
+    call(
+        &state,
+        "group_set_foreman",
+        object(json!({"group_id":group_id,"actor_id":actor_id,"by":"user"})),
     )
     .await
 }

@@ -21,6 +21,7 @@ pub(super) struct DeliveryState {
     generations: HashMap<String, usize>,
     reads: HashMap<String, Vec<(usize, String)>>,
     latest: HashMap<String, HashMap<String, State>>,
+    pub(super) foreman_tenures: ForemanTenures,
 }
 struct Source {
     id: String,
@@ -30,6 +31,7 @@ struct Source {
     mail: bool,
     notification: bool,
     foreman_only: bool,
+    former_foreman_excluded: bool,
     related: Vec<String>,
 }
 struct State {
@@ -68,9 +70,13 @@ impl DeliveryState {
         self.references.extend(Self::reference_ids(event));
     }
     pub fn can_append(&self, event: &Event) -> bool {
-        Self::reference_ids(event)
-            .iter()
-            .all(|id| self.positions.contains_key(id) || self.references.contains(id))
+        // Multiple changes can restore the same roster before the next read.
+        // Rebuild the historical role decisions even if current routing matches.
+        !matches!(event.kind.as_str(), "actor.remove" | "group.foreman_change")
+            && !foreman::legacy_visibility_edit(event)
+            && Self::reference_ids(event)
+                .iter()
+                .all(|id| self.positions.contains_key(id) || self.references.contains(id))
     }
     pub fn note(&mut self, group: &GroupDoc, event: &Event, location: Location) {
         let position = self.next_position;
@@ -121,6 +127,10 @@ impl DeliveryState {
                     mail: !notification && mode == Some("mail"),
                     notification,
                     foreman_only: is_foreman_only_delivery(event),
+                    former_foreman_excluded: self
+                        .foreman_tenures
+                        .former_foreman_at(position)
+                        .is_some_and(|foreman| is_peer_only_delivery(event, foreman)),
                     related: if notification {
                         Self::reference_ids(event)
                     } else {
@@ -299,6 +309,12 @@ impl DeliveryState {
                     || (failed && retryable == Some(false))
                     || (external_session && failed && !retry)
                     || (source.mail && state != "claimed" && !retry)
+                {
+                    return false;
+                }
+                if state.is_empty()
+                    && source.former_foreman_excluded
+                    && self.foreman_tenures.former_foreman_at(source.position) == Some(actor)
                 {
                     return false;
                 }

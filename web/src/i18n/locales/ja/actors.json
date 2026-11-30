@@ -116,6 +116,8 @@
   "groupRole": "グループ内ロール",
   "groupRoleForeman": "フォアマン",
   "groupRolePeer": "ピア",
+  "setForeman": "フォアマンにする",
+  "setForemanStopFirst": "先にグループを停止してください",
   "foremanRole": "★ フォアマン",
   "foremanExists": "（追加済み）",
   "foremanAlreadyConfigured": "フォアマンは設定済みです",

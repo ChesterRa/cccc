@@ -4602,6 +4602,34 @@ Result:
 runtime operations; it is not an exhaustive list of the Group's actors. The
 `group.stop` event is appended to the ledger, not returned in this result.
 
+#### `group_set_foreman`
+
+Set the Foreman of a stopped Group. The caller must explicitly identify the
+user. No runtime is started or stopped. The target must be a visible member.
+CCCC must be able to verify that all members are stopped, including disabled
+members.
+An attached external session may remain open while the Group is stopped.
+
+Args:
+```ts
+{ group_id: string; actor_id: string; by: "user" }
+```
+
+Result:
+```ts
+{ group_id: string; previous_foreman_id: string; foreman_id: string; changed: boolean }
+```
+
+The target moves to the first visible position. All other members retain their
+relative order and generation. Choosing the current Foreman returns
+`changed:false` without writing a Group or ledger change. A different
+Foreman requires a `group.foreman_change` event. If that append fails, the
+daemon rolls back the roster change.
+
+`group_not_stopped` means the Group is not stopped or its runtimes cannot be
+confirmed stopped. `invalid_foreman_target` means the ID does not identify a
+visible member. Non-user callers receive `permission_denied`.
+
 ### 8.4 Actors
 
 #### `actor_list`
@@ -4805,6 +4833,9 @@ Patch keys used by CCCC v0.4.x include:
 - Environment (use with care): `env`
 - Capability startup baseline: `capability_autoload`
 
+`internal_kind` is immutable for an existing Actor. Echoing its current value
+is accepted.
+
 `model_label` is declared metadata only. Absence means undeclared, not a detected
 or default model. It neither configures launch nor verifies the serving model;
 updating/clearing it does not restart the Actor or change launch settings. The
@@ -4858,7 +4889,7 @@ Args:
 ```
 
 Notes:
-- A foreman MAY remove a peer but MUST NOT remove itself; a peer MAY remove itself. User and system removal remain allowed. In CCCC, the first visible Actor is the foreman, so removing it promotes the next visible Actor, if any. The daemon emits `group.foreman_change` with `{from: actor_id, to: successor_id | null}` after the committed removal; the actor list remains the authority for role selection.
+- A foreman MAY remove a peer but MUST NOT remove itself; a peer MAY remove itself. User and system removal remain allowed. In CCCC, the first visible Actor is the Foreman, so removing it promotes the next visible Actor, if any. The daemon records `group.foreman_change` with `{from: actor_id, to: successor_id | null}` after committing a removal that changes the role. The actor list remains the authority for current role selection.
 - Planned and active tasks clear `assignee` and/or `handoff_to` when the corresponding field names the removed Actor, preserving their status, content and references to other Actors. Finished and archived task references remain historical. The removed Actor's existing `agent_state` is cleared through `agent_state.clear` (both `hot` and `warm`), so its working context does not carry into a later registration with the same ID. The cleanup is recorded as `context.sync`; failure of this post-commit cleanup is logged without undoing the Actor removal.
 - After `actor.remove` is committed, the daemon cancels this Group's open local reply requests from the removed Actor ID as specified in CCCS §6.3. Each `chat.reply_request.cancelled` is written by `system` with `source_event_id`, `reason: "requester_removed"` and `actor_id`. The result reports the number of recorded cancellations and the number of cleanup failures. Failure to read the requests counts as one cleanup failure. The daemon logs failures and continues processing other requests after a failed write. Cleanup failure does not undo the committed removal.
 - Removing an actor ends that actor id's current generation. Actor-generation-scoped browser target, bootstrap, delivery receipt, delivery preference, and persisted runner/turn state MUST be retired before the operation reports success. A shared provider login profile MAY remain.
@@ -7090,8 +7121,11 @@ Automatic catch-up for a Foreman-only Send or an undirected Foreman-only
 notification follows the closure rule in CCCS §6.5, including rechecking the
 receipt when claiming a source. For a Send closed by another member,
 `ledger_statuses` omits the current Foreman from the delivery rows until that
-member has its own receipt. The role selector still resolves against the
-current roster for history, Mail and explicit `message_deliver` requests.
+member has its own receipt. For role-addressed Sends, known `accepted`
+delivery rows for visible members of the same generation remain in
+`ledger_statuses` when the members change roles. The role selector still
+resolves against the current roster for history, Mail and explicit
+`message_deliver` requests.
 Recovery MUST interpret a same-generation legacy `chat.read.event_id` as an
 inclusive ledger watermark for that actor, not as a per-event receipt. It MUST
 use the furthest valid referenced ledger position and exclude each legacy

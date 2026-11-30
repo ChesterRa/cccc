@@ -818,11 +818,22 @@ To reduce implementation burden, CCCS v1 MAY be implemented in profiles:
 ### 13.2 Management Profile (optional)
 - `group.*`, `actor.*`
 
-CCCC emits `group.foreman_change` after removal of the current foreman, with
-`data.from` naming the removed Actor and `data.to` naming its successor or
-`null` when none remain. `by` retains the removal's principal. This is a
-management notification of the committed membership change, not an independent
-role assignment; consumers derive current roles from the Group's Actor list.
+CCCC emits `group.foreman_change` after removal of the current Foreman or when
+the user sets a different Foreman in a stopped Group. `data.from` names the
+previous Foreman and `data.to` names the successor or is `null` if a removal
+leaves no successor. `by` identifies the principal who made the change.
+Consumers derive current roles from the Group's Actor list.
+
+For automatic Send delivery and ordinary undirected notifications, an Actor
+who now matches only `@peers` MUST be skipped if the source was appended during
+that Actor's recorded Foreman tenure and it has no own delivery receipt. A
+source also addressed to `@foreman`, `@all` or the Actor's ID retains its
+ordinary delivery. Send recipient status follows the same rule. A Send
+addressed by role still shows an `accepted` receipt for a visible member of
+the same generation whose current role no longer matches the address. Mail,
+history and explicit delivery continue to resolve the current role.
+A legacy visibility edit with no recorded succession ends the last confirmed
+tenure. An uncertain interval does not suppress delivery.
 
 ### 13.3 Context Profile (optional)
 - `context.sync` (implementation-defined ops)

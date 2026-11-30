@@ -178,7 +178,7 @@ pub(super) fn open_local_requests_by_actor(
             .into_iter()
             .filter(|event| !cancellations.contains_key(&event.id))
             .filter(|event| {
-                let actors = actor_recipients(&group, positions, actor_generations, event);
+                let actors = actor_recipients(&group, positions, actor_generations, event, None);
                 let answers = replies.get(&event.id);
                 obligation_recipients(event, actors)
                     .into_iter()
@@ -217,6 +217,7 @@ struct StatusSnapshot<'a> {
     cancellation_positions: CancellationPositions,
     connect_receipts: HashMap<String, Value>,
     retired_bridge: HashSet<String>,
+    foreman_tenures: std::cell::OnceCell<inbox::ForemanTenures>,
 }
 
 impl StatusSnapshot<'_> {
@@ -266,6 +267,7 @@ impl StatusSnapshot<'_> {
                 cancellation_positions,
                 connect_receipts,
                 retired_bridge,
+                foreman_tenures: std::cell::OnceCell::new(),
             })
         })
         .map_err(OpError::io)
@@ -283,8 +285,26 @@ impl StatusSnapshot<'_> {
     }
 
     fn status(&self, event: &Event) -> Value {
-        let recipients =
-            actor_recipients(&self.group, self.positions, self.actor_generations, event);
+        let delivery = self.delivery_statuses.get(&event.id);
+        let role_send_receipts = delivery.filter(|_| {
+            event.data.get("message_mode").and_then(Value::as_str) == Some("send")
+                && event
+                    .data
+                    .get("to")
+                    .and_then(Value::as_array)
+                    .is_some_and(|to| {
+                        to.iter().any(|recipient| {
+                            matches!(recipient.as_str(), Some("@foreman" | "@peers"))
+                        })
+                    })
+        });
+        let recipients = actor_recipients(
+            &self.group,
+            self.positions,
+            self.actor_generations,
+            event,
+            role_send_receipts,
+        );
         let mut status = Map::new();
         if self.retired_bridge.contains(&event.id)
             || cccc_core::group_bridge_retirement::is_retired_message(event)
@@ -340,7 +360,20 @@ impl StatusSnapshot<'_> {
             event.data.get("message_mode").and_then(Value::as_str) == Some("request_reply");
         let replies = self.reply_positions.get(&event.id);
         let cancellation = self.cancellation_positions.get(&event.id).copied();
-        let delivery = self.delivery_statuses.get(&event.id);
+        obligation_recipients.retain(|actor_id| {
+            if delivery.is_some_and(|records| records.contains_key(actor_id))
+                || !inbox::is_peer_only_delivery(event, actor_id)
+            {
+                return true;
+            }
+            let Some(&position) = self.positions.get(&event.id) else {
+                return true;
+            };
+            self.foreman_tenures
+                .get_or_init(|| inbox::ForemanTenures::from_events(self.events))
+                .former_foreman_at(position)
+                != Some(actor_id.as_str())
+        });
         if inbox::is_foreman_only_delivery(event)
             && let Some(delivery) = delivery
             && delivery
@@ -548,6 +581,7 @@ fn actor_recipients(
     positions: &HashMap<String, usize>,
     actor_generations: &HashMap<String, usize>,
     event: &Event,
+    role_send_receipts: Option<&HashMap<String, DeliveryStatus>>,
 ) -> Vec<String> {
     actors::visible(group)
         .filter(|actor| actor.id != event.by)
@@ -555,7 +589,12 @@ fn actor_recipients(
             inbox::actor_generation_contains(actor_generations, positions, &actor.id, event)
                 .unwrap_or_else(|| actor.created_at.is_empty() || actor.created_at <= event.ts)
         })
-        .filter(|actor| inbox::is_for_actor(group, event, &actor.id))
+        .filter(|actor| {
+            inbox::is_for_actor(group, event, &actor.id)
+                || role_send_receipts
+                    .and_then(|receipts| receipts.get(&actor.id))
+                    .is_some_and(|receipt| receipt.state == "accepted")
+        })
         .map(|actor| actor.id.clone())
         .collect()
 }

@@ -45,6 +45,8 @@
   "help": "帮助",
   "noResults": "无匹配结果",
   "daemonErrors": {
+    "group_not_stopped": "只有工作组已停止、没有成员在运行时才能更换领班（{{code}}）。",
+    "invalid_foreman_target": "这个成员不能当领班，请选本组里显示的成员（{{code}}）。",
     "delivery_in_progress": "已经在投递中，不用再点；结果会在收件人状态里更新（{{code}}）。",
     "delivery_ambiguous": "消息可能已经送到。先看成员终端或等回复；需要再发时，重新打开收件人状态，再用「仍然重试」（{{code}}）。",
     "already_delivered": "这条消息已交给 Runtime，不用再发（{{code}}）。",

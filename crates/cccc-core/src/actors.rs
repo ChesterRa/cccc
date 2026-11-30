@@ -1,6 +1,6 @@
 use cccc_contracts::{Actor, ActorRole, utc_now};
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io;
 
 use crate::GroupDoc;
@@ -346,25 +346,6 @@ pub fn retire_web_model_browser_target(
         .as_object_mut()
         .ok_or_else(|| io::Error::other("web_model_browser_targets must be an object"))?;
     Ok(targets.remove(actor_id))
-}
-
-pub fn reorder(group: &mut GroupDoc, ids: &[String]) -> io::Result<Vec<Actor>> {
-    let visible_ids: BTreeSet<_> = visible(group).map(|actor| actor.id.clone()).collect();
-    let requested: BTreeSet<_> = ids.iter().cloned().collect();
-    if visible_ids != requested || requested.len() != ids.len() {
-        return Err(io::Error::other(
-            "actor_ids must include every visible actor exactly once",
-        ));
-    }
-    let mut by_id: BTreeMap<_, _> = group
-        .actors
-        .drain(..)
-        .map(|actor| (actor.id.clone(), actor))
-        .collect();
-    let mut ordered: Vec<_> = ids.iter().filter_map(|id| by_id.remove(id)).collect();
-    ordered.extend(by_id.into_values());
-    group.actors.clone_from(&ordered);
-    Ok(ordered)
 }
 
 pub fn resolve_recipients(group: &GroupDoc, tokens: &[String]) -> io::Result<Vec<String>> {

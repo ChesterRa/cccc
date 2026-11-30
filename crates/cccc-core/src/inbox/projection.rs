@@ -115,9 +115,12 @@ impl Projection {
         // Discover historical references before reducing their source records.
         // Both passes use the same identities and byte bounds, with no writer
         // lock. Only the rotating active file needs a pinned descriptor.
+        let mut position = 0;
         snapshot.visit(&[], |event, _| {
             result.notices.remember_references(&event);
             result.deliveries.remember_references(&event);
+            result.deliveries.foreman_tenures.note(&event, position);
+            position += 1;
             ControlFlow::Continue(())
         })?;
         result.offsets = snapshot.visit(&[], |event, location| {

@@ -1583,6 +1583,20 @@ export async function stopGroup(groupId: string) {
   );
 }
 
+/** Makes a visible member the Foreman; the daemon accepts it only while the whole Group is stopped. */
+export async function setGroupForeman(groupId: string, actorId: string) {
+  clearActorsReadOnlyRequest(groupId);
+  return apiJson<{
+    group_id: string;
+    previous_foreman_id: string;
+    foreman_id: string;
+    changed: boolean;
+  }>(`/api/v1/groups/${encodeURIComponent(groupId)}/foreman`, {
+    method: "POST",
+    body: JSON.stringify({ actor_id: actorId }),
+  });
+}
+
 export async function setGroupState(groupId: string, state: "active" | "idle" | "paused") {
   clearActorsReadOnlyRequest(groupId);
   clearGroupsReadRequest();

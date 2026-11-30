@@ -740,6 +740,26 @@ export function useAppModalActorActions(args: {
     }
   };
 
+  // The daemon accepts this only while the whole Group is stopped. The open draft is kept;
+  // only the role shown in the editor changes, and the member order comes from the refresh.
+  const handleSetEditActorForeman = async () => {
+    if (!selectedGroupId || !editingActor) return;
+    const groupId = selectedGroupId;
+    const actor = editingActor;
+    const visit = editActorVisitRef.current;
+    const isCurrentEdit = () =>
+      editActorVisitRef.current === visit && useGroupStore.getState().selectedGroupId === groupId;
+    setBusy("actor-update");
+    try {
+      const response = await api.setGroupForeman(groupId, actor.id);
+      if (!response.ok) throw new Error(formatDaemonError(response.error));
+      if (isCurrentEdit()) setEditingActor({ ...actor, role: "foreman" });
+      await refreshActors(groupId);
+    } finally {
+      if (useUIStore.getState().busy === "actor-update") setBusy("");
+    }
+  };
+
   useEffect(() => {
     if (!editingActorId || !selectedGroupId) return;
     void loadEditingActorNotes(selectedGroupId, editingActorId);
@@ -1188,6 +1208,7 @@ export function useAppModalActorActions(args: {
     handleSaveEditActorOnly,
     handleSaveEditActorAndRestart,
     handleSaveEditActorBasics,
+    handleSetEditActorForeman,
     handleSaveEditActorAsProfile,
     handleAddActor,
     handleSaveNewActorAsProfile,

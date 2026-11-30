@@ -207,6 +207,10 @@ export interface EditActorConfigProps extends ActorConfigBaseProps {
   onSave: (payload: EditActorSavePayload) => Promise<void>;
   onSaveAndRestart: (payload: EditActorSavePayload) => Promise<void>;
   onSaveBasics?: () => Promise<void>;
+  /** Makes this member the Foreman. Offered for a saved peer only. */
+  onSetForeman?: () => Promise<void>;
+  /** Why the Foreman cannot be changed now; the key stays visible with this hover tip. */
+  setForemanBlockedReason?: string;
   linkedProfileId?: string;
   linkedProfileScope?: "global" | "user";
   linkedProfileOwner?: string;
@@ -1213,6 +1217,8 @@ function EditActorConfigModal({
   onSave,
   onSaveAndRestart,
   onSaveBasics,
+  onSetForeman,
+  setForemanBlockedReason,
   linkedProfileId,
   linkedProfileScope,
   linkedProfileOwner,
@@ -2167,6 +2173,7 @@ function EditActorConfigModal({
     normalizedGroupRole === "foreman"
       ? t("groupRoleForeman", { defaultValue: "Foreman" })
       : t("groupRolePeer", { defaultValue: "Peer" });
+  const setForemanBlocked = Boolean(setForemanBlockedReason) || busy === "actor-update";
   const switchVisit = avatarVisitRef.current;
   const renderSwitchControls = (targetKind: "native" | "managed" | "web") =>
     savedActor && canSwitch ? (
@@ -2408,6 +2415,31 @@ function EditActorConfigModal({
                     <span className={groupRoleBadgeClass(normalizedGroupRole)} data-role-badge>
                       {groupRoleLabel}
                     </span>
+                    {normalizedGroupRole === "peer" && savedActor && onSetForeman ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        data-set-foreman
+                        aria-disabled={setForemanBlocked || undefined}
+                        title={setForemanBlockedReason}
+                        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                        onClick={
+                          setForemanBlocked
+                            ? undefined
+                            : () => {
+                                setSecretsError("");
+                                void onSetForeman().catch((error: unknown) =>
+                                  setSecretsError(
+                                    error instanceof Error ? error.message : t("saveFailed"),
+                                  ),
+                                );
+                              }
+                        }
+                      >
+                        {t("setForeman", { defaultValue: "Make Foreman" })}
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
               </div>

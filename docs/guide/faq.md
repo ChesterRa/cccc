@@ -250,7 +250,7 @@ See [Supported Runtimes](runtimes.md) for setup details and runtime modes.
 
 ### What's the difference between Foreman and Peer?
 
-- **Foreman**: The first agent in the Group's member order, whether or not it is running. Coordinates work, receives system notifications, can manage other agents. The role follows that order; there is no control for reassigning it manually.
+- **Foreman**: The first agent in the Group's member order, whether or not it is running. Coordinates work, receives system notifications, can manage other agents. To make another member the Foreman, stop the whole Group, open that member's settings and choose **Make Foreman**; the member moves to the front of the order. A message sent only to the Foreman is not automatically delivered to the new Foreman when the previous one already received it, and messages sent only to Peers while the previous Foreman held the role are not automatically delivered to it afterwards.
 - **Peer**: Independent expert. Has their own judgment, can only manage themselves.
 
 ### How do I add a custom agent?

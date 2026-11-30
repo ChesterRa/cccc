@@ -250,6 +250,16 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .iter()
         .find(|actor| actor.id == actor_id)
         .ok_or_else(|| OpError::new("actor_not_found", "actor not found"))?;
+    // Accept an echoed classification without recording a visibility edit.
+    if patch
+        .remove("internal_kind")
+        .is_some_and(|value| value != json!(current.internal_kind))
+    {
+        return Err(OpError::new(
+            "unsupported_field",
+            "The internal_kind of an existing Group member cannot be changed",
+        ));
+    }
     let original_actor = current.clone();
     let profile_reference_patched = !current.profile_id.is_empty()
         && (patch.contains_key("profile_scope") || patch.contains_key("profile_owner"));

@@ -45,6 +45,8 @@
   "help": "Help",
   "noResults": "No matching results",
   "daemonErrors": {
+    "group_not_stopped": "The Foreman can change only while the Group is stopped and no member is running ({{code}}).",
+    "invalid_foreman_target": "This member cannot be the Foreman. Choose a member shown in this Group ({{code}}).",
     "delivery_in_progress": "Delivery is already in progress. No need to send again; recipient status will update when it finishes ({{code}}).",
     "delivery_ambiguous": "Delivery may already have occurred. Check the member's terminal or wait for a reply; if you need to send it again, reopen recipient status and use \"Retry anyway\" ({{code}}).",
     "already_delivered": "This message was already handed to the runtime. No need to send it again ({{code}}).",

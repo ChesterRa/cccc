@@ -27,7 +27,7 @@ import { formatGroupSettingsUpdateError } from "../utils/groupSettingsErrors";
 import { formatDaemonError } from "../utils/daemonErrorText";
 import { appendQuotedOriginalPerspective, getMessageInsight } from "../utils/messagePerspective";
 import { installedRuntimeFor } from "../utils/installedRuntime";
-import { sameActorConfiguration } from "../utils/actorIdentity";
+import { actorGenerationIdentity, sameActorConfiguration } from "../utils/actorIdentity";
 import { projectCrossGroupRecipients, projectMessageMode } from "../utils/crossGroupRecipients";
 import { CHET_NAME, CHET_PRINCIPAL } from "../utils/chetIdentity";
 import { hasPendingActorSwitch } from "../features/runtimeSwitch/runtimeSwitchState";
@@ -430,6 +430,7 @@ export function AppModals({
     handleSaveEditActorOnly,
     handleSaveEditActorAndRestart,
     handleSaveEditActorBasics,
+    handleSetEditActorForeman,
     handleSaveEditActorAsProfile,
     handleAddActor,
     handleSaveNewActorAsProfile,
@@ -590,6 +591,19 @@ export function AppModals({
     return group?.runtime_status?.available === false ? null : (group?.running ?? false);
   });
   const hasForeman = actors.some((a) => a.role === "foreman");
+  // The editor keeps its draft while the member list refreshes, so the Group role comes
+  // from the current list and not from the copy taken when the editor opened. A member
+  // removed and added again under the same ID is someone else: no role change for it here.
+  const editingGeneration = editingActor ? actorGenerationIdentity(editingActor) : undefined;
+  const editingRosterActor = editingGeneration
+    ? actors.find(
+        (actor) =>
+          actor.id === editingActor?.id && actorGenerationIdentity(actor) === editingGeneration,
+      )
+    : undefined;
+  // Every listed member, disabled ones included, must be seen stopped; the daemon checks
+  // again, internal members included.
+  const membersSeenStopped = actors.length > 0 && actors.every((a) => a.running === false);
 
   // Compute messageMeta for RecipientsModal (moved from App.tsx)
   const messageMetaEvent = useMemo(() => {
@@ -1681,7 +1695,7 @@ export function AppModals({
           groupDoc?.group_id === selectedGroupId ? handleActorScopeAttached : undefined
         }
         actorId={editingActor?.id || ""}
-        groupRole={editingActor?.role || "peer"}
+        groupRole={editingRosterActor?.role || editingActor?.role || "peer"}
         avatarUrl={editingActor?.avatar_url || undefined}
         avatarBadge={editingActor?.avatar_badge || undefined}
         hasCustomAvatar={!!editingActor?.has_custom_avatar}
@@ -1706,6 +1720,15 @@ export function AppModals({
         onSave={handleSaveEditActorOnly}
         onSaveAndRestart={handleSaveEditActorAndRestart}
         onSaveBasics={handleSaveEditActorBasics}
+        onSetForeman={editingRosterActor ? handleSetEditActorForeman : undefined}
+        setForemanBlockedReason={
+          groupDoc?.group_id === selectedGroupId &&
+          groupDoc?.state === "stopped" &&
+          groupDoc.running === false &&
+          membersSeenStopped
+            ? undefined
+            : t("actors:setForemanStopFirst")
+        }
         linkedProfileId={String(editingActor?.profile_id || "") || undefined}
         linkedProfileScope={
           (String(editingActor?.profile_scope || "global").trim() || "global") as "global" | "user"

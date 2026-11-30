@@ -349,7 +349,13 @@ export function shouldIncrementUnread(
 /**
  * Event kinds that should trigger actor refresh.
  */
-const ACTOR_READONLY_REFRESH_EVENTS = new Set(["group.start", "group.stop", "group.set_state"]);
+// A Foreman change reorders the members and changes their roles.
+const ACTOR_READONLY_REFRESH_EVENTS = new Set([
+  "group.start",
+  "group.stop",
+  "group.set_state",
+  "group.foreman_change",
+]);
 
 const ACTOR_UNREAD_REFRESH_EVENTS = new Set(["mail.read"]);
 

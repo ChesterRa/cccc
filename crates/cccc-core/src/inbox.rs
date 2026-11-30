@@ -14,8 +14,11 @@ use crate::ledger;
 use crate::{GroupDoc, GroupStore, HomeLayout};
 
 mod deliveries;
+mod foreman;
 mod notices;
 pub(crate) mod projection;
+
+pub use foreman::ForemanTenures;
 
 const MAIL_CURSOR_SCHEMA: u64 = 1;
 const PENDING_READ_SCHEMA: u64 = 1;
@@ -419,17 +422,20 @@ fn direct_notification_target(event: &Event) -> Option<&str> {
     })
 }
 
-/// Identifies deliveries addressed only to the Foreman role. Explicit
-/// notification targets take precedence over the role selectors.
-pub fn is_foreman_only_delivery(event: &Event) -> bool {
-    let eligible = match event.kind.as_str() {
+fn role_delivery_source(event: &Event) -> bool {
+    match event.kind.as_str() {
         "chat.message" => event.data.get("message_mode").and_then(Value::as_str) == Some("send"),
         "system.notify" => {
             !is_targeted_prompt(event) && direct_notification_target(event).is_none()
         }
         _ => false,
-    };
-    eligible
+    }
+}
+
+/// Identifies deliveries addressed only to the Foreman role. Explicit
+/// notification targets take precedence over the role selectors.
+pub fn is_foreman_only_delivery(event: &Event) -> bool {
+    role_delivery_source(event)
         && event
             .data
             .get("to")
@@ -439,6 +445,28 @@ pub fn is_foreman_only_delivery(event: &Event) -> bool {
                     && to
                         .iter()
                         .all(|recipient| recipient.as_str() == Some("@foreman"))
+            })
+}
+
+/// A current Peer reached only by the Peer selector would not have been
+/// addressed during its Foreman tenure. Mixed role broadcasts cover both roles.
+pub fn is_peer_only_delivery(event: &Event, actor: &str) -> bool {
+    role_delivery_source(event)
+        && event
+            .data
+            .get("to")
+            .and_then(Value::as_array)
+            .is_some_and(|to| {
+                let mut peers = false;
+                for recipient in to.iter().filter_map(Value::as_str) {
+                    match recipient {
+                        "@peers" => peers = true,
+                        "@foreman" | "@all" => return false,
+                        id if id == actor => return false,
+                        _ => {}
+                    }
+                }
+                peers
             })
 }
 
