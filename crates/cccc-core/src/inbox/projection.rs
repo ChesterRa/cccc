@@ -580,6 +580,20 @@ pub(super) fn delivery_states(
     })
 }
 
+pub(super) fn foreman_delivery_closed_elsewhere(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &str,
+    source: &str,
+) -> io::Result<bool> {
+    let state = load(home, &group.group_id)?;
+    with_projection(home, group, &[], &state, |projection, _| {
+        Ok(projection
+            .deliveries
+            .foreman_closed_elsewhere(actor, source))
+    })
+}
+
 pub(super) fn latest_delivery_receipt(
     home: &HomeLayout,
     group: &GroupDoc,

@@ -114,7 +114,7 @@ struct DeliveryStatus {
     reason: String,
     reason_code: Option<String>,
     evidence: Option<DeliveryEvidence>,
-    retryable: bool,
+    retryable: Option<bool>,
 }
 
 /// By source event and recipient: the latest durable delivery record.
@@ -335,12 +335,22 @@ impl StatusSnapshot<'_> {
             return Value::Object(status);
         }
 
-        let obligation_recipients = obligation_recipients(event, recipients);
+        let mut obligation_recipients = obligation_recipients(event, recipients);
         let reply_requested =
             event.data.get("message_mode").and_then(Value::as_str) == Some("request_reply");
         let replies = self.reply_positions.get(&event.id);
         let cancellation = self.cancellation_positions.get(&event.id).copied();
         let delivery = self.delivery_statuses.get(&event.id);
+        if inbox::is_foreman_only_delivery(event)
+            && let Some(delivery) = delivery
+            && delivery
+                .values()
+                .any(|record| inbox::foreman_delivery_closed(&record.state, record.retryable))
+        {
+            // The current Foreman only has a delivery row if an attempt was
+            // made for that member. Mail's per-member read status is separate.
+            obligation_recipients.retain(|actor_id| delivery.contains_key(actor_id));
+        }
         if reply_requested && obligation_recipients.iter().any(|id| id == "user") {
             let user_reply = replies.and_then(|actors| actors.get("user")).copied();
             status.insert(
@@ -400,7 +410,7 @@ impl StatusSnapshot<'_> {
             return None;
         }
         let not_submitted = match delivery {
-            Some(record) if record.state == "failed" && record.retryable => true,
+            Some(record) if record.state == "failed" && record.retryable == Some(true) => true,
             Some(_) => return None,
             None if mail => return None,
             None => false,
@@ -641,7 +651,7 @@ fn collect_message_outcomes_from<'a>(
                 } else {
                     None
                 },
-                retryable: event.data.get("retryable").and_then(Value::as_bool) == Some(true),
+                retryable: event.data.get("retryable").and_then(Value::as_bool),
             };
             deliveries
                 .entry(source_event_id.to_owned())

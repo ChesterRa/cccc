@@ -285,7 +285,7 @@ pub(super) fn apply_group(home: &HomeLayout, group: &GroupDoc, prepared: Vec<Pre
                 let Ok(slot) = DeliverySlot::reserve(&group.group_id, &actor.id, &event.id) else {
                     return false;
                 };
-                match apply_gap_claim(home, group, actor, &event.id, transport, claim) {
+                match apply_gap_claim(home, group, actor, &event, transport, claim) {
                     Ok(true) => matches!(
                         offer_delivery(home, group, actor, &event, transport, true, Some(slot)),
                         Offer::Queued
@@ -353,7 +353,7 @@ mod tests {
                 .expect("message data")
                 .clone();
             ledger::append(&path, &event).expect("append source message");
-            event.id
+            event
         };
         let receipt = |source: &str, outcome| {
             append_state(
@@ -369,7 +369,7 @@ mod tests {
         };
         source(); // Never dispatched, but outside this gap.
         let first = source();
-        receipt(&first, DeliveryOutcome::Claimed);
+        receipt(&first.id, DeliveryOutcome::Claimed);
         for outcome in [
             DeliveryOutcome::Accepted(None),
             DeliveryOutcome::Ambiguous("unknown"),
@@ -377,11 +377,11 @@ mod tests {
             DeliveryOutcome::Failed("ordinary failure"),
             DeliveryOutcome::RetriesExhausted("retries used up"),
         ] {
-            receipt(&source(), outcome);
+            receipt(&source().id, outcome);
         }
         let unsubmitted = source();
-        receipt(&unsubmitted, DeliveryOutcome::Claimed);
-        receipt(&unsubmitted, DeliveryOutcome::Unsubmitted("not written"));
+        receipt(&unsubmitted.id, DeliveryOutcome::Claimed);
+        receipt(&unsubmitted.id, DeliveryOutcome::Unsubmitted("not written"));
         let last = source();
         source(); // A later send has its own outcome.
         let page = |limit| {
@@ -389,7 +389,7 @@ mod tests {
                 &home,
                 &group,
                 &actor.id,
-                Some((&first, &last)),
+                Some((&first.id, &last.id)),
                 limit,
             )
             .expect("read eligible gap page")
@@ -400,7 +400,7 @@ mod tests {
                 .iter()
                 .map(|event| event.id.as_str())
                 .collect::<Vec<_>>(),
-            vec![unsubmitted.as_str(), last.as_str()]
+            vec![unsubmitted.id.as_str(), last.id.as_str()]
         );
         assert!(
             claim_unclaimed_or_unsubmitted(&home, &group, &actor, &unsubmitted, "pty")
@@ -415,7 +415,7 @@ mod tests {
             DeliveryOutcome::Accepted(None),
         ] {
             let control = source();
-            receipt(&control, outcome);
+            receipt(&control.id, outcome);
             assert!(
                 !claim_unclaimed_or_unsubmitted(&home, &group, &actor, &control, "pty")
                     .expect("recheck non-retryable claim"),
@@ -423,7 +423,7 @@ mod tests {
             );
         }
         // Finalizing `last` before claim also prevents duplicate claiming.
-        receipt(&last, DeliveryOutcome::Failed("ordinary failure"));
+        receipt(&last.id, DeliveryOutcome::Failed("ordinary failure"));
         assert!(
             !claim_unclaimed_or_unsubmitted(&home, &group, &actor, &last, "pty")
                 .expect("recheck claim")

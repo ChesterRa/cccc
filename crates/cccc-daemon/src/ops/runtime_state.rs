@@ -474,8 +474,8 @@ pub(super) fn wait_next_turn(home: &HomeLayout, request: &DaemonRequest) -> OpRe
             messages.push(event);
             continue;
         }
-        match crate::ops::runtime_delivery::claim(
-            home, &group, actor, &event.id, &transport, false,
+        match crate::ops::runtime_delivery::claim_pending(
+            home, &group, actor, &event, &transport, false,
         )? {
             crate::ops::runtime_delivery::ClaimResult::Claimed => messages.push(event),
             crate::ops::runtime_delivery::ClaimResult::Terminal(_) => {}

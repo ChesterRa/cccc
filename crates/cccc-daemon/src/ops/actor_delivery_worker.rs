@@ -639,42 +639,25 @@ fn process_external_batch(
                 return defer_external_job(job);
             }
             Err(super::local_sessions::PreflightError::Rejected(reason)) => {
-                // No external I/O is possible for this payload. Settle before
-                // claiming, but do not replace another attempt's durable claim
-                // or terminal evidence with a newly rendered preflight failure.
-                if !job.claimed {
-                    match super::runtime_delivery::latest_state(
-                        &job.home,
-                        &group.group_id,
-                        &actor.id,
-                        &job.event.id,
-                    ) {
-                        Ok(Some((state, _)))
-                            if matches!(
-                                state.as_str(),
-                                "claimed" | "accepted" | "ambiguous" | "withdrawn"
-                            ) =>
-                        {
-                            super::actor_delivery::release_in_flight(job);
-                            jobs.remove(0);
-                            continue;
-                        }
-                        Err(_) => return BatchOutcome::Retry,
-                        _ => {}
-                    }
+                match super::actor_delivery::finish_native_before_submit_failure(
+                    job,
+                    &group,
+                    reason.into(),
+                ) {
+                    Ok(true) => tell_sender(job, false),
+                    Ok(false) => {}
+                    Err(_) => return BatchOutcome::Retry,
                 }
-                finish_job(job, CompletedDelivery::Failed(reason.into()));
-                tell_sender(job, false);
                 jobs.remove(0);
                 continue;
             }
         }
         if !job.claimed {
-            match super::runtime_delivery::claim(
+            match super::runtime_delivery::claim_pending(
                 &job.home,
                 &group,
                 actor,
-                &job.event.id,
+                &job.event,
                 "local_session",
                 false,
             ) {

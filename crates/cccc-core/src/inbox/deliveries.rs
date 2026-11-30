@@ -29,6 +29,7 @@ struct Source {
     recipients: Vec<usize>,
     mail: bool,
     notification: bool,
+    foreman_only: bool,
     related: Vec<String>,
 }
 struct State {
@@ -119,6 +120,7 @@ impl DeliveryState {
                     recipients,
                     mail: !notification && mode == Some("mail"),
                     notification,
+                    foreman_only: is_foreman_only_delivery(event),
                     related: if notification {
                         Self::reference_ids(event)
                     } else {
@@ -190,6 +192,25 @@ impl DeliveryState {
             .get(actor)?
             .get(source)
             .map(|state| state.location)
+    }
+    pub fn foreman_closed_elsewhere(&self, actor: &str, source: &str) -> bool {
+        // An existing attempt for this recipient, including an explicit
+        // handoff, keeps its normal delivery rules.
+        if self
+            .latest
+            .get(actor)
+            .and_then(|states| states.get(source))
+            .is_some_and(|state| state.pending.is_some())
+        {
+            return false;
+        }
+        self.latest.iter().any(|(other, states)| {
+            other != actor
+                && states
+                    .get(source)
+                    .and_then(|state| state.pending.as_ref())
+                    .is_some_and(|(state, _, retryable)| foreman_delivery_closed(state, *retryable))
+        })
     }
     /// Whether the actor's current delivery of this source failed after using
     /// up its automatic retries, so that only an explicit request may retry it.
@@ -292,7 +313,7 @@ impl DeliveryState {
                 {
                     return false;
                 }
-                true
+                !source.foreman_only || !self.foreman_closed_elsewhere(actor, &source.id)
             })
             .take(limit.max(1))
             .map(|source| source.location)

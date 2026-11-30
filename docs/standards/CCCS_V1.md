@@ -533,6 +533,14 @@ data: {
   established that no external submission occurred. It is terminal and MUST NOT
   be automatically retried. A claim without its active projection is not proof
   of non-submission; uncertain external I/O remains `ambiguous`.
+- For a Send addressed only to `@foreman` (counting repeated selectors once),
+  or an ordinary notification with that audience and no direct target, the
+  current Foreman's first automatic delivery MUST be skipped if another Actor's
+  latest receipt for that source is `accepted`, `ambiguous`, `withdrawn`, or
+  `failed` with `retryable=false`. Automatic candidate selection and claim
+  MUST both observe this rule. An existing receipt for the current Foreman
+  follows the usual per-recipient rules. Authorized explicit delivery,
+  historical visibility and Mail are unaffected.
 - A normal `mail` append creates no `runtime.delivery`. An explicit manual
   delivery of that existing message may create one without appending a second
   `chat.message`.

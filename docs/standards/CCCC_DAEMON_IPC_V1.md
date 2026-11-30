@@ -7086,6 +7086,12 @@ notice is withdrawn only when its owner can establish that no external submissio
 occurred; a stranded claim without that evidence remains ambiguous. Concurrent
 claimants treat `claimed` as in-progress. Daemon startup settles claims stranded by the prior
 daemon process to `ambiguous` before attempting runtime recovery.
+Automatic catch-up for a Foreman-only Send or an undirected Foreman-only
+notification follows the closure rule in CCCS §6.5, including rechecking the
+receipt when claiming a source. For a Send closed by another member,
+`ledger_statuses` omits the current Foreman from the delivery rows until that
+member has its own receipt. The role selector still resolves against the
+current roster for history, Mail and explicit `message_deliver` requests.
 Recovery MUST interpret a same-generation legacy `chat.read.event_id` as an
 inclusive ledger watermark for that actor, not as a per-event receipt. It MUST
 use the furthest valid referenced ledger position and exclude each legacy

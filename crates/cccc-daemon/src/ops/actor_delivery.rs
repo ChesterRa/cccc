@@ -87,18 +87,24 @@ pub(super) struct DeliveryCompletion {
 
 impl DeliveryCompletion {
     fn persist(&self, home: &HomeLayout) -> Result<Event, crate::dispatch::OpError> {
-        crate::ops::runtime_delivery::append_state_with_owner(
-            home,
-            &self.group_id,
-            &self.actor_id,
-            &self.actor_created_at,
-            &self.event_id,
-            &self.transport,
-            self.outcome.ledger_outcome(),
-            crate::ops::runtime_delivery::OwnerAcknowledgement::AfterWritePermit {
-                known_only: true,
-            },
-        )
+        use crate::ops::runtime_delivery::{
+            OwnerAcknowledgement, append_state_with_owner, with_delivery_lock,
+        };
+        // A removed member's queued completion may still arrive during its
+        // successor's claim. Use the same lock to order both ledger writes.
+        with_delivery_lock(home, &self.group_id, || {
+            Ok(append_state_with_owner(
+                home,
+                &self.group_id,
+                &self.actor_id,
+                &self.actor_created_at,
+                &self.event_id,
+                &self.transport,
+                self.outcome.ledger_outcome(),
+                OwnerAcknowledgement::AfterWritePermit { known_only: true },
+            ))
+        })
+        .map_err(crate::dispatch::OpError::io)?
     }
 }
 
@@ -440,6 +446,70 @@ pub(super) fn finish_job(job: &DeliveryJob, outcome: CompletedDelivery) {
     );
 }
 
+/// Returns whether the failure belongs to this member. A Foreman-only
+/// candidate without a claim must recheck its audience before writing, even
+/// when preflight failed without touching a receiver.
+pub(super) fn finish_native_before_submit_failure(
+    job: &DeliveryJob,
+    group: &GroupDoc,
+    reason: DeliveryReason,
+) -> std::io::Result<bool> {
+    use crate::ops::runtime_delivery::{
+        OwnerAcknowledgement, append_state_with_owner, latest_state, with_delivery_lock,
+    };
+    if job.claimed {
+        finish_job(job, CompletedDelivery::Failed(reason));
+        return Ok(true);
+    }
+    let foreman_only = inbox::is_foreman_only_delivery(&job.event);
+    let finish = || {
+        let already_closed = foreman_only
+            && inbox::foreman_delivery_closed_elsewhere(
+                &job.home,
+                group,
+                &job.actor.id,
+                &job.event,
+            )?;
+        let latest = latest_state(&job.home, &group.group_id, &job.actor.id, &job.event.id)
+            .map_err(|error| std::io::Error::other(error.message))?;
+        if already_closed
+            || latest.is_some_and(|(state, _)| {
+                matches!(
+                    state.as_str(),
+                    "claimed" | "accepted" | "ambiguous" | "withdrawn"
+                )
+            })
+        {
+            release_in_flight(job);
+            return Ok(false);
+        }
+        if foreman_only {
+            // If the ledger cannot take this write, retry the candidate with
+            // its source. A queued failure alone cannot recheck that source.
+            append_state_with_owner(
+                &job.home,
+                &group.group_id,
+                &job.actor.id,
+                &job.actor.created_at,
+                &job.event.id,
+                job.transport,
+                DeliveryOutcome::Failed(&reason.text).with_reason_code(reason.code.as_deref()),
+                OwnerAcknowledgement::NotOffered,
+            )
+            .map_err(|error| std::io::Error::other(error.message))?;
+            release_in_flight(job);
+        } else {
+            finish_job(job, CompletedDelivery::Failed(reason));
+        }
+        Ok(true)
+    };
+    if foreman_only {
+        with_delivery_lock(&job.home, &group.group_id, finish)
+    } else {
+        finish()
+    }
+}
+
 pub(super) fn finish_job_with_owner(
     job: &DeliveryJob,
     outcome: CompletedDelivery,
@@ -573,6 +643,22 @@ pub(super) fn fail_jobs(jobs: &[DeliveryJob], reason: &DeliveryReason) {
 fn close_jobs(jobs: &[DeliveryJob], attempted: &HashSet<String>, reason: &DeliveryReason) {
     for job in jobs {
         let uncertain = attempted.contains(&job.event.id);
+        if !uncertain
+            && !job.claimed
+            && job.transport == "local_session"
+            && inbox::is_foreman_only_delivery(&job.event)
+        {
+            match finish_native_before_submit_failure(job, &job.group, reason.clone()) {
+                Ok(true) => tell_sender(job, false),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(%error, event_id = %job.event.id, "native delivery failure could not be settled");
+                    release_in_flight(job);
+                    record_member_catchup(&job.group, &job.actor);
+                }
+            }
+            continue;
+        }
         if uncertain {
             finish_job(
                 job,
@@ -1024,11 +1110,11 @@ fn dispatch_to_inner_outcome(
             None
         };
         if claimed && !preclaimed {
-            use crate::ops::runtime_delivery::{ClaimResult, claim, claim_new_source};
+            use crate::ops::runtime_delivery::{ClaimResult, claim_new_source, claim_pending};
             let result = if matches!(source, DispatchSource::New(_)) {
                 claim_new_source(home, group, actor, &event.id, transport)
             } else {
-                claim(home, group, actor, &event.id, transport, force_ambiguous)
+                claim_pending(home, group, actor, event, transport, force_ambiguous)
             };
             match result {
                 Ok(ClaimResult::Claimed) => {}

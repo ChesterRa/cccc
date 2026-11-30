@@ -2765,6 +2765,80 @@ fn native_codex_preflight_preserves_existing_claim_and_terminal_states() {
 }
 
 #[test]
+fn native_preflight_ignores_a_foreman_source_settled_after_queueing() {
+    use std::os::unix::fs::PermissionsExt;
+    if isolated_codex_test("native_preflight_ignores_a_foreman_source_settled_after_queueing") {
+        return;
+    }
+    use super::super::{actor_delivery, actor_delivery_worker, runtime_delivery};
+    let fixture = CodexDeliveryFixture::new();
+    let home = &fixture.fixture.home;
+    let group = &fixture.group;
+    let actor = &group.actors[0];
+    let store = GroupStore::new(home.clone()).expect("store");
+    let path = store.ledger_path(&group.group_id).expect("ledger");
+    let mut event = cccc_contracts::Event::new("chat.message", &group.group_id);
+    event.by = "user".into();
+    event.data = json!({"text":"invalid\0argv","to":["@foreman"],"message_mode":"send"})
+        .as_object()
+        .expect("source data")
+        .clone();
+    cccc_core::ledger::append(&path, &event).expect("source event");
+    let id = event.id.clone();
+    let mut jobs = vec![actor_delivery::DeliveryJob {
+        home: home.clone(),
+        group: group.clone(),
+        actor: actor.clone(),
+        event,
+        claimed: false,
+        transport: "local_session",
+    }];
+    let permissions = std::fs::metadata(&path).expect("ledger mode").permissions();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444))
+        .expect("make ledger temporarily read-only");
+    let failed_write = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .is_err();
+    let outcome = failed_write.then(|| {
+        actor_delivery_worker::process_batch(&mut jobs, &mut String::new(), &AtomicBool::new(false))
+    });
+    std::fs::set_permissions(&path, permissions).expect("restore ledger mode");
+    if let Some(outcome) = outcome {
+        assert_eq!(outcome, actor_delivery_worker::BatchOutcome::Retry);
+        assert_eq!(
+            jobs.len(),
+            1,
+            "an unsubmitted candidate stays in the worker"
+        );
+    }
+    runtime_delivery::append_state_with_owner(
+        home,
+        &group.group_id,
+        "former",
+        "former-generation",
+        &id,
+        "pty",
+        runtime_delivery::DeliveryOutcome::Accepted(None),
+        runtime_delivery::OwnerAcknowledgement::NotOffered,
+    )
+    .expect("former settled after queueing");
+    assert_eq!(
+        actor_delivery_worker::process_batch(
+            &mut jobs,
+            &mut String::new(),
+            &AtomicBool::new(false),
+        ),
+        actor_delivery_worker::BatchOutcome::Delivered
+    );
+    assert!(jobs.is_empty());
+    let receipts = fixture.receipts(&id);
+    assert_eq!(receipts.len(), 1, "preflight must not add a false failure");
+    assert_eq!(receipts[0].data["actor_id"], "former");
+    assert!(fixture.calls().is_empty());
+}
+
+#[test]
 fn native_queue_failure_is_recorded_once_and_the_same_batch_continues() {
     use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new();
