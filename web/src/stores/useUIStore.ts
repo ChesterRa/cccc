@@ -1,4 +1,5 @@
 // UI state store (tabs, sidebar, toasts, etc.).
+import { commandInError } from "../utils/commandError";
 import { create } from "zustand";
 import type { VoiceSecretaryCaptureMode } from "../pages/chat/voice-secretary/voiceSecretaryTypes";
 import {
@@ -467,7 +468,11 @@ export const useUIStore = create<UIState>((set) => ({
 
   showError: (msg) => {
     if (errorTimeoutId) window.clearTimeout(errorTimeoutId);
+    errorTimeoutId = null;
     set({ errorMsg: msg });
+    // An error that names a command to run stays until dismissed: eight seconds is not
+    // enough to read it, switch to a terminal and come back for the command.
+    if (commandInError(msg)) return;
     errorTimeoutId = window.setTimeout(() => {
       set({ errorMsg: "" });
       errorTimeoutId = null;
