@@ -1071,7 +1071,8 @@
     "messageHeading": "Notes on the changes ({{count}})",
     "messageStaged": "staged",
     "messageRemoved": "removed line {{line}}",
-    "messageMore": "… {{count}} more lines"
+    "messageMore": "… {{count}} more lines",
+    "messageCut": "… (+{{count}} characters)"
   },
   "workspaceGit": {
     "view": "Workspace view",

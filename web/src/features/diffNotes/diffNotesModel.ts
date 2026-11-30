@@ -29,10 +29,14 @@ export type DiffNoteLabels = {
   staged: string;
   removed: (line: string) => string;
   more: (count: number) => string;
+  /** Marks a line cut short, with how many characters were left out. */
+  cut: (count: number) => string;
 };
 
 /** Longer runs are cut in the message; the reference still names the whole range. */
 export const MAX_SNIPPET_LINES = 20;
+/** A minified or generated line would otherwise fill the message on its own. */
+export const MAX_SNIPPET_LINE_CHARS = 240;
 
 function noteLine(change: ChangeData): DiffNoteLine {
   const key = getChangeKey(change);
@@ -122,7 +126,16 @@ export function sortDiffNotes(notes: readonly DiffNote[]): DiffNote[] {
 const PREFIX = { insert: "+", delete: "-", normal: " " } as const;
 
 function snippet(lines: readonly DiffNoteLine[], labels: DiffNoteLabels): string {
-  const shown = lines.slice(0, MAX_SNIPPET_LINES).map((line) => PREFIX[line.kind] + line.content);
+  const shown = lines.slice(0, MAX_SNIPPET_LINES).map((line) => {
+    // Counted in characters, not UTF-16 units, so a cut never splits one.
+    const characters = Array.from(line.content);
+    const content =
+      characters.length > MAX_SNIPPET_LINE_CHARS
+        ? characters.slice(0, MAX_SNIPPET_LINE_CHARS).join("") +
+          labels.cut(characters.length - MAX_SNIPPET_LINE_CHARS)
+        : line.content;
+    return PREFIX[line.kind] + content;
+  });
   if (lines.length > shown.length) shown.push(labels.more(lines.length - shown.length));
   // A fence longer than any run of backticks in the code cannot be closed by the code.
   const longest = Math.max(2, ...[...shown.join("\n").matchAll(/`+/g)].map((run) => run[0].length));
@@ -135,9 +148,12 @@ function reference(note: DiffNote, labels: DiffNoteLabels): string {
   const range = diffNoteRange(note);
   // `path:line` in inline code is the form a message turns into a link to the file. The end
   // of a range stays outside the code, where the link parser leaves it alone.
+  // A bare file name is not taken for a path in a message, so a file at the workspace root is
+  // written as "./name".
+  const path = note.path.includes("/") ? note.path : `./${note.path}`;
   const where = removed
-    ? `\`${note.path}\` (${labels.removed(range)})`
-    : `\`${note.path}:${line}\`${endLine > line ? `-${endLine}` : ""}`;
+    ? `\`${path}\` (${labels.removed(range)})`
+    : `\`${path}:${line}\`${endLine > line ? `-${endLine}` : ""}`;
   return note.side === "staged" ? `${where} (${labels.staged})` : where;
 }
 

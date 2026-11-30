@@ -32,6 +32,7 @@ const LABELS = {
   staged: "staged",
   removed: (line: string) => `removed line ${line}`,
   more: (count: number) => `… ${count} more lines`,
+  cut: (count: number) => `… (+${count} chars)`,
 };
 const note = (over: Partial<DiffNote>): DiffNote => ({
   id: "n1",
@@ -132,6 +133,40 @@ describe("formatDiffNotesMessage", () => {
     expect(findMessageInlinePathRanges(reference, "/repo").map((range) => range.path)).toEqual([
       "src/a.ts",
     ]);
+  });
+
+  it("writes a file at the workspace root in the form the chat links too", () => {
+    // A bare name is not taken for a path in a message; "./name" is.
+    const text = formatDiffNotesMessage(
+      [note({ path: "README.md" }), note({ id: "zh", path: "说明.md" })],
+      LABELS,
+    );
+    const references = [...text.matchAll(/`([^`\n]+)`/g)].map((match) => match[1]);
+
+    expect(references).toEqual(["./README.md:2", "./说明.md:2"]);
+    expect(
+      references.map((reference) =>
+        findMessageInlinePathRanges(reference, "/repo").map((range) => range.path),
+      ),
+    ).toEqual([["README.md"], ["说明.md"]]);
+  });
+
+  it("cuts a very long line in the snippet and says how much is missing", () => {
+    const lines = [
+      {
+        key: "I2",
+        kind: "insert" as const,
+        oldLine: null,
+        newLine: 2,
+        content: `start-${"y".repeat(5000)}-end`,
+      },
+    ];
+    const text = formatDiffNotesMessage([note({ lines })], LABELS);
+    const snippetLine = text.split("\n").find((line) => line.startsWith("+start-"))!;
+
+    expect(snippetLine.length).toBeLessThan(260);
+    expect(snippetLine).toMatch(/y… \(\+4770 chars\)$/);
+    expect(text.length).toBeLessThan(600);
   });
 
   it("says when the noted lines were removed or come from the staged diff", () => {

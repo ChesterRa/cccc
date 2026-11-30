@@ -56,6 +56,7 @@ export function DiffNotesBar({
       staged: t("workspaceNotes.messageStaged"),
       removed: (line) => t("workspaceNotes.messageRemoved", { line }),
       more: (count) => t("workspaceNotes.messageMore", { count }),
+      cut: (count) => t("workspaceNotes.messageCut", { count }),
     });
     const response = await sendMessage(groupId, text, [recipient]);
     setSending(false);

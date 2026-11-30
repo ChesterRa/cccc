@@ -1071,7 +1071,8 @@
     "messageHeading": "对改动的批注（{{count}} 条）",
     "messageStaged": "已暂存",
     "messageRemoved": "已删除的第 {{line}} 行",
-    "messageMore": "… 还有 {{count}} 行"
+    "messageMore": "… 还有 {{count}} 行",
+    "messageCut": "…（后面还有 {{count}} 个字符）"
   },
   "workspaceGit": {
     "view": "工作区视图",

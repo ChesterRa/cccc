@@ -1071,7 +1071,8 @@
     "messageHeading": "変更へのメモ（{{count}} 件）",
     "messageStaged": "ステージ済み",
     "messageRemoved": "削除された {{line}} 行目",
-    "messageMore": "… ほか {{count}} 行"
+    "messageMore": "… ほか {{count}} 行",
+    "messageCut": "…（あと {{count}} 文字）"
   },
   "workspaceGit": {
     "view": "ワークスペース表示",
