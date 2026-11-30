@@ -105,13 +105,14 @@ function eventCardClassName(
   return isDark ? "border-white/10 bg-white/[0.03]" : "border-slate-200 bg-white";
 }
 
-function messageStatusLabel(streamPhase: string, live: boolean): string {
+/** A key in `actors` for a message's state. */
+function messageStatusKey(streamPhase: string, live: boolean): string {
   const normalized = String(streamPhase || "")
     .trim()
     .toLowerCase();
-  if (!live) return "done";
-  if (normalized === "final_answer") return "replying";
-  return "thinking";
+  if (!live) return "headlessRawDone";
+  if (normalized === "final_answer") return "headlessTraceReply";
+  return "headlessTraceReasoning";
 }
 
 function getEventBandBadge(entries: EventTraceEntry[]): string {
@@ -131,8 +132,8 @@ function getEventBandBadge(entries: EventTraceEntry[]): string {
   return "trace";
 }
 
-function getEventBandTitle(entries: EventTraceEntry[]): string {
-  const live = entries.some((entry) => entry.live);
+/** A key in `actors` for a band's title. */
+function getEventBandTitleKey(entries: EventTraceEntry[]): string {
   const badges = new Set(
     entries
       .map((entry) =>
@@ -142,9 +143,9 @@ function getEventBandTitle(entries: EventTraceEntry[]): string {
       )
       .filter(Boolean),
   );
-  if (badges.has("control")) return live ? "Runtime trace" : "Runtime trace";
-  if (badges.has("run") || badges.has("tool")) return live ? "Execution trace" : "Execution trace";
-  return live ? "Trace stream" : "Trace stream";
+  if (badges.has("control")) return "headlessRawRuntimeTrace";
+  if (badges.has("run") || badges.has("tool")) return "headlessRawExecutionTrace";
+  return "headlessRawTraceStream";
 }
 
 function compactDetailLines(lines: string[]): string[] {
@@ -172,7 +173,9 @@ export function HeadlessRawTrace({
   className,
   compact = false,
 }: HeadlessRawTraceProps) {
-  const { i18n } = useTranslation("actors");
+  const { t, i18n } = useTranslation("actors");
+  const entryTitle = (entry: EventTraceEntry) =>
+    entry.titleKey ? t(entry.titleKey, { defaultValue: entry.title }) : entry.title;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const shouldStickToBottomRef = useRef(true);
   const entries = useMemo(() => buildHeadlessRawTraceEntries(events), [events]);
@@ -251,7 +254,7 @@ export function HeadlessRawTrace({
                       isDark ? "text-slate-100" : "text-slate-900",
                     )}
                   >
-                    {messageStatusLabel(entry.streamPhase, entry.live)}
+                    {t(messageStatusKey(entry.streamPhase, entry.live))}
                   </div>
                   <span
                     className={classNames(
@@ -260,7 +263,7 @@ export function HeadlessRawTrace({
                     )}
                   >
                     {entry.live ? <SparklesIcon className="h-3 w-3" /> : null}
-                    {entry.live ? "live" : "done"}
+                    {entry.live ? t("headlessTraceLive") : t("headlessRawDone")}
                   </span>
                   {entry.ts ? (
                     <span
@@ -295,7 +298,7 @@ export function HeadlessRawTrace({
 
           if (group.kind === "event-band") {
             const bandBadge = getEventBandBadge(group.entries);
-            const bandTitle = getEventBandTitle(group.entries);
+            const bandTitle = t(getEventBandTitleKey(group.entries));
             const latestEntry = group.entries[group.entries.length - 1];
             return (
               <section
@@ -335,7 +338,7 @@ export function HeadlessRawTrace({
                                 : "border-slate-200 bg-slate-50 text-slate-600",
                             )}
                           >
-                            {group.entries.length} events
+                            {t("headlessRawEvents", { count: group.entries.length })}
                           </span>
                         </div>
                       </div>
@@ -354,7 +357,7 @@ export function HeadlessRawTrace({
                             className="h-1.5 w-1.5 rounded-full bg-sky-500"
                             data-status-dot={group.live ? "active" : "inactive"}
                           />
-                          {group.live ? "live" : bandBadge}
+                          {group.live ? t("headlessTraceLive") : bandBadge}
                         </span>
                         {group.ts ? <span>{formatTime(group.ts, i18n?.language)}</span> : null}
                       </div>
@@ -406,7 +409,7 @@ export function HeadlessRawTrace({
                                     className="shrink-0 text-[10px] font-medium uppercase tracking-[0.08em] text-sky-500"
                                     data-status-tone="info"
                                   >
-                                    latest
+                                    {t("headlessRawLatest")}
                                   </span>
                                 ) : null}
                               </div>
@@ -416,7 +419,7 @@ export function HeadlessRawTrace({
                                   isDark ? "text-slate-100" : "text-slate-900",
                                 )}
                               >
-                                $ {entry.title}
+                                $ {entryTitle(entry)}
                               </div>
                               {detailLines.length > 0 ? (
                                 <div
@@ -478,7 +481,7 @@ export function HeadlessRawTrace({
                               : "text-slate-900",
                         )}
                       >
-                        {entry.title}
+                        {entryTitle(entry)}
                       </div>
                     </div>
                     <div
@@ -518,7 +521,7 @@ export function HeadlessRawTrace({
                             liveStatusClassName(isDark),
                           )}
                         >
-                          running
+                          {t("headlessRawRunning")}
                         </span>
                       ) : null}
                       {entry.tone === "error" ? <AlertIcon className="h-4 w-4" /> : null}

@@ -23,7 +23,8 @@ pub use claude::{
     retry_failed_resume as retry_failed_claude_resume,
 };
 pub use grok::{
-    prepare_managed as prepare_grok_managed_session, record_managed as record_grok_managed_session,
+    GrokWorkspaceKey, grok_provider_cwd, prepare_managed as prepare_grok_managed_session,
+    record_managed as record_grok_managed_session,
 };
 pub use opencode::{
     prepare_managed as prepare_opencode_managed_session,

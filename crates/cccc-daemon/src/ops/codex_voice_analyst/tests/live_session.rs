@@ -69,6 +69,7 @@ async fn live_codex_empty_actor_and_analyst_resume_with_native_terminal() {
                             command: command.clone(),
                             environment: environment.clone(),
                             resume_thread_id: thread_id.clone(),
+                            grok_resume_workspace_path: None,
                         },
                     )
                     .await

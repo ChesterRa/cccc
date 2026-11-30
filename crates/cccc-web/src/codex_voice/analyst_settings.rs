@@ -135,8 +135,13 @@ impl CodexVoiceSessions {
             &previous_runtime,
             &candidate_runtime,
         );
-        let resume_thread_id =
-            (materialized && !identity_changed).then(|| previous.analyst.thread_id().to_owned());
+        let previous_resume = materialized.then(|| previous.resume_target());
+        let resume = if identity_changed {
+            None
+        } else {
+            previous_resume.clone()
+        };
+        let resumed = resume.is_some();
         if previous.retire_for_replacement().await.is_err() {
             let pending = self.replacement_recovery_pending();
             if restore_configuration(home, &previous_settings, &previous_environment).is_err() {
@@ -158,12 +163,8 @@ impl CodexVoiceSessions {
             home,
             workdir.clone(),
             candidate_runtime,
-            resume_thread_id.clone(),
-            if resume_thread_id.is_some() {
-                "ready"
-            } else {
-                "waiting"
-            },
+            resume,
+            if resumed { "ready" } else { "waiting" },
             warning,
         )
         .await;
@@ -175,7 +176,7 @@ impl CodexVoiceSessions {
                     home,
                     workdir,
                     previous_runtime,
-                    materialized.then(|| previous.analyst.thread_id().to_owned()),
+                    previous_resume,
                     if materialized { "ready" } else { "waiting" },
                     "analyst_configuration_rollback".into(),
                 )
@@ -212,9 +213,7 @@ impl CodexVoiceSessions {
         };
         state.analyst = Some(Arc::clone(&replacement));
         replacement.start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
-        if let Err(error) =
-            persistence::persist_analyst(home, &replacement, resume_thread_id.is_some())
-        {
+        if let Err(error) = persistence::persist_analyst(home, &replacement, resumed) {
             if replacement.retire_for_replacement().await.is_err() {
                 let pending = self.replacement_recovery_pending();
                 if restore_configuration(home, &previous_settings, &previous_environment).is_err() {
@@ -231,7 +230,7 @@ impl CodexVoiceSessions {
                     home,
                     workdir,
                     previous_runtime,
-                    materialized.then(|| previous.analyst.thread_id().to_owned()),
+                    previous_resume,
                     if materialized { "ready" } else { "waiting" },
                     "analyst_configuration_rollback".into(),
                 )

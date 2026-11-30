@@ -231,6 +231,7 @@ fn member_reads_for_another_group_replace_instead_of_mixing() {
         role: "peer".into(),
         native: false,
         state: MemberState::Running,
+        startup_generation: String::new(),
     };
     let mut list = MemberList::default();
     assert!(list.may_have_native(), "unknown members may be native");
@@ -247,4 +248,83 @@ fn member_reads_for_another_group_replace_instead_of_mixing() {
     assert_eq!(list.group_id, "g2");
     assert!(list.members.is_empty(), "g1's members never show as g2's");
     assert_eq!(list.last_ok, None);
+}
+
+fn startup_member(manual: bool, generation: &str) -> Value {
+    json!({
+        "id": "qoder", "title": "", "runtime": "qoder", "role": "peer",
+        "enabled": true, "running": true, "external_session_id": "",
+        "runtime_startup_input": {"generation": generation, "manual_release": manual},
+    })
+}
+
+#[test]
+fn a_manual_release_wait_shows_immediately() {
+    let member = member(&startup_member(true, "g1")).expect("member");
+    assert_eq!(member.state, MemberState::StartupWaiting);
+}
+
+#[test]
+fn an_ordinary_startup_wait_shows_only_after_the_web_grace_period() {
+    let t0 = Instant::now();
+    let mut list = MemberList::default();
+    let read = || Ok(vec![member(&startup_member(false, "g1")).expect("member")]);
+    list.record("g", read(), t0);
+    assert_eq!(
+        list.members[0].state,
+        MemberState::Running,
+        "a fresh wait stays running: terminals usually finish starting"
+    );
+    list.record("g", read(), t0 + STARTUP_WAIT_SHOWN_AFTER);
+    assert_eq!(
+        list.members[0].state,
+        MemberState::StartupWaiting,
+        "the same generation waiting past the grace period is stuck"
+    );
+}
+
+#[test]
+fn a_new_generation_restarts_the_grace_period() {
+    let t0 = Instant::now();
+    let mut list = MemberList::default();
+    let read = |generation: &str| {
+        Ok(vec![
+            member(&startup_member(false, generation)).expect("member"),
+        ])
+    };
+    list.record("g", read("g1"), t0);
+    list.record("g", read("g2"), t0 + STARTUP_WAIT_SHOWN_AFTER);
+    assert_eq!(
+        list.members[0].state,
+        MemberState::Running,
+        "a restart is a new wait, not a stuck one"
+    );
+}
+
+#[test]
+fn a_member_without_a_startup_wait_never_shows_waiting() {
+    let mut value = startup_member(false, "g1");
+    value
+        .as_object_mut()
+        .expect("object")
+        .remove("runtime_startup_input");
+    let member = member(&value).expect("member");
+    assert_eq!(member.state, MemberState::Running);
+    assert!(member.startup_generation.is_empty());
+}
+
+#[test]
+fn switching_groups_keeps_the_wait_clock_running() {
+    let t0 = Instant::now();
+    let mut list = MemberList::default();
+    let read = || Ok(vec![member(&startup_member(false, "g1")).expect("member")]);
+    list.record("g1", read(), t0);
+    list.record("g2", Ok(vec![]), t0 + std::time::Duration::from_secs(1));
+    assert_eq!(list.group_id, "g2");
+    list.record("g1", read(), t0 + STARTUP_WAIT_SHOWN_AFTER);
+    assert_eq!(
+        list.members[0].state,
+        MemberState::StartupWaiting,
+        "switching groups must not restart the grace period"
+    );
 }

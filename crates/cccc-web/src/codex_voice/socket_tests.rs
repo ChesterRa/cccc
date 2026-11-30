@@ -94,6 +94,7 @@ async fn voice_sockets_revoke_idle_terminals_and_report_notification_failure() {
         workdir,
         analyst,
         launch_runtime,
+        None,
         "ready",
         String::new(),
     ));

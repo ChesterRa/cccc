@@ -140,6 +140,7 @@ async fn live_native_acp_actor_and_voice() {
         command,
         environment,
         resume_thread_id: None,
+        grok_resume_workspace_path: None,
     };
     let voice = Arc::new(
         AnalystSession::launch(&home, config.clone())

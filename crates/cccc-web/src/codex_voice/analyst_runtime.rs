@@ -40,6 +40,7 @@ impl AnalystRuntime {
         workdir: PathBuf,
         analyst: CodexVoiceAnalyst,
         launch_runtime: ResolvedAgentRuntime,
+        provider_workspace_path: Option<serde_json::Value>,
         phase: &str,
         warning: String,
     ) -> Self {
@@ -47,6 +48,7 @@ impl AnalystRuntime {
             workdir,
             analyst: Arc::new(analyst),
             launch_runtime,
+            provider_workspace_path,
             terminal_gate: Mutex::new(()),
             terminal_retired: AtomicBool::new(false),
             chet_live: StdMutex::new(std::collections::HashMap::new()),
@@ -81,6 +83,13 @@ impl AnalystRuntime {
 
     pub(super) fn launch_runtime(&self) -> ResolvedAgentRuntime {
         self.launch_runtime.clone()
+    }
+
+    pub(super) fn resume_target(&self) -> super::persistence::ResumeTarget {
+        super::persistence::ResumeTarget {
+            thread_id: self.analyst.thread_id().to_owned(),
+            provider_workspace_path: self.provider_workspace_path.clone(),
+        }
     }
 
     pub(crate) fn analyst(&self) -> Arc<CodexVoiceAnalyst> {

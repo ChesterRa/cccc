@@ -44,3 +44,32 @@ it("shows completed tool calls as ended without claiming success", () => {
   expect(entries[2]).toMatchObject({ tone: "neutral", live: false });
   expect(entries[3]).toMatchObject({ tone: "success", live: false });
 });
+
+it("names a session exit by its reason", () => {
+  const entries = buildHeadlessRawTraceEntries([
+    { id: "qoder", type: "headless.session.exited", data: { reason: "qoder_login_required" } },
+    { id: "vibe", type: "headless.session.exited", data: { reason: "vibe_credentials_required" } },
+    {
+      id: "prompt",
+      type: "headless.session.exited",
+      data: { reason: "interactive_confirmation_ended" },
+    },
+    { id: "other", type: "headless.session.exited", data: { reason: "something_new" } },
+    { id: "bare", type: "headless.session.exited", data: {} },
+  ]);
+  expect(entries.map((entry) => entry.kind === "event" && entry.titleKey)).toEqual([
+    "runtimeQoderLoginPaused",
+    "runtimeVibeCredentialsPaused",
+    "runtimeStartupInputPaused",
+    "headlessRawSessionExited",
+    "headlessRawSessionExited",
+  ]);
+  expect(entries[0]).toMatchObject({
+    badge: "STATE",
+    title: "Sign in to Qoder",
+    tone: "warning",
+    detailLines: ["reason: qoder_login_required"],
+  });
+  expect(entries[3]).toMatchObject({ tone: "neutral", detailLines: ["reason: something_new"] });
+  expect(entries[4]).toMatchObject({ title: "Session exited", detailLines: [] });
+});

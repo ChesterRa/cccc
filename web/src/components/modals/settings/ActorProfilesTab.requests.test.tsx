@@ -327,3 +327,59 @@ it("ignores metadata from a closed editor when it is subsequently reopened as a 
   await render(null, 2);
   expect(dialog().textContent).not.toContain("A_KEY");
 });
+
+it("closes from outside only while nothing in the editor has changed", async () => {
+  const outside = () =>
+    act(async () => {
+      dialog()
+        .querySelector(".glass-overlay")!
+        .dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+  await render("A", 1);
+  await outside();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+  await render("A", 2);
+  await input("DRAFT_SETTING=synthetic");
+  await outside();
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+  // A request that replaces the open editor starts a new unchanged baseline.
+  await render("B", 3);
+  await outside();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+  await render("C", 4);
+  await act(async () => {
+    const name = dialog().querySelector<HTMLInputElement>("input")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      name,
+      "Renamed",
+    );
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await outside();
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+});
+
+it("closes an unchanged editor from outside at once, before any request answers", async () => {
+  const outside = () =>
+    act(async () => {
+      dialog()
+        .querySelector(".glass-overlay")!
+        .dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+  // A blank new editor loads nothing, so no later update recomputes the check.
+  await render(null, 1);
+  await outside();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+  // A replacement whose secrets are still loading is unchanged as it opens.
+  const pending = deferred();
+  fixture.keys.mockReturnValue(pending.promise);
+  await render("A", 2);
+  await render("B", 3);
+  await outside();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => pending.resolve(metadata("LATE_KEY")));
+});

@@ -138,6 +138,13 @@ export function ActorProfilesTab({
   const [secretClear, setSecretClear] = useState(false);
   const [duplicateSourceProfileId, setDuplicateSourceProfileId] = useState("");
   const [sessionUserId, setSessionUserId] = useState("");
+  // The editor as it opened, set in the same update as the editor. Closing discards
+  // edits and typed secrets, so a click outside closes only an unchanged editor; a
+  // changed one closes by its key or Esc.
+  const [editorBaseline, setEditorBaseline] = useState("");
+  const editorChanged =
+    JSON.stringify(editor) !== editorBaseline ||
+    Boolean(secretSetText.trim() || secretUnsetText.trim() || secretClear);
 
   const isMyScope = scope === "my";
   const profileScope: api.ProfileScope = isMyScope ? "user" : "global";
@@ -219,13 +226,12 @@ export function ActorProfilesTab({
       ref={editorRef}
       role="dialog"
       aria-modal="true"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
-          closeEditor();
-        }
-      }}
     >
-      <div ref={editorScrimRef} className="absolute inset-0 glass-overlay" />
+      <div
+        ref={editorScrimRef}
+        className="absolute inset-0 glass-overlay"
+        onPointerDown={editorChanged ? undefined : closeEditor}
+      />
       <div className="glass-modal relative flex h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--glass-border-subtle)] shadow-2xl sm:h-auto sm:max-h-[calc(100dvh-2rem)]">
         <div className={settingsDialogHeaderClass}>
           <div className="text-base font-semibold text-[var(--color-text-primary)]">
@@ -611,53 +617,45 @@ export function ActorProfilesTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive, editorOnly, scope]);
 
-  const openNew = () => {
-    editorVisit.current += 1;
+  // Every opening, including one that replaces an open editor, starts from a fresh
+  // state and takes that state as the baseline in the same update.
+  const beginEditor = (next: EditorState, duplicateSourceId = "") => {
     setEditorBusy(false);
-    setEditor(buildEditor());
+    setEditor(next);
+    setEditorBaseline(JSON.stringify(next));
     setSecretKeys([]);
     setSecretMasks({});
     setSecretSetText("");
     setSecretUnsetText("");
     setSecretClear(false);
-    setDuplicateSourceProfileId("");
+    setDuplicateSourceProfileId(duplicateSourceId);
     setEditorErr("");
     setEditorOpen(true);
   };
 
+  const openNew = (defaultName = "") => {
+    editorVisit.current += 1;
+    beginEditor({ ...buildEditor(), name: defaultName });
+  };
+
   const openEdit = async (profile: ActorProfile) => {
     const visit = ++editorVisit.current;
-    setEditorBusy(false);
-    setEditor(buildEditor(profile));
-    setSecretKeys([]);
-    setSecretMasks({});
-    setSecretSetText("");
-    setSecretUnsetText("");
-    setSecretClear(false);
-    setDuplicateSourceProfileId("");
-    setEditorErr("");
-    setEditorOpen(true);
+    beginEditor(buildEditor(profile));
     await loadProfileSecrets(String(profile.id || ""), visit, String(profile.runtime || ""));
   };
 
   const openDuplicate = async (profile: ActorProfile) => {
     const visit = ++editorVisit.current;
-    setEditorBusy(false);
     const sourceId = String(profile.id || "").trim();
-    setEditor({
-      ...buildEditor(profile),
-      id: "",
-      revision: 0,
-      name: `${String(profile.name || "").trim()} Copy`.trim(),
-    });
-    setSecretKeys([]);
-    setSecretMasks({});
-    setSecretSetText("");
-    setSecretUnsetText("");
-    setSecretClear(false);
-    setDuplicateSourceProfileId(sourceId);
-    setEditorErr("");
-    setEditorOpen(true);
+    beginEditor(
+      {
+        ...buildEditor(profile),
+        id: "",
+        revision: 0,
+        name: `${String(profile.name || "").trim()} Copy`.trim(),
+      },
+      sourceId,
+    );
     await loadProfileSecrets(sourceId, visit, String(profile.runtime || ""));
   };
 
@@ -958,10 +956,7 @@ export function ActorProfilesTab({
   useEffect(() => {
     if (!editorRequest) return;
     if (editorRequest.profile) void openEdit(editorRequest.profile);
-    else {
-      openNew();
-      setEditor((current) => ({ ...current, name: editorRequest.defaultName || "" }));
-    }
+    else openNew(editorRequest.defaultName || "");
     // The request is a user action, not a response to form state changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editorRequest]);
@@ -971,7 +966,7 @@ export function ActorProfilesTab({
   const isEmptyLibrary = profiles?.length === 0 && !busy && !err;
   const noSearchResults = hasProfiles && filtered.length === 0 && !busy && !err;
   const newProfile = (
-    <button type="button" className={primaryButtonClass(false)} onClick={openNew}>
+    <button type="button" className={primaryButtonClass(false)} onClick={() => openNew()}>
       {t("actorProfiles.newProfile")}
     </button>
   );

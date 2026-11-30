@@ -107,7 +107,7 @@
         },
         "query": {
           "type": "string",
-          "description": "Optional case-insensitive text search."
+          "description": "Optional case-insensitive search: every whitespace-separated word must occur in the message's visible text."
         },
         "sender": {
           "type": "string",

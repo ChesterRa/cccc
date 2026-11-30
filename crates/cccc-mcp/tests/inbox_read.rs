@@ -1389,6 +1389,7 @@ async fn scope_copy_import_reset_and_replacement_do_not_inherit_launch_authority
         bootstrap["result"]["structuredContent"]["session"]["effective_scope"],
         json!({})
     );
+    let follow_pid = fixture.pid("follow").await;
     let reset = fixture
         .ipc("group_reset", json!({"confirm":fixture.group_id}))
         .await;
@@ -1401,7 +1402,18 @@ async fn scope_copy_import_reset_and_replacement_do_not_inherit_launch_authority
         reset_scope["result"]["structuredContent"]["root"],
         json!(fixture.roots[1])
     );
-    assert!(!cccc_runtime::status(&fixture.group_id, "follow").is_ok_and(|s| s.running));
+    // The daemon's view: reset stops the old group's actors. The process itself
+    // must be gone — a zombie has no cwd either, so a failed read proves it is
+    // not running. (The runtime registry here belongs to the session owner, so
+    // reading it from this process would always say NotFound.)
+    let stopped = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::fs::read_link(format!("/proc/{follow_pid}/cwd")).is_ok() {
+        assert!(
+            std::time::Instant::now() < stopped,
+            "follow still runs after the group was reset"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
     fixture.stop().await;
 }
 

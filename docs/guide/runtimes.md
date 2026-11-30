@@ -349,6 +349,16 @@ different saved/default selection despite the launch arguments. Rejected
 selections fail startup; CCCC does not silently choose another model. Unspecified
 selections remain owned by Grok and its saved session.
 
+New Grok sessions for managed members, Chet, and Voice Secretary on Windows use
+the ordinary drive spelling when it identifies the same directory. Grok uses
+that spelling to find the session when the terminal opens. Managed members and
+Chet keep the original session ID and directory spelling when resuming a saved
+session. Grok can still load sessions saved under a Windows extended path over
+ACP, while its native terminal may fail to find them. Use **New session** for
+the member or start a new Chet session to open a separate conversation with a
+terminal. Voice Secretary starts a fresh session when its resident Runtime
+starts.
+
 Direct OpenCode agents require official **OpenCode V2 2.1.4+**. CCCC starts a
 private `opencode serve --stdio` backend and attaches `opencode --server` to
 that exact session. The official V2 installation is available from

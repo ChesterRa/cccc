@@ -1,7 +1,10 @@
 use super::*;
 use anyhow::{Context, Result, bail};
+use cccc_contracts::ActorRuntime;
 use cccc_core::codex_voice_settings::ResolvedAgentRuntime;
+use cccc_daemon::experimental_codex_voice::{GrokWorkspaceKey, grok_provider_cwd};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 const MAX_CLIENT_SESSION_ID_BYTES: usize = 128;
 const ANALYST_STATE_FILE: &str = "codex_voice_analyst.json";
@@ -19,13 +22,18 @@ pub(super) async fn launch_analyst(home: &HomeLayout) -> Result<AnalystRuntime> 
     let identity_fingerprint = runtime
         .identity_fingerprint_at(&workdir)
         .context("fingerprint Voice Analyst launch inputs")?;
-    let (resume_thread_id, warning) = resumable_thread(home, &workdir, &identity_fingerprint)?;
-    if let Some(thread_id) = resume_thread_id {
+    let (resume, warning) = resumable_thread(home, &workdir, &identity_fingerprint)?;
+    if let Some(resume) = resume {
+        if runtime.runtime == ActorRuntime::Grok {
+            // An invalid receipt must fail before the provider-resume
+            // fallback can start a replacement session.
+            grok_provider_cwd(&workdir, resume.grok_workspace_key())?;
+        }
         match launch_exact(
             home,
             workdir.clone(),
             runtime.clone(),
-            Some(thread_id),
+            Some(resume),
             "ready",
             String::new(),
         )
@@ -72,7 +80,7 @@ pub(super) async fn launch_exact(
     home: &HomeLayout,
     workdir: PathBuf,
     runtime: ResolvedAgentRuntime,
-    resume_thread_id: Option<String>,
+    resume: Option<ResumeTarget>,
     phase: &str,
     warning: String,
 ) -> Result<AnalystRuntime> {
@@ -81,11 +89,41 @@ pub(super) async fn launch_exact(
     config.runtime_mode = runtime.runtime_mode;
     config.command = runtime.command.clone();
     config.environment = runtime.environment.clone();
-    config.resume_thread_id = resume_thread_id;
+    let provider_workspace_path = if runtime.runtime == ActorRuntime::Grok {
+        let key = resume
+            .as_ref()
+            .map_or(GrokWorkspaceKey::New, ResumeTarget::grok_workspace_key);
+        let cwd = grok_provider_cwd(&workdir, key)?;
+        (cwd.as_os_str() != workdir.as_os_str())
+            .then(|| Value::String(cwd.to_string_lossy().into_owned()))
+    } else {
+        None
+    };
+    if let Some(resume) = resume {
+        config.resume_thread_id = Some(resume.thread_id);
+        config.grok_resume_workspace_path = resume.provider_workspace_path;
+    }
     let analyst = CodexVoiceAnalyst::launch(home, config).await?;
     Ok(AnalystRuntime::new(
-        workdir, analyst, runtime, phase, warning,
+        workdir,
+        analyst,
+        runtime,
+        provider_workspace_path,
+        phase,
+        warning,
     ))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ResumeTarget {
+    pub(super) thread_id: String,
+    pub(super) provider_workspace_path: Option<Value>,
+}
+
+impl ResumeTarget {
+    fn grok_workspace_key(&self) -> GrokWorkspaceKey<'_> {
+        GrokWorkspaceKey::Resume(self.provider_workspace_path.as_ref())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,10 +134,24 @@ pub(super) struct PersistedAnalyst {
     pub(super) group_id: String,
     pub(super) root: String,
     pub(super) thread_id: String,
+    #[serde(
+        default,
+        deserialize_with = "read_present_path",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) provider_workspace_path: Option<Value>,
     #[serde(default)]
     pub(super) identity_fingerprint: String,
     pub(super) materialized: bool,
     pub(super) updated_at: String,
+}
+
+// A missing field means the legacy canonical spelling. Explicit null and
+// other invalid values must reach the same check as managed-session receipts.
+fn read_present_path<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 fn analyst_state_path(home: &HomeLayout) -> PathBuf {
@@ -139,7 +191,7 @@ pub(super) fn resumable_thread(
     home: &HomeLayout,
     workdir: &Path,
     identity_fingerprint: &str,
-) -> Result<(Option<String>, String)> {
+) -> Result<(Option<ResumeTarget>, String)> {
     let Some(persisted) = load_persisted_analyst(home)? else {
         return Ok((None, String::new()));
     };
@@ -158,7 +210,13 @@ pub(super) fn resumable_thread(
     if persisted.identity_fingerprint != identity_fingerprint {
         return Ok((None, "analyst_configuration_started_new_session".into()));
     }
-    Ok((Some(persisted.thread_id), String::new()))
+    Ok((
+        Some(ResumeTarget {
+            thread_id: persisted.thread_id,
+            provider_workspace_path: persisted.provider_workspace_path,
+        }),
+        String::new(),
+    ))
 }
 
 pub(super) fn persist_analyst(
@@ -174,6 +232,7 @@ pub(super) fn persist_analyst(
             group_id: String::new(),
             root: analyst.workdir.to_string_lossy().into_owned(),
             thread_id: analyst.analyst.thread_id().to_owned(),
+            provider_workspace_path: analyst.provider_workspace_path.clone(),
             identity_fingerprint: analyst
                 .launch_runtime()
                 .identity_fingerprint_at(&analyst.workdir)

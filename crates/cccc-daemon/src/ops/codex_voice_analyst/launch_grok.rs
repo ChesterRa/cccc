@@ -1,6 +1,12 @@
 use super::*;
+use crate::ops::runtime_session::{GrokWorkspaceKey, grok_provider_cwd};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
+
+pub(super) struct GrokResume<'a> {
+    pub(super) session_id: &'a str,
+    pub(super) workspace_path: Option<&'a Value>,
+}
 
 impl AnalystSession {
     pub(super) async fn launch_grok(
@@ -8,7 +14,7 @@ impl AnalystSession {
         binding: WorkspaceBinding,
         command: Vec<String>,
         mut env: BTreeMap<String, String>,
-        requested_session_id: Option<String>,
+        requested_resume: Option<GrokResume<'_>>,
         purpose: SessionPurpose,
         actor: Option<AcpActorLaunch<'_>>,
     ) -> io::Result<Self> {
@@ -55,22 +61,32 @@ impl AnalystSession {
         };
         let resume_session_id = resume_attempt
             .as_ref()
-            .map(|attempt| attempt.session_id.clone())
-            .or(requested_session_id);
+            .map(|resume| resume.attempt.session_id.as_str())
+            .or(requested_resume.as_ref().map(|resume| resume.session_id));
+        let provider_cwd = match resume_attempt.as_ref() {
+            Some(resume) => resume.provider_cwd,
+            None => grok_provider_cwd(
+                &binding.root,
+                match requested_resume {
+                    Some(resume) => GrokWorkspaceKey::Resume(resume.workspace_path),
+                    None => GrokWorkspaceKey::New,
+                },
+            )?,
+        };
         let launched = grok::launch(
             prepared,
-            &binding.root,
+            provider_cwd,
             &env,
             &private_values,
             &generation,
             purpose,
-            resume_session_id.as_deref(),
+            resume_session_id,
         )
         .await;
         let launched = super::super::runtime_session::resume_failure::finish_launch(
             home,
             actor,
-            resume_attempt.as_ref(),
+            resume_attempt.as_ref().map(|resume| &resume.attempt),
             launched,
         )?;
         if let Some((group_id, actor_id)) = actor
@@ -79,6 +95,7 @@ impl AnalystSession {
                 group_id,
                 actor_id,
                 &binding.root,
+                provider_cwd,
                 &session_command,
                 &env,
                 &launched.session_id,

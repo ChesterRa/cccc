@@ -38,7 +38,6 @@ import { buttonVariants } from "../../components/ui/button-variants";
 import { ChatComposer } from "./ChatComposer";
 import { ComposerFailedSends } from "./ComposerFailedSends";
 import { ChatFilterTabs } from "./ChatFilterTabs";
-import { SidePanelPresence } from "../../components/layout/SidePanelPresence";
 import { TaskViewBanner } from "../../features/taskView/TaskViewBanner";
 import { useTaskViewStore } from "../../features/taskView/taskViewStore";
 import { usePinnedIds } from "../../features/pins/pinStore";
@@ -1917,78 +1916,76 @@ export function ChatTab({
             </section>
           ) : null}
 
-          <SidePanelPresence open={!!(showSplitSurface && columnSurface)}>
-            {showSplitSurface && columnSurface ? (
-              <ResizableSidePanel
-                groupId={selectedGroupId}
-                surface={columnSurface}
-                container={splitLayoutRef}
-                isDark={isDark}
-              >
-                {({ compact, toggleCompact }) => (
-                  <>
-                    {columnSurface === "resources" ? (
-                      // The docked panel is mounted once and laid over this slot; it never moves
-                      // into the column, because moving an iframe reloads it.
-                      <div
-                        ref={setResourceColumnSlot}
-                        className="flex min-h-0 min-w-0 flex-1"
-                        data-resource-panel-slot
-                      />
-                    ) : null}
-                    {activeSidePanel === "files" ? (
-                      // The tree stays mounted under a panel docked over the column, so coming back
-                      // to it finds the same scroll position and typed path. The wrapper hides the
-                      // loading placeholder too.
-                      <div
-                        className="flex min-h-0 min-w-0 flex-1 flex-col"
-                        hidden={columnSurface === "resources"}
-                      >
-                        <Suspense fallback={<ChatLazyFallback className="flex-1" />}>
-                          <WorkspaceFilesPanel
-                            files={panelWorkspaceFiles}
-                            isDark={isDark}
-                            readOnly={!!readOnly}
-                            // Keep a recovery command in the file panel when the main area has none.
-                            showAttachCommand={!readOnly && !mainShowsAttachCommand}
-                            // Routed through the selector so closing clears the column instead of
-                            // letting the other surface pop up in its place.
-                            onClose={() => {
-                              workspaceFilesTriggerRef.current?.focus({ preventScroll: true });
-                              selectSidePanel("files");
-                            }}
-                            onAttachPath={attachWorkspacePath}
-                            onPinPath={pinWorkspacePath}
-                          />
-                        </Suspense>
-                      </div>
-                    ) : columnSurface === "presentation" ? (
-                      // Presentation: the slot list that phones already use; a slot opens as a tab.
+          {showSplitSurface && columnSurface ? (
+            <ResizableSidePanel
+              groupId={selectedGroupId}
+              surface={columnSurface}
+              container={splitLayoutRef}
+              isDark={isDark}
+            >
+              {({ compact, toggleCompact }) => (
+                <>
+                  {columnSurface === "resources" ? (
+                    // The docked panel is mounted once and laid over this slot; it never moves
+                    // into the column, because moving an iframe reloads it.
+                    <div
+                      ref={setResourceColumnSlot}
+                      className="flex min-h-0 min-w-0 flex-1"
+                      data-resource-panel-slot
+                    />
+                  ) : null}
+                  {activeSidePanel === "files" ? (
+                    // The tree stays mounted under a panel docked over the column, so coming back
+                    // to it finds the same scroll position and typed path. The wrapper hides the
+                    // loading placeholder too.
+                    <div
+                      className="flex min-h-0 min-w-0 flex-1 flex-col"
+                      hidden={columnSurface === "resources"}
+                    >
                       <Suspense fallback={<ChatLazyFallback className="flex-1" />}>
-                        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                          <PresentationRail
-                            groupId={selectedGroupId}
-                            compact={compact}
-                            onToggleCompact={toggleCompact}
-                            presentation={groupPresentation}
-                            isDark={isDark}
-                            readOnly={readOnly}
-                            attentionSlots={presentationAttention}
-                            onOpenSlot={openPresentationSlot}
-                            onPinSlot={pinPresentationSlot}
-                            onClose={() => {
-                              presentationTriggerRef.current?.focus({ preventScroll: true });
-                              selectSidePanel("presentation");
-                            }}
-                          />
-                        </div>
+                        <WorkspaceFilesPanel
+                          files={panelWorkspaceFiles}
+                          isDark={isDark}
+                          readOnly={!!readOnly}
+                          // Keep a recovery command in the file panel when the main area has none.
+                          showAttachCommand={!readOnly && !mainShowsAttachCommand}
+                          // Routed through the selector so closing clears the column instead of
+                          // letting the other surface pop up in its place.
+                          onClose={() => {
+                            workspaceFilesTriggerRef.current?.focus({ preventScroll: true });
+                            selectSidePanel("files");
+                          }}
+                          onAttachPath={attachWorkspacePath}
+                          onPinPath={pinWorkspacePath}
+                        />
                       </Suspense>
-                    ) : null}
-                  </>
-                )}
-              </ResizableSidePanel>
-            ) : null}
-          </SidePanelPresence>
+                    </div>
+                  ) : columnSurface === "presentation" ? (
+                    // Presentation: the slot list that phones already use; a slot opens as a tab.
+                    <Suspense fallback={<ChatLazyFallback className="flex-1" />}>
+                      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                        <PresentationRail
+                          groupId={selectedGroupId}
+                          compact={compact}
+                          onToggleCompact={toggleCompact}
+                          presentation={groupPresentation}
+                          isDark={isDark}
+                          readOnly={readOnly}
+                          attentionSlots={presentationAttention}
+                          onOpenSlot={openPresentationSlot}
+                          onPinSlot={pinPresentationSlot}
+                          onClose={() => {
+                            presentationTriggerRef.current?.focus({ preventScroll: true });
+                            selectSidePanel("presentation");
+                          }}
+                        />
+                      </div>
+                    </Suspense>
+                  ) : null}
+                </>
+              )}
+            </ResizableSidePanel>
+          ) : null}
 
           {!isSmallScreen &&
           selectedGroupId &&

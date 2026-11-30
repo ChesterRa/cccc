@@ -121,12 +121,18 @@ impl AnalystSession {
                 .await
             }
             cccc_contracts::ActorRuntime::Grok => {
+                let resume = config.resume_thread_id.as_deref().map(|session_id| {
+                    super::launch_grok::GrokResume {
+                        session_id,
+                        workspace_path: config.grok_resume_workspace_path.as_ref(),
+                    }
+                });
                 Self::launch_grok(
                     home,
                     binding,
                     config.command,
                     config.environment,
-                    config.resume_thread_id,
+                    resume,
                     SessionPurpose::VoiceAnalyst,
                     None,
                 )

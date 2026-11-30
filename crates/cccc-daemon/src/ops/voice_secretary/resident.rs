@@ -132,6 +132,7 @@ impl Manager {
                     command: config.command.clone(),
                     environment: config.environment.clone(),
                     resume_thread_id: None,
+                    grok_resume_workspace_path: None,
                 },
                 cancellation,
                 token,

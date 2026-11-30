@@ -63,7 +63,7 @@ export function ResizableSidePanel({
       />
       <div
         className={classNames(
-          "side-panel-enter hidden min-h-0 min-w-0 flex-shrink-0 flex-col overflow-hidden border-l border-[var(--glass-border-subtle)] bg-[var(--color-bg-secondary)] md:flex",
+          "hidden min-h-0 min-w-0 flex-shrink-0 flex-col overflow-hidden border-l border-[var(--glass-border-subtle)] bg-[var(--color-bg-secondary)] md:flex",
         )}
         id="group-side-panel"
         ref={panelRef}

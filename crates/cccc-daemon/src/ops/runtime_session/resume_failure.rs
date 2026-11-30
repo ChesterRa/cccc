@@ -187,6 +187,7 @@ mod tests {
                 "g_resume",
                 "peer",
                 cwd,
+                cwd,
                 &command,
                 &BTreeMap::new(),
                 id,
@@ -225,6 +226,7 @@ mod tests {
             ),
             ActorRuntime::Grok => {
                 grok::prepare_managed(home, "g_resume", "peer", cwd, &command, &BTreeMap::new())
+                    .map(|resume| resume.map(|resume| resume.attempt))
             }
             _ => opencode::prepare_managed(
                 runtime,

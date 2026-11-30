@@ -11,6 +11,7 @@ use std::path::Path;
 /// keep it. cmd.exe cannot work in those, so a PTY launch through it is refused.
 /// Compare canonical paths, not this form: the two spellings of one directory
 /// differ under `starts_with`.
+/// Grok receipts can store this spelling, so changes must preserve their resumability.
 pub fn compatible_path(path: &Path) -> &Path {
     dunce::simplified(path)
 }

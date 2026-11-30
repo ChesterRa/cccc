@@ -28,7 +28,7 @@ import { isRedundantWecomImagePlaceholder } from "../utils/messageAttachments";
 import { getMessageInsight } from "../utils/messagePerspective";
 import { getDelegationDisplayText, isDelegationSourceOutbound } from "./messageBubbleDelegation";
 import { MessagePathContext, messagePathTarget } from "./messageBubble/messagePathContext";
-import { MessageHeadActions, MessageRowFooter } from "./messageBubble/MessageRowActions";
+import { MessageHeadActions } from "./messageBubble/MessageRowActions";
 import {
   sendQuickReply,
   type QuickReplySource,
@@ -74,6 +74,7 @@ import { mergeObligationStatus, mergeUserRequestStatus } from "../utils/mergeLed
 import {
   localizedAnswerReceipt,
   pendingReplyView,
+  questionDisplayParts,
   recordedQuestionText,
 } from "../features/pendingReplies/model";
 import { LivePendingStatusContext } from "../features/pendingReplies/liveStatusContext";
@@ -326,9 +327,7 @@ export const MessageBubble = memo(
     const bubbleBodyText = useMemo(() => {
       if (replyView?.question) {
         if (replyView.state === "pending")
-          return [replyView.question.context, replyView.question.prompt]
-            .filter(Boolean)
-            .join("\n\n");
+          return questionDisplayParts(replyView.question).filter(Boolean).join("\n\n");
         if (replyView.state === "answered" || replyView.state === "withdrawn")
           return recordedQuestionText(replyView.question, t("pendingReply.recommended"));
       }
@@ -954,7 +953,8 @@ export const MessageBubble = memo(
           <div className={classNames("lcd-row-content", isStreaming ? "lcd-row-streaming" : "")}>
             {bubbleContent}
           </div>
-          <MessageRowFooter actions={messageActionProps} status={messageFooter} />
+          {/* A message's delivery status sits under it; its actions are in its head. */}
+          {messageFooter}
         </div>
       </div>
     );

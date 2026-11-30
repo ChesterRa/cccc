@@ -9,6 +9,7 @@ import {
   matchesSubmittedAnswer,
   parseQuestion,
   pendingReplyView,
+  questionDisplayParts,
   recordedOption,
   recordedQuestionText,
 } from "./model";
@@ -148,6 +149,26 @@ describe("pending user reply projection", () => {
       "Context\n\nWhere?\n\nA. Here — Fast\nB. There\nRecommended: A — Fewer steps",
     );
     expect(text).not.toContain("Reply with");
+  });
+
+  it("shows a question repeated in its context only once", () => {
+    const ask = (context: string) => parseQuestion({ ...question, context })!;
+    expect(questionDisplayParts(ask("Where?"))).toEqual(["Where?"]);
+    expect(questionDisplayParts(ask("  Where?\n"))).toEqual(["Where?"]);
+    expect(questionDisplayParts(ask("Background.\n\nWhere?"))).toEqual(["Background.", "Where?"]);
+    // Blank lines before the repeated paragraph stay as written.
+    expect(questionDisplayParts(ask("Run:\n\n```\na\n\n\n  b\n```\n \nWhere?"))).toEqual([
+      "Run:\n\n```\na\n\n\n  b\n```",
+      "Where?",
+    ]);
+    expect(questionDisplayParts(ask("Where? Background."))).toEqual([
+      "Where? Background.",
+      "Where?",
+    ]);
+    expect(questionDisplayParts(parseQuestion({ v: 1, prompt: "Where?" })!)).toEqual(["Where?"]);
+    expect(recordedQuestionText(ask("Where?"), "Recommended")).toBe(
+      "Where?\n\nA. Here — Fast\nB. There\nRecommended: A — Fewer steps",
+    );
   });
 
   it("only accepts a reply that records the submitted answer and matching text", () => {

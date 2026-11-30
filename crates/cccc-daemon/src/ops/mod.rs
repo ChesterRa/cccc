@@ -89,6 +89,7 @@ pub(crate) mod runtime_delivery;
 mod runtime_mcp;
 pub(crate) mod runtime_restore;
 mod runtime_session;
+pub use runtime_session::{GrokWorkspaceKey, grok_provider_cwd};
 mod runtime_state;
 mod settings;
 mod task_list;

@@ -150,6 +150,10 @@ pub(super) enum MemberState {
     /// A managed member whose process the daemon could not observe: neither
     /// running nor stopped.
     Unknown,
+    /// A managed session running but still waiting at its startup input:
+    /// immediately when the terminal never releases on its own (manual_release),
+    /// otherwise after the same grace period the Web uses.
+    StartupWaiting,
 }
 
 impl MemberState {
@@ -165,6 +169,7 @@ impl MemberState {
             Self::NotReceiving => "not receiving",
             Self::AccessPaused => "access paused",
             Self::Unknown => "unknown",
+            Self::StartupWaiting => "waiting for terminal",
         }
     }
 
@@ -181,6 +186,8 @@ pub(super) struct Member {
     pub(super) role: String,
     pub(super) native: bool,
     pub(super) state: MemberState,
+    /// The running process's startup generation while it waits for startup input.
+    pub(super) startup_generation: String,
 }
 
 /// The members of one group: the one selected on `/groups`.
@@ -192,7 +199,16 @@ pub(super) struct MemberList {
     pub(super) members: Vec<Member>,
     pub(super) last_ok: Option<Instant>,
     pub(super) error: Option<String>,
+    /// When each (group, member, startup generation) wait was first seen, so a
+    /// slow ordinary start only shows after the Web's grace period. Group reads
+    /// replacing the list keep these: a member's wait does not restart because
+    /// the user switched groups. Only the newest few are kept.
+    pub(super) startup_first_seen: std::collections::HashMap<(String, String, String), Instant>,
 }
+
+/// Grace period before an ordinary startup wait is shown, matching the Web's
+/// useStartupInputWaiting; terminals typically reach their input in 2–6 seconds.
+pub(super) const STARTUP_WAIT_SHOWN_AFTER: std::time::Duration = std::time::Duration::from_secs(8);
 
 impl MemberList {
     pub(super) fn record(
@@ -202,13 +218,41 @@ impl MemberList {
         at: Instant,
     ) {
         if self.group_id != group_id {
+            let seen = std::mem::take(&mut self.startup_first_seen);
             *self = Self {
                 group_id: group_id.to_owned(),
+                startup_first_seen: seen,
                 ..Self::default()
             };
         }
         match read {
-            Ok(members) => {
+            Ok(mut members) => {
+                for member in members.iter_mut() {
+                    if member.state != MemberState::Running || member.startup_generation.is_empty()
+                    {
+                        continue;
+                    }
+                    let key = (
+                        group_id.to_owned(),
+                        member.id.clone(),
+                        member.startup_generation.clone(),
+                    );
+                    let first = self.startup_first_seen.entry(key).or_insert(at);
+                    if at.duration_since(*first) >= STARTUP_WAIT_SHOWN_AFTER {
+                        member.state = MemberState::StartupWaiting;
+                    }
+                }
+                while self.startup_first_seen.len() > 64 {
+                    let Some(oldest) = self
+                        .startup_first_seen
+                        .iter()
+                        .max_by(|a, b| b.1.cmp(a.1))
+                        .map(|(key, _)| key.clone())
+                    else {
+                        break;
+                    };
+                    self.startup_first_seen.remove(&oldest);
+                }
                 self.members = members;
                 self.last_ok = Some(at);
                 self.error = None;
@@ -297,6 +341,21 @@ fn member(value: &Value) -> Option<Member> {
     let web_model = serde_json::from_value::<ActorRuntime>(Value::String(text("runtime").into()))
         .is_ok_and(ActorRuntime::is_web_model);
     let unobservable = text("effective_working_reason") == "runtime_owner_unavailable";
+    let startup_input = value.get("runtime_startup_input");
+    let startup_generation = if running {
+        startup_input
+            .and_then(|startup| startup.get("generation"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    } else {
+        String::new()
+    };
+    let manual_release = startup_input
+        .and_then(|startup| startup.get("manual_release"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        && !startup_generation.is_empty();
     let state = match (native, enabled, running) {
         (true, false, _) => MemberState::AccessPaused,
         (true, true, true) => MemberState::Ready,
@@ -311,6 +370,7 @@ fn member(value: &Value) -> Option<Member> {
             MemberState::ConfirmationPaused
         }
         (false, true, _) if web_model => MemberState::WebAccessEnabled,
+        (false, true, true) if manual_release => MemberState::StartupWaiting,
         (false, true, true) => MemberState::Running,
         (false, true, false) => MemberState::Stopped,
     };
@@ -320,6 +380,7 @@ fn member(value: &Value) -> Option<Member> {
         role: text("role").to_owned(),
         native,
         state,
+        startup_generation,
     })
 }
 

@@ -20,6 +20,8 @@ export type HeadlessRawTraceEntry =
       eventType: string;
       badge: string;
       title: string;
+      /** A key in `actors` for a state line, with `title` as its English text. */
+      titleKey?: string;
       detailLines: string[];
       tone: "neutral" | "info" | "success" | "warning" | "error";
       live: boolean;
@@ -111,6 +113,7 @@ function buildEventEntry(event: HeadlessStreamEvent, order: number): HeadlessRaw
   const detailLines: string[] = [];
   let badge = "EVENT";
   let title = eventType.replace(/^headless\./, "").replace(/\./g, " ");
+  let titleKey: string | undefined;
   let tone: Extract<HeadlessRawTraceEntry, { kind: "event" }>["tone"] = "neutral";
   let live = false;
 
@@ -175,15 +178,25 @@ function buildEventEntry(event: HeadlessStreamEvent, order: number): HeadlessRaw
     eventType === "headless.session.stopped"
   ) {
     badge = "STATE";
-    if (eventType === "headless.thread.started") title = "Thread started";
-    else if (eventType === "headless.thread.resumed") title = "Thread resumed";
-    else if (
+    if (eventType === "headless.thread.started") {
+      title = "Thread started";
+      titleKey = "headlessRawThreadStarted";
+    } else if (eventType === "headless.thread.resumed") {
+      title = "Thread resumed";
+      titleKey = "headlessRawThreadResumed";
+    } else if (
       eventType === "headless.thread.resume_failed" ||
       eventType === "headless.session.resume_failed"
-    )
+    ) {
       title = "Resume failed";
-    else if (eventType === "headless.remote_tui.start_failed") title = "Terminal start failed";
-    else title = "Session stopped";
+      titleKey = "runtimeResumeFailedTitle";
+    } else if (eventType === "headless.remote_tui.start_failed") {
+      title = "Terminal start failed";
+      titleKey = "headlessRawTerminalStartFailed";
+    } else {
+      title = "Session stopped";
+      titleKey = "headlessRawSessionStopped";
+    }
     if (normalizeText(data.thread_id)) detailLines.push(`thread: ${normalizeText(data.thread_id)}`);
     const errorText = extractErrorText(data);
     if (errorText) detailLines.push(errorText);
@@ -194,6 +207,28 @@ function buildEventEntry(event: HeadlessStreamEvent, order: number): HeadlessRaw
       eventType === "headless.remote_tui.start_failed"
         ? "warning"
         : "info";
+  } else if (eventType === "headless.session.exited") {
+    // The reason says why the session ended, or never started: a paused sign-in
+    // is not an exit the user caused. Name it as the member's status does.
+    badge = "STATE";
+    const reason = normalizeText(data.reason);
+    if (reason === "qoder_login_required") {
+      title = "Sign in to Qoder";
+      titleKey = "runtimeQoderLoginPaused";
+    } else if (reason === "vibe_credentials_required") {
+      title = "Set up Mistral Vibe credentials";
+      titleKey = "runtimeVibeCredentialsPaused";
+    } else if (reason === "interactive_confirmation_ended") {
+      title = "Startup not finished";
+      titleKey = "runtimeStartupInputPaused";
+    } else {
+      title = "Session exited";
+      titleKey = "headlessRawSessionExited";
+    }
+    if (reason) detailLines.push(`reason: ${reason}`);
+    const errorText = extractErrorText(data);
+    if (errorText) detailLines.push(errorText);
+    tone = titleKey === "headlessRawSessionExited" ? (errorText ? "error" : "neutral") : "warning";
   } else if (eventType === "headless.item.started") {
     badge = "ITEM";
     const item =
@@ -220,6 +255,7 @@ function buildEventEntry(event: HeadlessStreamEvent, order: number): HeadlessRaw
     eventType,
     badge,
     title,
+    ...(titleKey ? { titleKey } : {}),
     detailLines,
     tone,
     live,
@@ -288,6 +324,7 @@ export function buildHeadlessRawTraceEntries(
       existingEvent.eventType = nextEntry.eventType;
       existingEvent.badge = nextEntry.badge;
       existingEvent.title = nextEntry.title;
+      existingEvent.titleKey = nextEntry.titleKey;
       existingEvent.detailLines = nextEntry.detailLines;
       existingEvent.tone = nextEntry.tone;
       existingEvent.live = nextEntry.live;

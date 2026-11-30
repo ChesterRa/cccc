@@ -477,6 +477,7 @@ async fn pi_actor_and_secretary_share_control_but_not_receipt_authority() {
             command: vec![program],
             environment: secretary_env,
             resume_thread_id: None,
+            grok_resume_workspace_path: None,
         },
         cancel,
         "synthetic-fixture-grant",

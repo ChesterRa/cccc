@@ -56,6 +56,7 @@ fn member(id: &str, runtime: &str, role: &str, native: bool, state: MemberState)
         role: role.into(),
         native,
         state,
+        startup_generation: String::new(),
     }
 }
 

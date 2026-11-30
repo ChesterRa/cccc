@@ -123,6 +123,7 @@ async fn shared_actor_and_analyst(runtime: ActorRuntime, prefix: &str) {
                                 command: command.clone(),
                                 environment: environment.clone(),
                                 resume_thread_id: previous.clone(),
+                                grok_resume_workspace_path: None,
                             },
                         )
                         .await

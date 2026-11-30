@@ -398,6 +398,7 @@ fn member_row(member: &Member, theme: Theme, width: usize) -> Line<'static> {
         MemberState::Running | MemberState::Ready => theme.ok(),
         MemberState::ConfirmationRequired
         | MemberState::ConfirmationPaused
+        | MemberState::StartupWaiting
         | MemberState::Unknown => theme.error(),
         MemberState::WebAccessEnabled => Style::new(),
         MemberState::Stopped

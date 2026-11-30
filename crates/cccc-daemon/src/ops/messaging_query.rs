@@ -251,7 +251,7 @@ fn task_filter(request: &DaemonRequest) -> Result<Option<String>, OpError> {
 
 /// The text a reader sees for an event, lowercased; keyword terms must all occur in it.
 /// Fields are joined by newlines so a term cannot span two of them.
-fn searchable_text(event: &Event) -> String {
+pub(super) fn searchable_text(event: &Event) -> String {
     let field = |key: &str| event.data.get(key).and_then(Value::as_str);
     let mut parts: Vec<&str> = Vec::new();
     match event.kind.as_str() {

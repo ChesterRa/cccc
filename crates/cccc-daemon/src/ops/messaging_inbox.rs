@@ -111,6 +111,7 @@ pub fn history(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let query = string_arg(request, "query")
         .unwrap_or_default()
         .to_lowercase();
+    let terms = query.split_whitespace().collect::<Vec<_>>();
     let sender = string_arg(request, "sender").unwrap_or_default();
     let before = string_arg(request, "before_event_id").unwrap_or_default();
     let limit = history_limit(request)?;
@@ -157,14 +158,12 @@ pub fn history(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             if !sender.is_empty() && event.by != sender {
                 continue;
             }
-            if !query.is_empty() {
-                let searchable = ["text", "insight", "quote_text"]
-                    .iter()
-                    .filter_map(|key| event.data.get(*key).and_then(Value::as_str))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-                    .to_lowercase();
-                if !searchable.contains(&query) {
+            // The same rule readers get everywhere else: every whitespace-separated
+            // term must occur in the message's visible text. Quoted originals are not
+            // searched: the original is in the same ledger and matches there.
+            if !terms.is_empty() {
+                let searchable = super::messaging_query::searchable_text(event);
+                if !terms.iter().all(|term| searchable.contains(term)) {
                     continue;
                 }
             }
@@ -634,7 +633,7 @@ mod tests {
             }),
             (json!({"sender":"user"}), &|event| event.by == "user"),
             (json!({"query":"UPDATE 1"}), &|event| {
-                text(event).contains("update 1")
+                text(event).contains("update") && text(event).contains('1')
             }),
         ];
         for (args, filter) in &filters {
@@ -691,6 +690,65 @@ mod tests {
         assert_eq!(
             all_before(&hidden[7].id),
             expected(&seen, &|_: &Event| true, 100).0
+        );
+    }
+
+    #[test]
+    fn query_terms_match_visible_text_like_every_other_reader() {
+        let temp = tempfile::tempdir().expect("home");
+        let home = HomeLayout::from_path(temp.path()).expect("layout");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("query-terms", "").expect("group");
+        actors::add(&mut group, Actor::new("reader")).expect("actor");
+        store.save(&group).expect("save group");
+        let path = store.ledger_path(&group.group_id).expect("ledger");
+        let append = |data: Value| {
+            let mut event = Event::new("chat.message", &group.group_id);
+            event.by = "user".into();
+            event.data = data.as_object().expect("data").clone();
+            ledger::append(&path, &event).expect("append");
+            event
+        };
+        let message = |text: &str, extra: Value| {
+            let mut data = json!({"to":["reader"],"text":text,"message_mode":"send"});
+            data.as_object_mut()
+                .expect("message")
+                .extend(extra.as_object().expect("extra").clone());
+            append(data)
+        };
+        let plain = message("fix the bug", json!({}));
+        let quoted_only = message(
+            "look at this",
+            json!({"quote_text":"asecretphrase hidden in the quote"}),
+        );
+        let read = |query: &str| {
+            history(
+                &home,
+                &DaemonRequest {
+                    v: 1,
+                    op: "message_history".into(),
+                    args: json!({"group_id":group.group_id,"actor_id":"reader","by":"reader","query":query})
+                        .as_object()
+                        .expect("args")
+                        .clone(),
+                },
+            )
+            .expect("history")["messages"]
+                .as_array()
+                .expect("messages")
+                .iter()
+                .map(|event| event["id"].as_str().expect("id").to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            read("bug fix"),
+            vec![plain.id.clone()],
+            "whitespace-separated terms match in any order, as ledger_search does"
+        );
+        let no_quote = read("asecretphrase");
+        assert!(
+            !no_quote.contains(&quoted_only.id),
+            "quoted originals are not searched: the original matches in its own message"
         );
     }
 

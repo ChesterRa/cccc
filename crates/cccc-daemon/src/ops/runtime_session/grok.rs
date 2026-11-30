@@ -10,15 +10,48 @@ use std::path::Path;
 
 const MANAGED_RECORD_VERSION: u64 = 2;
 const MANAGED_TRANSPORT: &str = "grok_acp_leader";
+const PROVIDER_WORKSPACE_PATH: &str = "provider_workspace_path";
 
-pub fn prepare_managed(
+pub enum GrokWorkspaceKey<'a> {
+    New,
+    Resume(Option<&'a Value>),
+}
+
+/// Grok keys sessions by the literal ACP cwd. A receipt without a path
+/// records the original canonical spelling, including Windows' prefix.
+pub fn grok_provider_cwd<'a>(
+    canonical: &'a Path,
+    key: GrokWorkspaceKey<'_>,
+) -> std::io::Result<&'a Path> {
+    let compatible = cccc_runtime::compatible_path(canonical);
+    match key {
+        GrokWorkspaceKey::New => Ok(compatible),
+        GrokWorkspaceKey::Resume(None) => Ok(canonical),
+        GrokWorkspaceKey::Resume(Some(Value::String(saved)))
+            if saved == compatible.to_string_lossy().as_ref() =>
+        {
+            Ok(compatible)
+        }
+        GrokWorkspaceKey::Resume(Some(_)) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "The saved Grok working directory does not match this workspace. The saved session was retained.",
+        )),
+    }
+}
+
+pub struct ManagedResume<'a> {
+    pub attempt: super::resume_failure::ResumeAttempt,
+    pub provider_cwd: &'a Path,
+}
+
+pub fn prepare_managed<'a>(
     home: &HomeLayout,
     group_id: &str,
     actor_id: &str,
-    cwd: &Path,
+    cwd: &'a Path,
     base_command: &[String],
     environment: &BTreeMap<String, String>,
-) -> std::io::Result<Option<super::resume_failure::ResumeAttempt>> {
+) -> std::io::Result<Option<ManagedResume<'a>>> {
     if !resume_enabled() {
         return Ok(None);
     }
@@ -42,9 +75,16 @@ pub fn prepare_managed(
     if !valid_session_id(&session_id) {
         return Ok(None);
     }
+    let provider_cwd = grok_provider_cwd(
+        cwd,
+        GrokWorkspaceKey::Resume(document.get(PROVIDER_WORKSPACE_PATH)),
+    )?;
     let attempt = super::resume_failure::begin(&mut document, session_id)?;
     write(home, group_id, actor_id, &document)?;
-    Ok(attempt)
+    Ok(attempt.map(|attempt| ManagedResume {
+        attempt,
+        provider_cwd,
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -53,6 +93,7 @@ pub fn record_managed(
     group_id: &str,
     actor_id: &str,
     cwd: &Path,
+    provider_cwd: &Path,
     base_command: &[String],
     environment: &BTreeMap<String, String>,
     session_id: &str,
@@ -68,7 +109,7 @@ pub fn record_managed(
         ));
     }
     let now = utc_now();
-    let document = Map::from_iter([
+    let mut document = Map::from_iter([
         ("v".into(), json!(MANAGED_RECORD_VERSION)),
         ("kind".into(), json!("runtime_session")),
         ("transport".into(), json!(MANAGED_TRANSPORT)),
@@ -104,6 +145,12 @@ pub fn record_managed(
         ("failure_count".into(), json!(0)),
         ("updated_at".into(), json!(utc_now())),
     ]);
+    if provider_cwd.as_os_str() != cwd.as_os_str() {
+        document.insert(
+            PROVIDER_WORKSPACE_PATH.into(),
+            json!(provider_cwd.to_string_lossy()),
+        );
+    }
     write_recorded(home, group_id, actor_id, document)
 }
 

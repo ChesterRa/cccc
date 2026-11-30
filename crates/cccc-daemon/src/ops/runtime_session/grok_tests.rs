@@ -1,5 +1,5 @@
 use super::grok::{prepare_managed, record_managed};
-use super::{read, write};
+use super::{read, workspace_path, write};
 use cccc_core::HomeLayout;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -30,6 +30,7 @@ fn managed_receipt_resumes_only_the_same_command_workspace_and_identity() {
         &group_id,
         "peer1",
         &cwd,
+        &cwd,
         &command,
         &environment,
         &session_id,
@@ -41,7 +42,7 @@ fn managed_receipt_resumes_only_the_same_command_workspace_and_identity() {
     assert_eq!(
         prepare_managed(&home, &group_id, "peer1", &cwd, &command, &environment)
             .expect("prepare")
-            .map(|attempt| attempt.session_id),
+            .map(|resume| resume.attempt.session_id),
         Some(session_id)
     );
 
@@ -76,6 +77,7 @@ fn legacy_raw_pty_receipt_is_not_resumed() {
         &group_id,
         "peer1",
         &cwd,
+        &cwd,
         &command,
         &environment,
         &session_id,
@@ -91,5 +93,59 @@ fn legacy_raw_pty_receipt_is_not_resumed() {
         prepare_managed(&home, &group_id, "peer1", &cwd, &command, &environment)
             .expect("prepare")
             .is_none()
+    );
+}
+
+#[test]
+fn grok_receipt_keeps_the_working_directory_used_at_creation() {
+    let (_temp, home, group_id, cwd) = fixture();
+    let cwd = cwd.canonicalize().expect("canonical workspace");
+    let compatible_cwd = cccc_runtime::compatible_path(&cwd);
+    #[cfg(windows)]
+    assert_ne!(compatible_cwd.as_os_str(), cwd.as_os_str());
+    let command = ["grok".to_owned()];
+    let session_id = "01a0623c-19b3-7ec3-b777-95e24279ec67";
+    let environment = std::collections::BTreeMap::new();
+
+    for (actor_id, provider_cwd) in [("legacy", cwd.as_path()), ("current", compatible_cwd)] {
+        record_managed(
+            &home,
+            &group_id,
+            actor_id,
+            &cwd,
+            provider_cwd,
+            &command,
+            &environment,
+            session_id,
+            false,
+        )
+        .expect("write managed receipt");
+        let stored = read(&home, &group_id, actor_id).expect("read managed receipt");
+        assert_eq!(stored["v"], 2);
+        assert_eq!(stored["workspace_path"], workspace_path(&cwd));
+        let saved_provider_path = (provider_cwd.as_os_str() != cwd.as_os_str())
+            .then(|| json!(provider_cwd.to_string_lossy()));
+        assert_eq!(
+            stored.get("provider_workspace_path"),
+            saved_provider_path.as_ref()
+        );
+        let resumed = prepare_managed(&home, &group_id, actor_id, &cwd, &command, &environment)
+            .expect("prepare receipt")
+            .expect("resume existing session");
+        assert_eq!(resumed.attempt.session_id, session_id);
+        assert_eq!(resumed.provider_cwd.as_os_str(), provider_cwd.as_os_str());
+    }
+
+    let mut invalid = read(&home, &group_id, "current").expect("read receipt");
+    invalid.insert(
+        "provider_workspace_path".into(),
+        json!(cwd.join("different-dir").to_string_lossy()),
+    );
+    write(&home, &group_id, "current", &invalid).expect("write invalid field");
+    let result = prepare_managed(&home, &group_id, "current", &cwd, &command, &environment);
+    assert!(matches!(result, Err(error) if error.kind() == std::io::ErrorKind::InvalidData));
+    assert_eq!(
+        read(&home, &group_id, "current").expect("retained receipt"),
+        invalid
     );
 }

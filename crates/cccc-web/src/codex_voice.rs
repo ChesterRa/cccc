@@ -114,6 +114,7 @@ pub(crate) struct AnalystRuntime {
     workdir: PathBuf,
     analyst: Arc<CodexVoiceAnalyst>,
     launch_runtime: ResolvedAgentRuntime,
+    provider_workspace_path: Option<serde_json::Value>,
     terminal_gate: Mutex<()>,
     terminal_retired: AtomicBool,
     chet_live: StdMutex<std::collections::HashMap<uuid::Uuid, chet_events::LivePhase>>,

@@ -174,6 +174,8 @@ pub struct LaunchConfig {
     pub command: Vec<String>,
     pub environment: BTreeMap<String, String>,
     pub resume_thread_id: Option<String>,
+    /// The separately recorded cwd spelling for a saved Grok thread.
+    pub grok_resume_workspace_path: Option<Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -209,6 +211,7 @@ impl LaunchConfig {
             command: Vec::new(),
             environment: BTreeMap::new(),
             resume_thread_id: None,
+            grok_resume_workspace_path: None,
         }
     }
 }
