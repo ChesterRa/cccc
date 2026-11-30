@@ -430,7 +430,7 @@ pub(super) fn finish_job(job: &DeliveryJob, outcome: CompletedDelivery) {
     );
 }
 
-fn finish_job_with_owner(
+pub(super) fn finish_job_with_owner(
     job: &DeliveryJob,
     outcome: CompletedDelivery,
     owner: crate::ops::runtime_delivery::OwnerAcknowledgement,
@@ -924,7 +924,7 @@ fn dispatch_to_inner_outcome(
                 crate::ops::actor_runtime::confirmation_pause_applies(home, &group.group_id, actor)
             })
         };
-        // Leave new events pending while this managed Claude awaits an explicit
+        // Leave new events pending while this runtime awaits an explicit
         // retry. Already claimed work must reach the worker to be settled safely.
         if !preclaimed
             && actor.external_session_id.is_empty()

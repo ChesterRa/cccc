@@ -1484,7 +1484,7 @@
             "default",
             "acp"
           ],
-          "description": "Execution mode for Antigravity, Copilot, Devin and Cursor: default uses the native TUI; acp uses the official headless ACP adapter. Other runtimes accept only default."
+          "description": "Selects the runtime adapter. Runtimes with optional ACP, including Qoder CLI and Mistral Vibe, use their ordinary surface in default and managed headless ACP in acp. Qoder TUI requires a user to release startup input in Web. Vibe TUI may wait on provider setup. Specify acp for unattended Qoder or Vibe agents."
         }
       },
       "required": []

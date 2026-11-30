@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 const MAX_ONBOARDING_BYTES: u64 = 64 * 1024;
 
-/// Hermes is not listed: its terminal views the member's ACP session, and
-/// CCCC delivers through ACP without typing into it.
+/// Hermes is a viewer that gets CCCC messages over ACP. Qoder holds terminal
+/// input for user confirmation until there is an authenticated screen sample.
 pub fn required(runtime: ActorRuntime) -> bool {
     matches!(
         runtime,
@@ -21,6 +21,8 @@ pub fn required(runtime: ActorRuntime) -> bool {
             | ActorRuntime::Copilot
             | ActorRuntime::Cline
             | ActorRuntime::Kimi
+            | ActorRuntime::Qoder
+            | ActorRuntime::Vibe
     )
 }
 
@@ -269,6 +271,22 @@ pub(crate) fn ready(runtime: ActorRuntime, rows: &[String]) -> bool {
                     && frame[2].starts_with('╰')
             }) && !has("Trust this folder?")
         }
+        ActorRuntime::Vibe => {
+            // The entry box is already drawn during initialization. The
+            // surrounding prompt, status footer and completed render are
+            // required before automatic input can be sent.
+            lines.windows(6).any(|frame| {
+                frame[0].starts_with('─')
+                    && frame[1] == ">"
+                    && frame[2].is_empty()
+                    && frame[3].is_empty()
+                    && horizontal_rule(frame[4])
+                    && frame[5].contains("ctx ")
+            }) && !has("Initializing")
+                && !has("Trust this folder")
+                && !has("Trust this project")
+                && !has("Trust this workspace")
+        }
         _ => false,
     }
 }
@@ -357,9 +375,30 @@ mod tests {
                 ActorRuntime::Kimi,
                 "Trust this folder?\n❯ Trust and continue\nExit",
             ),
+            (
+                ActorRuntime::Qoder,
+                "Qoder CLI v1.1.101\nNot Login Please Auth\nAuthenticating",
+            ),
+            (
+                ActorRuntime::Vibe,
+                "Welcome to Mistral Vibe\nEnter continue",
+            ),
         ] {
             assert!(!screen(runtime, text), "{runtime:?}");
             assert!(!screen(runtime, ""), "before first paint: {runtime:?}");
+        }
+    }
+
+    #[test]
+    fn vibe_does_not_release_the_composer_while_starting_or_in_a_trust_dialog() {
+        let composer =
+            "───────  · auto approve ─\n>\n\n\n─────────────────────\nproject  ctx  0/16.4k";
+        assert!(screen(ActorRuntime::Vibe, composer));
+        for message in ["⠋ Initializing…", "Trust this project?"] {
+            assert!(!screen(
+                ActorRuntime::Vibe,
+                &format!("{message}\n{composer}")
+            ));
         }
     }
 

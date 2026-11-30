@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as api from "../../../services/api";
-import { supportsAcpMode, type ActorProfile } from "../../../types";
+import type { ActorProfile } from "../../../types";
 import { actorProfileIdentityKey, actorProfileMatchesRef } from "../../../utils/actorProfiles";
 import { formatRuntimeCommand } from "../runtimeProfileControlsModel";
 import {
@@ -12,13 +12,16 @@ import {
 import {
   bindVoiceAnalystProfile,
   defaultAnalystRuntimeCommand,
-  managedAnalystRuntimes,
   type VoiceAnalystDraftSettings,
 } from "../../../features/codexVoice/codexVoiceAnalystSettingsModel";
 import {
   saveVoiceRuntimeProfile,
   type VoiceProfileCheckpoint,
 } from "../../../features/voice/saveVoiceRuntimeProfile";
+import {
+  secretaryRuntimes,
+  voiceRuntimeUsesAcp,
+} from "../../../features/voice/voiceRuntimeOptions";
 
 export const defaultSecretaryPreferences: api.SecretaryPreferences = {
   recognition_backend: "browser_asr",
@@ -222,11 +225,11 @@ export function useVoiceSecretarySettings(active: boolean) {
     changed();
   };
   const setRuntime = (runtime: string) => {
-    if (runtime && !managedAnalystRuntimes.has(runtime)) return;
+    if (runtime && !secretaryRuntimes.some((available) => available === runtime)) return;
     setSettings((current) => ({
       ...current,
       runtime,
-      runtime_mode: supportsAcpMode(runtime) ? "acp" : "default",
+      runtime_mode: voiceRuntimeUsesAcp(runtime) ? "acp" : "default",
       command:
         !runtime || current.command.trim() === defaultAnalystRuntimeCommand(current.runtime)
           ? ""

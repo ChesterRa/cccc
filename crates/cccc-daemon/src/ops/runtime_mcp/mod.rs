@@ -158,7 +158,16 @@ fn options_end(command: &[String]) -> usize {
 pub(super) fn inject_pty_arguments(
     runtime: ActorRuntime,
     command: &mut Vec<String>,
-    env: &BTreeMap<String, String>,
+    env: &mut BTreeMap<String, String>,
+) -> Result<(), OpError> {
+    inject_pty_arguments_with(runtime, command, env, resolve_cccc_executable)
+}
+
+fn inject_pty_arguments_with(
+    runtime: ActorRuntime,
+    command: &mut Vec<String>,
+    env: &mut BTreeMap<String, String>,
+    executable: impl FnOnce() -> Result<PathBuf, OpError>,
 ) -> Result<(), OpError> {
     match runtime {
         ActorRuntime::Antigravity => inject_antigravity_settings(command),
@@ -167,11 +176,56 @@ pub(super) fn inject_pty_arguments(
                 .first()
                 .is_some_and(|program| is_direct_cli_for(program, "copilot", cfg!(windows))) =>
         {
-            inject_copilot_mcp(command, env, &resolve_cccc_executable()?);
+            inject_copilot_mcp(command, env, &executable()?);
+        }
+        ActorRuntime::Qoder
+            if command.first().is_some_and(|program| {
+                ["qoder", "qodercli"]
+                    .iter()
+                    .any(|name| is_direct_cli_for(program, name, cfg!(windows)))
+            }) =>
+        {
+            let end = options_end(command);
+            if command[1..end]
+                .iter()
+                .any(|arg| arg == "--acp" || arg.starts_with("--acp="))
+            {
+                return Err(OpError::invalid(
+                    "The Qoder command selects ACP. Choose ACP mode or use a native terminal command.",
+                ));
+            }
+            if command[0] == "qoder"
+                && let Some(path) =
+                    cccc_runtime::qoder_executable(env.get("PATH").map(String::as_str))
+            {
+                command[0] = path.to_string_lossy().into_owned();
+            }
+            inject_qoder_mcp(command, env, &executable()?);
+        }
+        ActorRuntime::Vibe => {
+            if command
+                .first()
+                .is_some_and(|program| is_direct_cli_for(program, "vibe-acp", cfg!(windows)))
+            {
+                return Err(OpError::invalid(
+                    "The vibe-acp command selects ACP. Choose ACP mode or use the vibe terminal command.",
+                ));
+            }
+            inject_vibe_mcp(env, &executable()?)?;
         }
         _ => {}
     }
     Ok(())
+}
+
+fn context_environment(env: &BTreeMap<String, String>) -> Map<String, Value> {
+    cccc_core::runtime_mcp::CONTEXT_VARIABLES
+        .into_iter()
+        .filter_map(|key| {
+            env.get(key)
+                .map(|value| (key.to_owned(), Value::String(value.clone())))
+        })
+        .collect()
 }
 
 fn inject_copilot_mcp(
@@ -179,15 +233,48 @@ fn inject_copilot_mcp(
     env: &BTreeMap<String, String>,
     executable: &Path,
 ) {
-    let context = cccc_core::runtime_mcp::CONTEXT_VARIABLES
-        .into_iter()
-        .filter_map(|key| {
-            env.get(key)
-                .map(|value| (key.to_owned(), Value::String(value.clone())))
-        })
-        .collect();
     let end = options_end(command);
-    command.splice(end..end, copilot_mcp_args(executable, context));
+    command.splice(
+        end..end,
+        copilot_mcp_args(executable, context_environment(env)),
+    );
+}
+
+fn inject_qoder_mcp(command: &mut Vec<String>, env: &BTreeMap<String, String>, executable: &Path) {
+    let end = options_end(command);
+    let config = json!({"mcpServers":{"cccc":{
+        "type":"stdio", "command":executable.to_string_lossy(),
+        "args":["mcp"], "env":context_environment(env)
+    }}});
+    let mut args = vec!["--mcp-config".to_owned(), config.to_string()];
+    if !command[1..end]
+        .iter()
+        .any(|arg| arg == "--settings" || arg.starts_with("--settings="))
+    {
+        args.extend([
+            "--settings".to_owned(),
+            r#"{"general":{"enableAutoUpdate":false}}"#.to_owned(),
+        ]);
+    }
+    command.splice(end..end, args);
+}
+
+fn inject_vibe_mcp(env: &mut BTreeMap<String, String>, executable: &Path) -> Result<(), OpError> {
+    const KEY: &str = "VIBE_MCP_SERVERS";
+    let configured = env.get(KEY).cloned().or_else(|| std::env::var(KEY).ok());
+    let mut servers: Vec<Value> = configured
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(|_| OpError::invalid("VIBE_MCP_SERVERS must be a JSON array of MCP servers"))?
+        .unwrap_or_default();
+    servers.retain(|entry| entry["name"] != "cccc");
+    servers.push(json!({
+        "name":"cccc", "transport":"stdio", "command":executable.to_string_lossy(),
+        "args":["mcp"], "env":context_environment(env)
+    }));
+    env.insert(KEY.into(), json!(servers).to_string());
+    Ok(())
 }
 
 /// Both Copilot launch surfaces use the CLI's process-local stdio server
@@ -621,7 +708,7 @@ path.write_text(json.dumps({'mcpServers':{'cccc':{'command':'cccc','args':['mcp'
         )
         .expect("prepare antigravity");
         assert_eq!(command, ["agy", "--dangerously-skip-permissions"]);
-        inject_pty_arguments(ActorRuntime::Antigravity, &mut command, &env)
+        inject_pty_arguments(ActorRuntime::Antigravity, &mut command, &mut env)
             .expect("configure antigravity PTY");
         assert_eq!(
             command,
@@ -653,7 +740,7 @@ path.write_text(json.dumps({'mcpServers':{'cccc':{'command':'cccc','args':['mcp'
             Path::new("/fixture/cccc"),
         )
         .expect("prepare antigravity with user --settings");
-        inject_pty_arguments(ActorRuntime::Antigravity, &mut with_user_settings, &env)
+        inject_pty_arguments(ActorRuntime::Antigravity, &mut with_user_settings, &mut env)
             .expect("configure antigravity PTY with user --settings");
         assert_eq!(
             with_user_settings,
@@ -728,10 +815,138 @@ path.write_text(json.dumps({'mcpServers':{'cccc':{'command':'cccc','args':['mcp'
     fn copilot_pty_does_not_pass_native_options_to_wrappers() {
         let saved = ["script-wrapper", "copilot", "--allow-all"];
         let mut command = saved.map(str::to_owned).to_vec();
-        inject_pty_arguments(ActorRuntime::Copilot, &mut command, &BTreeMap::new())
+        inject_pty_arguments(ActorRuntime::Copilot, &mut command, &mut BTreeMap::new())
             .expect("wrapper needs no native options");
         assert_eq!(command, saved);
         assert!(is_direct_cli_for(r"C:\bin\COPILOT.CMD", "copilot", true));
+    }
+
+    #[test]
+    fn qoder_pty_adds_a_repeatable_mcp_config_before_the_prompt_separator() {
+        let original_mcp = r#"{"mcpServers":{"other":{"type":"stdio","command":"fixture"}}}"#;
+        let settings = r#"{"general":{"defaultPermissionMode":"default"}}"#;
+        let mut command = [
+            "qodercli",
+            "--mcp-config",
+            original_mcp,
+            "--settings",
+            settings,
+            "--",
+            "--acp",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let environment = BTreeMap::from([
+            ("CCCC_HOME".into(), "/fixture/home".into()),
+            ("CCCC_GROUP_ID".into(), "g_fixture".into()),
+            ("CCCC_ACTOR_ID".into(), "peer".into()),
+            ("QODER_CONFIG_DIR".into(), "/fixture/provider".into()),
+        ]);
+        inject_qoder_mcp(&mut command, &environment, Path::new("/a path/cccc"));
+        assert_eq!(
+            &command[..6],
+            [
+                "qodercli",
+                "--mcp-config",
+                original_mcp,
+                "--settings",
+                settings,
+                "--mcp-config"
+            ]
+        );
+        let config: Value = serde_json::from_str(&command[6]).expect("MCP configuration");
+        assert_eq!(
+            config["mcpServers"]["cccc"],
+            json!({
+                "type":"stdio", "command":"/a path/cccc", "args":["mcp"],
+                "env":{"CCCC_HOME":"/fixture/home","CCCC_GROUP_ID":"g_fixture","CCCC_ACTOR_ID":"peer"}
+            })
+        );
+        assert_eq!(&command[7..], ["--", "--acp"]);
+    }
+
+    #[test]
+    fn preview_native_launches_reject_acp_commands_before_resolving_cccc() {
+        for (runtime, saved) in [
+            (ActorRuntime::Qoder, vec!["qoder", "--acp"]),
+            (ActorRuntime::Qoder, vec!["qodercli", "--acp"]),
+            (ActorRuntime::Vibe, vec!["vibe-acp"]),
+        ] {
+            let mut command = saved.into_iter().map(str::to_owned).collect();
+            let error =
+                inject_pty_arguments_with(runtime, &mut command, &mut BTreeMap::new(), || {
+                    panic!("reject the mode mismatch before resolving CCCC")
+                })
+                .expect_err("native mode requires a terminal command");
+            assert!(error.message.contains("Choose ACP mode"));
+        }
+        let saved = ["wrapper", "qoder", "--acp"];
+        let mut command = saved.map(str::to_owned).to_vec();
+        inject_pty_arguments_with(
+            ActorRuntime::Qoder,
+            &mut command,
+            &mut BTreeMap::new(),
+            || panic!("a wrapper does not accept direct native flags"),
+        )
+        .expect("leave the wrapper's command unchanged");
+        assert_eq!(command, saved);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn qoder_pty_uses_qodercli_when_only_that_alias_is_on_path() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().expect("private PATH");
+        let alias = directory.path().join("qodercli");
+        std::fs::write(&alias, "#!/bin/sh\nexit 0\n").expect("fixture");
+        std::fs::set_permissions(&alias, std::fs::Permissions::from_mode(0o700))
+            .expect("executable fixture");
+        let mut env = BTreeMap::from([(
+            "PATH".into(),
+            directory.path().to_string_lossy().into_owned(),
+        )]);
+        let mut command = cccc_runtime::default_command(ActorRuntime::Qoder);
+        inject_pty_arguments_with(ActorRuntime::Qoder, &mut command, &mut env, || {
+            Ok(PathBuf::from("/fixture/cccc"))
+        })
+        .expect("native Qoder launch");
+        assert_eq!(Path::new(&command[0]), alias);
+        assert_eq!(
+            &command[1..4],
+            ["--permission-mode", "bypass_permissions", "--mcp-config"]
+        );
+        assert_eq!(
+            &command[5..],
+            ["--settings", r#"{"general":{"enableAutoUpdate":false}}"#]
+        );
+    }
+
+    #[test]
+    fn vibe_pty_keeps_other_env_servers_and_binds_cccc_to_this_actor() {
+        let original = json!([
+            {"name":"other","transport":"stdio","command":"fixture"},
+            {"name":"cccc","transport":"stdio","command":"previous-instance"}
+        ]);
+        let mut environment = BTreeMap::from([
+            ("VIBE_MCP_SERVERS".into(), original.to_string()),
+            ("VIBE_HOME".into(), "/fixture/existing-config".into()),
+            ("CCCC_HOME".into(), "/fixture/new-home".into()),
+            ("CCCC_GROUP_ID".into(), "g_fixture".into()),
+            ("CCCC_ACTOR_ID".into(), "peer".into()),
+        ]);
+        inject_vibe_mcp(&mut environment, Path::new("/a path/cccc")).expect("MCP preparation");
+        let servers: Value =
+            serde_json::from_str(&environment["VIBE_MCP_SERVERS"]).expect("servers");
+        assert_eq!(
+            servers,
+            json!([
+                original[0],
+                {"name":"cccc","transport":"stdio","command":"/a path/cccc","args":["mcp"],
+                 "env":{"CCCC_HOME":"/fixture/new-home","CCCC_GROUP_ID":"g_fixture","CCCC_ACTOR_ID":"peer"}}
+            ])
+        );
+        assert_eq!(environment["VIBE_HOME"], "/fixture/existing-config");
     }
 
     #[test]

@@ -189,6 +189,25 @@ const create = () =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === (props.useProfile ? "createFromProfile" : "addAgent"),
   )!;
+
+it.each(["qoder", "vibe"] as const)(
+  "preselects ACP for a new %s agent and saves TUI when chosen",
+  async (runtime) => {
+    props = { ...props, runtime };
+    await renderModal();
+    const select = document.querySelector<HTMLSelectElement>('select[aria-label="acpMode.label"]')!;
+    expect(select.value).toBe("acp");
+    await act(async () => create().click());
+    expect(props.onCreate).toHaveBeenLastCalledWith(null, "acp", "");
+    await act(async () => {
+      select.value = "default";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => create().click());
+    expect(props.onCreate).toHaveBeenLastCalledWith(null, "default", "");
+  },
+);
+
 it("follows the Group by default and sends a fixed scope independently of runtime Profiles", async () => {
   await render();
   await act(async () => create().click());

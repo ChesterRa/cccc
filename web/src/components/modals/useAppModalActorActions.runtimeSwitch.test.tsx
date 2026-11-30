@@ -92,18 +92,17 @@ it("switches a managed provider without first mutating or restarting the old con
     return null;
   }
   const root = createRoot(document.createElement("div"));
+  const switchPayload = {
+    mode: "custom" as const,
+    setVars: {},
+    unsetKeys: [],
+    clear: false,
+    capabilityAutoload: [],
+    runtimeSwitch: { start: true },
+  };
   try {
     await act(async () => root.render(<Probe />));
-    await act(async () =>
-      actions.handleSaveEditActorAndRestart({
-        mode: "custom",
-        setVars: {},
-        unsetKeys: [],
-        clear: false,
-        capabilityAutoload: [],
-        runtimeSwitch: { start: true },
-      }),
-    );
+    await act(async () => actions.handleSaveEditActorAndRestart(switchPayload));
     expect(switchRuntime).toHaveBeenCalledOnce();
     expect(switchRuntime).toHaveBeenCalledWith(
       "g",
@@ -119,6 +118,22 @@ it("switches a managed provider without first mutating or restarting the old con
     );
     expect(update).not.toHaveBeenCalled();
     expect(restart).not.toHaveBeenCalled();
+
+    args.editActorRuntime = "vibe";
+    for (const [command, expected] of [
+      ["vibe --auto-approve", ""],
+      ["/opt/vibe --auto-approve", "/opt/vibe --auto-approve"],
+    ]) {
+      args.editActorCommand = command;
+      await act(async () => root.render(<Probe />));
+      await act(async () =>
+        actions.handleSaveEditActorAndRestart({ ...switchPayload, runtimeMode: "default" }),
+      );
+      expect(switchRuntime.mock.lastCall?.[2].target).toMatchObject({
+        kind: "managed",
+        patch: { runtime: "vibe", runtime_mode: "default", command: expected },
+      });
+    }
 
     // A Grok address is a separate write after the switch. A failed or held
     // switch must leave that draft available for retry.

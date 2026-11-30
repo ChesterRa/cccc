@@ -181,6 +181,14 @@ pub(super) fn apply_resolved(
         super::local_headless::ensure_confirmation_allowed(&group.group_id, actor_id)
             .map_err(launch_error)?;
     }
+    if let Some(reason) = super::local_headless::authentication_pause(&group.group_id, actor)
+        .map_err(OpError::io)?
+        .filter(|reason| {
+            reason.runtime() == actor.runtime && actor.runtime.is_headless_acp(actor.runtime_mode)
+        })
+    {
+        return Err(OpError::new(reason.code(), reason.guidance()));
+    }
     // Also retire a disconnected registration whose previous cleanup failed.
     stop_registered(group, actor_id)?;
     persistence::adopt_profile_launch(home, group, actor)?;
@@ -237,13 +245,29 @@ fn start_local_headless(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> R
     let _start_permit = crate::runtime_start_gate::permit(home)
         .map_err(|message| OpError::new("runtime_shutting_down", message))?;
     #[cfg(unix)]
-    if crate::session_owner::enabled(home) {
-        return crate::session_owner::launch_managed(home, group, &actor).map_err(launch_error);
+    let result = if crate::session_owner::enabled(home) {
+        crate::session_owner::launch_managed(home, group, &actor)
+    } else {
+        super::local_headless::start(home, group, &actor)
+    };
+    #[cfg(not(unix))]
+    let result = super::local_headless::start(home, group, &actor);
+    if let Some(reason) = result
+        .as_ref()
+        .err()
+        .and_then(super::codex_voice_analyst::AcpAuthenticationRequired::from_io)
+        && !actor_is_running(group, &actor)
+    {
+        super::local_headless::pause_authentication(home, &group.group_id, &actor, reason)
+            .map_err(OpError::io)?;
     }
-    super::local_headless::start(home, group, &actor).map_err(launch_error)
+    result.map_err(launch_error)
 }
 
 fn launch_error(error: std::io::Error) -> OpError {
+    if let Some(reason) = super::codex_voice_analyst::AcpAuthenticationRequired::from_io(&error) {
+        return OpError::new(reason.code(), reason.guidance());
+    }
     if super::local_headless::is_confirmation_paused_error(&error) {
         return OpError::new(RUNTIME_CONFIRMATION_PAUSED, error.to_string());
     }
@@ -281,7 +305,7 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
     let cwd = working_directory(group, &actor)?;
     let mut env = environment::launch_env(home, group, &actor);
     super::runtime_mcp::prepare(home, actor.runtime, &command, &cwd, &mut env)?;
-    super::runtime_mcp::inject_pty_arguments(actor.runtime, &mut command, &env)?;
+    super::runtime_mcp::inject_pty_arguments(actor.runtime, &mut command, &mut env)?;
     // Only the PTY registry reads these host-owned attribution fields. Managed
     // providers capture their workspace directly; changing their environment
     // would invalidate otherwise compatible persisted conversation receipts.
@@ -462,7 +486,15 @@ pub fn start_group(home: &HomeLayout, group: &GroupDoc) -> Result<Vec<SessionSta
                     statuses.push(status);
                 }
             }
-            Err(error) if error.code == RUNTIME_CONFIRMATION_PAUSED => continue,
+            Err(error)
+                if error.code == RUNTIME_CONFIRMATION_PAUSED
+                    || super::codex_voice_analyst::AcpAuthenticationRequired::from_code(
+                        &error.code,
+                    )
+                    .is_some() =>
+            {
+                continue;
+            }
             Err(error) => {
                 let mut rollback_failures = Vec::new();
                 for actor_id in started_actor_ids.iter().rev() {

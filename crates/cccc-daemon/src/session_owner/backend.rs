@@ -476,7 +476,14 @@ impl Backend {
                 }
                 let launched = match *launch {
                     PreparedLaunch::Managed { group, actor, .. } => {
-                        local_headless::start(home, &group, &actor).map_err(io_failure)
+                        local_headless::start(home, &group, &actor).map_err(|error| {
+                            use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
+                            if let Some(reason) = AcpAuthenticationRequired::from_io(&error) {
+                                Failure::new(reason.code(), reason.guidance())
+                            } else {
+                                io_failure(error)
+                            }
+                        })
                     }
                     PreparedLaunch::Pty {
                         spec,

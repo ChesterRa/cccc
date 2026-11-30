@@ -22,6 +22,8 @@ const DAEMON_ERROR_KEY_BY_CODE: Record<string, string> = {
   group_copy_invalid_package: "common:daemonErrors.group_copy_invalid_package",
   actor_browser_busy: "common:daemonErrors.actor_browser_busy",
   actor_switch_pending: "common:daemonErrors.actor_switch_pending",
+  qoder_login_required: "common:daemonErrors.qoder_login_required",
+  vibe_credentials_required: "common:daemonErrors.vibe_credentials_required",
 };
 
 const LIMIT_REQUIRED_CODES = new Set([
@@ -64,8 +66,8 @@ function readMaxBytesLimit(details: unknown): string {
 }
 
 /**
- * Formats daemon API errors for user-facing banners, mapping common actionable
- * codes to localized guidance with the original code in parentheses.
+ * Formats daemon API errors for user-facing banners, mapping actionable codes to
+ * localized guidance.
  */
 export function formatDaemonError(
   error: DaemonErrorShape | null | undefined,

@@ -150,9 +150,7 @@ pub(super) fn get(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                     .cloned()
                     .unwrap_or(json!("default")),
             )
-            .is_ok_and(|mode| {
-                cccc_core::codex_voice_settings::supports_structured_runtime(runtime, mode)
-            })
+            .is_ok_and(|mode| cccc_core::voice_secretary_settings::supports_runtime(runtime, mode))
         })
     })
     .collect::<Vec<_>>();

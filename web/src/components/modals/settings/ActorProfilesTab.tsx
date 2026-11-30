@@ -34,6 +34,7 @@ import {
 } from "../runtimeProfileControlsModel";
 import { RuntimeSelector } from "../RuntimeSelector";
 import { structuredVoiceRuntimes } from "../../../features/voice/voiceRuntimeOptions";
+import { initialRuntimeMode } from "../../../utils/runtimePreview";
 
 interface ActorProfilesTabProps {
   isDark: boolean;
@@ -63,7 +64,8 @@ type EditorState = {
 function buildEditor(profile?: ActorProfile | null): EditorState {
   const runtime = String(profile?.runtime || "codex");
   const command = formatRuntimeCommand(profile?.command);
-  const defaultCommand = defaultCommandForRuntime(runtime);
+  const runtimeMode = profile?.runtime_mode || "default";
+  const defaultCommand = defaultCommandForRuntime(runtime, runtimeMode);
   const useDefaultCommand =
     supportsRuntimeDefaultCommand(runtime) &&
     (!command.trim() || command.trim() === defaultCommand);
@@ -72,7 +74,7 @@ function buildEditor(profile?: ActorProfile | null): EditorState {
     revision: Number(profile?.revision || 0),
     name: String(profile?.name || ""),
     runtime,
-    runtimeMode: profile?.runtime_mode || "default",
+    runtimeMode,
     command,
     useDefaultCommand,
     submit: String(profile?.submit || "enter") as "enter" | "newline" | "none",
@@ -166,8 +168,8 @@ export function ActorProfilesTab({
     [editor.runtime],
   );
   const editorDefaultCommand = useMemo(
-    () => defaultCommandForRuntime(editor.runtime),
-    [editor.runtime],
+    () => defaultCommandForRuntime(editor.runtime, editor.runtimeMode),
+    [editor.runtime, editor.runtimeMode],
   );
 
   const ensureSessionContext = async (isCurrent: () => boolean = () => true) => {
@@ -271,7 +273,9 @@ export function ActorProfilesTab({
                       ...prev,
                       runtime: nextRuntime,
                       runtimeMode:
-                        structuredOnly && supportsAcpMode(nextRuntime) ? "acp" : "default",
+                        structuredOnly && supportsAcpMode(nextRuntime)
+                          ? "acp"
+                          : initialRuntimeMode(nextRuntime),
                       useDefaultCommand: supportsDefault ? prev.useDefaultCommand : false,
                       command: supportsDefault && prev.useDefaultCommand ? "" : prev.command,
                     };
@@ -1036,7 +1040,7 @@ export function ActorProfilesTab({
                             : "border-black/8 bg-black/[0.03] text-[var(--color-text-secondary)]"
                         }`}
                       >
-                        {runtimeProfileRuntimeLabel(profile)}
+                        {runtimeProfileRuntimeLabel(profile, t)}
                       </span>
                     </div>
                     <div className="mt-1 text-xs text-[var(--color-text-tertiary)]">

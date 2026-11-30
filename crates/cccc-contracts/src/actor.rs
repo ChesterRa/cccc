@@ -55,7 +55,7 @@ impl RuntimeMode {
     pub fn validate(self, runtime: ActorRuntime) -> Result<(), &'static str> {
         if self == Self::Acp && !runtime.supports_acp_mode() {
             return Err(
-                "runtime_mode=acp requires Antigravity, Auggie, Copilot, Devin, Cursor, Kimi Code, Kiro, Hermes or Droid",
+                "runtime_mode=acp requires Antigravity, Auggie, Copilot, Devin, Cursor, Kimi Code, Kiro, Hermes, Droid, Qoder CLI or Mistral Vibe",
             );
         }
         Ok(())
@@ -84,6 +84,8 @@ pub enum ActorRuntime {
     Kimi,
     Opencode,
     Pi,
+    Qoder,
+    Vibe,
     WebModel,
     ChatgptDots,
     GrokWebModel,
@@ -113,6 +115,8 @@ impl ActorRuntime {
             Self::Kimi => "kimi",
             Self::Opencode => "opencode",
             Self::Pi => "pi",
+            Self::Qoder => "qoder",
+            Self::Vibe => "vibe",
             Self::WebModel => "web_model",
             Self::ChatgptDots => "chatgpt_dots",
             Self::GrokWebModel => "grok_web_model",
@@ -133,6 +137,8 @@ impl ActorRuntime {
                 | Self::Kiro
                 | Self::Hermes
                 | Self::Droid
+                | Self::Qoder
+                | Self::Vibe
         )
     }
 
@@ -380,7 +386,7 @@ mod tests {
         assert!(ActorRuntime::WebModel.is_browser_web_model());
     }
 
-    const ALL_RUNTIMES: [ActorRuntime; 22] = [
+    const ALL_RUNTIMES: [ActorRuntime; 24] = [
         ActorRuntime::Amp,
         ActorRuntime::Antigravity,
         ActorRuntime::Auggie,
@@ -399,6 +405,8 @@ mod tests {
         ActorRuntime::Kimi,
         ActorRuntime::Opencode,
         ActorRuntime::Pi,
+        ActorRuntime::Qoder,
+        ActorRuntime::Vibe,
         ActorRuntime::WebModel,
         ActorRuntime::ChatgptDots,
         ActorRuntime::GrokWebModel,
@@ -516,6 +524,8 @@ mod tests {
             ActorRuntime::Copilot,
             ActorRuntime::Devin,
             ActorRuntime::Cursor,
+            ActorRuntime::Qoder,
+            ActorRuntime::Vibe,
         ] {
             assert_eq!(runtime.runner_for(RuntimeMode::Default), RunnerKind::Pty);
             assert_eq!(

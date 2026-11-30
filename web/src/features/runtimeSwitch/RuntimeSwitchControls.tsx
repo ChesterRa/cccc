@@ -6,6 +6,10 @@ import { AcpRuntimeMode } from "../../components/modals/AcpRuntimeMode";
 import { ActorWorkingDirectory } from "../../components/modals/ActorWorkingDirectory";
 import { RuntimeSelector } from "../../components/modals/RuntimeSelector";
 import {
+  commandOverrideForRuntime,
+  runtimeCommandHint,
+} from "../../components/modals/runtimeProfileControlsModel";
+import {
   RuntimeProfilePicker,
   RuntimeConfigurationModePicker,
 } from "../../components/modals/RuntimeProfileControls";
@@ -32,6 +36,7 @@ import {
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
 import { runtimeDetectionKey } from "../../utils/runtimeDetection";
+import { initialRuntimeMode, runtimePreviewKeys } from "../../utils/runtimePreview";
 import {
   joinRuntimeSentences,
   runtimeSwitchErrorMessage,
@@ -179,12 +184,14 @@ export function RuntimeSwitchControls({
   );
   const generation = actorGenerationIdentity(actor);
   const expectedUpdatedAt = actor.updated_at;
-  const detection = runtimeDetectionKey(
+  const runtimeInfo = runtimes.find((item) => item.name === runtime);
+  const commandHint = runtimeCommandHint(runtime, runtimeMode, runtimeInfo?.recommended_command);
+  const savedCommand = commandOverrideForRuntime(
     runtime,
-    runtimes.find((item) => item.name === runtime),
-    runtimeDetectionStatus,
     runtimeMode,
+    command.trim() || commandHint,
   );
+  const detection = runtimeDetectionKey(runtime, runtimeInfo, runtimeDetectionStatus, runtimeMode);
   // A checked runtime may use its recommended command; an explicit command
   // remains usable when automatic detection cannot establish availability.
   const runtimeReady = targetKind === "web" || detection === "detected" || Boolean(command.trim());
@@ -231,10 +238,7 @@ export function RuntimeSwitchControls({
                       runtime_mode: supportsAcpMode(runtime)
                         ? runtimeMode
                         : ("default" as RuntimeMode),
-                      command:
-                        command.trim() ||
-                        runtimes.find((item) => item.name === runtime)?.recommended_command ||
-                        "",
+                      command: savedCommand,
                     }
                   : {}),
                 ...(targetKind === "managed" && defaultScopeKey !== (actor.default_scope_key || "")
@@ -354,10 +358,15 @@ export function RuntimeSwitchControls({
                 allowedRuntimes={targetKind === "web" ? WEB_RUNTIMES : MANAGED_RUNTIMES}
                 onChange={(value) => {
                   const next = value as SupportedRuntime;
+                  const nextMode = initialRuntimeMode(next);
                   setRuntime(next);
-                  setRuntimeMode("default");
+                  setRuntimeMode(nextMode);
                   setCommand(
-                    runtimes.find((item) => item.name === next)?.recommended_command || "",
+                    runtimeCommandHint(
+                      next,
+                      nextMode,
+                      runtimes.find((item) => item.name === next)?.recommended_command,
+                    ),
                   );
                 }}
                 ariaLabel={t("runtimeSwitch.targetRuntime")}
@@ -366,7 +375,12 @@ export function RuntimeSwitchControls({
                 <AcpRuntimeMode
                   runtime={runtime}
                   value={runtimeMode}
-                  onChange={setRuntimeMode}
+                  onChange={(mode) => {
+                    setRuntimeMode(mode);
+                    if (runtimePreviewKeys(runtime) && command.trim() === commandHint) {
+                      setCommand(runtimeCommandHint(runtime, mode));
+                    }
+                  }}
                   disabled={disabled || busy}
                 />
               ) : null}
@@ -376,9 +390,7 @@ export function RuntimeSwitchControls({
                   <Input
                     value={command}
                     onChange={(event) => setCommand(event.target.value)}
-                    placeholder={
-                      runtimes.find((item) => item.name === runtime)?.recommended_command || ""
-                    }
+                    placeholder={commandHint}
                     disabled={disabled || busy || Boolean(result)}
                   />
                 </label>

@@ -1,5 +1,6 @@
 //! Confirmation observation and the managed Claude rollback readiness contract.
 use crate::dispatch::OpError;
+use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
 use crate::ops::{actor_profile_runtime, local_headless};
 use cccc_contracts::{Actor, ActorRuntime};
 use cccc_core::{GroupDoc, HomeLayout};
@@ -52,8 +53,16 @@ pub(in crate::ops) fn confirmation_pause_applies(
     group_id: &str,
     actor: &Actor,
 ) -> Result<bool, OpError> {
+    startup_pause_reason(home, group_id, actor).map(|reason| reason.is_some())
+}
+
+fn startup_pause_reason(
+    home: &HomeLayout,
+    group_id: &str,
+    actor: &Actor,
+) -> Result<Option<&'static str>, OpError> {
     if super::startup_input_paused(group_id, &actor.id) {
-        return Ok(true);
+        return Ok(Some(super::RUNTIME_CONFIRMATION_PAUSED));
     }
     let paused = local_headless::confirmation_paused(group_id, &actor.id).map_err(|error| {
         // A poisoned registry remains unusable until restart. Actor lists may be
@@ -64,12 +73,23 @@ pub(in crate::ops) fn confirmation_pause_applies(
         });
         OpError::io(error)
     })?;
-    if !paused {
-        return Ok(false);
+    let authentication =
+        local_headless::authentication_pause(group_id, actor).map_err(OpError::io)?;
+    if !paused && authentication.is_none() {
+        return Ok(None);
     }
     let effective = actor_profile_runtime::resolve(home, actor)?;
-    Ok(local_headless::pauses_after_confirmation(effective.runtime)
+    if let Some(reason) = authentication
+        && effective.runtime == reason.runtime()
+        && effective.runtime.is_headless_acp(effective.runtime_mode)
+        && !local_headless::running(group_id, &actor.id)
+    {
+        return Ok(Some(reason.code()));
+    }
+    Ok((paused
+        && local_headless::pauses_after_confirmation(effective.runtime)
         && local_headless::supports(&effective))
+    .then_some(super::RUNTIME_CONFIRMATION_PAUSED))
 }
 
 pub(in crate::ops) fn actor_response(
@@ -101,8 +121,13 @@ pub(in crate::ops) fn actor_response(
     {
         value["runtime_startup_input"] = serde_json::json!({"generation":status.started_at});
     }
-    match confirmation_pause_applies(home, group_id, actor) {
-        Ok(paused) => value["runtime_confirmation_paused"] = serde_json::json!(paused),
+    match startup_pause_reason(home, group_id, actor) {
+        Ok(reason) => {
+            value["runtime_confirmation_paused"] = serde_json::json!(reason.is_some());
+            value["runtime_confirmation_pause_reason"] = serde_json::json!(
+                reason.filter(|reason| AcpAuthenticationRequired::from_code(reason).is_some())
+            );
+        }
         Err(error) => tracing::debug!(group_id, actor_id = %actor.id, code = %error.code,
             "could not observe runtime confirmation pause"),
     }

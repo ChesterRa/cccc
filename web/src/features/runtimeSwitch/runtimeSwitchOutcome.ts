@@ -1,3 +1,5 @@
+import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
+
 type SwitchError = { code: string; message: string; details?: unknown };
 
 /** Join translated sentences without inserting spaces after CJK punctuation. */
@@ -13,6 +15,17 @@ export function runtimeSwitchStartError(
   error: unknown,
   translate: (key: string) => string,
 ): string {
+  if (
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    isAcpAuthenticationCode(error.code)
+  ) {
+    return joinRuntimeSentences([
+      translate("runtimeSwitch.startError"),
+      translate(`common:daemonErrors.${error.code}`),
+    ]);
+  }
   const message =
     error && typeof error === "object" && "message" in error && typeof error.message === "string"
       ? error.message.trim()

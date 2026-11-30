@@ -102,6 +102,53 @@ fn new_precise_runtimes_share_voice_admission_without_changing_native_defaults()
 }
 
 #[test]
+fn qoder_and_vibe_use_explicit_acp_in_chet_and_only_qoder_is_available_to_the_secretary() {
+    use cccc_contracts::RuntimeMode;
+
+    for runtime in [ActorRuntime::Qoder, ActorRuntime::Vibe] {
+        assert!(!supports_structured_runtime(runtime, RuntimeMode::Default));
+        assert!(supports_structured_runtime(runtime, RuntimeMode::Acp));
+        assert!(!crate::voice_secretary_settings::supports_runtime(
+            runtime,
+            RuntimeMode::Default
+        ));
+    }
+    assert!(crate::voice_secretary_settings::supports_runtime(
+        ActorRuntime::Qoder,
+        RuntimeMode::Acp
+    ));
+    assert!(!crate::voice_secretary_settings::supports_runtime(
+        ActorRuntime::Vibe,
+        RuntimeMode::Acp
+    ));
+}
+
+#[test]
+fn vibe_storage_selectors_change_chet_resume_identity() {
+    let baseline = ResolvedAgentRuntime {
+        runtime: ActorRuntime::Vibe,
+        runtime_mode: cccc_contracts::RuntimeMode::Acp,
+        command: vec!["vibe-acp".into()],
+        environment: BTreeMap::new(),
+    };
+    for (name, value) in [
+        ("VIBE_HOME", "/tmp/vibe-profile"),
+        (
+            "VIBE_SESSION_LOGGING__SAVE_DIR",
+            "/tmp/vibe-alternate-sessions",
+        ),
+        (
+            "VIBE_SESSION_LOGGING",
+            r#"{"save_dir":"/tmp/other-sessions"}"#,
+        ),
+    ] {
+        let mut changed = baseline.clone();
+        changed.environment.insert(name.into(), value.into());
+        assert!(runtime_identity_changed(&baseline, &changed), "{name}");
+    }
+}
+
+#[test]
 fn runtime_identity_tracks_provider_storage_roots_and_runtime_but_not_model_credentials() {
     let baseline = ResolvedAgentRuntime {
         runtime: ActorRuntime::Codex,

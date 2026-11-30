@@ -2431,6 +2431,206 @@ async fn reset_replacement_failures_report_pending_and_keep_owners_recoverable()
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn qoder_login_refusal_during_reset_keeps_the_receipt_and_reopens_admission() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::qoder_login_refusal_during_reset_keeps_the_receipt_and_reopens_admission",
+    ) {
+        return;
+    }
+    check_authentication_refusal_during_reset(
+        ActorRuntime::Qoder,
+        "qoder",
+        "v3_qoder_needs_login",
+        "qoder_login_required",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn vibe_credential_refusal_during_reset_keeps_the_receipt_and_reopens_admission() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::vibe_credential_refusal_during_reset_keeps_the_receipt_and_reopens_admission",
+    ) {
+        return;
+    }
+    check_authentication_refusal_during_reset(
+        ActorRuntime::Vibe,
+        "vibe-acp",
+        "v3_vibe_needs_credentials",
+        "vibe_credentials_required",
+    )
+    .await;
+}
+
+async fn check_authentication_refusal_during_reset(
+    runtime: ActorRuntime,
+    executable: &str,
+    marker: &str,
+    expected_code: &str,
+) {
+    let source =
+        include_str!("../../../cccc-daemon/src/ops/codex_voice_analyst/native_acp/v3_fixture.py");
+    let (temp, home, sessions, mut settings, _) = cold_fixture_with_source(source);
+    let program = temp.path().join(executable);
+    std::fs::rename(&settings.command[0], &program).expect("ACP fixture executable");
+    settings.runtime = runtime;
+    settings.runtime_mode = RuntimeMode::Acp;
+    settings.command = vec![program.to_string_lossy().into_owned()];
+    cccc_core::codex_voice_settings::save(&home, &settings).expect("ACP settings");
+
+    let sessions = Arc::new(sessions);
+    sessions
+        .prepare_chet_for_group_input(&home)
+        .await
+        .expect("initial ACP session");
+    let previous = sessions
+        .state
+        .lock()
+        .await
+        .analyst
+        .clone()
+        .expect("old owner");
+    let generation = previous.analyst.generation().to_owned();
+    let previous_thread = previous.analyst.thread_id().to_owned();
+    previous
+        .analyst
+        .submit_input("materialize", "saved ACP fixture turn")
+        .await
+        .expect("fixture input");
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while !previous
+            .info()
+            .last_result
+            .contains("saved ACP fixture turn")
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("fixture turn completed");
+    persistence::persist_analyst(&home, &previous, true).expect("materialized fixture receipt");
+    let state_path = home.daemon_dir().join(persistence::TEST_ANALYST_STATE_FILE);
+    let saved = std::fs::read(&state_path).expect("saved ACP receipt");
+    let login = previous.workdir.join(marker);
+    std::fs::write(&login, "").expect("require credentials for the next start");
+
+    let failure = sessions
+        .reset_analyst(&home, &generation)
+        .await
+        .expect_err("reset reaches the provider's credential gate");
+    assert_eq!(
+        start_error::authentication_refused(&failure).map(|reason| reason.code()),
+        Some(expected_code)
+    );
+    assert_eq!(std::fs::read(&state_path).expect("retained receipt"), saved);
+    assert!(sessions.state.lock().await.analyst.is_none());
+    assert_eq!(
+        sessions.restart_phase.load(Ordering::Acquire),
+        restart::OPEN
+    );
+
+    std::fs::remove_file(login).expect("allow sign-in in the fixture");
+    sessions
+        .prepare_chet_for_group_input(&home)
+        .await
+        .expect("next start can run without owner recovery");
+    let resumed = sessions
+        .state
+        .lock()
+        .await
+        .analyst
+        .clone()
+        .expect("resumed ACP session");
+    assert_eq!(resumed.analyst.thread_id(), previous_thread);
+    assert_ne!(resumed.analyst.generation(), generation);
+    sessions.shutdown().await.expect("stop resumed owner");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn vibe_settings_and_rollback_refusals_keep_the_original_receipt_and_error() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::vibe_settings_and_rollback_refusals_keep_the_original_receipt_and_error",
+    ) {
+        return;
+    }
+    let source =
+        include_str!("../../../cccc-daemon/src/ops/codex_voice_analyst/native_acp/v3_fixture.py");
+    let (temp, home, sessions, mut settings, _) = cold_fixture_with_source(source);
+    let program = temp.path().join("vibe-acp");
+    std::fs::rename(&settings.command[0], &program).expect("Vibe fixture executable");
+    settings.runtime = ActorRuntime::Vibe;
+    settings.runtime_mode = RuntimeMode::Acp;
+    settings.command = vec![program.to_string_lossy().into_owned()];
+    cccc_core::codex_voice_settings::save(&home, &settings).expect("Vibe settings");
+    sessions
+        .prepare_chet_for_group_input(&home)
+        .await
+        .expect("started Vibe");
+    let previous = sessions
+        .state
+        .lock()
+        .await
+        .analyst
+        .clone()
+        .expect("warm Chet");
+    previous
+        .analyst
+        .submit_input("materialize", "make Vibe fixture materialized")
+        .await
+        .expect("fixture turn");
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while !previous
+            .info()
+            .last_result
+            .contains("make Vibe fixture materialized")
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("fixture finished");
+    persistence::persist_analyst(&home, &previous, true).expect("persist old owner");
+    let path = home.daemon_dir().join(persistence::TEST_ANALYST_STATE_FILE);
+    let before = std::fs::read(&path).expect("prior receipt");
+    std::fs::write(previous.workdir.join("v3_vibe_needs_credentials"), "")
+        .expect("require credentials");
+    let failure = sessions
+        .apply_analyst_settings(
+            &home,
+            settings,
+            BTreeMap::from([(
+                "VIBE_HOME".into(),
+                temp.path()
+                    .join("other-profile")
+                    .to_string_lossy()
+                    .into_owned(),
+            )]),
+            Vec::new(),
+            false,
+            false,
+        )
+        .await
+        .err()
+        .expect("both replacement and restore need credentials");
+    assert_eq!(
+        start_error::authentication_refused(&failure).map(|reason| reason.code()),
+        Some("vibe_credentials_required")
+    );
+    assert!(
+        failure
+            .downcast_ref::<start_error::PreviousRuntimeStopped>()
+            .is_some()
+    );
+    assert_eq!(std::fs::read(&path).expect("retained receipt"), before);
+    assert!(sessions.state.lock().await.analyst.is_none());
+    assert!(
+        !cccc_core::codex_voice_settings::private_environment(&home)
+            .expect("previous environment")
+            .contains_key("VIBE_HOME")
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn slow_analyst_cleanup_does_not_block_a_single_thread_web_runtime() {
     if isolated_child(
         "codex_voice::acp_regression_tests::slow_analyst_cleanup_does_not_block_a_single_thread_web_runtime",

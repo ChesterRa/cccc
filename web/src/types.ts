@@ -409,10 +409,10 @@ export type Actor = {
   /** The member's terminal is waiting for the user before managed runtime admission: Claude's
    *  confirmation or Hermes's first setup. */
   runtime_confirmation_required?: boolean;
-  /** That confirmation or setup ended before admission, or an ordinary terminal closed before
-   *  its startup input: automatic retries are paused in the current daemon process, and an
-   *  explicit retry can clear it. Absent when the daemon cannot observe it. */
+  /** Startup requires a user action, such as signing in to Qoder. Automated retries wait
+   *  for an explicit retry. Absent when the daemon cannot observe it. */
   runtime_confirmation_paused?: boolean;
+  runtime_confirmation_pause_reason?: string | null;
   /** An ordinary terminal's first automatic input waits for its chat input region; present
    *  only while it waits. `generation` names that terminal process for an explicit release. */
   runtime_startup_input?: { generation: string } | null;
@@ -1712,6 +1712,8 @@ export const SUPPORTED_RUNTIMES = [
   "kimi",
   "opencode",
   "pi",
+  "qoder",
+  "vibe",
   "web_model",
   "chatgpt_dots",
   "grok_web_model",
@@ -1758,6 +1760,8 @@ export const RUNTIME_INFO: Record<string, { label: string; desc: string }> = {
   kimi: { label: "Kimi Code", desc: "" },
   opencode: { label: "OpenCode", desc: "Managed delivery in the same native OpenCode TUI" },
   pi: { label: "Pi", desc: "" },
+  qoder: { label: "Qoder CLI", desc: "" },
+  vibe: { label: "Mistral Vibe", desc: "" },
   web_model: {
     label: "ChatGPT Web Model",
     desc: "ChatGPT browser delivery + remote MCP connector",
@@ -1792,6 +1796,7 @@ export function getActorAccentIndex(actorId?: string): number {
   return id ? _fnv1a32(id) % ACTOR_ACCENT_COUNT : 0;
 }
 
+/** Whether the user can choose between ACP and the runtime's default surface. */
 export function supportsAcpMode(runtime?: string | null): boolean {
   return [
     "antigravity",
@@ -1803,6 +1808,8 @@ export function supportsAcpMode(runtime?: string | null): boolean {
     "kiro",
     "hermes",
     "droid",
+    "qoder",
+    "vibe",
   ].includes(runtime || "");
 }
 

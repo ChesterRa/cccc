@@ -438,7 +438,9 @@ export function AgentTab({
       return t(runtimeConfirmationKeys(actor.runtime).pending);
     if (startupWaiting) return t("runtimeStartupInputPending");
     if (actor.runtime_confirmation_paused === true)
-      return t(runtimeConfirmationKeys(actor.runtime).paused);
+      return t(
+        runtimeConfirmationKeys(actor.runtime, actor.runtime_confirmation_pause_reason).paused,
+      );
     if (isNativeSession) return t(nativeStatusKey);
     if (isEventActor)
       return t(
@@ -814,7 +816,14 @@ export function AgentTab({
 
   const compactIdentityTitle = [
     actor.title || actor.id,
-    [rtInfo.label, isHeadless ? (actor.runtime_mode === "acp" ? "ACP" : "") : "TUI"]
+    [
+      rtInfo.label,
+      isHeadless
+        ? (actor.effective_runtime_mode ?? actor.runtime_mode) === "acp"
+          ? "ACP"
+          : ""
+        : "TUI",
+    ]
       .filter(Boolean)
       .join(" · "),
   ].join("\n");

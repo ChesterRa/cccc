@@ -83,6 +83,26 @@ describe("Voice restart and cleanup errors", () => {
       expect(webApplyErrorText(t, null)).toBe(t("webAccess.applyFailed"));
     },
   );
+
+  it.each(["en", "zh", "ja"])(
+    "distinguishes stopped Chet from a credential refusal in %s",
+    async (language) => {
+      const translate = await translator(language, "modals");
+      const guidance = "Vibe credentials guidance";
+      const t = (key: string, options?: Record<string, unknown>) =>
+        key === "common:daemonErrors.vibe_credentials_required"
+          ? guidance
+          : translate(key, options);
+      const code = "vibe_credentials_required";
+      expect(codexVoiceSettingsErrorText(t, code, "raw")).toBe(guidance);
+      const stopped = codexVoiceSettingsErrorText(t, code, "raw", {
+        previous_runtime_stopped: true,
+      });
+      expect(stopped).toEqual(t("codexVoiceAnalystSettingsPreviousStopped", { guidance }));
+      expect(stopped).toContain(guidance);
+      expect(stopped).not.toBe(guidance);
+    },
+  );
 });
 
 describe("Voice start blocked by process records", () => {

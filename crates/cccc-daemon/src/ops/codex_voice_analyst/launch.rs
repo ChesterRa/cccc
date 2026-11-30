@@ -22,7 +22,9 @@ impl AnalystSession {
             .runtime_mode
             .validate(config.runtime)
             .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-        if config.runtime.supports_acp_mode() && config.runtime_mode != RuntimeMode::Acp {
+        if config.runtime.supports_acp_mode()
+            && !config.runtime.is_headless_acp(config.runtime_mode)
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "This Voice Analyst Runtime requires ACP mode",
@@ -57,7 +59,9 @@ impl AnalystSession {
             | ActorRuntime::Kimi
             | ActorRuntime::Kiro
             | ActorRuntime::Hermes
-            | ActorRuntime::Droid => {
+            | ActorRuntime::Droid
+            | ActorRuntime::Qoder
+            | ActorRuntime::Vibe => {
                 Self::launch_native_acp(
                     home,
                     binding,

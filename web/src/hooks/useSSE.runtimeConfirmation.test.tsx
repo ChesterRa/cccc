@@ -11,6 +11,10 @@ vi.mock("../services/realtime/eventStream", () => ({ openEventStream: network.op
 import { useSSE } from "./useSSE";
 
 class Stream extends EventTarget {
+  constructor(private readonly actorId: string) {
+    super();
+  }
+
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
   close() {}
@@ -21,7 +25,7 @@ class Stream extends EventTarget {
           id,
           type,
           group_id: "g",
-          actor_id: "claude",
+          actor_id: this.actorId,
           ts: "2026-11-02T10:00:00Z",
           data,
         }),
@@ -38,7 +42,7 @@ async function withStream(actor: Actor, refreshed: Actor, run: (stream: Stream) 
   vi.spyOn(api, "fetchActors").mockResolvedValue({ ok: true, result: { actors: [refreshed] } });
   const sources: { path: string; stream: Stream }[] = [];
   network.open.mockImplementation((path: string) => {
-    const stream = new Stream();
+    const stream = new Stream(actor.id);
     sources.push({ path, stream });
     return stream;
   });
@@ -100,24 +104,27 @@ it.each([
   });
 });
 
-it("reads the pause after a confirmation that closed before the page saw it", async () => {
-  // A stopped Actor with a known state time, so only the closed confirmation asks for a refresh.
-  const actor: Actor = {
-    id: "claude",
-    runtime: "claude",
-    runner: "pty",
-    running: false,
-    effective_working_updated_at: "2026-11-02T09:00:00Z",
-  };
-  await withStream(actor, { ...actor, runtime_confirmation_paused: true }, async (stream) => {
-    await act(async () => stream.emit("ordinary-exit", "headless.session.exited", {}));
-    expect(api.fetchActors).not.toHaveBeenCalled();
-    await act(async () =>
-      stream.emit("closed", "headless.session.exited", {
-        reason: "interactive_confirmation_ended",
-      }),
-    );
-    expect(api.fetchActors).toHaveBeenCalledOnce();
-    expect(useGroupStore.getState().actors[0]?.runtime_confirmation_paused).toBe(true);
-  });
-});
+it.each([
+  { runtime: "claude", runner: "pty", reason: "interactive_confirmation_ended" },
+  { runtime: "qoder", runner: "headless", reason: "qoder_login_required" },
+  { runtime: "vibe", runner: "headless", reason: "vibe_credentials_required" },
+] as const)(
+  "reads the pause on $reason before the page has seen it",
+  async ({ runtime, runner, reason }) => {
+    // A stopped Actor with a known state time, so only the closed confirmation asks for a refresh.
+    const actor: Actor = {
+      id: runtime,
+      runtime,
+      runner,
+      running: false,
+      effective_working_updated_at: "2026-11-02T09:00:00Z",
+    };
+    await withStream(actor, { ...actor, runtime_confirmation_paused: true }, async (stream) => {
+      await act(async () => stream.emit("ordinary-exit", "headless.session.exited", {}));
+      expect(api.fetchActors).not.toHaveBeenCalled();
+      await act(async () => stream.emit("closed", "headless.session.exited", { reason }));
+      expect(api.fetchActors).toHaveBeenCalledOnce();
+      expect(useGroupStore.getState().actors[0]?.runtime_confirmation_paused).toBe(true);
+    });
+  },
+);

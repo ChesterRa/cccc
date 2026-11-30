@@ -348,6 +348,8 @@ fn runtime_label(runtime: &str) -> String {
         ActorRuntime::Kimi => "Kimi Code",
         ActorRuntime::Opencode => "OpenCode",
         ActorRuntime::Pi => "Pi",
+        ActorRuntime::Qoder => "Qoder CLI",
+        ActorRuntime::Vibe => "Mistral Vibe",
         ActorRuntime::WebModel => "ChatGPT Web",
         ActorRuntime::ChatgptDots => "ChatGPT Dots",
         ActorRuntime::GrokWebModel => "Grok Web",

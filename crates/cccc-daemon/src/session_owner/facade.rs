@@ -135,6 +135,8 @@ pub(crate) fn launch_managed(
     group: &cccc_core::GroupDoc,
     actor: &cccc_contracts::Actor,
 ) -> io::Result<()> {
+    use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
+
     let host_environment = if actor.runtime == cccc_contracts::ActorRuntime::Claude {
         crate::ops::codex_voice_analyst::claude_host_environment(cccc_runtime::unicode_environment())
     } else {
@@ -148,7 +150,18 @@ pub(crate) fn launch_managed(
             actor: actor.clone(),
             host_environment,
         },
-    )?;
+    )
+    .map_err(|error| {
+        if let Some(reason) = error
+            .get_ref()
+            .and_then(|error| error.downcast_ref::<super::protocol::Failure>())
+            .and_then(|failure| AcpAuthenticationRequired::from_code(&failure.code))
+        {
+            reason.into_io()
+        } else {
+            error
+        }
+    })?;
     Ok(())
 }
 

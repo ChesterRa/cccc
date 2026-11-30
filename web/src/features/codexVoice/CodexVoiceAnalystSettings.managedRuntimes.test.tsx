@@ -115,6 +115,15 @@ for (const candidate of [
     label: "Droid",
     command: "droid --auto high",
   },
+  {
+    runtime: "vibe",
+    runtime_mode: "acp",
+    id: "voice-vibe",
+    name: "Voice Vibe",
+    label: "Mistral Vibe",
+    previewLabel: "vibePreviewLabel",
+    command: "vibe-acp",
+  },
 ] as const) {
   it(`offers an admitted ${candidate.label} Runtime Profile and persists its runtime identity`, async () => {
     const settings = {
@@ -175,7 +184,9 @@ for (const candidate of [
       buttons.find((button) => button.textContent === "fromActorProfile")?.click(),
     );
     expect(host.textContent).toContain(candidate.name);
-    expect(host.textContent).toContain(candidate.label);
+    expect(host.textContent).toContain(
+      "previewLabel" in candidate ? candidate.previewLabel : candidate.label,
+    );
     if (candidate.runtime === "opencode" || candidate.runtime === "kilo") {
       expect(host.textContent).toContain("opencodeManagedModelHint");
     } else {
@@ -183,7 +194,10 @@ for (const candidate of [
     }
     const confirm = vi.fn(() => true);
     Object.defineProperty(window, "confirm", { configurable: true, value: confirm });
-    controller.analyst = { tui_ready: true } as never;
+    controller.analyst =
+      candidate.runtime === "vibe"
+        ? ({ tui_ready: false, structured: true } as never)
+        : ({ tui_ready: true } as never);
     await act(async () =>
       buttons.find((button) => button.textContent === "codexVoiceAnalystSettingsSave")?.click(),
     );

@@ -7,7 +7,7 @@ pub(super) fn uses_managed_provider_cli(actor: &Actor) -> bool {
 
 pub(super) fn base_command(actor: &Actor) -> Vec<String> {
     if actor.command.is_empty() {
-        cccc_runtime::default_command(actor.runtime)
+        cccc_runtime::default_command_for(actor.runtime, actor.runtime_mode)
     } else {
         actor.command.clone()
     }

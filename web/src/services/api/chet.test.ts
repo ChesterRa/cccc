@@ -181,7 +181,13 @@ it("rejects a malformed status rather than guessing live work", async () => {
     ok: true,
     result: { start_problem: { code: "claude_workspace_untrusted", workspace: "/w" } },
   });
-  for (const code of ["hermes_setup_required", "start_timeout", "start_failed"] as const) {
+  for (const code of [
+    "hermes_setup_required",
+    "qoder_login_required",
+    "vibe_credentials_required",
+    "start_timeout",
+    "start_failed",
+  ] as const) {
     respond({
       ok: true,
       result: {

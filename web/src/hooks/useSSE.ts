@@ -32,7 +32,7 @@ import { getGroupStreamsHiddenDisconnectDelayMs, shouldStartGroupStreams } from 
 import type { UseSSEOptions } from "./sse/types";
 import {
   RUNTIME_CONFIRMATION_REFRESH_EVENTS,
-  runtimeConfirmationEnded,
+  runtimeStartupNeedsUser,
 } from "./runtimeConfirmation";
 
 // Covers overlapping HTTP and socket catch-up beyond the 800-row UI cache.
@@ -546,7 +546,7 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
           currentGroup.actors.some(
             (actor) => actor.id === actorId && actor.runtime_confirmation_required,
           )) ||
-          runtimeConfirmationEnded(eventType, data))
+          runtimeStartupNeedsUser(eventType, data))
       ) {
         // Admission/exit changes PTY ownership; ordinary output must not poll Actors.
         void refreshActors(groupId);

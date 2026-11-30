@@ -76,10 +76,13 @@ def finish(reason="end_turn"):
 
 
 def session_result(new=False):
-    model = "model-" + {"kiro-cli": "kiro", "hermes": "hermes", "droid": "droid"}[vendor]
+    model = "model-" + {"kiro-cli": "kiro", "hermes": "hermes", "droid": "droid", "qoder": "qoder", "vibe-acp": "vibe"}[vendor]
     result = {"models": {"availableModels": [{"modelId": model, "name": "Fixture model"}]},
               "configOptions": [{"id": "model", "options": [{"value": model, "name": "Fixture model"}]}],
               "modes": {"availableModes": [{"id": mode, "name": mode} for mode in ["fixture-agent", "default", "auto-high"]]}}
+    if (root / "v3_offer_approval_mode").exists():
+        mode = {"qoder": "yolo", "vibe-acp": "auto-approve"}[vendor]
+        result["modes"]["availableModes"].append({"id": mode, "name": mode})
     if new:
         result["sessionId"] = sid
     elif vendor == "hermes":
@@ -111,6 +114,17 @@ for line in sys.stdin:
     if method == "initialize":
         result = {"protocolVersion": 99 if (root / "v3_bad_protocol").exists() else 1,
                   "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"list": {}}}}
+        if vendor == "qoder":
+            version = "1.1.101"
+            if (root / "v3_old_qoder_version").exists():
+                version = "1.1.100"
+            elif (root / "v3_new_qoder_version").exists():
+                version = "1.1.102"
+            result["agentInfo"] = {"name": "qoder-cli", "version": version}
+        if vendor == "vibe-acp":
+            version_file = root / "v3_vibe_version"
+            version = version_file.read_text() if version_file.exists() else "3.1.5"
+            result["agentInfo"] = {"name": "@mistralai/mistral-vibe", "version": version}
         if vendor == "hermes":
             # Hermes always offers its setup, and its provider once one resolves.
             setup = {"id": "hermes-setup", "name": "Configure Hermes provider", "type": "terminal", "args": ["--setup"]}
@@ -128,6 +142,14 @@ for line in sys.stdin:
         else:
             result = {"sessions": [{"sessionId": key, "cwd": str(root / "wrong") if (root / "v3_list_wrong_cwd").exists() else cwd}
                                    for key, cwd in sessions.items()]}
+    elif (method in ("session/new", "session/load")
+          and vendor == "qoder" and (root / "v3_qoder_needs_login").exists()):
+        emit(id=request["id"], error={"code": -32000, "message": "Authentication required: Authentication is required."})
+        continue
+    elif (method in ("session/new", "session/load")
+          and vendor == "vibe-acp" and (root / "v3_vibe_needs_credentials").exists()):
+        emit(id=request["id"], error={"code": -32000, "message": "Missing API key for mistral provider."})
+        continue
     elif method == "session/new":
         if setup_needed:
             emit(id=request["id"], error={"code": -32603, "message": "storage_unavailable"})
@@ -149,6 +171,9 @@ for line in sys.stdin:
             emit(id=request["id"], error={"code": -32602, "message": "Unavailable selection"})
             continue
         result = {}
+        if method == "session/set_config_option" and params.get("configId") == "mode":
+            applied = "ask" if (root / "v3_ignore_approval_mode").exists() else params["value"]
+            result = {"configOptions": [{"id": "mode", "currentValue": applied}]}
     elif method == "session/prompt":
         active = request["id"]
         sessions[sid] = str(root)

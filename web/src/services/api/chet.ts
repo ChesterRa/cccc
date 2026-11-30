@@ -89,6 +89,7 @@ export type ChetRecord =
 export type ChetStartProblem =
   | { code: "claude_workspace_untrusted"; workspace: string }
   | { code: "hermes_setup_required" }
+  | { code: "qoder_login_required" | "vibe_credentials_required" }
   | { code: "start_timeout" }
   | { code: "start_failed" };
 
@@ -102,6 +103,9 @@ function startProblem(value: unknown): ChetStartProblem | null | undefined {
         : { code: "start_failed" };
     case "hermes_setup_required":
       return { code: "hermes_setup_required" };
+    case "qoder_login_required":
+    case "vibe_credentials_required":
+      return { code: value.code };
     case "start_timeout":
       return { code: "start_timeout" };
     case "start_failed":

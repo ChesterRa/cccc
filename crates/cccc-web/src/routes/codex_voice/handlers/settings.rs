@@ -60,6 +60,10 @@ pub(super) async fn codex_voice_readiness(home: &cccc_core::HomeLayout) -> Value
             return !analyst_runtime_setup_required;
         }
         let executable = analyst_runtime_executable(runtime);
+        let search_path = runtime.environment.get("PATH").map(String::as_str);
+        if runtime.runtime == cccc_contracts::ActorRuntime::Qoder && executable == "qoder" {
+            return cccc_runtime::qoder_executable(search_path).is_some();
+        }
         let explicit = std::path::Path::new(&executable).is_absolute()
             || executable == "~"
             || executable.starts_with("~/")
@@ -69,11 +73,7 @@ pub(super) async fn codex_voice_readiness(home: &cccc_core::HomeLayout) -> Value
         if explicit {
             cccc_core::path_input::expand_user_path(&executable).is_ok_and(|path| path.is_file())
         } else {
-            cccc_runtime::resolve_executable_in_path(
-                &executable,
-                runtime.environment.get("PATH").map(String::as_str),
-            )
-            .is_some()
+            cccc_runtime::resolve_executable_in_path(&executable, search_path).is_some()
         }
     });
     let realtime_credentials_available =
@@ -98,7 +98,7 @@ fn analyst_runtime_executable(
         .first()
         .cloned()
         .or_else(|| {
-            cccc_runtime::default_command(runtime.runtime)
+            cccc_runtime::default_command_for(runtime.runtime, runtime.runtime_mode)
                 .into_iter()
                 .next()
         })
@@ -171,6 +171,9 @@ pub(in crate::routes::codex_voice) async fn update_analyst_settings(
         .await
         .map_err(|error| {
             if let Some(error) = crate::codex_voice::restart::api_error(&error) {
+                return error;
+            }
+            if let Some(error) = crate::codex_voice::start_error::authentication_api_error(&error) {
                 return error;
             }
             let message = error.to_string();

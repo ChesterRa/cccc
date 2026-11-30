@@ -24,6 +24,8 @@ const SUPPORTED: &[&str] = &[
     "kimi",
     "opencode",
     "pi",
+    "qoder",
+    "vibe",
     "deepseek",
     "custom",
 ];
@@ -44,6 +46,40 @@ pub fn run(home: &HomeLayout, args: SetupArgs) -> Result<()> {
     let runtime = args.runtime.as_deref().map(str::trim).unwrap_or("");
     if args.login && (runtime != "antigravity" || args.runtime_mode != "acp") {
         bail!("--login requires --runtime antigravity --runtime-mode acp");
+    }
+    let acp = args.runtime_mode == "acp";
+    let preview_mode = if acp { "managed_session" } else { "terminal" };
+    let preview_mcp = if acp {
+        "injected_per_session"
+    } else {
+        "injected_per_launch"
+    };
+    if runtime == "qoder" {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "runtime":"qoder", "runtime_mode":args.runtime_mode, "mode":preview_mode,
+                "status":"preview", "minimum_version":cccc_runtime::QODER_ACP_VERSION,
+                "tested_version":cccc_runtime::QODER_ACP_VERSION,
+                "mcp":preview_mcp, "login_command":"qoder login",
+                "note":"Install stable Qoder CLI on the CCCC host and sign in with qoder login (or qodercli login when using that command)."
+            }))?
+        );
+        return Ok(());
+    }
+    if runtime == "vibe" {
+        let setup_command = if acp { "vibe-acp --setup" } else { "vibe" };
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "runtime":"vibe", "runtime_mode":args.runtime_mode, "mode":preview_mode,
+                "status":"preview", "minimum_version":cccc_runtime::VIBE_ACP_VERSION,
+                "tested_version":cccc_runtime::VIBE_ACP_VERSION,
+                "mcp":preview_mcp, "setup_command":setup_command,
+                "note":"Install the minimum or newer stable Mistral Vibe CLI on the CCCC host. Configure Vibe's provider there. A compatible local provider can run without a Mistral key."
+            }))?
+        );
+        return Ok(());
     }
     if args.runtime_mode == "acp" && runtime != "antigravity" {
         if !matches!(
@@ -174,7 +210,9 @@ fn overview() -> Vec<serde_json::Value> {
         .iter()
         .map(|runtime| {
             let (members, setup_writes) = match *runtime {
-                "claude" | "opencode" | "kilo" | "pi" | "hermes" => ("per_launch", None),
+                "claude" | "opencode" | "kilo" | "pi" | "hermes" | "qoder" | "vibe" => {
+                    ("per_launch", None)
+                }
                 "codex" => (
                     "per_launch",
                     Some("user MCP entry for Codex sessions you start yourself"),
@@ -187,7 +225,11 @@ fn overview() -> Vec<serde_json::Value> {
                 "custom" => ("manual", None),
                 _ => ("user_config_entry", Some("user MCP entry `cccc`")),
             };
-            json!({"runtime":runtime,"members":members,"setup_writes":setup_writes})
+            let mut row = json!({"runtime":runtime,"members":members,"setup_writes":setup_writes});
+            if matches!(*runtime, "qoder" | "vibe") {
+                row["status"] = json!("preview");
+            }
+            row
         })
         .collect()
 }

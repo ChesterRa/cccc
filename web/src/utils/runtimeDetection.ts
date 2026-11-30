@@ -11,8 +11,9 @@ export function runtimeDetectionKey(
   if (runtime === "custom") return "custom";
   if (status === "idle" || status === "loading") return "checking";
   if (status === "error") return "failed";
-  const available =
-    supportsAcpMode(runtime) && mode === "acp" ? info?.mode_availability?.acp : info?.available;
+  const available = supportsAcpMode(runtime)
+    ? (info?.mode_availability?.[mode] ?? (mode === "default" ? info?.available : undefined))
+    : info?.available;
   if (available === undefined) return "unknown";
   return available ? "detected" : "missing";
 }

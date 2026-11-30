@@ -11,6 +11,7 @@ import { SelectCombobox } from "../SelectCombobox";
 import { inputClass } from "./settings/types";
 import { SettingsCard, SettingsRow } from "./settings/SettingsKit";
 import type { ActorProfile } from "../../types";
+import { runtimePreviewKeys } from "../../utils/runtimePreview";
 import {
   structuredVoiceRuntimes,
   structuredVoiceRuntimeLabel,
@@ -43,14 +44,17 @@ export function StructuredRuntimeSettingsFields({
   runtimeHint,
   commandHint,
   allowUnconfigured = false,
+  availableRuntimes = structuredVoiceRuntimes,
 }: {
   form: StructuredRuntimeForm;
   runtimeHint: string;
   commandHint: string;
   allowUnconfigured?: boolean;
+  availableRuntimes?: readonly string[];
 }) {
   const { t } = useTranslation("modals");
   const { t: tActors } = useTranslation("actors");
+  const preview = runtimePreviewKeys(form.settings.runtime);
   return (
     <SettingsCard title={tActors("sectionRuntime")} description={runtimeHint}>
       <div className="px-5 py-3.5">
@@ -88,13 +92,18 @@ export function StructuredRuntimeSettingsFields({
                   onChange={form.setRuntime}
                   items={[
                     ...(allowUnconfigured ? [{ value: "", label: tActors("selectRuntime") }] : []),
-                    ...structuredVoiceRuntimes.map((runtime) => ({
+                    ...availableRuntimes.map((runtime) => ({
                       value: runtime,
-                      label: structuredVoiceRuntimeLabel(runtime),
+                      label: structuredVoiceRuntimeLabel(runtime, tActors),
                     })),
                   ]}
                 />
                 <OpenCodeManagedModelHint runtime={form.settings.runtime} />
+                {preview && (
+                  <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
+                    {tActors(preview.hint)}
+                  </p>
+                )}
                 {form.settings.runtime === "antigravity" && (
                   <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
                     {tActors("antigravityMode.hint")}

@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { useGroupStore } from "../../stores";
 import { RUNTIME_INFO, SUPPORTED_RUNTIMES, type RuntimeMode } from "../../types";
 import { runtimeDetectionKey } from "../../utils/runtimeDetection";
+import { runtimePreviewKeys } from "../../utils/runtimePreview";
 import { SelectCombobox } from "../SelectCombobox";
 import { Button } from "../ui/button";
 import { LcdSpinner } from "../LcdSpinner";
@@ -53,6 +54,7 @@ export function RuntimeSelector({
   // A Web Model or custom runtime has no local CLI to find, so there is nothing to recheck.
   const showDetection = !quietWhenDetected || !["web", "custom"].includes(captionKey);
   const showStatus = !quietWhenDetected || captionKey !== "detected";
+  const preview = runtimePreviewKeys(value);
   const modeLabel = supportsAcpMode(value)
     ? runtimeMode === "acp"
       ? "ACP"
@@ -77,23 +79,28 @@ export function RuntimeSelector({
           (runtime) => !allowedRuntimes || allowedRuntimes.includes(runtime),
         )
           .map((runtime) => {
+            const runtimePreview = runtimePreviewKeys(runtime);
             const info = runtimes.find((item) => item.name === runtime);
             const key = runtimeDetectionKey(runtime, info, status);
+            const showBothModes = runtime === "antigravity" || Boolean(runtimePreview);
+            const acp = showBothModes ? runtimeDetectionKey(runtime, info, status, "acp") : null;
+            const missing = key === "missing" && (acp === null || acp === "missing");
             const description =
-              runtime === "antigravity"
-                ? `TUI: ${t(`runtimeDetection.${key}`)} · ACP: ${t(`runtimeDetection.${runtimeDetectionKey(runtime, info, status, "acp")}`)}`
+              acp !== null
+                ? `TUI: ${t(`runtimeDetection.${key}`)} · ACP: ${t(`runtimeDetection.${acp}`)}`
                 : key === "failed" || key === "unknown"
                   ? t(`runtimeDetection.${key}`)
                   : undefined;
             return {
               value: runtime,
-              label:
-                runtime === "pi"
+              label: runtimePreview
+                ? t(runtimePreview.label)
+                : runtime === "pi"
                   ? `${RUNTIME_INFO[runtime].label} (RPC)`
                   : RUNTIME_INFO[runtime]?.label || runtime,
               description,
-              group: key === "missing" ? t("runtimeSwitch.notDetected") : undefined,
-              disabled: !allowUndetected && runtime !== "antigravity" && key === "missing",
+              group: missing ? t("runtimeSwitch.notDetected") : undefined,
+              disabled: !allowUndetected && runtime !== "antigravity" && missing,
             };
           })
           .sort((left, right) => Number(Boolean(left.group)) - Number(Boolean(right.group)))}
@@ -145,10 +152,11 @@ export function RuntimeSelector({
           </Button>
         </div>
       ) : null}
-      {showHint || value === "pi" ? (
+      {showHint || value === "pi" || preview ? (
         <p className="text-[11px] leading-4 text-[var(--color-text-muted)]">
           {showHint ? t("runtimeDetection.scope") : null}
           {value === "pi" ? ` ${t("piRuntimeHint")}` : ""}
+          {preview ? ` ${t(preview.hint)}` : ""}
         </p>
       ) : null}
     </div>

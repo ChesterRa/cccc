@@ -78,6 +78,7 @@ fn list_snapshot(
                 } else {
                     object.remove("runtime_confirmation_required");
                     object.remove("runtime_confirmation_paused");
+                    object.remove("runtime_confirmation_pause_reason");
                 }
                 // Observation only: tools keep resolving the authenticated caller's scope.
                 object.insert(

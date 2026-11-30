@@ -129,6 +129,8 @@ pub(crate) fn name(runtime: ActorRuntime) -> &'static str {
         ActorRuntime::Kiro => "kiro",
         ActorRuntime::Hermes => "hermes",
         ActorRuntime::Droid => "droid",
+        ActorRuntime::Qoder => "qoder",
+        ActorRuntime::Vibe => "vibe",
         _ => unreachable!("native ACP runtime was validated at launch"),
     }
 }
@@ -140,7 +142,7 @@ pub(crate) fn hermes_profile(command: &[String]) -> io::Result<Option<String>> {
 }
 
 pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<Options> {
-    let default = cccc_runtime::default_command(runtime);
+    let default = cccc_runtime::default_command_for(runtime, cccc_contracts::RuntimeMode::Acp);
     let command = if command.is_empty() {
         &default
     } else {
@@ -159,9 +161,16 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
         ActorRuntime::Kiro => stem == Some("kiro-cli"),
         ActorRuntime::Hermes => stem == Some("hermes"),
         ActorRuntime::Droid => stem == Some("droid"),
+        ActorRuntime::Qoder => matches!(stem, Some("qoder" | "qodercli")),
+        ActorRuntime::Vibe => stem == Some("vibe-acp"),
         _ => false,
     };
     if !valid {
+        if runtime == ActorRuntime::Vibe {
+            return Err(invalid(
+                "Mistral Vibe ACP requires vibe-acp. Choose TUI mode to use the vibe terminal command.",
+            ));
+        }
         return Err(invalid(
             "ACP requires the native executable, without a shell wrapper",
         ));
@@ -186,6 +195,20 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
             .split_once('=')
             .map_or((argument.as_str(), None), |(k, v)| (k, Some(v)));
         match (runtime, flag) {
+            (ActorRuntime::Qoder, "--acp") if inline.is_none() => {}
+            (ActorRuntime::Qoder, "--config-dir") => result
+                .command
+                .extend([flag.into(), value(inline, &mut args)?]),
+            (ActorRuntime::Qoder, _) => {
+                return Err(invalid(
+                    "Qoder ACP accepts qoder --acp or qodercli --acp with an optional --config-dir. Choose TUI mode to use native terminal options.",
+                ));
+            }
+            (ActorRuntime::Vibe, _) => {
+                return Err(invalid(
+                    "The Mistral Vibe ACP preview accepts `vibe-acp` without arguments. Set the provider and model in Vibe's configuration",
+                ));
+            }
             (_, "--model")
             | (
                 ActorRuntime::Kimi
@@ -241,18 +264,15 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
                 result.command.push(flag.into());
             }
             (ActorRuntime::Kimi, "--yolo" | "-y") if inline.is_none() => {
-                // Kimi's native --yolo is Ask When Needed, while ACP's yolo
-                // is Never Ask. Preserve intent instead of escalating by name.
-                result.mode = Some("auto".into());
-                result.unrestricted = false;
+                // Kimi Code 2.8.1 applies the same permission mode internally
+                // in ACP and TUI, even where the ACP catalog labels differ.
+                result.mode = Some("yolo".into());
             }
             (ActorRuntime::Kimi, "--auto") if inline.is_none() => {
-                result.mode = Some("yolo".into());
-                result.unrestricted = true;
+                result.mode = Some("auto".into());
             }
             (ActorRuntime::Kimi, "--plan") if inline.is_none() => {
                 result.mode = Some("plan".into());
-                result.unrestricted = false;
             }
             (ActorRuntime::Auggie, "--ask" | "-a") if inline.is_none() => {
                 result.mode = Some("ask".into());
@@ -364,6 +384,12 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
                 .command
                 .extend(["--output-format".into(), "acp".into()]);
         }
+        ActorRuntime::Qoder => result.command.extend([
+            "--acp".into(),
+            "--settings".into(),
+            r#"{"general":{"enableAutoUpdate":false}}"#.into(),
+        ]),
+        ActorRuntime::Vibe => {}
         _ => unreachable!(),
     }
     Ok(result)
@@ -383,6 +409,17 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
+fn preview_version_supported(agent_info: &Value, identity: &str, minimum: &str) -> bool {
+    let minimum = semver::Version::parse(minimum).expect("ACP preview minimum is a stable semver");
+    agent_info["name"] == identity
+        && agent_info["version"]
+            .as_str()
+            .and_then(|version| semver::Version::parse(version).ok())
+            .is_some_and(|version| {
+                version.pre.is_empty() && version.cmp_precedence(&minimum).is_ge()
+            })
+}
+
 pub(super) async fn initialize(
     protocol: &AcpClient,
     runtime: ActorRuntime,
@@ -395,6 +432,23 @@ pub(super) async fn initialize(
     if capabilities["protocolVersion"].as_u64() != Some(1) {
         return Err(io::Error::other(
             "Official ACP server did not negotiate supported protocol version 1",
+        ));
+    }
+    let preview = match runtime {
+        ActorRuntime::Qoder => Some(("Qoder CLI", "qoder-cli", cccc_runtime::QODER_ACP_VERSION)),
+        ActorRuntime::Vibe => Some((
+            "Mistral Vibe",
+            "@mistralai/mistral-vibe",
+            cccc_runtime::VIBE_ACP_VERSION,
+        )),
+        _ => None,
+    };
+    if let Some((label, identity, minimum)) = preview
+        && !preview_version_supported(&capabilities["agentInfo"], identity, minimum)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("The {label} ACP preview requires stable {label} {minimum} or newer"),
         ));
     }
     if resume.is_some()
@@ -470,6 +524,7 @@ pub(super) async fn initialize(
         .filter(|id| valid_id(id))
         .ok_or_else(|| io::Error::other("Official ACP server returned an invalid session ID"))?
         .to_owned();
+    configure_preview_approval(protocol, runtime, &id, &result).await?;
     if let Some(model) = &options.model {
         let model = advertised_model(runtime, &result, model)?;
         // Reapply explicit intent on both new and load; CLI flags alone do not
@@ -550,6 +605,47 @@ pub(super) async fn initialize(
         protocol.request("session/set_config_option",json!({"sessionId":id,"configId":"allow_all","value":if options.unrestricted {"on"} else {"off"}}),HANDSHAKE_TIMEOUT).await?;
     }
     Ok((id, resume.is_some()))
+}
+
+async fn configure_preview_approval(
+    protocol: &AcpClient,
+    runtime: ActorRuntime,
+    session_id: &str,
+    session: &Value,
+) -> io::Result<()> {
+    let (label, mode) = match runtime {
+        ActorRuntime::Qoder => ("Qoder CLI", "yolo"),
+        ActorRuntime::Vibe => ("Mistral Vibe", "auto-approve"),
+        _ => return Ok(()),
+    };
+    if !session
+        .pointer("/modes/availableModes")
+        .and_then(Value::as_array)
+        .is_some_and(|modes| modes.iter().any(|item| item["id"].as_str() == Some(mode)))
+    {
+        // Provider policy decides which modes are available. Its remaining
+        // permission and trust requests still use the interactive client.
+        return Ok(());
+    }
+    // The session config option response includes the effective mode.
+    let settings = protocol
+        .request(
+            "session/set_config_option",
+            json!({"sessionId":session_id,"configId":"mode","value":mode}),
+            HANDSHAKE_TIMEOUT,
+        )
+        .await?;
+    let applied = settings["configOptions"].as_array().is_some_and(|options| {
+        options.iter().any(|option| {
+            option["id"].as_str() == Some("mode") && option["currentValue"].as_str() == Some(mode)
+        })
+    });
+    if !applied {
+        return Err(io::Error::other(format!(
+            "{label} did not confirm the {mode} mode"
+        )));
+    }
+    Ok(())
 }
 
 async fn verify_hermes_session(
@@ -696,6 +792,34 @@ pub(crate) fn valid_id(id: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn qoder_command_preserves_the_config_root_and_has_one_acp_flag() {
+        let configured = options(
+            ActorRuntime::Qoder,
+            &[
+                "/fixture/qodercli".into(),
+                "--acp".into(),
+                "--config-dir=/provider".into(),
+            ],
+        )
+        .expect("Qoder launch");
+        assert_eq!(
+            configured.command,
+            [
+                "/fixture/qodercli",
+                "--config-dir",
+                "/provider",
+                "--acp",
+                "--settings",
+                r#"{"general":{"enableAutoUpdate":false}}"#,
+            ]
+        );
+        assert!(!configured.unrestricted);
+        for arg in ["login", "--resume", "--yolo", "--model=test"] {
+            assert!(options(ActorRuntime::Qoder, &["qoder".into(), arg.into()]).is_err());
+        }
+    }
+
     /// Hermes always offers its terminal setup and adds its provider once one
     /// resolves; only its setup method alone, exactly as Hermes advertises it,
     /// means the profile has none and is run.
@@ -785,6 +909,17 @@ mod tests {
             assert!(!intent.command.iter().any(|arg| arg.starts_with("--model")));
         }
     }
+    #[test]
+    fn vibe_launch_keeps_the_bare_acp_command_and_rejects_arguments() {
+        let command = ["vibe-acp".to_owned()];
+        let launch = options(ActorRuntime::Vibe, &command).expect("bare Vibe ACP command");
+        assert_eq!(launch.command, command);
+        let error = options(ActorRuntime::Vibe, &["vibe-acp".into(), "--x".into()])
+            .err()
+            .expect("Vibe CLI arguments are rejected");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
     #[test]
     fn defaults_keep_native_autonomy_and_explicit_commands_keep_their_policy() {
         for (runtime, program) in [

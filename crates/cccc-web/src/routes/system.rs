@@ -132,8 +132,9 @@ fn runtime_catalog_value(runtimes: Vec<Value>, acp_installed: bool) -> Value {
             if value["name"] == "antigravity" {
                 value["mode_availability"] =
                     json!({"default":value["available"],"acp":acp_installed});
-            } else if serde_json::from_value::<ActorRuntime>(value["name"].clone())
-                .is_ok_and(ActorRuntime::supports_acp_mode)
+            } else if value.get("mode_availability").is_none()
+                && serde_json::from_value::<ActorRuntime>(value["name"].clone())
+                    .is_ok_and(ActorRuntime::supports_acp_mode)
             {
                 value["mode_availability"] =
                     json!({"default":value["available"],"acp":value["available"]});
@@ -258,6 +259,25 @@ mod tests {
         let result = runtime_catalog_value(records.clone(), true);
         assert_eq!(result["runtimes"], json!(records));
         assert_eq!(result["available"], json!(["codex", "custom"]));
+    }
+
+    #[test]
+    fn catalog_exposes_two_modes_for_qoder_and_preserves_vibes_separate_probes() {
+        let result = runtime_catalog_value(
+            vec![
+                json!({"name":"qoder","available":true}),
+                json!({"name":"vibe","available":true,"mode_availability":{"default":false,"acp":true}}),
+            ],
+            false,
+        );
+        assert_eq!(
+            result["runtimes"][0]["mode_availability"],
+            json!({"default":true,"acp":true})
+        );
+        assert_eq!(
+            result["runtimes"][1]["mode_availability"],
+            json!({"default":false,"acp":true})
+        );
     }
 
     #[tokio::test]

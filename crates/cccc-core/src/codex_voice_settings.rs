@@ -34,13 +34,20 @@ impl ResolvedAgentRuntime {
             return self.pi_fingerprint(&identity_fingerprint(self.runtime, &self.environment));
         }
         if self.runtime.supports_acp_mode() {
-            let encoded = serde_json::to_vec(&(
-                self.runtime,
-                self.runtime_mode,
-                &self.command,
-                &self.environment,
-            ))
-            .expect("ACP identity serializes");
+            let mut inherited_environment;
+            let environment = if matches!(self.runtime, ActorRuntime::Qoder | ActorRuntime::Vibe) {
+                inherited_environment = self.environment.clone();
+                cccc_runtime::inherit_acp_preview_environment(
+                    self.runtime,
+                    &mut inherited_environment,
+                );
+                &inherited_environment
+            } else {
+                &self.environment
+            };
+            let encoded =
+                serde_json::to_vec(&(self.runtime, self.runtime_mode, &self.command, environment))
+                    .expect("ACP identity serializes");
             return format!("{:x}", Sha256::digest(encoded));
         }
         if self.runtime == ActorRuntime::Claude {
@@ -147,7 +154,7 @@ impl LaunchParts {
     }
 }
 
-/// Structured adapters shared by Voice Analyst and the global ASR Secretary.
+/// Structured adapters available to Chet. The Secretary checks its own isolation requirements.
 /// Native-terminal-only runtimes and native ACP providers in TUI mode are excluded.
 #[must_use]
 pub fn supports_structured_runtime(
@@ -171,8 +178,10 @@ pub fn supports_structured_runtime(
             | ActorRuntime::Hermes
             | ActorRuntime::Droid
             | ActorRuntime::Pi
+            | ActorRuntime::Qoder
+            | ActorRuntime::Vibe
     ) && mode.validate(runtime).is_ok()
-        && (!runtime.supports_acp_mode() || mode == cccc_contracts::RuntimeMode::Acp)
+        && (!runtime.supports_acp_mode() || runtime.is_headless_acp(mode))
 }
 
 pub fn load(home: &HomeLayout) -> io::Result<AgentRuntimeSettings> {
@@ -230,7 +239,7 @@ pub fn resolve(
         .validate(resolved.runtime)
         .map_err(io::Error::other)?;
     if resolved.runtime.supports_acp_mode()
-        && resolved.runtime_mode != cccc_contracts::RuntimeMode::Acp
+        && !resolved.runtime.is_headless_acp(resolved.runtime_mode)
     {
         return Err(io::Error::other(
             "This Voice Analyst Runtime requires runtime_mode=acp",

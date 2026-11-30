@@ -1,23 +1,29 @@
-/** Keys in `actors` for a terminal that needs the user before CCCC connects: Claude asks for a
- *  confirmation there and Hermes runs its first setup, with the same states. Any other terminal
- *  pauses only at its startup input. */
-export function runtimeConfirmationKeys(runtime?: string) {
+export type AcpAuthenticationCode = "qoder_login_required" | "vibe_credentials_required";
+
+export function isAcpAuthenticationCode(code: unknown): code is AcpAuthenticationCode {
+  return code === "qoder_login_required" || code === "vibe_credentials_required";
+}
+
+/** Keys in `actors` for runtime startup that requires the user to intervene. */
+export function runtimeConfirmationKeys(runtime?: string, pauseReason?: string | null) {
   const setup = runtime === "hermes";
   const claude = runtime === "claude";
+  const paused =
+    pauseReason === "qoder_login_required"
+      ? "runtimeQoderLoginPaused"
+      : pauseReason === "vibe_credentials_required"
+        ? "runtimeVibeCredentialsPaused"
+        : setup
+          ? "runtimeSetupPaused"
+          : claude
+            ? "runtimeConfirmationPaused"
+            : "runtimeStartupInputPaused";
   return {
     pending: setup ? "runtimeSetupPending" : "runtimeConfirmationPending",
     hint: setup ? "runtimeSetupHint" : "runtimeConfirmationHint",
     required: setup ? "runtimeSetupRequired" : "runtimeConfirmationRequired",
     openTerminal: setup ? "runtimeSetupOpenTerminal" : "runtimeConfirmationOpenTerminal",
-    paused: setup
-      ? "runtimeSetupPaused"
-      : claude
-        ? "runtimeConfirmationPaused"
-        : "runtimeStartupInputPaused",
-    pausedHint: setup
-      ? "runtimeSetupPausedHint"
-      : claude
-        ? "runtimeConfirmationPausedHint"
-        : "runtimeStartupInputPausedHint",
+    paused,
+    pausedHint: `${paused}Hint`,
   };
 }

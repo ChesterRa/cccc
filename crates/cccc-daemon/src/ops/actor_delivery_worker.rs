@@ -960,7 +960,10 @@ fn process_managed_batch(
                 if let Some(reason) = terminal_reason(&error) {
                     return BatchOutcome::Terminal(reason);
                 }
-                if error.code == actor_runtime::RUNTIME_CONFIRMATION_PAUSED {
+                if error.code == actor_runtime::RUNTIME_CONFIRMATION_PAUSED
+                    || super::codex_voice_analyst::AcpAuthenticationRequired::from_code(&error.code)
+                        .is_some()
+                {
                     // No native submission occurred. Keep the durable messages
                     // retryable while freeing the worker for an explicit start.
                     for job in jobs {

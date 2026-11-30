@@ -37,7 +37,7 @@ import {
   applyActorSecretSaveChanges,
   type ActorSecretSaveChanges,
 } from "./actorSecretManagerModel";
-import { formatRuntimeCommand } from "./runtimeProfileControlsModel";
+import { commandOverrideForRuntime, formatRuntimeCommand } from "./runtimeProfileControlsModel";
 import { revealRuntimeConfirmation } from "../../hooks/runtimeConfirmation";
 import { noticeRuntimeSessionReplaced } from "../../hooks/runtimeSessionReplacedNotice";
 
@@ -311,9 +311,12 @@ export function useAppModalActorActions(args: {
     if (grokBotUrl !== undefined && !isGrokBotUrl(grokBotUrl)) {
       throw new Error(t("settings:grokActor.invalidUrl"));
     }
+    const nextRuntimeMode = supportsAcpMode(nextRuntime)
+      ? payload.runtimeMode || "default"
+      : "default";
     const nextCommand = isWebModelRuntime(nextRuntime)
       ? currentCommand
-      : String(editActorCommand || "").trim();
+      : commandOverrideForRuntime(nextRuntime, nextRuntimeMode, editActorCommand);
     const nextTitle = String(editActorTitle || "").trim();
     const currentDefaultScopeKey = savedActor.default_scope_key || "";
     const nextDefaultScopeKey = savedActor.external_session_id
@@ -324,9 +327,6 @@ export function useAppModalActorActions(args: {
       ? normalizeCapabilityIdList(payload.capabilityAutoload)
       : [];
 
-    const nextRuntimeMode = supportsAcpMode(nextRuntime)
-      ? payload.runtimeMode || "default"
-      : "default";
     const runtimeModeChanged =
       mode === "custom" && nextRuntimeMode !== (savedActor.runtime_mode || "default");
     const runtimeChanged =
@@ -788,12 +788,12 @@ export function useAppModalActorActions(args: {
       editProfileSaveRef.current = null;
     }
     const profileRuntime = savedActor ? String(editingActor.runtime || "codex") : editActorRuntime;
-    const profileCommand = savedActor
-      ? formatRuntimeCommand(editingActor.command)
-      : editActorCommand;
     const profileMode = savedActor
       ? editingActor.runtime_mode || "default"
       : runtimeMode || "default";
+    const profileCommand = savedActor
+      ? formatRuntimeCommand(editingActor.command)
+      : commandOverrideForRuntime(profileRuntime, profileMode, editActorCommand);
     const profileCapabilities = savedActor
       ? editingActor.capability_autoload || []
       : parseCapabilityIdInput(editActorCapabilityAutoloadText);
@@ -811,7 +811,7 @@ export function useAppModalActorActions(args: {
           name: name.trim(),
           runtime: profileRuntime,
           ...(supportsAcpMode(profileRuntime) ? { runtime_mode: profileMode } : {}),
-          command: isWebModelRuntime(profileRuntime) ? "" : profileCommand.trim(),
+          command: isWebModelRuntime(profileRuntime) ? "" : profileCommand,
           submit: String(editingActor.submit || "enter"),
           env: {},
           capability_defaults: {

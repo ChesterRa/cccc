@@ -30,6 +30,7 @@ import {
 } from "../voice/saveVoiceRuntimeProfile";
 import { saveVoiceAnalystSettingsWithConsent } from "./codexVoiceAnalystSettingsSave";
 import { codexVoiceSettingsErrorText } from "./codexVoiceControllerText";
+import { voiceRuntimeUsesAcp } from "../voice/voiceRuntimeOptions";
 
 export function useCodexVoiceAnalystSettings(
   active: boolean,
@@ -223,7 +224,8 @@ export function useCodexVoiceAnalystSettings(
       },
       analystBusy,
       identityConfirmationRequired:
-        changesAnalystIdentity && Boolean(controller.analyst?.tui_ready),
+        changesAnalystIdentity &&
+        Boolean(controller.analyst?.tui_ready || controller.analyst?.structured),
       confirm: (message) => window.confirm(message),
       discardConfirmation: t("codexVoiceAnalystSettingsDiscardConfirm"),
       identityConfirmation: t("codexVoiceAnalystIdentityChangeConfirm"),
@@ -269,7 +271,7 @@ export function useCodexVoiceAnalystSettings(
         ...current,
         runtime,
         command,
-        runtime_mode: supportsAcpMode(runtime) ? "acp" : undefined,
+        runtime_mode: voiceRuntimeUsesAcp(runtime) ? "acp" : undefined,
       };
     });
     setSaved("");

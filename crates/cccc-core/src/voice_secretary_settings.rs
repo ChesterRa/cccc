@@ -1,5 +1,6 @@
 use crate::{HomeLayout, codex_voice_settings, fs, settings};
 use cccc_contracts::voice_secretary::VoiceSecretarySettings;
+use cccc_contracts::{ActorRuntime, RuntimeMode};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, io};
 
@@ -78,7 +79,22 @@ pub fn resolve(
             "Global Voice Secretary is not configured",
         )
     })?;
-    codex_voice_settings::resolve(home, &runtime, environment)
+    let resolved = codex_voice_settings::resolve(home, &runtime, environment)?;
+    if !supports_runtime(resolved.runtime, resolved.runtime_mode) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "This Runtime is not available to the Voice Secretary",
+        ));
+    }
+    Ok(resolved)
+}
+
+#[must_use]
+pub fn supports_runtime(runtime: ActorRuntime, mode: RuntimeMode) -> bool {
+    // Vibe combines session, user and workspace MCP settings. The Secretary
+    // requires a launch surface that admits only its task-bound CCCC server.
+    runtime != ActorRuntime::Vibe
+        && codex_voice_settings::supports_structured_runtime(runtime, mode)
 }
 
 /// Nonsecret global preferences, projected into the existing Group workflow view.

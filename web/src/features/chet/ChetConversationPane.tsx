@@ -77,6 +77,9 @@ export function ChetConversationPane({
         return t("chet.startUntrusted", { workspace: problem.workspace });
       case "hermes_setup_required":
         return t("chet.startHermesSetup");
+      case "qoder_login_required":
+      case "vibe_credentials_required":
+        return t(`common:daemonErrors.${problem.code}`);
       case "start_timeout":
         return t("chet.startTimeout");
       case "start_failed":

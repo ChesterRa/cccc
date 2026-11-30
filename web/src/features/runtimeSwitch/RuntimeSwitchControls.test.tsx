@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   fetchLocalSessions: vi.fn(),
   fetchActors: vi.fn(),
   switchActorRuntime: vi.fn(),
+  selectRuntime: vi.fn(),
+  selectRuntimeMode: vi.fn(),
   refresh: vi.fn(),
 }));
 vi.mock("react-i18next", async (original) => ({
@@ -57,8 +59,18 @@ vi.mock("../../components/SelectCombobox", () => ({
     </select>
   ),
 }));
-vi.mock("../../components/modals/RuntimeSelector", () => ({ RuntimeSelector: () => null }));
-vi.mock("../../components/modals/AcpRuntimeMode", () => ({ AcpRuntimeMode: () => null }));
+vi.mock("../../components/modals/RuntimeSelector", () => ({
+  RuntimeSelector: ({ onChange }: { onChange: (value: string) => void }) => {
+    mocks.selectRuntime(onChange);
+    return null;
+  },
+}));
+vi.mock("../../components/modals/AcpRuntimeMode", () => ({
+  AcpRuntimeMode: ({ onChange }: { onChange: (value: string) => void }) => {
+    mocks.selectRuntimeMode(onChange);
+    return null;
+  },
+}));
 vi.mock("../../hooks/useModalA11y", () => ({
   useModalA11y: () => ({ modalRef: { current: null } }),
 }));
@@ -383,6 +395,52 @@ it("can switch to a stopped managed configuration without sending private values
     }),
   );
 });
+
+it.each(["qoder", "vibe"])(
+  "keeps %s on the mode-specific default command after switching",
+  async (runtime) => {
+    useGroupStore.setState({ runtimeDetectionStatus: "ready" });
+    mocks.switchActorRuntime.mockResolvedValue({
+      ok: true,
+      result: { completion: "done", start: "stopped", from: { runtime: "codex" }, to: { runtime } },
+    });
+    await act(async () => {
+      root.render(
+        <RuntimeSwitchControls
+          groupId="g"
+          actor={actor}
+          targetKind="managed"
+          isDark={false}
+          dirty={false}
+          disabled={false}
+          runtimes={[
+            {
+              name: runtime,
+              display_name: runtime,
+              available: true,
+              mode_availability: { default: true, acp: true },
+            },
+          ]}
+          profiles={[]}
+          profilesBusy={false}
+        />,
+      );
+    });
+    await act(async () => mocks.selectRuntime.mock.lastCall![0](runtime));
+    await act(async () => mocks.selectRuntimeMode.mock.lastCall![0]("default"));
+    await act(async () => button("runtimeSwitch.switch").click());
+    await act(async () => button("runtimeSwitch.confirm").click());
+    expect(mocks.switchActorRuntime).toHaveBeenCalledWith(
+      "g",
+      "old",
+      expect.objectContaining({
+        target: expect.objectContaining({
+          patch: { runtime, runtime_mode: "default", command: "" },
+        }),
+      }),
+    );
+  },
+);
 
 it("offers Web Model connection setup only after the switched member is refreshed", async () => {
   const setupReady = vi.fn();

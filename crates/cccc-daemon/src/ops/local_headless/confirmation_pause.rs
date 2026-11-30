@@ -1,19 +1,63 @@
-//! A declined/closed confirmation must not be reopened by queued delivery.
+//! Queued delivery must wait while the user resolves a blocked startup.
 //! This is daemon-local intent, not a provider receipt or a change to Actor configuration.
 use super::supervisor::Key;
-use std::collections::HashSet;
+use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
+use std::collections::HashMap;
 use std::fmt;
 use std::io;
 use std::sync::{Mutex, OnceLock};
 
-fn paused() -> &'static Mutex<HashSet<Key>> {
-    static PAUSED: OnceLock<Mutex<HashSet<Key>>> = OnceLock::new();
-    PAUSED.get_or_init(|| Mutex::new(HashSet::new()))
+#[derive(PartialEq, Eq)]
+enum Pause {
+    Confirmation,
+    Authentication {
+        actor_generation: String,
+        reason: AcpAuthenticationRequired,
+    },
+}
+
+fn paused() -> &'static Mutex<HashMap<Key, Pause>> {
+    static PAUSED: OnceLock<Mutex<HashMap<Key, Pause>>> = OnceLock::new();
+    PAUSED.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 pub(super) fn pause(key: Key) -> io::Result<()> {
-    paused().lock().map_err(|_| super::poisoned())?.insert(key);
+    paused()
+        .lock()
+        .map_err(|_| super::poisoned())?
+        .insert(key, Pause::Confirmation);
     Ok(())
+}
+
+pub(super) fn pause_authentication(
+    key: Key,
+    actor: &cccc_contracts::Actor,
+    reason: AcpAuthenticationRequired,
+) -> io::Result<bool> {
+    let mut paused = paused().lock().map_err(|_| super::poisoned())?;
+    let reason = Pause::Authentication {
+        actor_generation: cccc_core::actors::generation_identity(actor),
+        reason,
+    };
+    if paused.get(&key) == Some(&reason) {
+        return Ok(false);
+    }
+    paused.insert(key, reason);
+    Ok(true)
+}
+
+pub(super) fn authentication_pause(
+    key: &Key,
+    actor: &cccc_contracts::Actor,
+) -> io::Result<Option<AcpAuthenticationRequired>> {
+    let paused = paused().lock().map_err(|_| super::poisoned())?;
+    Ok(match paused.get(key) {
+        Some(Pause::Authentication {
+            actor_generation,
+            reason,
+        }) if *actor_generation == cccc_core::actors::generation_identity(actor) => Some(*reason),
+        _ => None,
+    })
 }
 
 pub(super) fn retry(key: &Key) -> io::Result<()> {
@@ -25,7 +69,7 @@ pub(super) fn clear_group(group_id: &str) -> io::Result<()> {
     paused()
         .lock()
         .map_err(|_| super::poisoned())?
-        .retain(|(paused_group, _)| paused_group != group_id);
+        .retain(|(paused_group, _), _| paused_group != group_id);
     Ok(())
 }
 
@@ -47,10 +91,8 @@ pub(super) fn is_paused_error(error: &io::Error) -> bool {
 }
 
 pub(super) fn is_paused(key: &Key) -> io::Result<bool> {
-    Ok(paused()
-        .lock()
-        .map_err(|_| super::poisoned())?
-        .contains(key))
+    let paused = paused().lock().map_err(|_| super::poisoned())?;
+    Ok(matches!(paused.get(key), Some(Pause::Confirmation)))
 }
 
 pub(super) fn paused_error() -> io::Error {

@@ -85,7 +85,10 @@ export function ActorRuntimeConfirmationNotice({
         data-status-tone="warning"
         className={NOTICE_CLASS}
       >
-        {t(runtimeConfirmationKeys(actor.runtime).pausedHint)}
+        {t(
+          runtimeConfirmationKeys(actor.runtime, actor.runtime_confirmation_pause_reason)
+            .pausedHint,
+        )}
       </p>
     );
   }

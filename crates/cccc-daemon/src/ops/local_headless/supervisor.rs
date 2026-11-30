@@ -291,6 +291,10 @@ fn start_session(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> io::Resu
     }
     if pauses_after_confirmation(actor.runtime) {
         super::confirmation_pause::ensure_allowed(&key)?;
+    } else if let Some(reason) = super::confirmation_pause::authentication_pause(&key, actor)?
+        .filter(|reason| reason.runtime() == actor.runtime)
+    {
+        return Err(reason.into_io());
     } else {
         // A prior confirmation does not govern another provider's next launch.
         super::confirmation_pause::retry(&key)?;

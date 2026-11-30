@@ -106,6 +106,36 @@ pub(crate) fn confirmation_paused(group_id: &str, actor_id: &str) -> std::io::Re
     confirmation_pause::is_paused(&(group_id.to_owned(), actor_id.to_owned()))
 }
 
+/// A login refusal before a session exists belongs to the controlling daemon.
+pub(super) fn pause_authentication(
+    home: &HomeLayout,
+    group_id: &str,
+    actor: &cccc_contracts::Actor,
+    reason: super::codex_voice_analyst::AcpAuthenticationRequired,
+) -> std::io::Result<()> {
+    if confirmation_pause::pause_authentication(
+        (group_id.to_owned(), actor.id.clone()),
+        actor,
+        reason,
+    )? && let Err(error) = events::append(
+        home,
+        group_id,
+        &actor.id,
+        "headless.session.exited",
+        serde_json::Map::from_iter([("reason".into(), serde_json::json!(reason.code()))]),
+    ) {
+        tracing::warn!(%error, %group_id, actor_id = %actor.id, "failed to publish ACP authentication status");
+    }
+    Ok(())
+}
+
+pub(super) fn authentication_pause(
+    group_id: &str,
+    actor: &cccc_contracts::Actor,
+) -> std::io::Result<Option<super::codex_voice_analyst::AcpAuthenticationRequired>> {
+    confirmation_pause::authentication_pause(&(group_id.to_owned(), actor.id.clone()), actor)
+}
+
 /// Read where the pause lives: a session owner keeps its members' pauses, and
 /// a start must be refused there before it retires the owner's registration.
 pub(super) fn ensure_confirmation_allowed(group_id: &str, actor_id: &str) -> std::io::Result<()> {
@@ -120,6 +150,7 @@ pub(super) fn is_confirmation_paused_error(error: &std::io::Error) -> bool {
 }
 
 pub(crate) fn retry_confirmation(group_id: &str, actor_id: &str) -> std::io::Result<()> {
+    let key = (group_id.to_owned(), actor_id.to_owned());
     #[cfg(unix)]
     if crate::session_owner::control(
         group_id,
@@ -129,9 +160,8 @@ pub(crate) fn retry_confirmation(group_id: &str, actor_id: &str) -> std::io::Res
     )?
     .is_some()
     {
-        return Ok(());
+        return confirmation_pause::retry(&key);
     }
-    let key = (group_id.to_owned(), actor_id.to_owned());
     workspace_trust_recovery::cancel(&key)?;
     cccc_runtime::reset_exited_startup_input(group_id, actor_id)
         .map_err(|error| std::io::Error::other(error.to_string()))?;

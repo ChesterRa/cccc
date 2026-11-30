@@ -228,6 +228,7 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     patch.remove("runtime_state_source");
     patch.remove("runtime_confirmation_required");
     patch.remove("runtime_confirmation_paused");
+    patch.remove("runtime_confirmation_pause_reason");
     patch.remove(actor_runtime::AUTOMATIC_LIFECYCLE);
     if let Some(value) = patch.get("default_scope_key") {
         let reference = value
@@ -1137,6 +1138,7 @@ pub(super) fn lifecycle_leading(
         let mut value = json!(actor);
         value["runtime_confirmation_required"] = json!(false);
         value["runtime_confirmation_paused"] = json!(false);
+        value["runtime_confirmation_pause_reason"] = Value::Null;
         value
     } else {
         actor_runtime::actor_response(home, &group_id, &actor)
@@ -1223,7 +1225,7 @@ fn rollback_actor_lifecycle(
     original_actor: &Actor,
     runtime_session_snapshot: Option<&Option<serde_json::Map<String, Value>>>,
     effect: ActorLifecycleEffect,
-    original: OpError,
+    mut original: OpError,
 ) -> OpError {
     let mut failures = Vec::new();
     if matches!(
@@ -1271,7 +1273,18 @@ fn rollback_actor_lifecycle(
     ) && let Err(error) =
         actor_runtime::restore_runtime(home, original_group, &original_actor.id)
     {
-        failures.push(format!("restore previous runtime: {}", error.message));
+        if error.code == original.code
+            && super::codex_voice_analyst::AcpAuthenticationRequired::from_code(&original.code)
+                .is_some()
+        {
+            // Both launches are blocked on the same sign-in. The old session is
+            // stopped, and the caller still needs the actionable typed error.
+            original
+                .details
+                .insert("previous_runtime_stopped".into(), json!(true));
+        } else {
+            failures.push(format!("restore previous runtime: {}", error.message));
+        }
     }
     if original_actor.enabled && original_group.running {
         actor_delivery::dispatch_unread(home, original_group, &original_actor.id);

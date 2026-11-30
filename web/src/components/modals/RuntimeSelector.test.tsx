@@ -83,6 +83,35 @@ describe("RuntimeSelector status line", () => {
     expect(recheck()).toBeDefined();
   });
 
+  it.each(["qoder", "vibe"] as const)(
+    "marks %s as a preview and checks availability for the selected mode",
+    async (runtime) => {
+      useGroupStore.setState({
+        runtimes: [
+          {
+            name: runtime,
+            display_name: runtime,
+            available: true,
+            mode_availability: { default: false, acp: true },
+          },
+        ],
+        runtimeDetectionStatus: "ready",
+      });
+      await act(async () =>
+        root.render(<RuntimeSelector value={runtime} onChange={vi.fn()} showHint={false} />),
+      );
+      expect(host.textContent).toContain(`${runtime}PreviewLabel`);
+      expect(host.textContent).toContain(`${runtime}PreviewHint`);
+      expect(status()).toBe("TUI: runtimeDetection.missing");
+      await act(async () =>
+        root.render(
+          <RuntimeSelector value={runtime} runtimeMode="acp" onChange={vi.fn()} showHint={false} />,
+        ),
+      );
+      expect(status()).toBe("ACP: runtimeDetection.detected");
+    },
+  );
+
   it("offers no recheck for a Web Model runtime, which has no local CLI to find", async () => {
     useGroupStore.setState({ runtimes: [], runtimeDetectionStatus: "ready" });
     await act(async () =>

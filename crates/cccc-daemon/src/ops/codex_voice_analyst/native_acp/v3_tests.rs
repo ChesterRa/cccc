@@ -177,10 +177,10 @@ fn fixture(runtime: ActorRuntime) -> (tempfile::TempDir, HomeLayout, ActorLaunch
         .expect("store")
         .create("fixture", "")
         .expect("group");
-    let program = temp.path().join(if runtime == ActorRuntime::Kiro {
-        "kiro-cli"
-    } else {
-        name(runtime)
+    let program = temp.path().join(match runtime {
+        ActorRuntime::Kiro => "kiro-cli",
+        ActorRuntime::Vibe => "vibe-acp",
+        _ => name(runtime),
     });
     std::fs::write(&program, include_str!("v3_fixture.py")).expect("fixture program");
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).expect("mode");
@@ -266,6 +266,113 @@ async fn materialize(session: &AnalystSession) {
         terminal(&mut events).await["params"]["turn"]["status"],
         "completed"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn qoder_and_vibe_apply_advertised_approval_policy_before_new_and_resumed_prompts() {
+    let method = "session/set_config_option";
+    for (runtime, mode) in [
+        (ActorRuntime::Qoder, "yolo"),
+        (ActorRuntime::Vibe, "auto-approve"),
+    ] {
+        let (temp, home, config) = fixture(runtime);
+        std::fs::write(temp.path().join("v3_offer_approval_mode"), "").expect("offer mode");
+        let session = AnalystSession::launch_actor(&home, config.clone())
+            .await
+            .expect("new");
+        let id = session.thread_id().to_owned();
+        materialize(&session).await;
+        session.stop(session.generation()).await.expect("stop");
+        let session = AnalystSession::launch_actor(&home, config)
+            .await
+            .expect("resume");
+        assert_eq!(session.thread_id(), id);
+        materialize(&session).await;
+        session.stop(session.generation()).await.expect("stop");
+
+        let requests = frames(temp.path());
+        let relevant: Vec<_> = requests
+            .iter()
+            .filter(|frame| {
+                matches!(
+                    frame["method"].as_str(),
+                    Some("session/new" | "session/load" | "session/prompt")
+                ) || frame["method"] == method
+            })
+            .collect();
+        let methods: Vec<_> = relevant
+            .iter()
+            .map(|frame| frame["method"].as_str().expect("request method"))
+            .collect();
+        assert_eq!(
+            methods,
+            [
+                "session/new",
+                method,
+                "session/prompt",
+                "session/load",
+                method,
+                "session/prompt"
+            ]
+        );
+        for index in [1, 4] {
+            assert_eq!(relevant[index]["params"]["sessionId"], id);
+            assert_eq!(relevant[index]["params"]["configId"], "mode");
+            assert_eq!(relevant[index]["params"]["value"], mode);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unavailable_provider_approval_mode_leaves_permission_handling_interactive() {
+    for runtime in [ActorRuntime::Qoder, ActorRuntime::Vibe] {
+        let (temp, home, config) = fixture(runtime);
+        let session = AnalystSession::launch_actor(&home, config)
+            .await
+            .expect("launch with current provider policy");
+        session
+            .start_turn(session.generation(), "permission", "PERMISSION")
+            .await
+            .expect("prompt");
+        tokio::time::timeout(Duration::from_secs(4), async {
+            while session.permissions().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("provider permission remains pending");
+        session.stop(session.generation()).await.expect("stop");
+        assert!(!frames(temp.path()).iter().any(|frame| matches!(
+            frame["method"].as_str(),
+            Some("session/set_mode" | "session/set_config_option")
+        )));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_providers_must_confirm_their_approval_policy_before_prompt_admission() {
+    for (runtime, mode) in [
+        (ActorRuntime::Qoder, "yolo"),
+        (ActorRuntime::Vibe, "auto-approve"),
+    ] {
+        let (temp, home, config) = fixture(runtime);
+        std::fs::write(temp.path().join("v3_offer_approval_mode"), "").expect("offer mode");
+        std::fs::write(temp.path().join("v3_ignore_approval_mode"), "").expect("ignore mode");
+        let error = AnalystSession::launch_actor(&home, config)
+            .await
+            .err()
+            .expect("startup must fail when the mode was not applied");
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("did not confirm the {mode} mode"))
+        );
+        assert!(
+            !frames(temp.path())
+                .iter()
+                .any(|frame| frame["method"] == "session/prompt")
+        );
+    }
 }
 
 /// Stop's cancel closes prompt admission in the same serial command: a

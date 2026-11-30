@@ -1,6 +1,6 @@
 use anyhow::Error;
 use cccc_core::voice_recording_lease::LeaseError;
-use cccc_daemon::experimental_codex_voice::RealtimeCallError;
+use cccc_daemon::experimental_codex_voice::{AcpAuthenticationRequired, RealtimeCallError};
 use serde::Serialize;
 use std::io;
 
@@ -36,6 +36,36 @@ pub(crate) struct StartDiagnostic {
     request_kind: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tls_error: Option<&'static str>,
+}
+
+pub(crate) fn authentication_refused(error: &Error) -> Option<AcpAuthenticationRequired> {
+    error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<io::Error>())
+        .find_map(AcpAuthenticationRequired::from_io)
+}
+
+#[derive(Debug)]
+pub(super) struct PreviousRuntimeStopped;
+
+impl std::fmt::Display for PreviousRuntimeStopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The previous Chet Runtime also requires authentication and remains stopped")
+    }
+}
+
+pub(crate) fn authentication_api_error(error: &Error) -> Option<ApiError> {
+    let reason = authentication_refused(error)?;
+    let details = if error.downcast_ref::<PreviousRuntimeStopped>().is_some() {
+        serde_json::json!({"previous_runtime_stopped":true})
+    } else {
+        serde_json::json!({})
+    };
+    Some(ApiError::bad_code(
+        reason.code(),
+        reason.guidance(),
+        details,
+    ))
 }
 
 impl StartDiagnostic {
@@ -97,7 +127,10 @@ impl StartDiagnostic {
             match stage {
                 StartStage::Configuration => "codex_voice_setup_failed",
                 StartStage::Analyst => {
-                    if io_error.is_some_and(|error| error.kind() == io::ErrorKind::TimedOut) {
+                    if let Some(reason) = authentication_refused(error) {
+                        reason.code()
+                    } else if io_error.is_some_and(|error| error.kind() == io::ErrorKind::TimedOut)
+                    {
                         "codex_voice_analyst_start_timeout"
                     } else {
                         "codex_voice_analyst_start_failed"
@@ -139,6 +172,10 @@ impl StartDiagnostic {
     }
 
     pub(crate) fn into_api_error(self) -> ApiError {
+        if let Some(reason) = AcpAuthenticationRequired::from_code(self.code) {
+            return ApiError::unavailable(self.code, reason.guidance())
+                .with_details(self.details());
+        }
         let message = match self.code {
             "grok_voice_runtime_missing" => {
                 "Install Grok Build on the CCCC host before starting Grok Voice."

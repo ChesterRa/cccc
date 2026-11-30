@@ -82,6 +82,7 @@ const RUNTIME_OBSERVATION_KEYS = [
   "runtime_session_replaced_reasons",
   "runtime_confirmation_required",
   "runtime_confirmation_paused",
+  "runtime_confirmation_pause_reason",
 ] as const;
 
 function withoutRuntimeObservation<T extends object>(actor: T): T {

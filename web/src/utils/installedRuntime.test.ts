@@ -6,7 +6,7 @@ function detected(...installed: string[]): RuntimeInfo[] {
   // As the daemon reports them where Node and npm exist: web models and custom commands are
   // always available, and DeepSeek is too, since CCCC can install its harness.
   const always = ["deepseek", "web_model", "chatgpt_dots", "grok_web_model", "custom"];
-  return ["claude", "codex", "opencode", ...always].map((name) => ({
+  return ["claude", "codex", "opencode", "qoder", "vibe", ...always].map((name) => ({
     name,
     display_name: name,
     available: installed.includes(name) || always.includes(name),
@@ -27,4 +27,12 @@ describe("installedRuntimeFor", () => {
     expect(installedRuntimeFor("codex", detected())).toBeNull();
     expect(installedRuntimeFor("codex", [])).toBeNull();
   });
+
+  it.each(["qoder", "vibe"])(
+    "keeps a deliberate %s selection and never chooses it automatically",
+    (runtime) => {
+      expect(installedRuntimeFor("codex", detected(runtime))).toBeNull();
+      expect(installedRuntimeFor(runtime, detected(runtime))).toBe(runtime);
+    },
+  );
 });

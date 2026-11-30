@@ -5,6 +5,7 @@ import { SettingsCard, SettingsRow, SettingsSaveBar, SettingsSwitch } from "./Se
 import { VoiceRuntimeProfileActions } from "../../../features/voice/VoiceRuntimeProfileActions";
 import { secretaryReadinessIssue } from "../../../features/voice/secretaryReadiness";
 import { StructuredRuntimeSettingsFields } from "../StructuredRuntimeSettingsFields";
+import { secretaryRuntimes } from "../../../features/voice/voiceRuntimeOptions";
 import { LocalAsrModels } from "./LocalAsrModels";
 import { ExternalAsrSettings } from "./ExternalAsrSettings";
 import type { useVoiceSecretarySettings } from "./useVoiceSecretarySettings";
@@ -59,6 +60,7 @@ export function VoiceSecretarySettings({
       <StructuredRuntimeSettingsFields
         form={form}
         allowUnconfigured
+        availableRuntimes={secretaryRuntimes}
         runtimeHint={t("voiceSettings.runtimeHint")}
         commandHint={t("voiceSettings.commandHint")}
       />

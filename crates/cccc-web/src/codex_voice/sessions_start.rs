@@ -853,6 +853,9 @@ fn chet_start_problem(error: &anyhow::Error) -> Option<serde_json::Value> {
     }) {
         return Some(serde_json::json!({"code": "hermes_setup_required"}));
     }
+    if let Some(reason) = super::start_error::authentication_refused(error) {
+        return Some(serde_json::json!({"code":reason.code()}));
+    }
     if error.chain().any(|cause| {
         cause
             .downcast_ref::<std::io::Error>()

@@ -1,4 +1,5 @@
 import type { CodexVoiceReadiness } from "../../services/api";
+import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import { formatCodexVoiceName } from "./codexVoicePreferences";
 
@@ -83,6 +84,7 @@ export function codexVoiceErrorText(
   const normalized = String(code || "unknown")
     .trim()
     .toLowerCase();
+  if (isAcpAuthenticationCode(normalized)) return t(`common:daemonErrors.${normalized}`);
   if (normalized === "provider_error" && providerCode) {
     return t("codexVoiceErrors.provider_error_with_code", { code: providerCode });
   }
@@ -99,6 +101,13 @@ export function codexVoiceSettingsErrorText(
   if (code === "codex_voice_call_active") return t("codexVoiceAnalystSettingsCallActive");
   if (code === "codex_voice_settings_busy") return t("codexVoiceAnalystSettingsWorkActive");
   if (code === "codex_voice_settings_unavailable") return t("codexVoiceAnalystSettingsUnavailable");
+  if (isAcpAuthenticationCode(code)) {
+    const guidance = codexVoiceErrorText(t, code);
+    return (details as { previous_runtime_stopped?: unknown } | null | undefined)
+      ?.previous_runtime_stopped === true
+      ? t("codexVoiceAnalystSettingsPreviousStopped", { guidance })
+      : guidance;
+  }
   if (code === "codex_voice_settings_invalid") {
     return t("codexVoiceAnalystSettingsInvalid", { detail });
   }

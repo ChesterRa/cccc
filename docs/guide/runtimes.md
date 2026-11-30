@@ -28,6 +28,8 @@ Independently started Codex, Claude Code, Pi and OpenCode V2 CLI sessions can al
 | Kimi Code | `kimi` | Native TUI or official ACP | Native registration for TUI; injected per ACP session |
 | OpenCode | `opencode` | CCCC-managed V2 HTTP/SSE + authenticated native TUI | Injected into each managed session |
 | Pi | `pi` | Official RPC (headless; no native terminal attachment) | Injected per managed session |
+| Qoder CLI (preview) | `qoder` | Native `qoder` / `qodercli` terminal or official ACP. See [Qoder CLI preview](#qoder-cli-preview). | Per native launch or per ACP session |
+| Mistral Vibe (preview) | `vibe` | Native `vibe` terminal or official `vibe-acp`. See [Mistral Vibe preview](#mistral-vibe-preview). | Per native launch or per ACP session |
 | ChatGPT Web Model | `web_model` | Bound ChatGPT Web conversation | Browser delivery + remote MCP connector |
 | ChatGPT Dots | `chatgpt_dots` | One explicitly bound Dot | MCP Events + task-scoped remote MCP; no browser message delivery |
 | Grok Bot Web Model | `grok_web_model` | Dedicated Grok Bot URL | Native Webhook Routine + task-scoped remote MCP connector |
@@ -37,6 +39,28 @@ Independently started Codex, Claude Code, Pi and OpenCode V2 CLI sessions can al
 Native registration means that before each start CCCC checks the runtime's own MCP configuration and adds or repairs its `cccc` entry there; see [Verification and Troubleshooting](#verification-and-troubleshooting).
 
 Codex sessions use the CLI's documented [app-server interface](https://learn.chatgpt.com/docs/app-server). ChatGPT Web combines browser message delivery with remote MCP tool access; Dots uses [MCP Events](https://developers.openai.com/plugins/build/mcp-events) instead of browser delivery. These are distinct integration paths with their own setup requirements and provider dependencies.
+
+## Qoder CLI preview
+
+Use stable Qoder CLI 1.1.101 or newer. In Web settings, selecting Qoder for a new member preselects ACP. Use **TUI** to open Qoder's own terminal in the member pane. The CLI and MCP use `runtime_mode=default` for TUI and `runtime_mode=acp` for managed ACP.
+
+Install Qoder CLI on the CCCC host and run `qoder login` or `qodercli login`, matching the installed command. `cccc setup --runtime qoder` prints the minimum and tested releases. For a separate login, set `QODER_CONFIG_DIR` to the same directory for login and for the member or Runtime Profile. [Qoder sign-in documentation](https://docs.qoder.com/cli/authentication)
+
+- **TUI.** CCCC starts Qoder with `--permission-mode bypass_permissions` by default and injects the member's MCP server with a launch option. Qoder owns sign-in and directory trust. After those prompts are handled and Qoder's input box is open, choose **Done, send now** above the terminal to release queued messages.
+- **ACP.** CCCC uses protocol 1 and selects Qoder's Bypass Permissions mode when the session advertises it, on both new and resumed sessions. If Qoder needs sign-in, pending messages wait for an explicit start after login. Managed members and Chet keep the other MCP servers from the selected Qoder configuration. The Voice Secretary uses strict MCP mode and receives its session-scoped task server.
+
+Linux x86-64 checks with Qoder CLI 1.1.101 covered the ACP handshake, sign-in refusal and the native startup screen before sign-in. Delivery, tool permissions, cancellation and resuming after sign-in await an account test. [Qoder permissions](https://docs.qoder.com/cli/permissions) · [Qoder ACP](https://docs.qoder.com/cli/acp) · [Qoder MCP](https://docs.qoder.com/cli/mcp-reference)
+
+## Mistral Vibe preview
+
+Use stable Mistral Vibe 3.1.5 or newer. Put `vibe` on the CCCC host's PATH for TUI and `vibe-acp` for ACP. Web settings preselect ACP for new Vibe members.
+
+Use the same `VIBE_HOME` when configuring the provider and starting the member. For a Mistral-hosted model, run Vibe's setup or set `MISTRAL_API_KEY` in its launch environment. A compatible local model can run without a Mistral key. `cccc setup --runtime vibe --runtime-mode acp` shows the ACP setup command and tested release. [Vibe authentication](https://docs.mistral.ai/vibe/code/cli/api-keys-profiles) · [Vibe local models](https://docs.mistral.ai/vibe/code/cli/offline-models)
+
+- **TUI.** The default command is `vibe --auto-approve`. CCCC supplies the member's MCP server through the launch environment and preserves Vibe's configuration file. Complete any first-run prompts in the terminal. CCCC holds pending messages until Vibe shows a ready input box or you choose **Done, send now** once you can enter a prompt.
+- **ACP.** CCCC uses protocol 1 and `vibe-acp`. It selects Vibe's advertised Auto-approve policy after creating or resuming the session, before delivering a prompt. Vibe's project trust and administrator configuration still apply. If the default Mistral provider lacks credentials, configure Vibe and start the member explicitly to release pending messages. Chet accepts Vibe in ACP mode.
+
+The Vibe preview is available for members and Chet. Linux x86-64 validation used Vibe 3.1.5 with a loopback model fixture. Mistral-hosted authentication and inference await a credentialed test. [Vibe 3.1.5](https://github.com/mistralai/mistral-vibe/releases/tag/v3.1.5) · [Vibe approval policies](https://docs.mistral.ai/vibe/code/safety-approvals-permissions)
 
 ## Autonomy Defaults
 
@@ -56,7 +80,9 @@ CCCC applies runtime-specific launch defaults for agents it starts. These defaul
 | `droid` | `droid --auto high` | Starts Droid in high-autonomy mode. |
 | `grok` | `grok --always-approve` | Starts Grok Build with approval prompts bypassed. |
 | `hermes` | `hermes --tui --yolo` | Opens Hermes's TUI in YOLO mode on the agent's ACP session; CCCC answers each ACP permission request with a one-time approval. |
-| `kimi` | `kimi --yolo` | Ask When Needed: routine actions are automatic; risky actions and questions can still ask. Use an explicit `kimi --auto` command for Never Ask mode. |
+| `kimi` | `kimi --auto` | Kimi's Never Ask mode. An explicit `kimi --yolo` command continues to select Ask When Needed. |
+| `qoder` | `qoder --permission-mode bypass_permissions` (TUI), `qoder --acp` (ACP) | Qoder owns workspace trust and the Bypass Permissions policy. |
+| `vibe` | `vibe --auto-approve` (TUI), `vibe-acp` (ACP) | Auto-approve is applied when Vibe offers it. Per-workspace and administrator settings still apply. |
 | `pi` | `pi` | Uses official RPC; project trust and native-tool permissions remain Pi's responsibility. Extension decisions remain explicit user interactions. |
 | `opencode` | `opencode --auto` | CCCC owns the V2 permission boundary and selects only request-scoped one-time approval; it never writes a persistent provider approval. |
 | `amp` | `amp` | No extra CCCC launch flag; Amp's current CLI default is already direct tool execution. |
@@ -113,13 +139,13 @@ cccc actor add worker --runtime custom --command "my-agent --with-flags"
 
 ## Runtime interaction
 
-Users choose a Runtime, not an arbitrary runner. Antigravity, Auggie, Copilot, Devin, Cursor, Kimi Code, Kiro, Hermes and Droid offer an explicit official ACP mode without a terminal. Pi uses its official RPC surface by default and has no same-session native terminal attachment. Other CLI runtimes expose their native terminal so the user can inspect and operate the agent. Codex, Claude Code, Grok Build, OpenCode, and Kilo additionally run a structured background protocol against the same provider session; CCCC uses that protocol for identity, lifecycle, progress, completion, and cancellation.
+Users choose a Runtime. Antigravity, Auggie, Copilot, Devin, Cursor, Kimi Code, Kiro, Hermes, Droid, Qoder CLI and Mistral Vibe offer an explicit official ACP mode without a terminal. Pi uses its official RPC surface by default. Other CLI runtimes expose their native terminal so the user can inspect and operate the agent. Codex, Claude Code, Grok Build, OpenCode, and Kilo additionally run a structured background protocol against the same provider session for identity, lifecycle, progress, completion, and cancellation.
 
 Agent messages still enter those managed Runtimes through their native terminal. Hermes differs: CCCC runs it on an ACP session, opens Hermes's TUI on that session in the default mode, and sends messages through ACP. CCCC does not decide whether a message steers an active turn or waits behind it; the receiving Runtime applies its own configuration. CCCC runs DeepSeek Harness only through its structured ACP surface, while ChatGPT Web Model uses browser delivery plus a remote MCP connector. These are Runtime capabilities, not user-selectable modes.
 
 Cline currently opens a fresh native terminal on each start. CCCC does not persist or reuse Cline's `--id` session identifier.
 
-In terminal mode, Amp, Auggie, Cline, Copilot, Cursor, Devin, Droid, Kimi Code and Kiro can open with a trust, privacy or welcome screen. CCCC types nothing into such a terminal until it shows its chat input box: answer the screen in the terminal yourself, and the waiting messages are then sent without duplicates. Only if the chat input box shows and nothing is sent, for example because a runtime update changed its screen, choose **Done, send now** above the terminal. Choosing it while a prompt is still open would let CCCC's text reach that prompt. If the terminal closes before CCCC has confirmed that it can deliver, CCCC stops retrying and messages wait until you start the agent again.
+In terminal mode, Amp, Auggie, Cline, Copilot, Cursor, Devin, Droid, Kimi Code, Kiro, Qoder CLI and Mistral Vibe can open with a trust, privacy, login or welcome screen. Handle these prompts in the terminal. CCCC waits for a verified chat input box before typing queued messages. For Qoder or any unrecognized ready screen, choose **Done, send now** above the terminal once the chat input box is open. If the terminal closes before CCCC can deliver, messages wait until you start the agent again.
 
 #### Native session validation
 
@@ -507,7 +533,7 @@ The adapter targets current official ACP interfaces: [Copilot](https://docs.gith
 
 ### Kimi Code and Auggie details
 
-The Kimi adapter targets the current TypeScript [Kimi Code](https://github.com/MoonshotAI/kimi-code), not the separate Python `kimi-cli`. The default `kimi --yolo` maps to ACP mode `auto` (safe operations automatic); `kimi --auto` maps to ACP mode `yolo` (all operations automatic), and `--plan` keeps planning mode. Explicit models are selected through the advertised model configuration after both new and loaded sessions.
+The adapter uses the current TypeScript [Kimi Code](https://github.com/MoonshotAI/kimi-code). Its default command is `kimi --auto`, which uses ACP mode `auto` (Never Ask). An explicit `kimi --yolo` command uses ACP mode `yolo` (Ask When Needed). `--plan` keeps planning mode. Kimi applies the requested policy and owns any remaining interaction. The mappings were checked on Kimi Code 2.8.1 with a loopback model. Explicit models are selected through the advertised model configuration after both new and loaded sessions. [Kimi command options](https://github.com/MoonshotAI/kimi-code/blob/62402f1/docs/en/reference/kimi-command.md)
 
 If you use several CCCC data directories, Kimi Code 2.6.3 also loads its
 user-level MCP configuration when starting an ACP session. A `cccc` entry

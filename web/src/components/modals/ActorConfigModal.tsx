@@ -36,7 +36,8 @@ import { useModalA11y } from "../../hooks/useModalA11y";
 import { formatCapabilityIdInput, parseCapabilityIdInput } from "../../utils/capabilityAutoload";
 import { formatDaemonError } from "../../utils/daemonErrorText";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
-import { formatRuntimeCommand } from "./runtimeProfileControlsModel";
+import { formatRuntimeCommand, runtimeCommandHint } from "./runtimeProfileControlsModel";
+import { initialRuntimeMode, runtimePreviewKeys } from "../../utils/runtimePreview";
 import { CapabilityPicker } from "../CapabilityPicker";
 import { ActorAvatarField } from "../ActorAvatarField";
 import { Button } from "../ui/button";
@@ -385,7 +386,7 @@ function CreateActorConfigModal({
   const existingActive = existingAllowed && activeCreateTab === "existing";
   const { modalRef } = useModalA11y(isOpen, onCancel);
   useChatObscuringView(isOpen);
-  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>("default");
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(() => initialRuntimeMode(runtime));
   const createDrafts = useRef<
     Partial<
       Record<
@@ -418,7 +419,7 @@ function CreateActorConfigModal({
 
   useEffect(() => {
     if (!isOpen) {
-      setRuntimeMode("default");
+      setRuntimeMode(initialRuntimeMode(runtime));
       setExistingBusy(false);
       setPairing(false);
       setDeepSeekChanges(emptyActorSecretChanges());
@@ -429,7 +430,7 @@ function CreateActorConfigModal({
       setAvatarBadgeDraft(null);
       setAvatarBadgeInvalid(false);
     }
-  }, [isOpen]);
+  }, [isOpen, runtime]);
 
   useEffect(() => {
     setCreateTab(
@@ -484,7 +485,7 @@ function CreateActorConfigModal({
   const scopeUnavailable = Boolean(defaultScopeKey && !selectedScope);
   const selectedProfileRuntime = String(selectedProfile?.runtime || "").trim() as SupportedRuntime;
   const runtimeInfo = runtimes.find((r) => r.name === runtime);
-  const defaultCommand = runtimeInfo?.recommended_command || "";
+  const defaultCommand = runtimeCommandHint(runtime, runtimeMode, runtimeInfo?.recommended_command);
   const previewRuntime = useProfile ? selectedProfileRuntime || null : runtime;
   const previewTitle = String(actorId || "").trim() || suggestedActorId;
   const showRuntimeSetup = !useProfile && runtime === "custom";
@@ -633,13 +634,17 @@ function CreateActorConfigModal({
     onChangeUseProfile(draft?.useProfile || false);
     onChangeProfileId(draft?.profileId || "");
     onChangeRuntime(nextRuntime);
+    const nextMode = draft?.runtimeMode ?? initialRuntimeMode(nextRuntime);
     onChangeCommand(
       draft?.command ??
-        runtimes.find((item) => item.name === nextRuntime)?.recommended_command ??
-        "",
+        runtimeCommandHint(
+          nextRuntime,
+          nextMode,
+          runtimes.find((item) => item.name === nextRuntime)?.recommended_command,
+        ),
     );
     onChangeUseDefaultCommand(draft?.useDefaultCommand ?? true);
-    setRuntimeMode(draft?.runtimeMode || "default");
+    setRuntimeMode(nextMode);
     restoreSourceFocus();
   };
 
@@ -863,11 +868,15 @@ function CreateActorConfigModal({
                               )}
                               onChange={(value) => {
                                 const next = value as SupportedRuntime;
+                                const nextMode = initialRuntimeMode(next);
                                 onChangeRuntime(next);
+                                setRuntimeMode(nextMode);
                                 if (next === "custom") onChangeUseDefaultCommand(false);
                                 else onChangeUseDefaultCommand(true);
                                 const nextInfo = runtimes.find((r) => r.name === next);
-                                onChangeCommand(String(nextInfo?.recommended_command || "").trim());
+                                onChangeCommand(
+                                  runtimeCommandHint(next, nextMode, nextInfo?.recommended_command),
+                                );
                               }}
                               ariaLabel={t("runtime")}
                             />
@@ -876,7 +885,12 @@ function CreateActorConfigModal({
                               <AcpRuntimeMode
                                 runtime={runtime}
                                 value={runtimeMode}
-                                onChange={setRuntimeMode}
+                                onChange={(mode) => {
+                                  setRuntimeMode(mode);
+                                  if (useDefaultCommand && runtimePreviewKeys(runtime)) {
+                                    onChangeCommand(runtimeCommandHint(runtime, mode));
+                                  }
+                                }}
                                 disabled={busy === "actor-add"}
                               />
                             )}
@@ -1747,8 +1761,8 @@ function EditActorConfigModal({
   if (!isOpen) return null;
 
   const rtInfo = runtimes.find((r) => r.name === runtime);
-  const available = rtInfo?.available ?? false;
-  const defaultCommand = rtInfo?.recommended_command || "";
+  const available = rtInfo?.mode_availability?.[runtimeMode] ?? rtInfo?.available ?? false;
+  const defaultCommand = runtimeCommandHint(runtime, runtimeMode, rtInfo?.recommended_command);
   const deepSeekError =
     runtime === "deepseek" && editMode === "custom"
       ? deepSeekSettingsError(secretChanges.setVars)
@@ -2524,12 +2538,13 @@ function EditActorConfigModal({
                               )}
                               onChange={(value) => {
                                 const next = value as SupportedRuntime;
+                                const nextMode = initialRuntimeMode(next);
                                 onChangeRuntime(next);
+                                setRuntimeMode(nextMode);
                                 const nextInfo = runtimes.find((r) => r.name === next);
-                                const nextDefault = String(
-                                  nextInfo?.recommended_command || "",
-                                ).trim();
-                                onChangeCommand(nextDefault);
+                                onChangeCommand(
+                                  runtimeCommandHint(next, nextMode, nextInfo?.recommended_command),
+                                );
                               }}
                               ariaLabel={t("runtime")}
                             />
@@ -2538,7 +2553,15 @@ function EditActorConfigModal({
                               <AcpRuntimeMode
                                 runtime={runtime}
                                 value={runtimeMode}
-                                onChange={setRuntimeMode}
+                                onChange={(mode) => {
+                                  setRuntimeMode(mode);
+                                  if (
+                                    runtimePreviewKeys(runtime) &&
+                                    command.trim() === defaultCommand
+                                  ) {
+                                    onChangeCommand(runtimeCommandHint(runtime, mode));
+                                  }
+                                }}
                                 disabled={busy === "actor-update"}
                               />
                             )}

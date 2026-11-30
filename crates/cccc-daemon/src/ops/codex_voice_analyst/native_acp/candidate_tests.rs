@@ -62,17 +62,17 @@ async fn terminal(events: &mut broadcast::Receiver<AnalystEvent>) -> Value {
 
 #[test]
 fn kimi_native_policy_is_preserved_without_spelling_based_escalation() {
-    let safe = options(ActorRuntime::Kimi, &[]).expect("default");
-    assert_eq!(safe.command, ["kimi", "acp"]);
-    assert_eq!(safe.mode.as_deref(), Some("auto"));
+    let default = options(ActorRuntime::Kimi, &[]).expect("default");
+    assert_eq!(default.command, ["kimi", "acp"]);
+    assert_eq!(default.mode.as_deref(), Some("auto"));
     assert!(
-        !safe.unrestricted,
-        "native --yolo still asks for risky actions"
+        !default.unrestricted,
+        "Kimi applies its own permission policy"
     );
-    let unrestricted =
-        options(ActorRuntime::Kimi, &["kimi".into(), "--auto".into()]).expect("Never Ask");
-    assert_eq!(unrestricted.mode.as_deref(), Some("yolo"));
-    assert!(unrestricted.unrestricted);
+    let ask_when_needed =
+        options(ActorRuntime::Kimi, &["kimi".into(), "--yolo".into()]).expect("Ask When Needed");
+    assert_eq!(ask_when_needed.mode.as_deref(), Some("yolo"));
+    assert!(!ask_when_needed.unrestricted);
     let plan = options(ActorRuntime::Kimi, &["kimi".into(), "--plan".into()]).expect("plan");
     assert_eq!(plan.mode.as_deref(), Some("plan"));
     assert!(!plan.unrestricted);
@@ -106,7 +106,7 @@ async fn candidate_models_and_modes_are_reapplied_after_new_and_load() {
         (
             ActorRuntime::Kimi,
             "--yolo",
-            "auto",
+            "yolo",
             "session/set_config_option",
             "value",
             "model-kimi",

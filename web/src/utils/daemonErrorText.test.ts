@@ -56,6 +56,29 @@ describe("formatDaemonError", () => {
   });
 
   it.each(["en", "zh", "ja"] as const)(
+    "guides Qoder sign-in without provider diagnostics in %s",
+    async (lang) => {
+      await i18n.changeLanguage(lang);
+      const text = formatDaemonError({
+        code: "qoder_login_required",
+        message: "raw authorization error",
+      });
+      expect(text).toContain("qoder login");
+      expect(text).not.toContain("raw authorization error");
+      expect(text).not.toContain("qoder_login_required");
+      expect(text).not.toContain("vibe-acp");
+      const vibe = formatDaemonError({
+        code: "vibe_credentials_required",
+        message: "raw credentials error",
+      });
+      expect(vibe).toContain("vibe-acp --setup");
+      expect(vibe).not.toContain("qoder login");
+      expect(vibe).not.toContain("raw credentials error");
+      expect(vibe).not.toContain("vibe_credentials_required");
+    },
+  );
+
+  it.each(["en", "zh", "ja"] as const)(
     "formats upload too-large guidance from details.max_bytes for %s",
     async (lang) => {
       await i18n.changeLanguage(lang);

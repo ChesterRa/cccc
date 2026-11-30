@@ -1,8 +1,10 @@
-import { supportsAcpMode } from "../../types";
-import { formatRuntimeCommand } from "../../components/modals/runtimeProfileControlsModel";
+import {
+  defaultCommandForRuntime,
+  formatRuntimeCommand,
+} from "../../components/modals/runtimeProfileControlsModel";
 import type { CodexVoiceAnalystSettings } from "../../services/api";
 import type { ActorProfile } from "../../types";
-import { structuredVoiceRuntimes } from "../voice/voiceRuntimeOptions";
+import { structuredVoiceRuntimes, voiceRuntimeUsesAcp } from "../voice/voiceRuntimeOptions";
 
 export type VoiceAnalystDraftSettings = {
   runtime: string;
@@ -38,6 +40,10 @@ export const analystIdentityEnvironmentKeys = new Set([
   "KILO_CONFIG_DIR",
   "KILO_DB",
   "PI_CODING_AGENT_DIR",
+  "VIBE_HOME",
+  "VIBE_SESSION_LOGGING",
+  "VIBE_SESSION_LOGGING__SAVE_DIR",
+  "MISTRAL_API_KEY",
 ]);
 
 export function defaultAnalystRuntimeCommand(runtime: string): string {
@@ -50,11 +56,12 @@ export function defaultAnalystRuntimeCommand(runtime: string): string {
   if (runtime === "opencode") return "opencode";
   if (runtime === "kilo") return "kilo";
   if (runtime === "pi") return "pi";
-  if (runtime === "kimi") return "kimi --yolo";
+  if (runtime === "kimi") return defaultCommandForRuntime(runtime);
   if (runtime === "auggie") return "auggie";
   if (runtime === "kiro") return "kiro-cli chat --trust-all-tools";
   if (runtime === "hermes") return "hermes --tui --yolo";
   if (runtime === "droid") return "droid --auto high";
+  if (runtime === "qoder" || runtime === "vibe") return defaultCommandForRuntime(runtime, "acp");
   return "codex";
 }
 
@@ -63,7 +70,7 @@ export function normalizeVoiceAnalystSettings(
 ): VoiceAnalystDraftSettings {
   return {
     runtime: String(settings?.runtime || "codex"),
-    ...(supportsAcpMode(settings?.runtime) ? { runtime_mode: "acp" as const } : {}),
+    ...(voiceRuntimeUsesAcp(settings?.runtime) ? { runtime_mode: "acp" as const } : {}),
     command: formatRuntimeCommand(settings?.command),
     profile_id: String(settings?.profile_id || "").trim(),
     profile_scope: settings?.profile_scope === "user" ? "user" : "global",
@@ -106,7 +113,7 @@ export function voiceAnalystIdentityChanged(
   if (
     (current.runtime === "claude" ||
       current.runtime === "pi" ||
-      supportsAcpMode(current.runtime)) &&
+      voiceRuntimeUsesAcp(current.runtime)) &&
     (current.command.trim() !== loaded.command.trim() || hasEnvironmentChanges)
   ) {
     return true;

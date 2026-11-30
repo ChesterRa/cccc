@@ -2,7 +2,7 @@ import i18n from "../i18n";
 import { useGroupStore, useUIStore } from "../stores";
 import { requestWorkspaceNavigation } from "../stores/workspaceNavigation";
 import type { Actor } from "../types";
-import { runtimeConfirmationKeys } from "../utils/runtimeConfirmationKeys";
+import { isAcpAuthenticationCode, runtimeConfirmationKeys } from "../utils/runtimeConfirmationKeys";
 
 export const RUNTIME_CONFIRMATION_REFRESH_EVENTS = new Set([
   "headless.session.started",
@@ -15,14 +15,11 @@ export const RUNTIME_CONFIRMATION_REFRESH_EVENTS = new Set([
   "headless.turn.cancelled",
 ]);
 
-/** The daemon reports a confirmation terminal that closed before admission. It can arrive before
- *  the page saw that confirmation, so it refreshes Actors on its own; whether delivery is paused
- *  is read from the refreshed Actor, never inferred from this event. */
-export function runtimeConfirmationEnded(eventType: string, data: unknown): boolean {
-  return (
-    eventType === "headless.session.exited" &&
-    (data as { reason?: unknown } | null)?.reason === "interactive_confirmation_ended"
-  );
+/** Refresh live Actor state when admission ends and the user must act. */
+export function runtimeStartupNeedsUser(eventType: string, data: unknown): boolean {
+  if (eventType !== "headless.session.exited") return false;
+  const reason = (data as { reason?: unknown } | null)?.reason;
+  return reason === "interactive_confirmation_ended" || isAcpAuthenticationCode(reason);
 }
 
 export function runtimeConfirmationRequired(result: unknown, actor?: Actor): boolean {

@@ -13,7 +13,7 @@ describe("AgentTab stopped terminal tail model", () => {
     }
     expect(actorSupportsNewSession("cline")).toBe(false);
   });
-  it.each(["kimi", "auggie", "kiro", "hermes", "droid"])(
+  it.each(["kimi", "auggie", "kiro", "hermes", "droid", "qoder", "vibe"])(
     "only offers managed reset for %s in ACP mode",
     (runtime) => {
       expect(actorSupportsNewSession(runtime, "acp")).toBe(true);

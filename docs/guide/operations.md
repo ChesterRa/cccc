@@ -168,6 +168,18 @@ reattach the agents.
   and confirm the managed agents exited before replacing it. An older version
   can start a second copy of an agent that is still running.
 
+Versions before 0.4.63 do not recognize the Qoder CLI (`qoder`) and Mistral
+Vibe (`vibe`) runtimes. Before returning to such a version, use the newer
+executable to switch these to a runtime the older version knows:
+- every agent set to Qoder or Vibe;
+- Chet, if set to Qoder or Vibe;
+- the Voice Secretary, if set to Qoder.
+
+This includes a runtime chosen through a Runtime Profile. Otherwise the older
+version cannot read the Group of such an agent, cannot read the instance
+settings that hold Chet and the Voice Secretary, and cannot resolve a Profile
+that names either runtime. Groups and history are kept.
+
 ### Restarting CCCC without checking for a release
 
 On Linux and macOS, when the CCCC host started its own daemon, open

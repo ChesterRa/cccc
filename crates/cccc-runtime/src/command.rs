@@ -1,5 +1,5 @@
 use crate::executable::resolve_executable_in_path;
-use cccc_contracts::ActorRuntime;
+use cccc_contracts::{ActorRuntime, RuntimeMode};
 pub use cccc_contracts::{
     DEEPSEEK_ACP_SDK_VERSION, DEEPSEEK_MAX_OUTPUT_TOKENS, DEEPSEEK_NODE_RANGE, DEEPSEEK_NPM_BEFORE,
     DEEPSEEK_PACKAGE, DEEPSEEK_RELEASE_VERSION, DEEPSEEK_TURN_TIMEOUT_SECONDS,
@@ -23,6 +23,8 @@ pub struct RuntimeProbe {
     pub command: String,
     pub available: bool,
     pub path: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode_availability: Option<BTreeMap<&'static str, bool>>,
 }
 
 /// Read-only DeepSeek readiness gate shared by actor start and runtime
@@ -302,6 +304,11 @@ fn node_supported(raw: &str) -> bool {
 
 #[must_use]
 pub fn default_command(runtime: ActorRuntime) -> Vec<String> {
+    default_command_for(runtime, RuntimeMode::Default)
+}
+
+#[must_use]
+pub fn default_command_for(runtime: ActorRuntime, mode: RuntimeMode) -> Vec<String> {
     let command = match runtime {
         ActorRuntime::Amp => "amp",
         ActorRuntime::Antigravity => "agy --dangerously-skip-permissions",
@@ -320,9 +327,13 @@ pub fn default_command(runtime: ActorRuntime) -> Vec<String> {
         ActorRuntime::Droid => "droid --auto high",
         ActorRuntime::Grok => "grok --always-approve",
         ActorRuntime::Hermes => "hermes --tui --yolo",
-        ActorRuntime::Kimi => "kimi --yolo",
+        ActorRuntime::Kimi => "kimi --auto",
         ActorRuntime::Opencode => "opencode --auto",
         ActorRuntime::Pi => "pi",
+        ActorRuntime::Qoder if mode == RuntimeMode::Acp => "qoder --acp",
+        ActorRuntime::Qoder => "qoder --permission-mode bypass_permissions",
+        ActorRuntime::Vibe if mode == RuntimeMode::Acp => "vibe-acp",
+        ActorRuntime::Vibe => "vibe --auto-approve",
         ActorRuntime::WebModel
         | ActorRuntime::ChatgptDots
         | ActorRuntime::GrokWebModel
@@ -335,6 +346,44 @@ pub fn default_command(runtime: ActorRuntime) -> Vec<String> {
 pub fn unicode_environment() -> impl Iterator<Item = (String, String)> {
     std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+}
+
+/// The verified Qoder ACP preview version and the minimum accepted stable release.
+pub const QODER_ACP_VERSION: &str = "1.1.101";
+
+/// The verified Mistral Vibe ACP preview version and the minimum accepted stable release.
+pub const VIBE_ACP_VERSION: &str = "3.1.5";
+
+/// The official installer publishes `qoder`; the direct CLI may be installed as `qodercli`.
+#[must_use]
+pub fn qoder_executable(path_override: Option<&str>) -> Option<PathBuf> {
+    resolve_executable_in_path("qoder", path_override)
+        .or_else(|| resolve_executable_in_path("qodercli", path_override))
+}
+
+/// Include the storage and login selectors that the ACP preview providers inherit.
+/// The caller's explicit Runtime Profile environment takes precedence.
+pub fn inherit_acp_preview_environment(
+    runtime: ActorRuntime,
+    environment: &mut BTreeMap<String, String>,
+) {
+    let keys: &[&str] = match runtime {
+        ActorRuntime::Qoder => &["QODER_CONFIG_DIR", "QODER_PERSONAL_ACCESS_TOKEN"],
+        ActorRuntime::Vibe => &[
+            "VIBE_HOME",
+            "VIBE_SESSION_LOGGING",
+            "VIBE_SESSION_LOGGING__SAVE_DIR",
+            "MISTRAL_API_KEY",
+        ],
+        _ => return,
+    };
+    for key in keys.iter().copied().chain(["HOME", "USERPROFILE"]) {
+        if !environment.contains_key(key)
+            && let Ok(value) = std::env::var(key)
+        {
+            environment.insert(key.to_owned(), value);
+        }
+    }
 }
 
 #[must_use]
@@ -359,6 +408,8 @@ pub fn detect_runtimes() -> Vec<RuntimeProbe> {
         "kimi",
         "opencode",
         "pi",
+        "qoder",
+        "vibe",
         "web_model",
         "chatgpt_dots",
         "grok_web_model",
@@ -368,12 +419,27 @@ pub fn detect_runtimes() -> Vec<RuntimeProbe> {
     .into_iter()
     .map(|runtime| {
         let recommended = default_command(runtime);
+        let search_path = discovery_env.get("PATH").map(String::as_str);
         let command = recommended.first().cloned().unwrap_or_default();
+        let mut mode_availability = None;
         let (available, path) = if runtime == ActorRuntime::Deepseek {
             deepseek_catalog_entry(&discovery_env)
         } else {
-            let path =
-                resolve_executable_in_path(&command, discovery_env.get("PATH").map(String::as_str));
+            let path = if runtime == ActorRuntime::Qoder {
+                qoder_executable(search_path)
+            } else {
+                resolve_executable_in_path(&command, search_path)
+            };
+            let path = if runtime == ActorRuntime::Vibe {
+                let acp = resolve_executable_in_path("vibe-acp", search_path);
+                mode_availability = Some(BTreeMap::from([
+                    ("default", path.is_some()),
+                    ("acp", acp.is_some()),
+                ]));
+                path.or(acp)
+            } else {
+                path
+            };
             let available = matches!(
                 runtime,
                 ActorRuntime::WebModel
@@ -390,6 +456,7 @@ pub fn detect_runtimes() -> Vec<RuntimeProbe> {
             available,
             command,
             path,
+            mode_availability,
         }
     })
     .collect()
@@ -426,6 +493,8 @@ const fn display_name(runtime: ActorRuntime) -> &'static str {
         ActorRuntime::Kimi => "Kimi Code",
         ActorRuntime::Opencode => "OpenCode",
         ActorRuntime::Pi => "Pi",
+        ActorRuntime::Qoder => "Qoder CLI",
+        ActorRuntime::Vibe => "Mistral Vibe",
         ActorRuntime::WebModel => "ChatGPT Web Model",
         ActorRuntime::ChatgptDots => "ChatGPT Dots",
         ActorRuntime::GrokWebModel => "Grok Bot Web Model",
@@ -437,8 +506,8 @@ const fn display_name(runtime: ActorRuntime) -> &'static str {
 mod tests {
     #[cfg(unix)]
     use super::deepseek_preflight;
-    use super::{deepseek_home, default_command, detect_runtimes};
-    use cccc_contracts::ActorRuntime;
+    use super::{deepseek_home, default_command, default_command_for, detect_runtimes};
+    use cccc_contracts::{ActorRuntime, RuntimeMode};
     use std::collections::BTreeMap;
 
     #[test]
@@ -447,6 +516,26 @@ mod tests {
             default_command(ActorRuntime::Codex)
                 .windows(2)
                 .any(|pair| pair == ["-c", "check_for_update_on_startup=false"])
+        );
+    }
+
+    #[test]
+    fn qoder_and_vibe_keep_distinct_native_and_acp_commands() {
+        assert_eq!(
+            default_command(ActorRuntime::Qoder),
+            ["qoder", "--permission-mode", "bypass_permissions"]
+        );
+        assert_eq!(
+            default_command_for(ActorRuntime::Qoder, RuntimeMode::Acp),
+            ["qoder", "--acp"]
+        );
+        assert_eq!(
+            default_command(ActorRuntime::Vibe),
+            ["vibe", "--auto-approve"]
+        );
+        assert_eq!(
+            default_command_for(ActorRuntime::Vibe, RuntimeMode::Acp),
+            ["vibe-acp"]
         );
     }
 

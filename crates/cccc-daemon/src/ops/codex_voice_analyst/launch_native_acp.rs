@@ -14,6 +14,7 @@ impl AnalystSession {
         viewer: bool,
     ) -> io::Result<Self> {
         let options = native_acp::options(runtime, &command)?;
+        cccc_runtime::inherit_acp_preview_environment(runtime, &mut env);
         let admission = nonempty_environment_values(&env);
         let private_values = match &actor {
             Some(actor) => acp::PrivateValues::SeparateAdmission {
@@ -27,7 +28,7 @@ impl AnalystSession {
             env.insert("AUGMENT_DISABLE_AUTO_UPDATE".into(), "1".into());
         }
         let identity_command = if command.is_empty() {
-            cccc_runtime::default_command(runtime)
+            cccc_runtime::default_command_for(runtime, cccc_contracts::RuntimeMode::Acp)
         } else {
             command.clone()
         };
@@ -67,6 +68,18 @@ impl AnalystSession {
         };
         let generation = uuid::Uuid::new_v4().simple().to_string();
         let mut launch_command = options.command.clone();
+        if runtime == ActorRuntime::Qoder {
+            if launch_command[0] == "qoder"
+                && let Some(program) =
+                    cccc_runtime::qoder_executable(env.get("PATH").map(String::as_str))
+            {
+                launch_command[0] = program.to_string_lossy().into_owned();
+            }
+            if purpose == SessionPurpose::VoiceSecretary {
+                // Per-session task tools are the only MCP servers for this worker.
+                launch_command.push("--strict-mcp-config".into());
+            }
+        }
         if runtime == ActorRuntime::Copilot {
             if purpose == SessionPurpose::VoiceSecretary {
                 let executable = cccc_runtime::resolve_command_executable(&launch_command, &env);
@@ -113,7 +126,27 @@ impl AnalystSession {
         // the portable-pty cmd wrapper is not appropriate for this stdio path.
         let launch_command = cccc_runtime::resolve_command_executable(&launch_command, &env);
         let (process, stdin, stdout) =
-            process::spawn_piped_quiet(&launch_command, &binding.root, &env)?;
+            process::spawn_piped_quiet(&launch_command, &binding.root, &env).map_err(|error| {
+                if runtime == ActorRuntime::Vibe && error.kind() == io::ErrorKind::NotFound {
+                    io::Error::new(
+                        error.kind(),
+                        format!(
+                            "Install stable Mistral Vibe {} or newer on the CCCC host and put vibe-acp on its PATH",
+                            cccc_runtime::VIBE_ACP_VERSION
+                        ),
+                    )
+                } else if runtime == ActorRuntime::Qoder && error.kind() == io::ErrorKind::NotFound {
+                    io::Error::new(
+                        error.kind(),
+                        format!(
+                            "Install stable Qoder CLI {} or newer on the CCCC host and put qoder or qodercli on its PATH",
+                            cccc_runtime::QODER_ACP_VERSION
+                        ),
+                    )
+                } else {
+                    error
+                }
+            })?;
         let protocol = AcpClient::new_with_private_values(
             stdin,
             stdout,
@@ -142,7 +175,9 @@ impl AnalystSession {
                 protocol.close().await;
                 process.stop()?;
                 let error = native_acp::setup_required(error, &launch_command, &env);
-                if native_acp::hermes_setup(&error).is_some() {
+                if native_acp::hermes_setup(&error).is_some()
+                    || AcpAuthenticationRequired::from_io(&error).is_some()
+                {
                     return Err(error);
                 }
                 return Err(io::Error::new(

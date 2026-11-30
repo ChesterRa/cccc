@@ -768,6 +768,7 @@ dependencies = [
  "rustix",
  "rustls 0.23.46",
  "same-file",
+ "semver",
  "serde",
  "serde_json",
  "serde_yaml",

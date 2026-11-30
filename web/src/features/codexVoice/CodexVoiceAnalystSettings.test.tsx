@@ -92,7 +92,7 @@ async function renderSettings(sessionController = controller()) {
 describe("CodexVoiceAnalystSettings", () => {
   it.each([
     ["pi", undefined, "pi"],
-    ["kimi", "acp", "kimi --yolo"],
+    ["kimi", "acp", "kimi --auto"],
     ["auggie", "acp", "auggie"],
     ["kiro", "acp", "kiro-cli chat --trust-all-tools"],
     ["hermes", "acp", "hermes --tui --yolo"],

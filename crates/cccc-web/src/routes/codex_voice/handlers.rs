@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::AppState;
 use crate::api::{ApiError, ApiResult, success};
 use crate::codex_voice::StartOutcome;
-use crate::codex_voice::start_error::StartDiagnostic;
+use crate::codex_voice::start_error::{StartDiagnostic, authentication_api_error};
 
 mod attach_deadline;
 pub(super) mod notifications;
@@ -199,6 +199,9 @@ pub(super) async fn reset_analyst(
         .await
         .map_err(|error| {
             if let Some(error) = crate::codex_voice::restart::api_error(&error) {
+                return error;
+            }
+            if let Some(error) = authentication_api_error(&error) {
                 return error;
             }
             tracing::warn!(%error, %generation, "Voice Analyst reset failed");

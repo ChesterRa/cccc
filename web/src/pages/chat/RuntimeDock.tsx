@@ -266,7 +266,10 @@ function RuntimeDockActorButtonView({
   const nativeStatusKey = item.actor.external_session_id
     ? nativeSessionStatusKey(item.actor, groupState)
     : null;
-  const confirmationKeys = runtimeConfirmationKeys(item.actor.runtime);
+  const confirmationKeys = runtimeConfirmationKeys(
+    item.actor.runtime,
+    item.actor.runtime_confirmation_pause_reason,
+  );
   const statusLabel = item.actor.runtime_confirmation_required
     ? t(`actors:${confirmationKeys.pending}`)
     : startupWaiting

@@ -11,8 +11,8 @@ import {
  * disabled Add. Null when none is.
  *
  * Availability alone does not say what the reader installed: web models and custom commands are
- * always available, and DeepSeek is available wherever Node and npm are, since CCCC can install
- * its harness. None of them is chosen here.
+ * always available, and DeepSeek is available wherever CCCC can install its harness. Qoder is a
+ * preview that requires an explicit choice.
  */
 export function installedRuntimeFor(
   current: SupportedRuntime,
@@ -23,7 +23,12 @@ export function installedRuntimeFor(
   return (
     SUPPORTED_RUNTIMES.find(
       (name) =>
-        name !== "custom" && name !== "deepseek" && !isWebModelRuntime(name) && installed(name),
+        name !== "custom" &&
+        name !== "deepseek" &&
+        name !== "qoder" &&
+        name !== "vibe" &&
+        !isWebModelRuntime(name) &&
+        installed(name),
     ) ?? null
   );
 }

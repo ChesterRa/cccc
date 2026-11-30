@@ -49,12 +49,6 @@ impl CodexVoiceSessions {
         self.ensure_open()?;
         let previous_settings = cccc_core::codex_voice_settings::load(home)?;
         let previous_environment = cccc_core::codex_voice_settings::private_environment(home)?;
-        let resolved_previous_runtime = cccc_core::codex_voice_settings::resolve(
-            home,
-            &previous_settings,
-            &previous_environment,
-        )
-        .ok();
         if settings.uses_profile()
             && (environment_clear || !environment_set.is_empty() || !environment_unset.is_empty())
         {
@@ -131,11 +125,9 @@ impl CodexVoiceSessions {
                 discarded_work: false,
             });
         };
-        // A referenced Runtime Profile can be deleted or become invalid while a warm Analyst is
-        // still alive. Preserve the exact effective launch snapshot so administrators can recover
-        // to a valid Custom/Profile setting and rollback safely if the replacement fails.
-        let previous_runtime =
-            resolved_previous_runtime.unwrap_or_else(|| previous.launch_runtime());
+        // Linked Profiles can change while Chet is running. The old session ID belongs to the
+        // launch configuration that originally opened it, including its provider storage root.
+        let previous_runtime = previous.launch_runtime();
 
         let materialized = (previous.analyst.tui_ready() || previous.analyst.structured_only())
             && previous.analyst.resumable();
@@ -179,7 +171,7 @@ impl CodexVoiceSessions {
             Ok(candidate) => Arc::new(candidate),
             Err(candidate_error) => {
                 restore_configuration(home, &previous_settings, &previous_environment)?;
-                let restored = persistence::launch_exact(
+                let restored = match persistence::launch_exact(
                     home,
                     workdir,
                     previous_runtime,
@@ -188,12 +180,22 @@ impl CodexVoiceSessions {
                     "analyst_configuration_rollback".into(),
                 )
                 .await
-                .map(Arc::new)
-                .map_err(|restore_error| {
-                    anyhow!(
-                        "Chet's new Runtime failed: {candidate_error}; the previous Runtime could not be restored: {restore_error}"
-                    )
-                })?;
+                {
+                    Ok(restored) => Arc::new(restored),
+                    Err(restore_error) => {
+                        let reason = start_error::authentication_refused(&candidate_error);
+                        if reason.is_some()
+                            && reason == start_error::authentication_refused(&restore_error)
+                        {
+                            return Err(
+                                candidate_error.context(start_error::PreviousRuntimeStopped)
+                            );
+                        }
+                        return Err(anyhow!(
+                            "Chet's new Runtime failed: {candidate_error}; the previous Runtime could not be restored: {restore_error}"
+                        ));
+                    }
+                };
                 state.analyst = Some(Arc::clone(&restored));
                 restored.start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
                 if let Err(error) = persistence::persist_analyst(home, &restored, materialized) {

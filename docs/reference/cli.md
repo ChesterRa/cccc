@@ -560,6 +560,8 @@ cccc setup --runtime kiro --runtime-mode acp   # Official V3; session-owned MCP
 cccc setup --runtime hermes        # Report session-owned MCP (both modes)
 cccc setup --runtime droid --runtime-mode acp  # Official ACP; session-owned MCP
 cccc setup --runtime pi            # Report CCCC-owned RPC session MCP
+cccc setup --runtime qoder         # Print the Qoder ACP preview versions and login command
+cccc setup --runtime vibe          # Print the Mistral Vibe ACP preview version and setup command
 cccc setup --runtime kilo          # Report CCCC-owned per-session MCP for Kilo Code CLI
 cccc setup --runtime deepseek      # Install or repair the pinned DeepSeek Harness
 cccc setup --runtime antigravity   # Auto-configure for Antigravity CLI

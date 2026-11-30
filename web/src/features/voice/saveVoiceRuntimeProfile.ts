@@ -3,9 +3,10 @@ import {
   updateProfilePrivateEnv,
   type copyVoiceAnalystPrivateEnvToProfile,
 } from "../../services/api";
-import { supportsAcpMode, type ActorProfile } from "../../types";
+import type { ActorProfile } from "../../types";
 import type { VoiceAnalystDraftSettings } from "../codexVoice/codexVoiceAnalystSettingsModel";
 import type { buildActorSecretSaveChanges } from "../../components/modals/actorSecretManagerModel";
+import { voiceRuntimeUsesAcp } from "./voiceRuntimeOptions";
 
 export type VoiceProfileCheckpoint = { profile: ActorProfile; copied: boolean };
 
@@ -24,7 +25,7 @@ export async function saveVoiceRuntimeProfile(
       id: checkpoint.current?.profile.id,
       name: name.trim(),
       runtime: settings.runtime,
-      ...(supportsAcpMode(settings.runtime) ? { runtime_mode: "acp" } : {}),
+      ...(voiceRuntimeUsesAcp(settings.runtime) ? { runtime_mode: "acp" } : {}),
       command: settings.command.trim(),
       submit: "enter",
       env: {},
