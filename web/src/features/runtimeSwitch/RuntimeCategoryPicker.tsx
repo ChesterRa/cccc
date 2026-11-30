@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { modeChoiceProps } from "../../components/modals/modeChoice";
 import type { RuntimeCategory } from "./runtimeCategory";
 
 export function RuntimeCategoryPicker({
@@ -7,6 +8,7 @@ export function RuntimeCategoryPicker({
   canSwitch,
   choices = ["managed", "native", "web"],
   disabled,
+  disabledReasons,
   onChange,
 }: {
   value: RuntimeCategory;
@@ -14,6 +16,7 @@ export function RuntimeCategoryPicker({
   canSwitch: boolean;
   choices?: readonly RuntimeCategory[];
   disabled?: boolean;
+  disabledReasons?: Partial<Record<RuntimeCategory, string | undefined>>;
   onChange: (value: RuntimeCategory) => void;
 }) {
   const { t } = useTranslation("actors");
@@ -29,24 +32,22 @@ export function RuntimeCategoryPicker({
         role="group"
         aria-label={t("runtimeSwitch.category")}
       >
-        {choices.map((choice) => (
-          <button
-            key={choice}
-            type="button"
-            disabled={disabled || unavailable(choice)}
-            aria-pressed={value === choice}
-            onClick={() => onChange(choice)}
-            className={[
-              "min-h-11 min-w-0 rounded-xl border px-1.5 py-2 text-xs font-medium transition-colors",
-              "disabled:cursor-not-allowed disabled:opacity-45",
-              value === choice
-                ? "border-[var(--color-text-primary)] bg-[var(--color-text-primary)] text-[var(--color-bg-primary)]"
-                : "border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg-hover)]",
-            ].join(" ")}
-          >
-            {t(`runtimeSwitch.${choice}`)}
-          </button>
-        ))}
+        {choices.map((choice) => {
+          const reason = disabledReasons?.[choice];
+          return (
+            <button
+              key={choice}
+              type="button"
+              {...modeChoiceProps(value === choice)}
+              data-runtime-category={choice}
+              disabled={disabled || unavailable(choice) || Boolean(reason)}
+              title={reason || (unavailable(choice) ? t("runtimeSwitch.notAdmin") : undefined)}
+              onClick={() => onChange(choice)}
+            >
+              {t(`runtimeSwitch.${choice}`)}
+            </button>
+          );
+        })}
       </div>
       {!canSwitch ? (
         <p className="mt-2 text-xs text-[var(--color-text-muted)]">{t("runtimeSwitch.notAdmin")}</p>

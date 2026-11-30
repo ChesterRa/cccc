@@ -35,6 +35,8 @@ interface DeveloperTabProps {
   assistantRuntimeVisibility: RuntimeVisibilityMode;
   setAssistantRuntimeVisibility: (v: RuntimeVisibilityMode) => void;
   obsBusy: boolean;
+  /** The fields differ from the saved values, or those are not known yet. */
+  observabilityDirty: boolean;
   onSaveObservability: () => void;
   // Debug snapshot
   debugSnapshot: string;
@@ -85,6 +87,7 @@ export function DeveloperTab({
   assistantRuntimeVisibility,
   setAssistantRuntimeVisibility,
   obsBusy,
+  observabilityDirty,
   onSaveObservability,
   debugSnapshot,
   debugSnapshotErr,
@@ -176,6 +179,7 @@ export function DeveloperTab({
         <SettingsSaveBar
           label={t("developer.saveDeveloperSettings")}
           busy={obsBusy}
+          disabled={!observabilityDirty}
           onSave={onSaveObservability}
         />
       }

@@ -29,7 +29,7 @@ import {
 } from "../../types";
 import { useTranslation } from "react-i18next";
 import { BASIC_MCP_CONFIG_SNIPPET } from "../../utils/mcpConfigSnippets";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as api from "../../services/api";
 import { useModalA11y } from "../../hooks/useModalA11y";
@@ -89,7 +89,51 @@ import type { RuntimeMode } from "../../types";
 import { modeChoiceProps } from "./modeChoice";
 
 type ConfigMode = "custom" | "profile";
-type AdvancedTabId = "connection" | "command" | "environment" | "capabilities" | "profile";
+type AdvancedTabId = "launch" | "capabilities" | "profile";
+
+function AdvancedSubsection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="min-w-0">
+      <h4 className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--color-text-muted)]">
+        {title}
+      </h4>
+      {children}
+    </section>
+  );
+}
+
+function CreateActorRuntimeCategoryPicker({
+  value,
+  existingAllowed,
+  busy,
+  existingBusy,
+  onChange,
+}: {
+  value: "managed" | "web" | "existing";
+  existingAllowed: boolean;
+  busy: boolean;
+  existingBusy: boolean;
+  onChange: (value: "managed" | "web" | "existing") => void;
+}) {
+  const { t } = useTranslation("actors");
+  const category = value === "existing" ? "native" : value;
+  const switchingAwayBusy =
+    value === "existing" && existingBusy ? t("layout:localSessions.joining") : undefined;
+  const busyReason = busy ? t("adding") : switchingAwayBusy;
+  return (
+    <RuntimeCategoryPicker
+      value={category}
+      current={category}
+      canSwitch={existingAllowed}
+      disabledReasons={{
+        managed: busyReason,
+        web: busyReason,
+        native: !existingAllowed ? t("runtimeSwitch.notAdmin") : busy ? t("adding") : undefined,
+      }}
+      onChange={(next) => onChange(next === "native" ? "existing" : next)}
+    />
+  );
+}
 
 export interface EditActorSavePayload {
   mode: ConfigMode;
@@ -456,12 +500,7 @@ function CreateActorConfigModal({
       ? deepSeekSettingsError(applyActorSecretSaveChanges(initialSecrets, deepSeekSaveChanges))
       : "";
   const createAdvancedTabIds: AdvancedTabId[] = [
-    ...(showRuntimeSetup ? ["connection" as const] : []),
-    // A custom runtime has no default command, so its command stays in the main form.
-    ...(!useProfile && !isWebModelRuntime(runtime) && runtime !== "custom"
-      ? ["command" as const]
-      : []),
-    ...(!useProfile && !isWebModelRuntime(runtime) ? ["environment" as const] : []),
+    ...(!useProfile && !isWebModelRuntime(runtime) ? ["launch" as const] : []),
     ...(previewRuntime ? ["capabilities" as const] : []),
     ...(!useProfile ? ["profile" as const] : []),
   ];
@@ -476,8 +515,9 @@ function CreateActorConfigModal({
   };
   const advancedOpen = advancedOpenChoice ?? showRuntimeSetup;
   const advancedChanges = actorAdvancedChanges({
-    commandOverridden: createAdvancedTabIds.includes("command") && !useDefaultCommand,
-    environmentText: createAdvancedTabIds.includes("environment") ? secretsSetText : "",
+    commandOverridden:
+      !useProfile && !isWebModelRuntime(runtime) && runtime !== "custom" && !useDefaultCommand,
+    environmentText: !useProfile && !isWebModelRuntime(runtime) ? secretsSetText : "",
     capabilityIds: parseCapabilityIdInput(capabilityAutoloadText),
   });
   const advancedSummary = advancedChanges
@@ -547,6 +587,18 @@ function CreateActorConfigModal({
   const handleTabChange = (nextId: string) => {
     const next = nextId as "managed" | "web" | "existing";
     if (next === createTab) return;
+    const restoreSourceFocus = () => {
+      if (next !== "existing" && createTab !== "existing") return;
+      setTimeout(() => {
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            `[data-runtime-category="${next === "existing" ? "native" : next}"][aria-pressed="true"]`,
+          ),
+        ]
+          .find((node) => !node.closest(".hidden,[hidden]"))
+          ?.focus();
+      }, 0);
+    };
 
     if (next === "existing") {
       createDrafts.current[createCategory] = {
@@ -558,6 +610,7 @@ function CreateActorConfigModal({
         profileId,
       };
       setCreateTab("existing");
+      restoreSourceFocus();
       return;
     }
 
@@ -587,6 +640,7 @@ function CreateActorConfigModal({
     );
     onChangeUseDefaultCommand(draft?.useDefaultCommand ?? true);
     setRuntimeMode(draft?.runtimeMode || "default");
+    restoreSourceFocus();
   };
 
   return (
@@ -758,7 +812,15 @@ function CreateActorConfigModal({
                 }
                 runtime={
                   <>
-                    <div>
+                    <CreateActorRuntimeCategoryPicker
+                      value={activeCreateTab}
+                      existingAllowed={existingAllowed}
+                      busy={busy === "actor-add"}
+                      existingBusy={existingBusy}
+                      onChange={handleTabChange}
+                    />
+
+                    <div className="mt-4">
                       <RuntimeConfigurationModePicker
                         value={useProfile ? "profile" : "custom"}
                         disabled={busy === "actor-add"}
@@ -909,79 +971,75 @@ function CreateActorConfigModal({
                         activeId={activeAdvancedTab || ""}
                         onChange={selectAdvancedTab}
                         tabs={[
-                          ...(createAdvancedTabIds.includes("command")
+                          ...(createAdvancedTabIds.includes("launch")
                             ? [
                                 {
-                                  id: "command",
-                                  label: t("commandSection"),
+                                  id: "launch",
+                                  label: t("launchSection"),
                                   panel: (
-                                    <RuntimeCommandControl
-                                      runtime={runtime}
-                                      command={command}
-                                      defaultCommand={defaultCommand}
-                                      useDefaultCommand={useDefaultCommand}
-                                      disabled={busy === "actor-add"}
-                                      onCommandChange={onChangeCommand}
-                                      onUseDefaultCommandChange={onChangeUseDefaultCommand}
-                                    />
-                                  ),
-                                },
-                              ]
-                            : []),
-                          ...(showRuntimeSetup
-                            ? [
-                                {
-                                  id: "connection",
-                                  label: t("runtimeSetupSection"),
-                                  panel: (
-                                    <div
-                                      className="rounded-xl border px-3 py-2 text-[11px] border-amber-500/20 bg-amber-500/5 text-amber-700 dark:text-amber-400"
-                                      data-status-tone="warning"
-                                    >
-                                      <div className="font-medium">{t("manualMcpRequired")}</div>
-                                      <div className="mt-1">
-                                        {t("configureMcpStdio")}{" "}
-                                        <code className="px-1 rounded bg-amber-500/15">cccc</code>{" "}
-                                        {t("thatRuns")}{" "}
-                                        <code className="px-1 rounded bg-amber-500/15">
-                                          cccc mcp
-                                        </code>
-                                        .
-                                      </div>
-                                      <pre className="mt-1.5 p-2 rounded overflow-x-auto whitespace-pre bg-amber-500/10 text-amber-800 dark:text-amber-100">
-                                        <code>{BASIC_MCP_CONFIG_SNIPPET}</code>
-                                      </pre>
-                                      <div className="mt-1 text-[10px] text-amber-700/80 dark:text-amber-400/80">
-                                        {t("restartAfterConfig")}
-                                      </div>
-                                    </div>
-                                  ),
-                                },
-                              ]
-                            : []),
-                          ...(!useProfile && !isWebModelRuntime(runtime)
-                            ? [
-                                {
-                                  id: "environment",
-                                  label: t("secretsSection"),
-                                  panel: (
-                                    <div>
-                                      <label className="block text-xs font-medium mb-2 text-[var(--color-text-muted)]">
-                                        {t("secretsWriteOnly")}
-                                      </label>
-                                      <Textarea
-                                        className="min-h-[96px] font-mono"
-                                        value={secretsSetText}
-                                        onChange={(e) => onChangeSecretsSetText(e.target.value)}
-                                        placeholder={secretsPlaceholder}
-                                        disabled={busy === "actor-add"}
-                                      />
-                                      <div className="text-[10px] mt-1.5 text-[var(--color-text-muted)]">
-                                        {t("secretsStoredLocally").replace(/<1>|<\/1>/g, "")}
-                                      </div>
-                                      <div className="text-[10px] mt-1 text-[var(--color-text-muted)]">
-                                        {t("secretsFormat").replace(/<1>|<\/1>|<2>|<\/2>/g, "")}
-                                      </div>
+                                    <div className="space-y-5">
+                                      {runtime !== "custom" ? (
+                                        <AdvancedSubsection title={t("commandSection")}>
+                                          <RuntimeCommandControl
+                                            runtime={runtime}
+                                            command={command}
+                                            defaultCommand={defaultCommand}
+                                            useDefaultCommand={useDefaultCommand}
+                                            disabled={busy === "actor-add"}
+                                            onCommandChange={onChangeCommand}
+                                            onUseDefaultCommandChange={onChangeUseDefaultCommand}
+                                          />
+                                        </AdvancedSubsection>
+                                      ) : null}
+                                      {showRuntimeSetup ? (
+                                        <AdvancedSubsection title={t("runtimeSetupSection")}>
+                                          <div
+                                            className="rounded-xl border px-3 py-2 text-[11px] border-amber-500/20 bg-amber-500/5 text-amber-700 dark:text-amber-400"
+                                            data-status-tone="warning"
+                                          >
+                                            <div className="font-medium">
+                                              {t("manualMcpRequired")}
+                                            </div>
+                                            <div className="mt-1">
+                                              {t("configureMcpStdio")}{" "}
+                                              <code className="px-1 rounded bg-amber-500/15">
+                                                cccc
+                                              </code>{" "}
+                                              {t("thatRuns")}{" "}
+                                              <code className="px-1 rounded bg-amber-500/15">
+                                                cccc mcp
+                                              </code>
+                                              .
+                                            </div>
+                                            <pre className="mt-1.5 p-2 rounded overflow-x-auto whitespace-pre bg-amber-500/10 text-amber-800 dark:text-amber-100">
+                                              <code>{BASIC_MCP_CONFIG_SNIPPET}</code>
+                                            </pre>
+                                            <div className="mt-1 text-[10px] text-amber-700/80 dark:text-amber-400/80">
+                                              {t("restartAfterConfig")}
+                                            </div>
+                                          </div>
+                                        </AdvancedSubsection>
+                                      ) : null}
+                                      <AdvancedSubsection title={t("secretsSection")}>
+                                        <div>
+                                          <label className="block text-xs font-medium mb-2 text-[var(--color-text-muted)]">
+                                            {t("secretsWriteOnly")}
+                                          </label>
+                                          <Textarea
+                                            className="min-h-[96px] font-mono"
+                                            value={secretsSetText}
+                                            onChange={(e) => onChangeSecretsSetText(e.target.value)}
+                                            placeholder={secretsPlaceholder}
+                                            disabled={busy === "actor-add"}
+                                          />
+                                          <div className="text-[10px] mt-1.5 text-[var(--color-text-muted)]">
+                                            {t("secretsStoredLocally").replace(/<1>|<\/1>/g, "")}
+                                          </div>
+                                          <div className="text-[10px] mt-1 text-[var(--color-text-muted)]">
+                                            {t("secretsFormat").replace(/<1>|<\/1>|<2>|<\/2>/g, "")}
+                                          </div>
+                                        </div>
+                                      </AdvancedSubsection>
                                     </div>
                                   ),
                                 },
@@ -1063,60 +1121,35 @@ function CreateActorConfigModal({
           </div>
         );
         return (
-          <ActorConfigTabs
-            fill
-            hideTabs={existingActive && pairing}
-            ariaLabel={t("addAgent")}
-            activeId={activeCreateTab}
-            onChange={handleTabChange}
-            tabs={[
-              {
-                id: "managed",
-                label: t("runtimeSwitch.managed"),
-                panelId: "form",
-                disabledReason:
-                  busy === "actor-add"
-                    ? t("adding")
-                    : existingActive && existingBusy
-                      ? t("layout:localSessions.joining")
-                      : undefined,
-                panel: formPanelContent,
-              },
-              {
-                id: "web",
-                label: t("runtimeSwitch.web"),
-                panelId: "form",
-                disabledReason:
-                  busy === "actor-add"
-                    ? t("adding")
-                    : existingActive && existingBusy
-                      ? t("layout:localSessions.joining")
-                      : undefined,
-                panel: formPanelContent,
-              },
-              {
-                id: "existing",
-                label: t("layout:localSessions.existingSessionsTab"),
-                disabledReason: !existingAllowed
-                  ? t("runtimeSwitch.notAdmin")
-                  : busy === "actor-add"
-                    ? t("adding")
-                    : undefined,
-                panel:
-                  existingAllowed && groupId ? (
-                    <LocalSessionsPicker
-                      active={existingActive}
-                      groupId={groupId}
-                      isDark={isDark}
-                      onClose={handleCancel}
-                      onSelectGroup={onSelectGroup ?? useGroupStore.getState().setSelectedGroupId}
-                      onBusyChange={setExistingBusy}
-                      onPairingChange={setPairing}
-                    />
-                  ) : null,
-              },
-            ]}
-          />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {groupId ? (
+              <div className={existingActive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
+                <div hidden={pairing} className="shrink-0 px-4 pt-4 sm:px-6 sm:pt-5">
+                  <CreateActorRuntimeCategoryPicker
+                    value={activeCreateTab}
+                    existingAllowed={existingAllowed}
+                    busy={busy === "actor-add"}
+                    existingBusy={existingBusy}
+                    onChange={handleTabChange}
+                  />
+                </div>
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col pt-2">
+                  <LocalSessionsPicker
+                    active={existingActive}
+                    groupId={groupId}
+                    isDark={isDark}
+                    onClose={handleCancel}
+                    onSelectGroup={onSelectGroup ?? useGroupStore.getState().setSelectedGroupId}
+                    onBusyChange={setExistingBusy}
+                    onPairingChange={setPairing}
+                  />
+                </div>
+              </div>
+            ) : null}
+            <div className={existingActive && groupId ? "hidden" : "contents"}>
+              {formPanelContent}
+            </div>
+          </div>
         );
       })()}
     </ModalFrame>
@@ -1455,8 +1488,7 @@ function EditActorConfigModal({
   const hasChanges = formChanges || badgePending;
   const showRuntimeSetup = !effectiveLinked && editMode === "custom" && runtime === "custom";
   const editAdvancedTabIds: AdvancedTabId[] = [
-    ...(showRuntimeSetup ? ["connection" as const] : []),
-    ...(editMode === "custom" && !isWebModelRuntime(runtime) ? ["environment" as const] : []),
+    ...(editMode === "custom" && !isWebModelRuntime(runtime) ? ["launch" as const] : []),
     "capabilities",
     ...(editMode === "custom" ? ["profile" as const] : []),
   ];
@@ -1956,7 +1988,7 @@ function EditActorConfigModal({
     const invoke = async (payload: EditActorSavePayload) => {
       if (needsSwitch) {
         if (!canSwitch) {
-          setSecretsError(t("runtimeSwitch.notAdmin"));
+          setSecretsError(t("runtimeSwitch.managedChangeRequiresAdmin"));
           return;
         }
         if (managedSwitchBlocked) {
@@ -2683,62 +2715,65 @@ function EditActorConfigModal({
                     activeId={activeAdvancedTab}
                     onChange={selectAdvancedTab}
                     tabs={[
-                      ...(showRuntimeSetup
+                      ...(editAdvancedTabIds.includes("launch")
                         ? [
                             {
-                              id: "connection",
-                              label: t("runtimeSetupSection", "Connection setup"),
+                              id: "launch",
+                              label: t("launchSection"),
                               panel: (
-                                <div
-                                  className="rounded-xl border px-3 py-2 text-[11px] border-amber-500/20 bg-amber-500/5 text-amber-700 dark:text-amber-400"
-                                  data-status-tone="warning"
-                                >
-                                  <div className="font-medium">{t("manualMcpRequired")}</div>
-                                  <div className="mt-1">
-                                    {t("configureMcpStdio")}{" "}
-                                    <code className="px-1 rounded bg-amber-500/15">cccc</code>{" "}
-                                    {t("thatRuns")}{" "}
-                                    <code className="px-1 rounded bg-amber-500/15">cccc mcp</code>.
-                                  </div>
-                                  <pre className="mt-1.5 p-2 rounded overflow-x-auto whitespace-pre bg-amber-500/10 text-amber-800 dark:text-amber-100">
-                                    <code>{BASIC_MCP_CONFIG_SNIPPET}</code>
-                                  </pre>
-                                  <div className="mt-1 text-[10px] text-amber-700/80 dark:text-amber-400/80">
-                                    {t("restartAfterConfig")}
-                                  </div>
-                                </div>
-                              ),
-                            },
-                          ]
-                        : []),
-                      ...(editMode === "custom" && !isWebModelRuntime(runtime)
-                        ? [
-                            {
-                              id: "environment",
-                              label: t("secretsSection", "Environment variables"),
-                              panel: (
-                                <>
-                                  {linked &&
-                                  pendingConvertToCustom &&
-                                  currentCategory === "managed" ? (
-                                    <p className="mb-3 text-xs text-[var(--color-text-muted)]">
-                                      {t("runtimeSwitch.profileToCustomSecrets")}
-                                    </p>
+                                <div className="space-y-5">
+                                  {showRuntimeSetup ? (
+                                    <AdvancedSubsection
+                                      title={t("runtimeSetupSection", "Connection setup")}
+                                    >
+                                      <div
+                                        className="rounded-xl border px-3 py-2 text-[11px] border-amber-500/20 bg-amber-500/5 text-amber-700 dark:text-amber-400"
+                                        data-status-tone="warning"
+                                      >
+                                        <div className="font-medium">{t("manualMcpRequired")}</div>
+                                        <div className="mt-1">
+                                          {t("configureMcpStdio")}{" "}
+                                          <code className="px-1 rounded bg-amber-500/15">cccc</code>{" "}
+                                          {t("thatRuns")}{" "}
+                                          <code className="px-1 rounded bg-amber-500/15">
+                                            cccc mcp
+                                          </code>
+                                          .
+                                        </div>
+                                        <pre className="mt-1.5 p-2 rounded overflow-x-auto whitespace-pre bg-amber-500/10 text-amber-800 dark:text-amber-100">
+                                          <code>{BASIC_MCP_CONFIG_SNIPPET}</code>
+                                        </pre>
+                                        <div className="mt-1 text-[10px] text-amber-700/80 dark:text-amber-400/80">
+                                          {t("restartAfterConfig")}
+                                        </div>
+                                      </div>
+                                    </AdvancedSubsection>
                                   ) : null}
-                                  <ActorSecretManager
-                                    keys={secretKeys}
-                                    masks={secretMasks}
-                                    changes={secretChanges}
-                                    loading={secretsRefreshing}
-                                    keysLoadFailed={secretKeysLoadFailed}
-                                    disabled={
-                                      secretsBusy || secretsRefreshing || busy === "actor-update"
-                                    }
-                                    onRefresh={() => void refreshSecretKeys()}
-                                    onChangesChange={setSecretChanges}
-                                    onDraftOpenChange={setSecretEditorOpen}
-                                  />
-                                </>
+                                  <AdvancedSubsection
+                                    title={t("secretsSection", "Environment variables")}
+                                  >
+                                    {linked &&
+                                    pendingConvertToCustom &&
+                                    currentCategory === "managed" ? (
+                                      <p className="mb-3 text-xs text-[var(--color-text-muted)]">
+                                        {t("runtimeSwitch.profileToCustomSecrets")}
+                                      </p>
+                                    ) : null}
+                                    <ActorSecretManager
+                                      keys={secretKeys}
+                                      masks={secretMasks}
+                                      changes={secretChanges}
+                                      loading={secretsRefreshing}
+                                      keysLoadFailed={secretKeysLoadFailed}
+                                      disabled={
+                                        secretsBusy || secretsRefreshing || busy === "actor-update"
+                                      }
+                                      onRefresh={() => void refreshSecretKeys()}
+                                      onChangesChange={setSecretChanges}
+                                      onDraftOpenChange={setSecretEditorOpen}
+                                    />
+                                  </AdvancedSubsection>
+                                </div>
                               ),
                             },
                           ]

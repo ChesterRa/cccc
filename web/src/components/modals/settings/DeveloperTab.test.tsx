@@ -25,6 +25,7 @@ const baseProps = (): Props => ({
   assistantRuntimeVisibility: "hidden",
   setAssistantRuntimeVisibility: vi.fn(),
   obsBusy: false,
+  observabilityDirty: true,
   onSaveObservability: vi.fn(),
   debugSnapshot: "",
   debugSnapshotErr: "",

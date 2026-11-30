@@ -20,6 +20,8 @@ interface TranscriptTabProps {
   // Policy settings
   terminalVisibility: "off" | "foreman" | "all";
   setTerminalVisibility: (v: "off" | "foreman" | "all") => void;
+  /** The visibility differs from the saved Group settings. */
+  transcriptDirty: boolean;
   onSaveTranscriptSettings: () => void;
   // Tail viewer
   tailActorId: string;
@@ -46,6 +48,7 @@ export function TranscriptTab({
   devActors,
   terminalVisibility,
   setTerminalVisibility,
+  transcriptDirty,
   onSaveTranscriptSettings,
   tailActorId,
   setTailActorId,
@@ -76,6 +79,7 @@ export function TranscriptTab({
         <SettingsSaveBar
           label={t("transcript.saveTranscript")}
           busy={busy}
+          disabled={!transcriptDirty}
           onSave={onSaveTranscriptSettings}
         />
       }

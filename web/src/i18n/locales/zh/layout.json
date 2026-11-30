@@ -398,7 +398,6 @@
     "thisDevice": "本机",
     "ready": "可接收",
     "newSessionTab": "新建会话",
-    "existingSessionsTab": "接入已有会话",
     "otherComputers": "其他电脑",
     "selectedCountByComputer": "已选 {{count}}（本机 {{localCount}} · 其他电脑 {{remoteCount}}）",
     "existingSessionsEntryHint": "已有会话？切到「接入已有会话」，可从本机或已配对电脑选择。",

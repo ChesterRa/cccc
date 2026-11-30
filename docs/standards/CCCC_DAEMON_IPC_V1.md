@@ -387,6 +387,8 @@ Notes:
 - SDK-compatible daemons MUST return a `capabilities` feature map. The native
   daemon advertises supported `events_stream`, `remote_access`, optional
   browser-attach operations, and optional terminal-attach extensions here.
+- `actor_avatar_update=true` advertises the avatar update operation. The
+  operation still applies its normal authorization and argument checks.
 - Each optional browser stream is advertised under its exact operation name (`presentation_browser_attach`, `presentation_browser_vnc_attach`, `space_provider_auth_browser_attach`, `space_provider_auth_browser_vnc_attach`, `web_model_browser_attach`, or `web_model_browser_vnc_attach`). `true` means the daemon recognizes that streaming upgrade; `false` means callers MUST use another product surface or treat the operation as unavailable.
 - A product implementation MAY serve an equivalent ephemeral browser surface directly through its local Web port. That does not make the daemon IPC upgrade supported: the exact daemon capability MUST remain `false` unless that daemon recognizes and serves the operation itself.
 - `term_attachment_status=true` means `term_attach` returns a positive

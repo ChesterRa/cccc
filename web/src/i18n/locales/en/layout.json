@@ -398,7 +398,6 @@
     "thisDevice": "This computer",
     "ready": "Ready to receive",
     "newSessionTab": "New session",
-    "existingSessionsTab": "Add existing sessions",
     "otherComputers": "Other computers",
     "selectedCountByComputer": "Selected {{count}} (this computer {{localCount}} · other computers {{remoteCount}})",
     "existingSessionsEntryHint": "Already have a running session? Switch to Add existing sessions to choose one from this computer or a paired computer.",

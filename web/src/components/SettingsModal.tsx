@@ -209,6 +209,7 @@ export function SettingsModal({
     assistantRuntimeVisibility,
     setAssistantRuntimeVisibility,
     obsBusy,
+    observabilityDirty,
     handleSaveObservability,
     debugSnapshot,
     debugSnapshotErr,
@@ -436,6 +437,16 @@ export function SettingsModal({
       }
     }
   };
+
+  // A save bar is live only when its fields differ from the saved Group settings, read with
+  // the same defaults the drafts start from.
+  const deliveryDirty =
+    mailNoticeAfterSeconds !== (settings?.mail_notice_after_seconds ?? 1800) ||
+    mailNoticeIdleAfterSeconds !== (settings?.mail_notice_idle_after_seconds ?? 60) ||
+    replyNoticeAfterSeconds !== (settings?.reply_notice_after_seconds ?? 900);
+  const messagingDirty = defaultSendTo !== (settings?.default_send_to || "foreman");
+  const transcriptDirty =
+    terminalVisibility !== (settings?.terminal_transcript_visibility || "foreman");
 
   const handleSaveDeliverySettings = async () => {
     await saveGroupSettings({
@@ -731,6 +742,7 @@ export function SettingsModal({
                   <DeliveryTab
                     isDark={isDark}
                     busy={busy}
+                    dirty={deliveryDirty}
                     mailNoticeAfterSeconds={mailNoticeAfterSeconds}
                     setMailNoticeAfterSeconds={setMailNoticeAfterSeconds}
                     mailNoticeIdleAfterSeconds={mailNoticeIdleAfterSeconds}
@@ -745,6 +757,7 @@ export function SettingsModal({
                   <MessagingTab
                     isDark={isDark}
                     busy={busy}
+                    dirty={messagingDirty}
                     defaultSendTo={defaultSendTo}
                     setDefaultSendTo={setDefaultSendTo}
                     onSave={handleSaveMessagingSettings}
@@ -803,6 +816,7 @@ export function SettingsModal({
                     devActors={devActors}
                     terminalVisibility={terminalVisibility}
                     setTerminalVisibility={setTerminalVisibility}
+                    transcriptDirty={transcriptDirty}
                     onSaveTranscriptSettings={handleSaveTranscriptSettings}
                     tailActorId={tailActorId}
                     setTailActorId={setTailActorId}
@@ -965,6 +979,7 @@ export function SettingsModal({
                     assistantRuntimeVisibility={assistantRuntimeVisibility}
                     setAssistantRuntimeVisibility={setAssistantRuntimeVisibility}
                     obsBusy={obsBusy}
+                    observabilityDirty={observabilityDirty}
                     onSaveObservability={handleSaveObservability}
                     debugSnapshot={debugSnapshot}
                     debugSnapshotErr={debugSnapshotErr}

@@ -65,7 +65,7 @@ describe("settings kit", () => {
 });
 
 describe("settings pages on the kit", () => {
-  it("delivery: each labelled field edits its own value and the bar saves", async () => {
+  it("delivery: each labelled field edits its own value and the bar saves once changed", async () => {
     const onSave = vi.fn();
     function Page() {
       const [mail, setMail] = useState(1800);
@@ -75,6 +75,7 @@ describe("settings pages on the kit", () => {
         <DeliveryTab
           isDark={false}
           busy={false}
+          dirty={mail !== 1800 || idle !== 60 || reply !== 900}
           mailNoticeAfterSeconds={mail}
           setMailNoticeAfterSeconds={setMail}
           mailNoticeIdleAfterSeconds={idle}
@@ -94,13 +95,16 @@ describe("settings pages on the kit", () => {
     ]);
     const idleInput = host.querySelector<HTMLInputElement>(`#${CSS.escape(labels[1].htmlFor)}`)!;
     expect(idleInput.value).toBe("60");
+    const saveButton = host.querySelector<HTMLButtonElement>("[data-settings-save-bar] button")!;
+    expect(saveButton.disabled).toBe(true);
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
       setter.call(idleInput, "45");
       idleInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(idleInput.value).toBe("45");
-    await click(host.querySelector("[data-settings-save-bar] button")!);
+    expect(saveButton.disabled).toBe(false);
+    await click(saveButton);
     expect(onSave).toHaveBeenCalledOnce();
   });
 
@@ -110,6 +114,7 @@ describe("settings pages on the kit", () => {
       <MessagingTab
         isDark={false}
         busy={false}
+        dirty={false}
         defaultSendTo="foreman"
         setDefaultSendTo={setDefault}
         onSave={vi.fn()}
@@ -119,6 +124,10 @@ describe("settings pages on the kit", () => {
     expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     await click(radios[1]);
     expect(setDefault).toHaveBeenCalledWith("broadcast");
+    // The saved choice is still showing, so there is nothing to save.
+    expect(host.querySelector<HTMLButtonElement>("[data-settings-save-bar] button")!.disabled).toBe(
+      true,
+    );
   });
 
   it("transcript: visibility and the tail viewer remain available", async () => {
@@ -130,6 +139,7 @@ describe("settings pages on the kit", () => {
       devActors: [] as Actor[],
       terminalVisibility: "foreman" as const,
       setTerminalVisibility: setVisibility,
+      transcriptDirty: false,
       onSaveTranscriptSettings: vi.fn(),
       tailActorId: "",
       setTailActorId: vi.fn(),

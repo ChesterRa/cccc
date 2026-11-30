@@ -146,6 +146,7 @@
   "secretsSection": "环境变量",
   "capabilitiesSection": "能力",
   "profileToolsSection": "运行配置工具",
+  "launchSection": "启动",
   "commandSection": "启动命令",
   "advancedChanged": {
     "command": "自定义命令",
@@ -245,6 +246,8 @@
   "memberExited": "{{name}} 已停止（退出码 {{code}}），请查看它的终端。",
   "commandOverrideRequired": "请填写启动这个智能体的命令。",
   "runtimeNotInstalled": "{{runtime}} 未安装。",
+  "creationSource": "成员来源",
+  "creationSourceExisting": "已有会话",
   "creationMode": "配置方式",
   "customAgent": "自定义",
   "fromActorProfile": "使用 Runtime Profile",
@@ -557,7 +560,8 @@
     "targetRuntime": "选择运行工具",
     "notDetected": "未检测到",
     "command": "启动命令",
-    "notAdmin": "只有管理员可以切换运行方式。"
+    "notAdmin": "只有管理员可以接入原生会话或解除关联。",
+    "managedChangeRequiresAdmin": "只有管理员可以切换运行时。"
   },
   "workingDirectory": "工作目录",
   "followGroupDirectory": "跟随工作组",

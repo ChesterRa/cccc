@@ -398,7 +398,6 @@
     "thisDevice": "このコンピューター",
     "ready": "受信可能",
     "newSessionTab": "新規セッション",
-    "existingSessionsTab": "既存のセッションを追加",
     "otherComputers": "他のコンピューター",
     "selectedCountByComputer": "{{count}} 件選択済み（このコンピューター {{localCount}} 件・他のコンピューター {{remoteCount}} 件）",
     "existingSessionsEntryHint": "実行中のセッションがありますか？「既存のセッションを追加」に切り替えると、このコンピューターやペアリング済みのコンピューターから選べます。",

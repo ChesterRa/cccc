@@ -146,6 +146,7 @@
   "secretsSection": "Environment variables",
   "capabilitiesSection": "Capabilities",
   "profileToolsSection": "Runtime profile tools",
+  "launchSection": "Launch",
   "commandSection": "Launch command",
   "advancedChanged": {
     "command": "Custom command",
@@ -245,6 +246,8 @@
   "memberExited": "{{name}} stopped (exit code {{code}}). Check its terminal.",
   "commandOverrideRequired": "Enter the command that starts this agent.",
   "runtimeNotInstalled": "{{runtime}} is not installed.",
+  "creationSource": "Agent source",
+  "creationSourceExisting": "Existing session",
   "creationMode": "Configuration mode",
   "customAgent": "Custom",
   "fromActorProfile": "Use Runtime Profile",
@@ -557,7 +560,8 @@
     "targetRuntime": "Select a runtime",
     "notDetected": "Not detected",
     "command": "Launch command",
-    "notAdmin": "Only an administrator can switch runtime sessions."
+    "notAdmin": "Only administrators can attach or detach native sessions.",
+    "managedChangeRequiresAdmin": "Only an administrator can switch runtime sessions."
   },
   "workingDirectory": "Working directory",
   "followGroupDirectory": "Follow Group",

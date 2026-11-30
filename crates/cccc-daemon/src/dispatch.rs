@@ -80,6 +80,7 @@ fn ping(home: &HomeLayout, _request: &DaemonRequest) -> OpResult {
             "assistant_state": true,
             "assistant_voice_recording_lease": true,
             "assistant_voice_model_install": false,
+            "actor_avatar_update": true,
         },
         "implementation": "rust",
         "compatibility": cccc_contracts::RUST_DAEMON_COMPATIBILITY,

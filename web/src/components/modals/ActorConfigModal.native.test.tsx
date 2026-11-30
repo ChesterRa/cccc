@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   fetchActors: vi.fn(),
   fetchSecrets: vi.fn(),
   uploadAvatar: vi.fn(),
+  setAvatarBadge: vi.fn(),
   switchRuntime: vi.fn(),
   refresh: vi.fn(),
   openWebSetup: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("../../services/api", async (original) => ({
   fetchActors: mocks.fetchActors,
   fetchActorPrivateEnvKeys: mocks.fetchSecrets,
   uploadActorAvatar: mocks.uploadAvatar,
+  setActorAvatarBadge: mocks.setAvatarBadge,
   switchActorRuntime: mocks.switchRuntime,
 }));
 vi.mock("../../features/runtimeSwitch/runtimeSwitchState", async (original) => ({
@@ -203,6 +205,47 @@ it("keeps a managed switch draft separate from native metadata saves", async () 
   expect(config.onSaveAndRestart).not.toHaveBeenCalled();
   expect(config.onChangeRuntime).not.toHaveBeenCalled();
   expect(config.onChangeCommand).not.toHaveBeenCalled();
+});
+
+it("requires applying pending initials before saving a native member's title", async () => {
+  const badge = { text: "Cu", color: "teal" } as const;
+  const updated = { ...actor, avatar_badge: badge };
+  mocks.setAvatarBadge.mockResolvedValue({ ok: true, result: { actor: updated } });
+  config = { ...config, onAvatarChanged: vi.fn().mockResolvedValue(true) };
+  await render();
+  config = { ...config, title: "Changed" };
+  await render();
+
+  await act(async () => button("avatarModeInitials").click());
+  const initials = host.querySelector<HTMLInputElement>("[data-avatar-initials-input]")!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  setValue.call(initials, badge.text);
+  await act(async () => initials.dispatchEvent(new Event("input", { bubbles: true })));
+  const swatch = host.querySelector<HTMLButtonElement>(
+    '[data-avatar-swatch][data-avatar-badge-color="teal"]',
+  )!;
+  await act(async () => swatch.click());
+  await act(async () => button("common:save").click());
+
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("avatarDraftIncomplete");
+  expect(mocks.setAvatarBadge).not.toHaveBeenCalled();
+  expect(config.onSaveBasics).not.toHaveBeenCalled();
+  expect(config.onCancel).not.toHaveBeenCalled();
+
+  await act(async () => button("avatarApply").click());
+  expect(mocks.setAvatarBadge).toHaveBeenCalledWith("g", actor.id, {
+    initials: badge.text,
+    color: badge.color,
+  });
+  expect(config.onAvatarChanged).toHaveBeenCalledWith(updated, actor);
+  expect(config.onSaveBasics).not.toHaveBeenCalled();
+  config = { ...config, savedActor: updated, avatarBadge: badge };
+  await render();
+  await act(async () => button("common:save").click());
+  expect(mocks.setAvatarBadge).toHaveBeenCalledOnce();
+  expect(config.onSaveBasics).toHaveBeenCalledOnce();
+  expect(config.onSave).not.toHaveBeenCalled();
+  expect(config.onSaveAndRestart).not.toHaveBeenCalled();
 });
 
 it("switches a native member to a managed session using an explicit isolated target", async () => {

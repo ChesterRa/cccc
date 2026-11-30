@@ -12,6 +12,8 @@ import {
 interface DeliveryTabProps {
   isDark: boolean;
   busy: boolean;
+  /** The fields differ from the saved Group settings. */
+  dirty: boolean;
   mailNoticeAfterSeconds: number;
   setMailNoticeAfterSeconds: (v: number) => void;
   mailNoticeIdleAfterSeconds: number;
@@ -22,7 +24,7 @@ interface DeliveryTabProps {
 }
 
 export function DeliveryTab(props: DeliveryTabProps) {
-  const { busy, onSave } = props;
+  const { busy, dirty, onSave } = props;
   const { t } = useTranslation("settings");
   const fields = [
     {
@@ -52,7 +54,14 @@ export function DeliveryTab(props: DeliveryTabProps) {
     <SettingsPage
       title={t("delivery.title")}
       description={t("delivery.description")}
-      footer={<SettingsSaveBar label={t("delivery.saveDelivery")} busy={busy} onSave={onSave} />}
+      footer={
+        <SettingsSaveBar
+          label={t("delivery.saveDelivery")}
+          busy={busy}
+          disabled={!dirty}
+          onSave={onSave}
+        />
+      }
     >
       <SettingsCard>
         {fields.map((field) => (

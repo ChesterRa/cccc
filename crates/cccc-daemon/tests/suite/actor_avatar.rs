@@ -55,6 +55,9 @@ fn actor(f: &Fixture, id: &str) -> cccc_contracts::Actor {
 #[test]
 fn a_member_sets_its_own_badge_and_the_missing_parts_come_from_it() {
     let f = fixture();
+    let ping = ok(&f.home, "ping", json!({}));
+    assert_eq!(ping.result["capabilities"]["actor_avatar_update"], true);
+
     let set = ok(
         &f.home,
         "actor_avatar_update",

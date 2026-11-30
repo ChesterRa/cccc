@@ -7,13 +7,15 @@ import { SettingsCard, SettingsPage, SettingsRow, SettingsSaveBar } from "./Sett
 interface MessagingTabProps {
   isDark: boolean;
   busy: boolean;
+  /** The choice differs from the saved Group settings. */
+  dirty: boolean;
   defaultSendTo: "foreman" | "broadcast";
   setDefaultSendTo: (v: "foreman" | "broadcast") => void;
   onSave: () => void;
 }
 
 export function MessagingTab(props: MessagingTabProps) {
-  const { busy, defaultSendTo, setDefaultSendTo, onSave } = props;
+  const { busy, dirty, defaultSendTo, setDefaultSendTo, onSave } = props;
   const { t } = useTranslation("settings");
   const labelId = useId();
 
@@ -21,7 +23,14 @@ export function MessagingTab(props: MessagingTabProps) {
     <SettingsPage
       title={t("messaging.title")}
       description={t("messaging.description")}
-      footer={<SettingsSaveBar label={t("messaging.saveMessaging")} busy={busy} onSave={onSave} />}
+      footer={
+        <SettingsSaveBar
+          label={t("messaging.saveMessaging")}
+          busy={busy}
+          disabled={!dirty}
+          onSave={onSave}
+        />
+      }
     >
       <SettingsCard
         title={t("messaging.defaultRecipient")}

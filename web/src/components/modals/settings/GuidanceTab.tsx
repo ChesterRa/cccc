@@ -56,6 +56,8 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
   const [err, setErr] = useState("");
   const [hint, setHint] = useState("");
   const [prompts, setPrompts] = useState<Record<PromptKind, PromptInfo> | null>(null);
+  // What the daemon last returned for each prompt: Save and Discard act only on a change.
+  const [savedContent, setSavedContent] = useState<Record<PromptKind, string> | null>(null);
   const [actors, setActors] = useState<Actor[]>([]);
   const [expandedKind, setExpandedKind] = useState<PromptKind | null>(null);
   const [helpViewMode, setHelpViewMode] = useState<HelpViewMode>("structured");
@@ -129,6 +131,7 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
       }
       const nextActors = actorsResp.ok ? actorsResp.result?.actors || [] : [];
       setPrompts({ preamble: p, help: h });
+      setSavedContent({ preamble: String(p.content || ""), help: String(h.content || "") });
       setActors(nextActors);
       syncHelpState(String(h.content || ""));
       setHelpTouchedRaw(false);
@@ -148,6 +151,7 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
   useEffect(() => {
     const visit = groupVisit.current;
     setPrompts(null);
+    setSavedContent(null);
     setActors([]);
     setHelpStructured(EMPTY_HELP);
     setHelpTouchedRaw(false);
@@ -217,6 +221,9 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
   const acceptSavedPrompt = (kind: PromptKind, saved: PromptInfo, submitted: string) => {
     if (liveDraft.current.groupId !== groupId) return;
     const editedWhileSaving = liveDraft.current.prompts?.[kind].content !== submitted;
+    setSavedContent((current) =>
+      current ? { ...current, [kind]: String(saved.content || "") } : current,
+    );
     setPrompts((current) =>
       current
         ? {
@@ -340,8 +347,25 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
     );
   };
 
+  const promptDirty = (kind: PromptKind) =>
+    Boolean(prompts && savedContent && (prompts[kind].content || "") !== savedContent[kind]);
+
+  // Put back this prompt's saved text; the other prompt keeps its draft.
+  const discardPrompt = (kind: PromptKind) => {
+    if (!savedContent) return;
+    if (kind === "help") {
+      setPromptContent("help", savedContent.help);
+      syncHelpState(savedContent.help);
+      setHelpTouchedRaw(false);
+      setHelpChangedBlocks([]);
+      return;
+    }
+    setPromptContent(kind, savedContent[kind]);
+  };
+
   const renderPromptActions = (kind: PromptKind, expanded: boolean) => {
     const source = kind === "help" ? helpSource : preambleSource;
+    const dirty = promptDirty(kind);
     const handleSave = kind === "help" ? () => void saveHelp() : () => void savePrompt("preamble");
     return (
       <>
@@ -368,8 +392,8 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
         <button
           type="button"
           className={secondaryButtonClass("sm")}
-          onClick={() => void load()}
-          disabled={busy}
+          onClick={() => discardPrompt(kind)}
+          disabled={busy || !dirty}
           title={t("guidance.discardChanges")}
         >
           {t("guidance.discardChanges")}
@@ -378,7 +402,7 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
           type="button"
           className={primaryButtonClass(busy)}
           onClick={handleSave}
-          disabled={busy}
+          disabled={busy || !dirty}
         >
           {t("common:save")}
         </button>

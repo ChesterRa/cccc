@@ -157,7 +157,7 @@ const revealFolded = async () => {
   const folded = [...document.querySelectorAll<HTMLButtonElement>("button")].filter(
     (node) =>
       !node.disabled &&
-      !node.closest("[hidden]") &&
+      !node.closest("[hidden],.hidden") &&
       (node.textContent === "workingDirectoryChange" ||
         (node.getAttribute("aria-expanded") === "false" &&
           node.textContent?.startsWith("sectionAdvanced"))),
@@ -254,18 +254,34 @@ it("does not silently retarget a removed selection to the remaining Group direct
   expect(create().disabled).toBe(false);
 });
 
+it("groups create's command, connection, and environment settings under one Launch tab", async () => {
+  await renderModal();
+  await act(async () => advancedDisclosure().click());
+  const panel = () => document.getElementById(advancedDisclosure().getAttribute("aria-controls")!)!;
+  const tabLabels = () =>
+    [...panel().querySelectorAll('[role="tab"]')].map((node) => node.textContent);
+  expect(tabLabels()).toEqual(["launchSection", "capabilitiesSection", "profileToolsSection"]);
+  expect(panel().textContent).toContain("commandSection");
+  expect(panel().textContent).toContain("secretsSection");
+  expect(panel().textContent).not.toContain("runtimeSetupSection");
+
+  props = { ...props, runtime: "custom" };
+  await renderModal();
+  expect(tabLabels()).toEqual(["launchSection", "capabilitiesSection", "profileToolsSection"]);
+  expect(panel().textContent).toContain("runtimeSetupSection");
+  expect(panel().textContent).toContain("secretsSection");
+});
+
 it("keeps create's staged changes when folded and starts a new visit on the main form", async () => {
   await renderModal();
   const panel = () => document.getElementById(advancedDisclosure().getAttribute("aria-controls")!)!;
   expect(advancedDisclosure().textContent).toBe("sectionAdvanced");
   expect(panel().hidden).toBe(true);
-  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
-    "runtimeSwitch.managed",
-  );
+  expect(button("runtimeSwitch.managed")?.getAttribute("aria-pressed")).toBe("true");
 
   await act(async () => advancedDisclosure().click());
   expect(panel().hidden).toBe(false);
-  await act(async () => button("secretsSection")!.click());
+  expect(button("launchSection")?.getAttribute("aria-selected")).toBe("true");
   const environment = panel().querySelector("textarea")!;
   props = { ...props, secretsSetText: "FIXTURE_KEY=synthetic" };
   await renderModal();
@@ -285,9 +301,7 @@ it("keeps create's staged changes when folded and starts a new visit on the main
 
   expect(advancedDisclosure().textContent).toBe("sectionAdvanced");
   expect(panel().hidden).toBe(true);
-  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
-    "runtimeSwitch.managed",
-  );
+  expect(button("runtimeSwitch.managed")?.getAttribute("aria-pressed")).toBe("true");
 });
 
 it("labels the next launch directory before and after closing without saving a new pin", async () => {
@@ -307,7 +321,7 @@ it("labels the next launch directory before and after closing without saving a n
 
 const button = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (node) => node.textContent === label && !node.closest("[hidden]"),
+    (node) => node.textContent === label && !node.closest("[hidden],.hidden"),
   );
 
 async function stageFixtureSecret() {
@@ -348,9 +362,13 @@ it("opens the existing-session page for the fixed Group without mounting a secon
     useGroupStore.setState({ groups: [{ group_id: "g_a", title: "Group A" }] });
     props = { ...props, groupId: "g_a" };
     await render();
-    expect(button("runtimeSwitch.native")).toBeUndefined();
+    expect(button("runtimeSwitch.native")).toBeDefined();
     expect(fetch).not.toHaveBeenCalled();
-    await act(async () => button("layout:localSessions.existingSessionsTab")!.click());
+    await act(async () => {
+      button("runtimeSwitch.native")!.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.activeElement).toBe(button("runtimeSwitch.native"));
     expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(fetch.mock.calls.map(([path]) => path)).toContain("/api/v1/groups/g_a/actors");
     expect(button("addAgent")).toBeUndefined();
@@ -360,10 +378,15 @@ it("opens the existing-session page for the fixed Group without mounting a secon
         .click(),
     );
     await act(async () => button("localSessions.addDevice")!.click());
-    expect(button("runtimeSwitch.managed")).toBeUndefined();
+    expect(
+      [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+        (node) => node.textContent === "runtimeSwitch.managed" && node.closest(".hidden"),
+      ),
+    ).toBeTruthy();
     expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     await act(async () => button("sessionNodes.backToSessionList")!.click());
     expect(button("runtimeSwitch.managed")).toBeDefined();
+    expect(button("runtimeSwitch.managed")?.closest(".hidden")).toBeNull();
     expect(props.onCreate).not.toHaveBeenCalled();
   } finally {
     useUIStore.setState({ isWebAdmin, webReadOnly });
@@ -382,10 +405,10 @@ it.each([
     useUIStore.setState(access);
     props = { ...props, groupId: "g_a", initialExistingSessions: true };
     await render();
-    const tab = button("layout:localSessions.existingSessionsTab")!;
-    expect(tab.getAttribute("aria-disabled")).toBe("true");
+    const tab = button("runtimeSwitch.native")!;
+    expect(tab.disabled).toBe(true);
     await act(async () => tab.click());
-    expect(tab.getAttribute("aria-selected")).toBe("false");
+    expect(tab.getAttribute("aria-pressed")).toBe("false");
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     useUIStore.setState({ isWebAdmin, webReadOnly });
@@ -1484,7 +1507,7 @@ it.each(["use", "keep", "fail"] as const)(
         mutations.find((item) => item.path === "/api/v1/groups/g_a/actors/managed")?.body,
       ).toMatchObject({ profile_id: "saved-profile" });
     } else {
-      await act(async () => button("secretsSection")!.click());
+      await act(async () => button("launchSection")!.click());
       expect(host.textContent).toContain("SYNTHETIC_KEY");
     }
   },
