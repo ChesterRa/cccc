@@ -333,14 +333,7 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
         label={t("common:status")}
         help={path ? <span className="font-mono break-all">{path}</span> : undefined}
       >
-        <span
-          className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${
-            source === "home"
-              ? "border-[var(--color-text-primary)]/20 text-[var(--color-text-primary)]"
-              : "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-secondary)]"
-          }`}
-          data-guidance-source={source}
-        >
+        <span className="text-xs" data-guidance-source={source} data-status-label>
           {source === "home" ? t("guidance.overrideBadge") : t("guidance.builtinBadge")}
         </span>
       </SettingsRow>
@@ -577,7 +570,7 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
             <>
               {selectedHelpScopeItem.hint}
               {selectedHelpScopeItem.roleLabel ? (
-                <span className="ml-2 inline-flex rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-1.5 text-[10px] text-[var(--color-text-secondary)]">
+                <span className="ml-2 text-[10px]" data-status-label>
                   {selectedHelpScopeItem.roleLabel}
                 </span>
               ) : null}

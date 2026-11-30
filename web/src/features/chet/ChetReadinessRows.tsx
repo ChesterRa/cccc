@@ -60,9 +60,16 @@ export function ChetReadinessRows({
             </dt>
             <dd
               className={`inline min-w-0 break-words sm:block ${
-                problem ? "text-amber-700 dark:text-amber-300" : "text-[var(--color-text-muted)]"
+                problem ? "text-[var(--color-text-primary)]" : "text-[var(--color-text-muted)]"
               }`}
             >
+              {problem ? (
+                <span
+                  aria-hidden="true"
+                  data-status-dot="attention"
+                  className="mr-2 inline-block h-1.5 w-1.5 align-middle"
+                />
+              ) : null}
               {problem || t("codexVoiceReadinessOk")}
               {dismissible ? (
                 <IconButton

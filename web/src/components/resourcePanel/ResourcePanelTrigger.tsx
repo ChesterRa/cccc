@@ -51,7 +51,7 @@ export function ResourcePanelTrigger({
       )}
     >
       <LcdIcon icon={AppWindow} glyph="app-windows" className="h-[18px] w-[18px]" />
-      <span>{open}</span>
+      {open > 0 ? <span>{open}</span> : null}
     </button>
   );
 }

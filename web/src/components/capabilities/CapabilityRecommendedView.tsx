@@ -264,14 +264,13 @@ export function CapabilityRecommendedView(props: {
       </div>
       {props.attentionItems.length ? (
         <section
-          className="mx-3 mb-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 sm:mx-4 lg:mx-6"
+          className="mx-3 mb-2 py-1 sm:mx-4 lg:mx-6"
           data-capability-attention
           aria-label={t("capabilityCenter.attention.title")}
         >
-          <h2
-            className="text-sm font-semibold text-amber-800 dark:text-amber-200"
-            data-status-tone="warning"
-          >
+          {/* A note, not a coloured box: the heading is ink and each row's setup mark
+              carries the tone. */}
+          <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">
             {t("capabilityCenter.attention.title")}
           </h2>
           <div className="mt-1.5 grid gap-1">
@@ -291,10 +290,7 @@ export function CapabilityRecommendedView(props: {
                   <span className="shrink-0 text-xs text-[var(--color-text-secondary)]">
                     {capabilityCenterTypeLabel(capabilityCenterType(item))}
                   </span>
-                  <span
-                    className="shrink-0 text-xs font-medium text-amber-800 dark:text-amber-200"
-                    data-status-tone="warning"
-                  >
+                  <span className="shrink-0 text-xs font-medium text-[var(--color-text-primary)]">
                     {t("capabilityCenter.attention.open")}
                   </span>
                 </button>

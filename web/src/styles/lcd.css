@@ -96,7 +96,9 @@
   --lcd-sidebar-texture: radial-gradient(rgba(23, 22, 18, 0.11) 0.7px, transparent 0.9px);
   /* The line between messages. */
   --lcd-sep: #cbc8c1;
-  --lcd-wait: #8f2f0f;
+  /* Waiting is amber-brown, the amber avatar plate's value, so it stays apart from
+     danger's rust as amber and salmon do in the dark theme. */
+  --lcd-wait: #785214;
   --lcd-on-wait: #f7f5f0;
   --lcd-danger: #7e2f18;
   --lcd-link: #164a63;
@@ -337,25 +339,19 @@
 
 /* Status colours describe meaning rather than remapping palette shades,
    which can otherwise turn a foreground and its background into the same colour. */
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  :is([data-status-tone="error"], [data-settings-notice="error"], .destructive-key) {
+:root[data-ui-style="lcd"] [data-lcd-scope] :is([data-status-tone="error"], .destructive-key) {
   border-color: var(--lcd-danger);
   background-color: transparent;
   color: var(--lcd-danger);
 }
 
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  :is([data-status-tone="warning"], [data-settings-notice="warning"]) {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-status-tone="warning"] {
   border-color: var(--lcd-wait);
   background-color: transparent;
   color: var(--lcd-wait);
 }
 
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  :is([data-status-tone="info"], [data-settings-notice="info"]) {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-status-tone="info"] {
   border-color: var(--lcd-link);
   background-color: transparent;
   color: var(--lcd-link);
@@ -395,11 +391,16 @@
   }
 }
 
-/* A message that did not reach a member keeps its outcome under the message, but as a
-   small danger mark and quiet text rather than a red framed key: it is status, not an
-   action, and it repeats under every message to a stopped member. The full reason stays
-   in the tip, and the line still opens the delivery details. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-delivery-failed] {
+/* Status is quiet text, not a key: a frame says "press or type here" (design language,
+   borders). A message that did not reach a member keeps its outcome under the message as
+   a small danger mark and quiet text rather than a red framed key, since it repeats under
+   every message to a stopped member; the full reason stays in the tip, and the line still
+   opens the delivery details. A status label (data-status-label) and a member's role
+   (data-role-badge) read the same way; a state that needs attention puts a data-status-dot
+   (attention or failed) before its words. */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  :is([data-delivery-failed], [data-status-label], [data-role-badge]) {
   padding-inline: 0;
   border-color: transparent;
   background-color: transparent;
@@ -421,6 +422,16 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+}
+
+/* A settings notice is a line of ink words, not a coloured box: a warning or an error
+   puts a small mark of its tone before them (a data-status-dot), so only the mark carries
+   the colour. The action stays beside the words. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-notice] {
+  padding-inline: 0;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--lcd-ink);
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-card="danger"] {
@@ -1132,7 +1143,7 @@
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] .mermaid-error {
-  color: var(--lcd-wait);
+  color: var(--lcd-danger);
 }
 
 /* "Copied" is confirmed by its words, not by the classic green. */
@@ -2549,24 +2560,28 @@
   background: var(--lcd-rule);
 }
 
-/* The capability center page reads like Settings: its sections are a list in ink, the
-   open one in reverse, and a chosen filter or toggle is reversed too. The item shown in
-   the details is shaded in the table and ringed in ink as a card. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-capability-nav] button {
+/* The capability center page reads like Settings: its sections are a list in ink, and
+   the open one is the current location (design language: selection role 2), a leading
+   ink rule on raised paper as in the Settings nav. On the phone the sections are
+   underline tabs and keep their own underline. A chosen filter or toggle is pressed,
+   so it is reversed. The item shown in the details is shaded in the table and ringed in
+   ink as a card. */
+:root[data-ui-style="lcd"] [data-lcd-scope] nav[data-capability-nav] button {
   border-color: var(--lcd-rule-strong);
   color: var(--lcd-ink);
   transition: none;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-capability-nav] button[aria-current="page"],
+:root[data-ui-style="lcd"] [data-lcd-scope] nav[data-capability-nav] button[aria-current="page"] {
+  background: var(--lcd-raised);
+  color: var(--lcd-ink);
+  box-shadow: inset 3px 0 0 var(--lcd-ink);
+}
+
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-capability-center] button[aria-pressed="true"] {
   border-color: var(--lcd-sel-bg);
   background: var(--lcd-sel-bg);
   color: var(--lcd-sel-fg);
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-capability-nav] button[aria-current="page"] * {
-  color: inherit;
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-capability-center] [aria-current="true"] {

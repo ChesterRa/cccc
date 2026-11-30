@@ -1007,6 +1007,11 @@ export function CapabilitiesTab({
     );
   };
 
+  const showProposalSummary =
+    selfEvolvingSurface ||
+    selfProposedCandidates.length > 0 ||
+    selfProposedGroupSections.length > 0;
+
   return (
     <div className="space-y-5">
       {!selfEvolvingSurface ? (
@@ -1107,34 +1112,36 @@ export function CapabilitiesTab({
           </div>
         </div>
         <div className={settingsWorkspaceBodyClass}>
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className={settingsWorkspacePanelClass(_isDark)}>
-              <div className="text-[0.625rem] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
-                {t(
-                  selfEvolvingSurface
-                    ? "capabilities.selfEvolvingGroupCount"
-                    : "capabilities.selfProposedGenerated",
-                )}
+          {showProposalSummary ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className={settingsWorkspacePanelClass(_isDark)}>
+                <div className="text-[0.625rem] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
+                  {t(
+                    selfEvolvingSurface
+                      ? "capabilities.selfEvolvingGroupCount"
+                      : "capabilities.selfProposedGenerated",
+                  )}
+                </div>
+                <div className="mt-1 text-lg font-semibold text-[var(--color-text-primary)]">
+                  {selfProposedCandidates.length}
+                </div>
               </div>
-              <div className="mt-1 text-lg font-semibold text-[var(--color-text-primary)]">
-                {selfProposedCandidates.length}
+              <div className={settingsWorkspacePanelClass(_isDark)}>
+                <div className="text-[0.625rem] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
+                  {t(
+                    selfEvolvingSurface
+                      ? "capabilities.selfProposedSource"
+                      : "capabilities.selfProposedGroups",
+                  )}
+                </div>
+                <div
+                  className={`${selfEvolvingSurface ? "text-sm font-mono" : "text-lg font-semibold"} mt-1 text-[var(--color-text-primary)]`}
+                >
+                  {selfEvolvingSurface ? SELF_PROPOSED_SOURCE_ID : selfProposedGroupSections.length}
+                </div>
               </div>
             </div>
-            <div className={settingsWorkspacePanelClass(_isDark)}>
-              <div className="text-[0.625rem] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
-                {t(
-                  selfEvolvingSurface
-                    ? "capabilities.selfProposedSource"
-                    : "capabilities.selfProposedGroups",
-                )}
-              </div>
-              <div
-                className={`${selfEvolvingSurface ? "text-sm font-mono" : "text-lg font-semibold"} mt-1 text-[var(--color-text-primary)]`}
-              >
-                {selfEvolvingSurface ? SELF_PROPOSED_SOURCE_ID : selfProposedGroupSections.length}
-              </div>
-            </div>
-          </div>
+          ) : null}
           {selfEvolvingSurface ? (
             <div className="space-y-3">
               {selfProposedCandidates.map((row) => {

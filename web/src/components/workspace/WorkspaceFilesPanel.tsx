@@ -224,52 +224,53 @@ function FilesPanel({
         ) : (
           <>
             {actions.controls}
-            <form
-              className="flex shrink-0 gap-1 border-b border-[var(--glass-border-subtle)] p-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const path = workspaceRelativePath(pathInput, files.rootPath);
-                if (path === null) {
-                  setPathError(
-                    t("workspacePathInvalid", {
-                      defaultValue: "Enter a file or folder path inside this workspace.",
-                    }),
-                  );
-                  return;
-                }
-                setPathError("");
-                void files.locatePath(path);
-              }}
-            >
-              <input
-                type="text"
-                value={pathInput}
-                onChange={(event) => {
-                  setPathInput(event.target.value);
+            {files.scopeAvailable ? (
+              <form
+                className="flex shrink-0 gap-1 border-b border-[var(--glass-border-subtle)] p-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const path = workspaceRelativePath(pathInput, files.rootPath);
+                  if (path === null) {
+                    setPathError(
+                      t("workspacePathInvalid", {
+                        defaultValue: "Enter a file or folder path inside this workspace.",
+                      }),
+                    );
+                    return;
+                  }
                   setPathError("");
+                  void files.locatePath(path);
                 }}
-                aria-label={t("workspaceOpenPath", { defaultValue: "Go to file or folder" })}
-                placeholder={t("workspaceOpenPath", { defaultValue: "Go to file or folder" })}
-                disabled={!files.scopeAvailable}
-                className="min-w-0 flex-1 rounded-md border border-[var(--glass-border-subtle)] bg-transparent px-2 py-1 text-xs outline-none focus:border-[var(--color-border-focus)]"
-              />
-              <SidePanelButton
-                type="submit"
-                title={t("workspaceOpenFile", { defaultValue: "Go" })}
-                disabled={!files.scopeAvailable || !pathInput.trim()}
-                aria-busy={files.pathLoading || files.fileLoading}
               >
-                <LcdIcon icon={ArrowRight} glyph="arrow-right" />
-              </SidePanelButton>
-            </form>
-            {(pathError || files.pathError) && (
+                <input
+                  type="text"
+                  value={pathInput}
+                  onChange={(event) => {
+                    setPathInput(event.target.value);
+                    setPathError("");
+                  }}
+                  aria-label={t("workspaceOpenPath", { defaultValue: "Go to file or folder" })}
+                  placeholder={t("workspaceOpenPath", { defaultValue: "Go to file or folder" })}
+                  className="min-w-0 flex-1 rounded-md border border-[var(--glass-border-subtle)] bg-transparent px-2 py-1 text-xs outline-none focus:border-[var(--color-border-focus)]"
+                />
+                <SidePanelButton
+                  type="submit"
+                  title={t("workspaceOpenFile", { defaultValue: "Go" })}
+                  disabled={!pathInput.trim()}
+                  aria-busy={files.pathLoading || files.fileLoading}
+                >
+                  <LcdIcon icon={ArrowRight} glyph="arrow-right" />
+                </SidePanelButton>
+              </form>
+            ) : null}
+            {files.scopeAvailable && (pathError || files.pathError) ? (
               <p role="alert" className="px-3 py-2 text-xs text-rose-600" data-status-tone="error">
                 {pathError ||
                   (files.missingPath
                     ? t("workspacePathNotFound", { path: files.missingPath })
                     : files.pathError)}
               </p>
-            )}
+            ) : null}
 
             {/* With no open viewer, read errors belong next to the tree. */}
             {!files.file && files.fileError ? (

@@ -281,7 +281,9 @@ export function SettingsSaveBar({
   );
 }
 
-/** A boxed note inside a page: a migration warning, a failure, or guidance that needs to stand out. */
+/** A note inside a page: a migration warning, a failure, or guidance that needs to stand
+ * out. It is one line of words, not a box; a warning or a failure puts a small mark of its
+ * tone before them. */
 export function SettingsNotice({
   tone = "info",
   action,
@@ -296,16 +298,18 @@ export function SettingsNotice({
     <div
       role={tone === "error" ? "alert" : undefined}
       data-settings-notice={tone}
-      className={classNames(
-        "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-[10px] border px-3.5 py-2.5 text-[13px] leading-5",
-        tone === "error"
-          ? "border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-          : tone === "warning"
-            ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200"
-            : "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-secondary)]",
-      )}
+      className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 py-0.5 text-[13px] leading-5 text-[var(--color-text-primary)]"
     >
-      <div className="min-w-0 flex-1 basis-60">{children}</div>
+      <div className="flex min-w-0 flex-1 basis-60 items-start gap-2">
+        {tone === "info" ? null : (
+          <span
+            aria-hidden="true"
+            data-status-dot={tone === "error" ? "failed" : "attention"}
+            className="mt-[7px] h-1.5 w-1.5 shrink-0"
+          />
+        )}
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
       {action ? (
         <div className="flex max-w-full shrink-0 flex-wrap gap-2 [&_button]:h-8 [&_button]:min-h-8 [&_button]:px-3 [&_button]:py-0 [&_button]:text-[13px]">
           {action}

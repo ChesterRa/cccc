@@ -108,7 +108,7 @@ export function ActorProfilesTab({
   const groups = useGroupStore((s) => s.groups);
   const refreshGroups = useGroupStore((s) => s.refreshGroups);
   const refreshActors = useGroupStore((s) => s.refreshActors);
-  const [profiles, setProfiles] = useState<ActorProfile[]>([]);
+  const [profiles, setProfiles] = useState<ActorProfile[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [query, setQuery] = useState("");
@@ -145,6 +145,7 @@ export function ActorProfilesTab({
   );
 
   const filtered = useMemo(() => {
+    if (!profiles) return [];
     const q = query.trim().toLowerCase();
     if (!q) return profiles;
     return profiles.filter((item) => {
@@ -158,7 +159,7 @@ export function ActorProfilesTab({
   const duplicateSourceLabel = useMemo(() => {
     const sourceId = duplicateSourceProfileId.trim();
     if (!sourceId) return "";
-    const profile = profiles.find((item) => String(item.id || "").trim() === sourceId);
+    const profile = profiles?.find((item) => String(item.id || "").trim() === sourceId);
     if (!profile) return sourceId;
     return String(profile.name || profile.id || sourceId).trim() || sourceId;
   }, [duplicateSourceProfileId, profiles]);
@@ -503,7 +504,7 @@ export function ActorProfilesTab({
       const session = await ensureSessionContext(isCurrent);
       if (!isCurrent()) return;
       if (isMyScope && !(session?.signedIn && session.userId)) {
-        setProfiles([]);
+        setProfiles(null);
         setErr(t("actorProfiles.myProfilesLoginRequired"));
         return;
       }
@@ -582,7 +583,7 @@ export function ActorProfilesTab({
     if (scopeChanged) {
       listVisit.current += 1;
       usageVisit.current += 1;
-      setProfiles([]);
+      setProfiles(null);
       setErr("");
       setBusy(false);
       setUsageBusyProfileId("");
@@ -964,6 +965,15 @@ export function ActorProfilesTab({
   }, [editorRequest]);
   if (editorOnly) return editorModal ? <BodyPortal>{editorModal}</BodyPortal> : null;
 
+  const hasProfiles = (profiles?.length ?? 0) > 0;
+  const isEmptyLibrary = profiles?.length === 0 && !busy && !err;
+  const noSearchResults = hasProfiles && filtered.length === 0 && !busy && !err;
+  const newProfile = (
+    <button type="button" className={primaryButtonClass(false)} onClick={openNew}>
+      {t("actorProfiles.newProfile")}
+    </button>
+  );
+
   return (
     <div className="space-y-5">
       <section className={settingsWorkspaceShellClass(isDark)}>
@@ -975,16 +985,16 @@ export function ActorProfilesTab({
             >
               {isMyScope ? t("settings:tabs.myProfiles") : t("settings:tabs.actorProfiles")}
             </h3>
-            <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-              {isMyScope
-                ? t("actorProfiles.myProfilesLoginRequired")
-                : t("actorProfiles.description")}
-            </p>
+            {!isEmptyLibrary ? (
+              <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+                {isMyScope
+                  ? t("actorProfiles.myProfilesLoginRequired")
+                  : t("actorProfiles.description")}
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button className={primaryButtonClass(false)} onClick={openNew}>
-              {t("actorProfiles.newProfile")}
-            </button>
+            {!isEmptyLibrary ? newProfile : null}
             <button
               className={secondaryButtonClass("sm")}
               onClick={() => void loadProfiles()}
@@ -1005,8 +1015,8 @@ export function ActorProfilesTab({
             </div>
           ) : null}
 
-          <div className="min-w-0">
-            <div className="grid gap-3 lg:grid-cols-[minmax(0,320px)_1fr] lg:items-end">
+          {hasProfiles ? (
+            <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,320px)_1fr] lg:items-end">
               <div>
                 <label className={labelClass()}>{t("common:search")}</label>
                 <input
@@ -1022,7 +1032,7 @@ export function ActorProfilesTab({
                   : t("actorProfiles.usageCount", { count: filtered.length })}
               </div>
             </div>
-          </div>
+          ) : null}
 
           <div className="space-y-3">
             {filtered.map((profile) => (
@@ -1088,12 +1098,18 @@ export function ActorProfilesTab({
                 </div>
               </div>
             ))}
-            {!busy && filtered.length === 0 ? (
-              <div className={settingsWorkspacePanelClass(isDark)}>
-                <div className="text-sm text-[var(--color-text-muted)]">
+            {isEmptyLibrary ? (
+              <div>
+                <h4 className="text-base font-medium text-[var(--color-text-primary)]">
                   {t("actorProfiles.empty")}
-                </div>
+                </h4>
+                <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+                  {t("actorProfiles.description")}
+                </p>
+                <div className="mt-3">{newProfile}</div>
               </div>
+            ) : noSearchResults ? (
+              <p className="text-sm text-[var(--color-text-muted)]">{t("common:noResults")}</p>
             ) : null}
           </div>
         </div>

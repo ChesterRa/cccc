@@ -141,6 +141,20 @@ it("distinguishes native, ACP and RPC Profiles in the management list", async ()
   expect(host.textContent).toContain("Kimi Code · ACP");
   expect(host.textContent).toContain("Pi · RPC");
 });
+it("shows how to create a first Profile and leaves search available for a nonempty library", async () => {
+  await act(async () => root.render(<ActorProfilesTab isDark={false} isActive scope="global" />));
+  const search = () => host.querySelector('input[placeholder="actorProfiles.searchPlaceholder"]');
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((item) => item.textContent === label);
+  expect(host.textContent).toContain("actorProfiles.empty");
+  expect(button("actorProfiles.newProfile")).toBeDefined();
+  expect(search()).toBeNull();
+
+  fixture.profiles.mockResolvedValue({ ok: true, result: { profiles: [profile("existing")] } });
+  await act(async () => button("actorProfiles.refresh")?.click());
+  expect(host.textContent).not.toContain("actorProfiles.empty");
+  expect(search()).not.toBeNull();
+});
 it.each([
   ["pi", undefined, "default"],
   ["kimi", "acp", "acp"],

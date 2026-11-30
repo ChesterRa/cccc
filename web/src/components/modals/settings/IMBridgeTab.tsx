@@ -537,10 +537,7 @@ export function IMBridgeTab({
 
           {/* Configuration */}
           <div className={settingsWorkspaceSectionClass}>
-            <div>
-              <div className={sectionTitleClass}>{t("imBridge.platform")}</div>
-            </div>
-            <div className="mt-4 space-y-3">
+            <div className="space-y-3">
               <div>
                 <label className={labelClass()}>{t("imBridge.platform")}</label>
                 <SelectCombobox
@@ -775,8 +772,8 @@ export function IMBridgeTab({
                           {t("imBridge.weixinLoginTitle")}
                         </div>
                         <div
-                          className="mt-2 inline-flex rounded-full border border-emerald-500/15 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)]"
-                          data-status-tone="ok"
+                          className="mt-2 inline-flex items-center gap-1 text-xs"
+                          data-status-label
                         >
                           {t("imBridge.weixinLoginStatus")}: {getWeixinStatusLabel()}
                         </div>

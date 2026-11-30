@@ -333,7 +333,10 @@ describe("ActorProfilesTab async ownership fencing", () => {
   );
 
   it("renders distinct page description, search label, and search placeholder for global profiles", async () => {
-    mocks.listProfiles.mockResolvedValue({ ok: true, result: { profiles: [] } });
+    mocks.listProfiles.mockResolvedValue({
+      ok: true,
+      result: { profiles: [makeProfile("p-1", "Profile One")] },
+    });
     await renderTab("global");
     expect(host.textContent).toContain("actorProfiles.description");
     const label = host.querySelector("label");

@@ -277,7 +277,9 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
     expect(host.textContent).toContain("Existing repository instructions");
     expect(host.textContent).toContain("/a/AGENTS.md");
     expect(host.textContent).toContain("saving does not reload running sessions");
-    expect(host.textContent).not.toContain("No AGENTS.md in this workspace.");
+    expect(host.textContent).not.toContain(
+      "This workspace has no repository instructions file yet.",
+    );
   });
 
   it.each([false, true])(
@@ -290,9 +292,12 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
       await renderModal();
       await clickButton("AGENTS.md");
       expect(host.textContent).toContain(
-        exists ? "AGENTS.md is empty." : "No AGENTS.md in this workspace.",
+        exists
+          ? "Add repository instructions to this empty file."
+          : "This workspace has no repository instructions file yet.",
       );
       await clickButton(exists ? "Edit" : "Create");
+      expect(host.textContent).toContain("saving does not reload running sessions");
       const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="AGENTS.md"]')!;
       expect(editor.value).toBe("");
       await act(async () => {
@@ -504,8 +509,7 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
   });
 
   it("explains a group without a project folder once, without the raw error or a retry loop", async () => {
-    const noFolder =
-      "This group has no project folder yet, so it has no AGENTS.md. Attach a project folder to create one.";
+    const noFolder = "Attach a project folder before creating its repository instructions file.";
     const calls: string[] = [];
     mocks.apiJson.mockImplementation(async (path: string) => {
       calls.push(path);
@@ -523,10 +527,15 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
     expect(calls).toHaveLength(1);
     expect(panel().textContent).toContain(noFolder);
     expect(panel().textContent).not.toContain("group has no scope");
-    expect(panel().textContent).not.toContain("No AGENTS.md in this workspace.");
+    expect(panel().textContent).not.toContain(
+      "This workspace has no repository instructions file yet.",
+    );
     expect(
       [...panel().querySelectorAll("button")].map((button) => button.textContent),
     ).not.toContain("Create");
+    expect(
+      [...panel().querySelectorAll("button")].map((button) => button.textContent),
+    ).not.toContain("Expand");
     // Coming back to the tab checks again, as after any failed read.
     await clickTab("Tasks");
     await clickTab("AGENTS.md");
@@ -549,6 +558,6 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
     await clickTab("AGENTS.md");
     const panel = host.querySelector('[role="tabpanel"]:not([hidden])')!;
     expect(panel.textContent).toContain("Permission denied");
-    expect(panel.textContent).not.toContain("This group has no project folder yet");
+    expect(panel.textContent).not.toContain("Attach a project folder");
   });
 });

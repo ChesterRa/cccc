@@ -16,8 +16,8 @@ import {
 import { getVoiceDocumentRefLabel } from "../../utils/voiceDocumentRefs";
 import { FileIcon } from "../Icons";
 
-// The state is a word in a frame. The waiting colour marks a task waiting on the user and
-// the danger colour a blocked one; finished tasks step back.
+// The state is a quiet label; only states that need the user carry a mark: attention for
+// waiting on the user, danger for blocked. Everything else is dim text alone.
 const TASK_REF_STATE_TONE: Record<TaskRefStateKey, "neutral" | "warning" | "error" | "muted"> = {
   planned: "neutral",
   active: "neutral",
@@ -28,6 +28,10 @@ const TASK_REF_STATE_TONE: Record<TaskRefStateKey, "neutral" | "warning" | "erro
   archived: "muted",
   linked: "neutral",
 };
+
+const TASK_REF_DOT_TONE: Partial<
+  Record<"neutral" | "warning" | "error" | "muted", "attention" | "failed">
+> = { warning: "attention", error: "failed" };
 
 export function MessageReferenceSections({
   event,
@@ -130,9 +134,16 @@ export function MessageReferenceSections({
                 <>
                   <span className="min-w-0 truncate">{chipLabel}</span>
                   <span
-                    className="shrink-0 border px-1.5 py-0.5 text-xs font-semibold leading-none"
-                    data-status-tone={TASK_REF_STATE_TONE[stateKey]}
+                    className="shrink-0 inline-flex items-center gap-1 text-xs leading-none"
+                    data-status-label
                   >
+                    {TASK_REF_DOT_TONE[TASK_REF_STATE_TONE[stateKey]] ? (
+                      <span
+                        aria-hidden="true"
+                        data-status-dot={TASK_REF_DOT_TONE[TASK_REF_STATE_TONE[stateKey]]}
+                        className="h-1.5 w-1.5 flex-none rounded-full"
+                      />
+                    ) : null}
                     {stateLabel}
                   </span>
                 </>

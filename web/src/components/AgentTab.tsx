@@ -97,14 +97,7 @@ function normalizeActorGroupRole(role: unknown): "foreman" | "peer" {
     : "peer";
 }
 
-function actorGroupRoleBadgeClass(role: "foreman" | "peer"): string {
-  return classNames(
-    "shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-medium",
-    role === "foreman"
-      ? "border-amber-500/25 bg-amber-500/12 text-amber-700 dark:text-amber-300"
-      : "border-slate-400/25 bg-slate-500/10 text-slate-600 dark:border-slate-400/20 dark:bg-slate-400/10 dark:text-slate-300",
-  );
-}
+const ACTOR_GROUP_ROLE_BADGE_CLASS = "shrink-0 whitespace-nowrap text-xs font-normal";
 
 interface AgentTabProps {
   actor: Actor;
@@ -954,7 +947,7 @@ export function AgentTab({
                   >
                     {actor.title || actor.id}
                   </span>
-                  <span className={actorGroupRoleBadgeClass(actorGroupRole)} data-role-badge>
+                  <span className={ACTOR_GROUP_ROLE_BADGE_CLASS} data-role-badge>
                     {actorGroupRole === "foreman"
                       ? t("groupRoleForeman", { defaultValue: "Foreman" })
                       : t("groupRolePeer", { defaultValue: "Peer" })}
@@ -1063,7 +1056,7 @@ export function AgentTab({
                     ) : null}
                   </div>
                   {agentState?.updated_at ? (
-                    <div className="shrink-0 rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] px-2 py-0.5 text-xs font-medium leading-4 text-[var(--color-text-tertiary)]">
+                    <div className="shrink-0 text-xs leading-4" data-status-label>
                       {formatTime(agentState.updated_at, i18n?.language)}
                     </div>
                   ) : null}
@@ -1319,7 +1312,7 @@ export function AgentTab({
               ) : null}
             </div>
             {stoppedTerminalLoading || stoppedTerminalOutputText ? (
-              <div className="mt-6 w-full max-w-xl flex-shrink-0 rounded-lg border border-dashed border-[var(--glass-border-subtle)] px-4 py-3 text-sm text-[var(--color-text-secondary)]">
+              <div className="mt-6 w-full max-w-xl flex-shrink-0 text-sm text-[var(--color-text-secondary)]">
                 {stoppedTerminalLoading ? (
                   t("loadingLastTerminalOutput")
                 ) : (

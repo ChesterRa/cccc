@@ -60,13 +60,6 @@
   color: inherit;
 }
 
-/* A role is not a status: the foreman and peer badges are plain framed tags. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-role-badge] {
-  border-color: var(--lcd-rule-strong);
-  background: transparent;
-  color: var(--lcd-ink);
-}
-
 /* Secrets waiting for Save are a draft, not a success: framed in the strong rule, in
    ink. A key marked for removal keeps its strike-through inside a dashed danger frame. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-secret-pending] {

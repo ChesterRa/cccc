@@ -420,8 +420,7 @@ export function CodexVoiceAnalystModal({
         {showReadiness ? (
           <div
             data-codex-voice-readiness
-            data-status-tone="warning"
-            className="flex flex-none flex-wrap items-start gap-x-4 gap-y-2 border-b border-amber-400/25 bg-amber-400/8 px-4 py-2.5 text-sm sm:px-6"
+            className="flex flex-none flex-wrap items-start gap-x-4 gap-y-2 border-b border-[var(--glass-border-subtle)] px-4 py-2.5 text-sm sm:px-6"
           >
             <ChetReadinessRows
               readiness={controller.readiness}

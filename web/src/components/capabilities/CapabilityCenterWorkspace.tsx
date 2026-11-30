@@ -865,7 +865,9 @@ export function CapabilityCenterWorkspace({
                 >
                   <LcdIcon icon={Icon} glyph={item.glyph} size={17} aria-hidden="true" />
                   <span className="min-w-0">
-                    <span className="block text-sm font-medium">{item.label}</span>
+                    <span className={`block text-sm ${active ? "font-semibold" : "font-medium"}`}>
+                      {item.label}
+                    </span>
                     <span className="block truncate text-[11px] text-[var(--color-text-muted)]">
                       {item.hint}
                     </span>

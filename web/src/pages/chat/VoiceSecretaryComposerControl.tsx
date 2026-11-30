@@ -6653,24 +6653,25 @@ export function VoiceSecretaryComposerControl({
                   <div
                     role="status"
                     data-voice-readiness={secretaryIssue?.code}
-                    data-status-tone="warning"
-                    className={classNames(
-                      "mx-4 mt-3 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs leading-5 sm:mx-5",
-                      isDark
-                        ? "border-amber-300/25 bg-amber-400/10 text-amber-100"
-                        : "border-amber-200 bg-amber-50 text-amber-900",
-                    )}
+                    className="mx-4 mt-3 flex shrink-0 flex-wrap items-center gap-2 py-1 text-xs leading-5 text-[var(--color-text-primary)] sm:mx-5"
                   >
-                    <span className="min-w-0 flex-1 break-words">
-                      <span className="font-semibold">{secretaryNotReadyReason}</span>
-                      <span className="opacity-90 max-sm:hidden">
-                        {" · "}
-                        {secretaryIssue && t(`settings:${secretaryIssue.hintKey}`)}
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <span
+                        aria-hidden="true"
+                        data-status-dot="attention"
+                        className="mt-[7px] h-1.5 w-1.5 shrink-0"
+                      />
+                      <span className="min-w-0 flex-1 break-words">
+                        <span className="font-semibold">{secretaryNotReadyReason}</span>
+                        <span className="opacity-90 max-sm:hidden">
+                          {" · "}
+                          {secretaryIssue && t(`settings:${secretaryIssue.hintKey}`)}
+                        </span>
+                        {secretaryReadinessDiagnostic && !executionOpen ? (
+                          <span className="block opacity-75">{secretaryReadinessDiagnostic}</span>
+                        ) : null}
                       </span>
-                      {secretaryReadinessDiagnostic && !executionOpen ? (
-                        <span className="block opacity-75">{secretaryReadinessDiagnostic}</span>
-                      ) : null}
-                    </span>
+                    </div>
                     {canAccessGlobalSettings === true &&
                     (secretaryIssue?.action === "settings" || !executionOpen) ? (
                       <button

@@ -10,6 +10,7 @@ import { LocalSourceManagement } from "../../../features/localSessions/LocalSour
 import { SessionNodesPanel } from "../../../features/localSessions/SessionNodesPanel";
 import { useLocalSessionSources } from "../../../features/localSessions/useLocalSessionSources";
 import { useLocalSourceControls } from "../../../features/localSessions/useLocalSourceControls";
+import { SettingsPage } from "./SettingsKit";
 
 /**
  * Instance-wide management of which running sessions may join groups. Joining itself happens in a
@@ -21,10 +22,7 @@ export function SessionAccessTab({ isActive }: { isActive: boolean }) {
   const management = useLocalSourceControls(directory);
   const busy = management.busy;
   return (
-    <div className="min-w-0 space-y-5">
-      <p className="text-sm leading-relaxed text-[var(--color-text-secondary)]">
-        {t("sessionAccess.intro")}
-      </p>
+    <SettingsPage title={t("settings:tabs.sessionAccess")} description={t("sessionAccess.intro")}>
       <section aria-labelledby="session-access-local" className="min-w-0 space-y-3">
         <h3
           id="session-access-local"
@@ -86,6 +84,6 @@ export function SessionAccessTab({ isActive }: { isActive: boolean }) {
         </h3>
         <SessionNodesPanel mode="settings" active={isActive} />
       </section>
-    </div>
+    </SettingsPage>
   );
 }

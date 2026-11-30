@@ -74,6 +74,7 @@ it("keeps the missing-workspace hint without showing a loading or empty state", 
   await mount({ scopeKey: "", scopeUrl: "" });
   expect(panel().textContent).toContain("Attach a workspace");
   expect(panel().querySelector("code")?.textContent).toMatch(/^cccc attach \. --group \S+$/);
+  expect(panel().querySelector('input[aria-label="Go to file or folder"]')).toBeNull();
   expect(panel().querySelector('[role="status"]')).toBeNull();
   expect(fetchWorkspaceListing).not.toHaveBeenCalled();
 });

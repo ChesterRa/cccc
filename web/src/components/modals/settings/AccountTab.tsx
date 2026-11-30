@@ -30,16 +30,6 @@ interface AccountTabProps {
 
 type AccountViewKind = ReturnType<typeof membershipAccountKind> | "loading" | "unavailable";
 
-function statusClass(kind: AccountViewKind): string {
-  if (kind === "linked") {
-    return "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300";
-  }
-  if (kind === "cut" || kind === "pending") {
-    return "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300";
-  }
-  return "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-secondary)]";
-}
-
 export function AccountTab({
   isDark,
   isActive = true,
@@ -107,17 +97,18 @@ export function AccountTab({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${statusClass(kind)}`}
-                data-status-tone={
-                  kind === "linked"
-                    ? "ok"
-                    : kind === "cut" || kind === "pending"
-                      ? "warning"
-                      : undefined
-                }
+                className="inline-flex items-center gap-1 text-xs"
+                data-status-label
                 role="status"
                 aria-live="polite"
               >
+                {kind === "cut" || kind === "pending" ? (
+                  <span
+                    aria-hidden="true"
+                    data-status-dot="attention"
+                    className="h-1.5 w-1.5 flex-none rounded-full"
+                  />
+                ) : null}
                 {statusLabel}
               </span>
               {kind !== "logged_out" && accountOrigin ? (

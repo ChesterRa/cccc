@@ -183,8 +183,9 @@ function MessageActionMenu({
       <PopoverContent
         align={align}
         side="top"
+        collisionPadding={12}
         data-lcd-menu
-        className="min-w-36 max-w-[min(20rem,calc(100vw-1rem))] p-1"
+        className="min-w-36 max-w-[min(20rem,var(--radix-popover-content-available-width))] p-1"
         onCloseAutoFocus={(event) => {
           // Reply moves focus to the composer; keep it there.
           if (replySelected.current) {

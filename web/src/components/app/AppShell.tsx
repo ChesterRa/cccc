@@ -303,6 +303,7 @@ export function AppShell({
 
         <main
           data-group-shell
+          inert={(!connectEmbedded && isSmallScreen && sidebarOpen) || undefined}
           className="absolute inset-0 flex h-full min-h-0 flex-col overflow-hidden md:relative md:inset-auto bg-transparent md:bg-[var(--color-chat-bg)]"
         >
           {remoteWorkspace || (

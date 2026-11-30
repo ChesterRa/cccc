@@ -34,7 +34,7 @@ it("stays with no tab open and toggles the empty panel itself", () => {
     act(() => root.render(<ResourcePanelTrigger groupId="g1" shown={shown} onToggle={onToggle} />));
   render(false);
   const trigger = () => host.querySelector<HTMLButtonElement>("[data-resource-panel-toggle]")!;
-  expect(trigger().textContent).toBe("0");
+  expect(trigger().textContent).toBe("");
   expect(trigger().getAttribute("aria-label")).toBe("resourcePanel.showEmpty");
   expect(trigger().getAttribute("aria-haspopup")).toBeNull();
   act(() => trigger().click());

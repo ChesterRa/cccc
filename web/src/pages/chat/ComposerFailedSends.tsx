@@ -89,7 +89,7 @@ export function ComposerFailedSends({ groupId, isDark }: { groupId: string; isDa
       <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1 [&::-webkit-details-marker]:hidden">
         <AlertIcon
           size={12}
-          className="flex-shrink-0 text-[var(--color-accent-warning)]"
+          className="flex-shrink-0 text-[var(--color-accent-danger)]"
           aria-hidden="true"
         />
         <span className="min-w-0 flex-1 truncate">

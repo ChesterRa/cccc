@@ -81,6 +81,10 @@ function lcdStatusTone(tone: "neutral" | "good" | "warn") {
   return tone === "good" ? "ok" : tone === "warn" ? "warning" : undefined;
 }
 
+function statusDotTone(tone: "neutral" | "good" | "warn"): "attention" | undefined {
+  return tone === "warn" ? "attention" : undefined;
+}
+
 function resolveApplyRedirectUrl(
   remote: RemoteAccessState,
   targetLocalUrl?: string | null,
@@ -1458,10 +1462,14 @@ export function WebAccessTab({
                 </p>
               </div>
               <span className="flex shrink-0 items-center gap-2">
-                <span
-                  className={`rounded-full border px-2.5 py-1 text-xs ${statusChipClass(isDark, accessSummary.tone)}`}
-                  data-status-tone={lcdStatusTone(accessSummary.tone)}
-                >
+                <span className="inline-flex items-center gap-1 text-xs" data-status-label>
+                  {statusDotTone(accessSummary.tone) ? (
+                    <span
+                      aria-hidden="true"
+                      data-status-dot={statusDotTone(accessSummary.tone)}
+                      className="h-1.5 w-1.5 flex-none rounded-full"
+                    />
+                  ) : null}
                   {accessSummary.label}
                 </span>
               </span>
@@ -1524,17 +1532,12 @@ export function WebAccessTab({
                                 <div className="text-sm font-semibold text-[var(--color-text-primary)]">
                                   {token.user_id}
                                 </div>
-                                <span
-                                  className={`rounded-full border px-2 py-0.5 text-xs ${statusChipClass(isDark, token.is_admin ? "good" : "neutral")}`}
-                                  data-status-tone={token.is_admin ? "ok" : undefined}
-                                >
+                                <span className="text-xs" data-status-label>
                                   {token.is_admin
                                     ? t("webAccess.adminBadge")
                                     : t("webAccess.scopedBadge")}
                                 </span>
-                                <span
-                                  className={`rounded-full border px-2 py-0.5 text-xs ${statusChipClass(isDark, "neutral")}`}
-                                >
+                                <span className="font-mono text-xs text-[var(--color-text-muted)]">
                                   {token.token_preview || "****"}
                                 </span>
                               </div>
@@ -1700,10 +1703,14 @@ export function WebAccessTab({
             <div className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
               {t("webAccess.cards.reachability")}
             </div>
-            <div
-              className={`mt-2 inline-flex rounded-full border px-2.5 py-1 text-xs ${statusChipClass(isDark, reachabilitySummary.tone)}`}
-              data-status-tone={lcdStatusTone(reachabilitySummary.tone)}
-            >
+            <div className="mt-2 inline-flex items-center gap-1 text-xs" data-status-label>
+              {statusDotTone(reachabilitySummary.tone) ? (
+                <span
+                  aria-hidden="true"
+                  data-status-dot={statusDotTone(reachabilitySummary.tone)}
+                  className="h-1.5 w-1.5 flex-none rounded-full"
+                />
+              ) : null}
               {reachabilitySummary.label}
             </div>
             <div className="mt-3 text-sm leading-6 text-[var(--color-text-secondary)]">
@@ -1715,10 +1722,14 @@ export function WebAccessTab({
             <div className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
               {t("webAccess.cards.accessControl")}
             </div>
-            <div
-              className={`mt-2 inline-flex rounded-full border px-2.5 py-1 text-xs ${statusChipClass(isDark, accessSummary.tone)}`}
-              data-status-tone={lcdStatusTone(accessSummary.tone)}
-            >
+            <div className="mt-2 inline-flex items-center gap-1 text-xs" data-status-label>
+              {statusDotTone(accessSummary.tone) ? (
+                <span
+                  aria-hidden="true"
+                  data-status-dot={statusDotTone(accessSummary.tone)}
+                  className="h-1.5 w-1.5 flex-none rounded-full"
+                />
+              ) : null}
               {accessSummary.label}
             </div>
             <div className="mt-3 text-sm leading-6 text-[var(--color-text-secondary)]">
@@ -1888,23 +1899,14 @@ export function WebAccessTab({
                     {t(`webAccess.goals.${accessGoal}.editorHint`)}
                   </div>
                 </div>
-                <div
-                  className={`inline-flex rounded-full border px-2.5 py-1 text-xs ${statusChipClass(
-                    isDark,
-                    accessGoal === "public"
-                      ? publicAccessTokenConfigured
-                        ? "good"
-                        : "warn"
-                      : "neutral",
-                  )}`}
-                  data-status-tone={
-                    accessGoal === "public"
-                      ? publicAccessTokenConfigured
-                        ? "ok"
-                        : "warning"
-                      : undefined
-                  }
-                >
+                <div className="inline-flex items-center gap-1 text-xs" data-status-label>
+                  {accessGoal === "public" && !publicAccessTokenConfigured ? (
+                    <span
+                      aria-hidden="true"
+                      data-status-dot="attention"
+                      className="h-1.5 w-1.5 flex-none rounded-full"
+                    />
+                  ) : null}
                   {accessGoal === "public"
                     ? publicAccessTokenConfigured
                       ? t("webAccess.publicTokenProtectedBadge")
