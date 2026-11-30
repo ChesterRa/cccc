@@ -677,18 +677,39 @@ pub(crate) fn notify_delivery_failure(
         .chars()
         .take(1024)
         .collect::<String>();
+    let last_error = receipt
+        .data
+        .get("last_error")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != reason)
+        .map(|value| value.chars().take(512).collect::<String>());
     let next = failure_next_step(cancellation, state, &reason);
+    let reason_detail = match &last_error {
+        Some(detail) => format!("{reason} (last attempt: {detail})"),
+        None => reason,
+    };
     let text = format!(
-        "{title}: {} / {}. {next} Reason: {reason}. Source event: {}.",
+        "{title}: {} / {}. {next} Reason: {reason_detail}. Source event: {}.",
         work.target().instance_id,
         work.target().title,
         work.source_event_id()
     );
+    let mut context = json!({
+        "transport":"connect","delivery_id":work.delivery_id(),"state":state,
+        "dst_instance_id":work.target().instance_id,"dst_group_id":work.target().group_id
+    })
+    .as_object()
+    .expect("context")
+    .clone();
+    if let Some(detail) = last_error {
+        context.insert("last_error".into(), json!(detail));
+    }
     super::messaging::send(home,&DaemonRequest { v:1,op:"system_notify".into(),args:json!({
         "group_id":group.group_id,"by":"system","client_id":client_id,"kind":"error",
         "title":title,"message":text,"to":[target],"target_actor_id":target,
         "im_visibility":"internal","related_event_id":entry.source_event.data.get("source_event_id").and_then(Value::as_str).unwrap_or(work.source_event_id()),
-        "context":{"transport":"connect","delivery_id":work.delivery_id(),"state":state,"dst_instance_id":work.target().instance_id,"dst_group_id":work.target().group_id}
+        "context":context
     }).as_object().expect("notification").clone() },"system.notify")?;
     Ok(())
 }

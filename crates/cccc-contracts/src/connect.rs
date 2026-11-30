@@ -207,6 +207,8 @@ pub struct ConnectGroup {
 pub struct ConnectCatalogPage {
     pub groups: Vec<ConnectGroup>,
     pub next: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_version: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

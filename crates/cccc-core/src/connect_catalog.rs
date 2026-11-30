@@ -19,8 +19,18 @@ pub struct PeerCatalog {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub remote_device_id: String,
     pub remote_origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_client_version: Option<String>,
     pub checked_at: String,
     pub groups: Vec<ConnectGroup>,
+}
+
+pub fn sanitize_client_version(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|value| {
+            !value.is_empty() && value.len() <= 64 && !value.chars().any(char::is_control)
+        })
+        .map(str::to_owned)
 }
 
 pub fn save(home: &HomeLayout, catalog: &PeerCatalog) -> io::Result<()> {
@@ -124,6 +134,12 @@ fn validate(home: &HomeLayout, catalog: &PeerCatalog) -> Result<(), String> {
         || binding.local.device_id != catalog.local_device_id
         || binding.remote.device_id != catalog.remote_device_id
         || binding.remote.public_origin.as_deref().unwrap_or_default() != catalog.remote_origin
+        || catalog
+            .remote_client_version
+            .as_deref()
+            .is_some_and(|version| {
+                sanitize_client_version(Some(version)).as_deref() != Some(version)
+            })
         || checked > now + chrono::Duration::seconds(30)
     {
         return Err("peer catalog belongs to a previous binding or has invalid timing".into());

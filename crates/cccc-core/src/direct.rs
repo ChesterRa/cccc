@@ -130,7 +130,7 @@ pub fn current(home: &HomeLayout, endpoint: &DirectEndpoint) -> io::Result<bool>
     if identity.peer_id != endpoint.instance_id || identity.public_key_b64 != endpoint.public_key {
         return Ok(false);
     }
-    let group = match GroupStore::new(home.clone())?.load(&endpoint.group_id) {
+    let group = match GroupStore::open_readonly(home.clone()).load(&endpoint.group_id) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         result => result?,
     };

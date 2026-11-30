@@ -140,6 +140,7 @@ pub(crate) async fn process(
         } else {
             "failed"
         };
+        let last_error = entry.progress.last_error.clone();
         finalize(
             home,
             locks,
@@ -151,6 +152,7 @@ pub(crate) async fn process(
             } else {
                 connect_outbound::DELIVERY_WINDOW_ENDED
             }),
+            last_error.as_deref(),
         )
         .await?;
         return Ok(Duration::ZERO);
@@ -169,15 +171,15 @@ pub(crate) async fn process(
     let result = attempt(home, client, &mut entry).await;
     match result {
         Ok(Attempt::Delivered(receipt)) => {
-            finalize(home, locks, &entry, "sent", Some(&receipt), None).await?
+            finalize(home, locks, &entry, "sent", Some(&receipt), None, None).await?
         }
         Ok(Attempt::Waiting) => return Ok(Duration::from_secs(5)),
         Ok(Attempt::Rejected(message)) => {
-            finalize(home, locks, &entry, "failed", None, Some(&message)).await?
+            finalize(home, locks, &entry, "failed", None, Some(&message), None).await?
         }
         Err(error) => {
             entry.progress.attempts = entry.progress.attempts.saturating_add(1);
-            let seconds = (5_i64 << entry.progress.attempts.saturating_sub(1).min(4)).min(60);
+            let seconds = connect_delivery::retry_backoff_seconds(entry.progress.attempts);
             entry.progress.next_attempt_at =
                 Some((chrono::Utc::now() + chrono::Duration::seconds(seconds)).to_rfc3339());
             entry.progress.last_error = Some(error.to_string());
@@ -266,6 +268,7 @@ async fn attempt(
     }
     // Commit the uncertainty checkpoint before a POST can escape this process.
     entry.progress.needs_receipt = true;
+    entry.progress.next_attempt_at = None;
     connect_delivery::update_progress(
         home,
         &message.target.instance_id,
@@ -319,6 +322,7 @@ async fn attempt_cancellation(
     .await
     .map_err(DeliveryError::Peer)?;
     entry.progress.needs_receipt = true;
+    entry.progress.next_attempt_at = None;
     connect_delivery::update_progress(
         home,
         &cancel.target.instance_id,
@@ -415,6 +419,7 @@ async fn finalize(
     status: &str,
     receipt: Option<&ConnectDeliveryReceipt>,
     error: Option<&str>,
+    last_error: Option<&str>,
 ) -> Result<(), String> {
     let _permit = tokio::time::timeout(
         Duration::from_secs(5),
@@ -429,7 +434,15 @@ async fn finalize(
             let mut event = Event::new("chat.cross_group_receipt", &entry.work.source().group_id);
             event.by = "system".into();
             event.scope_key = entry.source_event.scope_key.clone();
-            event.data=json!({"client_id":format!("connect:final:{}",entry.work.delivery_id()),"transport":"connect","action":if matches!(entry.work,ConnectWork::Cancel(_)) {"cancel"} else {"message"},"original_event_id":entry.source_event.data.get("source_event_id"),"delivery_id":entry.work.delivery_id(),"source_event_id":entry.work.source_event_id(),"dst_group_id":entry.work.target().group_id,"dst_instance_id":entry.work.target().instance_id,"status":status,"remote_event_id":receipt.map(|value|&value.event_id),"error":error,"receipt":receipt}).as_object().expect("object").clone();
+            let last_error = last_error
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| value.chars().take(512).collect::<String>());
+            let mut data = json!({"client_id":format!("connect:final:{}",entry.work.delivery_id()),"transport":"connect","action":if matches!(entry.work,ConnectWork::Cancel(_)) {"cancel"} else {"message"},"original_event_id":entry.source_event.data.get("source_event_id"),"delivery_id":entry.work.delivery_id(),"source_event_id":entry.work.source_event_id(),"dst_group_id":entry.work.target().group_id,"dst_instance_id":entry.work.target().instance_id,"status":status,"remote_event_id":receipt.map(|value|&value.event_id),"error":error,"receipt":receipt}).as_object().expect("object").clone();
+            if let Some(last_error) = last_error {
+                data.insert("last_error".into(), json!(last_error));
+            }
+            event.data = data;
             let path = GroupStore::new(home.clone())
                 .and_then(|store| store.ledger_path(&event.group_id))
                 .map_err(|error| error.to_string())?;
