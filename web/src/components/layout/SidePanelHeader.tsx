@@ -39,7 +39,11 @@ export function SidePanelHeader({
 }) {
   return (
     <div
-      className="flex min-h-11 shrink-0 items-center gap-1 border-b border-[var(--glass-border-subtle)] px-2 py-1.5"
+      className={classNames(
+        "flex min-h-11 shrink-0 gap-1 border-b border-[var(--glass-border-subtle)] px-2 py-1.5",
+        // A heading with a second line (tabs over a path) keeps the keys on the first line.
+        headingContent ? "items-start [&>button]:sm:mt-0.5" : "items-center",
+      )}
       data-side-panel-header
     >
       <div className="min-w-0 flex-1 px-1">

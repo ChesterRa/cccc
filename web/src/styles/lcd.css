@@ -1714,8 +1714,9 @@
 
 /* A menu (a Group's run state or sidebar row, a workspace entry, an Actor's quick
    controls, the composer's mention and command lists) is a framed list like the members
-   popover. Items are its menuitems, options or buttons, in ink and one colour throughout;
-   the item under the pointer, keyboard focus or a list's selection is set in reverse. */
+   popover. Items are its menuitems, options or buttons, unframed rows in ink and one colour
+   throughout (the menu's own edge already says they can be pressed); the item under the
+   pointer, keyboard focus or a list's selection is set in reverse. */
 :root[data-ui-style="lcd"]
   :is([data-lcd-scope], [data-lcd-scope] *):is([data-group-menu], [data-lcd-menu]) {
   border: 1px solid var(--lcd-edge);
@@ -1727,7 +1728,7 @@
 :root[data-ui-style="lcd"]
   :is([data-lcd-scope], [data-lcd-scope] *):is([data-group-menu], [data-lcd-menu])
   :is([role^="menuitem"], [role="option"], button) {
-  border-color: var(--lcd-rule);
+  border-color: transparent;
   background: transparent;
   box-shadow: none;
   color: var(--lcd-ink);

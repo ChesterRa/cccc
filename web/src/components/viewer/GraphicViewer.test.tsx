@@ -248,6 +248,55 @@ describe("static graphic navigation", () => {
     expect(linkDown.defaultPrevented).toBe(false);
     expect(width()).toBe(12000);
   });
+  it("steps on a fitted image's horizontal mouse drag and still pans when zoomed", async () => {
+    const onStep = vi.fn();
+    await act(async () =>
+      root.render(
+        <GraphicViewer svg={svg} width={12000} height={8000} alt="Map" onStep={onStep} />,
+      ),
+    );
+    const viewport = region();
+    viewport.setPointerCapture = vi.fn();
+    const image = viewport.querySelector<HTMLElement>("[data-graphic-image]")!;
+    function drag(target: Element, dx: number, dy: number, pointerType = "mouse") {
+      function pointer(element: Element, type: string, x: number, y: number) {
+        element.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: 1,
+            pointerType,
+            button: 0,
+            clientX: x,
+            clientY: y,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+      pointer(target, "pointerdown", 250, 180);
+      pointer(viewport, "pointermove", 250 + dx, 180 + dy);
+      pointer(viewport, "pointerup", 250 + dx, 180 + dy);
+    }
+    await act(async () => {
+      drag(image, -30, 0);
+      drag(image, -80, 70);
+      drag(viewport, -80, 0);
+      drag(image, -80, 0, "touch");
+    });
+    expect(onStep).not.toHaveBeenCalled();
+    expect(width()).toBeCloseTo(468);
+    viewport.scrollLeft = 0;
+    await act(async () => {
+      drag(image, -80, 0);
+      drag(image, 80, 0);
+    });
+    expect(onStep.mock.calls).toEqual([[1], [-1]]);
+    await act(async () => button("actual").click());
+    expect(width()).toBe(12000);
+    const before = viewport.scrollLeft;
+    await act(async () => drag(image, -80, 0));
+    expect(viewport.scrollLeft).toBeGreaterThan(before);
+    expect(onStep).toHaveBeenCalledTimes(2);
+  });
   it("does not turn the end of a pinch into a tap or a blank-space close", async () => {
     const close = vi.fn();
     await act(async () =>

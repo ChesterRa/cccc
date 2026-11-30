@@ -37,6 +37,17 @@ impl AnalystSession {
             &identity_command,
             &env,
         );
+        // The former inherited Kimi command used a different spelling for
+        // the same ACP mode. Use the same environment snapshot for both
+        // fingerprints, before MCP setup changes the child's environment.
+        let previous_default =
+            (actor.is_some() && runtime == ActorRuntime::Kimi && command.is_empty()).then(|| {
+                super::super::runtime_session::native_acp::launch(
+                    &binding.root,
+                    &["kimi".to_owned(), "--yolo".to_owned()],
+                    &env,
+                )
+            });
         let cccc = super::super::codex_mcp::configure_actor_cli(&mut env);
         #[cfg(test)]
         let cccc = cccc.or_else(|| env.remove("ACP_FIXTURE_CLI").map(PathBuf::from));
@@ -62,7 +73,12 @@ impl AnalystSession {
             })
             .transpose()?;
         let resume = if let Some(path) = &receipt_path {
-            super::super::runtime_session::native_acp::prepare(path, &identity, &launch_parts)?
+            super::super::runtime_session::native_acp::prepare(
+                path,
+                &identity,
+                &launch_parts,
+                previous_default.as_ref(),
+            )?
         } else {
             resume
         };

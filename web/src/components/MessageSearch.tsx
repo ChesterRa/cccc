@@ -520,7 +520,9 @@ function SearchBody({
 
   if (collapsed) {
     // Openable results, newest first, as the list shows them; the bar steps through them.
-    const openable = ordered.filter((ev) => ev.kind === "chat.message" && ev.id);
+    const openable = onJumpToMessage
+      ? ordered.filter((ev) => ev.kind === "chat.message" && ev.id)
+      : [];
     const at = openable.findIndex((ev) => String(ev.id) === currentId);
     const step = (delta: number) => {
       const next = openable[at + delta];

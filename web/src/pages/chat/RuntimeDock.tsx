@@ -620,7 +620,7 @@ export function RuntimeDock({
             entries={tickerEntries}
             suppressed={Boolean(activeRuntimeActorId)}
           />
-          <div className="flex min-w-0 max-w-full items-end gap-2">
+          <div className="flex min-w-0 max-w-full items-end gap-2" data-dock-plate>
             <div
               className={classNames(
                 "pointer-events-auto flex min-w-0 items-end gap-2",
@@ -850,6 +850,7 @@ function RuntimeDockMemberRow({
   return (
     <div
       className="lcd-members pointer-events-none"
+      data-dock-plate
       role="group"
       aria-label={t("runtimeDockMembers")}
     >

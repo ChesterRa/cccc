@@ -6,7 +6,6 @@ import { classNames } from "../../utils/classNames";
 import type { ComposerMentionSuggestion } from "./chatMentionSuggestions";
 
 type ChatMentionMenuProps = {
-  isDark: boolean;
   isSmallScreen: boolean;
   items: ComposerMentionSuggestion[];
   status?: "loading" | "incomplete";
@@ -28,7 +27,6 @@ function taskStatusLabelKey(status: string | undefined) {
 }
 
 export function ChatMentionMenu({
-  isDark,
   isSmallScreen,
   items,
   status,
@@ -83,19 +81,9 @@ export function ChatMentionMenu({
               ref={(node) => {
                 optionRefs.current[index] = node;
               }}
-              className={classNames(
-                "relative w-full text-left px-4 py-3 text-sm transition-colors outline-none",
-                isDark
-                  ? "text-slate-200 border-b border-white/5"
-                  : "text-gray-700 border-b border-black/5",
-                selected
-                  ? isDark
-                    ? "bg-white/12 text-white ring-1 ring-inset ring-white/24"
-                    : "bg-black/[0.045] text-gray-950 ring-1 ring-inset ring-black/15"
-                  : isDark
-                    ? "hover:bg-white/5"
-                    : "hover:bg-gray-50",
-              )}
+              // LCD menus own the state colours: hover, focus and the selected option are
+              // set in reverse (lcd.css), and the list's own mark stays hidden.
+              className="relative w-full text-left px-4 py-3 text-sm outline-none"
               role="option"
               aria-selected={selected}
               onMouseDown={(event) => {
@@ -104,23 +92,8 @@ export function ChatMentionMenu({
               }}
               onMouseEnter={() => onHover(index)}
             >
-              {selected ? (
-                <span
-                  className={classNames(
-                    "absolute bottom-2 left-1 top-2 w-1 rounded-full",
-                    isDark ? "bg-white/70" : "bg-gray-700",
-                  )}
-                  aria-hidden="true"
-                  data-option-mark
-                />
-              ) : null}
               <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className={classNames(
-                    "opacity-70 flex-shrink-0 font-semibold",
-                    selected ? (isDark ? "text-white" : "text-gray-900") : "",
-                  )}
-                >
+                <span className="opacity-70 flex-shrink-0 font-semibold">
                   {isTask ? item.value : item.kind === "group" ? "#" : "@"}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -143,12 +116,7 @@ export function ChatMentionMenu({
                     ) : null}
                     {item.badgeKind ? (
                       <span
-                        className={classNames(
-                          "shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-semibold leading-none",
-                          isDark
-                            ? "border-sky-300/20 bg-sky-400/10 text-sky-100"
-                            : "border-sky-100 bg-sky-50 text-sky-900",
-                        )}
+                        className="shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-semibold leading-none"
                         data-lcd-tag
                       >
                         {item.badgeKind === "remote"
@@ -163,24 +131,12 @@ export function ChatMentionMenu({
                     </div>
                   ) : null}
                   {item.description ? (
-                    <div
-                      className={classNames(
-                        "line-clamp-2 break-words text-xs leading-4",
-                        isDark ? "text-slate-400" : "text-gray-500",
-                      )}
-                      data-lcd-hint
-                    >
+                    <div className="line-clamp-2 break-words text-xs leading-4" data-lcd-hint>
                       {item.description}
                     </div>
                   ) : null}
                   {item.meta ? (
-                    <div
-                      className={classNames(
-                        "truncate text-xs leading-4 opacity-55",
-                        isDark ? "text-slate-500" : "text-gray-400",
-                      )}
-                      data-lcd-hint
-                    >
+                    <div className="truncate text-xs leading-4" data-lcd-hint>
                       {item.meta}
                     </div>
                   ) : null}

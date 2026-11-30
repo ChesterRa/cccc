@@ -35,7 +35,6 @@ const MENUS: Array<{ name: string; render: () => ReactNode }> = [
     name: "@ mention menu",
     render: () => (
       <ChatMentionMenu
-        isDark
         isSmallScreen
         items={[{ kind: "agent", value: "@foreman", label: "@foreman" }]}
         left={8}

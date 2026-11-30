@@ -90,7 +90,11 @@ export function useGroupMenu(label: string, actions: GroupMenuActionItem[]) {
           >
             {actions.map((action, index) => (
               <Fragment key={action.label}>
-                {index > 0 && actions[index - 1]?.section !== action.section ? (
+                {/* Only a destructive group is set apart, so it is not hit by accident;
+                    a handful of items needs no other rules. */}
+                {index > 0 &&
+                action.tone === "danger" &&
+                actions[index - 1]?.section !== action.section ? (
                   <div
                     className="mx-2 my-1 border-t border-[var(--glass-border-subtle)]"
                     role="separator"

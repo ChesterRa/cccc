@@ -212,6 +212,7 @@ mod structured_admission {
             let executable = temp.path().join(match runtime {
                 ActorRuntime::Opencode => "opencode",
                 ActorRuntime::Hermes => "hermes",
+                ActorRuntime::Kimi => "kimi",
                 ActorRuntime::Qoder => "qoder",
                 ActorRuntime::Vibe => "vibe-acp",
                 _ => "kiro-cli",
@@ -256,6 +257,24 @@ mod structured_admission {
             (Self { temp, home, group }, actor)
         }
 
+        fn put_launcher_on_path(&mut self, actor: &mut Actor) {
+            let ambient_path = std::env::var_os("PATH").unwrap_or_default();
+            let fixture_path = std::env::join_paths(
+                std::iter::once(self.temp.path().to_path_buf())
+                    .chain(std::env::split_paths(&ambient_path)),
+            )
+            .expect("fixture PATH");
+            actor.env.insert(
+                "PATH".into(),
+                fixture_path.into_string().expect("Unicode fixture PATH"),
+            );
+            self.group.actors[0] = actor.clone();
+            GroupStore::new(self.home.clone())
+                .expect("store")
+                .save(&self.group)
+                .expect("save fixture launcher");
+        }
+
         fn requests(&self) -> Vec<Value> {
             std::fs::read_to_string(self.temp.path().join("v3_requests.jsonl"))
                 .expect("fixture requests")
@@ -292,7 +311,8 @@ mod structured_admission {
             .expect("source event");
             assert_eq!(
                 actor_delivery::dispatch(&self.home, &self.group, &event).queued,
-                expected
+                expected,
+                "queued deliveries for {text}"
             );
             event
         }
@@ -345,6 +365,129 @@ mod structured_admission {
     }
 
     #[test]
+    fn kimi_acp_inherited_command_upgrade_loads_the_attempted_session_once() {
+        let upgrades: [(&[&str], bool, bool); 3] = [
+            (&[], false, true),
+            (&["kimi", "--auto"], false, false),
+            (&[], true, false),
+        ];
+        for (command, change_home, should_resume) in upgrades {
+            let (mut fixture, mut actor) =
+                Fixture::unstarted(ActorRuntime::Kimi, RuntimeMode::Acp, &[]);
+            // The v0.4.62 supervisor resolved the empty command to this exact argv.
+            actor.command = vec!["kimi".into(), "--yolo".into()];
+            fixture.put_launcher_on_path(&mut actor);
+            let control = |fixture: &Fixture, op| {
+                let response = fixture.request(op, json!({"actor_id":actor.id,"by":"user"}));
+                assert!(response.ok, "{op}: {:?}", response.error);
+            };
+            let group_id = fixture.group.group_id.clone();
+            let receipt = crate::ops::runtime_session::native_acp::receipt_path(
+                &fixture.home,
+                &group_id,
+                &actor.id,
+                ActorRuntime::Kimi,
+            )
+            .expect("Kimi ACP receipt path");
+            let saved = || cccc_core::fs::read_json::<Value>(&receipt).expect("read ACP receipt");
+
+            control(&fixture, "actor_start");
+            let first = fixture.send("BEFORE_KIMI_UPGRADE");
+            fixture.wait(|| fixture.outcome(&first).as_deref() == Some("accepted"));
+            control(&fixture, "actor_stop");
+            let old = saved();
+            assert_eq!(old["attempted"], true);
+
+            let mut patch = json!({"command":command});
+            if change_home {
+                let mut environment = actor.env.clone();
+                environment.insert(
+                    "KIMI_CODE_HOME".into(),
+                    fixture
+                        .temp
+                        .path()
+                        .join("other-provider")
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+                patch["env"] = json!(environment);
+            }
+            let updated = fixture.request(
+                "actor_update",
+                json!({"actor_id":actor.id,"by":"user","patch":patch}),
+            );
+            assert!(updated.ok, "{:?}", updated.error);
+            let at_restart = fixture.requests().len();
+            control(&fixture, "actor_start");
+            fixture.group = GroupStore::new(fixture.home.clone())
+                .expect("store")
+                .load(&group_id)
+                .expect("restarted group");
+            let new = saved();
+            let current_id = &new["provider_session_id"];
+            assert_eq!(current_id == &old["provider_session_id"], should_resume);
+            assert_ne!(new["identity"], old["identity"]);
+            let requests = fixture.requests();
+            let launch = &requests[at_restart..];
+            assert_eq!(
+                launch[1]["method"],
+                if should_resume {
+                    "session/load"
+                } else {
+                    "session/new"
+                }
+            );
+            if should_resume {
+                assert_eq!(launch[1]["params"]["sessionId"], *current_id);
+                assert!(new["replaced"].is_null());
+            }
+            assert_eq!(launch[2]["method"], "session/set_mode");
+            assert_eq!(launch[2]["params"]["modeId"], "auto");
+            assert_eq!(launch[2]["params"]["sessionId"], *current_id);
+
+            let second = fixture.send("AFTER_KIMI_UPGRADE");
+            fixture.wait(|| fixture.outcome(&second).as_deref() == Some("accepted"));
+            let requests = fixture.requests();
+            let prompts = requests
+                .iter()
+                .filter(|request| request["method"] == "session/prompt")
+                .collect::<Vec<_>>();
+            assert_eq!(prompts.len(), 2);
+            assert!(prompts[0].to_string().contains("BEFORE_KIMI_UPGRADE"));
+            assert!(prompts[1].to_string().contains("AFTER_KIMI_UPGRADE"));
+            assert_eq!(prompts[1]["params"]["sessionId"], *current_id);
+        }
+    }
+
+    #[test]
+    fn adding_qoder_tui_returns_a_startup_advisory() {
+        let (fixture, _) = Fixture::unstarted(ActorRuntime::Kiro, RuntimeMode::Acp, &[]);
+        for (id, runtime, mode, has_advisory) in [
+            ("implicit", "qoder", None, true),
+            ("terminal", "qoder", Some("default"), true),
+            ("structured", "qoder", Some("acp"), false),
+            ("vibe", "vibe", Some("default"), false),
+        ] {
+            let mut args = json!({"actor_id":id,"by":"user","runtime":runtime});
+            if let Some(mode) = mode {
+                args["runtime_mode"] = json!(mode);
+            }
+            let response = fixture.request("actor_add", args);
+            assert!(response.ok, "{id}: {:?}", response.error);
+            assert_eq!(response.result["event"]["kind"], "actor.add");
+            if has_advisory {
+                let advisory = response.result["startup_advisory"]
+                    .as_str()
+                    .expect("Qoder TUI startup guidance");
+                assert!(advisory.contains("Web terminal"));
+                assert!(advisory.contains("runtime_mode=acp"));
+            } else {
+                assert!(response.result.get("startup_advisory").is_none());
+            }
+        }
+    }
+
+    #[test]
     fn qoder_login_refusal_pauses_delivery_until_the_user_retries() {
         check_authentication_pause_and_retry(
             ActorRuntime::Qoder,
@@ -374,21 +517,8 @@ mod structured_admission {
         // An omitted command is resolved by the supervisor on every start.
         // Keep the provider on the actor's private PATH so this exercises that path.
         actor.command.clear();
-        let ambient_path = std::env::var_os("PATH").unwrap_or_default();
-        let fixture_path = std::env::join_paths(
-            std::iter::once(fixture.temp.path().to_path_buf())
-                .chain(std::env::split_paths(&ambient_path)),
-        )
-        .expect("fixture PATH");
-        actor.env.insert(
-            "PATH".into(),
-            fixture_path.into_string().expect("Unicode fixture PATH"),
-        );
-        fixture.group.actors[0] = actor.clone();
+        fixture.put_launcher_on_path(&mut actor);
         let store = GroupStore::new(fixture.home.clone()).expect("store");
-        store
-            .save(&fixture.group)
-            .expect("save the default command");
         let group_id = &fixture.group.group_id;
         let receipt = crate::ops::runtime_session::native_acp::receipt_path(
             &fixture.home,

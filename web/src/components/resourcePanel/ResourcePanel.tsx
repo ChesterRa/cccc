@@ -435,9 +435,8 @@ export function ResourcePanel({
     return kept;
   }, [panel.activeKey, tabs, recentAttachments, split]);
 
-  // The tab strip manages what is open; stepping through a message's attachments belongs to the
-  // full-screen reader. An attachment shown alone opens there from the maximize key, with the
-  // message's list, and the panel comes back as it was, the same tab in front.
+  // The full-screen reader shows the message's complete attachment list. Its maximize key
+  // opens that list, and closing it returns to this panel with the same tab in front.
   const fullScreen =
     !phone && !maximized && !split && active?.kind === "attachment" ? active : null;
   const viewFullScreen = () => {
@@ -459,9 +458,14 @@ export function ResourcePanel({
   // Under the reader the panel is out of sight: its video pauses rather than play on unseen.
   const underReader = useAttachmentPreviewStore((state) => state.viewing?.panelGroupId === groupId);
 
+  const [passiveVideoKey, setPassiveVideoKey] = useState<string | null>(null);
+  if (passiveVideoKey !== null && passiveVideoKey !== panel.activeKey) setPassiveVideoKey(null);
   const select = useCallback(
-    (tab: ResourceTab) => {
+    (tab: ResourceTab, playVideo = true) => {
       setPending(null);
+      setPassiveVideoKey(
+        !playVideo && tab.kind === "attachment" && tab.media === "video" ? tab.key : null,
+      );
       activate(groupId, tab.key);
       // Workspace tabs share the one editor; its draft map keeps unsaved text per path. A tab
       // from another scope is never opened against the current one. The split view reads its
@@ -471,6 +475,21 @@ export function ResourcePanel({
     },
     [activate, files, groupId, split],
   );
+  // A fitted image can step between its message's open tabs in strip order. The split view
+  // keeps both sides where the reader chose them.
+  const attachmentTabs =
+    shown && !phone && !split && !underReader && active?.kind === "attachment"
+      ? tabs.filter((tab) => tab.kind === "attachment" && tab.messageKey === active.messageKey)
+      : [];
+  const stepOpenAttachment = (delta: -1 | 1) => {
+    const index = attachmentTabs.findIndex((tab) => tab.key === panel.activeKey);
+    const target = index >= 0 ? attachmentTabs[index + delta] : undefined;
+    if (!target) return;
+    select(target, false);
+    requestAnimationFrame(() =>
+      strip.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+    );
+  };
 
   // A file keeps its unsaved edits even after the Group's active folder changes, so a tab from
   // another folder is still asked about before it closes.
@@ -1336,9 +1355,16 @@ export function ResourcePanel({
                 title={tab.title}
                 isSvg={tab.isSvg}
                 isDark={isDark}
-                active={shown && !split && tab.key === panel.activeKey}
+                active={
+                  shown && !split && tab.key === panel.activeKey && tab.key !== passiveVideoKey
+                }
                 visible={shown && front && !underReader}
                 resourceKey={tab.key}
+                onImageStep={
+                  attachmentTabs.length > 1 && tab.key === panel.activeKey
+                    ? stepOpenAttachment
+                    : undefined
+                }
                 actionsTarget={
                   !front
                     ? null

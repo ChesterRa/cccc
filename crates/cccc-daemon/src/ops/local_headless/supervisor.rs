@@ -142,7 +142,13 @@ pub(super) fn launch_managed(
         actor_id: actor.id.clone(),
         runtime: actor.runtime,
         runtime_mode: actor.runtime_mode,
-        command: provider_cli::base_command(actor),
+        // Kimi's ACP adapter must distinguish the inherited command from an
+        // explicit override when matching an existing conversation.
+        command: if actor.runtime == ActorRuntime::Kimi {
+            actor.command.clone()
+        } else {
+            provider_cli::base_command(actor)
+        },
         environment: env,
     };
     let launch_home = home.clone();

@@ -2,7 +2,7 @@ use super::operation::{
     Operation,
     Policy::{Read, Write},
 };
-use cccc_contracts::{Actor, ActorRole, ActorRuntime, DaemonRequest, Event};
+use cccc_contracts::{Actor, ActorRole, ActorRuntime, DaemonRequest, Event, RuntimeMode};
 use cccc_core::actors;
 use cccc_core::ledger;
 use cccc_core::permissions::{self, ActorAction};
@@ -160,7 +160,13 @@ fn add(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if let Err(error) = super::local_headless::retry_confirmation(&group_id, &added.id) {
         tracing::warn!(%error, %group_id, actor_id = %added.id, "new Actor confirmation cleanup failed");
     }
-    object(json!({"actor": added, "event": event}))
+    let mut result = json!({"actor": added, "event": event});
+    if added.runtime == ActorRuntime::Qoder && added.runtime_mode == RuntimeMode::Default {
+        result["startup_advisory"] = json!(
+            "Qoder TUI holds messages until you open its Web terminal and select Done, send now once its input box is ready. For unattended delivery, select ACP (runtime_mode=acp, or --runtime-mode acp in the CLI)."
+        );
+    }
+    object(result)
 }
 
 fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {

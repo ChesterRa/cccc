@@ -92,12 +92,18 @@ pub(crate) fn prepare(
     path: &Path,
     identity: &Value,
     parts: &LaunchParts,
+    previous_default: Option<&(Value, LaunchParts)>,
 ) -> std::io::Result<Option<String>> {
     if !resume_enabled() || !path.exists() {
         return Ok(None);
     }
     let value: Value = cccc_core::fs::read_json(path)?;
-    if value["v"] != 1 || !replaced::identity_resumes(&value, identity, parts) {
+    if value["v"] != 1
+        || !(replaced::identity_resumes(&value, identity, parts)
+            || previous_default.is_some_and(|(identity, parts)| {
+                replaced::identity_resumes(&value, identity, parts)
+            }))
+    {
         return Ok(None);
     }
     let attempted = value["attempted"]
@@ -181,7 +187,7 @@ mod tests {
             &["agent".to_owned(), "--acp".to_owned()],
             &environment,
         );
-        let resumes = || prepare(&path, &current, &parts).expect("prepare");
+        let resumes = || prepare(&path, &current, &parts, None).expect("prepare");
         assert_eq!(resumes().as_deref(), Some("acp-saved"));
 
         // The parts go beside the identity, which keeps its fields and its version.
@@ -218,7 +224,7 @@ mod tests {
         record(&path, &saved, &parts, "acp-saved", true).expect("record");
         let resumes = |cwd: &Path, changes: &[(&str, &str)]| {
             let (current, parts) = launch(cwd, &command, &environment(changes));
-            prepare(&path, &current, &parts).expect("prepare")
+            prepare(&path, &current, &parts, None).expect("prepare")
         };
         let new_path = [("PATH", "/other/bin:/usr/bin")];
         assert_eq!(resumes(temp.path(), &[]).as_deref(), Some("acp-saved"));

@@ -92,3 +92,24 @@ it("reads Actors again only while a member of the shown Group waits", async () =
   });
   expect(refreshActors).toHaveBeenCalledTimes(reads);
 });
+
+it("shows a wait the daemon marks for manual release at once, whatever the saved runtime", async () => {
+  const qoder = {
+    id: "qoder-1",
+    runtime: "qoder",
+    running: true,
+    runtime_startup_input: { generation: "2026-11-30T07:00:00.000001Z", manual_release: true },
+  } as Actor;
+  await act(async () => root.render(<Probe actor={qoder} />));
+  expect(shown.at(-1)).toBe(true);
+  await act(async () => root.render(<Probe actor={{ ...qoder, running: false } as Actor} />));
+  expect(shown.at(-1)).toBe(false);
+  // Saved as Qoder while an earlier process of another runtime still waits: grace period.
+  const saved = {
+    ...qoder,
+    id: "qoder-2",
+    runtime_startup_input: { generation: "2026-11-30T07:00:00.000002Z" },
+  } as Actor;
+  await act(async () => root.render(<Probe actor={saved} />));
+  expect(shown.at(-1)).toBe(false);
+});

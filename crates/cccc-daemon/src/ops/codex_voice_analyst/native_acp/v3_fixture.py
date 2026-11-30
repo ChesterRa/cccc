@@ -76,10 +76,13 @@ def finish(reason="end_turn"):
 
 
 def session_result(new=False):
-    model = "model-" + {"kiro-cli": "kiro", "hermes": "hermes", "droid": "droid", "qoder": "qoder", "vibe-acp": "vibe"}[vendor]
+    model = "model-" + {"kiro-cli": "kiro", "hermes": "hermes", "droid": "droid", "kimi": "kimi", "qoder": "qoder", "vibe-acp": "vibe"}[vendor]
+    mode_ids = ["fixture-agent", "default", "auto-high"]
+    if vendor == "kimi":
+        mode_ids = ["yolo", "auto", "plan"]
     result = {"models": {"availableModels": [{"modelId": model, "name": "Fixture model"}]},
               "configOptions": [{"id": "model", "options": [{"value": model, "name": "Fixture model"}]}],
-              "modes": {"availableModes": [{"id": mode, "name": mode} for mode in ["fixture-agent", "default", "auto-high"]]}}
+              "modes": {"availableModes": [{"id": mode, "name": mode} for mode in mode_ids]}}
     if (root / "v3_offer_approval_mode").exists():
         mode = {"qoder": "yolo", "vibe-acp": "auto-approve"}[vendor]
         result["modes"]["availableModes"].append({"id": mode, "name": mode})

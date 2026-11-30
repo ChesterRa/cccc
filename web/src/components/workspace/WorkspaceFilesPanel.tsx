@@ -140,6 +140,12 @@ function FilesPanel({
     : t("workspaceNoScope", { defaultValue: "Attach a workspace to this Group to browse files." });
   const scopePath = files.rootPath || files.scopeUrl;
   const scopeName = scopePath?.split(/[\\/]/).filter(Boolean).at(-1) || scopePath;
+  // The path stays on one line: when it is too long the start gives way and the
+  // workspace's own folder name stays readable. Hover shows the whole path.
+  const scopeParent =
+    scopePath && scopeName && scopeName !== scopePath
+      ? scopePath.slice(0, scopePath.lastIndexOf(scopeName))
+      : "";
   const filesLabel = t("workspaceFilesTitle", { defaultValue: "Files" });
   const changesLabel = t("workspaceGit.changes");
 
@@ -170,18 +176,14 @@ function FilesPanel({
               }}
             />
             {scopePath && (
-              <div className="px-1 font-mono text-xs text-[var(--color-text-secondary)]">
-                {scopeName === scopePath ? (
-                  <p className="break-all">{scopePath}</p>
-                ) : (
-                  <details key={scopePath}>
-                    <summary className="cursor-pointer truncate" title={scopePath}>
-                      {scopeName}
-                    </summary>
-                    <code className="block whitespace-pre-wrap break-all">{scopePath}</code>
-                  </details>
-                )}
-              </div>
+              <p
+                className="flex min-w-0 px-1 font-mono text-xs leading-5 text-[var(--color-text-secondary)]"
+                title={scopePath}
+                data-workspace-path
+              >
+                {scopeParent ? <span className="min-w-0 truncate">{scopeParent}</span> : null}
+                <span className="min-w-0 max-w-full shrink-0 truncate">{scopeName}</span>
+              </p>
             )}
           </>
         }

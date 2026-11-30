@@ -40,6 +40,9 @@ export function useStartupInputWaiting(groupId: string, actor?: Actor | null): b
     return () => window.clearTimeout(timer);
   }, [key]);
   if (!key) return false;
+  // A terminal that never releases on its own (Qoder: CCCC cannot see when it is ready) is
+  // shown at once instead of after the grace period. The daemon marks it per running process.
+  if (actor?.runtime_startup_input?.manual_release) return true;
   const seen = firstSeenAt.get(key);
   return seen !== undefined && Date.now() - seen >= STARTUP_INPUT_WAIT_SHOWN_AFTER_MS;
 }

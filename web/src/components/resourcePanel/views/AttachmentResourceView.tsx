@@ -24,6 +24,8 @@ type AttachmentResourceViewProps = {
   actionsTarget?: HTMLElement | null;
   /** A click beside an image, for a host that closes on it. */
   onBlankClick?: () => void;
+  /** Browse a neighboring attachment by dragging the fitted image. */
+  onImageStep?: (delta: -1 | 1) => void;
   /** A document's source switch in the host bar's own key and icon sizes. */
   toggleButtonClassName?: string;
   toggleIconClassName?: string;
@@ -38,6 +40,7 @@ function ResourceImage({
   isSvg,
   resourceKey,
   onBlankClick,
+  onImageStep,
 }: AttachmentResourceViewProps) {
   const { t } = useTranslation("chat");
   const [svg, setSvg] = useState<SvgSource | null>(null);
@@ -101,11 +104,18 @@ function ResourceImage({
         isSvg={svg.isSvg}
         resourceKey={resourceKey}
         onBlankClick={onBlankClick}
+        onStep={onImageStep}
       />
     );
   }
   return (
-    <GraphicViewer src={href} alt={title} resourceKey={resourceKey} onBlankClick={onBlankClick} />
+    <GraphicViewer
+      src={href}
+      alt={title}
+      resourceKey={resourceKey}
+      onBlankClick={onBlankClick}
+      onStep={onImageStep}
+    />
   );
 }
 

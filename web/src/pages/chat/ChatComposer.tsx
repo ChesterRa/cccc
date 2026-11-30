@@ -1377,7 +1377,6 @@ export function ChatComposer({
               {/* Mention menu */}
               {showMentionMenu && (visibleMentions.length > 0 || connectMentionStatus) && (
                 <ChatMentionMenu
-                  isDark={isDark}
                   isSmallScreen={isSmallScreen}
                   items={visibleMentions}
                   status={connectMentionStatus}

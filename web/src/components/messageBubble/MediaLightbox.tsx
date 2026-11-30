@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { focusFirst, useModalA11y } from "../../hooks/useModalA11y";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { classNames } from "../../utils/classNames";
+import { horizontalSwipeStep } from "../../utils/horizontalSwipeStep";
 import { AuthenticatedDownloadLink } from "../AuthenticatedDownloadLink";
 import { ModalFocusGuard } from "../ModalFocusGuard";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, DownloadIcon, LcdIcon } from "../Icons";
@@ -50,8 +51,6 @@ function StepKey({
   );
 }
 
-/** A horizontal swipe must travel this far, and clearly more across than down. */
-const SWIPE_MIN_PX = 56;
 /** The strip at a video's bottom edge where its own seek bar takes horizontal drags. */
 const VIDEO_CONTROLS_PX = 72;
 
@@ -107,11 +106,9 @@ function useSwipeStep(
       start = null;
       const touch = event.changedTouches[0];
       if (!from || !touch || event.touches.length) return;
-      const dx = touch.clientX - from.x;
-      const dy = touch.clientY - from.y;
-      if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      const delta = horizontalSwipeStep(touch.clientX - from.x, touch.clientY - from.y);
+      if (!delta) return;
       const current = latest.current;
-      const delta = dx < 0 ? 1 : -1;
       const next = (current?.position ?? -1) + delta;
       if (current && next >= 0 && next < current.count) current.onStep(delta);
     };

@@ -130,6 +130,52 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn startup_manual_release_follows_the_running_terminal() {
+    for (active, next) in [(ActorRuntime::Qoder, "vibe"), (ActorRuntime::Vibe, "qoder")] {
+        let mut fixture = Fixture::new();
+        fixture.group.actors[0].runtime = active;
+        GroupStore::new(fixture.home.clone())
+            .expect("store")
+            .save(&fixture.group)
+            .expect("save terminal runtime");
+        let terminal = cccc_runtime::start_actor_with_history(
+            cccc_runtime::LaunchSpec {
+                group_id: fixture.group.group_id.clone(),
+                actor_id: "claude".into(),
+                runner: cccc_contracts::RunnerKind::Pty,
+                command: vec!["/bin/sleep".into(), "30".into()],
+                cwd: fixture._temp.path().into(),
+                env: BTreeMap::new(),
+                cols: 80,
+                rows: 24,
+            },
+            cccc_runtime::HistoryConfig {
+                path: fixture._temp.path().join("startup-input.pty"),
+                max_bytes: 65536,
+                hot_bytes: 8192,
+                persist: false,
+            },
+            cccc_runtime::ActorLaunch {
+                runtime: active,
+                submit: cccc_contracts::ActorSubmit::Enter,
+            },
+        )
+        .expect("start the fixture PTY");
+        let updated = fixture.request("actor_update", json!({"runtime":next}));
+        assert!(updated.ok, "{:?}", updated.error);
+        let actor = fixture.listed();
+        assert_eq!(actor["runtime"], next);
+        let startup = &actor["runtime_startup_input"];
+        assert_eq!(startup["generation"], terminal.started_at);
+        if active == ActorRuntime::Qoder {
+            assert_eq!(startup["manual_release"], true);
+        } else {
+            assert!(startup.get("manual_release").is_none());
+        }
+    }
+}
+
+#[test]
 fn waiting_confirmation_is_visible_in_list_and_lifecycle_results_without_restart_on_save() {
     if isolated(
         "waiting_confirmation_is_visible_in_list_and_lifecycle_results_without_restart_on_save",

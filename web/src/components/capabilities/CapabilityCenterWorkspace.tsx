@@ -993,7 +993,7 @@ export function CapabilityCenterWorkspace({
                             aria-hidden="true"
                           />
                           <input
-                            className="h-9 w-full rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] pl-9 pr-3 text-sm outline-none focus:border-[rgba(59,130,246,0.42)] sm:h-10"
+                            className="h-9 w-full rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] pl-9 pr-3 text-sm outline-none sm:h-10"
                             data-lcd-field
                             value={query}
                             placeholder={t("capabilityCenter.searchPlaceholder")}
@@ -1054,7 +1054,7 @@ export function CapabilityCenterWorkspace({
                             type="button"
                             className={`min-h-[36px] shrink-0 self-start rounded-lg border px-3 text-xs font-medium sm:h-9 ${
                               showSystem
-                                ? "border-[rgba(59,130,246,0.35)] bg-[var(--glass-bg-active)] text-[var(--color-text-primary)]"
+                                ? "border-[var(--glass-border-subtle)] bg-[var(--glass-bg-active)] text-[var(--color-text-primary)]"
                                 : "border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] text-[var(--color-text-secondary)] hover:bg-[var(--glass-bg-hover)]"
                             }`}
                             aria-pressed={showSystem}
@@ -1455,7 +1455,7 @@ function CapabilityTable(props: {
               role="button"
               tabIndex={0}
               className={`rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] p-3 text-left text-sm ${
-                selected ? "ring-1 ring-[rgba(59,130,246,0.42)]" : ""
+                selected ? "ring-1" : ""
               }`}
               aria-current={selected ? "true" : undefined}
               onClick={() => props.onSelect(capId)}

@@ -42,11 +42,11 @@ Codex sessions use the CLI's documented [app-server interface](https://learn.cha
 
 ## Qoder CLI preview
 
-Use stable Qoder CLI 1.1.101 or newer. In Web settings, selecting Qoder for a new member preselects ACP. Use **TUI** to open Qoder's own terminal in the member pane. The CLI and MCP use `runtime_mode=default` for TUI and `runtime_mode=acp` for managed ACP.
+Use stable Qoder CLI 1.1.101 or newer. In Web settings, selecting Qoder for a new member preselects ACP. Use **TUI** to open Qoder's own terminal in the member pane. When adding a member without a Runtime Profile, the CLI and MCP default to TUI. For unattended delivery choose `--runtime-mode acp` in the CLI or `runtime_mode: "acp"` in MCP. Adding a Qoder TUI member returns a reminder to release its queued input in Web.
 
 Install Qoder CLI on the CCCC host and run `qoder login` or `qodercli login`, matching the installed command. `cccc setup --runtime qoder` prints the minimum and tested releases. For a separate login, set `QODER_CONFIG_DIR` to the same directory for login and for the member or Runtime Profile. [Qoder sign-in documentation](https://docs.qoder.com/cli/authentication)
 
-- **TUI.** CCCC starts Qoder with `--permission-mode bypass_permissions` by default and injects the member's MCP server with a launch option. Qoder owns sign-in and directory trust. After those prompts are handled and Qoder's input box is open, choose **Done, send now** above the terminal to release queued messages.
+- **TUI.** CCCC starts Qoder with `--permission-mode bypass_permissions` by default and injects the member's MCP server with a launch option. Qoder owns sign-in and directory trust. Qoder uses its default permission mode in a directory it has not trusted, even when the launch command requests another mode. Review any sign-in and trust prompts in Qoder's terminal and check the active mode there. Once the input box is open, choose **Done, send now** above the terminal to release queued messages.
 - **ACP.** CCCC uses protocol 1 and selects Qoder's Bypass Permissions mode when the session advertises it, on both new and resumed sessions. If Qoder needs sign-in, pending messages wait for an explicit start after login. Managed members and Chet keep the other MCP servers from the selected Qoder configuration. The Voice Secretary uses strict MCP mode and receives its session-scoped task server.
 
 Linux x86-64 checks with Qoder CLI 1.1.101 covered the ACP handshake, sign-in refusal and the native startup screen before sign-in. Delivery, tool permissions, cancellation and resuming after sign-in await an account test. [Qoder permissions](https://docs.qoder.com/cli/permissions) · [Qoder ACP](https://docs.qoder.com/cli/acp) · [Qoder MCP](https://docs.qoder.com/cli/mcp-reference)
@@ -504,7 +504,7 @@ conversation arguments remain the user's responsibility.
 
 ## Native TUI or official ACP
 
-Copilot, Devin, Cursor, Kimi Code, Auggie, Kiro and Droid keep their native **TUI** as the default; Hermes's default opens its TUI on the agent's ACP session (see [Kiro, Hermes and Droid details](#kiro-hermes-and-droid-details)). Choose **ACP** in agent or Runtime Profile settings, or pass `--runtime-mode acp` to the agent CLI, for a CCCC-managed structured workspace with no native terminal. This is distinct from the existing same-session terminal integration for Codex, Claude, OpenCode, Grok and Kilo. A changed mode/command applies on next start, or immediately with **Save and restart**.
+Copilot, Devin, Cursor, Kimi Code, Auggie, Kiro and Droid keep their native **TUI** as the default; Hermes's default opens its TUI on the agent's ACP session (see [Kiro, Hermes and Droid details](#kiro-hermes-and-droid-details)). [Qoder CLI](#qoder-cli-preview) and [Mistral Vibe](#mistral-vibe-preview) also offer both modes as previews. Choose **ACP** in agent or Runtime Profile settings, or pass `--runtime-mode acp` to the agent CLI, for a CCCC-managed structured workspace with no native terminal. This is distinct from the existing same-session terminal integration for Codex, Claude, OpenCode, Grok and Kilo. A changed mode/command applies on next start, or immediately with **Save and restart**.
 
 Saving without restarting keeps messages flowing through the current session: a native terminal remains native, and a running ACP session remains ACP. **Start** is idempotent while that session runs; use **Restart** to apply the saved mode.
 
@@ -581,7 +581,7 @@ CCCC registers its MCP tools with a session-only extension and rejects a conflic
 
 ## Antigravity: TUI or official ACP
 
-The existing native TUI remains the default. Choose **ACP** in agent or Runtime Profile settings for a structured workspace without a terminal. `runtime_mode=acp` is available for Antigravity, Auggie, GitHub Copilot, Devin CLI, Cursor, Kimi Code, Kiro, Hermes and Droid; the execution surface is derived rather than a second arbitrary runner setting. Saving a mode/model change applies on the next start; use **Save and restart** to apply it immediately. A running session keeps its actual mode until restarted. Updating a command or repeating the same Runtime without specifying a mode preserves its ACP selection.
+The existing native TUI remains the default. Choose **ACP** in agent or Runtime Profile settings for a structured workspace without a terminal. See [runtime modes](#native-tui-or-official-acp) for how the execution surface is chosen. Saving a mode/model change applies on the next start. Use **Save and restart** to apply it immediately. A running session keeps its actual mode until restarted. Updating a command or repeating the same Runtime without specifying a mode preserves its ACP selection.
 
 Install and log in to the official adapter once:
 

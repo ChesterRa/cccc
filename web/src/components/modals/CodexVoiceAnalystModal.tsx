@@ -288,13 +288,16 @@ export function CodexVoiceAnalystModal({
       modalRef={modalRef}
       title={
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          {/* Same title scale as the other dialogs: title in the base size, its context
+              line one step smaller. The head uses the sidebar entry's size; its pixel
+              grid only comes in whole sizes (16 or 32). */}
           <ChetHead
-            size={16}
+            size={32}
             working={chet.working || controller.analystWorking}
             className="self-center"
           />
-          <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">Chet</h2>
-          <span className="truncate text-xs text-[var(--color-text-muted)]">
+          <h2 className="text-base font-semibold text-[var(--color-text-primary)]">Chet</h2>
+          <span className="truncate text-sm text-[var(--color-text-secondary)]">
             {t("chet.subtitle")}
           </span>
           <span className="sr-only" aria-live="polite" aria-atomic="true">

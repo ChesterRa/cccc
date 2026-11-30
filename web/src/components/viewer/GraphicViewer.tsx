@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Maximize, Minus, Plus } from "lucide-react";
+import { horizontalSwipeStep } from "../../utils/horizontalSwipeStep";
 import { LcdIcon } from "../Icons";
 import { buttonVariants } from "../ui/button-variants";
 
 // Only static graphics belong here. PDF and interactive browser surfaces own their input.
-type Graphic =
+type Graphic = (
   | { src: string; alt: string; resourceKey?: string; isSvg?: boolean; onBlankClick?: () => void }
-  | { svg: string; width: number; height: number; alt: string; onBlankClick?: () => void };
+  | { svg: string; width: number; height: number; alt: string; onBlankClick?: () => void }
+) & { onStep?: (delta: -1 | 1) => void };
 type View = { width: number; height: number };
 type Point = { x: number; y: number };
 
@@ -56,6 +58,7 @@ function GraphicViewport(graphic: Graphic) {
     start: Point;
     image: boolean;
     moved: boolean;
+    stepAtFit: boolean;
   } | null>(null);
   const lastTap = useRef<{ at: number; point: Point } | null>(null);
   // The synthesized click follows pointerup on touch devices. Keep the overlay mounted until
@@ -65,6 +68,12 @@ function GraphicViewport(graphic: Graphic) {
   const pinch = useRef<{ distance: number; scale: number; content: Point } | null>(null);
   const geometry = useRef({ scale, fitted, left, top });
   geometry.current = { scale, fitted, left, top };
+  const canStepAtFit = (node: HTMLElement) =>
+    ready &&
+    pendingWheelScale.current === null &&
+    Math.abs(scale - fitted) < 0.001 &&
+    node.scrollWidth <= node.clientWidth + 1 &&
+    node.scrollHeight <= node.clientHeight + 1;
 
   useEffect(() => {
     const node = viewport.current;
@@ -276,13 +285,23 @@ function GraphicViewport(graphic: Graphic) {
             event.currentTarget.focus({ preventScroll: true });
             event.currentTarget.setPointerCapture(event.pointerId);
             if (pointers.current.size === 0) {
+              const image =
+                event.target instanceof Element && !!event.target.closest("[data-graphic-image]");
               gesture.current = {
                 pointerId: event.pointerId,
                 pointerType: event.pointerType,
                 start: { x: event.clientX, y: event.clientY },
-                image:
-                  event.target instanceof Element && !!event.target.closest("[data-graphic-image]"),
+                image,
                 moved: false,
+                stepAtFit:
+                  !!graphic.onStep &&
+                  image &&
+                  event.pointerType === "mouse" &&
+                  !event.altKey &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.shiftKey &&
+                  canStepAtFit(event.currentTarget),
               };
             } else {
               // A pinch is never a click, including after one finger lifts.
@@ -356,7 +375,17 @@ function GraphicViewport(graphic: Graphic) {
             const active = gesture.current;
             if (!active || active.pointerId !== event.pointerId) return;
             gesture.current = null;
-            if (active.moved || pointers.current.size) return;
+            if (pointers.current.size) return;
+            if (active.moved) {
+              if (active.stepAtFit && canStepAtFit(event.currentTarget)) {
+                const delta = horizontalSwipeStep(
+                  event.clientX - active.start.x,
+                  event.clientY - active.start.y,
+                );
+                if (delta) graphic.onStep?.(delta);
+              }
+              return;
+            }
             if (!active.image) {
               lastTap.current = null;
               blankClickPending.current = !!graphic.onBlankClick;

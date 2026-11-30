@@ -223,7 +223,7 @@ export function GroupSidebar({
             {
               label: t("groupAutomation"),
               icon: <ClockIcon size={15} />,
-              section: "automation",
+              section: "run",
               onClick: () => onOpenGroupAutomation(gid),
             },
           ]

@@ -94,18 +94,33 @@
   margin-inline: var(--chat-latest-gutter);
 }
 
-/* The backing matches the paper underneath, so only the passing text reveals it.
-   Tiles, badges and focus outlines stay above it. */
-[data-chat-member-dock]::before {
+/* The vellum sits only behind the member group, so text beside the members stays
+   readable as it passes. Over the group it is paper-coloured and evenly blurred, and its
+   edges fade out. Tiles, badges and focus outlines stay above it. */
+[data-chat-member-dock] [data-dock-plate] {
+  position: relative;
+  isolation: isolate;
+}
+
+/* On desktop the member list is the plate: it hugs its members, centred, and still
+   narrows to the row when there are too many (RuntimeDock folds the rest into +N). */
+:root[data-ui-style="lcd"] [data-chat-member-dock] .lcd-members {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+[data-chat-member-dock] [data-dock-plate]::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -0.5rem -1.25rem -0.25rem;
   z-index: -1;
-  background-color: color-mix(in srgb, var(--lcd-bg) 80%, transparent);
-  backdrop-filter: blur(3px);
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--lcd-bg) 72%, transparent);
+  backdrop-filter: blur(6px);
   mask-image:
-    linear-gradient(transparent, #000 0.75rem),
-    linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 0.75rem), transparent);
+    linear-gradient(transparent, #000 0.625rem, #000 calc(100% - 0.375rem), transparent),
+    linear-gradient(to right, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent);
   mask-composite: intersect;
 }
 
@@ -114,7 +129,7 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  [data-chat-member-dock]::before {
+  [data-chat-member-dock] [data-dock-plate]::before {
     background-color: var(--lcd-bg);
     backdrop-filter: none;
     mask-image: none;

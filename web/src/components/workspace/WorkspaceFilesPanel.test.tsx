@@ -16,14 +16,17 @@ import {
 } from "./workspaceFilesTestSupport";
 
 describe("workspace files surfaces", () => {
-  it("puts the view tabs and expandable workspace path in the same header", async () => {
+  it("puts the view tabs and the one-line workspace path in the same header", async () => {
     fetchWorkspaceListing.mockResolvedValue(listing("", ROOT_ITEMS));
     await mount();
 
     const header = panel().querySelector("[data-side-panel-header]");
     expect(header?.querySelectorAll('[role="tab"]')).toHaveLength(2);
-    expect(header?.querySelector("details > summary")?.textContent).toBe("repo");
-    expect(header?.querySelector("details > code")?.textContent).toBe("/repo");
+    const path = header?.querySelector<HTMLElement>("[data-workspace-path]");
+    expect(path?.textContent).toBe("/repo");
+    expect(path?.title).toBe("/repo");
+    expect(path?.lastElementChild?.textContent).toBe("repo");
+    expect(header?.querySelector("details")).toBeNull();
   });
 
   it("removes only the collapsed symlink branch without accumulating shared file rows", async () => {

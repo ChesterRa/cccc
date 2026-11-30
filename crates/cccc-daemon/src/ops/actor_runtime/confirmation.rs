@@ -119,7 +119,14 @@ pub(in crate::ops) fn actor_response(
         && status.running
         && status.startup_input_pending
     {
-        value["runtime_startup_input"] = serde_json::json!({"generation":status.started_at});
+        let mut startup = serde_json::json!({"generation":status.started_at});
+        if status
+            .launch
+            .is_some_and(|launch| launch.runtime == ActorRuntime::Qoder)
+        {
+            startup["manual_release"] = serde_json::Value::Bool(true);
+        }
+        value["runtime_startup_input"] = startup;
     }
     match startup_pause_reason(home, group_id, actor) {
         Ok(reason) => {

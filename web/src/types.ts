@@ -415,7 +415,7 @@ export type Actor = {
   runtime_confirmation_pause_reason?: string | null;
   /** An ordinary terminal's first automatic input waits for its chat input region; present
    *  only while it waits. `generation` names that terminal process for an explicit release. */
-  runtime_startup_input?: { generation: string } | null;
+  runtime_startup_input?: { generation: string; manual_release?: boolean } | null;
   submit?: "enter" | "newline" | "none";
   profile_id?: string;
   profile_scope?: "global" | "user";
