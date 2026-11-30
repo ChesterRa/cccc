@@ -391,7 +391,7 @@
   },
   "capabilityCenter": {
     "title": "能力工作台",
-    "subtitle": "推荐、Skills、MCP 与来源",
+    "subtitle": "推荐、能力库与来源",
     "headerHint": "集中浏览、筛选和管理全局能力。",
     "scopeGroup": "作用于工作组：{{name}}",
     "refresh": "刷新",
@@ -417,11 +417,12 @@
     "sections": {
       "recommended": { "label": "推荐", "hint": "按成员干的活分组" },
       "library": { "label": "能力库", "hint": "全部能力" },
-      "skill": { "label": "Skills", "hint": "流程型能力" },
-      "mcp": { "label": "MCP", "hint": "工具服务" },
       "sources": { "label": "来源", "hint": "能力的出处" }
     },
     "typeOptions": { "all": "全部", "skill": "Skills", "mcp": "MCP", "pack": "Packs" },
+    "filters": "筛选",
+    "attention": { "title": "需要先设置", "open": "查看设置" },
+    "library": { "backToList": "返回列表" },
     "stateOptions": {
       "all": "全部状态",
       "enabled": "已启用",

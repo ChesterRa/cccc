@@ -12,7 +12,7 @@ import {
 } from "../modals/settings/capabilityManagementModel";
 import { isReleaseRecommendation, recommendationDot } from "./recommendationModel";
 
-export type CapabilityCenterSection = "recommended" | "skill" | "mcp" | "sources";
+export type CapabilityCenterSection = "recommended" | "library" | "sources";
 export type CapabilityCenterTypeFilter = "all" | "skill" | "mcp" | "pack";
 export type CapabilityCenterStateFilter =
   | "all"
@@ -38,14 +38,6 @@ export type CapabilityCenterStats = {
 
 export const CAPABILITY_CENTER_DEFAULT_PAGE_SIZE = 80;
 export const CAPABILITY_CENTER_PAGE_SIZE_OPTIONS = [40, 80, 120] as const;
-
-export function capabilityCenterSectionTypeFilter(
-  section: CapabilityCenterSection,
-): CapabilityCenterTypeFilter {
-  if (section === "skill") return "skill";
-  if (section === "mcp") return "mcp";
-  return "all";
-}
 
 export function capabilityCenterRemovalAction(
   row: Pick<

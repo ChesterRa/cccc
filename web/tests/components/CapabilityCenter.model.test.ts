@@ -10,7 +10,6 @@ import {
   capabilityCenterSourceRemovalAction,
   capabilityCenterStateReadable,
   capabilityCenterSourcesGridClass,
-  capabilityCenterSectionTypeFilter,
   capabilityCenterPageRange,
   capabilityCenterPaginationMode,
   capabilityCenterTurnOff,
@@ -177,25 +176,27 @@ describe("CapabilityCenter model", () => {
   });
 
   it("uses client pagination for state filters that cannot be represented by overview totals", () => {
-    expect(capabilityCenterPaginationMode({ section: "skill", stateFilter: "enabled" })).toBe(
+    expect(capabilityCenterPaginationMode({ section: "recommended", stateFilter: "enabled" })).toBe(
       "client",
     );
-    expect(capabilityCenterPaginationMode({ section: "mcp", stateFilter: "enabled" })).toBe(
+    expect(capabilityCenterPaginationMode({ section: "library", stateFilter: "enabled" })).toBe(
       "client",
     );
-    expect(capabilityCenterPaginationMode({ section: "skill", stateFilter: "slash_hidden" })).toBe(
+    expect(
+      capabilityCenterPaginationMode({ section: "library", stateFilter: "slash_hidden" }),
+    ).toBe("client");
+    expect(capabilityCenterPaginationMode({ section: "library", stateFilter: "needs_setup" })).toBe(
       "client",
     );
-    expect(capabilityCenterPaginationMode({ section: "skill", stateFilter: "needs_setup" })).toBe(
-      "client",
-    );
-    expect(capabilityCenterPaginationMode({ section: "skill", stateFilter: "blocked" })).toBe(
+    expect(capabilityCenterPaginationMode({ section: "library", stateFilter: "blocked" })).toBe(
       "server",
     );
-    expect(capabilityCenterPaginationMode({ section: "skill", stateFilter: "blocked" })).toBe(
+    expect(capabilityCenterPaginationMode({ section: "sources", stateFilter: "blocked" })).toBe(
       "server",
     );
-    expect(capabilityCenterPaginationMode({ section: "mcp", stateFilter: "all" })).toBe("server");
+    expect(capabilityCenterPaginationMode({ section: "library", stateFilter: "all" })).toBe(
+      "server",
+    );
   });
 
   it("keeps transiently changed rows in a filtered view without duplicating matches", () => {
@@ -224,12 +225,6 @@ describe("CapabilityCenter model", () => {
         (item) => item.capability_id,
       ),
     ).toEqual([kept.capability_id]);
-  });
-
-  it("maps primary sidebar sections to their overview type filters", () => {
-    expect(capabilityCenterSectionTypeFilter("skill")).toBe("skill");
-    expect(capabilityCenterSectionTypeFilter("mcp")).toBe("mcp");
-    expect(capabilityCenterSectionTypeFilter("sources")).toBe("all");
   });
 
   it("protects inactive built-ins and labels row actions by capability type", () => {

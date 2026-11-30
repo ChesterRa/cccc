@@ -394,7 +394,7 @@
   },
   "capabilityCenter": {
     "title": "Capability Center",
-    "subtitle": "おすすめ、Skills、MCP、Sources",
+    "subtitle": "おすすめ、ライブラリ、Sources",
     "headerHint": "グローバル capability を一覧、絞り込み、管理するワークスペースです。",
     "scopeGroup": "対象グループ：{{name}}",
     "refresh": "更新",
@@ -420,11 +420,12 @@
     "sections": {
       "recommended": { "label": "おすすめ", "hint": "メンバーの作業ごとに分類" },
       "library": { "label": "ライブラリ", "hint": "すべての capability" },
-      "skill": { "label": "Skills", "hint": "手順型 capability" },
-      "mcp": { "label": "MCP", "hint": "Tool servers" },
       "sources": { "label": "Sources", "hint": "機能の出所" }
     },
     "typeOptions": { "all": "すべて", "skill": "Skills", "mcp": "MCP", "pack": "Packs" },
+    "filters": "フィルター",
+    "attention": { "title": "設定が必要", "open": "設定を確認" },
+    "library": { "backToList": "一覧に戻る" },
     "stateOptions": {
       "all": "すべての状態",
       "enabled": "有効",

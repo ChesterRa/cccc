@@ -11,6 +11,7 @@ vi.mock("../../services/api", () => ({
   fetchCapabilityOverview: vi.fn(),
   fetchGroupCapabilityState: vi.fn(),
   fetchGroup: vi.fn(),
+  enableGroupCapability: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -58,19 +59,44 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
+async function openLibraryRow(name = "Old search result") {
+  await act(async () => root.render(<CapabilityCenterWorkspace isOpen groupId="g-demo" />));
+  const library = [...host.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("capabilityCenter.sections.library.label"),
+  );
+  await act(async () => library?.click());
+  const row = [...host.querySelectorAll<HTMLElement>('[role="button"]')].find((item) =>
+    item.textContent?.includes(name),
+  );
+  await act(async () => row?.click());
+  expect(host.querySelector("[data-capability-detail-page]")).not.toBeNull();
+}
+
+async function setSearch(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 it("keeps an enabled legacy result manageable, but shows its unverified status", async () => {
   await act(async () => root.render(<CapabilityCenterWorkspace isOpen groupId="g-demo" />));
   // The page opens on the recommendations; this old result is listed under Skills.
-  const skills = [...host.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("capabilityCenter.sections.skill.label"),
+  const library = [...host.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("capabilityCenter.sections.library.label"),
   );
-  await act(async () => skills?.click());
+  await act(async () => library?.click());
 
   expect(host.textContent).toContain("Old search result");
   expect(host.textContent).toContain("capabilityCenter.status.enabled");
   expect(host.textContent).toContain("capabilityCenter.status.legacySearchUnverified");
   expect(host.textContent).not.toContain("qualified");
   expect(host.textContent).not.toContain("capabilityCenter.status.ready");
+
+  const row = [...host.querySelectorAll<HTMLElement>('[role="button"]')].find((item) =>
+    item.textContent?.includes("Old search result"),
+  );
+  await act(async () => row?.click());
+  expect(host.querySelector("[data-capability-detail-page]")).not.toBeNull();
+  expect(host.textContent).toContain("capabilityCenter.library.backToList");
 });
 
 it("marks the old result in the assignment picker without preventing removal", async () => {
@@ -108,10 +134,10 @@ it("shows server matches from use cases after the search response arrives", asyn
       }) as never,
   );
   await act(async () => root.render(<CapabilityCenterWorkspace isOpen groupId="g-demo" />));
-  const skills = [...host.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("capabilityCenter.sections.skill.label"),
+  const library = [...host.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("capabilityCenter.sections.library.label"),
   );
-  await act(async () => skills?.click());
+  await act(async () => library?.click());
   const input = host.querySelector<HTMLInputElement>(
     'input[placeholder="capabilityCenter.searchPlaceholder"]',
   )!;
@@ -140,4 +166,109 @@ it("shows server matches from use cases after the search response arrives", asyn
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("returns focus to the row after leaving the phone detail page", async () => {
+  await openLibraryRow();
+  const row = host.querySelector<HTMLElement>(
+    `[data-capability-row-id="${legacy.capability_id}"]`,
+  )!;
+  const back = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+    button.textContent?.includes("capabilityCenter.library.backToList"),
+  )!;
+  await act(async () => back.click());
+  await act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  expect(host.querySelector("[data-capability-detail-page]")).toBeNull();
+  expect(document.activeElement).toBe(row);
+});
+
+it("returns to the library list when the only search match disappears", async () => {
+  vi.mocked(api.fetchCapabilityOverview).mockImplementation(
+    async ({ query, sourceId } = {}) =>
+      ({
+        ok: true,
+        result: {
+          items: !sourceId && query !== "missing" ? [legacy] : [],
+          total_count: !sourceId && query !== "missing" ? 1 : 0,
+          has_more: false,
+        },
+      }) as never,
+  );
+  await openLibraryRow();
+  const input = host.querySelector<HTMLInputElement>(
+    'input[placeholder="capabilityCenter.searchPlaceholder"]',
+  )!;
+  vi.useFakeTimers();
+  try {
+    await act(async () => setSearch(input, "old"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(host.querySelector("[data-capability-detail-page]")).not.toBeNull();
+    await act(async () => setSearch(input, "missing"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(host.querySelector("[data-capability-detail-page]")).toBeNull();
+    expect(host.textContent).toContain("capabilityCenter.noCapabilities");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("returns to the library list when the type filter excludes the open capability", async () => {
+  vi.mocked(api.fetchCapabilityOverview).mockImplementation(
+    async ({ kind, sourceId } = {}) =>
+      ({
+        ok: true,
+        result: {
+          items: !sourceId && kind !== "mcp" ? [legacy] : [],
+          total_count: !sourceId && kind !== "mcp" ? 1 : 0,
+          has_more: false,
+        },
+      }) as never,
+  );
+  await openLibraryRow();
+  const group = host.querySelector('[aria-label="capabilityCenter.typeFilter"]');
+  const mcp = [...(group?.querySelectorAll("button") || [])].find((button) =>
+    button.textContent?.includes("capabilityCenter.typeOptions.mcp"),
+  );
+  await act(async () => mcp?.click());
+  expect(api.fetchCapabilityOverview).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind: "mcp" }),
+  );
+  expect(host.querySelector("[data-capability-detail-page]")).toBeNull();
+});
+
+it("keeps the detail open while enabling refreshes through a temporarily empty list", async () => {
+  let emptyNextList = false;
+  vi.mocked(api.fetchGroupCapabilityState).mockResolvedValue({
+    ok: true,
+    result: { enabled_capabilities: [] },
+  } as never);
+  vi.mocked(api.fetchCapabilityOverview).mockImplementation(async ({ sourceId } = {}) => {
+    const empty = Boolean(!sourceId && emptyNextList);
+    if (empty) emptyNextList = false;
+    return {
+      ok: true,
+      result: {
+        items: sourceId || empty ? [] : [legacy],
+        total_count: sourceId || empty ? 0 : 1,
+        has_more: false,
+      },
+    } as never;
+  });
+  vi.mocked(api.enableGroupCapability).mockResolvedValue({ ok: true, result: {} } as never);
+  await openLibraryRow();
+  emptyNextList = true;
+  const detail = host.querySelector("[data-capability-detail-page]")!;
+  const enable = [...detail.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+    button.textContent?.includes("capabilityCenter.controls.enableForGroup"),
+  )!;
+  await act(async () => enable.click());
+  expect(api.enableGroupCapability).toHaveBeenCalledOnce();
+  expect(host.querySelector("[data-capability-detail-page]")).not.toBeNull();
+  expect(host.textContent).toContain("Old search result");
 });

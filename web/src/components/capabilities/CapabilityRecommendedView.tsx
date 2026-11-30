@@ -4,7 +4,11 @@ import { useTranslation } from "react-i18next";
 import { cn } from "../../lib/utils";
 import type { CapabilityOverviewItem } from "../../types";
 import { LcdIcon } from "../Icons";
-import { capabilityCenterDisplayName, capabilityCenterTypeLabel } from "./capabilityCenterModel";
+import {
+  capabilityCenterDisplayName,
+  capabilityCenterType,
+  capabilityCenterTypeLabel,
+} from "./capabilityCenterModel";
 import {
   RECOMMENDATION_LEGEND,
   recommendationDate,
@@ -229,6 +233,7 @@ function EmptyCell() {
 
 export function CapabilityRecommendedView(props: {
   rows: RecommendationRow[];
+  attentionItems: CapabilityOverviewItem[];
   groupTitle: string;
   loading: boolean;
   selectedId: string;
@@ -257,6 +262,47 @@ export function CapabilityRecommendedView(props: {
           </p>
         ) : null}
       </div>
+      {props.attentionItems.length ? (
+        <section
+          className="mx-3 mb-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 sm:mx-4 lg:mx-6"
+          data-capability-attention
+          aria-label={t("capabilityCenter.attention.title")}
+        >
+          <h2
+            className="text-sm font-semibold text-amber-800 dark:text-amber-200"
+            data-status-tone="warning"
+          >
+            {t("capabilityCenter.attention.title")}
+          </h2>
+          <div className="mt-1.5 grid gap-1">
+            {props.attentionItems.map((item) => {
+              const capId = String(item.capability_id || "");
+              return (
+                <button
+                  key={capId}
+                  type="button"
+                  className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[var(--glass-bg-hover)]"
+                  onClick={() => props.onSelect(capId)}
+                >
+                  <RecommendationDotIcon dot="setup" className="mt-0.5" />
+                  <span className="min-w-0 flex-1 break-words font-medium [overflow-wrap:anywhere]">
+                    {capabilityCenterDisplayName(item)}
+                  </span>
+                  <span className="shrink-0 text-xs text-[var(--color-text-secondary)]">
+                    {capabilityCenterTypeLabel(capabilityCenterType(item))}
+                  </span>
+                  <span
+                    className="shrink-0 text-xs font-medium text-amber-800 dark:text-amber-200"
+                    data-status-tone="warning"
+                  >
+                    {t("capabilityCenter.attention.open")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
       {!hasItems ? (
         <div className="px-6 py-10 text-sm text-[var(--color-text-muted)]">
           {props.loading ? t("capabilityCenter.loading") : t("capabilityCenter.recommended.empty")}

@@ -145,7 +145,7 @@
   "runtimeSetupSection": "接続設定",
   "secretsSection": "環境変数",
   "capabilitiesSection": "能力",
-  "profileToolsSection": "ランタイムプロファイル",
+  "profileToolsSection": "Runtime Profile",
   "launchSection": "起動",
   "commandSection": "起動コマンド",
   "advancedChanged": {
@@ -246,8 +246,6 @@
   "memberExited": "{{name}} が停止しました（終了コード {{code}}）。ターミナルを確認してください。",
   "commandOverrideRequired": "このエージェントを起動するコマンドを入力してください。",
   "runtimeNotInstalled": "{{runtime}} がインストールされていません。",
-  "creationSource": "エージェントの作成元",
-  "creationSourceExisting": "既存セッション",
   "creationMode": "構成方法",
   "customAgent": "カスタム",
   "fromActorProfile": "Runtime Profile を使う",

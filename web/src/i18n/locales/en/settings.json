@@ -394,7 +394,7 @@
   },
   "capabilityCenter": {
     "title": "Capability Center",
-    "subtitle": "Recommended, skills, MCP, and sources",
+    "subtitle": "Recommended, library, and sources",
     "headerHint": "Global workspace for browsing, filtering, and managing capabilities.",
     "scopeGroup": "Applies to group: {{name}}",
     "refresh": "Refresh",
@@ -420,11 +420,12 @@
     "sections": {
       "recommended": { "label": "Recommended", "hint": "Grouped by the work members do" },
       "library": { "label": "Library", "hint": "All capabilities" },
-      "skill": { "label": "Skills", "hint": "Procedural skills" },
-      "mcp": { "label": "MCP", "hint": "Tool servers" },
       "sources": { "label": "Sources", "hint": "Capability origins" }
     },
     "typeOptions": { "all": "All", "skill": "Skills", "mcp": "MCP", "pack": "Packs" },
+    "filters": "Filters",
+    "attention": { "title": "Needs setup", "open": "Review setup" },
+    "library": { "backToList": "Back to list" },
     "stateOptions": {
       "all": "All states",
       "enabled": "Enabled",

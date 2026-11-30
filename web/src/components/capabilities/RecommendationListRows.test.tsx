@@ -77,10 +77,10 @@ afterEach(async () => {
 
 it("lists a recommendation with the members' status and enables it only when someone can use it", async () => {
   await act(async () => root.render(<CapabilityCenterWorkspace isOpen groupId="g-demo" />));
-  const mcp = [...host.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("capabilityCenter.sections.mcp.label"),
+  const library = [...host.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("capabilityCenter.sections.library.label"),
   );
-  await act(async () => mcp?.click());
+  await act(async () => library?.click());
 
   // Desktop and phone layouts are both in the DOM; CSS shows one of them.
   const rows = (name: string) =>
@@ -106,4 +106,29 @@ it("lists a recommendation with the members' status and enables it only when som
   }
   expect(host.textContent).not.toContain("capabilityCenter.status.ready");
   expect(host.textContent).not.toContain("cccc_recommended");
+});
+
+it("puts only unblocked needs-setup recommendations in attention", async () => {
+  await act(async () => root.render(<CapabilityCenterWorkspace isOpen groupId="g-demo" />));
+  const attention = host.querySelector("[data-capability-attention]");
+  expect(attention).not.toBeNull();
+  expect(attention?.textContent).toContain("needs-a-setting");
+  expect(attention?.textContent).not.toContain("usable");
+});
+
+it("filters the merged library by type", async () => {
+  await act(async () => root.render(<CapabilityCenterWorkspace isOpen groupId="g-demo" />));
+  const library = [...host.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("capabilityCenter.sections.library.label"),
+  );
+  await act(async () => library?.click());
+  const group = host.querySelector('[aria-label="capabilityCenter.typeFilter"]');
+  expect(group).not.toBeNull();
+  const mcp = [...(group?.querySelectorAll("button") || [])].find((button) =>
+    button.textContent?.includes("capabilityCenter.typeOptions.mcp"),
+  );
+  await act(async () => mcp?.click());
+  expect(api.fetchCapabilityOverview).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind: "mcp" }),
+  );
 });

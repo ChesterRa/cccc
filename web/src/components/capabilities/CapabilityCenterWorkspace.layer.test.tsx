@@ -118,10 +118,10 @@ it("shows the daemon's enabled count for the whole query, not the loaded page's"
     await act(async () =>
       root.render(<CapabilityCenterWorkspace isOpen onClose={vi.fn()} groupId="g1" />),
     );
-    const skills = Array.from(document.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes("capabilityCenter.sections.skill.label"),
+    const library = Array.from(document.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("capabilityCenter.sections.library.label"),
     )!;
-    await act(async () => skills.click());
+    await act(async () => library.click());
     const label = Array.from(document.querySelectorAll("div")).find(
       (node) => node.textContent === "capabilityCenter.stats.enabled",
     )!;
@@ -157,10 +157,10 @@ it("refreshes the current state after an enable conflict and keeps the conflict 
   const root = createRoot(host);
   try {
     await act(async () => root.render(<CapabilityCenterWorkspace isOpen groupId="g1" />));
-    const skills = Array.from(document.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes("capabilityCenter.sections.skill.label"),
+    const library = Array.from(document.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("capabilityCenter.sections.library.label"),
     )!;
-    await act(async () => skills.click());
+    await act(async () => library.click());
     const enable = document.querySelector<HTMLButtonElement>(
       'button[aria-label="capabilityCenter.enable.enable"]',
     )!;
