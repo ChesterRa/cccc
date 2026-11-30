@@ -1,4 +1,4 @@
-import type { WorkspaceEntry } from "../../types";
+import type { WorkspaceEntry, WorkspaceGitStatus } from "../../types";
 
 /** Directory listings keyed by workspace-relative path; the root is the empty string. */
 export type DirectoryState = { items: WorkspaceEntry[]; loading: boolean; error: string };
@@ -129,4 +129,27 @@ export function pendingDirectories(state: TreeState): string[] {
 export function baseName(path: string): string {
   const parts = path.split("/").filter(Boolean);
   return parts[parts.length - 1] || path;
+}
+
+/** Map a raw git short-status letter (index or worktree column) to the semantic status.
+ * Mirrors the daemon's classify(): C reads as a copy of a rename and shares its branch.
+ * Entry-level conflicted/untracked flags win over any column letter, so callers must
+ * check them before falling back to this. Unknown letters fall back to modified so the
+ * mark never disappears. */
+export function gitStatusFromLetter(letter: string): WorkspaceGitStatus {
+  switch (letter) {
+    case "A":
+      return "added";
+    case "D":
+      return "deleted";
+    case "C":
+    case "R":
+      return "renamed";
+    case "U":
+      return "conflicted";
+    case "?":
+      return "untracked";
+    default:
+      return "modified";
+  }
 }

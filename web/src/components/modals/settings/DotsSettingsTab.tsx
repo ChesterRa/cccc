@@ -118,7 +118,7 @@ export default function DotsSettingsTab({ isActive, onOpenChatGPT, onOpenWebAcce
     <SettingsPage title={t("dotsSettings.title")} description={t("dotsSettings.description")}>
       {error ? <SettingsNotice tone="error">{error}</SettingsNotice> : null}
       <SettingsCard title={t("dotsSettings.prereq")} description={t("dotsSettings.prereqHint")}>
-        <div className="min-w-0 space-y-3 px-5 py-3.5">
+        <div className="min-w-0 space-y-3 py-3.5">
           {!snapshot ? (
             <p className="text-sm text-[var(--color-text-muted)]">{t("common:loading")}</p>
           ) : address.kind === "https" ? (
@@ -162,7 +162,7 @@ export default function DotsSettingsTab({ isActive, onOpenChatGPT, onOpenWebAcce
         </div>
       </SettingsCard>
       <SettingsCard title={t("dotsSettings.boundActor")} description={t("dotsSettings.boundHint")}>
-        <div className="min-w-0 px-5 py-3.5 text-sm">
+        <div className="min-w-0 py-3.5 text-sm">
           {bound && snapshot?.actorUnreadable ? (
             <div className="mb-2">
               <SettingsNotice tone="warning">{t("dotsSettings.actorReadFailed")}</SettingsNotice>

@@ -10,7 +10,7 @@ import { LocalSourceManagement } from "../../../features/localSessions/LocalSour
 import { SessionNodesPanel } from "../../../features/localSessions/SessionNodesPanel";
 import { useLocalSessionSources } from "../../../features/localSessions/useLocalSessionSources";
 import { useLocalSourceControls } from "../../../features/localSessions/useLocalSourceControls";
-import { SettingsPage } from "./SettingsKit";
+import { SettingsPage, SettingsRow } from "./SettingsKit";
 
 /**
  * Instance-wide management of which running sessions may join groups. Joining itself happens in a
@@ -43,27 +43,31 @@ export function SessionAccessTab({ isActive }: { isActive: boolean }) {
         ) : directory.sources.length ? (
           <ul className="divide-y divide-[var(--glass-border-subtle)] border-y border-[var(--glass-border-subtle)]">
             {directory.sources.map((source) => (
-              <li
-                key={source.source_id}
-                className="flex min-w-0 flex-wrap items-start justify-between gap-2 py-3"
-              >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="flex min-w-0 flex-wrap items-center gap-x-2 break-words text-sm font-semibold [overflow-wrap:anywhere]">
-                    {source.title}
-                    {!source.connected && <LocalSessionStatus connected={false} />}
-                  </p>
-                  <LocalSessionOrigin source={source} />
-                  <LocalSourceDiagnostic
-                    state={directory.source_states?.[source.source_id]}
-                    supported={!!directory.capabilities?.source_diagnostics}
-                  />
-                </div>
-                <LocalSourceActions
-                  source={source}
-                  directory={directory}
-                  management={management}
-                  busy={busy}
-                />
+              <li key={source.source_id} className="[&>[data-settings-row]]:px-0">
+                <SettingsRow
+                  label={
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                      {source.title}
+                      {!source.connected && <LocalSessionStatus connected={false} />}
+                    </span>
+                  }
+                  help={<LocalSessionOrigin source={source} />}
+                >
+                  <div className="flex w-full min-w-0 flex-wrap items-start gap-2">
+                    <LocalSourceDiagnostic
+                      state={directory.source_states?.[source.source_id]}
+                      supported={!!directory.capabilities?.source_diagnostics}
+                    />
+                    <div className="ml-auto min-w-0">
+                      <LocalSourceActions
+                        source={source}
+                        directory={directory}
+                        management={management}
+                        busy={busy}
+                      />
+                    </div>
+                  </div>
+                </SettingsRow>
               </li>
             ))}
           </ul>

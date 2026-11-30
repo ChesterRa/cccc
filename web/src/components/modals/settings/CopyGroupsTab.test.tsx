@@ -474,6 +474,10 @@ it("imports only a previewed package, and only after the user confirms", async (
     expect(rowLabels).toEqual(["copyGroups.workspaceRoot", "copyGroups.groupTitle"]);
     const importButton = button("copyGroups.importButton")!;
     expect(importButton.disabled).toBe(false);
+    const preview = host.querySelector("[data-copy-groups-preview]")!;
+    expect(
+      preview.compareDocumentPosition(importButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     const confirm = vi.fn().mockReturnValueOnce(false);
     vi.stubGlobal("confirm", confirm);

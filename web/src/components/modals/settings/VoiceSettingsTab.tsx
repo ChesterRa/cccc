@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { useTranslation } from "react-i18next";
 import { SettingsPage } from "./SettingsKit";
 import { VoiceAudioSettings } from "../../../features/voice/VoiceAudioSettings";
+import { useVoiceAudioDevices } from "../../../features/voice/useVoiceAudioDevices";
 import { CodexVoiceSettingsPanel } from "../../../features/codexVoice/CodexVoiceSettingsPanel";
 import type { CodexVoiceShellState } from "../../../features/codexVoice/useCodexVoiceShell";
 import { VoiceSecretarySettings } from "./VoiceSecretarySettings";
 import { useVoiceSecretarySettings } from "./useVoiceSecretarySettings";
+import { Button } from "../../ui/button";
 import { UnderlineTabs } from "../../ui/underline-tabs";
 
 export function VoiceSettingsTab({
@@ -32,6 +34,7 @@ export function VoiceSettingsTab({
 }) {
   const { t } = useTranslation("settings");
   const form = useVoiceSecretarySettings(isActive);
+  const devices = useVoiceAudioDevices(isActive);
   const featureTabs = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!isActive || !featureRequest || audioRequest || analystRequest) return;
@@ -84,9 +87,25 @@ export function VoiceSettingsTab({
   }, [onBeforeLeaveChange, beforeLeave]);
   return (
     <div data-voice-settings>
-      <SettingsPage title={t("voiceSettings.title")} description={t("voiceSettings.scopeHint")}>
+      <SettingsPage
+        title={t("voiceSettings.title")}
+        description={t("voiceSettings.scopeHint")}
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              void devices.refresh();
+              if (section === "secretary" && !form.editingDisabled) void form.load();
+            }}
+          >
+            {t("voiceSettings.refresh")}
+          </Button>
+        }
+      >
         <VoiceAudioSettings
           active={isActive}
+          devices={devices}
           focusRequest={audioRequest}
           initialFocusRef={initialFocusRef}
         />

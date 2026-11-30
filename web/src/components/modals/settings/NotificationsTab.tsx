@@ -331,6 +331,11 @@ export function NotificationsTab() {
             {t(`notifications.error.${error}`)}
           </p>
         )}
+        {next?.primary && (
+          <p className="text-xs leading-5 text-[var(--color-text-muted)]">
+            {t("notifications.enableHint")}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           {next && (
             <button

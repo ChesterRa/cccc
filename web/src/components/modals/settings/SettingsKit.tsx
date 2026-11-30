@@ -1,4 +1,4 @@
-// Shared building blocks for every settings page: a titled page, grouped cards,
+// Shared building blocks for every settings page: a titled page, grouped sections,
 // "label left, control right" rows, a switch, a compact number field and a
 // sticky save bar. Pages compose these instead of styling their own layout.
 import { useId, type ReactNode } from "react";
@@ -66,21 +66,25 @@ export function SettingsCard({
   children?: ReactNode;
 }) {
   const titleId = useId();
+  const isSection = tone === "default";
   return (
     <section
       aria-labelledby={title ? titleId : undefined}
       data-settings-card={tone}
       className={classNames(
-        "min-w-0 overflow-hidden rounded-[14px] border bg-[var(--color-bg-primary)]",
-        tone === "danger"
-          ? "border-rose-200 dark:border-rose-500/30"
-          : "border-[var(--glass-border-subtle)]",
+        "min-w-0",
+        !isSection && "overflow-hidden rounded-[14px] border bg-[var(--color-bg-primary)]",
+        !isSection &&
+          (tone === "danger"
+            ? "border-rose-200 dark:border-rose-500/30"
+            : "border-[var(--glass-border-subtle)]"),
       )}
     >
       {title || actions ? (
         <div
           className={classNames(
-            "flex flex-wrap items-center justify-between gap-3 px-5 py-3.5",
+            "flex flex-wrap items-center justify-between gap-3",
+            isSection ? "pb-2" : "px-5 py-3.5",
             children ? "border-b border-[var(--glass-border-subtle)]" : "",
           )}
         >
@@ -115,7 +119,14 @@ export function SettingsCard({
         </div>
       ) : null}
       {children ? (
-        <div className="divide-y divide-[var(--glass-border-subtle)]">{children}</div>
+        <div
+          className={classNames(
+            "divide-y divide-[var(--glass-border-subtle)]",
+            isSection && "[&>[data-settings-row]]:px-0",
+          )}
+        >
+          {children}
+        </div>
       ) : null}
     </section>
   );

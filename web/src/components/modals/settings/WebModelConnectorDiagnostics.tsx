@@ -74,7 +74,7 @@ export function WebModelConnectorDiagnostics({
             <li
               key={`${call.at}-${index}`}
               data-web-model-call={call.ok ? "ok" : "failed"}
-              className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-sm"
+              className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
             >
               <span className="break-all font-mono text-xs">{call.tool_name || call.method}</span>
               <span
@@ -119,7 +119,7 @@ export function WebModelConnectorDiagnostics({
           ))}
         </ul>
       ) : (
-        <p className="px-5 py-3.5 text-sm text-[var(--color-text-muted)]">
+        <p className="py-3.5 text-sm text-[var(--color-text-muted)]">
           {t("webModelDiagnostics.noCalls")}
         </p>
       )}

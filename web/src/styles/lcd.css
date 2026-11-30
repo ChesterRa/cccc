@@ -324,6 +324,18 @@
   --tw-ring-offset-shadow: 0 0 #0000;
 }
 
+/* A tab strip scrolls sideways and clips what is drawn outside it, so a tab draws its focus
+   mark inside its own edge. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-underline-tabs] [role="tab"]:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The search filter row scrolls sideways at narrow widths and clips whatever is drawn
+   outside it, so its controls draw their focus mark inside their own edge, same as tabs. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-search-filters] :focus-visible {
+  outline-offset: -2px;
+}
+
 /* The native switch input is transparent; put its focus mark on the visible track. */
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
@@ -562,29 +574,63 @@
   color: var(--lcd-ink);
 }
 
-/* The chosen access goal is a draft; the saved badge remains a separate fact. */
+/* The chosen access goal is a draft value, so it takes the radio mark of form values: a dot
+   before the title, filled with an ink edge on the chosen card. The goal saved last is a
+   separate fact, said in quiet text ("Current") on its own card, which may not be the chosen
+   one until Save. Cards in a row share one height, so content starts at the top: a button
+   would centre a short card's title below its neighbours'. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-choice] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  border-color: var(--lcd-rule-strong);
+  border-radius: 2px;
+  background: transparent;
   transition: none;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-choice-title]::before {
+  content: "";
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.5rem;
+  border: 1px solid var(--lcd-ink);
+  border-radius: 9999px;
+  vertical-align: -0.05em;
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-choice="active"] {
   border-color: var(--lcd-ink);
-  background: var(--lcd-sel-bg);
 }
 
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   [data-settings-choice="active"]
-  :is([data-settings-choice-title], [data-settings-choice-hint], [data-settings-choice-saved]) {
-  color: var(--lcd-sel-fg);
+  [data-settings-choice-title] {
+  font-weight: 600;
 }
 
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   [data-settings-choice="active"]
-  [data-settings-choice-saved] {
-  border-color: var(--lcd-sel-fg);
+  [data-settings-choice-title]::before {
+  background: var(--lcd-ink);
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-choice-saved] {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   background: transparent;
+  color: var(--lcd-dim);
+}
+
+@media (hover: hover) {
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-choice="inactive"]:hover {
+    border-color: var(--lcd-ink);
+    background: var(--lcd-raised);
+  }
 }
 
 /* ---------- Message log rows (S1) ---------- */
@@ -1231,11 +1277,18 @@
   margin-bottom: 0;
 }
 
-/* On the message (the row's ::before), not the row box, whose top is the space
-   above the message. */
+/* The message a jump lands on is the current position, drawn like the current search
+   result: a soft fill behind it and an ink bar at its leading edge, not a dashed frame.
+   On the message (the row's ::before), not the row box, whose top is the space above
+   the message; the row isolates so the fill stays behind the message's text. */
+:root[data-ui-style="lcd"] .lcd-row.lcd-row-highlighted {
+  isolation: isolate;
+}
+
 :root[data-ui-style="lcd"] .lcd-row.lcd-row-highlighted::before {
-  outline: 1px dashed var(--lcd-ink);
-  outline-offset: 2px;
+  z-index: -1;
+  background: var(--lcd-sel-soft);
+  box-shadow: inset 2px 0 0 var(--lcd-ink);
 }
 
 /* Message actions are one strip of keys: without colour, a frame is what says
@@ -2438,11 +2491,11 @@
   box-shadow: inset 3px 0 0 var(--lcd-ink);
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-workspace-row] [data-git-status] {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-git-status] {
   color: inherit;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-workspace-row] [data-git-status="conflicted"] {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-git-status="conflicted"] {
   color: var(--lcd-danger);
 }
 
@@ -2510,9 +2563,9 @@
   filter: none;
 }
 
-/* An empty Group's setup steps: framed boxes in ink. Text inside takes the ink unless a
-   hook says otherwise (a muted hint, the Copy key, the primary key); :where keeps this
-   default below those hooks. */
+/* An empty Group's setup steps, in ink. Text inside takes the ink unless a hook says
+   otherwise (a muted hint, the Copy key, the primary key); :where keeps this default below
+   those hooks. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-setup-checklist] {
   color: var(--lcd-ink);
 }
@@ -2524,6 +2577,50 @@
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-setup-step] {
   border-color: var(--lcd-rule-strong);
   background: transparent;
+}
+
+/* In an empty Group the full checklist is numbered steps rather than a stack of boxes:
+   the number sits in the margin, a hairline parts the steps, and the primary key takes
+   its label's width. Above the messages the compact steps stay framed rows. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-setup-checklist="full"] {
+  counter-reset: setup-step;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-setup-checklist="full"] > [data-setup-step] {
+  counter-increment: setup-step;
+  position: relative;
+  margin: 0;
+  padding: 0.875rem 0 0.875rem 2rem;
+  border-width: 0;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-setup-checklist="full"]
+  > [data-setup-step]
+  + [data-setup-step] {
+  border-top: 1px solid var(--lcd-rule);
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-setup-checklist="full"]
+  > [data-setup-step]::before {
+  content: counter(setup-step);
+  position: absolute;
+  top: 0.875rem;
+  left: 0.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1rem;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-setup-checklist="full"]
+  [data-setup-step]
+  [data-lcd-primary] {
+  width: auto;
 }
 
 /* A headless Actor's trace reads as one LCD sheet: the ground with the rule, panels for

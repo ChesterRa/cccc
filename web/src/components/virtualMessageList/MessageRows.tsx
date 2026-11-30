@@ -105,6 +105,9 @@ export function MessageRows({
           width: "100%",
           position: "relative",
           contain: "layout paint",
+          // Paint containment clips at the column edge; let rows paint into the gutter as a
+          // short list does, for the ink bar of a message a jump lands on (lcd.css).
+          overflowClipMargin: "0.5rem",
         }}
       >
         {virtualItems.map((virtualRow) => {

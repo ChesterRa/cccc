@@ -36,6 +36,12 @@ export function PresentationRail({
   const { t, i18n } = useTranslation("chat");
   const normalized = useMemo(() => ensurePresentation(presentation), [presentation]);
   const filled = normalized.slots.filter((slot) => slot.card).length;
+
+  const firstEmptyIndex = normalized.slots.findIndex((slot) => !slot.card);
+  const firstEmptySlot =
+    firstEmptyIndex >= 0
+      ? { slot_id: normalized.slots[firstEmptyIndex].slot_id, index: firstEmptyIndex }
+      : undefined;
   const date = new Date(normalized.updated_at || "");
   const updated =
     filled && Number.isFinite(date.getTime())
@@ -100,94 +106,63 @@ export function PresentationRail({
         <div className={"flex flex-col gap-2"}>
           {normalized.slots.map((slot, index) => {
             const card = slot.card;
+            if (!card) return null;
             const attention = !!attentionSlots?.[slot.slot_id];
-            const label = card
-              ? t("presentationOpenSlot", { index: index + 1, title: card.title })
-              : readOnly || !onPinSlot
-                ? `${index + 1} · ${t("presentationSlotEmptyTitle")}`
-                : t("presentationPinSlotTitle", { index: index + 1 });
+            const label = t("presentationOpenSlot", { index: index + 1, title: card.title });
             return (
               <button
                 key={slot.slot_id}
                 type="button"
-                title={card?.title || t("presentationSlotEmptyTitle")}
+                title={card.title}
                 aria-label={attention ? `${label} · ${t("presentationUpdatedNotice")}` : label}
                 data-presentation-slot
                 data-presentation-highlight={
                   slot.slot_id === normalized.highlight_slot_id || undefined
                 }
                 data-presentation-attention={attention || undefined}
-                disabled={!card && (readOnly || !onPinSlot)}
-                onClick={() => (card ? onOpenSlot(slot.slot_id) : onPinSlot?.(slot.slot_id))}
+                onClick={() => onOpenSlot(slot.slot_id)}
                 className={classNames(
-                  "relative min-w-0 overflow-hidden rounded-lg border border-[var(--glass-panel-border)] text-left transition-colors hover:bg-[var(--glass-tab-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-60",
+                  "relative min-w-0 overflow-hidden rounded-lg border border-[var(--glass-panel-border)] text-left transition-colors hover:bg-[var(--glass-tab-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
                   compact
                     ? "flex h-12 w-full items-center justify-center"
                     : "flex items-center gap-3 p-2.5",
-                  !card && "border-dashed",
                   slot.slot_id === normalized.highlight_slot_id && "bg-[var(--glass-tab-bg)]",
                   attention && (isDark ? "ring-2 ring-cyan-300/60" : "ring-2 ring-cyan-600/50"),
                 )}
               >
-                {card ? (
-                  <>
-                    <div
-                      className={classNames(
-                        "pointer-events-none flex items-center justify-center overflow-hidden",
-                        compact
-                          ? "h-7 w-7"
-                          : "h-12 w-16 shrink-0 rounded-md bg-[var(--color-bg-secondary)]",
+                <div
+                  className={classNames(
+                    "pointer-events-none flex items-center justify-center overflow-hidden",
+                    compact
+                      ? "h-7 w-7"
+                      : "h-12 w-16 shrink-0 rounded-md bg-[var(--color-bg-secondary)]",
+                  )}
+                >
+                  <PresentationSlotPreview
+                    key={`${slot.slot_id}:${card.published_at}:${card.content.url || ""}`}
+                    groupId={groupId}
+                    slot={slot}
+                  />
+                </div>
+                {!compact && (
+                  <div className="flex min-w-0 flex-1 items-start gap-2">
+                    <span className="text-xs tabular-nums text-[var(--color-text-tertiary)]">
+                      {index + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{card.title}</span>
+                      {(card.summary || card.content.url || card.content.workspace_rel_path) && (
+                        <span className="mt-1 block truncate text-xs text-[var(--color-text-secondary)]">
+                          {card.summary || card.content.url || card.content.workspace_rel_path}
+                        </span>
                       )}
-                    >
-                      <PresentationSlotPreview
-                        key={`${slot.slot_id}:${card.published_at}:${card.content.url || ""}`}
-                        groupId={groupId}
-                        slot={slot}
-                      />
-                    </div>
-                    {!compact && (
-                      <div className="flex min-w-0 flex-1 items-start gap-2">
-                        <span className="text-xs tabular-nums text-[var(--color-text-tertiary)]">
-                          {index + 1}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{card.title}</span>
-                          {(card.summary ||
-                            card.content.url ||
-                            card.content.workspace_rel_path) && (
-                            <span className="mt-1 block truncate text-xs text-[var(--color-text-secondary)]">
-                              {card.summary || card.content.url || card.content.workspace_rel_path}
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                    )}
-                    {compact && (
-                      <span className="absolute bottom-0.5 left-1 text-[9px] text-[var(--color-text-tertiary)]">
-                        {index + 1}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <div
-                    className={classNames(
-                      "flex items-center justify-center gap-2 text-[var(--color-text-tertiary)]",
-                      !compact && "min-h-6 text-xs",
-                    )}
-                  >
-                    {readOnly || !onPinSlot ? (
-                      <span>{index + 1}</span>
-                    ) : (
-                      <LcdIcon icon={Plus} glyph="plus" className="h-4 w-4" />
-                    )}
-                    {!compact && (
-                      <span>
-                        {readOnly || !onPinSlot
-                          ? t("presentationSlotEmptyTitle")
-                          : t("presentationPinSlotTitle", { index: index + 1 })}
-                      </span>
-                    )}
+                    </span>
                   </div>
+                )}
+                {compact && (
+                  <span className="absolute bottom-0.5 left-1 text-[9px] text-[var(--color-text-tertiary)]">
+                    {index + 1}
+                  </span>
                 )}
                 {attention && (
                   <span
@@ -199,6 +174,26 @@ export function PresentationRail({
               </button>
             );
           })}
+          {!readOnly && onPinSlot && firstEmptySlot ? (
+            <button
+              type="button"
+              key={firstEmptySlot.slot_id}
+              title={t("presentationPinSlotTitle", { index: firstEmptySlot.index + 1 })}
+              aria-label={t("presentationPinSlotTitle", { index: firstEmptySlot.index + 1 })}
+              data-presentation-pin-next
+              onClick={() => onPinSlot(firstEmptySlot.slot_id)}
+              className={
+                compact
+                  ? "flex h-12 w-full items-center justify-center rounded-lg border border-[var(--glass-panel-border)] text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  : "flex items-center gap-2 rounded-lg border border-[var(--glass-panel-border)] px-2.5 py-2 text-left text-xs text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              }
+            >
+              <LcdIcon icon={Plus} glyph="plus" className="h-4 w-4" />
+              {!compact && (
+                <span>{t("presentationPinSlotTitle", { index: firstEmptySlot.index + 1 })}</span>
+              )}
+            </button>
+          ) : null}
         </div>
         {!compact && filled === 0 && (
           <p className="mt-3 text-xs leading-5 text-[var(--color-text-tertiary)]">

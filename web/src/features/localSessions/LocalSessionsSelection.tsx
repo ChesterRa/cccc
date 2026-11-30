@@ -1,7 +1,7 @@
-import { useState, type RefObject } from "react";
+import { useId, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
-import { SegmentedChoice } from "../../components/ui/segmented-choice";
+import { UnderlineTabs } from "../../components/ui/underline-tabs";
 import { LocalSessionsHelp } from "./LocalSessionsHelp";
 import { LocalSessionsList } from "./LocalSessionsList";
 import { isDeviceSessionSource } from "./remoteSessionPolicy";
@@ -24,6 +24,7 @@ export function LocalSessionsSelection({
   otherHeading: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useTranslation("layout");
+  const tabBase = useId();
   // Picks which computer's sessions are shown. The other section is only hidden, so its
   // selections and its setup help's open state and chosen runtime stay as they were.
   const [view, setView] = useState<"local" | "other">("local");
@@ -68,15 +69,15 @@ export function LocalSessionsSelection({
       <p className="text-sm text-[var(--color-text-secondary)]">
         {t(connection.target ? "localSessions.joinHint" : "localSessions.hint")}
       </p>
-      <SegmentedChoice
-        value={view}
-        onChange={setView}
-        fill={false}
+      <UnderlineTabs
+        idBase={tabBase}
+        activeId={view}
+        onChange={(id) => setView(id as "local" | "other")}
         ariaLabel={t("localSessions.sessionsHeading")}
-        options={[
-          { value: "local", label: t("localSessions.thisDevice") },
+        tabs={[
+          { id: "local", label: t("localSessions.thisDevice") },
           {
-            value: "other",
+            id: "other",
             label: `${t("localSessions.otherComputers")}${unpaired ? ` · ${t("sessionNodes.unpaired")}` : ""}`,
           },
         ]}
@@ -98,7 +99,9 @@ export function LocalSessionsSelection({
         </p>
       )}
       <section
-        aria-label={t("localSessions.thisDevice")}
+        role="tabpanel"
+        id={`${tabBase}-panel-local`}
+        aria-labelledby={`${tabBase}-tab-local`}
         hidden={view !== "local"}
         className="min-w-0 rounded-xl border border-[var(--glass-border)]"
       >
@@ -153,7 +156,9 @@ export function LocalSessionsSelection({
       </section>
 
       <section
-        aria-label={t("localSessions.otherComputers")}
+        role="tabpanel"
+        id={`${tabBase}-panel-other`}
+        aria-labelledby={`${tabBase}-tab-other`}
         hidden={view !== "other"}
         className="min-w-0 rounded-xl border border-[var(--glass-border)]"
       >

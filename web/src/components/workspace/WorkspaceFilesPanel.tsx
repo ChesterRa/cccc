@@ -25,7 +25,7 @@ type Props = {
   isDark: boolean;
   /** Blocks file changes; the phone sheet sets it even on a writable page. */
   readOnly: boolean;
-  /** Shows the attach command when the Group has no workspace; off for read-only viewers. */
+  /** Shows the attach command when the Group has no workspace; off where the chat page already shows it. */
   showAttachCommand: boolean;
   onClose: () => void;
   /** Drops a workspace-relative path into the composer so an Actor can act on it. */
@@ -190,13 +190,6 @@ function FilesPanel({
         onClose={onClose}
         closeLabel={t("workspaceClose", { defaultValue: "Close files" })}
       >
-        <SidePanelButton
-          title={t("workspaceRefresh", { defaultValue: "Refresh directory" })}
-          onClick={files.refresh}
-          disabled={!files.scopeAvailable}
-        >
-          <LcdIcon icon={RefreshCw} glyph="reload" />
-        </SidePanelButton>
         {files.mode === "files" && (
           <SidePanelButton
             title={t("workspaceOptions", { defaultValue: "File browser options" })}
@@ -211,6 +204,13 @@ function FilesPanel({
             <LcdIcon icon={MoreHorizontal} glyph="more-horizontal" />
           </SidePanelButton>
         )}
+        <SidePanelButton
+          title={t("workspaceRefresh", { defaultValue: "Refresh directory" })}
+          onClick={files.refresh}
+          disabled={!files.scopeAvailable}
+        >
+          <LcdIcon icon={RefreshCw} glyph="reload" />
+        </SidePanelButton>
       </SidePanelHeader>
 
       <div

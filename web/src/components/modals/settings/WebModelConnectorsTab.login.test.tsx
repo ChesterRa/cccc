@@ -280,19 +280,19 @@ describe("shared Web Model login and connector", () => {
     expect(mocks.create).toHaveBeenCalledOnce();
     await act(async () => write.resolve(created));
   });
-  it("switches providers from a radio group, including with arrow keys", async () => {
+  it("switches providers from the page tabs, including with arrow keys", async () => {
     const onProviderChange = vi.fn();
     await act(async () =>
       root.render(<WebModelConnectorsTab isDark={false} onProviderChange={onProviderChange} />),
     );
-    const radios = Array.from(host.querySelectorAll('[role="radiogroup"] [role="radio"]'));
-    expect(radios.map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([
+    const tabs = Array.from(host.querySelectorAll('[role="tablist"] [role="tab"]'));
+    expect(tabs.map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([
       ["ChatGPT", "true"],
       ["Grok Bot", "false"],
       ["Dots", "false"],
     ]);
     await act(async () => {
-      radios[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
     expect(onProviderChange).toHaveBeenCalledExactlyOnceWith("grok_web");
   });
@@ -309,10 +309,10 @@ describe("shared Web Model login and connector", () => {
         );
       }
       await act(async () => root.render(<SettingsFixture />));
-      const radios = Array.from(
-        host.querySelectorAll<HTMLButtonElement>('[role="radiogroup"] [role="radio"]'),
+      const tabs = Array.from(
+        host.querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]'),
       );
-      await act(async () => radios[2].click());
+      await act(async () => tabs[2].click());
       const manage = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
         (element) =>
           !element.closest("[hidden]") && element.textContent === "dotsSettings.manageConnector",
@@ -320,7 +320,7 @@ describe("shared Web Model login and connector", () => {
       manage.focus();
       expect(document.activeElement).toBe(manage);
       await act(async () => manage.click());
-      expect(radios[0].getAttribute("aria-checked")).toBe("true");
+      expect(tabs[0].getAttribute("aria-selected")).toBe("true");
       expect(manage.closest("[hidden]")).not.toBeNull();
       await vi.waitFor(() =>
         expect(document.activeElement).toBe(

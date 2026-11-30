@@ -14,6 +14,7 @@ export function SegmentedChoice<Value extends string | number>({
   labelledBy,
   ariaLabel,
   fill = true,
+  kind = "switch",
   disabled = false,
   ...rest
 }: {
@@ -24,6 +25,11 @@ export function SegmentedChoice<Value extends string | number>({
   ariaLabel?: string;
   /** Spread the segments across the full width instead of sizing them to their labels. */
   fill?: boolean;
+  /**
+   * "value" sets a setting and is drawn as separate radio-mark keys. "switch" is a compact
+   * switch or filter whose keys share edges, the chosen one pressed.
+   */
+  kind?: "switch" | "value";
   disabled?: boolean;
 } & Record<`data-${string}`, string | undefined>) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -39,7 +45,8 @@ export function SegmentedChoice<Value extends string | number>({
       aria-labelledby={labelledBy}
       aria-label={ariaLabel}
       aria-disabled={disabled || undefined}
-      data-segmented-choice={fill ? "" : "wrap"}
+      data-segmented-choice={kind === "switch" ? (fill ? "" : "wrap") : undefined}
+      data-value-choice={kind === "value" ? (fill ? "" : "wrap") : undefined}
       {...rest}
       className={classNames(
         "rounded-[10px] bg-[var(--glass-tab-bg)] p-[3px]",

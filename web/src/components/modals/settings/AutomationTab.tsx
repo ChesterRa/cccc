@@ -781,26 +781,15 @@ export function AutomationTab(props: AutomationTabProps) {
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-                <button
-                  type="button"
-                  className={`${dangerButtonClass()} w-full sm:w-auto sm:whitespace-nowrap`}
-                  onClick={resetToBaseline}
-                  disabled={rulesBusy}
-                  title={t("automation.resetTitle")}
-                >
-                  {t("automation.resetToDefaults")}
-                </button>
-                <button
-                  type="button"
-                  className={`${primaryButtonClass(rulesBusy)} w-full sm:w-auto sm:whitespace-nowrap`}
-                  onClick={() => void saveRules()}
-                  disabled={rulesBusy}
-                  title={t("automation.saveTitle")}
-                >
-                  {rulesBusy ? t("automation.saving") : t("common:save")}
-                </button>
-              </div>
+              <button
+                type="button"
+                className={`${primaryButtonClass(rulesBusy)} w-full sm:w-auto sm:whitespace-nowrap`}
+                onClick={() => void saveRules()}
+                disabled={rulesBusy}
+                title={t("automation.saveTitle")}
+              >
+                {rulesBusy ? t("automation.saving") : t("common:save")}
+              </button>
             </div>
           </div>
 
@@ -822,8 +811,17 @@ export function AutomationTab(props: AutomationTabProps) {
             onDeleteRule={removeRule}
           />
 
-          <div className="mt-2 text-xs text-[var(--color-text-muted)]">
-            {t("automation.editHint")}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-[var(--color-text-muted)]">{t("automation.editHint")}</p>
+            <button
+              type="button"
+              className={dangerButtonClass()}
+              onClick={resetToBaseline}
+              disabled={rulesBusy}
+              title={t("automation.resetTitle")}
+            >
+              {t("automation.resetToDefaults")}
+            </button>
           </div>
         </Section>
       </div>

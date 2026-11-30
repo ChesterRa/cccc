@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import * as api from "../../../services/api";
 import { classNames } from "../../../utils/classNames";
 import { copyTextToClipboard } from "../../../utils/copy";
 import { ProjectedBrowserSurfacePanel } from "../../browser/ProjectedBrowserSurfacePanel";
-import { SegmentedChoice } from "../../ui/segmented-choice";
+import { UnderlineTabs } from "../../ui/underline-tabs";
 import { connectorAddress } from "./connectorAddress";
 import { ChatGPTPluginSetup } from "./ChatGPTPluginSetup";
 import DotsSettingsTab from "./DotsSettingsTab";
@@ -22,14 +22,16 @@ interface Props {
   focusTarget?: { section: "login" | "connector"; nonce: number };
 }
 const PROVIDERS = [
-  { value: "chatgpt_web" as const, label: "ChatGPT" },
-  { value: "grok_web" as const, label: "Grok Bot" },
+  { id: "chatgpt_web" as const, label: "ChatGPT" },
+  { id: "grok_web" as const, label: "Grok Bot" },
 ];
-const VIEWS: Array<{ value: api.WebModelView; label: string }> = [
+const VIEWS: Array<{ id: api.WebModelView; label: string }> = [
   ...PROVIDERS,
-  { value: "dots", label: "Dots" },
+  { id: "dots", label: "Dots" },
 ];
 export default function WebModelConnectorsTab(props: Props) {
+  const { t } = useTranslation("settings");
+  const tabBase = useId();
   const [localProvider, setLocalProvider] = useState<api.WebModelView>("chatgpt_web");
   const [focusTarget, setFocusTarget] = useState(props.focusTarget);
   useEffect(() => setFocusTarget(props.focusTarget), [props.focusTarget]);
@@ -41,29 +43,38 @@ export default function WebModelConnectorsTab(props: Props) {
   };
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <div>
-        <SegmentedChoice
-          value={provider}
-          options={VIEWS}
-          onChange={(value) => {
-            setFocusTarget(undefined);
-            setProvider(value);
-          }}
-          ariaLabel="Web Model"
-          fill={false}
-        />
-      </div>
-      {PROVIDERS.map(({ value }) => (
-        <div key={value} hidden={provider !== value}>
+      <UnderlineTabs
+        idBase={tabBase}
+        ariaLabel={t("tabs.webModels")}
+        activeId={provider}
+        tabs={VIEWS}
+        onChange={(id) => {
+          setFocusTarget(undefined);
+          setProvider(id as api.WebModelView);
+        }}
+      />
+      {PROVIDERS.map(({ id }) => (
+        <div
+          key={id}
+          role="tabpanel"
+          id={`${tabBase}-panel-${id}`}
+          aria-labelledby={`${tabBase}-tab-${id}`}
+          hidden={provider !== id}
+        >
           <ProviderSettings
             {...props}
             focusTarget={focusTarget}
-            provider={value}
-            isActive={props.isActive !== false && provider === value}
+            provider={id}
+            isActive={props.isActive !== false && provider === id}
           />
         </div>
       ))}
-      <div hidden={provider !== "dots"}>
+      <div
+        role="tabpanel"
+        id={`${tabBase}-panel-dots`}
+        aria-labelledby={`${tabBase}-tab-dots`}
+        hidden={provider !== "dots"}
+      >
         <DotsSettingsTab
           isActive={props.isActive !== false && provider === "dots"}
           onOpenChatGPT={openChatGPT}
@@ -73,9 +84,9 @@ export default function WebModelConnectorsTab(props: Props) {
     </div>
   );
 }
-/** One padded block inside a settings card. */
+/** One body block inside a settings section. */
 function CardBlock({ children }: { children: ReactNode }) {
-  return <div className="min-w-0 space-y-3 px-5 py-3.5">{children}</div>;
+  return <div className="min-w-0 space-y-3 py-3.5">{children}</div>;
 }
 function ProviderSettings({
   isDark,

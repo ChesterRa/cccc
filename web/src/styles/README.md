@@ -34,16 +34,21 @@ components carry `data-*` hooks for it; check light and dark when changing a sha
 - Recipient chips are independent `aria-pressed` toggles, so they do not share edges.
   Selected chips in `data-composer-recipient-row` and `data-relay-recipient-row` use the
   same reversed treatment in `lcdComposer.css`.
-- Switches: a container of `aria-pressed` buttons (or `role="radio"` items) whose keys
-  share edges, the current one reversed. Add a new switch's selector to the shared lists
-  in `lcdModal.css` (`data-settings-scope-switch`, `data-segmented-choice`,
-  `data-browser-view-switch`, `data-voice-panel-views`, `data-voice-document-views`,
-  `data-presentation-preview-mode`, `data-presentation-slot-switch`, and
-  `data-web-model-delivery`, whose keys are the visible spans of radio labels); do not
-  write another rule set. The hook goes on the element whose children are the keys.
-  A switch on its own row above whole sections is secondary navigation instead: use
-  `UnderlineTabs` (`components/ui/underline-tabs.tsx`), which underlines the current tab.
-  View switches inside a toolbar row stay keys.
+- Choose by what the control does:
+  - Swaps the content below it, on its own row or in a panel header: secondary
+    navigation. Use `UnderlineTabs` (`components/ui/underline-tabs.tsx`), which underlines
+    the current tab.
+  - Sets one setting: `SegmentedChoice` with `kind="value"` (`data-value-choice`), drawn
+    as separate radio-mark keys, the same look as the run type and role choices
+    (`data-mode-choice`).
+  - A compact switch or filter in a toolbar or menu: a container of `aria-pressed`
+    buttons (or `role="radio"` items) whose keys share edges, the current one reversed.
+    `SegmentedChoice` does this by default (`kind="switch"`, `data-segmented-choice`).
+    Add a new switch's selector to the shared lists in `lcdModal.css`
+    (`data-settings-scope-switch`, `data-segmented-choice`, `data-browser-view-switch`,
+    `data-presentation-preview-mode`, `data-presentation-slot-switch`, and
+    `data-web-model-delivery`, whose keys are the visible spans of radio labels); do not
+    write another rule set. The hook goes on the element whose children are the keys.
 - Menus: `data-group-menu` or `data-lcd-menu` on the menu surface, portalled or not.
   Its items (`menuitem*` and `option` elements, or plain buttons) are ink throughout and
   reversed under the pointer, keyboard focus or a list's `aria-selected`; a current item

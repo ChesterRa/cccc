@@ -78,12 +78,13 @@
   background: transparent;
 }
 
-/* A compact choice inside a toolbar or form is one control of keys sharing edges, framed
-   in ink, the chosen one pressed (reversed): every segmented choice (settings pages, the
-   appearance menu), a Web Model's page or browser view and its delivery choice, the
-   Voice Secretary's views and document views, and a presentation's preview mode and
-   slots. A switch that swaps a whole area (the chat view switch, the Settings scope,
-   section rows) is the underline strip instead.
+/* A compact switch or filter inside a toolbar or menu is one control of keys sharing
+   edges, framed in ink, the chosen one pressed (reversed): a SegmentedChoice of kind
+   "switch" (the appearance menu, search and capability filters), a Web Model's page or
+   browser view and its delivery choice, and a presentation's preview mode and slots. A
+   switch that swaps the content below it (the chat view switch, the Settings scope,
+   section rows, the Voice Secretary's views) is the underline strip instead, and a
+   choice that sets one setting is a row of radio-mark keys (below).
    Reversed keys switch at once: a colour transition would pass through text the colour
    of its ground. */
 :root[data-ui-style="lcd"]
@@ -91,8 +92,6 @@
   :is(
     [data-segmented-choice],
     [data-browser-view-switch],
-    [data-voice-panel-views],
-    [data-voice-document-views],
     [data-presentation-preview-mode],
     [data-presentation-slot-switch],
     [data-web-model-delivery]
@@ -108,8 +107,6 @@
   :is(
     [data-segmented-choice] > [role="radio"],
     [data-browser-view-switch] > button,
-    [data-voice-panel-views] > button,
-    [data-voice-document-views] > button,
     [data-presentation-preview-mode] > button,
     [data-presentation-slot-switch] > button,
     [data-web-model-delivery] > label > input + span
@@ -125,8 +122,6 @@
   :is(
     [data-segmented-choice] > [role="radio"] + [role="radio"],
     [data-browser-view-switch] > button + button,
-    [data-voice-panel-views] > button + button,
-    [data-voice-document-views] > button + button,
     [data-presentation-preview-mode] > button + button,
     [data-presentation-slot-switch] > button + button,
     [data-web-model-delivery] > label + label
@@ -150,8 +145,6 @@
   :is(
     [data-segmented-choice] > [role="radio"][aria-checked="true"],
     [data-browser-view-switch] > button[aria-pressed="true"],
-    [data-voice-panel-views] > button[aria-pressed="true"],
-    [data-voice-document-views] > button[aria-pressed="true"],
     [data-presentation-preview-mode] > button[aria-pressed="true"],
     [data-presentation-slot-switch] > button[aria-pressed="true"],
     [data-web-model-delivery] > label > input:checked + span
@@ -189,8 +182,6 @@
   :is(
     [data-segmented-choice] > [role="radio"][aria-checked="false"],
     [data-browser-view-switch] > button[aria-pressed="false"],
-    [data-voice-panel-views] > button[aria-pressed="false"],
-    [data-voice-document-views] > button[aria-pressed="false"],
     [data-presentation-preview-mode] > button[aria-pressed="false"],
     [data-presentation-slot-switch] > button[aria-pressed="false"],
     [data-web-model-delivery] > label > input:not(:checked):where(:not(:disabled)) + span
@@ -198,11 +189,21 @@
   background: var(--lcd-sel-soft);
 }
 
-/* Run-type, role and profile choices are form values, so the value shows as a radio
-   mark rather than a tinted key (design language: form values use radio marks). The
-   frame stays constant; the filled dot carries the value. Desktop tightens the empty
-   padding; touch keeps the 44px target from the shared class. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice] {
+/* Form values show the value as a radio mark rather than a tinted key (design language:
+   form values use radio marks): run type, role and profile in agent configuration, and
+   every SegmentedChoice of kind "value", which sets one setting. The frame stays
+   constant; the filled dot carries the value. A value choice's keys keep apart and wrap
+   instead of sharing edges like a switch. Desktop tightens the empty padding; touch keeps
+   the 44px target from the shared class. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-value-choice] {
+  gap: 0.5rem;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice],
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-value-choice] > [role="radio"] {
   border: 1px solid var(--lcd-rule-strong);
   border-radius: 2px;
   background: transparent;
@@ -212,7 +213,8 @@
   transition: none;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice]::before {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice]::before,
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-value-choice] > [role="radio"]::before {
   content: "";
   display: inline-block;
   width: 0.625rem;
@@ -223,18 +225,27 @@
   vertical-align: -0.05em;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice][aria-pressed="true"] {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice][aria-pressed="true"],
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-value-choice]
+  > [role="radio"][aria-checked="true"] {
   border-color: var(--lcd-ink);
   font-weight: 600;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice][aria-pressed="true"]::before {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice][aria-pressed="true"]::before,
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-value-choice]
+  > [role="radio"][aria-checked="true"]::before {
   background: var(--lcd-ink);
 }
 
 /* A choice the actor cannot pick keeps the radio mark but fades, like every other
    disabled control; the native title still explains why. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice]:disabled {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice]:disabled,
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-value-choice] > [role="radio"]:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -242,14 +253,19 @@
 @media (hover: hover) {
   :root[data-ui-style="lcd"]
     [data-lcd-scope]
-    [data-mode-choice][aria-pressed="false"]:hover:not(:disabled) {
+    [data-mode-choice][aria-pressed="false"]:hover:not(:disabled),
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    [data-value-choice]
+    > [role="radio"][aria-checked="false"]:hover:not(:disabled) {
     border-color: var(--lcd-ink);
     background: var(--lcd-raised);
   }
 }
 
 @media (pointer: fine) {
-  :root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice] {
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice],
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-value-choice] > [role="radio"] {
     min-height: 2rem;
     padding-block: 0.375rem;
   }

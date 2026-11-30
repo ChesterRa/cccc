@@ -1146,6 +1146,17 @@ export function ChatTab({
     windowCenterId: string;
     jumped: boolean;
   } | null>(null);
+
+  // The main area shows an operable attach command: the setup notice, or the empty
+  // group's checklist while search results do not lie over it.
+  const mainShowsAttachCommand =
+    needsScope &&
+    !chatCovered &&
+    (showSetupNotice ||
+      (workView === "messages" &&
+        isBusinessEmptyState &&
+        showSetupCard &&
+        !(showSearch && searchResultsShown)));
   useLayoutEffect(() => {
     if (!showSearch) {
       const entry = searchEntry.current;
@@ -1938,7 +1949,8 @@ export function ChatTab({
                             files={panelWorkspaceFiles}
                             isDark={isDark}
                             readOnly={!!readOnly}
-                            showAttachCommand={!readOnly}
+                            // Keep a recovery command in the file panel when the main area has none.
+                            showAttachCommand={!readOnly && !mainShowsAttachCommand}
                             // Routed through the selector so closing clears the column instead of
                             // letting the other surface pop up in its place.
                             onClose={() => {

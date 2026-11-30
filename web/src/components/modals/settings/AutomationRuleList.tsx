@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 
 import type { AutomationRule, AutomationRuleStatus } from "../../../types";
+import { Button } from "../../ui/button";
 import {
   actionKind,
   clampInt,
@@ -242,9 +243,11 @@ export function AutomationRuleList({
                   {t("ruleList.on")}
                 </label>
                 {kind === "notify" && onRunRule ? (
-                  <button
+                  <Button
                     type="button"
-                    className={secondaryButtonClass("sm")}
+                    variant="ghost"
+                    size="sm"
+                    className="min-w-0 whitespace-normal disabled:pointer-events-auto"
                     disabled={rulesBusy || runBlocked}
                     title={
                       runBlocked
@@ -258,7 +261,7 @@ export function AutomationRuleList({
                     onClick={() => onRunRule(ruleId)}
                   >
                     {t("ruleList.runNow")}
-                  </button>
+                  </Button>
                 ) : null}
                 <button
                   type="button"

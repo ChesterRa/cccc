@@ -57,83 +57,81 @@ export function StructuredRuntimeSettingsFields({
   const preview = runtimePreviewKeys(form.settings.runtime);
   return (
     <SettingsCard title={tActors("sectionRuntime")} description={runtimeHint}>
-      <div className="px-5 py-3.5">
+      <div className="py-3.5">
         <RuntimeConfigurationModePicker
           value={form.mode}
           disabled={form.editingDisabled}
           onChange={form.changeMode}
         />
       </div>
-      <div>
-        {form.mode === "profile" ? (
-          <div className="px-5 py-3.5">
-            <RuntimeProfilePicker
-              value={form.profileIdentity}
-              profiles={form.compatibleProfiles}
-              busy={form.loading}
-              disabled={form.editingDisabled}
-              emptyHint={t("codexVoiceAnalystCompatibleProfilesEmpty")}
-              detailsLabel={t("codexVoiceAnalystProfileDetails")}
-              onChange={form.selectProfile}
-            />
-          </div>
-        ) : (
-          <div className="divide-y divide-[var(--glass-border-subtle)]">
-            <SettingsRow
-              label={tActors("runtime")}
-              help={t("codexVoiceAnalystSupportedRuntimesHint")}
-            >
-              <div className="w-full min-w-0">
-                <SelectCombobox
-                  className={inputClass()}
-                  ariaLabel={tActors("runtime")}
-                  value={form.settings.runtime}
-                  disabled={form.editingDisabled}
-                  onChange={form.setRuntime}
-                  items={[
-                    ...(allowUnconfigured ? [{ value: "", label: tActors("selectRuntime") }] : []),
-                    ...availableRuntimes.map((runtime) => ({
-                      value: runtime,
-                      label: structuredVoiceRuntimeLabel(runtime, tActors),
-                    })),
-                  ]}
-                />
-                <OpenCodeManagedModelHint runtime={form.settings.runtime} />
-                {preview && (
-                  <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
-                    {tActors(preview.hint)}
-                  </p>
-                )}
-                {form.settings.runtime === "antigravity" && (
-                  <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
-                    {tActors("antigravityMode.hint")}
-                    <br />
-                    <code className="break-all">
-                      cccc setup --runtime antigravity --runtime-mode acp --login
-                    </code>
-                  </p>
-                )}
-              </div>
-            </SettingsRow>
-            {form.settings.runtime && (
-              <div className="px-5 py-3.5">
-                <RuntimeCommandControl
-                  runtime={form.settings.runtime}
-                  command={form.settings.command}
-                  defaultCommand={form.defaultCommand}
-                  useDefaultCommand={form.useDefaultCommand}
-                  disabled={form.editingDisabled}
-                  description={commandHint}
-                  onCommandChange={form.setCommand}
-                  onUseDefaultCommandChange={form.setUseDefaultCommand}
-                />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      {form.mode === "profile" ? (
+        <div className="py-3.5">
+          <RuntimeProfilePicker
+            value={form.profileIdentity}
+            profiles={form.compatibleProfiles}
+            busy={form.loading}
+            disabled={form.editingDisabled}
+            emptyHint={t("codexVoiceAnalystCompatibleProfilesEmpty")}
+            detailsLabel={t("codexVoiceAnalystProfileDetails")}
+            onChange={form.selectProfile}
+          />
+        </div>
+      ) : (
+        <>
+          <SettingsRow
+            label={tActors("runtime")}
+            help={t("codexVoiceAnalystSupportedRuntimesHint")}
+          >
+            <div className="w-full min-w-0">
+              <SelectCombobox
+                className={inputClass()}
+                ariaLabel={tActors("runtime")}
+                value={form.settings.runtime}
+                disabled={form.editingDisabled}
+                onChange={form.setRuntime}
+                items={[
+                  ...(allowUnconfigured ? [{ value: "", label: tActors("selectRuntime") }] : []),
+                  ...availableRuntimes.map((runtime) => ({
+                    value: runtime,
+                    label: structuredVoiceRuntimeLabel(runtime, tActors),
+                  })),
+                ]}
+              />
+              <OpenCodeManagedModelHint runtime={form.settings.runtime} />
+              {preview && (
+                <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
+                  {tActors(preview.hint)}
+                </p>
+              )}
+              {form.settings.runtime === "antigravity" && (
+                <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
+                  {tActors("antigravityMode.hint")}
+                  <br />
+                  <code className="break-all">
+                    cccc setup --runtime antigravity --runtime-mode acp --login
+                  </code>
+                </p>
+              )}
+            </div>
+          </SettingsRow>
+          {form.settings.runtime && (
+            <div className="py-3.5">
+              <RuntimeCommandControl
+                runtime={form.settings.runtime}
+                command={form.settings.command}
+                defaultCommand={form.defaultCommand}
+                useDefaultCommand={form.useDefaultCommand}
+                disabled={form.editingDisabled}
+                description={commandHint}
+                onCommandChange={form.setCommand}
+                onUseDefaultCommandChange={form.setUseDefaultCommand}
+              />
+            </div>
+          )}
+        </>
+      )}
       {form.mode === "custom" && (
-        <details className="px-5 py-3.5">
+        <details className="py-3.5">
           <summary className="cursor-pointer select-none text-sm font-semibold">
             {tActors("sectionAdvanced")}
           </summary>

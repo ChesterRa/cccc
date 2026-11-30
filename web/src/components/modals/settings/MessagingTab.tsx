@@ -32,22 +32,23 @@ export function MessagingTab(props: MessagingTabProps) {
         />
       }
     >
-      <SettingsCard
-        title={t("messaging.defaultRecipient")}
-        description={
-          <Trans
-            i18nKey="messaging.defaultRecipientDescription"
-            ns="settings"
-            components={[<span key="recipient" className="font-mono" />]}
-          />
-        }
-      >
+      <SettingsCard>
         <SettingsRow
-          label={t("messaging.whenNoRecipients")}
-          help={t("messaging.tip")}
+          label={t("messaging.defaultRecipient")}
+          help={
+            <>
+              <Trans
+                i18nKey="messaging.defaultRecipientDescription"
+                ns="settings"
+                components={[<span key="recipient" className="font-mono" />]}
+              />{" "}
+              {t("messaging.tip")}
+            </>
+          }
           labelId={labelId}
         >
           <SegmentedChoice<"foreman" | "broadcast">
+            kind="value"
             labelledBy={labelId}
             fill={false}
             value={defaultSendTo}

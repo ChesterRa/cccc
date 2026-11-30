@@ -58,28 +58,28 @@ export function CodexVoicePreferenceFields({ preferences, section }: Props) {
         description={t("voicePreferences.nextCall")}
         actions={status}
       >
-        <div className="divide-y divide-[var(--glass-border-subtle)]">
-          <SettingsRow label={t("voicePreferences.verbosity")}>
-            <SegmentedChoice
-              fill={false}
-              ariaLabel={t("voicePreferences.verbosity")}
-              value={value.verbosity}
-              options={options(VERBOSITY)}
-              disabled={saving}
-              onChange={(verbosity: VoicePreferences["verbosity"]) => void change({ verbosity })}
-            />
-          </SettingsRow>
-          <SettingsRow label={t("voicePreferences.style")}>
-            <SegmentedChoice
-              fill={false}
-              ariaLabel={t("voicePreferences.style")}
-              value={value.style}
-              options={options(STYLE)}
-              disabled={saving}
-              onChange={(style: VoicePreferences["style"]) => void change({ style })}
-            />
-          </SettingsRow>
-        </div>
+        <SettingsRow label={t("voicePreferences.verbosity")}>
+          <SegmentedChoice
+            kind="value"
+            fill={false}
+            ariaLabel={t("voicePreferences.verbosity")}
+            value={value.verbosity}
+            options={options(VERBOSITY)}
+            disabled={saving}
+            onChange={(verbosity: VoicePreferences["verbosity"]) => void change({ verbosity })}
+          />
+        </SettingsRow>
+        <SettingsRow label={t("voicePreferences.style")}>
+          <SegmentedChoice
+            kind="value"
+            fill={false}
+            ariaLabel={t("voicePreferences.style")}
+            value={value.style}
+            options={options(STYLE)}
+            disabled={saving}
+            onChange={(style: VoicePreferences["style"]) => void change({ style })}
+          />
+        </SettingsRow>
       </SettingsCard>
     );
   }
@@ -100,7 +100,7 @@ export function CodexVoicePreferenceFields({ preferences, section }: Props) {
             onChange={(checked) => void change({ suppress_viewed: checked })}
           />
         </SettingsRow>
-        <details className="px-5 py-3.5 text-xs leading-5 text-[var(--color-text-secondary)]">
+        <details className="py-3.5 text-xs leading-5 text-[var(--color-text-secondary)]">
           <summary className="w-fit cursor-pointer py-1 focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]">
             {t("voicePreferences.viewedHelp")}
           </summary>
@@ -118,7 +118,7 @@ export function CodexVoicePreferenceFields({ preferences, section }: Props) {
           </span>
         }
       >
-        <div className="border-b border-[var(--glass-border-subtle)] p-3">
+        <div className="py-3">
           <input
             type="search"
             aria-label={t("voicePreferences.searchGroups")}
@@ -136,7 +136,7 @@ export function CodexVoicePreferenceFields({ preferences, section }: Props) {
               return (
                 <li
                   key={group.group_id}
-                  className="flex flex-col gap-2 px-4 py-2.5 @min-[420px]/voice-groups:flex-row @min-[420px]/voice-groups:items-center @min-[420px]/voice-groups:justify-between @min-[420px]/voice-groups:gap-4"
+                  className="flex flex-col gap-2 py-2.5 @min-[420px]/voice-groups:flex-row @min-[420px]/voice-groups:items-center @min-[420px]/voice-groups:justify-between @min-[420px]/voice-groups:gap-4"
                 >
                   <span className="flex min-w-0 items-center gap-2 text-sm text-[var(--color-text-primary)]">
                     <span
@@ -146,6 +146,7 @@ export function CodexVoicePreferenceFields({ preferences, section }: Props) {
                     <span className="truncate">{name}</span>
                   </span>
                   <SegmentedChoice
+                    kind="value"
                     fill={false}
                     ariaLabel={name}
                     value={scope}

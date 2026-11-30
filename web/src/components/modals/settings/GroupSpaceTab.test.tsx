@@ -93,10 +93,8 @@ function connectedStatus(bound: boolean) {
 it("starts a Google connection from the account card and locks notebooks until then", async () => {
   mockConnection(false);
   await mount();
-  expect(cardTitles()).toEqual([
-    "groupSpace.accountTitle",
-    "groupSpace.notebookSectionLockedTitle",
-  ]);
+  expect(cardTitles()).toEqual(["groupSpace.accountTitle"]);
+  expect(host.textContent).toContain("groupSpace.notebookSectionLockedDisconnected");
   const account = card("groupSpace.accountTitle");
   const statusRow = account.querySelector("[data-settings-row]")!;
   expect(statusRow.textContent).toContain("common:status");

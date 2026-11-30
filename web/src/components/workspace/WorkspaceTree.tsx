@@ -12,8 +12,9 @@ import {
 import { LcdIcon } from "../Icons";
 import { LcdSpinner } from "../LcdSpinner";
 import { classNames } from "../../utils/classNames";
-import type { WorkspaceEntry, WorkspaceGitStatus } from "../../types";
+import type { WorkspaceEntry } from "../../types";
 import type { TreeNode } from "./workspaceTreeModel";
+import { WorkspaceGitBadge } from "./WorkspaceGitBadge";
 
 type Props = {
   onDragEntry?: (event: DragEvent, entry: WorkspaceEntry) => void;
@@ -27,27 +28,6 @@ type Props = {
   revealRequest?: { path: string } | null;
   onReveal: (row: HTMLElement) => void;
 };
-
-const GIT_BADGE: Record<WorkspaceGitStatus, string> = {
-  modified: "M",
-  added: "A",
-  deleted: "D",
-  renamed: "R",
-  untracked: "U",
-  conflicted: "!",
-};
-
-function GitBadge({ status }: { status: WorkspaceGitStatus }) {
-  return (
-    <span
-      aria-label={status}
-      data-git-status={status}
-      className="ml-1 w-3 shrink-0 text-center text-[11px] font-semibold tabular-nums"
-    >
-      {GIT_BADGE[status]}
-    </span>
-  );
-}
 
 function WorkspaceTreeRows({
   onDragEntry,
@@ -234,7 +214,7 @@ function WorkspaceTreeRows({
                   </span>
                 )}
               </span>
-              {entry.git_status ? <GitBadge status={entry.git_status} /> : null}
+              {entry.git_status ? <WorkspaceGitBadge status={entry.git_status} /> : null}
               {!entry.git_status && entry.git_dirty_descendant ? (
                 <span
                   aria-hidden="true"

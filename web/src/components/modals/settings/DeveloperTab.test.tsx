@@ -93,7 +93,7 @@ it("switches developer mode and gates the diagnostics on the saved state", async
   expect(host.textContent).toContain("developer.openFromGroup");
 });
 
-it("offers two- and three-way choices as one-tap segments", async () => {
+it("orders visibility choices consistently and selects log components with one click", async () => {
   const props = baseProps();
   await render(props);
   const groups = [...host.querySelectorAll('[role="radiogroup"]')];
@@ -102,8 +102,13 @@ it("offers two- and three-way choices as one-tap segments", async () => {
   );
   expect(labels).toEqual([
     ["developer.visible", "developer.hidden"],
-    ["developer.hidden", "developer.visible"],
+    ["developer.visible", "developer.hidden"],
     ["daemon", "developer.daemonDiagnostics", "web", "im"],
+  ]);
+  expect(groups.map((group) => group.querySelector('[aria-checked="true"]')?.textContent)).toEqual([
+    "developer.visible",
+    "developer.hidden",
+    "daemon",
   ]);
   await act(async () => button("developer.daemonDiagnostics").click());
   expect(props.setLogComponent).toHaveBeenCalledWith("daemon_diagnostics");

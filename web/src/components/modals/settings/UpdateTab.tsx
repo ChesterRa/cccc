@@ -276,6 +276,14 @@ export function UpdateTab({
         actions={
           unavailable ? undefined : (
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className={primaryButtonClass(busy)}
+                onClick={() => void runCheck()}
+                disabled={busy}
+              >
+                {checking ? t("update.checking") : t("update.check")}
+              </button>
               {localRestart ? (
                 <button
                   type="button"
@@ -286,14 +294,6 @@ export function UpdateTab({
                   {checkingLocal ? t("update.checking") : t("update.restart")}
                 </button>
               ) : null}
-              <button
-                type="button"
-                className={secondaryButtonClass("sm")}
-                onClick={() => void runCheck()}
-                disabled={busy}
-              >
-                {checking ? t("update.checking") : t("update.check")}
-              </button>
             </div>
           )
         }
@@ -322,7 +322,7 @@ export function UpdateTab({
           </SettingsRow>
         ) : null}
         {status && !status.automatic ? (
-          <p className="px-5 py-3.5 text-xs leading-5 text-[var(--color-text-secondary)]">
+          <p className="py-3.5 text-xs leading-5 text-[var(--color-text-secondary)]">
             {t("update.automaticUnavailable")}
           </p>
         ) : null}
@@ -354,14 +354,14 @@ export function UpdateTab({
           <LocalBuildRow local={local} language={i18n.language} />
         ) : null}
         {localError ? (
-          <div className="px-5 py-3.5">
+          <div className="py-3.5">
             <SettingsNotice tone="error">
               {t("update.checkFailed", { reason: localError })}
             </SettingsNotice>
           </div>
         ) : null}
         {candidate && localPhase.kind !== "idle" ? (
-          <div className="px-5 py-3.5">
+          <div className="py-3.5">
             <LocalAction
               local={candidate}
               language={i18n.language}
@@ -372,7 +372,7 @@ export function UpdateTab({
           </div>
         ) : null}
         {checkError || check ? (
-          <div className="px-5 py-3.5">
+          <div className="py-3.5">
             {checkError ? (
               <SettingsNotice tone="error">
                 {t("update.checkFailed", { reason: checkError })}
@@ -406,7 +406,7 @@ export function UpdateTab({
             ) : null}
           </div>
         ) : releasePhase.kind === "updating" ? (
-          <div className="px-5 py-3.5">
+          <div className="py-3.5">
             <WaitingNotice phase={releasePhase} />
           </div>
         ) : null}

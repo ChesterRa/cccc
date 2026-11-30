@@ -16,8 +16,10 @@
   color: var(--lcd-ink);
 }
 
+/* The agent state is a reading, not a key, so it has no frame (design language: a border
+   means press or type here). */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-terminal-agent-state] {
-  border-color: var(--lcd-rule);
+  border-color: transparent;
   background: transparent;
   backdrop-filter: none;
 }

@@ -1023,21 +1023,20 @@ export function AgentTab({
                     {stateTask || blockerCount > 0 || stateNext ? (
                       <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
                         {stateTask ? (
-                          <span
-                            className={classNames(
-                              "shrink-0 rounded-full bg-[var(--glass-tab-bg)] px-2 py-0.5 text-xs text-[var(--color-text-secondary)]",
-                            )}
-                          >
+                          <span className="shrink-0 text-xs" data-status-label>
                             {t("taskShort", { id: stateTask })}
                           </span>
                         ) : null}
                         {blockerCount > 0 ? (
                           <span
-                            className={classNames(
-                              "shrink-0 rounded-full bg-rose-500/15 px-2 py-0.5 text-xs text-rose-600 dark:text-rose-300",
-                            )}
-                            data-status-tone="error"
+                            className="inline-flex shrink-0 items-center gap-1 text-xs"
+                            data-status-label
                           >
+                            <span
+                              aria-hidden="true"
+                              data-status-dot="failed"
+                              className="h-1.5 w-1.5 flex-none rounded-full"
+                            />
                             {t("blockersShort", { count: blockerCount })}
                           </span>
                         ) : null}

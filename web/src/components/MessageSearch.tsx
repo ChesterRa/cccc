@@ -630,25 +630,49 @@ function SearchBody({
             <CloseIcon size={16} />
           </IconButton>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-search-filters>
-          <SegmentedChoice<KindFilter>
-            ariaLabel={t("kind")}
-            value={filters.kind}
-            fill={false}
-            options={[
-              { value: "all", label: t("kindAll") },
-              { value: "chat", label: t("kindChat") },
-              { value: "notify", label: t("kindNotify") },
-            ]}
-            onChange={(kind) => filterSearch({ kind })}
-          />
+        <div
+          className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto max-sm:gap-1"
+          data-search-filters
+          onFocusCapture={(event) => {
+            const row = event.currentTarget;
+            const target = event.target;
+            if (!(target instanceof HTMLElement) || !row.contains(target)) return;
+            if (!target.matches(":focus-visible")) return;
+            requestAnimationFrame(() => {
+              if (document.activeElement !== target) return;
+              const rowRect = row.getBoundingClientRect();
+              const elRect = target.getBoundingClientRect();
+              const overshootRight = elRect.right - rowRect.right;
+              const overshootLeft = rowRect.left - elRect.left;
+              if (overshootRight > 0) row.scrollLeft += overshootRight;
+              else if (overshootLeft > 0) row.scrollLeft -= overshootLeft;
+            });
+          }}
+        >
+          <div className="shrink-0">
+            <SegmentedChoice<KindFilter>
+              ariaLabel={t("kind")}
+              value={filters.kind}
+              fill={false}
+              options={[
+                { value: "all", label: t("kindAll") },
+                { value: "chat", label: t("kindChat") },
+                { value: "notify", label: t("kindNotify") },
+              ]}
+              onChange={(kind) => filterSearch({ kind })}
+            />
+          </div>
           <SelectMenu
             value={filters.by}
             options={senderOptions}
             onChange={(by) => filterSearch({ by })}
             ariaLabel={t("by")}
             align="start"
-            className={classNames(control, "shrink-0 px-2.5 text-xs", filters.by && activeFilter)}
+            className={classNames(
+              control,
+              "shrink-0 px-2.5 text-xs max-sm:px-1.5",
+              filters.by && activeFilter,
+            )}
             triggerProps={{ "data-search-filter": "by" }}
           />
           <SelectMenu
@@ -657,7 +681,11 @@ function SearchBody({
             onChange={(to) => filterSearch({ to })}
             ariaLabel={t("searchRecipient")}
             align="start"
-            className={classNames(control, "shrink-0 px-2.5 text-xs", filters.to && activeFilter)}
+            className={classNames(
+              control,
+              "shrink-0 px-2.5 text-xs max-sm:px-1.5",
+              filters.to && activeFilter,
+            )}
             triggerProps={{ "data-search-filter": "to" }}
           />
           <SelectMenu
@@ -666,7 +694,11 @@ function SearchBody({
             onChange={(time) => filterSearch({ time })}
             ariaLabel={t("searchTime")}
             align="start"
-            className={classNames(control, "shrink-0 px-2.5 text-xs", filters.time && activeFilter)}
+            className={classNames(
+              control,
+              "shrink-0 px-2.5 text-xs max-sm:px-1.5",
+              filters.time && activeFilter,
+            )}
             triggerProps={{ "data-search-filter": "time" }}
           />
           <Input

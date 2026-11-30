@@ -120,10 +120,13 @@ export function MessageReferenceSections({
 
       {taskRefs.length > 0 ? (
         <div className={sectionClassName}>
-          <div className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-text-tertiary)]">
-            {t("task", { defaultValue: "Task" })}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
+          {/* Each card already reads as a task (its number and title), so the section
+              keeps its name for screen readers only. */}
+          <div
+            role="group"
+            aria-label={t("task", { defaultValue: "Task" })}
+            className="flex flex-wrap gap-1.5"
+          >
             {taskRefs.map((ref, index) => {
               const taskId = String(ref.task_id || "").trim();
               const liveTask = !foreignCopy && taskId ? taskById.get(taskId) || null : null;

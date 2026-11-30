@@ -21,6 +21,9 @@ type MarkdownDocumentSurfaceProps = {
   bare?: boolean;
   /** Draw Mermaid fences as diagrams, as the Files preview does. */
   enableMermaid?: boolean;
+  /** When the surface is a tab's content: its panel id and the tab that names it. */
+  panelId?: string;
+  panelLabelledBy?: string;
 };
 
 export const MarkdownDocumentSurface = memo(function MarkdownDocumentSurface({
@@ -38,6 +41,8 @@ export const MarkdownDocumentSurface = memo(function MarkdownDocumentSurface({
   editPlaceholder,
   editAriaLabel,
   onEditValueChange,
+  panelId,
+  panelLabelledBy,
   bare,
   enableMermaid,
 }: MarkdownDocumentSurfaceProps) {
@@ -46,6 +51,9 @@ export const MarkdownDocumentSurface = memo(function MarkdownDocumentSurface({
 
   return (
     <div
+      role={panelId ? "tabpanel" : undefined}
+      id={panelId}
+      aria-labelledby={panelId ? panelLabelledBy : undefined}
       className={classNames(
         bare && !editing
           ? "py-1"

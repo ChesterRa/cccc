@@ -296,11 +296,9 @@ export function QuickRepliesTab() {
       >
         {!loaded ? (
           // Until the person's list is read, which default replies it holds is unknown.
-          <p className="px-5 py-4 text-[13px] text-[var(--color-text-muted)]">
-            {t("common:loading")}
-          </p>
+          <p className="py-4 text-[13px] text-[var(--color-text-muted)]">{t("common:loading")}</p>
         ) : rows.length === 0 ? (
-          <p className="px-5 py-4 text-[13px] text-[var(--color-text-muted)]">
+          <p className="py-4 text-[13px] text-[var(--color-text-muted)]">
             {t("quickReplies.empty")}
           </p>
         ) : (
@@ -318,7 +316,7 @@ export function QuickRepliesTab() {
               return (
                 <div
                   key={row.key}
-                  className="grid min-w-0 gap-2 px-5 py-3.5"
+                  className="grid min-w-0 gap-2 py-3.5"
                   data-quick-reply-row
                   data-quick-reply-builtin={isDefault ? row.builtin : undefined}
                 >
@@ -395,7 +393,7 @@ export function QuickRepliesTab() {
         )}
         {loaded && missing.length > 0 ? (
           <div
-            className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-[var(--glass-border-subtle)] px-5 py-3"
+            className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-[var(--glass-border-subtle)] py-3"
             data-quick-reply-bring-back
           >
             <span className="text-[13px] text-[var(--color-text-muted)]">

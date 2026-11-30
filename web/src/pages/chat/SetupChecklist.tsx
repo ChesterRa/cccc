@@ -78,7 +78,7 @@ export function SetupChecklist({
       className={classNames("space-y-2", isCompact && "chat-reading-width")}
       role="region"
       aria-label={t("setupChecklist")}
-      data-setup-checklist
+      data-setup-checklist={isCompact ? "compact" : "full"}
     >
       {/* Attach Scope: above the messages, the title and hint share one line and the
           command sits beside the copy key, like the other compact steps. */}

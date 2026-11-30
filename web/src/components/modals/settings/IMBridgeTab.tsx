@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import { IMStatus, IMPlatform, WeixinLoginStatus } from "../../../types";
 import * as api from "../../../services/api";
 import { SelectCombobox } from "../../SelectCombobox";
+import { SettingsCard } from "./SettingsKit";
 import {
   dangerButtonClass,
   inputClass,
@@ -503,36 +504,38 @@ export function IMBridgeTab({
 
         <div className={settingsWorkspaceBodyClass}>
           {imStatus && (
-            <div className={settingsWorkspacePanelClass(_isDark)}>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`w-2 h-2 rounded-full ${imStatus.running ? "bg-emerald-500" : "bg-gray-400"}`}
-                  data-status-dot={imStatus.running ? "active" : "inactive"}
-                />
-                <span className="text-sm text-[var(--color-text-primary)]">
-                  {imStatus.running ? t("imBridge.running") : t("imBridge.stopped")}
-                </span>
-                {imStatus.running && imStatus.pid && (
-                  <span className="text-xs text-[var(--color-text-muted)]">
-                    (PID: {imStatus.pid})
+            <SettingsCard>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-2 h-2 rounded-full ${imStatus.running ? "bg-emerald-500" : "bg-gray-400"}`}
+                    data-status-dot={imStatus.running ? "active" : "inactive"}
+                  />
+                  <span className="text-sm text-[var(--color-text-primary)]">
+                    {imStatus.running ? t("imBridge.running") : t("imBridge.stopped")}
                   </span>
+                  {imStatus.running && imStatus.pid && (
+                    <span className="text-xs text-[var(--color-text-muted)]">
+                      (PID: {imStatus.pid})
+                    </span>
+                  )}
+                </div>
+                {imStatus.configured && (
+                  <div className="text-xs mt-1 text-[var(--color-text-tertiary)]">
+                    {t("imBridge.platform")}: {imStatus.platform} • {t("imBridge.subscribers")}:{" "}
+                    {imStatus.subscribers}
+                  </div>
+                )}
+                {imStatus.last_error && (
+                  <div
+                    className="mt-2 break-words text-xs text-red-600 dark:text-red-400"
+                    data-status-tone="error"
+                  >
+                    {imStatus.last_error}
+                  </div>
                 )}
               </div>
-              {imStatus.configured && (
-                <div className="text-xs mt-1 text-[var(--color-text-tertiary)]">
-                  {t("imBridge.platform")}: {imStatus.platform} • {t("imBridge.subscribers")}:{" "}
-                  {imStatus.subscribers}
-                </div>
-              )}
-              {imStatus.last_error && (
-                <div
-                  className="mt-2 break-words text-xs text-red-600 dark:text-red-400"
-                  data-status-tone="error"
-                >
-                  {imStatus.last_error}
-                </div>
-              )}
-            </div>
+            </SettingsCard>
           )}
 
           {/* Configuration */}
@@ -971,7 +974,7 @@ export function IMBridgeTab({
                       disabled={
                         imBusy || !bridgeCanStart || (imPlatform === "mattermost" && !canSaveIM())
                       }
-                      className={primaryButtonClass(imBusy)}
+                      className={secondaryButtonClass()}
                       title={!bridgeCanStart ? t("imBridge.weixinLoginRequired") : undefined}
                     >
                       {t("imBridge.startBridge")}
@@ -1302,9 +1305,8 @@ export function IMBridgeTab({
           )}
 
           {/* Help */}
-          <div className={settingsWorkspacePanelClass(_isDark)}>
-            <div className={sectionTitleClass}>{t("common:help", { defaultValue: "Help" })}</div>
-            <div className="mt-3 text-xs space-y-1 text-[var(--color-text-muted)]">
+          <SettingsCard title={t("common:help", { defaultValue: "Help" })}>
+            <div className="space-y-1 pt-3 text-xs text-[var(--color-text-muted)]">
               <p>{t("imBridge.setupGuide")}</p>
               <ol className="list-decimal list-inside space-y-0.5 ml-2">
                 {usesAutomaticAuthorization ? (
@@ -1323,7 +1325,7 @@ export function IMBridgeTab({
                 )}
               </ol>
             </div>
-          </div>
+          </SettingsCard>
         </div>
       </section>
     </div>

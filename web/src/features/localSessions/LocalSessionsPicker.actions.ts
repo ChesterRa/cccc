@@ -44,8 +44,8 @@ export function sessionPickerActions(translate: (key: string) => string) {
       view === "local" ? "localSessions.thisDevice" : "localSessions.otherComputers",
     );
     await click(
-      Array.from(document.querySelectorAll<HTMLButtonElement>('[role="radio"]')).find((option) =>
-        option.textContent?.startsWith(label),
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((tab) =>
+        tab.textContent?.startsWith(label),
       )!,
     );
   }

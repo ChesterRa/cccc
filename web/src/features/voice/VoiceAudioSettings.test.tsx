@@ -2,7 +2,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { VoiceAudioSettings } from "../voice/VoiceAudioSettings";
+import { VoiceAudioSettings } from "./VoiceAudioSettings";
+import { useVoiceAudioDevices } from "./useVoiceAudioDevices";
 import { useVoiceAudioStore } from "../../stores/useVoiceAudioStore";
 
 vi.mock("react-i18next", () => {
@@ -68,8 +69,19 @@ afterEach(async () => {
     Object.defineProperty(HTMLMediaElement.prototype, "setSinkId", outputDescriptor);
   else Reflect.deleteProperty(HTMLMediaElement.prototype, "setSinkId");
 });
-const render = (active = true) =>
-  act(async () => root.render(<VoiceAudioSettings active={active} />));
+function AudioFixture({ active }: { active: boolean }) {
+  const devices = useVoiceAudioDevices(active);
+  return (
+    <>
+      <button type="button" onClick={() => void devices.refresh()}>
+        Refresh
+      </button>
+      <VoiceAudioSettings active={active} devices={devices} />
+    </>
+  );
+}
+
+const render = (active = true) => act(async () => root.render(<AudioFixture active={active} />));
 const select = (name: string) =>
   host.querySelector<HTMLSelectElement>(`select[aria-label="${name}"]`)!;
 const refresh = () => act(async () => host.querySelector<HTMLButtonElement>("button")!.click());

@@ -1090,9 +1090,8 @@ export function CapabilitiesTab({
               )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {/* The overview above carries this button on the global page. */}
-            {selfEvolvingSurface ? (
+          {selfEvolvingSurface ? (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className={secondaryButtonClass("sm")}
@@ -1100,16 +1099,16 @@ export function CapabilitiesTab({
               >
                 {t("capabilities.openCenter")}
               </button>
-            ) : null}
-            <button
-              type="button"
-              className={secondaryButtonClass("sm")}
-              onClick={() => void load()}
-              disabled={loading}
-            >
-              {loading ? t("common:loading") : t("capabilities.refresh")}
-            </button>
-          </div>
+              <button
+                type="button"
+                className={secondaryButtonClass("sm")}
+                onClick={() => void load()}
+                disabled={loading}
+              >
+                {loading ? t("common:loading") : t("capabilities.refresh")}
+              </button>
+            </div>
+          ) : null}
         </div>
         <div className={settingsWorkspaceBodyClass}>
           {showProposalSummary ? (

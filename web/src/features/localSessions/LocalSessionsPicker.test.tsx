@@ -566,13 +566,13 @@ it("lets the local directory settle and poll independently before the device dir
 
 it("shows one computer's sessions at a time and keeps choices and setup help across the switch", async () => {
   await mount();
-  const section = (label: string) =>
-    host.querySelector<HTMLElement>(`section[aria-label="${t(label)}"]`)!;
-  const radio = (label: string) =>
-    Array.from(host.querySelectorAll<HTMLButtonElement>('[role="radio"]')).find((option) =>
-      option.textContent?.startsWith(t(label)),
+  const tab = (label: string) =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((item) =>
+      item.textContent?.startsWith(t(label)),
     )!;
-  expect(radio("localSessions.thisDevice").getAttribute("aria-checked")).toBe("true");
+  const section = (label: string) =>
+    document.getElementById(tab(label).getAttribute("aria-controls")!)!;
+  expect(tab("localSessions.thisDevice").getAttribute("aria-selected")).toBe("true");
   expect(section("localSessions.thisDevice").hidden).toBe(false);
   expect(section("localSessions.otherComputers").hidden).toBe(true);
   expect(row(second.title).closest("[hidden]")).not.toBeNull();
@@ -583,7 +583,7 @@ it("shows one computer's sessions at a time and keeps choices and setup help acr
   expect(setup.open).toBe(true);
   await click(checkbox(source.title));
   await show("other");
-  expect(radio("localSessions.otherComputers").getAttribute("aria-checked")).toBe("true");
+  expect(tab("localSessions.otherComputers").getAttribute("aria-selected")).toBe("true");
   expect(section("localSessions.thisDevice").hidden).toBe(true);
   expect(section("localSessions.otherComputers").hidden).toBe(false);
   expect(row(source.title).closest("[hidden]")).not.toBeNull();
@@ -611,9 +611,12 @@ it("keeps same-name and local-looking computer sections distinct", async () => {
   };
   mocks.deviceStatus.mockResolvedValue(ready([currentComputer, same, spoof]));
   await mount();
-  const sections = Array.from(host.querySelectorAll("section"), (section) =>
-    section.getAttribute("aria-label"),
-  );
+  const sections = Array.from(host.querySelectorAll("section"), (section) => {
+    const labelId = section.getAttribute("aria-labelledby");
+    return labelId
+      ? document.getElementById(labelId)?.textContent
+      : section.getAttribute("aria-label");
+  });
   expect(sections).toEqual(
     expect.arrayContaining([
       t("localSessions.thisDevice"),

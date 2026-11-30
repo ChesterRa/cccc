@@ -3,6 +3,8 @@ import { GitBranch, File, Folder } from "lucide-react";
 import { LcdIcon } from "../Icons";
 import type { WorkspaceChange } from "../../services/api/workspace";
 import type { WorkspaceFilesController } from "./useWorkspaceFiles";
+import { WorkspaceGitBadge } from "./WorkspaceGitBadge";
+import { gitStatusFromLetter } from "./workspaceTreeModel";
 
 export function WorkspaceChangesPanel({ files }: { files: WorkspaceFilesController }) {
   const { t } = useTranslation("chat");
@@ -95,9 +97,17 @@ export function WorkspaceChangesPanel({ files }: { files: WorkspaceFilesControll
                   <LcdIcon icon={File} glyph="file" className="h-3.5 w-3.5 shrink-0" />
                 )}
                 <span className="min-w-0 flex-1 truncate">{entry.path}</span>
-                <span className="shrink-0 font-mono text-[var(--color-text-secondary)]">
-                  {section.key === "staged" ? entry.index : entry.worktree}
-                </span>
+                <WorkspaceGitBadge
+                  status={
+                    entry.conflicted
+                      ? "conflicted"
+                      : entry.untracked
+                        ? "untracked"
+                        : gitStatusFromLetter(
+                            section.key === "staged" ? entry.index : entry.worktree,
+                          )
+                  }
+                />
               </button>
             ))}
           </section>

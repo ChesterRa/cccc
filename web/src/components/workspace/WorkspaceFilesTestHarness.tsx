@@ -18,7 +18,7 @@ export type HarnessProps = {
  */
 export function Harness({
   readOnly = false,
-  showAttachCommand = true,
+  showAttachCommand = false,
   groupId = "group-1",
   scopeKey = "scope-a",
   scopeUrl = "/repo",

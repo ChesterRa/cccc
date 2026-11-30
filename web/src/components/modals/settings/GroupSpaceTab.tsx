@@ -747,7 +747,7 @@ export function GroupSpaceTab({ isDark: _isDark, groupId, isActive = true }: Gro
           )}
         </SettingsRow>
         {authFlowMessage || authFlow?.error?.message || projectedAuthActive ? (
-          <div className="flex flex-col gap-2 px-5 py-4">
+          <div className="flex flex-col gap-2 py-4">
             {authFlowMessage ? (
               <div className="text-xs text-[var(--color-text-tertiary)]">{authFlowMessage}</div>
             ) : null}
@@ -800,14 +800,11 @@ export function GroupSpaceTab({ isDark: _isDark, groupId, isActive = true }: Gro
           ) : null}
         </>
       ) : (
-        <SettingsCard
-          title={t("groupSpace.notebookSectionLockedTitle")}
-          description={
-            connectionRunning
-              ? t("groupSpace.notebookSectionLockedConnecting")
-              : t("groupSpace.notebookSectionLockedDisconnected")
-          }
-        />
+        <p className="text-xs leading-5 text-[var(--color-text-muted)]">
+          {connectionRunning
+            ? t("groupSpace.notebookSectionLockedConnecting")
+            : t("groupSpace.notebookSectionLockedDisconnected")}
+        </p>
       )}
     </SettingsPage>
   );
