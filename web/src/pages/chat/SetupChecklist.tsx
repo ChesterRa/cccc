@@ -10,8 +10,12 @@ export interface SetupChecklistProps {
   needsScope: boolean;
   needsActors: boolean;
   needsStart: boolean;
+  /** Every enabled member is a session in the user's own terminal here, and none is running. */
+  needsNativeResume?: boolean;
   onAddAgent: () => void;
   onStartGroup: () => void;
+  /** Opens the member page that names the session's state and its resume command. */
+  onOpenNativeRecovery?: () => void;
   /** Compact mode is used above the message list. */
   variant?: "compact" | "full";
 }
@@ -23,8 +27,10 @@ export function SetupChecklist({
   needsScope,
   needsActors,
   needsStart,
+  needsNativeResume = false,
   onAddAgent,
   onStartGroup,
+  onOpenNativeRecovery,
   variant = "compact",
 }: SetupChecklistProps) {
   const isCompact = variant === "compact";
@@ -53,7 +59,7 @@ export function SetupChecklist({
   );
 
   // Nothing to show.
-  if (!needsScope && !needsActors && !needsStart) {
+  if (!needsScope && !needsActors && !needsStart && !needsNativeResume) {
     if (!isCompact) {
       return (
         <div
@@ -194,6 +200,61 @@ export function SetupChecklist({
           >
             {t("addAgentButton")}
           </button>
+        </div>
+      )}
+
+      {/* Resume native sessions: CCCC cannot start a session the user opened in a terminal. */}
+      {needsNativeResume && (
+        <div
+          className={classNames(
+            isCompact
+              ? "flex items-center justify-between gap-3 rounded-xl border px-3 py-2"
+              : "rounded-2xl border p-4 text-left",
+            isDark
+              ? isCompact
+                ? "border-slate-700 bg-slate-900/60"
+                : "border-slate-700/50 bg-slate-900/40"
+              : isCompact
+                ? "border-gray-200 bg-white"
+                : "border-gray-200 bg-white/70",
+          )}
+          data-setup-step
+        >
+          <div className="min-w-0">
+            <div
+              className={classNames(
+                isCompact ? "text-xs font-medium" : "text-xs font-semibold",
+                isDark ? "text-slate-200" : "text-gray-800",
+              )}
+            >
+              {t("resumeNativeSessions")}
+            </div>
+            <div
+              className={classNames(
+                isCompact ? "text-[11px]" : "mt-1 text-[11px]",
+                isDark ? "text-slate-500" : "text-gray-500",
+              )}
+              data-status-tone="muted"
+            >
+              {t("resumeNativeSessionsHint")}
+            </div>
+          </div>
+          {onOpenNativeRecovery && (
+            <button
+              type="button"
+              className={classNames(
+                "flex-shrink-0 rounded-lg px-2 py-1 min-h-[36px] flex items-center justify-center text-[11px] font-medium border",
+                isCompact ? "" : "mt-3 w-full",
+                isDark
+                  ? "border-slate-700 text-slate-300 hover:bg-slate-800"
+                  : "border-gray-200 text-gray-700 hover:bg-gray-50",
+              )}
+              data-lcd-key
+              onClick={onOpenNativeRecovery}
+            >
+              {t("showResumeSteps")}
+            </button>
+          )}
         </div>
       )}
 

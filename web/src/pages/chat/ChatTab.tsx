@@ -16,6 +16,7 @@ import {
 import { InfoIcon } from "../../components/Icons";
 import {
   Actor,
+  GroupRuntimeStatus,
   LedgerEvent,
   PresentationMessageRef,
   TaskMessageRef,
@@ -51,6 +52,7 @@ import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useComposerStore, useGroupStore, useModalStore, useUIStore } from "../../stores";
 import { type ChatScrollSnapshot, getChatSession } from "../../stores/useUIStore";
+import { requestWorkspaceNavigation } from "../../stores/workspaceNavigation";
 import { findPresentationSlot } from "../../utils/presentation";
 import { buildPresentationRefForSlot } from "../../utils/presentationRefs";
 import { clearPresentationSlot } from "../../services/api";
@@ -163,6 +165,8 @@ export interface ChatTabProps {
   // Core data (must be passed from App)
   selectedGroupId: string;
   selectedGroupRunning: boolean | null;
+  /** The selected Group's runtime as the top bar reads it. */
+  selectedGroupRuntimeStatus?: GroupRuntimeStatus | null;
   selectedGroupActorsHydrating: boolean;
   selectedGroupActorStatusProvisional: boolean;
   groupLabelById: Record<string, string>;
@@ -217,6 +221,7 @@ export function ChatTab({
   onMobileReadingOverlayChange,
   selectedGroupId,
   selectedGroupRunning,
+  selectedGroupRuntimeStatus = null,
   selectedGroupActorsHydrating,
   selectedGroupActorStatusProvisional,
   groupLabelById,
@@ -336,6 +341,8 @@ export function ChatTab({
     needsScope,
     needsActors,
     needsStart,
+    needsNativeResume,
+    nativeResumeActorId,
 
     // Composer state
     setComposerText,
@@ -389,6 +396,9 @@ export function ChatTab({
   } = useChatTab({
     selectedGroupId,
     selectedGroupRunning,
+    selectedGroupRuntimeStatus,
+    selectedGroupActorsSettled:
+      !selectedGroupActorsHydrating && !selectedGroupActorStatusProvisional,
     actors,
     recipientActors,
     showMentionMenu: showMentionMenu && !readOnly,
@@ -1098,9 +1108,28 @@ export function ChatTab({
     (hasAnyChatMessages || hasChatFilter || waitingIndicator !== null);
   const showSetupNotice =
     !readOnly &&
-    (needsScope || needsActors) &&
+    (needsScope || needsActors || needsNativeResume) &&
     chatMessages.length > 0 &&
     !(inlineReplyEditor !== null && hideDockForKeyboard);
+  // The member's own page names its state and the command that resumes it. That recovery
+  // section is shown to the same viewers as on the member page (AgentTab), so the key is too;
+  // other viewers still read why the group is offline.
+  const canAccessNativeRecovery =
+    useUIStore((state) => state.canAccessGlobalSettings !== false) && !readOnly;
+  const openNativeRecovery = useCallback(() => {
+    if (!nativeResumeActorId) return;
+    requestWorkspaceNavigation(() => {
+      const group = useGroupStore.getState();
+      if (
+        group.selectedGroupId !== selectedGroupId ||
+        !group.actors.some((actor) => actor.id === nativeResumeActorId)
+      )
+        return;
+      const ui = useUIStore.getState();
+      ui.setChatMobileSurface(selectedGroupId, "messages");
+      ui.setActiveTab(nativeResumeActorId);
+    });
+  }, [nativeResumeActorId, selectedGroupId]);
   const notificationOffer = useNotificationPromptOffer((waitingIndicator?.count ?? 0) > 0);
   const messageFiltersRef = useRef<HTMLDivElement | null>(null);
   const focusActiveFilter = useCallback(() => {
@@ -1333,8 +1362,12 @@ export function ChatTab({
                             needsScope={needsScope}
                             needsActors={needsActors}
                             needsStart={false}
+                            needsNativeResume={needsNativeResume}
                             onAddAgent={addAgent}
                             onStartGroup={onStartGroup}
+                            onOpenNativeRecovery={
+                              canAccessNativeRecovery ? openNativeRecovery : undefined
+                            }
                             variant="compact"
                           />
                         </Suspense>
@@ -1591,8 +1624,12 @@ export function ChatTab({
                                   needsScope={needsScope}
                                   needsActors={needsActors}
                                   needsStart={needsStart}
+                                  needsNativeResume={needsNativeResume}
                                   onAddAgent={addAgent}
                                   onStartGroup={onStartGroup}
+                                  onOpenNativeRecovery={
+                                    canAccessNativeRecovery ? openNativeRecovery : undefined
+                                  }
                                   variant="full"
                                 />
                               </Suspense>

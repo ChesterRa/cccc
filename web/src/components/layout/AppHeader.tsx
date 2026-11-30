@@ -1,7 +1,7 @@
 import { useUIStore } from "../../stores/useUIStore";
 import { type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { GROUP_STATUS_LABEL_KEYS, getGroupStatusFromSource } from "../../utils/groupStatus";
+import { GROUP_STATUS_LABEL_KEYS, getSelectedGroupStatus } from "../../utils/groupStatus";
 import { GroupDoc, GroupRuntimeStatus, TextScale, Theme } from "../../types";
 import { ChevronDownIcon, ClipboardIcon, EditIcon, SearchIcon, MoreIcon, MenuIcon } from "../Icons";
 import { IconButton } from "../ui/icon-button";
@@ -85,13 +85,7 @@ export function AppHeader({
   const groupTitle = groupDoc?.title || (selectedGroupId ? selectedGroupId : t("selectGroup"));
   const canEditGroup = !!selectedGroupId && !webReadOnly && !!onOpenGroupEdit;
   const selectedStatus = selectedGroupId
-    ? getGroupStatusFromSource({
-        running: selectedGroupRunning ?? undefined,
-        state:
-          (selectedGroupRuntimeStatus?.lifecycle_state as GroupDoc["state"] | undefined) ||
-          groupDoc?.state,
-        runtime_status: selectedGroupRuntimeStatus || undefined,
-      })
+    ? getSelectedGroupStatus(selectedGroupRunning, selectedGroupRuntimeStatus, groupDoc?.state)
     : null;
   const runLabel = selectedStatus
     ? t("groupRun.control", {

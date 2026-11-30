@@ -62,3 +62,16 @@ export function getGroupStatusFromSource(source?: GroupStatusSource | null): Gro
   }
   return getGroupStatus(Boolean(runtime.runtime_running), runtime.lifecycle_state);
 }
+
+/** The selected Group's status as the top bar names it, so other surfaces agree with it. */
+export function getSelectedGroupStatus(
+  running: boolean | null,
+  runtimeStatus: GroupRuntimeStatus | null | undefined,
+  recordedState?: GroupDoc["state"],
+): GroupStatus {
+  return getGroupStatusFromSource({
+    running: running ?? undefined,
+    state: (runtimeStatus?.lifecycle_state as GroupDoc["state"] | undefined) || recordedState,
+    runtime_status: runtimeStatus || undefined,
+  });
+}

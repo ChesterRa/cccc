@@ -5,6 +5,7 @@ import {
   useTaskView,
 } from "../features/taskView/taskViewStore";
 import { chatSetupRequirements, projectScopeRoot } from "./chat/chatSetupRequirements";
+import { getSelectedGroupStatus } from "../utils/groupStatus";
 import { clearOpenedMessageFromUrl } from "./chat/chatTabBasics";
 import { sentMessageShowsInTaskView } from "../features/taskView/taskSendVisibility";
 import { useTaskViewPrefill } from "../features/taskView/useTaskViewPrefill";
@@ -32,7 +33,7 @@ import {
 } from "../stores/useUIStore";
 import { useChatOutboxStore, selectOutboxEntries } from "../stores/chatOutboxStore";
 import { beginPendingPageWork } from "../stores/usePendingPageWork";
-import type { Actor, LedgerEvent, MessageRef } from "../types";
+import type { Actor, GroupRuntimeStatus, LedgerEvent, MessageRef } from "../types";
 import { formatSendMessageError } from "../utils/chatSend";
 import { CHET_SELECTOR, chetGeneration } from "../utils/chetIdentity";
 import { messageModeForRecipients } from "../stores/composerMessageMode";
@@ -97,6 +98,10 @@ import { useShallow } from "zustand/react/shallow";
 interface UseChatTabOptions {
   selectedGroupId: string;
   selectedGroupRunning: boolean | null;
+  /** The selected Group's runtime as the top bar reads it. */
+  selectedGroupRuntimeStatus?: GroupRuntimeStatus | null;
+  /** False while the selected Group's members or their running state are still loading. */
+  selectedGroupActorsSettled?: boolean;
   actors: Actor[];
   recipientActors: Actor[];
   showMentionMenu?: boolean;
@@ -118,6 +123,8 @@ interface UseChatTabOptions {
 export function useChatTab({
   selectedGroupId,
   selectedGroupRunning,
+  selectedGroupRuntimeStatus = null,
+  selectedGroupActorsSettled = true,
   actors,
   recipientActors,
   showMentionMenu = false,
@@ -477,11 +484,24 @@ export function useChatTab({
 
   // Selected group running state
   // Setup checklist conditions
-  const { needsScope, needsActors, needsStart, showSetupCard } = chatSetupRequirements(
+  const selectedGroupStatusKey =
+    selectedGroupId && selectedGroupActorsSettled
+      ? getSelectedGroupStatus(selectedGroupRunning, selectedGroupRuntimeStatus, groupDoc?.state)
+          .key
+      : null;
+  const {
+    needsScope,
+    needsActors,
+    needsStart,
+    needsNativeResume,
+    nativeResumeActorId,
+    showSetupCard,
+  } = chatSetupRequirements(
     selectedGroupId,
     projectRoot,
     actors,
     selectedGroupRunning,
+    selectedGroupStatusKey,
   );
   const dispatchSlashSkillMessage = useSlashSkillDispatch({
     selectedGroupId,
@@ -1577,6 +1597,8 @@ export function useChatTab({
     needsScope,
     needsActors,
     needsStart,
+    needsNativeResume,
+    nativeResumeActorId,
     hasForeman,
 
     // Composer state

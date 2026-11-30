@@ -79,7 +79,8 @@ fn tracked_process(home: &HomeLayout) -> Result<Option<TrackedProcess>, RuntimeE
         let executable = marker
             .get("executable")
             .and_then(serde_json::Value::as_str)
-            .filter(|value| !value.trim().is_empty());
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute());
         let (Some(pid), Some(executable)) = (pid, executable) else {
             return Err(RuntimeError::process(
                 "cloudflared PID marker is malformed; refusing to report it stopped",
@@ -90,7 +91,9 @@ fn tracked_process(home: &HomeLayout) -> Result<Option<TrackedProcess>, RuntimeE
                 "cloudflared PID marker is malformed; refusing to report it stopped",
             )
         })?;
-        (pid, canonical_executable(Path::new(executable))?)
+        // The writer already resolved this path. The file may now be gone while its
+        // process is still running, or the installer may have replaced it.
+        (pid, executable)
     } else {
         let pid = trimmed.parse::<u32>().map_err(|_| {
             RuntimeError::process(
@@ -171,12 +174,58 @@ pub(super) fn process_is_alive(_pid: u32) -> bool {
     false
 }
 
-#[cfg(unix)]
-fn process_executable(pid: u32) -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    if let Ok(path) = std::fs::read_link(format!("/proc/{pid}/exe")) {
-        return std::fs::canonicalize(path).ok();
+#[cfg(target_os = "linux")]
+fn status_has_other_real_uid(status: &str, own_uid: u32) -> bool {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("Uid:"))
+        .and_then(|uids| uids.split_ascii_whitespace().next())
+        .and_then(|uid| uid.parse::<u32>().ok())
+        .is_some_and(|uid| uid != own_uid)
+}
+
+#[cfg(target_os = "linux")]
+fn process_matches_executable(pid: u32, expected: &Path) -> Option<bool> {
+    let link = PathBuf::from(format!("/proc/{pid}/exe"));
+    let observed = match std::fs::read_link(&link) {
+        Ok(observed) => observed,
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound
+            ) =>
+        {
+            // The managed executable is started as this user. A same-user process
+            // can deny access to its executable, so a read error alone says nothing.
+            let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+            return status_has_other_real_uid(&status, nix::unistd::getuid().as_raw())
+                .then_some(false);
+        }
+        Err(_) => return None,
+    };
+    if !observed.is_absolute() {
+        return None;
     }
+    if observed == expected {
+        return Some(true);
+    }
+    let mut unlinked = expected.as_os_str().to_owned();
+    unlinked.push(" (deleted)");
+    if observed.as_os_str() != unlinked.as_os_str() {
+        return Some(false);
+    }
+    // Linux appends this suffix to an unlinked executable. A different executable
+    // that still exists with that literal name does not count as the managed image.
+    let running = same_file::Handle::from_path(link).ok()?;
+    match same_file::Handle::from_path(observed) {
+        Ok(named) => Some(running != named),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(true),
+        Err(_) => None,
+    }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn process_executable(pid: u32) -> Option<PathBuf> {
     cccc_runtime::background_command("ps")
         .args(["-p", &pid.to_string(), "-o", "comm="])
         .output()
@@ -213,8 +262,9 @@ fn process_executable(_pid: u32) -> Option<PathBuf> {
     None
 }
 
-fn process_matches_executable(pid: u32, expected: &Path) -> bool {
-    process_executable(pid).is_some_and(|actual| actual == expected)
+#[cfg(not(target_os = "linux"))]
+fn process_matches_executable(pid: u32, expected: &Path) -> Option<bool> {
+    process_executable(pid).map(|actual| actual == expected)
 }
 
 fn retire_tracking(home: &HomeLayout) -> Result<(), RuntimeError> {
@@ -232,7 +282,7 @@ pub(super) fn status(home: &HomeLayout) -> Status {
         return Status { running: false };
     }
     Status {
-        running: process_matches_executable(pid, &tracked.executable),
+        running: process_matches_executable(pid, &tracked.executable) == Some(true),
     }
 }
 
@@ -430,6 +480,7 @@ fn start_command(home: &HomeLayout, argv: &[String]) -> Result<Status, RuntimeEr
 
 #[cfg(all(test, unix))]
 pub(super) fn start_restore_fixture(home: &HomeLayout) -> Result<(), RuntimeError> {
+    stop(home)?;
     start_command(home, &["/bin/sleep".into(), "60".into()]).map(|_| ())
 }
 
@@ -491,24 +542,33 @@ fn wait_for_exit(pid: u32, timeout: Duration) -> bool {
     !process_is_alive(pid)
 }
 
+fn owns_running_process(tracked: &TrackedProcess) -> Result<bool, RuntimeError> {
+    let pid = tracked.pid;
+    if !process_is_alive(pid) {
+        return Ok(false);
+    }
+    match process_matches_executable(pid, &tracked.executable) {
+        Some(matches) => Ok(matches),
+        None if !process_is_alive(pid) => Ok(false),
+        None => Err(RuntimeError::process(format!(
+            "cannot verify the executable for tracked cloudflared process {pid}; refusing to terminate it"
+        ))),
+    }
+}
+
 pub(super) fn stop(home: &HomeLayout) -> Result<(), RuntimeError> {
     let Some(tracked) = tracked_process(home)? else {
         remove_if_present(&token_path(home))?;
         return Ok(());
     };
     let pid = tracked.pid;
-    if !process_is_alive(pid) {
+    if !owns_running_process(&tracked)? {
         return retire_tracking(home);
     }
-    if !process_matches_executable(pid, &tracked.executable) {
-        return Err(RuntimeError::process(format!(
-            "tracked PID {pid} is not the tracked cloudflared executable; refusing to terminate it"
-        )));
-    }
     signal_stop(pid, false)?;
-    if !wait_for_exit(pid, Duration::from_secs(5)) {
+    if !wait_for_exit(pid, Duration::from_secs(5)) && owns_running_process(&tracked)? {
         signal_stop(pid, true)?;
-        if !wait_for_exit(pid, Duration::from_secs(2)) {
+        if !wait_for_exit(pid, Duration::from_secs(2)) && owns_running_process(&tracked)? {
             return Err(RuntimeError::process(format!(
                 "cloudflared process {pid} did not exit"
             )));
@@ -551,7 +611,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn stop_refuses_a_reused_non_cloudflared_pid() {
+    fn stop_retires_a_reused_non_cloudflared_pid_without_signaling() {
         use std::os::unix::fs::symlink;
 
         let temp = tempfile::tempdir().expect("tempdir");
@@ -564,10 +624,80 @@ mod tests {
         // Use a non-coreutils executable: sleep and false may share a multicall binary.
         symlink("/bin/sh", cloudflared::binary_path(&home)).expect("managed binary");
         std::fs::write(pid_path(&home), child.id().to_string()).expect("pid");
-        let error = stop(&home).expect_err("must refuse");
-        assert!(error.message.contains("tracked cloudflared executable"));
+        write_token(&home, "stale-tunnel-fixture").expect("token");
+
+        stop(&home).expect("retire stale marker");
+        assert!(!pid_path(&home).exists());
+        assert!(!token_path(&home).exists());
+        assert!(child.try_wait().expect("decoy state").is_none());
+
+        start_restore_fixture(&home).expect("start after stale marker");
+        assert!(status(&home).running);
+        assert!(child.try_wait().expect("decoy state after start").is_none());
+        stop(&home).expect("stop managed helper");
         child.kill().expect("kill");
         child.wait().expect("wait");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stop_owns_the_unlinked_image_at_its_saved_path() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("home");
+        let helper = temp.path().join("sleep");
+        std::fs::copy("/bin/sleep", &helper).expect("helper image");
+        write_token(&home, "unlinked-tunnel-fixture").expect("token");
+        start_command(&home, &[helper.to_string_lossy().into_owned(), "30".into()]).expect("start");
+        let pid = tracked_process(&home)
+            .expect("marker")
+            .expect("tracked")
+            .pid;
+
+        std::fs::remove_file(&helper).expect("unlink live image");
+        assert!(status(&home).running);
+        std::fs::copy("/bin/sleep", &helper).expect("replace installed image");
+        assert!(status(&home).running);
+        stop(&home).expect("stop old image after replacement");
+        assert!(!process_is_alive(pid));
+        assert!(!pid_path(&home).exists());
+        assert!(!token_path(&home).exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_live_executable_with_literal_deleted_suffix_is_foreign() {
+        use std::os::unix::process::CommandExt;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let expected = temp
+            .path()
+            .canonicalize()
+            .expect("fixture path")
+            .join("sleep");
+        let named = expected.with_file_name("sleep (deleted)");
+        std::fs::copy("/bin/sleep", &named).expect("decoy image");
+        let mut child = Command::new(named)
+            .arg0("sleep")
+            .arg("30")
+            .spawn()
+            .expect("decoy process");
+        let observed = process_matches_executable(child.id(), &expected);
+        child.kill().expect("kill decoy");
+        child.wait().expect("wait decoy");
+        assert_eq!(observed, Some(false));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn proc_status_requires_positive_evidence_of_another_user() {
+        assert!(status_has_other_real_uid(
+            "Name:\tfixture\nUid:\t0\t0\t0\t0\n",
+            1000
+        ));
+        assert!(!status_has_other_real_uid("Uid:\t1000\t0\t0\t0\n", 1000));
+        assert!(!status_has_other_real_uid("Uid:\tunavailable", 1000));
+        assert!(!status_has_other_real_uid("Name:\tUid: 0", 1000));
     }
 
     #[cfg(unix)]

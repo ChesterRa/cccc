@@ -359,6 +359,7 @@ export function AppShell({
                       mobileAppHeaderReserved={!webReadOnly && codexVoice.controller.isEngaged}
                       selectedGroupId={selectedGroupId}
                       selectedGroupRunning={selectedGroupRunning}
+                      selectedGroupRuntimeStatus={selectedGroupRuntimeStatus}
                       selectedGroupActorsHydrating={selectedGroupActorsHydrating}
                       selectedGroupActorStatusProvisional={selectedGroupActorStatusProvisional}
                       groupLabelById={groupLabelById}

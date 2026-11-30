@@ -164,6 +164,8 @@ function createMockUseChatTabResult(): UseChatTabResult {
     needsScope: false,
     needsActors: false,
     needsStart: false,
+    needsNativeResume: false,
+    nativeResumeActorId: "",
     hasForeman: false,
     setComposerText: captured.setComposerText,
     composerGroupMentionTokens: [],

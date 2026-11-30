@@ -75,6 +75,16 @@ fn delayed_web_then_restore_starts_one_helper_and_leaves_it_running() {
     let locks = DispatchLocks::default();
     let cancelled = AtomicBool::new(false);
     let start = |home: &HomeLayout, _: &str| membership_cloudflared::start_restore_fixture(home);
+    // The saved PID now belongs to the test process. It is live but cannot be the helper.
+    let helper_dir = cccc_core::cloudflared::install_dir(home);
+    std::fs::create_dir_all(&helper_dir).expect("helper directory");
+    let marker_path = helper_dir.join("cloudflared.pid");
+    let stale_pid = std::process::id();
+    cccc_core::fs::write_json(
+        &marker_path,
+        &json!({"schema":1, "pid":stale_pid, "executable":std::fs::canonicalize("/bin/sleep").expect("helper path")}),
+    )
+    .expect("stale marker");
     assert!(
         restore_once(
             home,
@@ -98,6 +108,8 @@ fn delayed_web_then_restore_starts_one_helper_and_leaves_it_running() {
     )
     .expect("restore");
     assert!(membership_cloudflared::status(home).running);
+    let restored: Value = cccc_core::fs::read_json(&marker_path).expect("replacement marker");
+    assert_ne!(restored["pid"], json!(stale_pid));
     let request = account.requests.lock().expect("requests")[0].clone();
     assert!(request.starts_with("POST /v1/reach "));
     assert!(request.contains(&format!(r#""origin_port":{}"#, web.port)));
