@@ -44,20 +44,8 @@
   src: url("@/assets/fonts/lcd/IBMPlexMono-SemiBold.woff2") format("woff2");
 }
 
-/* Fusion Pixel 12px (2026.10.25): separate Chinese and Japanese glyph forms. */
-@font-face {
-  font-family: "Fusion Pixel 12 SC";
-  font-display: swap;
-  src: url("@/assets/fonts/lcd/fusion-pixel-12px-proportional-zh_hans.otf.woff2") format("woff2");
-}
-
-@font-face {
-  font-family: "Fusion Pixel 12 JA";
-  font-display: swap;
-  src: url("@/assets/fonts/lcd/fusion-pixel-12px-proportional-ja.otf.woff2") format("woff2");
-}
-
-/* Use the Japanese glyph shapes in pixel body text while keeping RoundPix for Latin. */
+/* Fusion Pixel 12px (2026.10.25), Japanese glyph forms: the pixel body text in Japanese uses
+   them while keeping RoundPix for Latin. */
 @font-face {
   font-family: "Fusion Pixel 12 JA Body";
   font-display: swap;
@@ -80,40 +68,42 @@
 }
 
 /* Palette: light, then dark.
-   Paper and ink, as on an e-reader: near-neutral with a trace of warmth (OKLCH hue ~95,
-   chroma <= 0.007), in place of the earlier grey-green, which read as an old LCD panel.
-   Lightness was screened with APCA Lc, which estimates perceived contrast on mid-tone
-   grounds, with WCAG 2 ratios as a floor and a review of the real page: body >= 85,
-   secondary >= 75, placeholder >= 60 and 4.5:1, control outlines >= 45 and 3:1, dividers
-   >= 15. The darkest ground text sits on, panel-2, costs text about 9 Lc: body and
-   secondary keep Lc 81 and 71 there, and placeholder tones stay above 4.5:1. */
+   Warm paper and ink, near-neutral with a trace of warmth. The values come from the
+   approved fusion mock and are checked on the real page; keep body, secondary text,
+   controls and dividers legible in both themes rather than optimising for a single
+   contrast number on one ground. */
 :root[data-ui-style="lcd"] {
-  --lcd-bg: #ebe9e5;
+  --lcd-bg: #ece9e3;
   --lcd-panel: #e2e1dc;
   --lcd-panel-2: #dad9d5;
-  --lcd-raised: #f1f0ec;
+  --lcd-raised: #f7f5f0;
   --lcd-plate: #faf8f4;
   /* Text on the plate, which stays light in both themes. */
   --lcd-plate-ink: #454440;
-  --lcd-ink: #1f1e1b;
+  --lcd-ink: #1a1915;
   --lcd-ink-strong: #131310;
-  --lcd-dim: #43423f;
-  --lcd-muted: #5d5c58;
-  --lcd-rule: #cccac6;
+  --lcd-dim: #3e3c37;
+  --lcd-muted: #5f5d57;
+  --lcd-rule: #cbc8c1;
   --lcd-rule-strong: #7a7975;
+  --lcd-edge: #1a1915;
+  --lcd-shadow-color: #1a1915;
+  --lcd-shadow-sm: 2px 2px 0 var(--lcd-shadow-color);
+  --lcd-shadow-md: 3px 3px 0 var(--lcd-shadow-color);
+  --lcd-sidebar-texture: radial-gradient(rgba(23, 22, 18, 0.11) 0.7px, transparent 0.9px);
   /* The line between messages. */
-  --lcd-sep: #cccac6;
-  --lcd-wait: #832c0d;
-  --lcd-on-wait: #f1f0ec;
+  --lcd-sep: #cbc8c1;
+  --lcd-wait: #8f2f0f;
+  --lcd-on-wait: #f7f5f0;
   --lcd-danger: #7e2f18;
   --lcd-link: #164a63;
   /* A running Group's triangle: the one state symbol with a colour of its own. It is
      the darkest ink here and plain white in the dark theme, never a hue. */
   --lcd-run: #000000;
-  --lcd-sel-bg: #1f1e1b;
-  --lcd-sel-fg: #ebe9e5;
+  --lcd-sel-bg: #1a1915;
+  --lcd-sel-fg: #f7f5f0;
   --lcd-sel-soft: #dad9d5;
-  --lcd-code-bg: #dddcd8;
+  --lcd-code-bg: #f7f5f0;
   --lcd-overlay: rgba(19, 19, 16, 0.35);
   /* Initials avatar badge palette (WCAG >= 6.4:1 text contrast on paper). */
   --lcd-avatar-fg: #f7f6f2;
@@ -128,12 +118,15 @@
   --lcd-font-cjk:
     "Noto Sans Mono CJK SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans", "Microsoft YaHei",
     "Yu Gothic", "Meiryo", monospace;
-  --lcd-font-body: "IBM Plex Mono", var(--lcd-font-cjk);
+  /* Three roles: the interface in a proportional face; code, commands, IDs and times in
+     monospace; message text in the reader's choice (Appearance, body font). */
+  --lcd-font-mono: "IBM Plex Mono", var(--lcd-font-cjk);
+  --lcd-font-body: var(--lcd-font-mono);
   --lcd-font-proportional:
     "IBM Plex Sans", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "Hiragino Sans",
     "Yu Gothic", "Meiryo", sans-serif;
-  --lcd-font-pixel: "Fusion Pixel 12 SC", var(--lcd-font-body);
-  --lcd-font-brand: "Departure Mono", var(--lcd-font-body);
+  --lcd-font-message: var(--lcd-font-proportional);
+  --lcd-font-brand: "Departure Mono", var(--lcd-font-mono);
 }
 
 :root[data-ui-style="lcd"]:lang(ja) {
@@ -143,7 +136,6 @@
   --lcd-font-proportional:
     "IBM Plex Sans", "Noto Sans CJK JP", "Hiragino Sans", "Yu Gothic", "Meiryo", "Noto Sans CJK SC",
     "PingFang SC", "Microsoft YaHei", sans-serif;
-  --lcd-font-pixel: "Fusion Pixel 12 JA", var(--lcd-font-body);
 }
 
 :root[data-ui-style="lcd"][data-lcd-body="pixel"] {
@@ -154,32 +146,41 @@
   --lcd-font-body: "Fusion Pixel 12 JA Body", "RoundPix 16", "IBM Plex Mono", var(--lcd-font-cjk);
 }
 
+/* The monospace and pixel choices set message text in the body font. */
+:root[data-ui-style="lcd"]:is([data-lcd-body="mono"], [data-lcd-body="pixel"]) {
+  --lcd-font-message: var(--lcd-font-body);
+}
+
 :root[data-ui-style="lcd"].dark {
-  --lcd-bg: #21201e;
+  --lcd-bg: #22211e;
   --lcd-panel: #2b2a27;
   --lcd-panel-2: #2e2e2b;
-  --lcd-raised: #282724;
+  --lcd-raised: #2b2a26;
   --lcd-plate: #d2d1cd;
-  --lcd-ink: #dad9d5;
+  --lcd-ink: #e2dfd7;
   --lcd-ink-strong: #ecebe7;
   /* The same paper and ink, inverted: body Lc 81, secondary 65 and faint text 55, each
      about 2.5 lower on panel-2. */
-  --lcd-dim: #bfbeba;
-  --lcd-muted: #adaca9;
-  --lcd-rule: #343330;
+  --lcd-dim: #c0bdb5;
+  --lcd-muted: #9b9890;
+  --lcd-rule: #3d3b37;
   --lcd-rule-strong: #7d7c78;
-  /* The dark rule all but vanishes on the screen; between messages the line takes
-     the strong rule mixed 45% into the screen. */
-  --lcd-sep: #464543;
+  --lcd-edge: #77756f;
+  --lcd-shadow-color: #000000;
+  --lcd-shadow-sm: 2px 2px 0 var(--lcd-shadow-color);
+  --lcd-shadow-md: 3px 3px 0 var(--lcd-shadow-color);
+  --lcd-sidebar-texture: radial-gradient(rgba(228, 225, 217, 0.1) 0.7px, transparent 0.9px);
+  /* Message separation follows the same quiet rule tone in the fusion palette. */
+  --lcd-sep: #3d3b37;
   --lcd-wait: #f2ae4c;
-  --lcd-on-wait: #21201e;
-  --lcd-danger: #ee9c80;
+  --lcd-on-wait: #22211e;
+  --lcd-danger: #e58a6e;
   --lcd-link: #86c4e2;
   --lcd-run: #ffffff;
-  --lcd-sel-bg: #dad9d5;
-  --lcd-sel-fg: #21201e;
+  --lcd-sel-bg: #e2dfd7;
+  --lcd-sel-fg: #2b2a26;
   --lcd-sel-soft: #2e2e2b;
-  --lcd-code-bg: #2b2a27;
+  --lcd-code-bg: #2b2a26;
   --lcd-overlay: rgba(0, 0, 0, 0.5);
   /* Initials avatar badge palette (WCAG >= 7.3:1 dark ink on muted plates). */
   --lcd-avatar-fg: #181715;
@@ -297,9 +298,9 @@
   --radius-3xl: 0px;
   --radius-4xl: 0px;
 
-  --font-sans: var(--lcd-font-body);
-  --font-mono: var(--lcd-font-body);
-  font-family: var(--lcd-font-body);
+  --font-sans: var(--lcd-font-proportional);
+  --font-mono: var(--lcd-font-mono);
+  font-family: var(--lcd-font-proportional);
   font-synthesis: none;
   color: var(--lcd-ink);
 }
@@ -309,9 +310,9 @@
   color: var(--lcd-sel-fg);
 }
 
-/* One focus mark in the scope: the dashed outline. Focus rings would stack on it. */
+/* One focus mark in the scope: the solid outline. Focus rings would stack on it. */
 :root[data-ui-style="lcd"] [data-lcd-scope] :focus-visible {
-  outline: 1px dashed var(--lcd-ink);
+  outline: 2px solid var(--lcd-ink);
   outline-offset: 2px;
   --tw-ring-shadow: 0 0 #0000;
   --tw-ring-offset-shadow: 0 0 #0000;
@@ -582,8 +583,9 @@
 
 /* Messages read as a ledger. A hairline in the space above a message marks a change
    of speaker; messages that follow from the same sender are set apart by space alone.
-   Each message, an agent's or yours, is as wide as its own text, and its line spans
-   exactly that width, so no line reaches past its message. Space inside a message is
+   Each message, an agent's or yours, is as wide as its own text, while its line spans
+   the whole reading column, so the lines form one ruled column instead of rules of
+   many lengths. Space inside a message is
    reduced (see the Markdown spacing further down) so that it reads apart from the
    space between messages. Messages get no ground and no hover tone: a fill on every
    message turned the page into blocks, and a tone change over a whole message read as
@@ -603,9 +605,15 @@
   position: absolute;
   top: calc(var(--lcd-row-gap) / 2);
   left: 0;
-  right: 0;
+  width: 100cqi;
   border-top: 1px solid var(--lcd-sep);
   pointer-events: none;
+}
+
+/* Your messages sit at the column's right edge, so their line runs leftwards from there. */
+:root[data-ui-style="lcd"] .lcd-row[data-lcd-user]:not([data-lcd-same-sender])::after {
+  left: auto;
+  right: 0;
 }
 
 /* The message below its space, which a jump outlines. */
@@ -638,9 +646,7 @@
   /* The conversation scrolls in a box only as wide as the column with its side padding and
      24px set aside for the two scrollbar gutters (10px each in Chromium on Linux), so the
      scrollbar sits beside the messages rather than at the window's edge. A wheel over the
-     margins still scrolls it (useMarginWheel). The key back to the latest message keeps to
-     the box's lower right, clear of its scrollbar, whose gutter does not shrink with the
-     text. */
+     margins still scrolls it (useMarginWheel). */
   :root[data-ui-style="lcd"]:not([data-lcd-width="full"]) .chat-reading-scroller {
     width: 100%;
     max-width: calc(56rem + 2rem + 24px);
@@ -649,18 +655,6 @@
 
   :root[data-ui-style="lcd"][data-lcd-width="wide"] .chat-reading-scroller {
     max-width: calc(80rem + 2rem + 24px);
-  }
-
-  :root[data-ui-style="lcd"][data-lcd-width="full"] [data-lcd-scope] [data-scroll-latest] {
-    right: max(0.75rem, 12px);
-  }
-
-  :root[data-ui-style="lcd"]:not([data-lcd-width="full"]) [data-lcd-scope] [data-scroll-latest] {
-    right: calc(max(0px, (100% - 56rem - 2rem - 24px) / 2) + max(0.75rem, 12px));
-  }
-
-  :root[data-ui-style="lcd"][data-lcd-width="wide"] [data-lcd-scope] [data-scroll-latest] {
-    right: calc(max(0px, (100% - 80rem - 2rem - 24px) / 2) + max(0.75rem, 12px));
   }
 }
 
@@ -687,6 +681,7 @@
 
 :root[data-ui-style="lcd"] .lcd-row-time {
   color: var(--lcd-muted);
+  font-family: var(--lcd-font-mono);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -822,6 +817,7 @@
 
 :root[data-ui-style="lcd"] .lcd-row[data-lcd-user] .lcd-row-body {
   width: fit-content;
+  max-width: 100%;
   margin-left: auto;
   padding-left: 0;
 }
@@ -1018,12 +1014,35 @@
   overflow-wrap: anywhere;
 }
 
-/* The proportional choice changes message text, while the surrounding controls,
-   attachments and code keep the screen's monospace font. */
-:root[data-ui-style="lcd"][data-lcd-body="proportional"]
+/* The body font choice changes message text only; the controls around it keep the interface
+   face, and code keeps monospace. */
+:root[data-ui-style="lcd"]
   [data-chat-work-surface]
   :is([data-message-content], [data-message-quote-text], [data-message-insight-text]) {
-  font-family: var(--lcd-font-proportional);
+  font-family: var(--lcd-font-message);
+}
+
+/* Search results: an openable row reacts to the pointer and keyboard; the one last opened in
+   the transcript keeps a soft fill and an ink bar so the reader can continue from it. */
+:root[data-ui-style="lcd"] [data-search-result="open"]:is(:hover, :focus-within) {
+  background: var(--lcd-sel-soft);
+}
+:root[data-ui-style="lcd"] [data-search-result][data-current] {
+  background: var(--lcd-sel-soft);
+  box-shadow: inset 2px 0 0 var(--lcd-ink);
+}
+
+/* The browser's clear key stays (a phone keyboard has no Escape) but in ink, not the
+   browser's blue, beside the search row's own exit key. */
+:root[data-ui-style="lcd"]
+  [data-message-search]
+  input[type="search"]::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
+/* Search result snippets quote message text, so they follow the same choice. */
+:root[data-ui-style="lcd"] [data-search-snippet] {
+  font-family: var(--lcd-font-message);
 }
 
 /* Code and quotes already have their own styling; do not add punctuation absent from the text. */
@@ -1052,11 +1071,13 @@
   color: var(--lcd-ink);
 }
 
+/* The language label and Copy sit on the paper with a rule under them; a grey band
+   would read as a second surface inside the message. */
 :root[data-ui-style="lcd"] [data-lcd-scope] .code-block-header {
   border-bottom: 1px solid var(--lcd-rule-strong);
-  background-color: var(--lcd-panel-2);
+  background-color: transparent;
   color: var(--lcd-dim);
-  font-family: var(--lcd-font-body);
+  font-family: var(--lcd-font-mono);
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] .copy-button {
@@ -1337,6 +1358,52 @@
   }
 }
 
+/* On a phone the header keys keep their full-size hitboxes, but not five competing
+   frames. The glyph alone is the resting shape; open, hover and focus states still draw
+   their feedback. The run key's chevron sits inside the same 44px hitbox instead of
+   widening it. */
+@media (max-width: 767px) {
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    :is([data-group-work-shortcuts], [data-group-side-panel-controls-host])
+    > button,
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    :is([data-app-settings-trigger], [data-group-view-toggle]) {
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    :is(
+      [data-group-view-switch],
+      [data-group-work-shortcuts],
+      [data-group-side-panel-controls-host]
+    )
+    > button
+    + button {
+    margin-left: 0;
+  }
+
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-run-controls] {
+    width: 44px;
+    min-width: 44px;
+  }
+
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-run-controls] > span {
+    width: 44px;
+    min-width: 44px;
+    padding-right: 16px;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-run-controls] > svg {
+    right: 4px;
+  }
+}
+
 /* A secondary key beside a primary one (mark it with data-lcd-key): framed at rest,
    reversed under the pointer, so it reads as a button without colour. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-lcd-key] {
@@ -1594,9 +1661,9 @@
    the item under the pointer, keyboard focus or a list's selection is set in reverse. */
 :root[data-ui-style="lcd"]
   :is([data-lcd-scope], [data-lcd-scope] *):is([data-group-menu], [data-lcd-menu]) {
-  border: 1px solid var(--lcd-rule-strong);
+  border: 1px solid var(--lcd-edge);
   background: var(--lcd-panel);
-  box-shadow: none;
+  box-shadow: var(--lcd-shadow-md);
   backdrop-filter: none;
 }
 
@@ -1675,17 +1742,63 @@
   max-width: min(24rem, calc(100vw - 2rem));
   max-height: min(60vh, 24rem);
   overflow-y: auto;
-  border: 1px solid var(--lcd-rule-strong);
+  border: 1px solid var(--lcd-edge);
   border-radius: 0;
   background: var(--lcd-panel);
-  box-shadow: none;
+  box-shadow: var(--lcd-shadow-md);
   backdrop-filter: none;
   animation: none;
 }
 
-/* Inside the scope surfaces separate by 1px rules: no drop shadows (rings stay,
-   some controls draw their border with one) and no entrance or exit motion.
-   Spinners keep turning; they report work in progress. */
+/* Unanchored floating surfaces use the medium shadow to say they sit above the page.
+   Modal frames already have a scrim and stay flat. */
+:root[data-ui-style="lcd"]
+  :is([data-lcd-scope], [data-lcd-scope] *)
+  :is(
+    [data-app-settings-menu],
+    [data-recipient-card],
+    [data-settings-info-popover],
+    [data-lcd-floating]
+  ) {
+  border-color: var(--lcd-edge);
+  box-shadow: var(--lcd-shadow-md);
+}
+
+/* The one primary commitment in a flat panel may carry the small shadow. These are
+   explicit entrances, not every button with a primary variant; disabled keys stay flat. */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  :is([data-setup-step] [data-lcd-primary], [data-task-save], [data-create-first-group]):not(
+    :disabled
+  ) {
+  border-color: var(--lcd-edge);
+  box-shadow: var(--lcd-shadow-sm);
+}
+
+/* Fusion foreground objects: the composer and clickable task/file references also carry
+   small hard shadows. Read-only references, message text, quotes and code stay flat. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-composer-surface] {
+  border-color: var(--lcd-edge);
+  background: var(--lcd-raised);
+  box-shadow: var(--lcd-shadow-md);
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] :is([data-clickable-ref], [data-message-document]) {
+  border-color: var(--lcd-edge);
+  background: var(--lcd-raised);
+  box-shadow: var(--lcd-shadow-sm);
+}
+
+@media (hover: hover) {
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-clickable-ref]:hover {
+    background: var(--lcd-sel-soft);
+  }
+}
+
+/* Inside the scope, Tailwind shadow utilities are cleared so depth comes only from
+   the explicit fusion shadow tokens above. Rings stay (some controls draw their border
+   with one) and entrance or exit motion stays off. Spinners keep turning; they report
+   work in progress. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [class*="shadow-"] {
   --tw-shadow: 0 0 #0000;
 }
@@ -1696,28 +1809,40 @@
   animation: none;
 }
 
-/* Sidebar: the open Group is set in reverse; status is a shape, never only a colour. */
+/* Sidebar: the paper surface carries the approved texture. Its colour stays scoped to
+   the sidebar rather than becoming a generic panel token. */
+:root[data-ui-style="lcd"] [data-lcd-scope] .glass-sidebar {
+  --color-sidebar-bg: #e2dfd8;
+  background-image: var(--lcd-sidebar-texture);
+  background-size: 3px 3px;
+}
+
+:root[data-ui-style="lcd"].dark [data-lcd-scope] .glass-sidebar {
+  --color-sidebar-bg: #1a1917;
+}
+
+/* Sidebar: the open Group is a raised, clickable foreground object; status is a shape,
+   never only a colour. */
 :root[data-ui-style="lcd"] [data-lcd-scope] .glass-group-item-active {
-  border-color: var(--lcd-sel-bg);
-  background: var(--lcd-sel-bg);
-  box-shadow: none;
-  color: var(--lcd-sel-fg);
+  border-color: var(--lcd-edge);
+  background: var(--lcd-raised);
+  box-shadow: var(--lcd-shadow-md);
+  color: var(--lcd-ink);
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] .glass-group-item-active :is(span, button, svg) {
   color: inherit;
 }
 
-/* On the reversed active row, a ghost button's hover fill (--lcd-sel-soft) sits close to
-   --lcd-sel-fg in both themes. Reverse the menu key back to paper and ink while its menu
-   is open or hovered so the icon stays legible. */
+/* The active row is raised rather than reversed. Its menu key takes the existing soft
+   hover fill with the row's ink text while open or hovered. */
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   .glass-group-item-active
   button[aria-haspopup="menu"][aria-expanded="true"] {
-  border-color: var(--lcd-sel-fg);
-  background: var(--lcd-sel-fg);
-  color: var(--lcd-sel-bg);
+  border-color: var(--lcd-edge);
+  background: var(--lcd-sel-soft);
+  color: var(--lcd-ink);
 }
 
 @media (hover: hover) {
@@ -1725,9 +1850,9 @@
     [data-lcd-scope]
     .glass-group-item-active
     button[aria-haspopup="menu"]:hover {
-    border-color: var(--lcd-sel-fg);
-    background: var(--lcd-sel-fg);
-    color: var(--lcd-sel-bg);
+    border-color: var(--lcd-edge);
+    background: var(--lcd-sel-soft);
+    color: var(--lcd-ink);
   }
 }
 
@@ -1875,7 +2000,7 @@
 
 /* The recipient card hard-codes palette colours for both themes; restate them here. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-recipient-card] {
-  border-color: var(--lcd-rule-strong);
+  border-color: var(--lcd-edge);
   background: var(--lcd-panel);
   backdrop-filter: none;
   color: var(--lcd-ink);
@@ -1935,9 +2060,8 @@
   color: var(--lcd-ink);
 }
 
-/* Pixel type in three places only: the brand, the Group name and the pending
-   card's title. Sizes are whole multiples of each font's grid at 100% text
-   size and follow the text-size setting. */
+/* Pixel type in one place only: the brand, at a whole multiple of its grid at 100% text size.
+   The Group name is the page title, in the interface face. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-brand-name] {
   font-family: var(--lcd-font-brand);
   font-size: 1.375rem;
@@ -1947,18 +2071,18 @@
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-title] {
-  font-family: var(--lcd-font-pixel);
-  font-size: 1.5rem;
-  font-weight: 400;
-  line-height: 1.75rem;
+  font-family: var(--lcd-font-proportional);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
 }
 
-/* On phones, keep the pixel title on the 2x 24px grid at enlarged text sizes so it fits
-   inside the fixed 48px header alongside touch controls without altering 70–100% or desktop. */
+/* On phones, cap the title at enlarged text sizes so it fits inside the fixed 48px header
+   alongside the touch controls, without altering 70–100% or desktop. */
 @media (max-width: 767px) {
   :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-title] {
-    font-size: min(1.5rem, 24px);
-    line-height: min(1.75rem, 28px);
+    font-size: min(1.125rem, 20px);
+    line-height: min(1.5rem, 26px);
   }
 }
 
@@ -1984,7 +2108,7 @@
   border-color: var(--glass-border-subtle);
 }
 
-/* The title sits in the frame's top line like a legend, at the pixel font's own 12px. */
+/* The title sits in the frame's top line like a legend. */
 :root[data-ui-style="lcd"] .lcd-ask-title {
   position: absolute;
   top: -0.6875rem;
@@ -1994,8 +2118,8 @@
   padding: 0 0.75ch;
   background: var(--lcd-wait);
   color: var(--lcd-on-wait);
-  font-family: var(--lcd-font-pixel);
   font-size: 0.75rem;
+  font-weight: 600;
   line-height: 1rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2235,14 +2359,14 @@
   background: var(--lcd-rule-strong);
 }
 
-/* Images in messages: the frame and the canvas behind the picture (or its failure
-   placeholder) take the LCD tones; the picture itself keeps its colours, so it does not
-   fade under the pointer either (the frame shows the hover). Text inside the frame is
+/* Images in messages are clickable attachment objects: the frame takes the same edge
+   and small hard shadow as a file card, while the picture itself keeps its colours and
+   does not fade under the pointer (the frame shows the hover). Text inside the frame is
    ink unless a hook says otherwise. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-image-frame] {
-  border-color: var(--lcd-rule-strong);
-  background: transparent;
-  box-shadow: none;
+  border-color: var(--lcd-edge);
+  background: var(--lcd-raised);
+  box-shadow: var(--lcd-shadow-sm);
   color: var(--lcd-ink);
 }
 

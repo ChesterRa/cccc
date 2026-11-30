@@ -52,6 +52,7 @@ it("switches the single send label without sending and preserves permission gate
     expect(host.textContent).toBe("Send");
     expect(host.querySelector('button[title="Send (⌘+Enter)"]')).not.toBeNull();
     await act(async () => toggle().click());
+    expect(document.querySelector("[data-lcd-floating]")).not.toBeNull();
     expect(option("Send + Reply").disabled).toBe(true);
     const reasonId = option("Send + Reply").getAttribute("aria-describedby")!;
     expect(document.getElementById(reasonId)?.textContent).toBe("modeSendReplyRequiresConcrete");

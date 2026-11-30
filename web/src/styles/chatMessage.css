@@ -47,73 +47,12 @@
     transition: none;
   }
 }
-/* The members float over the end of the message list (ChatTab). The list ends with room for
-   them, so its last message scrolls clear, and the room stays while reading hides them on a
-   phone, so hiding them never moves the list. Text scrolled under them fades out behind their
-   keys only, with soft ends, and shows on either side; at rest nothing sits in the fade, so
-   the members stand on the page's own ground. Where they show on a phone, whose width their
-   strip can span, the key back to the latest message rises above them. */
-.chat-reading-scroller.chat-list-over-dock {
-  padding-bottom: max(4.5rem, 64px);
-  scroll-padding-bottom: max(4.5rem, 64px);
-}
-
-/* On a phone a line of agent activity above the members makes them taller; ChatTab measures
-   them (useFloatingDockReserve) and the room grows with them. */
-@media (max-width: 767px) {
-  .chat-reading-scroller.chat-list-over-dock {
-    padding-bottom: max(4.5rem, 64px, calc(var(--chat-dock-height, 0px) + 0.75rem));
-    scroll-padding-bottom: max(4.5rem, 64px, calc(var(--chat-dock-height, 0px) + 0.75rem));
-  }
-}
-
-.chat-dock-fade {
-  position: relative;
-  width: fit-content;
-  max-width: 100%;
-  margin-inline: auto;
-  padding-top: 1rem;
-}
-
-.chat-dock-fade::before {
-  content: "";
-  position: absolute;
-  inset: 0 -1.5rem;
-  z-index: -1;
-  background-image:
-    linear-gradient(to bottom, transparent, var(--color-chat-bg) 1rem),
-    linear-gradient(to bottom, transparent, var(--color-bg-primary) 1rem);
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 1.5rem,
-    #000 calc(100% - 1.5rem),
-    transparent
-  );
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 1.5rem,
-    #000 calc(100% - 1.5rem),
-    transparent
-  );
-}
-
-@media (max-width: 767px) {
-  .chat-dock-shown ~ [data-scroll-latest] {
-    --chat-latest-bottom: calc(
-      max(4.5rem, 64px, calc(var(--chat-dock-height, 0px) + 0.75rem)) + 0.5rem
-    );
-  }
-}
-
-/* Float the latest action above the log without reducing its reading height. */
+/* The action sits in the controls row. Only its unread count floats over the key. */
 [data-scroll-latest] {
-  position: absolute;
-  z-index: 30;
-  right: 1.25rem;
-  bottom: var(--chat-latest-bottom, 1.5rem);
+  position: relative;
   display: inline-flex;
+  margin-block: 0.25rem;
+  margin-inline-start: auto;
   align-items: center;
   justify-content: center;
   width: 2.75rem;
@@ -157,8 +96,6 @@
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-scroll-latest] {
-  right: 0.75rem;
-  bottom: var(--chat-latest-bottom, 0.75rem);
   width: 2.5rem;
   height: 2.5rem;
   border-color: var(--lcd-ink);

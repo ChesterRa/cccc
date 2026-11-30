@@ -413,6 +413,7 @@ describe("message chrome", () => {
       )!;
       await act(async () => more.click());
       expect(menuItems().map((item) => item.textContent)).toEqual(["copyLink"]);
+      expect(menuItems()[0].closest("[data-lcd-menu]")).not.toBeNull();
       await act(async () => more.click());
       await settle();
       await choose(more, "copyLink");

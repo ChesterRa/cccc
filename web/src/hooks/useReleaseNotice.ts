@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   dismissReleaseNotice,
   fetchUpdateStatus,
   onAutomaticUpdateChange,
   type ReleaseNotice,
 } from "../services/api/update";
-import { formatDaemonError } from "../utils/daemonErrorText";
 
 const STATUS_POLL_MS = 5 * 60 * 1000;
 
@@ -15,6 +15,7 @@ export function useReleaseNotice(
   sseStatus: string | undefined,
   showError: (message: string) => void,
 ) {
+  const { t } = useTranslation("settings");
   const [notice, setNotice] = useState<ReleaseNotice | null>(null);
   const readNow = useRef<() => void>(() => {});
 
@@ -63,7 +64,7 @@ export function useReleaseNotice(
     dismiss: async () => {
       if (!enabled || !notice) return;
       const result = await dismissReleaseNotice(notice.version);
-      if (!result.ok) showError(formatDaemonError(result.error));
+      if (!result.ok) showError(t("update.dismissNoticeFailed"));
     },
   };
 }

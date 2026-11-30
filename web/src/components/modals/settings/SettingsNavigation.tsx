@@ -1,6 +1,5 @@
-import { useActiveSettingsTab } from "./useActiveSettingsTab";
 import { useTranslation } from "react-i18next";
-import { ScrollFade } from "../../ScrollFade";
+import { UnderlineTabs } from "../../ui/underline-tabs";
 import type { SettingsScope } from "./types";
 import { ScopeTooltip } from "./ScopeTooltip";
 
@@ -33,7 +32,6 @@ export function SettingsNavigation({
   onTabChange,
 }: SettingsNavigationProps) {
   const { t } = useTranslation("settings");
-  const activeMobileTabRef = useActiveSettingsTab();
   const globalScopeTitle = globalEnabled
     ? t("navigation.globalScopeTitle")
     : t("navigation.globalLockedTitle");
@@ -68,7 +66,7 @@ export function SettingsNavigation({
         : "text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
     }`;
   const mobileScopeButtonClass = (active: boolean) =>
-    `min-w-0 flex-1 flex items-center justify-center px-3 py-2.5 rounded-xl text-sm min-h-[44px] font-medium transition-[background-color,border-color,color,box-shadow] ${
+    `min-w-0 flex-1 flex items-center justify-center px-3 py-2 rounded-xl text-sm min-h-[44px] font-medium transition-[background-color,border-color,color,box-shadow] ${
       active
         ? "border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)] shadow-sm"
         : "border border-transparent bg-transparent text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
@@ -149,13 +147,14 @@ export function SettingsNavigation({
                 disabled={!groupId}
                 className={`${mobileScopeButtonClass(scope === "group")} disabled:opacity-40`}
               >
-                <span className="min-w-0">
-                  <span className="block">{t("navigation.thisGroup")}</span>
-                  {groupTitle && (
-                    <span className="block truncate text-xs font-normal text-[var(--color-text-secondary)]">
-                      {groupTitle}
+                <span className="min-w-0 truncate">
+                  {t("navigation.thisGroup")}
+                  {groupTitle ? (
+                    <span className="font-normal text-[var(--color-text-secondary)]">
+                      {" "}
+                      · {groupTitle}
                     </span>
-                  )}
+                  ) : null}
                 </span>
               </button>
 
@@ -173,28 +172,19 @@ export function SettingsNavigation({
           </div>
         </div>
 
-        <ScrollFade
-          className="flex-shrink-0 w-full border-b border-[var(--glass-border-subtle)]"
-          innerClassName="flex min-h-[54px] px-4 py-2"
-          fadeWidth={20}
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              ref={activeTab === tab.id ? activeMobileTabRef : undefined}
-              aria-current={activeTab === tab.id ? "page" : undefined}
-              onClick={() => onTabChange(tab.id)}
-              data-settings-tab
-              className={`min-h-10 shrink-0 rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap ${
-                activeTab === tab.id
-                  ? "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)]"
-                  : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg-hover)]"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </ScrollFade>
+        <UnderlineTabs
+          className="flex-shrink-0 px-4"
+          activation="manual"
+          ariaLabel={t("title")}
+          idBase="settings-mobile"
+          tabs={tabs.map((tab) => ({
+            id: tab.id,
+            label: tab.label,
+            panelId: "settings-mobile-panel",
+          }))}
+          activeId={activeTab}
+          onChange={onTabChange}
+        />
       </div>
     </>
   );

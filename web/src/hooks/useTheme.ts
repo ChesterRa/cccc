@@ -27,9 +27,10 @@ function applyTheme(theme: Theme) {
   // Update meta theme-color for mobile browsers
   const metaThemeColor = document.querySelector('meta[name="theme-color"]');
   if (metaThemeColor) {
+    const surface = document.body.hasAttribute("data-lcd-scope") ? document.body : root;
     metaThemeColor.setAttribute(
       "content",
-      getComputedStyle(root).getPropertyValue("--color-body-bg").trim(),
+      getComputedStyle(surface).getPropertyValue("--color-body-bg").trim(),
     );
   }
   syncDocumentBrandingTheme();

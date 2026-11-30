@@ -18,6 +18,7 @@ import { useSettingsDiagnostics } from "./modals/settings/useSettingsDiagnostics
 import { useSettingsIMBridge } from "./modals/settings/useSettingsIMBridge";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useChatObscuringView } from "../hooks/useChatObscuringView";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 
 const AutomationTab = lazy(() =>
   import("./modals/settings/AutomationTab").then((module) => ({ default: module.AutomationTab })),
@@ -139,6 +140,7 @@ export function SettingsModal({
   };
   const initialVoiceFocus = useRef<HTMLElement | null>(null);
   const { modalRef } = useModalA11y(isOpen, requestClose, { initialFocusRef: initialVoiceFocus });
+  const phoneLayout = useMediaQuery("(width < 40rem)");
   useChatObscuringView(isOpen);
   const [initialLocation] = useState(() => readSettingsLastLocation(Boolean(groupId)));
   const [scope, setScope] = useState<SettingsScope>(() => initialLocation.scope);
@@ -563,6 +565,7 @@ export function SettingsModal({
   ];
   const tabs = scope === "group" ? groupTabs : globalScopeEnabled ? globalTabs : [];
   const activeTab = scope === "group" ? groupTab : globalTab;
+  const mobilePanelTab = phoneLayout && tabs.some((tab) => tab.id === activeTab);
   const setActiveTab = (tab: GroupTabId | GlobalTabId) => {
     setAccountReturnToWebAccess(false);
     setFocusReachOnOpen(false);
@@ -649,6 +652,9 @@ export function SettingsModal({
         {/* Main Content Area */}
         <div
           ref={contentScrollRef}
+          id={mobilePanelTab ? "settings-mobile-panel" : undefined}
+          role={mobilePanelTab ? "tabpanel" : undefined}
+          aria-labelledby={mobilePanelTab ? `settings-mobile-tab-${activeTab}` : undefined}
           className="min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-subtle flex flex-col [scrollbar-gutter:stable] bg-[var(--color-bg-primary)]"
         >
           <div className="px-4 pt-5 pb-4 sm:px-8 sm:pt-7 lg:px-10 space-y-6">

@@ -406,7 +406,7 @@
     "noConstraints": "尚未设置约束",
     "noCurrentFocus": "尚未设置当前焦点",
     "noMatchingTasks": "没有任务匹配当前筛选条件",
-    "noTasksYet": "还没有任务",
+    "noTasksYet": "还没有任务。可以在聊天里委派工作，也可以在这里创建任务。",
     "noObjective": "尚未设置目标",
     "noProjectBrief": "尚未设置工作摘要",
     "none": "无",

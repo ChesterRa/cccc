@@ -125,6 +125,7 @@ export function ComposerSendControl({
         <PopoverContent
           side="top"
           align="end"
+          data-lcd-floating
           className="w-64 max-w-[calc(100vw-2rem)] p-1.5"
           aria-label={t("messageTypeOptions")}
         >

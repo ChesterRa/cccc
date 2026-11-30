@@ -88,7 +88,9 @@ describe("workspace files surfaces", () => {
     expect(mainArea().querySelector("textarea")?.value).toBe("# hello\n");
     // The tree must survive: the panel no longer swaps itself out for the viewer.
     expect(panel().querySelectorAll('[role="treeitem"]')).toHaveLength(2);
-    expect(panel().querySelector('[aria-selected="true"]')?.textContent).toContain("README.txt");
+    expect(panel().querySelector('[role="treeitem"][aria-selected="true"]')?.textContent).toContain(
+      "README.txt",
+    );
     expect(panel().querySelector("textarea")).toBeNull();
 
     const close = [...mainArea().querySelectorAll("button")].find(

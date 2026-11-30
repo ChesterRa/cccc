@@ -90,6 +90,7 @@ it("lets a non-searchable list be operated with arrow keys and Enter", async () 
   const list = document.querySelector<HTMLElement>('[role="listbox"]')!;
   expect(document.activeElement).toBe(list);
   expect(list.getAttribute("aria-label")).toBe("Test choice");
+  expect(list.closest("[data-lcd-floating]")).not.toBeNull();
   await act(async () => {
     list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });

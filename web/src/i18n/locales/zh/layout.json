@@ -81,7 +81,7 @@
   "moreAppearanceSettings": "更多外观设置",
   "lcdBodyLabel": "正文字体",
   "lcdBodyProportional": "比例",
-  "lcdBodyProportionalHint": "比例字体仅用于消息正文。",
+  "lcdBodyProportionalHint": "只用于消息正文；界面用比例字，代码用等宽字。",
   "lcdBodyMono": "等宽",
   "lcdBodyPixel": "像素",
   "lcdWidthLabel": "消息区宽度",

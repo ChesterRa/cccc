@@ -187,7 +187,7 @@ export function ActorWorkingDirectory({
           ) : null}
         </div>
       )}
-      <div className="text-xs break-all text-[var(--color-text-muted)]">
+      <div className="text-xs break-words text-[var(--color-text-muted)]">
         {selectedScope?.url
           ? t("workingDirectoryEffective", { directory: selectedScope.url })
           : t("workingDirectoryUnavailable")}

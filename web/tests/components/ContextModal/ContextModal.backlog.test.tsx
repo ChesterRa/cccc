@@ -107,8 +107,9 @@ async function render(groupId = "g_a") {
   });
 }
 
-function radio(label: string): HTMLButtonElement | undefined {
-  return [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+// Tasks and Backlog are the underlined tabs inside the Tasks section.
+function viewTab(label: string): HTMLButtonElement | undefined {
+  return [...host.querySelectorAll<HTMLButtonElement>('[data-underline-tabs] [role="tab"]')].find(
     (item) => item.textContent?.trim() === label,
   );
 }
@@ -143,10 +144,10 @@ it("reads the backlog once on opening and shows it beside the board when chosen"
   await render();
   expect(mocks.fetchBacklog).toHaveBeenCalledTimes(1);
   expect(mocks.fetchBacklog).toHaveBeenCalledWith("g_a", "s_one", "/repo");
-  expect(radio("Tasks")?.getAttribute("aria-checked")).toBe("true");
+  expect(viewTab("Tasks")?.getAttribute("aria-selected")).toBe("true");
   expect(host.querySelector("[data-backlog-panel]")).toBeNull();
 
-  await act(async () => radio("Backlog")?.click());
+  await act(async () => viewTab("Backlog")?.click());
   expect(host.querySelector("[data-backlog-panel]")).not.toBeNull();
   expect(host.textContent).toContain("BACKLOG.md");
   expect(mocks.fetchBacklog).toHaveBeenCalledTimes(2);
@@ -156,16 +157,16 @@ it("reads the backlog once on opening and shows it beside the board when chosen"
   });
 
   await render("g_b");
-  expect(radio("Tasks")?.getAttribute("aria-checked")).toBe("true");
+  expect(viewTab("Tasks")?.getAttribute("aria-selected")).toBe("true");
   await render("g_a");
-  expect(radio("Backlog")?.getAttribute("aria-checked")).toBe("true");
+  expect(viewTab("Backlog")?.getAttribute("aria-selected")).toBe("true");
 });
 
 it("offers no backlog on the read-only page, even where this browser last showed it", async () => {
   localStorage.setItem("cccc-context-task-view", JSON.stringify({ g_a: "backlog" }));
   useUIStore.setState({ webReadOnly: true });
   await render();
-  expect(host.querySelector('[role="radiogroup"]')).toBeNull();
+  expect(host.querySelector("[data-underline-tabs]")).toBeNull();
   // The board, not a backlog view that has nothing to read.
   expect(host.querySelector("[data-goal-strip]")).not.toBeNull();
   expect(mocks.fetchBacklog).not.toHaveBeenCalled();
@@ -173,7 +174,7 @@ it("offers no backlog on the read-only page, even where this browser last showed
 
 it("asks before closing over an unsaved backlog draft", async () => {
   await render();
-  await act(async () => radio("Backlog")?.click());
+  await act(async () => viewTab("Backlog")?.click());
   const add = [...host.querySelectorAll("button")].find((item) => item.textContent === "Entry");
   await act(async () => add?.click());
   const title = host.querySelector<HTMLInputElement>("[data-backlog-panel] form input");

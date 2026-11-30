@@ -1,6 +1,6 @@
 import { FloatingPortal } from "@floating-ui/react";
 import { ExternalLink } from "lucide-react";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { focusFirst, useModalA11y } from "../../hooks/useModalA11y";
@@ -48,6 +48,92 @@ function StepKey({
       </button>
     </div>
   );
+}
+
+/** A horizontal swipe must travel this far, and clearly more across than down. */
+const SWIPE_MIN_PX = 56;
+/** The strip at a video's bottom edge where its own seek bar takes horizontal drags. */
+const VIDEO_CONTROLS_PX = 72;
+
+/**
+ * Whether a touch belongs to the content rather than to stepping: something it can pan sideways
+ * (a zoomed image, a wide code block) or a video's own controls.
+ */
+function touchOwnedByContent(target: EventTarget | null, root: HTMLElement, y: number): boolean {
+  for (let node = target instanceof Element ? target : null; node; node = node.parentElement) {
+    if (
+      node instanceof HTMLVideoElement &&
+      y > node.getBoundingClientRect().bottom - VIDEO_CONTROLS_PX
+    )
+      return true;
+    if (
+      node.scrollWidth > node.clientWidth + 1 &&
+      /(auto|scroll)/.test(getComputedStyle(node).overflowX)
+    )
+      return true;
+    if (node === root) break;
+  }
+  return false;
+}
+
+/**
+ * Steps on a one-finger horizontal swipe over the attachment. Touch events are only watched,
+ * never cancelled, so the viewer's own pan, pinch and tap handling run as before; content that
+ * a frame shows (a PDF or web page) keeps its touches, and the keys stay for it.
+ */
+function useSwipeStep(
+  // A node, not a ref: the portal mounts the dialog after this component's first commit.
+  node: HTMLElement | null,
+  stepping: { position: number; count: number; onStep: (delta: -1 | 1) => void } | null,
+) {
+  // The latest position, without re-subscribing (and dropping a swipe in progress) on renders.
+  const latest = useRef(stepping);
+  useEffect(() => {
+    latest.current = stepping;
+  });
+  const enabled = !!stepping;
+  useEffect(() => {
+    if (!node || !enabled) return;
+    let start: { x: number; y: number } | null = null;
+    const onStart = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      start =
+        event.touches.length === 1 && !touchOwnedByContent(event.target, node, touch.clientY)
+          ? { x: touch.clientX, y: touch.clientY }
+          : null;
+    };
+    const onEnd = (event: TouchEvent) => {
+      const from = start;
+      start = null;
+      const touch = event.changedTouches[0];
+      if (!from || !touch || event.touches.length) return;
+      const dx = touch.clientX - from.x;
+      const dy = touch.clientY - from.y;
+      if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      const current = latest.current;
+      const delta = dx < 0 ? 1 : -1;
+      const next = (current?.position ?? -1) + delta;
+      if (current && next >= 0 && next < current.count) current.onStep(delta);
+    };
+    const onCancel = () => {
+      start = null;
+    };
+    // A second finger anywhere, even outside the attachment, makes it a pinch, never a swipe.
+    const onAnyStart = (event: TouchEvent) => {
+      if (event.touches.length > 1) start = null;
+    };
+    const options = { capture: true, passive: true };
+    node.addEventListener("touchstart", onStart, options);
+    node.addEventListener("touchend", onEnd, options);
+    node.addEventListener("touchcancel", onCancel, options);
+    window.addEventListener("touchstart", onAnyStart, options);
+    return () => {
+      node.removeEventListener("touchstart", onStart, options);
+      node.removeEventListener("touchend", onEnd, options);
+      node.removeEventListener("touchcancel", onCancel, options);
+      window.removeEventListener("touchstart", onAnyStart, options);
+    };
+  }, [node, enabled]);
 }
 
 /** The full-screen dialog an attachment preview opens into. */
@@ -104,6 +190,8 @@ export function MediaLightbox({
     focusFirst(modal);
   }, [position, modalRef]);
   useChatObscuringView(open);
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  useSwipeStep(content, open ? stepping : null);
   const hintId = useId();
   if (!open) return null;
   return (
@@ -224,8 +312,8 @@ export function MediaLightbox({
             </div>
           </div>
 
-          {/* Beside the attachment, or below it on a narrow screen, where a video's own controls
-              take the bottom corners. */}
+          {/* Beside the attachment; on a narrow screen, over its sides at mid-height, clear of a
+              video's own controls in the bottom corners. */}
           <div
             className="flex min-h-0 flex-1 flex-col"
             data-media-body
@@ -238,7 +326,7 @@ export function MediaLightbox({
                 onStep={stepping.onStep}
               />
             ) : null}
-            <div className="min-h-0 flex-1" data-media-content>
+            <div ref={setContent} className="min-h-0 flex-1" data-media-content>
               {children}
             </div>
             {stepping ? (

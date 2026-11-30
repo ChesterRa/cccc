@@ -1,4 +1,5 @@
 import { buttonVariants } from "../ui/button-variants";
+import { UnderlineTabs } from "../ui/underline-tabs";
 import { PanelRightClose } from "lucide-react";
 import { LcdSpinner } from "../LcdSpinner";
 import { PresentationPreviewModeToggle } from "./PresentationPreviewModeToggle";
@@ -285,6 +286,7 @@ function PresentationViewer({
     "hidden",
   );
   const [snapshotMobileTab, setSnapshotMobileTab] = useState<"live" | "snapshot">("live");
+  const snapshotTabsId = useId();
   const [snapshotLightboxOpen, setSnapshotLightboxOpen] = useState(false);
   const copyResetTimerRef = useRef<number | null>(null);
   const evidenceScrollRef = useRef<HTMLDivElement | null>(null);
@@ -1219,42 +1221,23 @@ function PresentationViewer({
         )}
       >
         {showSnapshotCompare ? (
-          <div data-presentation-snapshot-tabs className="mb-3 flex items-center gap-2 lg:hidden">
-            <button
-              type="button"
-              aria-pressed={snapshotMobileTab === "live"}
-              onClick={() => setSnapshotMobileTab("live")}
-              className={classNames(
-                "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
-                snapshotMobileTab === "live"
-                  ? isDark
-                    ? "bg-slate-100 text-slate-950"
-                    : "bg-slate-900 text-white"
-                  : isDark
-                    ? "bg-white/5 text-slate-300 hover:bg-white/10"
-                    : "bg-black/5 text-gray-600 hover:bg-black/10",
-              )}
-            >
-              {t("presentationCurrentLiveViewLabel", { defaultValue: "Current view" })}
-            </button>
-            <button
-              type="button"
-              aria-pressed={snapshotMobileTab === "snapshot"}
-              onClick={() => setSnapshotMobileTab("snapshot")}
-              className={classNames(
-                "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
-                snapshotMobileTab === "snapshot"
-                  ? isDark
-                    ? "bg-slate-100 text-slate-950"
-                    : "bg-slate-900 text-white"
-                  : isDark
-                    ? "bg-white/5 text-slate-300 hover:bg-white/10"
-                    : "bg-black/5 text-gray-600 hover:bg-black/10",
-              )}
-            >
-              {t("presentationSnapshotTabLabel", { defaultValue: "Snapshot" })}
-            </button>
-          </div>
+          <UnderlineTabs
+            className="mb-3 lg:hidden"
+            ariaLabel={t("presentationSnapshotTabLabel", { defaultValue: "Snapshot" })}
+            idBase={snapshotTabsId}
+            tabs={[
+              {
+                id: "live",
+                label: t("presentationCurrentLiveViewLabel", { defaultValue: "Current view" }),
+              },
+              {
+                id: "snapshot",
+                label: t("presentationSnapshotTabLabel", { defaultValue: "Snapshot" }),
+              },
+            ]}
+            activeId={snapshotMobileTab}
+            onChange={(tab) => setSnapshotMobileTab(tab as "live" | "snapshot")}
+          />
         ) : null}
         <div
           className={classNames(
@@ -1266,6 +1249,7 @@ function PresentationViewer({
         >
           <div
             ref={evidenceScrollRef}
+            id={showSnapshotCompare ? `${snapshotTabsId}-panel-live` : undefined}
             className={classNames(
               "h-full min-h-0",
               useOuterEvidenceScroll ? "overflow-auto" : "overflow-hidden",
@@ -1278,6 +1262,7 @@ function PresentationViewer({
           </div>
           {showSnapshotCompare ? (
             <div
+              id={`${snapshotTabsId}-panel-snapshot`}
               className={classNames(
                 "min-h-0",
                 snapshotMobileTab !== "snapshot" ? "hidden lg:block" : "",

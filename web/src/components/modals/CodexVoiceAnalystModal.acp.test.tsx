@@ -173,10 +173,12 @@ describe("Voice ACP console in the complete modal", () => {
   it("marks the narrow Analyst tab without switching to it", async () => {
     controller.analyst = { ...controller.analyst!, permissions: backend.analyst!.permissions };
     await render(false);
-    const tab = button("chet.activity");
-    expect(tab.getAttribute("aria-pressed")).toBe("false");
+    const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) =>
+      item.textContent?.startsWith("chet.activity"),
+    )!;
+    expect(tab.getAttribute("aria-selected")).toBe("false");
     expect(tab.querySelector("[data-codex-voice-analyst-dot]")).not.toBeNull();
-    expect(tab.getAttribute("aria-label")).toBe("chet.activity · codexVoiceAnalystHasUpdates");
+    expect(tab.textContent).toBe("chet.activity · codexVoiceAnalystHasUpdates");
     await act(async () => tab.click());
     expect(tab.querySelector("[data-codex-voice-analyst-dot]")).toBeNull();
   });

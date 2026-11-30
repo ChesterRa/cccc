@@ -173,6 +173,7 @@ export function AgentTab({
   const isNativeSession = Boolean(actor.external_session_id);
   const accessOnly = isWebModel || isNativeSession;
   const lifecycleActive = accessOnly ? Boolean(actor.enabled) : isRunning;
+  const stoppedTerminal = !isNativeSession && !isHeadless && !isRunning;
   const groupState = useGroupStore((state) =>
     state.groupDoc?.group_id === groupId ? state.groupDoc.state : undefined,
   );
@@ -1246,6 +1247,7 @@ export function AgentTab({
                     onClick={requestReconnect}
                     className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium min-h-[44px] transition-colors"
                     data-lcd-primary
+                    data-terminal-primary-action
                   >
                     <RefreshIcon size={16} />
                     {t("reconnect")}
@@ -1300,23 +1302,28 @@ export function AgentTab({
                   className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium disabled:opacity-50 min-h-[44px] transition-colors"
                   aria-label={t("launchAgentLabel")}
                   data-lcd-primary
+                  data-terminal-primary-action
                 >
                   <PlayIcon size={16} />
                   {isBusy ? t("launching") : t("launchAgent")}
                 </button>
               ) : null}
             </div>
-            <div className="mt-6 w-full max-w-xl flex-shrink-0 rounded-lg border border-dashed border-[var(--glass-border-subtle)] px-4 py-3 text-sm text-[var(--color-text-secondary)]">
-              {stoppedTerminalLoading ? (
-                t("loadingLastTerminalOutput")
-              ) : stoppedTerminalOutputText ? (
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-left font-mono text-xs leading-relaxed">
-                  {stoppedTerminalOutputText}
-                </pre>
-              ) : (
-                t("noRecentTerminalOutput")
-              )}
-            </div>
+            {stoppedTerminalLoading || stoppedTerminalOutputText ? (
+              <div className="mt-6 w-full max-w-xl flex-shrink-0 rounded-lg border border-dashed border-[var(--glass-border-subtle)] px-4 py-3 text-sm text-[var(--color-text-secondary)]">
+                {stoppedTerminalLoading ? (
+                  t("loadingLastTerminalOutput")
+                ) : (
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-left font-mono text-xs leading-relaxed">
+                    {stoppedTerminalOutputText}
+                  </pre>
+                )}
+              </div>
+            ) : (
+              <div className="mt-3 text-xs text-[var(--color-text-tertiary)]">
+                {t("noRecentTerminalOutput")}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1390,16 +1397,18 @@ export function AgentTab({
             </>
           ) : (
             <>
-              <button
-                onClick={onLaunch}
-                disabled={isBusy}
-                className={`${primaryActionButtonClass} flex-shrink-0 whitespace-nowrap`}
-                aria-label={t(accessOnly ? eventStartKey : "launchAgentLabel")}
-                data-lcd-primary
-              >
-                <PlayIcon size={16} />
-                {isBusy ? t("common:loading") : t(accessOnly ? eventStartKey : "launch")}
-              </button>
+              {!stoppedTerminal ? (
+                <button
+                  onClick={onLaunch}
+                  disabled={isBusy}
+                  className={`${primaryActionButtonClass} flex-shrink-0 whitespace-nowrap`}
+                  aria-label={t(accessOnly ? eventStartKey : "launchAgentLabel")}
+                  data-lcd-primary
+                >
+                  <PlayIcon size={16} />
+                  {isBusy ? t("common:loading") : t(accessOnly ? eventStartKey : "launch")}
+                </button>
+              ) : null}
               {canStartNewSession ? (
                 <button
                   onClick={handleNewSession}

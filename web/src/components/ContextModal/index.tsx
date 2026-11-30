@@ -25,7 +25,7 @@ import {
 } from "../../services/api";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
 import { useBacklogSignals } from "../../stores/backlogSignals";
-import { SegmentedControl } from "../ui/segmented-control";
+import { UnderlineTabs } from "../ui/underline-tabs";
 import { BacklogPanel, type BacklogScopeState } from "./backlog/BacklogPanel";
 import {
   backlogFormDirty,
@@ -169,7 +169,7 @@ export function ContextModal({
   // A save or delete was refused because the task changed, or a saved task
   // could not be read back: the draft no longer matches what is stored.
   const [taskStale, setTaskStale] = useState<TaskStale>("");
-  const taskTitleRef = useRef<HTMLInputElement>(null);
+  const taskTitleRef = useRef<HTMLTextAreaElement>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncError, setSyncError] = useState("");
   const [boardError, setBoardError] = useState("");
@@ -1730,36 +1730,56 @@ export function ContextModal({
                   (value === "tasks" ? (
                     <div className="space-y-4">
                       {webReadOnly ? null : (
-                        <SegmentedControl
-                          label={tr("context.tasksViewLabel", "Task view")}
-                          value={tasksView}
-                          options={[
-                            { value: "board", label: tr("context.tasks", "Tasks") },
-                            { value: "backlog", label: tr("context.backlog", "Backlog") },
+                        <UnderlineTabs
+                          ariaLabel={tr("context.tasksViewLabel", "Task view")}
+                          idBase="context-tasks-view"
+                          activeId={tasksView}
+                          tabs={[
+                            {
+                              id: "board",
+                              label: tr("context.tasks", "Tasks"),
+                              panelId: "context-tasks-view-panel",
+                            },
+                            {
+                              id: "backlog",
+                              label: tr("context.backlog", "Backlog"),
+                              panelId: "context-tasks-view-panel",
+                            },
                           ]}
-                          onChange={chooseTasksView}
+                          onChange={(id) => chooseTasksView(id as TasksView)}
                         />
                       )}
                       {showingBacklog ? (
-                        <BacklogPanel
-                          // What it says and asks belongs to one Group's folder.
-                          key={`${groupId}\n${backlogScopeKey}\n${backlogScopeUrl}`}
-                          backlog={backlog}
-                          scopeState={backlogScopeState}
-                          form={backlogForm}
-                          setForm={updateBacklogForm}
-                          intent={backlogIntent}
-                          onIntentDone={clearBacklogIntent}
-                          isDark={isDark}
-                          tr={tr}
-                          ui={ui}
-                          onOpenTask={(taskId) => void openTaskById(taskId)}
-                          onTaskPromoted={showPromotedTask}
-                          onLinkSource={linkTaskSource}
-                          onArchiveTask={archiveTaskFromBacklog}
-                        />
+                        <div
+                          role="tabpanel"
+                          id="context-tasks-view-panel"
+                          aria-labelledby="context-tasks-view-tab-backlog"
+                        >
+                          <BacklogPanel
+                            // What it says and asks belongs to one Group's folder.
+                            key={`${groupId}\n${backlogScopeKey}\n${backlogScopeUrl}`}
+                            backlog={backlog}
+                            scopeState={backlogScopeState}
+                            form={backlogForm}
+                            setForm={updateBacklogForm}
+                            intent={backlogIntent}
+                            onIntentDone={clearBacklogIntent}
+                            isDark={isDark}
+                            tr={tr}
+                            ui={ui}
+                            onOpenTask={(taskId) => void openTaskById(taskId)}
+                            onTaskPromoted={showPromotedTask}
+                            onLinkSource={linkTaskSource}
+                            onArchiveTask={archiveTaskFromBacklog}
+                          />
+                        </div>
                       ) : (
-                        <>
+                        <div
+                          role={webReadOnly ? undefined : "tabpanel"}
+                          id="context-tasks-view-panel"
+                          aria-labelledby={webReadOnly ? undefined : "context-tasks-view-tab-board"}
+                          className="space-y-4"
+                        >
                           <WorkingSummaryPanel
                             tr={tr}
                             ui={ui}
@@ -1823,7 +1843,7 @@ export function ContextModal({
                             onLoadMore={(status) => void loadMoreTasks(status)}
                             onRetryLoad={() => void refreshTasks()}
                           />
-                        </>
+                        </div>
                       )}
                     </div>
                   ) : value === "instructions" ? (

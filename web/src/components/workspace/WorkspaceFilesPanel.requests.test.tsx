@@ -64,7 +64,9 @@ describe("workspace files surfaces", () => {
     });
 
     expect(mainArea().querySelector("textarea")?.value).toBe("content of LICENSE\n");
-    expect(panel().querySelector('[aria-selected="true"]')?.textContent).toContain("LICENSE");
+    expect(panel().querySelector('[role="treeitem"][aria-selected="true"]')?.textContent).toContain(
+      "LICENSE",
+    );
   });
 
   it("keeps keystrokes typed while a save is in flight", async () => {

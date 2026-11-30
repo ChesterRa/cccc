@@ -85,6 +85,7 @@ export function MessageReferenceSections({
                   "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg-hover)]",
                 )}
                 title={getPresentationRefChipLabel(ref)}
+                data-clickable-ref
               >
                 <span className="truncate">{getPresentationRefChipLabel(ref)}</span>
               </button>
@@ -127,7 +128,7 @@ export function MessageReferenceSections({
               const chipLabel = getTaskRefChipLabel(ref, liveTask);
               const chipContent = (
                 <>
-                  <span className="truncate">{chipLabel}</span>
+                  <span className="min-w-0 truncate">{chipLabel}</span>
                   <span
                     className="shrink-0 border px-1.5 py-0.5 text-xs font-semibold leading-none"
                     data-status-tone={TASK_REF_STATE_TONE[stateKey]}
@@ -141,7 +142,7 @@ export function MessageReferenceSections({
                 return (
                   <div
                     key={chipKey}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)]"
+                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)]"
                     title={`${chipLabel} · ${stateLabel}`}
                     data-foreign-task-ref={taskId}
                   >
@@ -155,10 +156,11 @@ export function MessageReferenceSections({
                   type="button"
                   onClick={() => onOpenTaskRef?.(ref, event)}
                   className={classNames(
-                    "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                    "inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
                     "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg-hover)]",
                   )}
                   title={`${chipLabel} · ${stateLabel}`}
+                  data-clickable-ref
                 >
                   {chipContent}
                 </button>

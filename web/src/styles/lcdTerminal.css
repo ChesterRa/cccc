@@ -22,16 +22,16 @@
   backdrop-filter: none;
 }
 
-/* The existing compact controls form one row of keys, with a shared edge. */
+/* Fine-pointer keys share an edge. Touch targets sit side by side. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-actor-quick-controls] {
   gap: 0;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-actor-quick-controls] > button + button {
-  margin-left: -1px;
-}
-
 @media (pointer: fine) {
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-actor-quick-controls] > button + button {
+    margin-left: -1px;
+  }
+
   :root[data-ui-style="lcd"] [data-lcd-scope] [data-actor-quick-controls] > button[data-lcd-key] {
     min-width: 2rem;
     min-height: 2rem;
@@ -74,6 +74,13 @@
   [data-terminal-unread-count] {
   background: var(--lcd-sel-fg);
   color: var(--lcd-sel-bg);
+}
+
+/* The central Launch action is the stopped terminal's one primary commitment. The
+   same action in the bottom shortcut row remains an ordinary flat key. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-terminal-primary-action]:not(:disabled) {
+  border-color: var(--lcd-edge);
+  box-shadow: var(--lcd-shadow-sm);
 }
 
 /* A read-only notice sits over the dark terminal, so its own LCD surface must

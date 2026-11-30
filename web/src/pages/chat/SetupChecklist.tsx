@@ -31,6 +31,26 @@ export function SetupChecklist({
   const { t } = useTranslation("chat");
   const copyWithFeedback = useCopyFeedback();
   const attachCmd = `cccc attach . --group ${selectedGroupId}`;
+  const copyKey = (
+    <button
+      type="button"
+      className={classNames(
+        "flex-shrink-0 rounded-lg px-2 py-1 min-h-[36px] flex items-center text-[11px] font-medium border",
+        isDark
+          ? "border-slate-700 text-slate-300 hover:bg-slate-800"
+          : "border-gray-200 text-gray-700 hover:bg-gray-50",
+      )}
+      data-lcd-key
+      onClick={() => {
+        void copyWithFeedback(attachCmd, {
+          successMessage: t("common:copied"),
+          errorMessage: t("common:copyFailed"),
+        });
+      }}
+    >
+      {t("common:copy")}
+    </button>
+  );
 
   // Nothing to show.
   if (!needsScope && !needsActors && !needsStart) {
@@ -49,58 +69,72 @@ export function SetupChecklist({
 
   return (
     <div className="space-y-2" role="region" aria-label={t("setupChecklist")} data-setup-checklist>
-      {/* Attach Scope */}
-      {needsScope && (
+      {/* Attach Scope: above the messages, the title and hint share one line and the
+          command sits beside the copy key, like the other compact steps. */}
+      {needsScope && isCompact && (
         <div
           className={classNames(
-            "rounded-xl border px-3 py-2",
-            isCompact
-              ? isDark
-                ? "border-slate-700 bg-slate-900/60"
-                : "border-gray-200 bg-white"
-              : isDark
-                ? "rounded-2xl border-slate-700/50 bg-slate-900/40 p-4 text-left"
-                : "rounded-2xl border-gray-200 bg-white/70 p-4 text-left",
+            "flex items-center justify-between gap-3 rounded-xl border px-3 py-2",
+            isDark ? "border-slate-700 bg-slate-900/60" : "border-gray-200 bg-white",
           )}
           data-setup-step
         >
-          <div
-            className={classNames(
-              "text-xs font-medium",
-              isDark ? "text-slate-200" : "text-gray-800",
-            )}
-          >
-            {isCompact ? t("attachProjectFolder") : ""}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span
+                className={classNames(
+                  "text-xs font-medium",
+                  isDark ? "text-slate-200" : "text-gray-800",
+                )}
+              >
+                {t("attachProjectFolder")}
+              </span>
+              <span
+                className={classNames("text-[11px]", isDark ? "text-slate-500" : "text-gray-500")}
+                data-status-tone="muted"
+              >
+                {t("attachProjectFolderHint")}
+              </span>
+            </div>
+            <code
+              className={classNames(
+                "block truncate text-[11px]",
+                isDark ? "text-slate-300" : "text-gray-700",
+              )}
+              title={attachCmd}
+            >
+              {attachCmd}
+            </code>
           </div>
-          {!isCompact && <div className="text-xs font-semibold">{t("attachProjectFolder")}</div>}
+          {copyKey}
+        </div>
+      )}
+
+      {needsScope && !isCompact && (
+        <div
+          className={classNames(
+            "rounded-2xl border p-4 text-left",
+            isDark ? "border-slate-700/50 bg-slate-900/40" : "border-gray-200 bg-white/70",
+          )}
+          data-setup-step
+        >
+          <div className="text-xs font-semibold">{t("attachProjectFolder")}</div>
+          <div
+            className={classNames("mt-1 text-[11px]", isDark ? "text-slate-500" : "text-gray-500")}
+            data-status-tone="muted"
+          >
+            {t("attachProjectFolderHint")}
+          </div>
           <div
             className={classNames(
-              "flex items-center justify-between gap-2 text-[11px]",
-              isCompact ? "mt-1" : "mt-2",
+              "mt-2 flex items-center justify-between gap-2 text-[11px]",
               isDark ? "text-slate-500" : "text-gray-500",
             )}
           >
             <code className={classNames("truncate", isDark ? "text-slate-300" : "text-gray-700")}>
               {attachCmd}
             </code>
-            <button
-              type="button"
-              className={classNames(
-                "flex-shrink-0 rounded-lg px-2 py-1 min-h-[36px] flex items-center text-[11px] font-medium border",
-                isDark
-                  ? "border-slate-700 text-slate-300 hover:bg-slate-800"
-                  : "border-gray-200 text-gray-700 hover:bg-gray-50",
-              )}
-              data-lcd-key
-              onClick={() => {
-                void copyWithFeedback(attachCmd, {
-                  successMessage: t("common:copied"),
-                  errorMessage: t("common:copyFailed"),
-                });
-              }}
-            >
-              {t("common:copy")}
-            </button>
+            {copyKey}
           </div>
         </div>
       )}

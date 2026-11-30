@@ -332,7 +332,15 @@ export function ConnectRemotePanel({
   return (
     <div className="relative flex h-full min-h-0 flex-col" data-testid="connect-remote-panel">
       <div className="flex min-h-11 shrink-0 items-center gap-3 border-b border-[var(--glass-border-subtle)] px-3 py-1.5">
-        <Button variant="ghost" size="sm" className="md:hidden" onClick={onOpenSidebar}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="md:hidden"
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            onOpenSidebar();
+          }}
+        >
           {t("workingGroups")}
         </Button>
         <div className="min-w-0 flex-1 truncate text-sm" title={origin || undefined}>

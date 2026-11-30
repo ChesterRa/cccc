@@ -189,9 +189,11 @@ describe("settings pages on the kit", () => {
       );
     await renderNav(false);
     const scopeSwitch = host.querySelector("[data-settings-scope-switch]") as HTMLElement;
-    // A tablist would promise arrow-key navigation and tabpanels; this is a toggle group.
+    // The scope switch is a toggle group. The mobile page strip is a real tab list,
+    // but no scope key is a tab.
     expect(scopeSwitch.getAttribute("role")).toBe("group");
-    expect(host.querySelector("[role=tablist], [role=tab]")).toBeNull();
+    expect(scopeSwitch.querySelector("[role=tab]")).toBeNull();
+    expect(host.querySelector('[data-underline-tabs][role="tablist"]')).not.toBeNull();
     const buttons = () => [...scopeSwitch.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons().map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
     expect(buttons()[1].disabled).toBe(true);

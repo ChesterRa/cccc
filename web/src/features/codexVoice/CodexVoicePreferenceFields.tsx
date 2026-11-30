@@ -1,6 +1,6 @@
 import { useState, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { SegmentedControl } from "../../components/ui/segmented-control";
+import { SegmentedChoice } from "../../components/ui/segmented-choice";
 import {
   SettingsCard,
   SettingsRow,
@@ -60,8 +60,9 @@ export function CodexVoicePreferenceFields({ preferences, section }: Props) {
       >
         <div className="divide-y divide-[var(--glass-border-subtle)]">
           <SettingsRow label={t("voicePreferences.verbosity")}>
-            <SegmentedControl
-              label={t("voicePreferences.verbosity")}
+            <SegmentedChoice
+              fill={false}
+              ariaLabel={t("voicePreferences.verbosity")}
               value={value.verbosity}
               options={options(VERBOSITY)}
               disabled={saving}
@@ -69,8 +70,9 @@ export function CodexVoicePreferenceFields({ preferences, section }: Props) {
             />
           </SettingsRow>
           <SettingsRow label={t("voicePreferences.style")}>
-            <SegmentedControl
-              label={t("voicePreferences.style")}
+            <SegmentedChoice
+              fill={false}
+              ariaLabel={t("voicePreferences.style")}
               value={value.style}
               options={options(STYLE)}
               disabled={saving}
@@ -143,8 +145,9 @@ export function CodexVoicePreferenceFields({ preferences, section }: Props) {
                     />
                     <span className="truncate">{name}</span>
                   </span>
-                  <SegmentedControl
-                    label={name}
+                  <SegmentedChoice
+                    fill={false}
+                    ariaLabel={name}
                     value={scope}
                     options={options(SCOPES)}
                     disabled={saving}

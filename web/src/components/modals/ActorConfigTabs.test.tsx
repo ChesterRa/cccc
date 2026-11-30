@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ActorConfigTabs } from "./ActorConfigTabs";
-import { nextActorConfigTabId } from "./actorConfigTabsModel";
 
 const tabs = [
   { id: "environment", label: "Environment variables", panel: <div>Environment panel</div> },
@@ -49,22 +48,5 @@ describe("ActorConfigTabs", () => {
     expect(markup.match(/Shared form/g)).toHaveLength(1);
     expect(markup.match(/aria-controls="[^"]*-panel-form"/g)).toHaveLength(2);
     expect(markup).toMatch(/role="tabpanel" aria-labelledby="[^"]*-tab-web"/);
-  });
-
-  it.each([
-    ["environment", "ArrowRight", "capabilities"],
-    ["environment", "ArrowLeft", "profile"],
-    ["profile", "ArrowRight", "environment"],
-    ["capabilities", "Home", "environment"],
-    ["environment", "End", "profile"],
-    ["environment", "Enter", "environment"],
-  ])("moves from %s with %s to %s", (activeId, key, expected) => {
-    expect(
-      nextActorConfigTabId(
-        tabs.map((tab) => tab.id),
-        activeId,
-        key,
-      ),
-    ).toBe(expected);
   });
 });

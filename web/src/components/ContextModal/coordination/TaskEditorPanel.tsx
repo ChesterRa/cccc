@@ -79,7 +79,7 @@ interface TaskEditorPanelProps {
   taskWorkflowCoverage: TaskWorkflowCoverage;
   taskTypeId: TaskTypeId;
   selectedTaskType: TaskTypeDefinition;
-  titleRef?: RefObject<HTMLInputElement | null>;
+  titleRef?: RefObject<HTMLTextAreaElement | null>;
   closeLabel?: string;
   setTaskDraft: Dispatch<SetStateAction<TaskDraft | null>>;
   onTaskTypeChange: (value: TaskTypeId) => void;
@@ -231,9 +231,9 @@ export function TaskEditorPanel({
 
   return (
     <section data-task-editor="" className="flex h-full min-h-0 flex-col" aria-busy={syncBusy}>
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--glass-border-subtle)] px-4 py-3 sm:px-5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--glass-border-subtle)] px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="truncate text-sm font-semibold text-[var(--color-text-primary)]">
+          <h2 className="shrink-0 truncate text-sm font-semibold text-[var(--color-text-primary)]">
             {heading}
           </h2>
           {hasTaskUnsaved ? (
@@ -245,18 +245,28 @@ export function TaskEditorPanel({
             </span>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {onViewConversation ? (
             <button
               type="button"
               onClick={onViewConversation}
-              className={ui.buttonSecondaryClass}
+              className={classNames(
+                ui.buttonSecondaryClass,
+                "max-sm:min-h-9 max-sm:px-2.5 max-sm:py-1.5 max-sm:text-xs",
+              )}
               data-task-view-conversation=""
             >
               {tr("context.viewTaskConversation", "View conversation")}
             </button>
           ) : null}
-          <button type="button" onClick={onClose} className={ui.buttonSecondaryClass}>
+          <button
+            type="button"
+            onClick={onClose}
+            className={classNames(
+              ui.buttonSecondaryClass,
+              "max-sm:min-h-9 max-sm:px-2.5 max-sm:py-1.5 max-sm:text-xs",
+            )}
+          >
             {closeLabel ?? tr("context.close", "Close")}
           </button>
         </div>
@@ -364,11 +374,18 @@ export function TaskEditorPanel({
 
         {field(
           tr("context.titleField", "Title"),
-          <input
-            ref={titleRef}
+          <GrowingTextarea
+            ref={(element) => {
+              if (titleRef) titleRef.current = element;
+            }}
+            rows={1}
             value={taskDraft.title}
             readOnly={locked}
-            onChange={(event) => update({ title: event.target.value })}
+            onChange={(event) => update({ title: event.target.value.replace(/[\r\n]+/g, " ") })}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === "Enter") event.preventDefault();
+            }}
             className={classNames(ui.inputClass, "text-base font-semibold")}
           />,
         )}
@@ -592,6 +609,7 @@ export function TaskEditorPanel({
                 (!isCreate && !hasTaskUnsaved)
               }
               className={ui.buttonPrimaryClass}
+              data-task-save
             >
               {syncBusy
                 ? tr("context.saving", "Saving…")

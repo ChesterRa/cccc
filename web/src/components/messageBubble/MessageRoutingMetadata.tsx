@@ -40,6 +40,7 @@ export function MessageRoutingMetadata({
       {recipients && (
         <span
           className="min-w-0 max-w-[28ch] truncate text-[var(--color-text-tertiary)]"
+          data-message-recipient-label
           title={recipients}
         >
           <span aria-hidden="true">→ </span>

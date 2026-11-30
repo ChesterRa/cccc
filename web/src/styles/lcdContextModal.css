@@ -509,9 +509,9 @@
 
 /* ---------- Rows ---------- */
 /* A task is a record, not a card: title, one line of summary, then the meta line.
-   As in the sidebar's group list, the row under the pointer is soft and the row
-   open in the drawer is reversed. A Backlog entry is the same record without the
-   summary line; its open row is reversed above the entry's text. */
+   The open row is the one foreground object in the dense board: raised paper, ink
+   text, a firm edge and the small hard shadow. A Backlog entry uses the same selection
+   language so the two lists do not diverge. */
 :root[data-ui-style="lcd"] [data-lcd-scope] :is([data-task-row], [data-backlog-row]) {
   --task-row-bg: var(--lcd-bg);
   position: relative;
@@ -542,8 +542,11 @@
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   :is([data-task-row], [data-backlog-row])[data-selected] {
-  --task-row-bg: var(--lcd-sel-bg);
-  color: var(--lcd-sel-fg);
+  --task-row-bg: var(--lcd-raised);
+  color: var(--lcd-ink);
+  outline: 1px solid var(--lcd-edge);
+  box-shadow: var(--lcd-shadow-sm);
+  z-index: 1;
 }
 
 /* The whole row opens the task on a tap, so the title, which carries keyboard
@@ -647,19 +650,6 @@
   color: var(--lcd-on-wait);
 }
 
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  :is([data-task-row], [data-backlog-row])[data-selected]
-  :is(
-    [data-task-summary],
-    [data-task-excerpt],
-    [data-task-meta],
-    [data-task-note]:not([data-task-note="waiting-user"]),
-    [data-backlog-meta]
-  ) {
-  color: var(--lcd-sel-fg);
-}
-
 /* A linked task in a Backlog entry's meta line: its mark and ID, opening the task.
    It keeps the line's height on touch screens too, as the task title does; the
    padding reaches into the row's own spacing, so it is easier to tap without
@@ -677,16 +667,6 @@
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
-}
-
-/* The danger tone cannot hold on the reversed ground; an underline keeps the
-   blocked note apart from the others there. */
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  [data-task-row][data-selected]
-  [data-task-note="blocked"] {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
 }
 
 /* The quick action and the drag handle. A touch screen keeps them in a column
@@ -724,8 +704,8 @@
   [data-task-row][data-selected]
   [data-task-actions]
   > button {
-  border-color: var(--lcd-sel-fg);
-  color: var(--lcd-sel-fg);
+  border-color: var(--lcd-edge);
+  color: var(--lcd-ink);
 }
 
 /* A pointer that can hover shows them only while the row is hovered or holds
@@ -770,19 +750,10 @@
     background: var(--lcd-sel-bg);
     color: var(--lcd-sel-fg);
   }
-
-  :root[data-ui-style="lcd"]
-    [data-lcd-scope]
-    [data-task-row][data-selected]
-    [data-task-actions]
-    > button:hover:not(:disabled) {
-    border-color: var(--lcd-sel-fg);
-    background: var(--lcd-sel-fg);
-    color: var(--lcd-sel-bg);
-  }
 }
 
-/* The dragged task is lifted as a framed card; it has no shadow to float on. */
+/* The dragged task is lifted as a framed card; its own strong frame, not a shadow,
+   separates the moving copy from the row that stays behind. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-task-ghost] {
   border: 2px solid var(--lcd-ink);
   background: var(--lcd-bg);

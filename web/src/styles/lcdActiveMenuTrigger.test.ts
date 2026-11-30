@@ -14,7 +14,7 @@ function collectStyleRules(list: CSSRuleList): CSSStyleRule[] {
   return out;
 }
 
-it("reverses the active sidebar row's menu trigger back to paper and ink when open or hovered", () => {
+it("keeps the active sidebar row's menu trigger in the raised row system when open or hovered", () => {
   const style = document.createElement("style");
   style.textContent = css;
   document.head.append(style);
@@ -31,11 +31,11 @@ it("reverses the active sidebar row's menu trigger back to paper and ink when op
         rule.selectorText.includes('button[aria-haspopup="menu"]:hover'),
     );
     expect(openRule?.parentRule).toBeNull();
-    expect(openRule?.style.getPropertyValue("background")).toBe("var(--lcd-sel-fg)");
-    expect(openRule?.style.getPropertyValue("color")).toBe("var(--lcd-sel-bg)");
-    expect(hoverRule?.style.getPropertyValue("background")).toBe("var(--lcd-sel-fg)");
-    expect(hoverRule?.style.getPropertyValue("color")).toBe("var(--lcd-sel-bg)");
-    // Hover only where the pointer can hover, so a tap leaves no sticky reversed key.
+    expect(openRule?.style.getPropertyValue("background")).toBe("var(--lcd-sel-soft)");
+    expect(openRule?.style.getPropertyValue("color")).toBe("var(--lcd-ink)");
+    expect(hoverRule?.style.getPropertyValue("background")).toBe("var(--lcd-sel-soft)");
+    expect(hoverRule?.style.getPropertyValue("color")).toBe("var(--lcd-ink)");
+    // Hover only where the pointer can hover, so a tap leaves no sticky active key.
     expect((hoverRule?.parentRule as CSSMediaRule | null)?.conditionText).toBe("(hover: hover)");
   } finally {
     style.remove();

@@ -13,12 +13,19 @@
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] :is([data-composer-attach], [data-composer-templates]) {
-  border: 1px solid var(--lcd-rule-strong);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  :is([data-composer-attach], [data-composer-templates]):hover:not(:disabled) {
+  background: var(--lcd-sel-soft);
+  color: var(--lcd-ink);
 }
 
 /* The composer keys follow the header keys: 1rem drawings in 2rem keys, scaling
-   with the text size. Touch keys are 44px, so there the drawing is 1.5rem, the
-   pixel set's own 24px at the default size. */
+   with the text size. Touch keys keep a 44px hit area, while the drawing stays a quiet 1.125rem. */
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   :is([data-composer-attach], [data-composer-templates])
@@ -47,8 +54,8 @@
     [data-lcd-scope]
     :is([data-voice-optimize], [data-voice-expand])
     > svg {
-    width: 1.5rem;
-    height: 1.5rem;
+    width: 1.125rem;
+    height: 1.125rem;
   }
 }
 
@@ -78,6 +85,18 @@
   [data-voice-assistant-row-control]
   :is(.voice-desktop-controls > button, .voice-mobile-only > button) {
   border-left: 1px solid var(--lcd-rule-strong);
+}
+
+/* In the compact composer the mode keys are hidden and only the microphone remains;
+   without the group it is the same quiet tool as Attach and Templates. Recording keeps
+   its state colour. */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-composer-compact="true"]
+  [data-voice-assistant-row-control]:not([data-recording]) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-composer-send-control] {

@@ -5,7 +5,7 @@ import { fileURLToPath, URL as NodeURL } from "node:url";
 
 const css = readFileSync(fileURLToPath(new NodeURL("./lcd.css", import.meta.url)), "utf8");
 
-it("caps the Pixel header title to the 24px grid on phones without changing desktop sizing", () => {
+it("caps the header title on phones without changing desktop sizing", () => {
   const style = document.createElement("style");
   style.textContent = css;
   document.head.append(style);
@@ -15,8 +15,8 @@ it("caps the Pixel header title to the 24px grid on phones without changing desk
       (item): item is CSSStyleRule => "selectorText" in item && item.selectorText === selector,
     );
     expect(topRules).toHaveLength(1);
-    expect(topRules[0]!.style.fontSize).toBe("1.5rem");
-    expect(topRules[0]!.style.lineHeight).toBe("1.75rem");
+    expect(topRules[0]!.style.fontSize).toBe("1.125rem");
+    expect(topRules[0]!.style.lineHeight).toBe("1.5rem");
 
     const mediaRules = [...style.sheet!.cssRules].filter(
       (item): item is CSSMediaRule =>
@@ -32,8 +32,8 @@ it("caps the Pixel header title to the 24px grid on phones without changing desk
     const mediaBlock = css.match(
       /@media\s*\(max-width:\s*767px\)\s*\{\s*:root\[data-ui-style="lcd"\]\s+\[data-lcd-scope\]\s+\[data-group-title\]\s*\{([^}]*)\}\s*\}/,
     );
-    expect(mediaBlock?.[1]).toMatch(/font-size:\s*min\(1\.5rem,\s*24px\)/);
-    expect(mediaBlock?.[1]).toMatch(/line-height:\s*min\(1\.75rem,\s*28px\)/);
+    expect(mediaBlock?.[1]).toMatch(/font-size:\s*min\(1\.125rem,\s*20px\)/);
+    expect(mediaBlock?.[1]).toMatch(/line-height:\s*min\(1\.5rem,\s*26px\)/);
   } finally {
     style.remove();
   }

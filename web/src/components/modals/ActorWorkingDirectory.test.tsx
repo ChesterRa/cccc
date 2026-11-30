@@ -189,6 +189,11 @@ describe("Actor working directory", () => {
       expect(button("workingDirectoryChange")).toBeUndefined();
       expect(host.querySelector('[role="combobox"]')).not.toBeNull();
       expect(host.textContent).toContain("workingDirectoryUnavailable");
+      const warning = [...host.querySelectorAll("div")].find(
+        (node) => node.textContent === "workingDirectoryUnavailable",
+      );
+      expect(warning?.className).toContain("break-words");
+      expect(warning?.className).not.toContain("break-all");
     });
   });
 });

@@ -1,5 +1,5 @@
-import { type KeyboardEvent, type ReactNode, useId } from "react";
-import { nextActorConfigTabId } from "./actorConfigTabsModel";
+import { type ReactNode, useId } from "react";
+import { UnderlineTabs } from "../ui/underline-tabs";
 
 export interface ActorConfigTab {
   id: string;
@@ -32,27 +32,6 @@ export function ActorConfigTabs({
 
   if (!activeTab) return null;
 
-  const focusTab = (id: string) => {
-    requestAnimationFrame(() => {
-      const tab = document.getElementById(`${baseId}-tab-${id}`);
-      tab?.focus();
-      tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    });
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const nextId = nextActorConfigTabId(
-      available.map((tab) => tab.id),
-      activeTab.id,
-      event.key,
-    );
-    if (nextId === activeTab.id || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
-      return;
-    event.preventDefault();
-    onChange(nextId);
-    focusTab(nextId);
-  };
-
   const renderedPanels = (() => {
     const panels: { id: string; panel: ReactNode; selected: boolean; labelledBy: string }[] = [];
     const seenPanelKeys = new Set<string>();
@@ -78,34 +57,19 @@ export function ActorConfigTabs({
 
   return (
     <div className={fill ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-w-0"}>
-      <div hidden={hideTabs} className="shrink-0 overflow-x-auto scrollbar-hide">
-        <div
-          role="tablist"
-          aria-label={ariaLabel}
-          className="inline-flex min-w-full items-center gap-1 border-b border-[var(--glass-border-subtle)]"
-        >
-          {tabs.map((tab) => {
-            const selected = tab.id === activeTab.id;
-            return (
-              <button
-                key={tab.id}
-                id={`${baseId}-tab-${tab.id}`}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                aria-disabled={tab.disabledReason ? true : undefined}
-                title={tab.disabledReason}
-                aria-controls={`${baseId}-panel-${tab.panelId ?? tab.id}`}
-                tabIndex={selected ? 0 : -1}
-                className={`shrink-0 border-b-2 px-3 py-2 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)]/45 ${selected ? "border-[var(--color-accent-primary)] text-[var(--color-text-primary)] dark:border-white dark:text-white dark:shadow-[0_1px_8px_rgba(255,255,255,0.18)]" : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] dark:hover:text-zinc-200"}`}
-                onClick={tab.disabledReason ? undefined : () => onChange(tab.id)}
-                onKeyDown={tab.disabledReason ? undefined : handleKeyDown}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+      <div hidden={hideTabs} className="shrink-0">
+        <UnderlineTabs
+          ariaLabel={ariaLabel}
+          idBase={baseId}
+          tabs={tabs.map((tab) => ({
+            id: tab.id,
+            label: tab.label,
+            panelId: `${baseId}-panel-${tab.panelId ?? tab.id}`,
+            disabledReason: tab.disabledReason,
+          }))}
+          activeId={activeTab.id}
+          onChange={onChange}
+        />
       </div>
       {renderedPanels.map((panel) => (
         <div

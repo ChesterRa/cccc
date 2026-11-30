@@ -4,6 +4,7 @@ import { useWorkspaceFiles } from "./useWorkspaceFiles";
 
 export type HarnessProps = {
   readOnly?: boolean;
+  showAttachCommand?: boolean;
   groupId?: string;
   scopeKey?: string;
   scopeUrl?: string;
@@ -17,6 +18,7 @@ export type HarnessProps = {
  */
 export function Harness({
   readOnly = false,
+  showAttachCommand = true,
   groupId = "group-1",
   scopeKey = "scope-a",
   scopeUrl = "/repo",
@@ -59,6 +61,7 @@ export function Harness({
           files={files}
           isDark={false}
           readOnly={readOnly}
+          showAttachCommand={showAttachCommand}
           onClose={() => undefined}
           onAttachPath={onAttachPath}
           onPinPath={onPinPath}

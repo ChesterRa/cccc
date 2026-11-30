@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   error: vi.fn(),
   access: true,
   settingsOpen: false,
+  connectionFailed: false,
   groupDoc: null as GroupDoc | null,
 }));
 vi.mock("react-i18next", () => ({
@@ -55,6 +56,7 @@ vi.mock("../hooks/useActorDisplayState", () => ({
 vi.mock("./agentTerminal/useAgentTerminalConnection", () => ({
   useAgentTerminalConnection: () => ({
     connectionStatus: "disconnected",
+    connectionFailed: mocks.connectionFailed,
     terminalReady: false,
     terminalWritable: false,
     canSendInput: () => false,
@@ -110,6 +112,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.access = true;
   mocks.settingsOpen = false;
+  mocks.connectionFailed = false;
   mocks.groupDoc = { group_id: "g_dot", state: "active" };
   vi.useFakeTimers();
   mocks.load.mockResolvedValue(dotsState());
@@ -167,6 +170,44 @@ async function render(
     ),
   );
 }
+
+it("marks the central reconnect control as the terminal's primary recovery action", async () => {
+  const running: Actor = {
+    id: "claude",
+    title: "Claude",
+    runtime: "claude",
+    runner_effective: "pty",
+    enabled: true,
+    running: true,
+    runtime_state_source: "terminal",
+  };
+  mocks.connectionFailed = true;
+  await render(false, running, "g_reconnect");
+  const actions = [...host.querySelectorAll<HTMLButtonElement>("[data-terminal-primary-action]")];
+  expect(actions).toHaveLength(1);
+  expect(actions[0].textContent).toContain("reconnect");
+});
+
+it.each(["pty", "headless"] as const)(
+  "offers one launch action in the expanded view for a stopped %s member",
+  async (runner) => {
+    const stopped: Actor = {
+      id: "claude",
+      runtime: "claude",
+      runner_effective: runner,
+      enabled: true,
+      running: false,
+    };
+    await render(false, stopped);
+    const launch = host.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label="launchAgentLabel"]',
+    );
+    expect(launch).toHaveLength(1);
+    expect(launch[0].hasAttribute("data-terminal-primary-action")).toBe(runner === "pty");
+    await act(async () => launch[0].click());
+    expect(mocks.launch).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("keeps confirmation visible after Actor refresh without adding read-only controls", async () => {
   const waiting: Actor = {

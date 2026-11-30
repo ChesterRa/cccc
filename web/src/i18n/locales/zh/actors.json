@@ -336,7 +336,7 @@
   "loadingActorNotes": "正在加载智能体提示词……",
   "actorNotesLoadFailed": "无法加载智能体提示词，请重试后再保存或切换。",
   "loadingLastTerminalOutput": "正在加载最近终端输出……",
-  "noRecentTerminalOutput": "最近没有可显示的终端输出。",
+  "noRecentTerminalOutput": "没有可显示的终端输出。",
   "headlessTraceLiveTrace": "实时轨迹",
   "headlessTraceWaitingForOutput": "等待下一段输出",
   "headlessTraceUpdate": "更新",

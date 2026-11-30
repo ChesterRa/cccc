@@ -1880,6 +1880,7 @@ export function ChatTab({
                             files={panelWorkspaceFiles}
                             isDark={isDark}
                             readOnly={!!readOnly}
+                            showAttachCommand={!readOnly}
                             // Routed through the selector so closing clears the column instead of
                             // letting the other surface pop up in its place.
                             onClose={() => {
@@ -2000,6 +2001,7 @@ export function ChatTab({
                     files={panelWorkspaceFiles}
                     isDark={isDark}
                     readOnly
+                    showAttachCommand={!readOnly}
                     onClose={closeMobileFiles}
                     onAttachPath={(path) => {
                       attachWorkspacePath(path);

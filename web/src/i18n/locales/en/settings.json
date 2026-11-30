@@ -1420,6 +1420,7 @@
     "automaticHelp": "Check about once a day. You choose when to update.",
     "automaticEnvironment": "Disabled by CCCC_DISABLE_UPDATE_CHECK.",
     "automaticSaveFailed": "Could not save this setting.",
+    "dismissNoticeFailed": "Could not dismiss the update notice. Try again.",
     "updateAndRestart": "Update and restart agents",
     "confirmText": "CCCC stops, installs {{version}} and starts again at the same address. Running agents restart with it. This page loses its connection until CCCC is back, then shows the result here.",
     "confirmKeep": "CCCC stops, installs {{version}} and starts again at the same address. With Keep agents running, CCCC first downloads the release and checks that the agents can be kept; if they cannot, CCCC and its agents keep running. With Restart agents, running agents restart with it. This page loses its connection until CCCC is back, then shows the result here.",

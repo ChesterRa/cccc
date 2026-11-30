@@ -178,3 +178,64 @@ it("offers no panel key where the panel would cover the messages too", () => {
   render("g1", false);
   expect(document.querySelector("[data-attachment-open-in-panel]")).toBeNull();
 });
+
+const touch = (target: Element, type: string, points: Array<[number, number]>, ended = points) =>
+  act(() => {
+    const event = new Event(type, { bubbles: true });
+    const list = (pairs: Array<[number, number]>) =>
+      pairs.map(([clientX, clientY]) => ({ clientX, clientY }));
+    Object.defineProperties(event, {
+      touches: { value: type === "touchend" ? [] : list(points) },
+      changedTouches: { value: list(ended) },
+    });
+    target.dispatchEvent(event);
+  });
+const swipe = (target: Element, from: [number, number], to: [number, number]) => {
+  touch(target, "touchstart", [from]);
+  touch(target, "touchend", [], [to]);
+};
+
+it("steps on a sideways swipe over the attachment, and leaves other touches alone", () => {
+  show(0);
+  const view = () => document.querySelector("[data-media-content] [data-view]")!;
+  swipe(view(), [300, 400], [200, 410]);
+  expect(position()).toBe("2/3");
+  swipe(view(), [200, 400], [300, 390]);
+  expect(position()).toBe("1/3");
+  // At the first attachment there is nothing before it.
+  swipe(view(), [200, 400], [320, 400]);
+  expect(position()).toBe("1/3");
+  // Short, mostly vertical, or two-finger movements are the content's.
+  swipe(view(), [300, 400], [260, 400]);
+  swipe(view(), [300, 400], [220, 520]);
+  touch(view(), "touchstart", [
+    [300, 400],
+    [200, 400],
+  ]);
+  touch(view(), "touchend", [], [[100, 400]]);
+  expect(position()).toBe("1/3");
+});
+
+it("treats a second finger outside the attachment as a pinch", () => {
+  show(0);
+  const view = document.querySelector("[data-media-content] [data-view]")!;
+  touch(view, "touchstart", [[300, 400]]);
+  touch(document.body, "touchstart", [
+    [300, 400],
+    [100, 40],
+  ]);
+  touch(view, "touchend", [], [[100, 400]]);
+  expect(position()).toBe("1/3");
+});
+
+it("leaves a swipe to content that pans sideways", () => {
+  show(0);
+  const view = document.querySelector<HTMLElement>("[data-media-content] [data-view]")!;
+  view.style.overflowX = "auto";
+  Object.defineProperties(view, {
+    scrollWidth: { configurable: true, value: 900 },
+    clientWidth: { configurable: true, value: 390 },
+  });
+  swipe(view, [300, 400], [150, 400]);
+  expect(position()).toBe("1/3");
+});

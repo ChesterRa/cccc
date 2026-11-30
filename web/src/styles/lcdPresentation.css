@@ -48,13 +48,6 @@
   border-width: 0;
 }
 
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  [data-presentation-snapshot-tabs]
-  > button[aria-pressed="false"] {
-  background: transparent;
-}
-
 /* A quoted snapshot: its panel or dialog on the ground, the head under a rule. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-presentation-snapshot-head] {
   border-color: var(--lcd-rule);

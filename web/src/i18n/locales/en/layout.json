@@ -81,7 +81,7 @@
   "moreAppearanceSettings": "More appearance settings",
   "lcdBodyLabel": "Body font",
   "lcdBodyProportional": "Sans",
-  "lcdBodyProportionalHint": "Sans applies to message text only.",
+  "lcdBodyProportionalHint": "Applies to message text. The interface uses sans, and code uses mono.",
   "lcdBodyMono": "Mono",
   "lcdBodyPixel": "Pixel",
   "lcdWidthLabel": "Message area width",

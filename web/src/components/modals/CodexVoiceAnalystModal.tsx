@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { UnderlineTabs } from "../ui/underline-tabs";
 import { useTranslation } from "react-i18next";
 import {
   CodexVoiceAnalystPane,
@@ -456,39 +457,40 @@ export function CodexVoiceAnalystModal({
           </p>
         ) : null}
         <div className="flex min-h-0 flex-1 flex-col" data-codex-voice-console="true">
-          <div
-            data-voice-pane-switch
-            className="flex flex-none border-b border-[var(--glass-border-subtle)] lg:hidden"
-          >
-            {(["conversation", "analyst"] as const).map((pane) => {
-              const label = t(pane === "conversation" ? "chet.conversation" : "chet.activity");
+          <UnderlineTabs
+            className="flex-none lg:hidden"
+            ariaLabel="Chet"
+            fill
+            tabs={(["conversation", "analyst"] as const).map((pane) => {
               const marked = pane === "analyst" && analystNeedsLook && mobilePane !== "analyst";
-              return (
-                <button
-                  key={pane}
-                  type="button"
-                  aria-pressed={mobilePane === pane}
-                  aria-label={marked ? `${label} · ${t("codexVoiceAnalystHasUpdates")}` : undefined}
-                  className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-medium transition-colors ${
-                    mobilePane === pane
-                      ? "border-[var(--color-accent-primary)] text-[var(--color-text-primary)]"
-                      : "border-transparent text-[var(--color-text-muted)]"
-                  }`}
-                  onClick={() => setMobilePane(pane)}
-                >
-                  {label}
-                  {marked ? (
-                    <span
-                      data-codex-voice-analyst-dot
-                      data-status-dot="attention"
-                      className="h-1.5 w-1.5 rounded-full bg-amber-500"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </button>
-              );
+              return {
+                id: pane,
+                // The panes keep the ids the split layout already points at.
+                panelId:
+                  pane === "conversation"
+                    ? "codex-voice-conversation-pane"
+                    : "codex-voice-analyst-pane",
+                label: (
+                  <span className="inline-flex items-center justify-center gap-1.5">
+                    {t(pane === "conversation" ? "chet.conversation" : "chet.activity")}
+                    {marked ? (
+                      <>
+                        <span
+                          data-codex-voice-analyst-dot
+                          data-status-dot="attention"
+                          className="h-1.5 w-1.5 rounded-full bg-amber-500"
+                          aria-hidden="true"
+                        />
+                        <span className="sr-only"> · {t("codexVoiceAnalystHasUpdates")}</span>
+                      </>
+                    ) : null}
+                  </span>
+                ),
+              };
             })}
-          </div>
+            activeId={mobilePane}
+            onChange={(pane) => setMobilePane(pane as typeof mobilePane)}
+          />
 
           <CodexVoiceSplitLayout
             enabled={splitLayout && analystExpanded}

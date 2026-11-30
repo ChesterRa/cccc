@@ -29,9 +29,11 @@
   color: inherit;
 }
 
-/* On a phone the scope row is one row of keys; the pages follow at once. */
+/* On a phone the scope row is one row of keys; the pages follow at once. Keep the
+   chrome compact: the keys keep their touch height, while the row does not add
+   another half-row of padding before the page tabs. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-scope-row] {
-  padding-block: 0.5rem;
+  padding-block: 0.25rem;
 }
 
 /* The pages are a list in ink; the open one is set in reverse. */
@@ -42,34 +44,6 @@
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-nav] nav button[aria-current="page"] {
-  background: var(--lcd-sel-bg);
-  color: var(--lcd-sel-fg);
-}
-
-/* On a phone the pages are a row of keys sharing edges, the open one in reverse,
-   like the task board's column jump. */
-:root[data-ui-style="lcd"] [data-lcd-scope] :has(> [data-settings-tab]) {
-  min-height: 0;
-  padding-block: 3px;
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-tab] {
-  min-height: 44px;
-  padding: 0 1.25ch;
-  border: 1px solid var(--lcd-rule-strong);
-  background: transparent;
-  color: var(--lcd-ink);
-  font-size: 0.8125rem;
-  font-weight: 400;
-  transition: none;
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-tab] + [data-settings-tab] {
-  margin-left: -1px;
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-tab][aria-current="page"] {
-  border-color: var(--lcd-sel-bg);
   background: var(--lcd-sel-bg);
   color: var(--lcd-sel-fg);
 }

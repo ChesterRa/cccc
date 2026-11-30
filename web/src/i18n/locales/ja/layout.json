@@ -81,7 +81,7 @@
   "moreAppearanceSettings": "その他の表示設定",
   "lcdBodyLabel": "本文フォント",
   "lcdBodyProportional": "可変幅",
-  "lcdBodyProportionalHint": "可変幅はメッセージ本文にのみ適用されます。",
+  "lcdBodyProportionalHint": "メッセージ本文にのみ適用されます。画面は可変幅、コードは等幅です。",
   "lcdBodyMono": "等幅",
   "lcdBodyPixel": "ドット",
   "lcdWidthLabel": "メッセージ欄の幅",

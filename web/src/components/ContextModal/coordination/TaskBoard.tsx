@@ -222,7 +222,10 @@ export function TaskBoard({
                 </button>
               </>
             ) : emptyBoard ? (
-              tr("context.noTasksYet", "No tasks yet")
+              tr(
+                "context.noTasksYet",
+                "No tasks yet. Delegate work from chat or create a task here.",
+              )
             ) : (
               <>{tr("context.noMatchingTasks", "No tasks match the current filters")}</>
             )}

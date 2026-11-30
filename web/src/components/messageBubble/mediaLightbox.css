@@ -7,62 +7,71 @@
   outline: 1px solid var(--glass-border-subtle);
 }
 
-/* Previous and next for the message's other attachments. On a narrow screen they take a strip of
-   their own below the attachment, one at each end, so they never cover a video's own controls in
-   its bottom corners. From the sm width, and on a short landscape screen from the width where the
-   image layout below starts, they stand in the gutters on either side, at the middle of the
-   attachment's height. Only the screen decides, so stepping to another kind of file never moves
-   them. */
-[data-media-body][data-stepping] {
-  display: grid;
-  grid-template-areas: "view view" "previous next";
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-
+/* Previous and next for the message's other attachments. On a narrow screen they float over the
+   attachment's sides at mid-height, on a translucent plate, so the attachment keeps the full
+   width and a video's own controls in its bottom corners stay clear; a swipe also steps there.
+   From the sm width, and on a short landscape screen from the width where the image layout below
+   starts, they stand in the gutters on either side, at the middle of the attachment's height.
+   Only the screen decides, so stepping to another kind of file never moves them. */
 [data-media-body][data-stepping] > [data-media-content] {
-  grid-area: view;
   min-width: 0;
 }
 
-[data-media-step] {
-  display: flex;
-  align-items: center;
-  border-top: 1px solid var(--glass-border-subtle);
-  padding-top: 0.25rem;
-  padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));
-}
+@media (width < 560px), (width < 640px) and (height > 480px) {
+  [data-media-body][data-stepping] {
+    position: relative;
+  }
 
-[data-media-step="previous"] {
-  grid-area: previous;
-  justify-content: flex-start;
-  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
-}
+  [data-media-step] {
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    transform: translateY(-50%);
+  }
 
-[data-media-step="next"] {
-  grid-area: next;
-  justify-content: flex-end;
-  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+  [data-media-step="previous"] {
+    left: max(0.25rem, env(safe-area-inset-left, 0px));
+  }
+
+  [data-media-step="next"] {
+    right: max(0.25rem, env(safe-area-inset-right, 0px));
+  }
+
+  [data-media-step] > button {
+    background: color-mix(in srgb, var(--color-bg-primary) 62%, transparent);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
 }
 
 @media (min-width: 640px), (max-height: 480px) and (min-width: 560px) {
   [data-media-body][data-stepping] {
+    display: grid;
     grid-template-areas: "previous view next";
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: minmax(0, 1fr);
   }
 
+  [data-media-body][data-stepping] > [data-media-content] {
+    grid-area: view;
+  }
+
   [data-media-step] {
-    border-top: 0;
-    padding-top: 0;
-    padding-bottom: 0;
+    display: flex;
+    align-items: center;
   }
 
   [data-media-step="previous"] {
+    grid-area: previous;
+    justify-content: flex-start;
+    padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
     padding-right: 0.5rem;
   }
 
   [data-media-step="next"] {
+    grid-area: next;
+    justify-content: flex-end;
+    padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
     padding-left: 0.5rem;
   }
 }

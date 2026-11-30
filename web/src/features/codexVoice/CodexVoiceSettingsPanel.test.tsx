@@ -79,10 +79,10 @@ it("consumes an Analyst settings destination once and focuses its tab", async ()
   await render(125);
   await vi.waitFor(() => {
     expect(visiblePanel().id).toContain("analyst");
-    expect(document.activeElement?.id).toBe("codex-voice-settings-analyst-tab");
+    expect(document.activeElement?.id).toBe("codex-voice-settings-tab-analyst");
   });
   const notifications = host.querySelector<HTMLButtonElement>(
-    "#codex-voice-settings-notifications-tab",
+    "#codex-voice-settings-tab-notifications",
   )!;
   act(() => notifications.click());
   await render(125, false);

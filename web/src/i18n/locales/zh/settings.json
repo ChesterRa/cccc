@@ -1417,6 +1417,7 @@
     "automaticHelp": "大约每天检查一次，由你决定何时更新。",
     "automaticEnvironment": "环境变量 CCCC_DISABLE_UPDATE_CHECK 已关闭自动检查。",
     "automaticSaveFailed": "无法保存这个设置。",
+    "dismissNoticeFailed": "未能关闭更新提示，请重试。",
     "updateAndRestart": "更新并重启智能体",
     "confirmText": "CCCC 会停止，安装 {{version}}，然后在原地址重新启动；正在运行的智能体会随之重启。CCCC 回来之前这个页面会断开连接，回来后在这里显示结果。",
     "confirmKeep": "CCCC 会停止，安装 {{version}}，然后在原地址重新启动。选「保留智能体」时，CCCC 先下载并检查能否保留；不能保留就不停止 CCCC，也不停止智能体。选「重启智能体」时，正在运行的智能体会随之重启。CCCC 回来之前这个页面会断开连接，回来后在这里显示结果。",

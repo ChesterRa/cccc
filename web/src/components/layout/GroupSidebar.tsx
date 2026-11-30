@@ -45,6 +45,7 @@ import {
   pendingIndicatorSummaryLabel,
 } from "../../features/pendingReplies/indicator";
 import { PendingIndicatorText } from "../../features/pendingReplies/PendingIndicator";
+import { useModalA11y } from "../../hooks/useModalA11y";
 
 export interface GroupSidebarProps {
   connect?: ConnectWorkbench;
@@ -105,7 +106,13 @@ export function GroupSidebar({
   const controlsBusy = useUIStore((state) => state.busy.startsWith("group-"));
   const branding = useBrandingStore((s) => s.branding);
   const logoSrc = resolveThemeAwareLogoUrl(branding.logo_icon_url, isDark);
-  const sidebarRef = useRef<HTMLElement | null>(null);
+  const isSmallScreen = useUIStore((state) => state.isSmallScreen);
+  const drawerOpen = isSmallScreen && isOpen;
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  const { modalRef: sidebarRef } = useModalA11y<HTMLElement>(drawerOpen, onClose, {
+    initialFocusRef: drawerCloseRef,
+    preventReturnScroll: true,
+  });
   const dragStateRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const [isResizing, setIsResizing] = useState(false);
   const archivedSet = useMemo(() => new Set(archivedGroupIds), [archivedGroupIds]);
@@ -195,7 +202,7 @@ export function GroupSidebar({
       document.body.style.setProperty("cursor", "col-resize");
       document.body.style.setProperty("user-select", "none");
     },
-    [isCollapsed, sidebarWidth],
+    [isCollapsed, sidebarRef, sidebarWidth],
   );
 
   const runActionsFor = useCallback(
@@ -336,6 +343,10 @@ export function GroupSidebar({
     <>
       <aside
         ref={sidebarRef}
+        role={drawerOpen ? "dialog" : undefined}
+        aria-modal={drawerOpen || undefined}
+        aria-label={drawerOpen ? t("workingGroups") : undefined}
+        inert={(isSmallScreen && !isOpen) || undefined}
         className={classNames(
           "h-full min-h-0 flex flex-col glass-sidebar",
           "fixed inset-y-0 left-0 z-50 md:relative md:inset-auto md:z-40",
@@ -417,6 +428,7 @@ export function GroupSidebar({
                 </IconButton>
                 {/* Close button - mobile only */}
                 <IconButton
+                  ref={drawerCloseRef}
                   type="button"
                   variant="secondary"
                   size="touch"
@@ -522,7 +534,12 @@ export function GroupSidebar({
                 {t("noGroupsDescription")}
               </div>
               {!readOnly && onCreateGroup && (
-                <Button type="button" className="w-full whitespace-normal" onClick={onCreateGroup}>
+                <Button
+                  type="button"
+                  className="w-full whitespace-normal"
+                  onClick={onCreateGroup}
+                  data-create-first-group
+                >
                   {t("createFirstGroup")}
                 </Button>
               )}
@@ -556,7 +573,7 @@ export function GroupSidebar({
         )}
       </aside>
 
-      <SidebarMobileOverlay open={isOpen} onClose={onClose} />
+      <SidebarMobileOverlay open={drawerOpen} onClose={onClose} />
     </>
   );
 }

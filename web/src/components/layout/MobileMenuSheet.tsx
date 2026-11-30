@@ -73,12 +73,11 @@ export function MobileMenuSheet({
         runtime_status: groupDoc?.runtime_status,
       })
     : null;
-  const sectionCardClass =
-    "rounded-2xl border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] p-2 shadow-sm backdrop-blur-xl";
+  const sectionCardClass = "border-t border-[var(--glass-border-subtle)] px-1 py-2";
   const sectionTitleClass =
     "px-2.5 pb-1 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-text-muted)]";
   const rowButtonClass =
-    "w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-sm transition-all text-[var(--color-text-primary)] hover:bg-black/5 disabled:opacity-45 dark:hover:bg-white/6";
+    "w-full flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors text-[var(--color-text-primary)] hover:bg-black/5 disabled:opacity-45 dark:hover:bg-white/6";
 
   if (!isOpen) return null;
 
@@ -122,7 +121,7 @@ export function MobileMenuSheet({
           <button
             onClick={onClose}
             className={classNames(
-              "p-2 rounded-full transition-colors glass-btn",
+              "h-11 w-11 rounded-lg transition-colors",
               "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]",
             )}
             aria-label={t("closeMenu")}
@@ -139,10 +138,7 @@ export function MobileMenuSheet({
           )}
 
           <button
-            className={classNames(
-              "w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl text-sm font-medium transition-all min-h-[52px] disabled:opacity-50 glass-btn shadow-sm",
-              "text-[var(--color-text-primary)]",
-            )}
+            className={rowButtonClass}
             onClick={() => {
               onClose();
               onOpenSearch();

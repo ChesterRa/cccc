@@ -119,6 +119,7 @@ export function GroupCombobox({
       </PopoverTrigger>
       <PopoverContent
         align="start"
+        data-lcd-floating
         onOpenAutoFocus={(event) => {
           // With no search input, put focus inside cmdk so its arrow-key and
           // Enter handling can run. The list also exposes its active option.

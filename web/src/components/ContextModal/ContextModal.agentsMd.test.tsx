@@ -157,8 +157,14 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
       result: { exists: true, path: "/a/AGENTS.md", content: "Repository rules" },
     });
     await renderModal();
-    const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    expect(host.querySelectorAll('[role="tablist"]')).toHaveLength(1);
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>('[data-context-tabs] [role="tab"]')];
+    expect(host.querySelectorAll('[role="tablist"]')).toHaveLength(2);
+    // Tasks and Backlog are a second, underlined tab list inside the Tasks section.
+    expect(
+      [...host.querySelectorAll('[data-underline-tabs] [role="tab"]')].map(
+        (tab) => tab.textContent,
+      ),
+    ).toEqual(["Tasks", "Backlog"]);
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       "Tasks",
       "AGENTS.md",
@@ -203,7 +209,7 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
 
   it("moves focus with arrows without activating or fetching another section", async () => {
     await renderModal();
-    const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>('[data-context-tabs] [role="tab"]')];
     tabs[0].focus();
     await act(async () =>
       tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),

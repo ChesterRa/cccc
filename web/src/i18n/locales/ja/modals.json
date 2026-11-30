@@ -406,7 +406,7 @@
     "noConstraints": "制約はまだ設定されていません",
     "noCurrentFocus": "現在のフォーカスはまだ設定されていません",
     "noMatchingTasks": "現在のフィルターに一致するタスクはありません",
-    "noTasksYet": "タスクはまだありません",
+    "noTasksYet": "タスクはまだありません。チャットで作業を委任するか、ここで作成できます。",
     "noObjective": "目標はまだ設定されていません",
     "noProjectBrief": "作業サマリーはまだ設定されていません",
     "none": "なし",

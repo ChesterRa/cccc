@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "../../components/ui/button";
+import { UnderlineTabs } from "../../components/ui/underline-tabs";
 import { classNames } from "../../utils/classNames";
 import { Cable, Globe2 } from "lucide-react";
 import { LcdIcon } from "../../components/Icons";
@@ -21,60 +21,30 @@ export function GroupConnectionsPanel(props: {
   return (
     <div className={props.fill ? "flex h-full min-h-0 flex-col gap-3" : "space-y-4"}>
       {!props.invitation && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--glass-border-subtle)] pb-3">
-          <div
-            className="grid w-full grid-cols-2 gap-1 rounded-lg bg-[var(--glass-tab-bg)] p-1 sm:inline-flex sm:w-auto"
-            role="group"
-            aria-label={t("groupConnections.title")}
-            data-connect-mode-switch
-          >
-            {(["account", "direct"] as const).map((option) => (
-              <Button
-                variant="ghost"
-                key={option}
-                type="button"
-                aria-pressed={active === option}
-                aria-label={t(option === "account" ? "direct.account" : "direct.title")}
-                aria-describedby={`${modeId}-${option}`}
-                className={classNames(
-                  "h-auto min-h-11 min-w-0 justify-center gap-2 rounded-md px-3 py-2 text-sm whitespace-normal duration-200 motion-reduce:!transition-none",
-                  active === option
-                    ? "bg-[var(--color-bg-primary)] font-semibold text-[var(--color-text-primary)] shadow-sm"
-                    : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]",
-                )}
-                onClick={() => setMode(option)}
-              >
-                {option === "account" ? (
+        <div className="shrink-0">
+          <UnderlineTabs
+            ariaLabel={t("groupConnections.title")}
+            idBase={modeId}
+            // Only the open mode is mounted, so both tabs control the one content area.
+            tabs={(["account", "direct"] as const).map((option) => ({
+              id: option,
+              panelId: `${modeId}-panel`,
+              label: (
+                <span className="inline-flex items-center gap-2">
                   <LcdIcon
-                    icon={Globe2}
-                    glyph="globe"
+                    icon={option === "account" ? Globe2 : Cable}
+                    glyph={option === "account" ? "globe" : "link"}
                     aria-hidden="true"
                     className="h-4 w-4 shrink-0"
                   />
-                ) : (
-                  <LcdIcon
-                    icon={Cable}
-                    glyph="link"
-                    aria-hidden="true"
-                    className="h-4 w-4 shrink-0"
-                  />
-                )}
-                <span className="min-w-0">
-                  <span className="block">
-                    {t(option === "account" ? "direct.account" : "direct.title")}
-                  </span>
-                  <span id={`${modeId}-${option}`} className="sr-only">
-                    {t(
-                      option === "account"
-                        ? "groupConnections.accountRequirement"
-                        : "groupConnections.directRequirement",
-                    )}
-                  </span>
+                  {t(option === "account" ? "direct.account" : "direct.title")}
                 </span>
-              </Button>
-            ))}
-          </div>
-          <p className="text-sm text-[var(--color-text-secondary)]" aria-hidden="true">
+              ),
+            }))}
+            activeId={active}
+            onChange={(option) => setMode(option as "account" | "direct")}
+          />
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
             {t(
               active === "account"
                 ? "groupConnections.accountRequirement"
@@ -85,8 +55,12 @@ export function GroupConnectionsPanel(props: {
       )}
       <div
         key={active}
-        role="region"
-        aria-label={t(active === "account" ? "direct.account" : "direct.title")}
+        role={props.invitation ? "region" : "tabpanel"}
+        id={`${modeId}-panel`}
+        aria-labelledby={props.invitation ? undefined : `${modeId}-tab-${active}`}
+        aria-label={
+          props.invitation ? t(active === "account" ? "direct.account" : "direct.title") : undefined
+        }
         className={classNames(
           "motion-safe:animate-fade-in motion-reduce:animate-none",
           props.fill ? "scrollbar-hide min-h-0 flex-1 overflow-y-auto" : "",

@@ -63,7 +63,9 @@ export function SegmentedChoice<Value extends string | number>({
             title={option.title}
             disabled={disabled}
             tabIndex={checked || (selected < 0 && index === 0) ? 0 : -1}
-            onClick={() => onChange(option.value)}
+            onClick={() => {
+              if (!checked) onChange(option.value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "ArrowRight" || event.key === "ArrowDown") {
                 event.preventDefault();

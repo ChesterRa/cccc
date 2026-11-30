@@ -27,6 +27,7 @@ import { publishCapabilityChanged } from "../../utils/capabilityEvents";
 import { formatFullTime, formatMessageTimestamp } from "../../utils/time";
 import { HoverTooltip } from "../HoverTooltip";
 import { Button } from "../ui/button";
+import { SegmentedChoice } from "../ui/segmented-choice";
 import {
   Dialog,
   DialogContent,
@@ -1000,10 +1001,14 @@ export function CapabilityCenterWorkspace({
                           />
                         </div>
                         <div className="flex min-w-0 items-center gap-2">
-                          <SegmentedControl
-                            label={t("capabilityCenter.stateFilter")}
+                          <SegmentedChoice
+                            fill={false}
+                            ariaLabel={t("capabilityCenter.stateFilter")}
                             value={scopedStateFilter}
-                            options={localizedStateFilters}
+                            options={localizedStateFilters.map((item) => ({
+                              value: item.id,
+                              label: item.label,
+                            }))}
                             onChange={(value) =>
                               setStateFilter(value as CapabilityCenterStateFilter)
                             }
@@ -1195,42 +1200,6 @@ function Stat({ label, value }: { label: string; value: number }) {
     <div className="min-w-0 rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] px-3 py-2">
       <div className="truncate text-[11px] text-[var(--color-text-muted)]">{label}</div>
       <div className="text-lg font-semibold tabular-nums sm:text-xl">{value}</div>
-    </div>
-  );
-}
-
-function SegmentedControl(props: {
-  label: string;
-  value: string;
-  options: Array<{ id: string; label: string }>;
-  disabled?: boolean;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div className="min-w-0 flex-1 sm:flex-none" aria-label={props.label}>
-      <div
-        className={`flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${props.disabled ? "opacity-50" : ""}`}
-      >
-        <LcdIcon
-          icon={SlidersHorizontal}
-          glyph="sliders-horizontal"
-          size={14}
-          className="ml-1 shrink-0 text-[var(--color-text-muted)]"
-          aria-hidden="true"
-        />
-        {props.options.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            className={`min-h-[34px] shrink-0 rounded-md px-3 text-xs font-medium sm:min-h-[36px] ${props.value === option.id ? "bg-[var(--glass-bg-active)] text-[var(--color-text-primary)]" : "text-[var(--color-text-secondary)] hover:bg-[var(--glass-bg-hover)]"}`}
-            disabled={props.disabled}
-            aria-pressed={props.value === option.id}
-            onClick={() => props.onChange(option.id)}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

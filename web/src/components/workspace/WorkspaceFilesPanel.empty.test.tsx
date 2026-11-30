@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { expect, it } from "vite-plus/test";
-import { click, fetchWorkspaceListing, listing, mount, panel } from "./workspaceFilesTestSupport";
+import {
+  click,
+  fetchWorkspaceListing,
+  listing,
+  mount,
+  panel,
+  render,
+} from "./workspaceFilesTestSupport";
 
 it("shows loading until the empty root listing settles", async () => {
   let finish!: (value: unknown) => void;
@@ -66,6 +73,15 @@ it("keeps loading errors distinct from an empty directory", async () => {
 it("keeps the missing-workspace hint without showing a loading or empty state", async () => {
   await mount({ scopeKey: "", scopeUrl: "" });
   expect(panel().textContent).toContain("Attach a workspace");
+  expect(panel().querySelector("code")?.textContent).toMatch(/^cccc attach \. --group \S+$/);
   expect(panel().querySelector('[role="status"]')).toBeNull();
   expect(fetchWorkspaceListing).not.toHaveBeenCalled();
+});
+
+it("shows the attach command in the phone sheet, which blocks file changes, but not to read-only viewers", async () => {
+  await mount({ scopeKey: "", scopeUrl: "", readOnly: true });
+  expect(panel().querySelector("code")?.textContent).toBe("cccc attach . --group group-1");
+  await render({ scopeKey: "", scopeUrl: "", readOnly: true, showAttachCommand: false });
+  expect(panel().querySelector("code")).toBeNull();
+  expect(panel().textContent).toContain("Attach a workspace");
 });

@@ -165,10 +165,11 @@ export function AppHeader({
       data-app-header
       data-mobile-reading-hidden={mobileReadingHidden || undefined}
       style={
-        mobileReadingOverlay
+        isSmallScreen || mobileReadingOverlay
           ? {
               backgroundColor: "var(--color-bg-primary)",
               backgroundImage: "linear-gradient(var(--color-chat-bg), var(--color-chat-bg))",
+              borderBottom: "1px solid var(--glass-border-subtle)",
             }
           : undefined
       }
@@ -183,9 +184,13 @@ export function AppHeader({
         >
           <IconButton
             type="button"
-            variant="secondary"
+            variant="ghost"
             className="relative -ml-1 h-[44px] w-[44px] text-[var(--color-text-secondary)] md:hidden"
-            onClick={onOpenSidebar}
+            onClick={(event) => {
+              // A tapped button does not always get focus before the drawer opens.
+              event.currentTarget.focus({ preventScroll: true });
+              onOpenSidebar();
+            }}
             data-sidebar-toggle="true"
             label={
               totalPending
@@ -314,7 +319,7 @@ export function AppHeader({
             </div>
             <IconButton
               type="button"
-              variant="secondary"
+              variant="ghost"
               className="shrink-0 max-md:h-[44px] max-md:w-[44px] text-[var(--color-text-secondary)] @min-[760px]/group-header:hidden"
               onClick={onOpenMobileMenu}
               label={t("menu")}

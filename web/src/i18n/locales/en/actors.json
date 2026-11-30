@@ -336,7 +336,7 @@
   "loadingActorNotes": "Loading agent notes…",
   "actorNotesLoadFailed": "Could not load agent notes. Retry before saving or switching.",
   "loadingLastTerminalOutput": "Loading last terminal output…",
-  "noRecentTerminalOutput": "No recent terminal output was captured.",
+  "noRecentTerminalOutput": "No saved terminal output to show.",
   "headlessTraceLiveTrace": "Live trace",
   "headlessTraceWaitingForOutput": "Waiting for output",
   "headlessTraceUpdate": "Update",

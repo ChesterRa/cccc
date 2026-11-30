@@ -110,6 +110,23 @@ function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   });
 }
 
+it("uses a wrapping textarea for the title without allowing newline characters", () => {
+  render();
+  const label = [...host.querySelectorAll("label")].find(
+    (item) => item.querySelector("span")?.textContent === "Title",
+  );
+  const title = label?.querySelector("textarea");
+  expect(title).not.toBeNull();
+  expect(label?.querySelector("input")).toBeNull();
+
+  type(title!, "first line\nsecond line");
+  expect(current?.title).toBe("first line second line");
+
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  title!.dispatchEvent(enter);
+  expect(enter.defaultPrevented).toBe(true);
+});
+
 it("lets long text grow with the editor rather than be dragged over", () => {
   render();
   const fields = [...host.querySelectorAll("label")]
@@ -354,7 +371,7 @@ it("says a save went through when it could not be read back, and saves again onl
 
 it("holds still while saving", () => {
   render({ syncBusy: true, hasTaskUnsaved: true });
-  expect(host.querySelector<HTMLInputElement>("input:not([type])")?.readOnly).toBe(true);
+  expect(host.querySelector<HTMLTextAreaElement>("textarea")?.readOnly).toBe(true);
   expect(itemInput(1).readOnly).toBe(true);
   expect(button("Add item").disabled).toBe(true);
   expect(button("Saving…").disabled).toBe(true);

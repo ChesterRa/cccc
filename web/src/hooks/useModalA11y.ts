@@ -35,7 +35,7 @@ function focusableElements(modal: HTMLElement): HTMLElement[] {
 type BodyStyleSnapshot = { overflow: string; position: string; top: string; width: string };
 
 const modalStack: string[] = [];
-const modalElements = new Map<string, HTMLDivElement>();
+const modalElements = new Map<string, HTMLElement>();
 let bodySnapshot: BodyStyleSnapshot | null = null;
 let lockedScrollY = 0;
 
@@ -108,7 +108,7 @@ function unlockBodyScroll(): void {
  * 2. Focus is trapped inside the top-most modal (Tab/Shift+Tab cycle)
  * 3. Body scroll is locked while any modal is open
  */
-export function useModalA11y(
+export function useModalA11y<ElementType extends HTMLElement = HTMLDivElement>(
   isOpen: boolean,
   onClose: () => void,
   options?: {
@@ -125,7 +125,7 @@ export function useModalA11y(
   const initialFocusRef = options?.initialFocusRef;
   const preventReturnScroll = options?.preventReturnScroll === true;
   const instanceId = useId();
-  const modalRef = useRef<HTMLDivElement>(null);
+  const modalRef = useRef<ElementType>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const openedRef = useRef(false);
   const onCloseRef = useRef(onClose);

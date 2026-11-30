@@ -86,6 +86,42 @@ describe("MessageReferenceSections", () => {
     expect(onOpenTaskRef).toHaveBeenCalledWith(taskRef, event);
   });
 
+  it("lets long task chips shrink instead of forcing horizontal overflow", async () => {
+    const event: LedgerEvent = { id: "event-1", kind: "message" };
+    const taskRef: TaskMessageRef = {
+      kind: "task_ref",
+      task_id: "T001",
+      title: `Tighten the empty states ${"visible ".repeat(20)}`,
+      status: "active",
+    };
+    const renderRefs = (foreignCopy: boolean) =>
+      root.render(
+        <MessageReferenceSections
+          event={event}
+          presentationRefs={[]}
+          voiceDocumentRefs={[]}
+          taskRefs={[taskRef]}
+          taskById={new Map()}
+          foreignCopy={foreignCopy}
+          sectionClassName="reference-section"
+        />,
+      );
+
+    await act(async () => renderRefs(false));
+    const interactive = host.querySelector("button");
+    expect(interactive?.className).toContain("min-w-0");
+    expect(interactive?.className).toContain("max-w-full");
+    expect(interactive?.firstElementChild?.className).toContain("min-w-0");
+    expect(interactive?.firstElementChild?.className).toContain("truncate");
+
+    await act(async () => renderRefs(true));
+    const foreign = host.querySelector("[data-foreign-task-ref]");
+    expect(foreign?.className).toContain("min-w-0");
+    expect(foreign?.className).toContain("max-w-full");
+    expect(foreign?.firstElementChild?.className).toContain("min-w-0");
+    expect(foreign?.firstElementChild?.className).toContain("truncate");
+  });
+
   it("distinguishes repeated presentation references by their position", async () => {
     const event: LedgerEvent = { id: "event-1", kind: "message" };
     const ref: PresentationMessageRef = { kind: "presentation_ref", slot_id: "slot-1" };

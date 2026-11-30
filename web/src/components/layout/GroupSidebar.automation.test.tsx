@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { GroupMeta } from "../../types";
+import { useUIStore } from "../../stores/useUIStore";
 import { GroupSidebar, type GroupSidebarProps } from "./GroupSidebar";
 
 vi.mock("react-i18next", () => ({
@@ -83,6 +84,44 @@ it("uses a viewport-proportional mobile drawer width while keeping the desktop w
     expect(aside.classList.contains("w-[60px]")).toBe(true);
   } finally {
     await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("moves focus into the mobile drawer and returns it to the trigger on Escape", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const trigger = document.createElement("button");
+  document.body.append(trigger, host);
+  const root = createRoot(host);
+  const previousSmallScreen = useUIStore.getState().isSmallScreen;
+  const onClose = vi.fn();
+  try {
+    useUIStore.getState().setSmallScreen(true);
+    await act(async () =>
+      root.render(<GroupSidebar {...sidebar} isOpen={false} onClose={onClose} />),
+    );
+    const drawer = host.querySelector("aside")!;
+    expect(drawer.hasAttribute("inert")).toBe(true);
+    trigger.focus();
+    await act(async () => root.render(<GroupSidebar {...sidebar} onClose={onClose} />));
+    const close = drawer.querySelector<HTMLButtonElement>('[aria-label="closeSidebar"]');
+    await vi.waitFor(() => expect(document.activeElement).toBe(close));
+    expect(drawer.getAttribute("aria-modal")).toBe("true");
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true }),
+    );
+    expect(onClose).toHaveBeenCalledOnce();
+
+    await act(async () =>
+      root.render(<GroupSidebar {...sidebar} isOpen={false} onClose={onClose} />),
+    );
+    expect(document.activeElement).toBe(trigger);
+    expect(drawer.hasAttribute("inert")).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    useUIStore.getState().setSmallScreen(previousSmallScreen);
+    trigger.remove();
     host.remove();
   }
 });
