@@ -12,6 +12,7 @@ mod commands;
 mod dingtalk;
 mod dingtalk_inbound;
 mod dingtalk_outbound;
+mod dingtalk_outbound_attachment;
 mod dingtalk_outbound_media;
 mod dingtalk_outbound_report;
 mod dingtalk_streaming;
