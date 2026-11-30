@@ -71,6 +71,11 @@ impl GroupStore {
         Ok(Self { home })
     }
 
+    /// Open a read-only handle without initializing missing home directories or markers.
+    pub fn open_readonly(home: HomeLayout) -> Self {
+        Self { home }
+    }
+
     pub fn create(&self, title: &str, topic: &str) -> io::Result<GroupDoc> {
         self.create_with_registry(title, topic, |home, meta| {
             Registry::mutate(home, |registry| {

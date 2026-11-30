@@ -192,7 +192,10 @@ pub(super) fn hello_existing(
     }
     let relation = &mut store.relations[position];
     if relation.secret_sha256 != hash(secret)
-        || relation.remote.as_ref().is_some_and(|r| r != remote)
+        || relation
+            .remote
+            .as_ref()
+            .is_some_and(|r| !same_endpoint_identity(r, remote))
         || !current(home, &relation.local)?
     {
         return Err(invalid("Invitation no longer matches this Group pair"));
@@ -211,6 +214,13 @@ pub(super) fn hello_existing(
         relation.state = DirectState::Pending;
     }
     Ok(relation.state.clone())
+}
+
+fn same_endpoint_identity(a: &DirectEndpoint, b: &DirectEndpoint) -> bool {
+    a.instance_id == b.instance_id
+        && a.public_key == b.public_key
+        && a.group_id == b.group_id
+        && a.generation == b.generation
 }
 
 pub(super) fn encode_invitation(invitation: &DirectInvitation) -> io::Result<String> {

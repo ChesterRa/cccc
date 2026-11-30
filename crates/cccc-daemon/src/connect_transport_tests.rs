@@ -1742,6 +1742,7 @@ async fn expired_message_advice_respects_receipt_uncertainty() {
             source_event,
             progress: ConnectDeliveryProgress {
                 needs_receipt: uncertain,
+                last_error: Some("Direct request timed out".into()),
                 ..Default::default()
             },
         };
@@ -1764,13 +1765,22 @@ async fn expired_message_advice_respects_receipt_uncertainty() {
             .expect("final receipt");
         assert_eq!(receipt.data["status"], expected);
         assert_eq!(receipt.data["error"], "delivery window ended");
+        assert_eq!(receipt.data["last_error"], "Direct request timed out");
         let notice = events
             .iter()
             .find(|event| {
                 event.kind == "system.notify" && event.data["context"]["delivery_id"] == id
             })
             .expect("failure notice");
+        assert_eq!(
+            notice.data["context"]["last_error"],
+            "Direct request timed out"
+        );
         let text = notice.data["message"].as_str().expect("notice text");
+        assert!(
+            text.contains("(last attempt: Direct request timed out)"),
+            "{text}"
+        );
         if uncertain {
             assert!(
                 text.contains("The target may have received this message"),

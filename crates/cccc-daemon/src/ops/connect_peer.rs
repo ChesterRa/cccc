@@ -66,10 +66,9 @@ fn external_groups(
         }).collect::<Vec<_>>()
             })
             .unwrap_or_default();
-    for relation in cccc_core::direct::load(home)
-        .map_err(OpError::io)?
-        .relations
-    {
+    let direct_store = cccc_core::direct::load(home).map_err(OpError::io)?;
+    let mut active_direct = Vec::new();
+    for relation in &direct_store.relations {
         if relation.local.group_id == source_group
             && let Some(remote) = &relation.remote
         {
@@ -79,8 +78,39 @@ fn external_groups(
                     || row["group_id"] != remote.group_id
             });
             if cccc_core::direct::binding(home, &remote.instance_id, &relation.id).is_ok() {
-                external.push(json!({"connection_id":relation.id,"instance":cccc_core::direct::instance(remote,&relation.created_at),"group_id":remote.group_id,"title":remote.title,"transport":"direct"}));
+                active_direct.push((relation, remote));
             }
+        }
+    }
+    if !active_direct.is_empty() {
+        let direct_runtime = super::direct::load_runtime(home, direct_store.listener.as_ref());
+        let target_peers: std::collections::HashSet<&str> = active_direct
+            .iter()
+            .map(|(_, remote)| remote.instance_id.as_str())
+            .collect();
+        let direct_outbox = super::direct::load_outbox_summary(home, &target_peers);
+        for (relation, remote) in active_direct {
+            let diag = super::direct::diagnose_relation(
+                home,
+                relation,
+                true,
+                &direct_runtime,
+                &direct_outbox,
+            );
+            external.push(json!({
+                "connection_id": relation.id,
+                "instance": super::direct::connect_instance_json(remote, &relation.created_at, &diag),
+                "group_id": remote.group_id,
+                "title": remote.title,
+                "transport": "direct",
+                "online": diag.online,
+                "health": diag.connect_health,
+                "last_rx_at": diag.last_rx_at,
+                "catalog_fresh": diag.catalog_fresh,
+                "catalog_checked_at": diag.catalog_checked_at,
+                "pending_deliveries": diag.pending_deliveries,
+                "last_error": diag.effective_last_error(),
+            }));
         }
     }
     Ok(external)
@@ -180,6 +210,62 @@ fn cached_catalog(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             next = catalog.groups.last().map(|group| group.group_id.clone());
         }
     }
+    if let Some(connection_id) = binding
+        .group
+        .as_ref()
+        .map(|g| g.id.as_str())
+        .filter(|id| cccc_contracts::direct::is_direct(id))
+    {
+        let direct_store = cccc_core::direct::load(home).map_err(OpError::io)?;
+        if let Some(relation) = direct_store
+            .relations
+            .iter()
+            .find(|r| r.id == connection_id)
+            && let Some(remote) = &relation.remote
+        {
+            let direct_runtime = super::direct::load_runtime(home, direct_store.listener.as_ref());
+            let target_peers = std::collections::HashSet::from([remote.instance_id.as_str()]);
+            let direct_outbox = super::direct::load_outbox_summary(home, &target_peers);
+            let diag = super::direct::diagnose_relation(
+                home,
+                relation,
+                true,
+                &direct_runtime,
+                &direct_outbox,
+            );
+            let instance =
+                super::direct::connect_instance_json(remote, &relation.created_at, &diag);
+            let connection = json!({
+                "connection_id": relation.id,
+                "transport": "direct",
+                "state": relation.state,
+                "online": diag.online,
+                "health": diag.connect_health,
+                "health_state": diag.health_state,
+                "expired": diag.expired,
+                "invitation_expires_at": relation.expires_at,
+                "invitation_expired": diag.invitation_expired,
+                "connected_at": diag.connected_at,
+                "last_rx_at": diag.last_rx_at,
+                "heartbeat_stale": diag.heartbeat_stale,
+                "catalog_fresh": diag.catalog_fresh,
+                "catalog_checked_at": diag.catalog_checked_at,
+                "last_exchange_ok_at": diag.last_exchange_ok_at,
+                "last_exchange_error": diag.last_exchange_error,
+                "pending_deliveries": diag.pending_deliveries,
+                "last_delivery_error": diag.last_delivery_error,
+                "last_delivery_error_at": diag.last_delivery_error_at,
+                "last_error": diag.effective_last_error(),
+            });
+            return object(json!({
+                "instance": instance,
+                "catalog": catalog,
+                "fresh": fresh,
+                "next": next,
+                "connection": connection,
+            }));
+        }
+    }
     object(json!({"instance":binding.remote,"catalog":catalog,"fresh":fresh,"next":next}))
 }
 
@@ -269,7 +355,7 @@ fn catalog(
     }
     let next =
         (eligible.len() > CATALOG_PAGE_GROUPS).then(|| eligible[CATALOG_PAGE_GROUPS - 1].clone());
-    let result = json!({"groups":groups,"next":next});
+    let result = json!({"groups":groups,"next":next,"client_version":env!("CARGO_PKG_VERSION")});
     if serde_json::to_vec(&result).map_err(OpError::invalid)?.len() > MAX_CATALOG_BYTES {
         return Err(OpError::new(
             "connect_catalog_too_large",

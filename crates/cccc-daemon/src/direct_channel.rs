@@ -31,31 +31,112 @@ mod shared_tests;
 #[path = "direct_channel_tests.rs"]
 mod tests;
 type Job = (ConnectPeerRequest, oneshot::Sender<Result<Value, String>>);
-type ConnectionTaskResult = (Option<(String, RetryState)>, Result<(), String>);
+enum TaskOutcome {
+    Dial {
+        id: String,
+        retry: RetryState,
+        result: Result<(), String>,
+    },
+    Accept {
+        id: Option<String>,
+        result: Result<(), String>,
+    },
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub(crate) struct ChannelTelemetry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connected_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_rx_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_tx_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_exchange_ok_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_exchange_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_exchange_error_at: Option<String>,
+}
+
 #[derive(Clone, Default)]
-pub(crate) struct Channels(Arc<Mutex<HashMap<String, mpsc::Sender<Job>>>>);
+pub(crate) struct Channels(
+    pub(super) Arc<Mutex<HashMap<String, mpsc::Sender<Job>>>>,
+    Arc<Mutex<HashMap<String, ChannelTelemetry>>>,
+);
 impl Channels {
+    pub(crate) async fn record_connected(&self, id: &str) {
+        let now = cccc_contracts::utc_now();
+        let mut telemetry = self.1.lock().await;
+        let entry = telemetry.entry(id.to_owned()).or_default();
+        entry.connected_at = Some(now.clone());
+        entry.last_rx_at = Some(now.clone());
+        entry.last_tx_at = Some(now);
+    }
+
+    pub(crate) async fn record_rx(&self, id: &str) {
+        let mut telemetry = self.1.lock().await;
+        telemetry.entry(id.to_owned()).or_default().last_rx_at = Some(cccc_contracts::utc_now());
+    }
+
+    pub(crate) async fn record_tx(&self, id: &str) {
+        let mut telemetry = self.1.lock().await;
+        telemetry.entry(id.to_owned()).or_default().last_tx_at = Some(cccc_contracts::utc_now());
+    }
+
+    pub(crate) async fn record_exchange_ok(&self, id: &str) {
+        let mut telemetry = self.1.lock().await;
+        let entry = telemetry.entry(id.to_owned()).or_default();
+        entry.last_exchange_ok_at = Some(cccc_contracts::utc_now());
+        entry.last_exchange_error = None;
+        entry.last_exchange_error_at = None;
+    }
+
+    pub(crate) async fn record_exchange_error(&self, id: &str, error: &str) {
+        let mut telemetry = self.1.lock().await;
+        let entry = telemetry.entry(id.to_owned()).or_default();
+        entry.last_exchange_error = Some(error.chars().take(512).collect());
+        entry.last_exchange_error_at = Some(cccc_contracts::utc_now());
+    }
+
+    async fn telemetry_snapshot(
+        &self,
+        valid_ids: &std::collections::HashSet<&str>,
+    ) -> HashMap<String, ChannelTelemetry> {
+        let mut telemetry = self.1.lock().await;
+        telemetry.retain(|id, _| valid_ids.contains(id.as_str()));
+        telemetry.clone()
+    }
+
     pub async fn exchange(&self, request: ConnectPeerRequest) -> Result<Value, String> {
         let id = request
             .proof
             .connection_id
             .as_deref()
-            .ok_or("missing direct connection")?;
-        let sender = self
-            .0
-            .lock()
-            .await
-            .get(id)
-            .cloned()
-            .ok_or("Direct peer is offline")?;
-        let (tx, rx) = oneshot::channel();
-        sender
-            .try_send((request, tx))
-            .map_err(|_| "Direct channel is busy or closed")?;
-        tokio::time::timeout(Duration::from_secs(10), rx)
-            .await
-            .map_err(|_| "Direct request timed out")?
-            .map_err(|_| "Direct channel closed")?
+            .ok_or("missing direct connection")?
+            .to_owned();
+        let result = async {
+            let sender = self
+                .0
+                .lock()
+                .await
+                .get(&id)
+                .cloned()
+                .ok_or("Direct peer is offline")?;
+            let (tx, rx) = oneshot::channel();
+            sender
+                .try_send((request, tx))
+                .map_err(|_| "Direct channel is busy or closed")?;
+            tokio::time::timeout(Duration::from_secs(10), rx)
+                .await
+                .map_err(|_| "Direct request timed out")?
+                .map_err(|_| "Direct channel closed")?
+        }
+        .await;
+        if let Err(error) = &result {
+            self.record_exchange_error(&id, error).await;
+        }
+        result
     }
 }
 pub(crate) async fn run(home: HomeLayout, locks: DispatchLocks, channels: Channels) {
@@ -63,7 +144,7 @@ pub(crate) async fn run(home: HomeLayout, locks: DispatchLocks, channels: Channe
     let mut configured = None;
     let mut dialing = HashMap::new();
     let mut retries: HashMap<String, RetryState> = HashMap::new();
-    let mut work: JoinSet<ConnectionTaskResult> = JoinSet::new();
+    let mut work: JoinSet<TaskOutcome> = JoinSet::new();
     let mut errors = serde_json::Map::new();
     let permits = Arc::new(Semaphore::new(64));
     let mut tick = tokio::time::interval(Duration::from_secs(2));
@@ -73,17 +154,27 @@ pub(crate) async fn run(home: HomeLayout, locks: DispatchLocks, channels: Channe
             Some(result)=work.join_next_with_id(), if !work.is_empty() => {
                 let task=result.as_ref().map_or_else(|e|e.id(),|(id,_)|*id);
                 dialing.retain(|_,(id,_)|*id!=task);
-                if let Ok((_,(Some((id,mut retry)),result)))=result {
-                    let awaiting_expired=direct::load(&home).is_ok_and(|store|store.relations.iter().any(|r|r.id==id && r.state==DirectState::Pending && !direct::unexpired(&r.expires_at)));
-                    retry.completed(Instant::now(),result.is_ok(),awaiting_expired);
-                    retries.insert(id.clone(),retry);
-                    match result {Ok(())=>{errors.remove(&id);},Err(error)=>{errors.insert(id,json!(error));}}
+                match result {
+                    Ok((_, TaskOutcome::Dial { id, mut retry, result })) => {
+                        let awaiting_expired=direct::load(&home).is_ok_and(|store|store.relations.iter().any(|r|r.id==id && r.state==DirectState::Pending && !direct::unexpired(&r.expires_at)));
+                        retry.completed(Instant::now(),result.is_ok(),awaiting_expired);
+                        retries.insert(id.clone(),retry);
+                        match result {Ok(())=>{errors.remove(&id);},Err(error)=>{errors.insert(id,json!(error));}}
+                    }
+                    Ok((_, TaskOutcome::Accept { id: Some(id), result })) => {
+                        match result {Ok(())=>{errors.remove(&id);},Err(error)=>{errors.insert(id,json!(error));}}
+                    }
+                    _ => {}
                 }
             }
             incoming=async { match &listener { Some(listener)=>listener.accept().await, None=>std::future::pending().await } } => {
                 if let Ok((stream,_))=incoming && let Ok(permit)=permits.clone().try_acquire_owned() {
                     let home=home.clone(); let locks=locks.clone(); let channels=channels.clone();
-                    work.spawn(async move { let _permit=permit; (None,accept(home,locks,channels,stream).await) });
+                    work.spawn(async move {
+                        let _permit=permit;
+                        let (id, result) = accept(home,locks,channels,stream).await;
+                        TaskOutcome::Accept { id, result }
+                    });
                 }
             }
             _=tick.tick()=> {
@@ -106,16 +197,19 @@ pub(crate) async fn run(home: HomeLayout, locks: DispatchLocks, channels: Channe
                     let handle=work.spawn(async move {
                         let id=relation.id.clone();
                         let result=dial(home,locks,channels,relation,&mut retry).await;
-                        (Some((id,retry)),result)
+                        TaskOutcome::Dial { id, retry, result }
                     });
                     dialing.insert(id,(handle.id(),handle));
                 }
                 dialing.retain(|id,(_,task)| { if keep.contains(id) {true} else {task.abort();false} });
                 retries.retain(|id,_|keep.contains(id));
                 let online={let mut channels=channels.0.lock().await;channels.retain(|_,s|!s.is_closed());channels.keys().cloned().collect::<Vec<_>>()};
-                errors.retain(|id,_|store.relations.iter().any(|r|&r.id==id));
+                let online_set: std::collections::HashSet<&str> = online.iter().map(String::as_str).collect();
+                let valid_ids: std::collections::HashSet<&str> = store.relations.iter().map(|r| r.id.as_str()).collect();
+                errors.retain(|id,_|valid_ids.contains(id.as_str()) && !online_set.contains(id.as_str()));
+                let channel_telemetry = channels.telemetry_snapshot(&valid_ids).await;
                 if store.listener.is_none() && store.relations.is_empty() {continue;}
-                let status=json!({"checked_at":cccc_contracts::utc_now(),"listener":listener.is_some(),"bind":desired,"error":listener_error,"online":online,"errors":errors});
+                let status=json!({"checked_at":cccc_contracts::utc_now(),"listener":listener.is_some(),"bind":desired,"error":listener_error,"online":online,"errors":errors,"channels":channel_telemetry});
                 let _=cccc_core::fs::write_secret_json(&home.root().join("state/connect/direct_status.json"),&status);
             }
         }
@@ -141,6 +235,7 @@ where
         }
         all.insert(id.clone(), sender.clone());
     }
+    channels.record_connected(&id).await;
     let (mut reader, mut writer) = tokio::io::split(stream);
     let (incoming_tx, mut incoming) = mpsc::channel(2);
     let mut tasks = JoinSet::new();
@@ -170,7 +265,11 @@ where
                     let store=direct::load(&home).map_err(|e|e.to_string())?;
                     if store.listener.is_none() && store.relations.iter().any(|r|r.id==id && r.invitation.is_none()) {return Err("Direct listener is disabled".into());}
                     pending.retain(|_,reply|!reply.is_closed());
-                    pulse+=1; if pulse%5==0 {write(&mut writer,&Frame::Ping).await?;}
+                    pulse+=1;
+                    if pulse%5==0 {
+                        write(&mut writer,&Frame::Ping).await?;
+                        channels.record_tx(&id).await;
+                    }
                 }
                 job=jobs.recv()=> {
                     let Some((request,reply))=job else {break;};
@@ -178,14 +277,17 @@ where
                     direct::binding(&home,&peer,&id)?;
                     let request_id=request.proof.request_id.clone();
                     write(&mut writer,&Frame::Request{request:Box::new(request)}).await?;
+                    channels.record_tx(&id).await;
                     pending.insert(request_id,reply);
                 }
                 Some(result)=handlers.join_next(), if !handlers.is_empty()=> {
                     let (request_id,response)=result.map_err(|_|"Direct operation worker failed")?;
                     write(&mut writer,&Frame::Response{id:request_id,response}).await?;
+                    channels.record_tx(&id).await;
                 }
                 frame=incoming.recv()=> {
                     let frame=frame.ok_or("Direct reader stopped")??;
+                    channels.record_rx(&id).await;
                     match frame {
                         Frame::Ping=>{},
                         Frame::Response{id,response}=>{if let Some(reply)=pending.remove(&id) {let _=reply.send(Ok(response));}},

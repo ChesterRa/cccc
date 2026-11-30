@@ -139,11 +139,26 @@ fn invitation_cannot_be_claimed_by_another_peer_or_after_expiry() {
         hello(
             &a,
             &id,
-            &r.invitation.expect("invite").secret,
+            &r.invitation.as_ref().expect("invite").secret,
             &other,
             &other.public_key
         )
         .is_err()
+    );
+    let mut upgraded = r.local.clone();
+    upgraded.client_version = "9.9.9".into();
+    upgraded.name = "Renamed peer".into();
+    upgraded.title = "Renamed group".into();
+    assert_eq!(
+        hello(
+            &a,
+            &id,
+            &r.invitation.expect("invite").secret,
+            &upgraded,
+            &upgraded.public_key
+        )
+        .expect("descriptive metadata updates must not break identity-bound reconnects"),
+        DirectState::Pending
     );
     update(&a, |s| {
         s.relations[0].expires_at = "2000-01-01T00:00:00Z".into();

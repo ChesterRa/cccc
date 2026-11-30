@@ -101,6 +101,28 @@ fn durable_acceptance_reopens_and_conflicting_retries_do_not_change_content() {
 }
 
 #[test]
+fn pending_ids_skips_empty_non_peer_directories_while_keeping_valid_work() {
+    let (_temp, homes, _) = connect_peer::tests::fixture();
+    let home = &homes[0];
+    let first = entry(&homes);
+    let peer = first.work.target().instance_id.clone();
+    let id = first.work.delivery_id().to_owned();
+    reserve(home, &first).expect("reserve first");
+    std::fs::create_dir_all(root(home).join("archive")).expect("empty non-peer dir");
+    assert_eq!(
+        pending_ids(home).expect("empty non-peer dir must not break scheduling"),
+        vec![(peer.clone(), id.clone())]
+    );
+    assert_eq!(
+        pending_ids_for_peer(home, &peer).expect("per-peer enumeration"),
+        vec![id]
+    );
+    let mut second = first;
+    message_mut(&mut second).delivery_id = uuid::Uuid::new_v4().to_string();
+    reserve(home, &second).expect("reserve still succeeds alongside empty non-peer dir");
+}
+
+#[test]
 fn admission_bounds_pending_work_and_rejects_previous_device_binding() {
     let (_temp, homes, _) = connect_peer::tests::fixture();
     let base = entry(&homes);

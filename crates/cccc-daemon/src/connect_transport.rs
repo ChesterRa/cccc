@@ -217,6 +217,7 @@ pub(crate) async fn refresh_catalog_scoped(
     let mut groups = Vec::new();
     let mut after = None;
     let mut group_ids = HashSet::new();
+    let mut remote_client_version = None;
     for _ in 0..MAX_CATALOG_PAGES {
         let response = exchange(
             home,
@@ -240,6 +241,10 @@ pub(crate) async fn refresh_catalog_scoped(
         }
         let page: ConnectCatalogPage = serde_json::from_value(response["result"].clone())
             .map_err(|_| "invalid peer catalog")?;
+        if remote_client_version.is_none() {
+            remote_client_version =
+                connect_catalog::sanitize_client_version(page.client_version.as_deref());
+        }
         if page.groups.len() > 64 {
             return Err("peer catalog page exceeded 64 Groups".into());
         }
@@ -272,6 +277,7 @@ pub(crate) async fn refresh_catalog_scoped(
                     remote_instance_id: binding.remote.instance_id,
                     remote_device_id: binding.remote.device_id,
                     remote_origin: origin.into(),
+                    remote_client_version,
                     checked_at: cccc_contracts::utc_now(),
                     groups,
                 },
@@ -321,10 +327,10 @@ async fn exchange(
     operation: ConnectPeerOperation,
     maximum: usize,
 ) -> Result<serde_json::Value, String> {
-    if binding
+    if let Some(group) = binding
         .group
         .as_ref()
-        .is_some_and(|g| cccc_contracts::direct::is_direct(&g.id))
+        .filter(|g| cccc_contracts::direct::is_direct(&g.id))
     {
         let envelope = connect_peer::sign_request(home, &binding.remote.instance_id, operation)?;
         let response = client.direct.exchange(envelope.clone()).await?;
@@ -333,12 +339,41 @@ async fn exchange(
             .len()
             > maximum
         {
-            return Err("Direct response exceeded its size limit".into());
+            let err = "Direct response exceeded its size limit";
+            client.direct.record_exchange_error(&group.id, err).await;
+            return Err(err.into());
         }
-        let response: ConnectPeerResponse =
-            serde_json::from_value(response["result"]["response"].clone())
-                .map_err(|_| "Direct peer rejected the request")?;
-        connect_peer::verify_response(home, &envelope, &response)?;
+        let parsed: Result<ConnectPeerResponse, _> =
+            serde_json::from_value(response["result"]["response"].clone());
+        let response = match parsed {
+            Ok(value) => value,
+            Err(_) => {
+                let remote_message = response["error"]["message"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let err = match remote_message {
+                    Some(msg) => format!("Direct peer rejected the request: {msg}"),
+                    None => "Direct peer rejected the request".to_owned(),
+                };
+                client.direct.record_exchange_error(&group.id, &err).await;
+                return Err(err);
+            }
+        };
+        if let Err(err) = connect_peer::verify_response(home, &envelope, &response) {
+            client.direct.record_exchange_error(&group.id, &err).await;
+            return Err(err);
+        }
+        if response.result["ok"] == true {
+            client.direct.record_exchange_ok(&group.id).await;
+        } else {
+            let err = response.result["error"]["message"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Direct peer returned an error");
+            client.direct.record_exchange_error(&group.id, err).await;
+        }
         return Ok(response.result);
     }
     let origin = binding

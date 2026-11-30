@@ -100,6 +100,7 @@ async fn connect_tools_use_local_actor_context_and_canonical_queue_through_ipc()
             remote_instance_id: remote.peer_id.clone(),
             remote_device_id: "device-1".into(),
             remote_origin: "https://instance-1.example.invalid".into(),
+            remote_client_version: None,
             checked_at: now.to_rfc3339(),
             groups: vec![
                 ConnectGroup {

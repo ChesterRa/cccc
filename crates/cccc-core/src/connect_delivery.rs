@@ -12,6 +12,10 @@ pub const REPLY_SECONDS: i64 = 7 * 24 * 60 * 60;
 pub const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
 pub const MAX_PENDING: usize = 1024;
 pub const MAX_PENDING_PER_PEER: usize = 128;
+
+pub fn retry_backoff_seconds(attempts: u32) -> i64 {
+    (5_i64 << attempts.saturating_sub(1).min(4)).min(60)
+}
 const MAX_PENDING_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_PENDING_PEER_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_RECORD_BYTES: u64 = 512 * 1024;
@@ -306,6 +310,37 @@ pub fn pending_ids(home: &HomeLayout) -> io::Result<Vec<(String, String)>> {
             path(home, &peer, id)?;
             ids.push((peer.clone(), id.into()));
         }
+    }
+    ids.sort();
+    Ok(ids)
+}
+
+/// Enumerate pending delivery IDs for a single peer without touching other peer directories.
+pub fn pending_ids_for_peer(home: &HomeLayout, peer: &str) -> io::Result<Vec<String>> {
+    if !(16..=128).contains(&peer.len()) || !peer.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid delivery identity",
+        ));
+    }
+    let dir = root(home).join(peer);
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(value) => value,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut ids = Vec::new();
+    for file in entries {
+        let file = file?;
+        if !file.file_type()?.is_file() {
+            continue;
+        }
+        let name = file.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix(".json") else {
+            continue;
+        };
+        path(home, peer, id)?;
+        ids.push(id.into());
     }
     ids.sort();
     Ok(ids)
