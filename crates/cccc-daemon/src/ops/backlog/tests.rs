@@ -236,6 +236,12 @@ fn promote_uses_contexts_normalized_retry_key_for_source_checks_and_replay() {
         .expect("same normalized key replays completed task");
     assert_eq!(replay["task_id"], promoted["task_id"]);
     assert_eq!(replay["reused"], true);
+    // A retry whose title was edited in the form since still opens the same task.
+    let edited = f
+        .call("backlog_promote", json!({"path":"BACKLOG.md","entry":{"id":first["entry_id"]},"if_file_sha256":first["sha256"],"task":{"title":"Work, renamed","client_request_id":"iteration"}}))
+        .expect("an edited title replays the same promotion");
+    assert_eq!(edited["task_id"], promoted["task_id"]);
+    assert_eq!(edited["reused"], true);
 
     let second = f
         .call(

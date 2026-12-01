@@ -705,6 +705,15 @@ fn set_foreman(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .expect("the target is visible");
     let previous_foreman_id = &group.actors[first].id;
     let changed = first != target;
+    // A member on a retired runtime cannot start, so the Group would run without its Foreman.
+    // Keeping the current Foreman stays allowed, so such a Group can still be given another.
+    if changed
+        && let Some(retired) =
+            super::actor_runtime::retirement(home, &group.group_id, &group.actors[target])
+                .map_err(OpError::io)?
+    {
+        return Err(retired.into());
+    }
     if changed {
         let store = store(home)?;
         let path = store.ledger_path(&group.group_id).map_err(OpError::io)?;

@@ -4639,7 +4639,9 @@ daemon rolls back the roster change.
 
 `group_not_stopped` means the Group is not stopped or its runtimes cannot be
 confirmed stopped. `invalid_foreman_target` means the ID does not identify a
-visible member. Non-user callers receive `permission_denied`.
+visible member. A new Foreman whose runtime is retired fails with
+`runtime_retired`; choosing the current Foreman stays allowed. Non-user callers
+receive `permission_denied`.
 
 ### 8.4 Actors
 
@@ -7927,7 +7929,8 @@ creates the task through existing Context semantics. It stores
 `source:{scope_key,path,entry_id}` only on the task, never a private task ID in
 the Markdown. `client_request_id` is passed through for task-create retry
 identity, including tasks already completed; a token for another source is
-rejected. Reusing an unfinished same-source task is deduplication, not a
+rejected. A retry under the token of the same source reuses its task even when
+the title was edited since. Reusing an unfinished same-source task is deduplication, not a
 substitute for the retry token. A missing ID can have been saved even when task
 creation later fails. Callers MUST reload before retrying an unknown result.
 

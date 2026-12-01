@@ -1722,12 +1722,14 @@ export function AppModals({
         onSaveBasics={handleSaveEditActorBasics}
         onSetForeman={editingRosterActor ? handleSetEditActorForeman : undefined}
         setForemanBlockedReason={
-          groupDoc?.group_id === selectedGroupId &&
-          groupDoc?.state === "stopped" &&
-          groupDoc.running === false &&
-          membersSeenStopped
-            ? undefined
-            : t("actors:setForemanStopFirst")
+          editingRosterActor?.runtime_retired
+            ? t("common:daemonErrors.runtime_retired")
+            : groupDoc?.group_id === selectedGroupId &&
+                groupDoc?.state === "stopped" &&
+                groupDoc.running === false &&
+                membersSeenStopped
+              ? undefined
+              : t("actors:setForemanStopFirst")
         }
         linkedProfileId={String(editingActor?.profile_id || "") || undefined}
         linkedProfileScope={

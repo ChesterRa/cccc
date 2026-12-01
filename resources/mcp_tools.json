@@ -2555,7 +2555,7 @@
         },
         "client_request_id": {
           "type": "string",
-          "description": "Create only. Your own id for this task. Creating again with the same id returns the task you already created instead of a second one, so a retry is safe."
+          "description": "Create only. Your own id for this task. Creating again with the same id and the title you first gave returns the task you already created instead of a second one, so a retry is safe; the same id with another title fails, so give each new task its own id."
         },
         "parent_ref": {
           "type": "string",

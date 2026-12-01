@@ -42,6 +42,12 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             "client_request_id already belongs to a different task source",
         ));
     }
+    // A retry of this promotion opens its task even if the title was edited in the form since.
+    // Context compares a retry's title with the task's first one, so the check below runs
+    // without it; the title only matters to a task not created yet.
+    if replay.is_some() {
+        operation.remove("title");
+    }
     let mut context_request = request.clone();
     context_request.op = "context_sync".into();
     context_request

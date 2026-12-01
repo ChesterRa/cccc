@@ -1,5 +1,6 @@
 use cccc_contracts::utc_now;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::io;
 
 use super::model::ContextDoc;
@@ -7,6 +8,10 @@ use super::model::ContextDoc;
 const TASK_STATUSES: &[&str] = &["planned", "active", "done", "archived"];
 const TASK_TYPES: &[&str] = &["free", "standard", "optimization"];
 const WAITING_ON: &[&str] = &["none", "user", "actor", "external"];
+/// The digest of the title a task was created with under a `client_request_id`. A retry is
+/// compared with it rather than with the title, which can be edited later; a digest keeps no
+/// copy of the first title once the task is renamed.
+const REQUEST_TITLE_SHA256: &str = "client_request_title_sha256";
 
 /// The task a `task.create` names: the one it created, or the one the same
 /// caller already created under the same `client_request_id` (`replayed`).
@@ -21,10 +26,26 @@ pub(super) fn create(
     by: &str,
 ) -> io::Result<CreatedTask> {
     let client_request_id = nullable_id(op, "client_request_id")?;
-    if let Some(task_id) = client_request_id
-        .as_deref()
-        .and_then(|request_id| requested_task(doc, request_id, by))
+    if let Some(request_id) = client_request_id.as_deref()
+        && let Some(task) = requested(doc, request_id, by)
     {
+        let task_id = task
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        // A retry repeats its title. Another title means the id was reused for a new task,
+        // and answering with the old one would let the caller go on to edit the wrong task.
+        if !repeats_request(task, op)? {
+            let title = task.get("title").and_then(Value::as_str).unwrap_or("");
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "client_request_id {request_id} already names {task_id} (\"{title}\"); \
+                     give a new task its own client_request_id"
+                ),
+            ));
+        }
         return Ok(CreatedTask {
             task_id,
             replayed: true,
@@ -65,6 +86,7 @@ pub(super) fn create(
         "blocked_by_refs",
         "ever_executed",
         "open_blocked_by",
+        REQUEST_TITLE_SHA256,
     ] {
         task.remove(key);
     }
@@ -75,7 +97,7 @@ pub(super) fn create(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "task number exhausted"))?;
     let task_id = format!("T{number:03}");
     task.insert("id".into(), Value::String(task_id.clone()));
-    task.insert("title".into(), Value::String(title));
+    task.insert("title".into(), Value::String(title.clone()));
     task.insert("status".into(), Value::String(status.into()));
     mark_executed(&mut task);
     task.insert("task_type".into(), Value::String(task_type.into()));
@@ -86,10 +108,15 @@ pub(super) fn create(
     if let Some(value) = blocked_by {
         task.insert("blocked_by".into(), value);
     }
-    match client_request_id {
-        Some(request_id) => task.insert("client_request_id".into(), Value::String(request_id)),
-        None => task.remove("client_request_id"),
-    };
+    if let Some(request_id) = client_request_id {
+        task.insert("client_request_id".into(), Value::String(request_id));
+        task.insert(
+            REQUEST_TITLE_SHA256.into(),
+            Value::String(title_sha256(&title)),
+        );
+    } else {
+        task.remove("client_request_id");
+    }
     if let Some(value) = waiting_on {
         task.insert("waiting_on".into(), Value::String(value.into()));
     }
@@ -104,17 +131,43 @@ pub(super) fn create(
     })
 }
 
+fn title_sha256(title: &str) -> String {
+    format!("{:x}", Sha256::digest(title.trim().as_bytes()))
+}
+
+/// Whether a create repeats the one that made `task`: the same title, both trimmed, as the
+/// task was created with. A task created before that title was kept is compared with its
+/// current title. A create that leaves the title out repeats any; one that gives a title
+/// must give a valid one.
+fn repeats_request(task: &Map<String, Value>, op: &Map<String, Value>) -> io::Result<bool> {
+    if !op.contains_key("title") {
+        return Ok(true);
+    }
+    let title = required(op, "title")?;
+    let repeats = match task.get(REQUEST_TITLE_SHA256).and_then(Value::as_str) {
+        Some(first) => title_sha256(title) == first,
+        None => Some(title.trim()) == task.get("title").and_then(Value::as_str).map(str::trim),
+    };
+    Ok(repeats)
+}
+
 /// The task `by` created under `client_request_id`, if any.
-fn requested_task(doc: &ContextDoc, request_id: &str, by: &str) -> Option<String> {
+fn requested<'a>(
+    doc: &'a ContextDoc,
+    request_id: &str,
+    by: &str,
+) -> Option<&'a Map<String, Value>> {
     if request_id.is_empty() {
         return None;
     }
-    doc.tasks
-        .iter()
-        .find(|task| {
-            task.get("client_request_id").and_then(Value::as_str) == Some(request_id)
-                && task.get("created_by").and_then(Value::as_str) == Some(by)
-        })
+    doc.tasks.iter().find(|task| {
+        task.get("client_request_id").and_then(Value::as_str) == Some(request_id)
+            && task.get("created_by").and_then(Value::as_str) == Some(by)
+    })
+}
+
+fn requested_task(doc: &ContextDoc, request_id: &str, by: &str) -> Option<String> {
+    requested(doc, request_id, by)
         .and_then(|task| task.get("id").and_then(Value::as_str))
         .map(str::to_owned)
 }
@@ -421,6 +474,93 @@ mod tests {
 
     fn operation(value: Value) -> Map<String, Value> {
         value.as_object().cloned().expect("operation")
+    }
+
+    #[test]
+    fn a_reused_request_id_with_another_title_is_refused() {
+        let mut doc = ContextDoc::default();
+        let first =
+            operation(json!({"op":"task.create","title":"Ship notes","client_request_id":"r1"}));
+        assert!(
+            !create(&mut doc, &first, "claude-1")
+                .expect("create")
+                .replayed
+        );
+        // A retry, title spacing aside, answers with the same task.
+        let retry =
+            operation(json!({"op":"task.create","title":" Ship notes ","client_request_id":"r1"}));
+        let replayed = create(&mut doc, &retry, "claude-1").expect("retry");
+        assert!(replayed.replayed);
+        assert_eq!(replayed.task_id, "T001");
+        let reused =
+            operation(json!({"op":"task.create","title":"Other work","client_request_id":"r1"}));
+        let Err(error) = create(&mut doc, &reused, "claude-1") else {
+            panic!("another title must be refused");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("T001"), "{error}");
+        // Another caller's id is its own.
+        assert!(
+            !create(&mut doc, &reused, "codex-1")
+                .expect("other caller")
+                .replayed
+        );
+        assert_eq!(doc.tasks.len(), 2);
+    }
+
+    #[test]
+    fn a_retry_is_compared_with_the_title_the_task_was_created_with() {
+        let mut doc = ContextDoc::default();
+        let first = operation(json!({"op":"task.create","title":"Ship notes",
+            "client_request_id":"r1","client_request_title_sha256":"forged"}));
+        create(&mut doc, &first, "claude-1").expect("create");
+        assert_eq!(
+            doc.tasks[0][REQUEST_TITLE_SHA256],
+            json!(title_sha256("Ship notes"))
+        );
+        update(
+            &mut doc,
+            &operation(json!({"op":"task.update","task_id":"T001","title":"Ship the notes"})),
+        )
+        .expect("rename");
+        // The retry repeats the request, not the task's title since.
+        assert!(
+            create(&mut doc, &first, "claude-1")
+                .expect("retry after a rename")
+                .replayed
+        );
+        let renamed = operation(
+            json!({"op":"task.create","title":"Ship the notes","client_request_id":"r1"}),
+        );
+        assert!(create(&mut doc, &renamed, "claude-1").is_err());
+        // A task created before first titles were kept goes by its current title.
+        doc.tasks[0].remove(REQUEST_TITLE_SHA256);
+        assert!(
+            create(&mut doc, &renamed, "claude-1")
+                .expect("current title")
+                .replayed
+        );
+        assert!(create(&mut doc, &first, "claude-1").is_err());
+        // A retry may leave the title out, but a title it gives must be one.
+        let untitled = operation(json!({"op":"task.create","client_request_id":"r1"}));
+        assert!(
+            create(&mut doc, &untitled, "claude-1")
+                .expect("no title")
+                .replayed
+        );
+        let null_title =
+            operation(json!({"op":"task.create","title":null,"client_request_id":"r1"}));
+        let Err(error) = create(&mut doc, &null_title, "claude-1") else {
+            panic!("a null title must be refused");
+        };
+        assert_eq!(error.to_string(), "title is required");
+        // Only a create with a client_request_id keeps a digest.
+        let plain = operation(
+            json!({"op":"task.create","title":"Plain","client_request_title_sha256":"forged"}),
+        );
+        create(&mut doc, &plain, "claude-1").expect("plain create");
+        assert!(!doc.tasks[1].contains_key(REQUEST_TITLE_SHA256));
+        assert_eq!(doc.tasks.len(), 2);
     }
 
     #[test]

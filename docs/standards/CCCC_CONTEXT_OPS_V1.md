@@ -232,11 +232,17 @@ Rules:
   ID from authoritative task reads, or from the operation's change entry
   (`task_id`, see §6), rather than infer it from the current task count.
 - If `parent_id` is provided, the parent task MUST exist.
-- `client_request_id` is the caller's own id for the task and is stored on it.
-  If the same caller (`by`) already created a task with that `client_request_id`,
-  the operation creates nothing and its change entry names the existing task
-  with `replayed: true`. The operation's other fields are not compared or
-  applied. A deleted task no longer reserves its `client_request_id`.
+- `client_request_id` is the caller's own id for the task and is stored on it,
+  with `client_request_title_sha256`, the SHA-256 of the trimmed title the task
+  was created with; the daemon writes that field and drops one supplied in the
+  operation. If the same caller (`by`) already created a task with that
+  `client_request_id`, the operation creates nothing and its change entry names
+  the existing task with `replayed: true`. A `title`, when given, must be a
+  nonempty string and the one the task was created with, both trimmed, or, for
+  a task created before that digest was stored, its current title. A different
+  title rejects the batch as `invalid_args`, because the id was reused for
+  another task. The operation's other fields are not compared or applied. A
+  deleted task no longer reserves its `client_request_id`.
 - `parent_ref` names the parent by the `client_request_id` of a task the same
   caller created, earlier in the same batch or before it. It MUST NOT be
   combined with `parent_id`. Each `blocked_by_refs` entry is resolved the same

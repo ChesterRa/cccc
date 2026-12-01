@@ -656,6 +656,44 @@ fn set_foreman_requires_a_stopped_group_and_a_user_selected_visible_member() {
 }
 
 #[test]
+fn set_foreman_refuses_a_new_foreman_on_a_retired_runtime() {
+    let (_temp, home, mut group, path) = role_inbox_fixture();
+    let group_id = group.group_id.clone();
+    let store = GroupStore::new(home.clone()).expect("store");
+    // CCCC no longer starts Cursor; the Foreman and peer1 both still name it.
+    for actor in group.actors.iter_mut().filter(|actor| actor.id != "sender") {
+        actor.runtime = cccc_contracts::ActorRuntime::Cursor;
+    }
+    store.save(&group).expect("save retired runtimes");
+    let set = |actor_id: &str| {
+        call_raw(
+            &home,
+            "group_set_foreman",
+            json!({"group_id":group_id,"actor_id":actor_id,"by":"user"}),
+        )
+    };
+    // A running Group is refused for that first, whoever is chosen.
+    let running = set("peer1");
+    assert_eq!(running.error.expect("running").code, "group_not_stopped");
+    call(
+        &home,
+        "group_stop",
+        json!({"group_id":group_id,"by":"user"}),
+    );
+    let snapshot = store.load(&group_id).expect("stopped group");
+    let before = std::fs::read(&path).expect("ledger before");
+    let refused = set("peer1");
+    assert_eq!(refused.error.expect("refused").code, "runtime_retired");
+    assert_eq!(store.load(&group_id).expect("unchanged roster"), snapshot);
+    assert_eq!(std::fs::read(&path).expect("ledger after"), before);
+    // The Group keeps its Foreman, and can still be given one that starts.
+    assert_eq!(set("lead").result["changed"], false);
+    let changed = set("sender");
+    assert!(changed.ok, "{:?}", changed.error);
+    assert_eq!(changed.result["foreman_id"], "sender");
+}
+
+#[test]
 fn set_foreman_waits_for_a_disabled_member_whose_terminal_is_running() {
     let (temp, home, group, _) = role_inbox_fixture();
     let group_id = &group.group_id;
