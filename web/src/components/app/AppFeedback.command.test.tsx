@@ -92,6 +92,11 @@ describe("an error that names a command to run", () => {
     expect(alert().querySelector("[data-command-error]")).toBeNull();
     expect(alert().querySelector("details")).toBeNull();
     expect(alert().textContent).toBe("daemon unavailable×");
+
+    // A command quoted in some other error is part of its message, not a fix to copy.
+    await render("Stop it with `cccc daemon stop --keep-agents` first.");
+    expect(alert().querySelector("[data-command-error]")).toBeNull();
+    expect(alert().textContent).toBe("Stop it with cccc daemon stop --keep-agents first.×");
   });
 
   it("stays on screen until dismissed, while a plain error still clears by itself", async () => {

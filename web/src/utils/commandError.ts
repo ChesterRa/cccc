@@ -1,24 +1,30 @@
-/** An error that tells the user to run a CCCC command, with the command it names. */
+/** Signs Antigravity's ACP mode in; run in a terminal on the computer that runs CCCC. */
+export const ANTIGRAVITY_ACP_LOGIN = "cccc setup --runtime antigravity --runtime-mode acp --login";
+
+/** An error CCCC knows the fix for, and the command that fixes it. */
 export type CommandError = {
-  /** The command exactly as the error quotes it. */
+  /** The command as CCCC knows it, not as the message happens to word it. */
   command: string;
-  /** Which fix the command is, when CCCC can say more than "run this". */
-  kind: "antigravity_acp_login" | "command";
+  kind: "antigravity_acp_login";
 };
 
 /**
- * The CCCC command an error message asks the user to run, if it quotes one in backticks, as
- * daemon errors do: "... Complete separate ACP login with `cccc setup ... --login`. ...".
- * Only a `cccc` command counts; other quoted text, such as an ID or a path, is not something to
- * copy into a terminal.
+ * The daemon's words when an Antigravity ACP session does not open, for any reason, worded in
+ * crates/cccc-daemon/src/ops/codex_voice_analyst/antigravity.rs.
+ */
+const ANTIGRAVITY_ACP_SESSION_FAILED =
+  "Antigravity ACP session initialization failed. " +
+  `Complete separate ACP login with \`${ANTIGRAVITY_ACP_LOGIN}\`.`;
+
+/**
+ * The fix for an error CCCC recognises by the daemon's own words for it. Other errors get no
+ * command to copy: an error can give several commands to run in order, and one picked out
+ * alone loses that order; an error's text may also not be CCCC's own.
  */
 export function commandInError(message: string): CommandError | null {
-  const quoted = /`(cccc(?:\s+[^`]+)?)`/.exec(String(message || ""));
-  const command = quoted?.[1].replace(/\s+/g, " ").trim();
-  if (!command || command === "cccc") return null;
-  const acpLogin = /antigravity/i.test(message) && /--runtime-mode acp\b/.test(command);
-  return {
-    command,
-    kind: acpLogin && /--login\b/.test(command) ? "antigravity_acp_login" : "command",
-  };
+  const text = String(message || "");
+  if (text.includes(ANTIGRAVITY_ACP_SESSION_FAILED)) {
+    return { command: ANTIGRAVITY_ACP_LOGIN, kind: "antigravity_acp_login" };
+  }
+  return null;
 }

@@ -53,8 +53,7 @@
   "disconnected": "已断开",
   "dismissError": "关闭错误提示",
   "commandError": {
-    "antigravityAcpLogin": "Antigravity 的 ACP 模式还没有登录。请在运行 CCCC 的那台电脑的终端里运行下面的命令，在它打开的浏览器里完成登录，然后重试。",
-    "generic": "需要先运行一条命令。请在运行 CCCC 的那台电脑的终端里运行它，然后重试。",
+    "antigravityAcpLogin": "Antigravity 的 ACP 会话没能打开。如果需要登录，请在运行 CCCC 的那台电脑的终端里运行下面的命令，完成登录后重试。",
     "copy": "复制命令",
     "copied": "已复制",
     "copyFailed": "复制失败",

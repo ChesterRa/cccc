@@ -53,8 +53,7 @@
   "disconnected": "Disconnected",
   "dismissError": "Dismiss error",
   "commandError": {
-    "antigravityAcpLogin": "Antigravity's ACP mode is not signed in yet. Run this command in a terminal on the computer that runs CCCC, finish the sign-in in the browser it opens, then try again.",
-    "generic": "This needs a command first. Run it in a terminal on the computer that runs CCCC, then try again.",
+    "antigravityAcpLogin": "Antigravity's ACP session could not be opened. If it needs signing in, run this command in a terminal on the computer that runs CCCC, complete the sign-in, then try again.",
     "copy": "Copy command",
     "copied": "Copied",
     "copyFailed": "Copy failed",
