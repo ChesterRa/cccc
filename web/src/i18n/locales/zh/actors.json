@@ -8,6 +8,16 @@
   "stuck": "卡住了",
   "stopped": "已停止",
   "statusUnknown": "状态未知",
+  "terminalReported": {
+    "idle": "终端报告空闲",
+    "working": "终端报告正在工作",
+    "done": "终端报告工作完成",
+    "blocked": "终端报告正在等待输入",
+    "error": "终端报告出错",
+    "permission": "终端报告正在等待授权",
+    "question": "终端报告正在等待回答",
+    "auth": "终端报告正在等待登录"
+  },
   "custom": "自定义",
   "noAgentStateYet": "暂无智能体状态",
   "agentState": "智能体状态",

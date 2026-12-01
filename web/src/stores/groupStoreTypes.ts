@@ -116,6 +116,7 @@ export interface GroupState {
       running?: boolean;
       effective_working_state?: string;
       effective_working_reason?: string;
+      terminal_program_status?: Actor["terminal_program_status"];
       effective_working_updated_at?: string | null;
       effective_active_task_id?: string | null;
       runtime_session_status?: string | null;
@@ -124,6 +125,7 @@ export interface GroupState {
       runtime_observation_error?: string;
     }>,
     groupId: string,
+    terminalProgramOnly?: boolean,
   ) => void;
   setGroupContext: (ctx: GroupContext | null) => void;
   setGroupSettings: (settings: GroupSettings | null) => void;

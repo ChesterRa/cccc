@@ -1,5 +1,6 @@
 use crate::RuntimeError;
 use crate::output::{HistoryPage, OutputBuffer};
+use crate::terminal_program_status::TerminalProgramObservation;
 use crate::terminal_snapshot::TerminalStateMirror;
 use crate::transcript_archive::{HistoryConfig, TranscriptArchive};
 use std::sync::{Arc, Mutex, TryLockError};
@@ -83,6 +84,7 @@ impl SessionHistory {
         let (changes, _) = watch::channel(OutputState {
             end_cursor: cursor,
             closed: false,
+            program_status: TerminalProgramObservation::default(),
         });
         Ok(Self {
             state: Arc::new(Mutex::new(SessionHistoryState {
@@ -142,9 +144,11 @@ impl SessionHistory {
         if result.is_err() {
             state.archive_writable = false;
         }
-        self.changes.send_replace(OutputState {
-            end_cursor,
-            closed: false,
+        self.changes.send_modify(|output| {
+            output.end_cursor = end_cursor;
+            output
+                .program_status
+                .update(state.terminal.program_report());
         });
         Ok(HistoryPush {
             terminal_responses: responses,
@@ -269,11 +273,16 @@ impl SessionHistory {
     pub(crate) fn seal_output(&self) -> Result<(), RuntimeError> {
         let mut state = self.state.lock().map_err(|_| RuntimeError::Poisoned)?;
         state.accepting_output = false;
-        self.changes.send_replace(OutputState {
-            end_cursor: state.output.end_cursor(),
-            closed: true,
+        self.changes.send_modify(|output| {
+            output.end_cursor = state.output.end_cursor();
+            output.closed = true;
+            output.program_status.update(None);
         });
         Ok(())
+    }
+
+    pub(crate) fn observe_program_status(&self) -> TerminalProgramObservation {
+        self.changes.borrow().program_status
     }
 
     /// When the process last wrote to its terminal, or `None` before its first

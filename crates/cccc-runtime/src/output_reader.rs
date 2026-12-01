@@ -241,16 +241,33 @@ mod tests {
         let reader = OutputReader::start(
             "terminal-response-reader".into(),
             Box::new(ChunkReader {
-                chunks: VecDeque::from([b"\x1b[5;10H\x1b[6".to_vec(), b"n".to_vec()]),
+                chunks: VecDeque::from([
+                    b"\x1b[5;10H\x1b[6".to_vec(),
+                    b"n\x1b]7501;?\x1b".to_vec(),
+                    b"\\\x1b]7501;state=blocked:kind=auth\x07".to_vec(),
+                ]),
             }),
-            history,
+            history.clone(),
             shared_writer(&written, false),
             Arc::new(Mutex::new(())),
         )
         .expect("reader");
 
         assert!(reader.finish().expect("finish"));
-        assert_eq!(*written.lock().expect("written"), b"\x1b[5;10R");
+        assert_eq!(
+            *written.lock().expect("written"),
+            [
+                b"\x1b[5;10R".as_slice(),
+                crate::terminal_program_status::QUERY_REPLY,
+            ]
+            .concat(),
+        );
+        let observation = history.observe_program_status();
+        assert_eq!(observation.report, None);
+        assert_eq!(
+            observation.revision, 2,
+            "the report is published and then cleared at EOF"
+        );
     }
 
     #[test]

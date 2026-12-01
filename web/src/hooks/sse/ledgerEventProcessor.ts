@@ -1,4 +1,5 @@
 import i18n from "../../i18n";
+import { clearActorsReadOnlyRequest } from "../../services/api/base";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
 import { groupMessagesVisible } from "../../stores/useUIStore";
 import { signalBacklogChanged } from "../../stores/backlogSignals";
@@ -106,6 +107,7 @@ export function processLedgerEvent(
   }
   if (isActorActivityEvent(event)) {
     const actors = event.data?.actors;
+    const terminalProgramOnly = event.data?.terminal_program_only === true;
     if (Array.isArray(actors) && actors.length > 0) {
       const store = useGroupStore.getState();
       const current = new Map<string, Actor>();
@@ -119,6 +121,7 @@ export function processLedgerEvent(
       const updates = actors.filter((row) => {
         const actor = current.get(row.id);
         if (
+          !terminalProgramOnly &&
           actor &&
           row.running &&
           earlierObservation(row.effective_working_updated_at, actor.effective_working_updated_at)
@@ -129,15 +132,34 @@ export function processLedgerEvent(
         return true;
       });
       if (!updates.length) return;
-      deps.updateActorActivity(updates, groupId);
-      deps.updateGroupRuntimeState(
-        groupId,
-        computeGroupRuntimeFromActorActivityUpdates(
-          [...deps.actors.map((actor) => current.get(actor.id) ?? actor), ...retained],
-          updates,
-          getRuntimeStatusFallbackForGroup(store, groupId),
-        ),
-      );
+      if (terminalProgramOnly) {
+        deps.updateActorActivity(updates, groupId, true);
+      } else {
+        deps.updateActorActivity(updates, groupId);
+        deps.updateGroupRuntimeState(
+          groupId,
+          computeGroupRuntimeFromActorActivityUpdates(
+            [...deps.actors.map((actor) => current.get(actor.id) ?? actor), ...retained],
+            updates,
+            getRuntimeStatusFallbackForGroup(store, groupId),
+          ),
+        );
+      }
+      if (
+        store.selectedGroupId === groupId &&
+        updates.some((row) => {
+          const incoming = row.terminal_program_status;
+          const currentReport = current.get(row.id)?.terminal_program_status;
+          return (
+            (incoming?.state || currentReport?.state) &&
+            incoming?.session_started_at !== currentReport?.session_started_at
+          );
+        })
+      ) {
+        // This also covers the first report from a terminal and a lost observation.
+        clearActorsReadOnlyRequest(groupId);
+        void deps.refreshActors(groupId, { includeUnread: false });
+      }
     }
     return;
   }

@@ -8,6 +8,16 @@
   "stuck": "停止気味",
   "stopped": "停止済み",
   "statusUnknown": "状態不明",
+  "terminalReported": {
+    "idle": "ターミナルから待機中の報告",
+    "working": "ターミナルから作業中の報告",
+    "done": "ターミナルから作業完了の報告",
+    "blocked": "ターミナルから入力待ちの報告",
+    "error": "ターミナルからエラーの報告",
+    "permission": "ターミナルから許可待ちの報告",
+    "question": "ターミナルから回答待ちの報告",
+    "auth": "ターミナルからログイン待ちの報告"
+  },
   "custom": "カスタム",
   "noAgentStateYet": "エージェント状態はまだありません",
   "agentState": "エージェント状態",

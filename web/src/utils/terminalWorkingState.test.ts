@@ -9,6 +9,34 @@ import {
 } from "./terminalWorkingState";
 
 describe("terminal working state", () => {
+  it("uses the current terminal report for member display ahead of output heuristics", () => {
+    const actor = {
+      running: true,
+      runner: "pty",
+      effective_working_state: "waiting",
+      effective_working_reason: "pty_running_state_unknown",
+      terminal_program_status: {
+        session_started_at: "2026-09-26T10:00:00.000001Z",
+        revision: 1,
+        state: "idle" as const,
+        waiting_for: null,
+      },
+    };
+    const now = Date.now();
+    const output = { kind: "working_output" as const, updatedAt: now };
+    expect(getActorDisplayWorkingState(actor, output, now)).toBe("idle");
+    expect(
+      getActorDisplayWorkingState({ ...actor, terminal_program_status: undefined }, output, now),
+    ).toBe("working");
+    expect(
+      getActorDisplayWorkingState(
+        { ...actor, running: false, effective_working_state: "stopped" },
+        output,
+        now,
+      ),
+    ).toBe("stopped");
+  });
+
   it("keeps an agent the daemon could not observe unobservable, whatever its terminal showed", () => {
     const actor = {
       enabled: true,

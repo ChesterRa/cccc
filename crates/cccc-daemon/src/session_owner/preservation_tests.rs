@@ -80,6 +80,7 @@ fn member(owner: &str) -> ActorSnapshot {
         }),
         terminal: None,
         terminal_launch: None,
+        terminal_program_status: None,
         managed_status: None,
         provider_exited: false,
         workspace: None,

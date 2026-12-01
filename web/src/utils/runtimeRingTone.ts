@@ -1,5 +1,6 @@
 import type { Actor } from "../types";
 import { hasManagedRuntimeOutput } from "./headlessRuntimeSupport";
+import { getTerminalProgramReport } from "./terminalProgramStatus";
 import { UNOBSERVABLE_WORKING_STATE } from "./terminalWorkingState";
 
 export type RuntimeRingTone = "stopped" | "idle" | "active" | "attention";
@@ -31,6 +32,11 @@ export function getRuntimeRingTone(
     .toLowerCase();
   // The daemon could not observe this agent: neither running nor stopped.
   if (actorState === UNOBSERVABLE_WORKING_STATE) return "attention";
+  const report = getTerminalProgramReport(item.actor);
+  if (report) {
+    if (report.state === "blocked" || report.state === "error") return "attention";
+    return report.state === "working" ? "active" : "idle";
+  }
   // Managed runtimes expose the current daemon-owned state. Task history can
   // retain an older outcome after recovery and must not override this ring.
   if (hasManagedRuntimeOutput(item.actor)) {

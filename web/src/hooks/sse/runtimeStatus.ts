@@ -10,6 +10,7 @@ export type ActorActivityUpdate = {
   running?: boolean;
   effective_working_state?: string;
   effective_working_reason?: string;
+  terminal_program_status?: Actor["terminal_program_status"];
   effective_working_updated_at?: string | null;
   effective_active_task_id?: string | null;
   runtime_session_status?: string | null;

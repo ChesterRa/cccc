@@ -1,5 +1,7 @@
 import type { TerminalSignal } from "../stores/useTerminalSignalsStore";
+import type { TerminalProgramStatus } from "../types";
 import { getEffectiveActorRunner } from "./headlessRuntimeSupport";
+import { getTerminalProgramReport } from "./terminalProgramStatus";
 
 const MAX_TERMINAL_BUFFER_CHARS = 4000;
 const CODEX_TERMINAL_SIGNAL_WINDOW_CHARS = 1600;
@@ -214,6 +216,7 @@ export type ActorWorkingStateInput = {
   runtime_state_source?: string;
   effective_working_state?: string;
   effective_working_reason?: string;
+  terminal_program_status?: TerminalProgramStatus;
 };
 
 /** Display state of an agent the daemon could not observe at all, because the process that
@@ -244,6 +247,12 @@ export function getActorDisplayWorkingState(
     .trim()
     .toLowerCase();
   const isRunning = actor.running ?? actor.enabled ?? false;
+
+  const report = getTerminalProgramReport(actor);
+  if (report?.state) {
+    if (report.state === "blocked") return "waiting";
+    return report.state === "done" ? "idle" : report.state;
+  }
 
   if (
     !isRunning ||

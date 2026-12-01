@@ -42,6 +42,7 @@ mod terminal_manager;
 #[cfg(all(test, unix))]
 mod terminal_manager_tests;
 mod terminal_modes;
+mod terminal_program_status;
 mod terminal_query_responder;
 mod terminal_response_writer;
 mod terminal_sequence_tracker;
@@ -72,10 +73,10 @@ pub use history_access::{
 pub use manager::{
     PtyHandoff, PtyHandoffReason, reap, release_startup_input, reset_exited_startup_input, resize,
     start, start_actor_with_history, start_with_history, start_with_history_isolated_environment,
-    status, stop, stop_all, stop_if_started_at, submit, submit_interruptible,
-    submit_sequence_for_new_kilo_viewer, submit_sequence_for_session_with_evidence_interruptible,
-    submit_sequence_interruptible, wait_for_input_ready, wait_for_new_kilo_composer, write,
-    write_to_session_within,
+    status, status_with_program_report, stop, stop_all, stop_if_started_at, submit,
+    submit_interruptible, submit_sequence_for_new_kilo_viewer,
+    submit_sequence_for_session_with_evidence_interruptible, submit_sequence_interruptible,
+    wait_for_input_ready, wait_for_new_kilo_composer, write, write_to_session_within,
 };
 pub use output::HistoryPage;
 pub use path_form::compatible_path;
@@ -86,6 +87,9 @@ pub use process_tree::{
     CommandError, OwnedProcessTree, ProcessStartUnconfirmed, background_command,
     background_tokio_command, force_terminate_owned, owned_process_recovery_pending,
     run_process_watchdog_from_args,
+};
+pub use terminal_program_status::{
+    TerminalProgramObservation, TerminalProgramReport, TerminalProgramState, TerminalProgramWait,
 };
 
 #[cfg(test)]

@@ -22,6 +22,10 @@ import { classNames } from "../../utils/classNames";
 import { hasManagedRuntimeOutput } from "../../utils/headlessRuntimeSupport";
 import { nativeSessionStatusKey } from "../../utils/nativeSessionStatus";
 import { runtimeConfirmationKeys } from "../../utils/runtimeConfirmationKeys";
+import {
+  getTerminalProgramReport,
+  terminalProgramStatusLabelKey,
+} from "../../utils/terminalProgramStatus";
 import { UNOBSERVABLE_WORKING_STATE } from "../../utils/terminalWorkingState";
 import type { LiveWorkCard } from "./liveWorkCards";
 import { RuntimeDockTicker } from "./RuntimeDockTicker";
@@ -270,23 +274,29 @@ function RuntimeDockActorButtonView({
     item.actor.runtime,
     item.actor.runtime_confirmation_pause_reason,
   );
-  const statusLabel = item.actor.runtime_retired
-    ? t("actors:runtimeDetection.retired")
-    : item.actor.runtime_confirmation_required
-      ? t(`actors:${confirmationKeys.pending}`)
-      : startupWaiting
-        ? t("actors:runtimeStartupInputPending")
-        : item.actor.runtime_confirmation_paused === true
-          ? t(`actors:${confirmationKeys.paused}`)
-          : nativeStatusKey
-            ? t(nativeStatusKey.includes(":") ? nativeStatusKey : `actors:${nativeStatusKey}`)
-            : item.liveWorkCard && !useRuntimeStatus
-              ? getLiveWorkBadgeLabel(item.liveWorkCard, (key, options) =>
-                  t(`chat:${key}`, options),
-                )
-              : getRuntimeStatusLabel(isRunning, workingState, (key, options) =>
-                  t(key === "error" ? "common:error" : `actors:${key}`, options),
-                );
+  const terminalReport = getTerminalProgramReport(item.actor);
+  const statusLabel = (() => {
+    if (item.actor.runtime_retired) return t("actors:runtimeDetection.retired");
+    if (item.actor.runtime_confirmation_required) return t(`actors:${confirmationKeys.pending}`);
+    if (startupWaiting) {
+      const wait = t("actors:runtimeStartupInputPending");
+      return terminalReport?.state === "blocked"
+        ? `${wait}\n${t(`actors:${terminalProgramStatusLabelKey(terminalReport)}`)}`
+        : wait;
+    }
+    if (item.actor.runtime_confirmation_paused === true)
+      return t(`actors:${confirmationKeys.paused}`);
+    if (nativeStatusKey) {
+      return t(nativeStatusKey.includes(":") ? nativeStatusKey : `actors:${nativeStatusKey}`);
+    }
+    if (terminalReport) return t(`actors:${terminalProgramStatusLabelKey(terminalReport)}`);
+    if (item.liveWorkCard && !useRuntimeStatus) {
+      return getLiveWorkBadgeLabel(item.liveWorkCard, (key, options) => t(`chat:${key}`, options));
+    }
+    return getRuntimeStatusLabel(isRunning, workingState, (key, options) =>
+      t(key === "error" ? "common:error" : `actors:${key}`, options),
+    );
+  })();
   // When the daemon could not observe the agent, its diagnostic names the next step.
   const observationError = String(item.actor.runtime_observation_error || "").trim();
   const queuedCount = Math.max(0, Number(item.webModelQueuedCount || 0));

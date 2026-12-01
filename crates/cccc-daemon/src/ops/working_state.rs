@@ -107,6 +107,41 @@ pub fn runtime_actor_fields(
     crate::session_owner::read_scope(|| runtime_actor_snapshot(home, actor, group_id, running))
 }
 
+fn terminal_program_observation(group_id: &str, actor: &Actor) -> Option<Value> {
+    let report_if_current =
+        |terminal: cccc_runtime::SessionStatus,
+         observation: cccc_runtime::TerminalProgramObservation| {
+            if !terminal.running
+                || terminal.actor_generation != cccc_core::actors::generation_identity(actor)
+                || observation.revision == 0
+            {
+                return None;
+            }
+            let report = observation.report;
+            Some(json!({
+                "session_started_at": terminal.started_at,
+                "revision": observation.revision,
+                "state": report.map(|report| report.state),
+                "waiting_for": report.and_then(|report| report.waiting_for),
+            }))
+        };
+    #[cfg(unix)]
+    if let Some(snapshot) = crate::session_owner::snapshot(group_id, &actor.id).ok()? {
+        let terminal = snapshot.terminal?;
+        if snapshot.actor.actor_created_at != actor.created_at
+            || snapshot.actor.generation.as_deref() != Some(terminal.started_at.as_str())
+            || snapshot.terminal_launch.is_none()
+        {
+            return None;
+        }
+        return report_if_current(terminal, snapshot.terminal_program_status?);
+    }
+    let (terminal, observation) =
+        cccc_runtime::status_with_program_report(group_id, &actor.id).ok()?;
+    terminal.launch?;
+    report_if_current(terminal, observation)
+}
+
 fn runtime_actor_snapshot(
     home: &HomeLayout,
     actor: &Actor,
@@ -247,8 +282,12 @@ pub(super) fn fields(
     } else {
         (Value::Null, Value::Null)
     };
-
-    Map::from_iter([
+    let terminal_program_status = if reason == "pty_running_state_unknown" {
+        terminal_program_observation(group_id, actor)
+    } else {
+        None
+    };
+    let mut fields = Map::from_iter([
         ("idle_seconds".into(), Value::Null),
         ("runner_effective".into(), json!(runner_effective)),
         ("effective_working_state".into(), json!(state)),
@@ -257,5 +296,9 @@ pub(super) fn fields(
         ("effective_active_task_id".into(), json!(active_task_id)),
         ("pty_last_output_at".into(), pty_last_output_at),
         ("pty_quiet_seconds".into(), pty_quiet_seconds),
-    ])
+    ]);
+    if let Some(observation) = terminal_program_status {
+        fields.insert("terminal_program_status".into(), observation);
+    }
+    fields
 }

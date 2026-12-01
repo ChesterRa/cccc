@@ -1,5 +1,6 @@
 use crate::RuntimeError;
 use crate::output::RawHistoryPage;
+use crate::terminal_program_status::TerminalProgramObservation;
 use crate::terminal_snapshot::TerminalSnapshot;
 use tokio::sync::watch;
 
@@ -9,6 +10,7 @@ use super::SessionHistory;
 pub(crate) struct OutputState {
     pub(crate) end_cursor: u64,
     pub(crate) closed: bool,
+    pub(crate) program_status: TerminalProgramObservation,
 }
 
 pub(crate) struct HistorySubscription {

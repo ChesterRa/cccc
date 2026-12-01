@@ -8,6 +8,16 @@
   "stuck": "Stuck",
   "stopped": "Stopped",
   "statusUnknown": "Unknown",
+  "terminalReported": {
+    "idle": "Terminal reports idle",
+    "working": "Terminal reports work in progress",
+    "done": "Terminal reports work finished",
+    "blocked": "Terminal reports it is waiting for input",
+    "error": "Terminal reports an error",
+    "permission": "Terminal reports it is waiting for permission",
+    "question": "Terminal reports it is waiting for an answer",
+    "auth": "Terminal reports it is waiting for sign-in"
+  },
   "custom": "Custom",
   "noAgentStateYet": "No agent state yet",
   "agentState": "Agent state",

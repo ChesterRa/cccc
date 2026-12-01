@@ -60,6 +60,10 @@ import { ScrollFade } from "./ScrollFade";
 import { Button } from "./ui/button";
 import { getRuntimeIndicatorState } from "../utils/statusIndicators";
 import { UNOBSERVABLE_WORKING_STATE } from "../utils/terminalWorkingState";
+import {
+  getTerminalProgramReport,
+  terminalProgramStatusLabelKey,
+} from "../utils/terminalProgramStatus";
 import { NATIVE_SESSION_AVAILABLE, nativeSessionStatusKey } from "../utils/nativeSessionStatus";
 import { runtimeConfirmationKeys } from "../utils/runtimeConfirmationKeys";
 import {
@@ -430,6 +434,7 @@ export function AgentTab({
             : "waiting"
         : workingState,
   });
+  const terminalReport = getTerminalProgramReport(actor);
   const runtimeStatusText = (() => {
     if (actor.runtime_confirmation_required)
       return t(runtimeConfirmationKeys(actor.runtime).pending);
@@ -456,6 +461,7 @@ export function AgentTab({
     if (isWebModel) return t(actor.enabled ? "webAccessEnabled" : "webAccessPaused");
     if (workingState === UNOBSERVABLE_WORKING_STATE) return t("statusUnknown");
     if (!isRunning) return t("stopped");
+    if (terminalReport) return t(terminalProgramStatusLabelKey(terminalReport));
     if (workingState === "error") return t("common:error");
     if (workingState === "working" || workingState === "waiting" || workingState === "stuck")
       return t(workingState);
@@ -479,8 +485,13 @@ export function AgentTab({
         : "×";
   // Why the status is what it is; the daemon's diagnostic names the next step when it
   // could not observe the agent.
+  const reportedStartupWait =
+    startupWaiting && terminalReport?.state === "blocked"
+      ? t(terminalProgramStatusLabelKey(terminalReport))
+      : undefined;
   const runtimeStatusDetail = [
-    !isEventActor && actor.effective_working_reason,
+    !isEventActor && !terminalReport && actor.effective_working_reason,
+    reportedStartupWait,
     !isEventActor && actor.runtime_observation_error,
   ]
     .filter(Boolean)
@@ -955,7 +966,11 @@ export function AgentTab({
                 <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-[var(--color-text-tertiary)]">
                   <span
                     className="min-w-0 truncate"
-                    title={(!isEventActor && actor.runtime_observation_error) || undefined}
+                    title={
+                      reportedStartupWait ||
+                      (!isEventActor && actor.runtime_observation_error) ||
+                      undefined
+                    }
                   >
                     {rtInfo?.label || t("custom")} •{" "}
                     <span

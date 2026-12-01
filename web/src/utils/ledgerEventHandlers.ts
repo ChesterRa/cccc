@@ -80,6 +80,7 @@ export function hasRenderableChatMessageContent(event: {
 export function isActorActivityEvent(ev: unknown): ev is BaseLedgerEvent & {
   kind: "actor.activity";
   data: {
+    terminal_program_only?: true;
     actors: Array<{
       id: string;
       idle_seconds?: number | null;
@@ -87,6 +88,7 @@ export function isActorActivityEvent(ev: unknown): ev is BaseLedgerEvent & {
       running?: boolean;
       effective_working_state?: string;
       effective_working_reason?: string;
+      terminal_program_status?: Actor["terminal_program_status"];
       effective_working_updated_at?: string | null;
       effective_active_task_id?: string | null;
     }>;

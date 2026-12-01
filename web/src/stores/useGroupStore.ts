@@ -62,6 +62,10 @@ import { mergeOlderLedgerEvents } from "./groupHistoryMerge";
 import { computeGroupRuntimePatch } from "../utils/groupRuntimeProjection";
 import { unobservableGroupRuntime } from "../utils/groupStatus";
 import { isRuntimeUnobservable } from "../utils/terminalWorkingState";
+import {
+  isUnmanagedTerminalRunning,
+  preferLaterTerminalReport,
+} from "../utils/terminalProgramStatus";
 import { projectCrossGroupReceipts } from "../utils/mergeLedgerEvents";
 import { fetchLedgerStatuses, fetchRuntimes } from "../services/api";
 import { projectSenderHistory } from "./senderHistoryProjection";
@@ -75,6 +79,7 @@ const RUNTIME_OBSERVATION_KEYS = [
   "runner_effective",
   "effective_runtime",
   "effective_runtime_mode",
+  "terminal_program_status",
   "runtime_session_status",
   "runtime_session_resume_eligible",
   "runtime_session_last_resume_error",
@@ -665,7 +670,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       }
       return { actors: next };
     }),
-  updateActorActivity: (updates, groupId) =>
+  updateActorActivity: (updates, groupId, terminalProgramOnly = false) =>
     set((state) => {
       if (!updates.length || state.selectedGroupId !== groupId) return state;
       const updateById = new Map(updates.map((u) => [String(u.id || "").trim(), u]));
@@ -676,29 +681,52 @@ export const useGroupStore = create<GroupState>((set, get) => ({
         let changed = false;
         const next = actors.map((a) => {
           const u = updateById.get(String(a.id || "").trim());
-          const hasRuntimeSessionStatus =
-            !!u && Object.prototype.hasOwnProperty.call(u, "runtime_session_status");
-          const hasRuntimeSessionResumeEligible =
-            !!u && Object.prototype.hasOwnProperty.call(u, "runtime_session_resume_eligible");
-          const hasRuntimeSessionLastResumeError =
-            !!u && Object.prototype.hasOwnProperty.call(u, "runtime_session_last_resume_error");
+          if (!u) return a;
+          if (terminalProgramOnly && !isUnmanagedTerminalRunning(a)) return a;
+          const hasRuntimeSessionStatus = Object.prototype.hasOwnProperty.call(
+            u,
+            "runtime_session_status",
+          );
+          const hasRuntimeSessionResumeEligible = Object.prototype.hasOwnProperty.call(
+            u,
+            "runtime_session_resume_eligible",
+          );
+          const hasRuntimeSessionLastResumeError = Object.prototype.hasOwnProperty.call(
+            u,
+            "runtime_session_last_resume_error",
+          );
+          const previousReport = a.terminal_program_status;
+          const incomingReport = u.terminal_program_status;
+          // Only a list can confirm a different PTY or a still-running PTY without reports.
+          const terminalProgramStatus =
+            incomingReport &&
+            incomingReport.session_started_at === previousReport?.session_started_at
+              ? preferLaterTerminalReport(incomingReport, previousReport)
+              : isUnmanagedTerminalRunning(u)
+                ? previousReport
+                : undefined;
+          if (terminalProgramOnly) {
+            if (previousReport === terminalProgramStatus) return a;
+            changed = true;
+            return { ...a, terminal_program_status: terminalProgramStatus };
+          }
           if (
-            u &&
-            (a.idle_seconds !== (u.idle_seconds ?? null) ||
-              a.running !== u.running ||
-              a.effective_working_state !== u.effective_working_state ||
-              a.effective_working_reason !== u.effective_working_reason ||
-              a.effective_working_updated_at !== (u.effective_working_updated_at ?? null) ||
-              a.effective_active_task_id !== (u.effective_active_task_id ?? null) ||
-              (hasRuntimeSessionStatus &&
-                (a.runtime_session_status ?? null) !== (u.runtime_session_status ?? null)) ||
-              (hasRuntimeSessionResumeEligible &&
-                (a.runtime_session_resume_eligible ?? null) !==
-                  (u.runtime_session_resume_eligible ?? null)) ||
-              (hasRuntimeSessionLastResumeError &&
-                (a.runtime_session_last_resume_error ?? null) !==
-                  (u.runtime_session_last_resume_error ?? null)) ||
-              a.runtime_observation_error !== u.runtime_observation_error)
+            a.idle_seconds !== (u.idle_seconds ?? null) ||
+            a.running !== u.running ||
+            a.effective_working_state !== u.effective_working_state ||
+            a.effective_working_reason !== u.effective_working_reason ||
+            a.terminal_program_status !== terminalProgramStatus ||
+            a.effective_working_updated_at !== (u.effective_working_updated_at ?? null) ||
+            a.effective_active_task_id !== (u.effective_active_task_id ?? null) ||
+            (hasRuntimeSessionStatus &&
+              (a.runtime_session_status ?? null) !== (u.runtime_session_status ?? null)) ||
+            (hasRuntimeSessionResumeEligible &&
+              (a.runtime_session_resume_eligible ?? null) !==
+                (u.runtime_session_resume_eligible ?? null)) ||
+            (hasRuntimeSessionLastResumeError &&
+              (a.runtime_session_last_resume_error ?? null) !==
+                (u.runtime_session_last_resume_error ?? null)) ||
+            a.runtime_observation_error !== u.runtime_observation_error
           ) {
             changed = true;
             const merged = {
@@ -707,6 +735,9 @@ export const useGroupStore = create<GroupState>((set, get) => ({
               running: u.running,
               effective_working_state: u.effective_working_state,
               effective_working_reason: u.effective_working_reason,
+              ...(previousReport || terminalProgramStatus
+                ? { terminal_program_status: terminalProgramStatus }
+                : {}),
               effective_working_updated_at: u.effective_working_updated_at ?? null,
               effective_active_task_id: u.effective_active_task_id ?? null,
               // Present only while the daemon cannot observe the agent; cleared otherwise.

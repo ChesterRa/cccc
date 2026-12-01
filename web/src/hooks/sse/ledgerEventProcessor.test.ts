@@ -61,6 +61,47 @@ describe("processLedgerEvent actor activity", () => {
 
     expect(updateActorActivity).toHaveBeenCalledWith(actors, "g_previous");
   });
+
+  it("keeps a terminal report out of Group lifecycle and refreshes an unobserved PTY", () => {
+    const groupId = "g_report";
+    const { deps, updateActorActivity, refreshActors } = processorDeps();
+    const actor: Actor = {
+      id: "reporting",
+      running: true,
+      effective_working_state: "waiting",
+      effective_working_reason: "pty_running_state_unknown",
+      terminal_program_status: {
+        session_started_at: "2026-09-08T09:00:00.000001Z",
+        revision: 1,
+        state: "idle",
+        waiting_for: null,
+      },
+    };
+    const event = {
+      kind: "actor.activity",
+      data: { actors: [actor], terminal_program_only: true },
+    } as LedgerEvent;
+    useGroupStore.setState({
+      selectedGroupId: groupId,
+      actors: [actor],
+      groups: [
+        {
+          group_id: groupId,
+          title: "Fixture",
+          topic: "",
+          state: "idle",
+          runtime_status: { lifecycle_state: "idle", runtime_running: true },
+        },
+      ],
+    });
+    processLedgerEvent(groupId, event, deps);
+    expect(updateActorActivity).toHaveBeenCalledWith([actor], groupId, true);
+    expect(deps.updateGroupRuntimeState).not.toHaveBeenCalled();
+    expect(refreshActors).not.toHaveBeenCalled();
+    useGroupStore.setState({ actors: [{ ...actor, terminal_program_status: undefined }] });
+    processLedgerEvent(groupId, event, deps);
+    expect(refreshActors).toHaveBeenCalledWith(groupId, { includeUnread: false });
+  });
 });
 
 describe("processLedgerEvent obligation facts", () => {

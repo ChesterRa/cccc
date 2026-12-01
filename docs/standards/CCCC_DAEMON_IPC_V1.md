@@ -4762,6 +4762,36 @@ tracked Actor set, a state or a runner changes, not when terminal output does, s
 in that event these two values are as of the event. `actor_list` reads them at
 the time of the request.
 
+`actor_list` rows and `actor.activity` snapshots may also carry this read-only
+observation from the current primary PTY:
+
+```ts
+terminal_program_status?: {
+  session_started_at: string // identifies the PTY, as in its session status
+  revision: number // increases within that PTY when the state or wait kind changes
+  state: "idle" | "working" | "done" | "blocked" | "error" | null
+  waiting_for: "permission" | "question" | "auth" | null
+}
+```
+
+The observation uses the terminal program's root OSC 7501 report.
+`waiting_for` is populated only when `state` is `blocked`. A null state clears
+an earlier report from that PTY. Rows omit this field before a PTY first
+reports, once it stops, or when it cannot be observed. Managed state and the
+matching retained Antigravity hook take precedence. A change of PTY or revision
+can publish `actor.activity`. Clients apply a report only to its own PTY and
+use the revision to order reports within that PTY. Clearing terminal history
+keeps the current report while the program continues running.
+
+If only the terminal reports changed, `actor.activity.data` includes
+`terminal_program_only: true`. Clients MUST apply only the terminal report
+projection from such an event. Ordinary activity changes keep their existing
+working-state projection.
+
+This field is for displaying the program's own report. It includes no program
+text, task IDs, or progress. It MUST NOT change the effective working state,
+Group lifecycle, delivery, Mail notice timing, or the permissions of a caller.
+
 #### `actor_add`
 
 Explicitly selecting a retired Runtime, directly or through a Profile, fails

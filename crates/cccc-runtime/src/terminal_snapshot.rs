@@ -1,3 +1,4 @@
+use crate::terminal_program_status::TerminalProgramReport;
 use crate::terminal_query_responder::{TerminalQueryReply, TerminalQueryResponder};
 use crate::terminal_sequence_tracker::TerminalSequenceTracker;
 use retach::screen::{AnsiRenderer, Screen};
@@ -141,6 +142,10 @@ impl TerminalStateMirror {
         (self.cols, self.rows)
     }
 
+    pub(crate) fn program_report(&self) -> Option<TerminalProgramReport> {
+        self.queries.program_report()
+    }
+
     /// Kilo's native session composer has a padded edit row and shows the
     /// agent and model below it only in chat mode. A modal can leave that row
     /// visible, so check the actual terminal cursor as well.
@@ -190,7 +195,11 @@ impl TerminalStateMirror {
     }
 
     pub(crate) fn clear(&mut self) {
-        *self = Self::new(self.cols, self.rows);
+        // Clearing history does not restart the live terminal program.
+        *self = Self {
+            queries: std::mem::take(&mut self.queries),
+            ..Self::new(self.cols, self.rows)
+        };
     }
 
     pub(crate) fn snapshot(&self, cursor: u64) -> Option<TerminalSnapshot> {

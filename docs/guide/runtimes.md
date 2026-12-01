@@ -939,6 +939,10 @@ user's global Antigravity hooks configuration and use the ordinary Mail notice
 delay. A retained PTY that already carries a matching hook binding continues
 reporting its hook state until its process restarts.
 
+The member status can show what the terminal program reports, such as a wait
+for sign-in, on supported PTYs. The member's status tooltip names the terminal
+as the source. This display keeps the ordinary Mail notice delay.
+
 The complete CCCC bootstrap accompanies the first native task in one submission,
 including after a process restart. Antigravity allows a brief, cancellable
 settling interval before writing that first payload: its paste-mode signal can

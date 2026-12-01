@@ -155,6 +155,18 @@ pub fn status(group_id: &str, actor_id: &str) -> Result<SessionStatus, RuntimeEr
     with_session(group_id, actor_id, |session| Ok(session.status()))
 }
 
+/// Samples the terminal's reported state with the same registered PTY's status.
+pub fn status_with_program_report(
+    group_id: &str,
+    actor_id: &str,
+) -> Result<(SessionStatus, crate::TerminalProgramObservation), RuntimeError> {
+    with_session(group_id, actor_id, |session| {
+        let status = session.status();
+        let observation = session.history_handle().observe_program_status();
+        Ok((status, observation))
+    })
+}
+
 /// Explicit user release for the exact primary PTY observed in the waiting UI.
 /// This writes no native key and does not affect a replacement session.
 pub fn release_startup_input(

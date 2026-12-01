@@ -280,7 +280,7 @@ fn antigravity_owner_binding_withholds_during_settle_and_survives_preserve_resta
                     "/bin/sh".into(),
                     "-c".into(),
                     format!(
-                        "stty raw -echo; printf '\\033[?2004h'; exec cat > {}",
+                        "stty raw -echo; printf '\\033[?2004h\\033]7501;state=error\\007'; exec cat > {}",
                         received.display()
                     ),
                 ],
@@ -411,8 +411,200 @@ fn antigravity_owner_binding_withholds_during_settle_and_survives_preserve_resta
         crate::ops::working_state::runtime_actor_fields(&home, &actor, &group.group_id, true);
     assert_eq!(projected["effective_working_state"], "idle");
     assert_eq!(projected["effective_working_reason"], "antigravity_hook");
+    assert!(!projected.contains_key("terminal_program_status"));
 
     controller::finish(&home, ShutdownMode::Stop, "stop".into()).expect("stop");
+}
+
+#[test]
+fn terminal_program_report_is_visible_without_releasing_early_mail() {
+    use serde_json::json;
+
+    let temp = tempfile::tempdir().expect("isolated home");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("Terminal report fixture", "").expect("group");
+    let mut actor = Actor::new("agy-report");
+    actor.runtime = ActorRuntime::Antigravity;
+    group.actors.push(actor.clone());
+    store.save(&group).expect("save actor");
+    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+        .expect("home lock")
+        .expect("private home is unlocked");
+    controller::initialize(&home).expect("controller");
+    let actor_ref = ActorRef {
+        group_id: group.group_id.clone(),
+        actor_id: actor.id.clone(),
+        actor_created_at: actor.created_at.clone(),
+        generation: None,
+    };
+    let start = |script: &str| {
+        controller::start(
+            &home,
+            actor_ref.clone(),
+            PreparedLaunch::Pty {
+                spec: cccc_runtime::LaunchSpec {
+                    group_id: group.group_id.clone(),
+                    actor_id: actor.id.clone(),
+                    runner: RunnerKind::Pty,
+                    command: vec!["python3".into(), "-u".into(), "-c".into(), script.into()],
+                    cwd: temp.path().into(),
+                    env: std::collections::BTreeMap::from([
+                        ("HOME".into(), temp.path().to_string_lossy().into_owned()),
+                        (
+                            "CCCC_ACTOR_GENERATION".into(),
+                            cccc_core::actors::generation_identity(&actor),
+                        ),
+                    ]),
+                    cols: 80,
+                    rows: 24,
+                },
+                history: cccc_runtime::HistoryConfig {
+                    path: temp.path().join("terminal.pty"),
+                    max_bytes: 65536,
+                    hot_bytes: 8192,
+                    persist: false,
+                },
+                launch: cccc_runtime::ActorLaunch {
+                    runtime: ActorRuntime::Antigravity,
+                    submit: ActorSubmit::Enter,
+                },
+                preamble: String::new(),
+            },
+        )
+        .expect("start fixture terminal")
+        .terminal
+        .expect("primary terminal")
+    };
+    let terminal = start(
+        r#"
+import os, tty
+from pathlib import Path
+tty.setraw(0)
+os.write(1, b'\x1b]7501;?\x1b\\')
+answer = b''
+while not answer.endswith(b'\x1b\\'):
+    chunk = os.read(0, 1024)
+    if not chunk:
+        raise SystemExit(1)
+    answer += chunk
+assert answer == b'\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\'
+os.write(1, b'\x1b]7501;state=blocked:kind=auth:msg=Zml4dHVyZS1wcml2YXRlLW1lc3NhZ2U=\x07')
+os.read(0, 1)
+os.write(1, b'\r\nFixture login prompt\r\n')
+Path('after-clear').touch()
+for report in (b'state=blocked:kind=permission', b'state=idle', b'state=clear'):
+    if not os.read(0, 1):
+        raise SystemExit(0)
+    os.write(1, b'\x1b]7501;' + report + b'\x07')
+os.read(0, 1)
+"#,
+    );
+    let request = cccc_contracts::DaemonRequest {
+        v: 1,
+        op: "actor_list".into(),
+        args: json!({"group_id": group.group_id, "by": "user"})
+            .as_object()
+            .cloned()
+            .expect("args"),
+    };
+    let observe = |state: serde_json::Value, waiting_for: serde_json::Value| {
+        let mut row = serde_json::Value::Null;
+        wait_until(|| {
+            let response = crate::handle_request(&home, &request);
+            assert!(response.ok, "{:?}", response.error);
+            row = response.result["actors"][0].clone();
+            row["terminal_program_status"]["state"] == state
+                && row["terminal_program_status"]["waiting_for"] == waiting_for
+        });
+        row
+    };
+    let step = || super::runtime::write(&group.group_id, &actor.id, b" ").expect("fixture step");
+    let mut publisher = crate::ops::actor_activity::Publisher::default();
+    let before = observe(json!("blocked"), json!("auth"));
+    assert_eq!(before["effective_working_state"], "waiting");
+    assert_eq!(
+        before["effective_working_reason"],
+        "pty_running_state_unknown"
+    );
+    assert_eq!(
+        before["runtime_startup_input"]["generation"],
+        terminal.started_at
+    );
+    assert_eq!(
+        before["terminal_program_status"]["session_started_at"],
+        terminal.started_at
+    );
+    assert_eq!(before["terminal_program_status"]["revision"], 1);
+    publisher.tick(&home).expect("auth activity");
+    super::runtime::clear(&group.group_id, &actor.id).expect("clear terminal history");
+    step();
+    wait_until(|| temp.path().join("after-clear").exists());
+    let repeated = observe(json!("blocked"), json!("auth"));
+    assert_eq!(
+        before["terminal_program_status"],
+        repeated["terminal_program_status"]
+    );
+    publisher.tick(&home).expect("same report");
+    step();
+    observe(json!("blocked"), json!("permission"));
+    publisher.tick(&home).expect("permission activity");
+    step();
+    let idle = observe(json!("idle"), json!(null));
+    assert_eq!(idle["effective_working_state"], "waiting");
+    assert!(!crate::ops::working_state::ready_for_mail_notice(
+        &home,
+        &group.group_id,
+        &actor.id,
+    ));
+    publisher.tick(&home).expect("idle activity");
+
+    controller::finish(&home, ShutdownMode::PreserveAgents, "keep".into()).expect("keep");
+    controller::initialize(&home).expect("reattach owner");
+    let kept = super::runtime::status(&group.group_id, &actor.id).expect("kept terminal");
+    assert_eq!(kept.started_at, terminal.started_at);
+    observe(json!("idle"), json!(null));
+    step();
+    observe(json!(null), json!(null));
+    publisher.tick(&home).expect("clear activity");
+    super::runtime::stop(&group.group_id, &actor.id).expect("stop");
+    publisher.tick(&home).expect("stop activity");
+    let fresh = start("import time; time.sleep(30)");
+    assert_ne!(fresh.started_at, terminal.started_at);
+    let after = observe(json!(null), json!(null));
+    assert_eq!(after["running"], true);
+    assert!(after.get("terminal_program_status").is_none());
+
+    let events = cccc_core::ledger::read_all(&store.ledger_path(&group.group_id).expect("ledger"))
+        .expect("events")
+        .into_iter()
+        .filter(|event| event.kind == "actor.activity")
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 5);
+    let states = ["blocked", "blocked", "idle", ""];
+    let waits = ["auth", "permission", "", ""];
+    for (index, ((event, state), wait)) in events.iter().zip(states).zip(waits).enumerate() {
+        assert_eq!(
+            event
+                .data
+                .get("terminal_program_only")
+                .and_then(serde_json::Value::as_bool),
+            (index > 0).then_some(true),
+        );
+        let report = &event.data["actors"][0]["terminal_program_status"];
+        assert_eq!(report["state"].as_str().unwrap_or_default(), state);
+        assert_eq!(report["waiting_for"].as_str().unwrap_or_default(), wait);
+        assert_eq!(report["session_started_at"], terminal.started_at);
+        assert_eq!(report["revision"], index + 1);
+        assert_eq!(report.as_object().expect("report").len(), 4);
+    }
+    assert!(
+        events[4].data["actors"][0]
+            .get("terminal_program_status")
+            .is_none()
+    );
+    assert!(!events[4].data.contains_key("terminal_program_only"));
+    controller::finish(&home, ShutdownMode::Stop, "stop".into()).expect("stop controller");
 }
 
 #[test]

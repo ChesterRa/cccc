@@ -1233,11 +1233,17 @@ fn snapshot(actor: &ActorRef) -> Result<ActorSnapshot, Failure> {
         actor_runtime::OwnerIdentity::DeepSeek { generation } => Some(generation.clone()),
         actor_runtime::OwnerIdentity::Pty { started_at, .. } => Some(started_at.clone()),
     });
-    let terminal = match cccc_runtime::status(group, id) {
-        Ok(status) => Some(status),
-        Err(cccc_runtime::RuntimeError::NotFound(_, _)) => None,
-        Err(error) => return Err(runtime_failure(error)),
-    };
+    let (terminal, terminal_program_status) =
+        match cccc_runtime::status_with_program_report(group, id) {
+            Ok((status, observation)) => {
+                let report =
+                    (status.running && status.launch.is_some() && observation.revision > 0)
+                        .then_some(observation);
+                (Some(status), report)
+            }
+            Err(cccc_runtime::RuntimeError::NotFound(_, _)) => (None, None),
+            Err(error) => return Err(runtime_failure(error)),
+        };
     let workspace = local_headless::registered_workspace(group, id)
         .or_else(|| deepseek_runtime::registered_workspace(group, id))
         .map(|(_, workspace)| workspace);
@@ -1251,6 +1257,7 @@ fn snapshot(actor: &ActorRef) -> Result<ActorSnapshot, Failure> {
         owner,
         terminal_launch: terminal.as_ref().and_then(|terminal| terminal.launch),
         terminal,
+        terminal_program_status,
         managed_status: local_headless::status(group, id),
         provider_exited: false,
         workspace,
@@ -1274,6 +1281,7 @@ fn unknown_snapshot(actor: &ActorRef, error: Failure) -> ActorSnapshot {
         owner: None,
         terminal: None,
         terminal_launch: None,
+        terminal_program_status: None,
         managed_status: None,
         provider_exited: false,
         workspace: None,

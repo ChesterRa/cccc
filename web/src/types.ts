@@ -366,6 +366,13 @@ export type ActorAvatarBadgeColor =
 
 export type ActorAvatarBadge = { text: string; color: ActorAvatarBadgeColor };
 
+export type TerminalProgramStatus = {
+  session_started_at: string;
+  revision: number;
+  state: "idle" | "working" | "done" | "blocked" | "error" | null;
+  waiting_for: "permission" | "question" | "auth" | null;
+};
+
 export type Actor = {
   /** User-owned native runtime; CCCC manages collaboration access only. */
   external_session_id?: string;
@@ -389,6 +396,7 @@ export type Actor = {
   idle_seconds?: number | null; // Legacy idle duration, independent of terminal output activity.
   effective_working_state?: "stopped" | "idle" | "working" | "waiting" | "stuck" | string;
   effective_working_reason?: string;
+  terminal_program_status?: TerminalProgramStatus;
   effective_working_updated_at?: string | null;
   effective_active_task_id?: string | null;
   /** Set when the daemon could not observe this agent ("unknown" working state, no `running`). */

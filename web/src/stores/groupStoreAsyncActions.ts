@@ -233,6 +233,8 @@ export function createGroupStoreAsyncActions(
       }
       refreshActorsInFlight.add(gid);
       try {
+        const actorsAtReadStart = shownActors(gid);
+        const internalActorsAtReadStart = get().internalRuntimeActorsByGroup[gid] || [];
         const resp = await api.fetchActors(gid, includeUnread, undefined, {
           includeInternal: true,
         });
@@ -241,11 +243,19 @@ export function createGroupStoreAsyncActions(
           const prevActors = shownActors(gid);
           const prevInternalActors = get().internalRuntimeActorsByGroup[gid] || [];
           const nextActors = includeUnread
-            ? reuseEqualActors(split.actors, prevActors)
-            : mergeActorUnreadCounts(split.actors, prevActors);
+            ? reuseEqualActors(split.actors, prevActors, actorsAtReadStart)
+            : mergeActorUnreadCounts(split.actors, prevActors, actorsAtReadStart);
           const nextInternalRuntimeActors = includeUnread
-            ? reuseEqualActors(split.internalRuntimeActors, prevInternalActors)
-            : mergeActorUnreadCounts(split.internalRuntimeActors, prevInternalActors);
+            ? reuseEqualActors(
+                split.internalRuntimeActors,
+                prevInternalActors,
+                internalActorsAtReadStart,
+              )
+            : mergeActorUnreadCounts(
+                split.internalRuntimeActors,
+                prevInternalActors,
+                internalActorsAtReadStart,
+              );
           const current = get();
           const runtimeFallback =
             current.groupDoc?.group_id === gid
@@ -314,6 +324,7 @@ export function createGroupStoreAsyncActions(
       if (refreshActorsInFlight.has(inFlightKey)) return;
       refreshActorsInFlight.add(inFlightKey);
       try {
+        const actorsAtReadStart = get().internalRuntimeActorsByGroup[gid] || [];
         const resp = await api.fetchActors(gid, false, undefined, { includeInternal: true });
         if (!resp.ok) return;
         if (!isLatestGroupRequestEpoch(internalActorsRequestEpochByGroup, gid, epoch)) return;
@@ -321,7 +332,11 @@ export function createGroupStoreAsyncActions(
         set((state) => ({
           internalRuntimeActorsByGroup: {
             ...state.internalRuntimeActorsByGroup,
-            [gid]: nextActors,
+            [gid]: reuseEqualActors(
+              nextActors,
+              state.internalRuntimeActorsByGroup[gid] || [],
+              actorsAtReadStart,
+            ),
           },
         }));
       } catch (e) {
@@ -455,6 +470,11 @@ export function createGroupStoreAsyncActions(
         : shouldDeferInitialTailRefresh(chatBucket)
           ? delayCachedTailRefresh(fetchTail, loadSignal)
           : fetchTail();
+      // A warmup starts only for an uncached Group and does not prime its hidden runtimes.
+      const actorsAtReadStart = warmupRead ? [] : shownActors(gid);
+      const internalActorsAtReadStart = warmupRead
+        ? []
+        : get().internalRuntimeActorsByGroup[gid] || [];
       const actorsPromise = warmupRead
         ? warmupRead.then((result) => result.actors)
         : api.fetchActors(gid, false, { signal: loadSignal }, { includeInternal: true });
@@ -527,7 +547,9 @@ export function createGroupStoreAsyncActions(
           const split = splitFetchedActors(actorsResp.result.actors || []);
           // This read has no unread counts. Keep the ones shown until the deferred unread
           // refresh answers, as refreshActors does, so mail marks do not vanish and return.
-          commitViewPatch({ actors: mergeActorUnreadCounts(split.actors, shownActors(gid)) });
+          commitViewPatch({
+            actors: mergeActorUnreadCounts(split.actors, shownActors(gid), actorsAtReadStart),
+          });
           if (isLatestSelection()) {
             set((state) => ({
               internalRuntimeActorsByGroup: {
@@ -535,6 +557,7 @@ export function createGroupStoreAsyncActions(
                 [gid]: mergeActorUnreadCounts(
                   split.internalRuntimeActors,
                   state.internalRuntimeActorsByGroup[gid] || [],
+                  internalActorsAtReadStart,
                 ),
               },
               selectedGroupActorsHydrating: false,
@@ -643,7 +666,11 @@ export function createGroupStoreAsyncActions(
           patch.hasMoreHistory = !!tail.result.has_more;
         }
         if (actorsResp.ok) {
-          patch.actors = splitFetchedActors(actorsResp.result.actors || []).actors;
+          patch.actors = mergeActorUnreadCounts(
+            splitFetchedActors(actorsResp.result.actors || []).actors,
+            shownActors(gid),
+            [],
+          );
         }
         saveGroupView(gid, patch);
       } catch (error) {

@@ -116,6 +116,39 @@ it("uses refreshed unread counts instead of stale loaded read markers", async ()
   expect(badge()).toBeNull();
 });
 
+it("labels an observed PTY sign-in wait before and during the CCCC startup wait", async () => {
+  const report: Partial<Actor> = {
+    runtime: "antigravity",
+    runner: "pty",
+    runner_effective: "pty",
+    runtime_state_source: "terminal",
+    effective_working_state: "waiting",
+    effective_working_reason: "pty_running_state_unknown",
+    runtime_startup_input: { generation: "terminal-report-fixture" },
+    terminal_program_status: {
+      session_started_at: "2026-09-26T10:00:00.000001Z",
+      revision: 1,
+      state: "blocked",
+      waiting_for: "auth",
+    },
+  };
+  await render(report);
+  const button = host.querySelector("button");
+  expect(button?.title).toContain("actors:terminalReported.auth");
+  expect(button?.title).not.toContain("actors:runtimeStartupInputPending");
+  await act(async () => {
+    vi.advanceTimersByTime(8000);
+  });
+  expect(button?.title).toContain("actors:runtimeStartupInputPending");
+  expect(button?.title).toContain("actors:terminalReported.auth");
+  await render({
+    ...report,
+    runtime_startup_input: undefined,
+    effective_working_reason: "antigravity_hook",
+  });
+  expect(host.querySelector("button")?.title).not.toContain("actors:terminalReported.auth");
+});
+
 it("shows confirmation from refreshed Actors and keeps the existing terminal entry", async () => {
   await render({ runtime_confirmation_required: true });
   expect(host.textContent).toContain("actors:runtimeConfirmationPending");
