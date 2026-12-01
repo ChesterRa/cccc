@@ -6,7 +6,7 @@ import { IMStatus, IMPlatform, WeixinLoginStatus } from "../../../types";
 import * as api from "../../../services/api";
 import { cn } from "../../../lib/utils";
 import { SelectCombobox } from "../../SelectCombobox";
-import { SettingsCard, SettingsNotice } from "./SettingsKit";
+import { SettingsCard, SettingsNotice, SettingsSwitch } from "./SettingsKit";
 import {
   dangerButtonClass,
   inputClass,
@@ -258,6 +258,10 @@ export function IMBridgeTab({
   const [authError, setAuthError] = useState("");
   const [authInfo, setAuthInfo] = useState("");
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [pausing, setPausing] = useState<string | null>(null);
+  // The saved answer until the next status read reports it; null follows the status.
+  const [chatManagementOverride, setChatManagementOverride] = useState<boolean | null>(null);
+  const [chatManagementSaving, setChatManagementSaving] = useState(false);
   const [pendingRequests, setPendingRequests] = useState<api.IMPendingRequest[]>([]);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [pendingError, setPendingError] = useState("");
@@ -460,11 +464,7 @@ export function IMBridgeTab({
     }
   };
 
-  const handleToggleVerbose = async (
-    chatId: string,
-    threadId: number | string,
-    verbose: boolean,
-  ) => {
+  const handleSetVerbose = async (chatId: string, threadId: number | string, verbose: boolean) => {
     if (!groupId) return;
     try {
       const resp = await api.setIMVerbose(groupId, chatId, verbose, threadId);
@@ -477,6 +477,68 @@ export function IMBridgeTab({
       }
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Failed to update verbose mode.");
+    }
+  };
+
+  const handleSetPaused = async (chatId: string, threadId: number | string, paused: boolean) => {
+    if (!groupId) return;
+    const key = imRevokeKey(chatId, threadId);
+    setPausing(key);
+    try {
+      const resp = await api.setIMPaused(groupId, chatId, paused, threadId);
+      if (resp.ok) {
+        const saved = resp.result.paused;
+        setAuthChats((prev) =>
+          prev.map((c) =>
+            c.chat_id === chatId && c.thread_id === threadId ? { ...c, paused: saved } : c,
+          ),
+        );
+      } else {
+        setAuthError(
+          resp.error?.message || t("imBridge.pauseFailed", "Couldn't pause or resume this chat."),
+        );
+      }
+    } catch (error) {
+      setAuthError(
+        error instanceof Error
+          ? error.message
+          : t("imBridge.pauseFailed", "Couldn't pause or resume this chat."),
+      );
+    } finally {
+      setPausing(null);
+    }
+  };
+
+  // Only a status read for this Group counts; the tab is remounted for each Group.
+  const statusAllowsChatManagement =
+    imStatus && imStatus.group_id === groupId ? imStatus.allow_chat_management : undefined;
+  const allowChatManagement = chatManagementOverride ?? statusAllowsChatManagement ?? true;
+
+  useEffect(() => {
+    setChatManagementOverride(null);
+  }, [statusAllowsChatManagement]);
+
+  const handleSetChatManagement = async (allowed: boolean) => {
+    if (!groupId) return;
+    setChatManagementSaving(true);
+    try {
+      const resp = await api.setIMChatManagement(groupId, allowed);
+      if (resp.ok) {
+        setChatManagementOverride(resp.result.allow_chat_management);
+      } else {
+        setAuthError(
+          resp.error?.message ||
+            t("imBridge.chatManagementSaveFailed", "Couldn't save this setting."),
+        );
+      }
+    } catch (error) {
+      setAuthError(
+        error instanceof Error
+          ? error.message
+          : t("imBridge.chatManagementSaveFailed", "Couldn't save this setting."),
+      );
+    } finally {
+      setChatManagementSaving(false);
     }
   };
 
@@ -1151,6 +1213,29 @@ export function IMBridgeTab({
                 </div>
               </div>
 
+              <div className="mt-3 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p
+                    id="im-chat-management-label"
+                    className="text-sm text-[var(--color-text-secondary)]"
+                  >
+                    {t("imBridge.chatManagement", "Allow bridge settings commands in chats")}
+                  </p>
+                  <p className="mt-0.5 text-xs leading-5 text-[var(--color-text-muted)]">
+                    {t(
+                      "imBridge.chatManagementHint",
+                      "Turn this off for public channels. Chats then can't use /verbose, /relay, /pause, /resume or /unsubscribe; change those settings in CCCC.",
+                    )}
+                  </p>
+                </div>
+                <SettingsSwitch
+                  checked={allowChatManagement}
+                  labelledBy="im-chat-management-label"
+                  disabled={chatManagementSaving}
+                  onChange={(allowed) => void handleSetChatManagement(allowed)}
+                />
+              </div>
+
               {showBindInput && !usesAutomaticAuthorization && (
                 <div
                   className={`${settingsWorkspaceSoftPanelClass(_isDark)} mt-3 flex items-center gap-2`}
@@ -1239,12 +1324,13 @@ export function IMBridgeTab({
                   {authChats.map((chat) => {
                     const key = imRevokeKey(chat.chat_id, chat.thread_id);
                     const isRevoking = revoking === key;
+                    const isPausing = pausing === key;
                     return (
                       <div
                         key={key}
-                        className="flex items-center justify-between py-2 first:pt-0 last:pb-0"
+                        className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
                       >
-                        <div className="min-w-0 flex-1">
+                        <div className={cn("min-w-[10rem] flex-1", chat.paused && "opacity-60")}>
                           <div className="text-sm truncate text-[var(--color-text-secondary)]">
                             {chat.chat_id}
                             {chat.thread_id ? ` (thread: ${chat.thread_id})` : ""}
@@ -1255,31 +1341,61 @@ export function IMBridgeTab({
                               ` • ${new Date(chat.authorized_at * 1000).toLocaleDateString()}`}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
+                          <SelectCombobox
+                            items={[
+                              {
+                                value: "all",
+                                label: t("imBridge.verboseAll", "All messages"),
+                                description: t(
+                                  "imBridge.relayAllDescription",
+                                  "Includes messages between agents",
+                                ),
+                              },
+                              {
+                                value: "user",
+                                label: t("imBridge.verboseUserOnly", "User only"),
+                                description: t(
+                                  "imBridge.relayUserOnlyDescription",
+                                  "Messages for you and the whole group",
+                                ),
+                              },
+                            ]}
+                            value={chat.verbose ? "all" : "user"}
+                            onChange={(value) => {
+                              const verbose = value === "all";
+                              if (verbose !== Boolean(chat.verbose)) {
+                                void handleSetVerbose(chat.chat_id, chat.thread_id, verbose);
+                              }
+                            }}
+                            ariaLabel={t("imBridge.relayLabel", "Messages forwarded to this chat")}
+                            className={cn(inputClass(), "w-36")}
+                            contentClassName="min-w-[16rem]"
+                            wrapOptionLabels
+                          />
                           <button
                             onClick={() =>
-                              handleToggleVerbose(chat.chat_id, chat.thread_id, !chat.verbose)
+                              void handleSetPaused(chat.chat_id, chat.thread_id, !chat.paused)
                             }
+                            disabled={pausing !== null}
                             title={
-                              chat.verbose
+                              chat.paused
                                 ? t(
-                                    "imBridge.verboseOnHint",
-                                    "Receiving all messages. Click to receive user-only messages.",
+                                    "imBridge.resumeHint",
+                                    "Paused. Resuming keeps the forwarding choice.",
                                   )
                                 : t(
-                                    "imBridge.verboseOffHint",
-                                    "Receiving user-only messages. Click to receive all messages.",
+                                    "imBridge.pauseHint",
+                                    "Stop forwarding to and from this chat until resumed.",
                                   )
                             }
-                            className={`px-2.5 py-1 text-xs rounded-lg transition-colors font-medium ${
-                              chat.verbose
-                                ? "border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg-active)] text-[var(--color-text-primary)] hover:bg-[var(--glass-tab-bg-hover)]"
-                                : "bg-[var(--glass-tab-bg)] hover:bg-[var(--glass-tab-bg-hover)] text-[var(--color-text-tertiary)]"
-                            }`}
+                            className={compactSecondaryButtonClass}
                           >
-                            {chat.verbose
-                              ? t("imBridge.verboseAll", "All")
-                              : t("imBridge.verboseUserOnly", "User only")}
+                            {isPausing
+                              ? "..."
+                              : chat.paused
+                                ? t("imBridge.resume", "Resume")
+                                : t("imBridge.pause", "Pause")}
                           </button>
                           {chat.authorization_source !== "weixin_login" && (
                             <button

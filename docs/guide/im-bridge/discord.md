@@ -25,9 +25,7 @@ Discord integration is great for:
 
 ## Step 2: Create a Bot
 
-1. In your application, go to **Bot** in the sidebar
-2. Click **Add Bot**
-3. Confirm by clicking **Yes, do it!**
+New applications already have a bot user, so there is nothing to add. In your application, go to **Bot** in the sidebar to configure it.
 
 ### Configure Bot Settings
 
@@ -45,11 +43,17 @@ Under the Bot section:
 **Message Content Intent** must be enabled, or the bot cannot read messages.
 :::
 
+::: tip Turning Public Bot off
+Discord saves **Public Bot** OFF only after **Installation** → **Install Link** is set to **None**; otherwise it refuses to save. Set the install link to None first. As the owner, you can still add the bot to your server with the URL from Step 4.
+:::
+
 ## Step 3: Get Bot Token
 
 1. In the **Bot** section, click **Reset Token**
 2. Confirm and copy the new token
 3. **Save this token securely**
+
+Reusing an existing bot? Keep using its token if you still have it: **Reset Token** invalidates the old token wherever it is used.
 
 ::: danger Security
 Never share your bot token. If exposed, regenerate it immediately.
@@ -125,9 +129,11 @@ cccc im start
 
 ## Step 9: Subscribe in Discord
 
-1. Go to a channel where the bot has access
-2. Send `/subscribe`
-3. You should receive a confirmation
+1. In a public server, first open the group's **Settings** → **IM Bridge** in the CCCC Web UI and turn off **Allow bridge settings commands in chats**, so that members cannot change forwarding or remove the channel's authorization with commands. See [Settings commands in chats](./index#common-commands).
+2. Go to a channel where the bot has access
+3. Send `/subscribe`, or `@YourBotName /subscribe` if another app's slash command picker gets in the way
+4. The bot replies with a pairing key that expires in 10 minutes
+5. In the CCCC Web UI, open the group's **Settings** → **IM Bridge** → **Pending Requests** and approve it, or run `cccc im bind --key <key> --group <group_id>`
 
 ## Usage
 

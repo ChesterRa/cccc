@@ -40,6 +40,7 @@ export interface IMAuthorizedChat {
   authorized_at: number;
   key_used?: string;
   verbose?: boolean;
+  paused?: boolean;
   authorization_source?: string;
 }
 
@@ -191,6 +192,25 @@ export async function bindIMChat(groupId: string, key: string) {
     "/api/im/bind",
     { method: "POST", body: JSON.stringify({ group_id: groupId, key }) },
   );
+}
+
+export async function setIMPaused(
+  groupId: string,
+  chatId: string,
+  paused: boolean,
+  threadId: number | string = 0,
+) {
+  return apiJson<{ chat_id: string; thread_id: number | string; paused: boolean }>(
+    `/api/im/pause?group_id=${encodeURIComponent(groupId)}&chat_id=${encodeURIComponent(chatId)}&paused=${paused}&thread_id=${encodeURIComponent(String(threadId))}`,
+    { method: "POST" },
+  );
+}
+
+export async function setIMChatManagement(groupId: string, allowed: boolean) {
+  return apiJson<{ allow_chat_management: boolean }>("/api/im/chat-management", {
+    method: "POST",
+    body: JSON.stringify({ group_id: groupId, allowed }),
+  });
 }
 
 export async function setIMVerbose(

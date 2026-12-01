@@ -62,11 +62,39 @@ pub(super) fn set_verbose(
     thread_id: &str,
     verbose: bool,
 ) -> Option<Value> {
+    update_target(state, chat_id, thread_id, |item| {
+        crate::im_runtime::set_chat_verbose(item, verbose);
+    })
+}
+
+pub(super) fn set_paused(
+    state: &mut Map<String, Value>,
+    chat_id: &str,
+    thread_id: &str,
+    paused: bool,
+) -> Option<Value> {
+    let active = array_mut(state, "authorized").iter().any(|item| {
+        same_target(item, chat_id, thread_id) && item["subscribed"].as_bool().unwrap_or(true)
+    });
+    if !active {
+        return None;
+    }
+    update_target(state, chat_id, thread_id, |item| {
+        item["paused"] = Value::Bool(paused);
+    })
+}
+
+fn update_target(
+    state: &mut Map<String, Value>,
+    chat_id: &str,
+    thread_id: &str,
+    update: impl Fn(&mut Value),
+) -> Option<Value> {
     let mut result = None;
     for key in ["authorized", "subscribers"] {
         for item in array_mut(state, key) {
             if same_target(item, chat_id, thread_id) {
-                crate::im_runtime::set_chat_verbose(item, verbose);
+                update(item);
                 result.get_or_insert_with(|| item.clone());
             }
         }
@@ -74,17 +102,20 @@ pub(super) fn set_verbose(
     result
 }
 
-pub(super) fn enrich_verbose(authorized: &mut [Value], subscribers: &[Value]) {
+pub(super) fn enrich_authorization(authorized: &mut [Value], subscribers: &[Value]) {
     for item in authorized {
         let chat_id = item["chat_id"].as_str().unwrap_or("");
         let thread_id = thread_id(item);
+        let mut paused = item["paused"].as_bool().unwrap_or(false);
         if let Some(subscriber) = subscribers
             .iter()
             .find(|candidate| same_target(candidate, chat_id, &thread_id))
         {
             item["verbose"] = json!(subscriber["verbose"].as_bool().unwrap_or(false));
             item["subscribed"] = json!(subscriber["subscribed"].as_bool().unwrap_or(true));
+            paused |= subscriber["paused"].as_bool().unwrap_or(false);
         }
+        item["paused"] = Value::Bool(paused);
     }
 }
 

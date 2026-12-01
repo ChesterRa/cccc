@@ -1,7 +1,7 @@
 use super::RelayMode;
-use cccc_core::{GroupStore, HomeLayout};
+use cccc_core::{GroupStore, HomeLayout, im_state};
 use serde_json::{Value, json};
-use std::io;
+use std::{fmt, io};
 
 const SUBSCRIPTION_TTL_SECONDS: f64 = 600.0;
 const RECOGNIZED_COMMANDS: &[&str] = &[
@@ -29,6 +29,7 @@ struct ChatAuthorization {
     paused: bool,
     verbose: bool,
     relay: Option<RelayMode>,
+    allow_chat_management: bool,
 }
 
 pub(super) async fn inbound_decision(
@@ -103,6 +104,11 @@ fn inbound_decision_blocking_for_thread(
         "/subscribe" | "/sub" => {
             subscribe(home, group_id, platform, chat_id, thread_id, authorization)
         }
+        "/unsubscribe" | "/unsub" | "/pause" | "/resume" | "/verbose" | "/relay"
+            if !authorization.allow_chat_management =>
+        {
+            chat_management_disabled()
+        }
         "/unsubscribe" | "/unsub" => update_authorization(
             home,
             group_id,
@@ -140,22 +146,18 @@ fn inbound_decision_blocking_for_thread(
             ),
         },
         "/status" => InboundDecision::Reply(status_text(home, group_id, authorization)),
-        "/help" => InboundDecision::Reply(help_text(platform).into()),
+        "/help" => InboundDecision::Reply(help_text(platform, authorization.allow_chat_management)),
         "/send" if !authorization.authorized => {
             InboundDecision::Reply(authorization_required(platform).into())
         }
-        "/send" if authorization.paused => {
-            InboundDecision::Reply("This subscription is paused. Send /resume first.".into())
-        }
+        "/send" if authorization.paused => paused_reply(authorization),
         "/send" if send_has_payload(text) => InboundDecision::Forward,
         "/send" => InboundDecision::Reply("Usage: /send [@actor] <message>".into()),
         command if command.starts_with('/') => InboundDecision::Reply(format!(
             "Unknown command: {command}\n{}",
-            help_text(platform)
+            help_text(platform, authorization.allow_chat_management)
         )),
-        _ if authorization.authorized && authorization.paused => {
-            InboundDecision::Reply("This subscription is paused. Send /resume to continue.".into())
-        }
+        _ if authorization.authorized && authorization.paused => paused_reply(authorization),
         _ if authorization.authorized => InboundDecision::Forward,
         _ => InboundDecision::Reply(unauthorized_plain_text(home, group_id, platform)),
     }
@@ -173,7 +175,8 @@ fn subscribe(
         let group_name = group_display_name(home, group_id);
         return InboundDecision::Reply(if authorization.paused {
             format!(
-                "This chat is already authorized for CCCC group \"{group_name}\" but paused. Send /resume to continue."
+                "This chat is already authorized for CCCC group \"{group_name}\" but paused. {}",
+                resume_hint(authorization),
             )
         } else {
             format!(
@@ -197,6 +200,28 @@ fn subscribe(
             )
         }
     }
+}
+
+fn chat_management_disabled() -> InboundDecision {
+    InboundDecision::Reply(
+        "Bridge settings cannot be changed from this chat. Open Settings → IM Bridge in CCCC to make changes."
+            .into(),
+    )
+}
+
+fn resume_hint(authorization: ChatAuthorization) -> &'static str {
+    if authorization.allow_chat_management {
+        "Send /resume to continue."
+    } else {
+        "Ask the bridge manager to resume this chat in Settings → IM Bridge in CCCC."
+    }
+}
+
+fn paused_reply(authorization: ChatAuthorization) -> InboundDecision {
+    InboundDecision::Reply(format!(
+        "This subscription is paused. {}",
+        resume_hint(authorization)
+    ))
 }
 
 fn group_display_name(home: &HomeLayout, group_id: &str) -> String {
@@ -255,6 +280,7 @@ fn update_authorization(
     match persist_authorization_update(home, group_id, platform, chat_id, thread_id, update) {
         Ok(true) => InboundDecision::Reply(success.into()),
         Ok(false) => InboundDecision::Reply("This chat is not authorized.".into()),
+        Err(error) if is_chat_management_disabled(&error) => chat_management_disabled(),
         Err(error) => {
             tracing::warn!(%error, %group_id, %platform, %chat_id, "failed to update IM authorization");
             InboundDecision::Reply("Could not update the subscription. Try again later.".into())
@@ -271,7 +297,7 @@ fn create_pending_subscription(
 ) -> Result<String, String> {
     let store = GroupStore::new(home.clone()).map_err(|error| error.to_string())?;
     let now = chrono::Utc::now().timestamp() as f64;
-    cccc_core::im_state::update(&store, group_id, |value| {
+    im_state::update(&store, group_id, |value| {
         if !value.is_object() {
             *value = json!({});
         }
@@ -318,16 +344,20 @@ fn chat_authorization(
     let Ok(store) = GroupStore::new(home.clone()) else {
         return ChatAuthorization::default();
     };
-    let Ok(state) = cccc_core::im_state::load(&store, group_id) else {
+    let Ok(state) = im_state::load(&store, group_id) else {
         return ChatAuthorization::default();
     };
+    let allow_chat_management = im_state::chat_management_allowed(&state);
     let Some(authorized) = state
         .get("authorized")
         .into_iter()
         .flat_map(items)
         .find(|item| matches_chat(item, platform, chat_id, thread_id))
     else {
-        return ChatAuthorization::default();
+        return ChatAuthorization {
+            allow_chat_management,
+            ..ChatAuthorization::default()
+        };
     };
     let subscriber = state
         .get("subscribers")
@@ -336,9 +366,8 @@ fn chat_authorization(
         .find(|item| matches_chat(item, platform, chat_id, thread_id));
     ChatAuthorization {
         authorized: true,
-        paused: subscriber
-            .and_then(|item| item["paused"].as_bool())
-            .unwrap_or_else(|| authorized["paused"].as_bool().unwrap_or(false)),
+        paused: authorized["paused"].as_bool().unwrap_or(false)
+            || subscriber.is_some_and(|item| item["paused"].as_bool().unwrap_or(false)),
         verbose: subscriber
             .and_then(|item| item["verbose"].as_bool())
             .unwrap_or_else(|| authorized["verbose"].as_bool().unwrap_or(false)),
@@ -347,6 +376,7 @@ fn chat_authorization(
             .or_else(|| authorized.get("relay"))
             .and_then(Value::as_str)
             .and_then(RelayMode::parse),
+        allow_chat_management,
     }
 }
 
@@ -376,6 +406,23 @@ enum AuthorizedUpdate {
     Relay(RelayMode),
 }
 
+#[derive(Debug)]
+struct ChatManagementDisabled;
+
+impl fmt::Display for ChatManagementDisabled {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("IM chat management is disabled")
+    }
+}
+
+impl std::error::Error for ChatManagementDisabled {}
+
+fn is_chat_management_disabled(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|cause| cause.is::<ChatManagementDisabled>())
+}
+
 fn persist_authorization_update(
     home: &HomeLayout,
     group_id: &str,
@@ -383,9 +430,16 @@ fn persist_authorization_update(
     chat_id: &str,
     thread_id: &str,
     update: AuthorizedUpdate,
-) -> Result<bool, String> {
-    let store = GroupStore::new(home.clone()).map_err(|error| error.to_string())?;
-    cccc_core::im_state::update(&store, group_id, |value| {
+) -> io::Result<bool> {
+    let store = GroupStore::new(home.clone())?;
+    im_state::update(&store, group_id, |value| {
+        // The Web can change the policy after this command read the chat's authorization.
+        if !im_state::chat_management_allowed(value) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                ChatManagementDisabled,
+            ));
+        }
         let Some(state) = value.as_object_mut() else {
             return Ok(false);
         };
@@ -398,7 +452,6 @@ fn persist_authorization_update(
         }
         Ok(changed)
     })
-    .map_err(|error: io::Error| error.to_string())
 }
 
 fn update_items(
@@ -517,12 +570,18 @@ fn unauthorized_plain_text(home: &HomeLayout, group_id: &str, platform: &str) ->
     )
 }
 
-fn help_text(platform: &str) -> &'static str {
-    if platform.eq_ignore_ascii_case("weixin") {
-        "Commands: /unsubscribe, /send <message>, /pause, /resume, /verbose [on|off], /relay all|mentions|to_user_only, /status, /help"
+fn help_text(platform: &str, allow_chat_management: bool) -> String {
+    let subscribe = if platform.eq_ignore_ascii_case("weixin") {
+        ""
     } else {
-        "Commands: /subscribe, /unsubscribe, /send <message>, /pause, /resume, /verbose [on|off], /relay all|mentions|to_user_only, /status, /help"
-    }
+        "/subscribe, "
+    };
+    let management = if allow_chat_management {
+        ", /unsubscribe, /pause, /resume, /verbose [on|off], /relay all|mentions|to_user_only"
+    } else {
+        ""
+    };
+    format!("Commands: {subscribe}/send <message>, /status, /help{management}")
 }
 
 #[cfg(test)]
@@ -930,6 +989,103 @@ mod tests {
         reply(inbound_decision_blocking(
             home, group_id, "telegram", "chat-1", text,
         ))
+    }
+
+    #[test]
+    fn bridge_can_disable_im_management_without_cutting_off_conversation_or_pairing() {
+        let (_temp, home, store, group_id) = setup();
+        authorize(&store, &group_id, false, false);
+        im_state::update(&store, &group_id, |state| {
+            state["config"] = json!({"platform":"telegram","bot_token_env":"TEST_BOT_TOKEN"});
+            state["subscribers"] = state["authorized"].clone();
+            Ok(())
+        })
+        .expect("configure bridge");
+
+        assert!(command(&home, &group_id, "/verbose").contains("enabled"));
+        assert!(command(&home, &group_id, "/verbose off").contains("disabled"));
+        im_state::update(&store, &group_id, |state| {
+            state[im_state::ALLOW_CHAT_MANAGEMENT] = json!(false);
+            Ok(())
+        })
+        .expect("lock bridge management");
+        let before = im_state::load(&store, &group_id).expect("locked state");
+        let group_file = store
+            .group_dir(&group_id)
+            .expect("group directory")
+            .join("group.yaml");
+        let group_before = std::fs::read(&group_file).expect("read group document");
+        for text in [
+            "/VERBOSE@cccc_bot",
+            "/verbose off",
+            "/relay all",
+            "/relay to_user_only",
+            "/pause",
+            "/resume",
+            "/unsubscribe",
+            "/unsub@cccc_bot",
+        ] {
+            assert!(
+                command(&home, &group_id, text).contains("Settings → IM Bridge"),
+                "{text}"
+            );
+        }
+        // Also exercise a command that reached the write path before the policy changed.
+        let response = reply(update_authorization(
+            &home,
+            &group_id,
+            "telegram",
+            "chat-1",
+            "",
+            AuthorizedUpdate::Remove,
+            "Subscription removed.",
+        ));
+        assert!(response.contains("Settings → IM Bridge"));
+        assert_eq!(
+            im_state::load(&store, &group_id).expect("unchanged state"),
+            before
+        );
+        assert_eq!(
+            std::fs::read(&group_file).expect("unchanged group"),
+            group_before
+        );
+        for text in ["hello", "/send @foreman hello"] {
+            assert!(matches!(
+                inbound_decision_blocking(&home, &group_id, "telegram", "chat-1", text),
+                InboundDecision::Forward
+            ));
+        }
+        assert!(command(&home, &group_id, "/status").contains("authorized=true"));
+        assert!(!command(&home, &group_id, "/help").contains("/relay"));
+        assert!(
+            reply(inbound_decision_blocking(
+                &home,
+                &group_id,
+                "telegram",
+                "new-chat",
+                "/subscribe",
+            ))
+            .starts_with("CCCC pairing key:")
+        );
+
+        im_state::update(&store, &group_id, |state| {
+            state["authorized"][0]["paused"] = json!(true);
+            Ok(())
+        })
+        .expect("pause through settings");
+        for text in ["hello", "/send hello", "/subscribe"] {
+            let response = command(&home, &group_id, text);
+            assert!(response.contains("paused"), "{text}");
+            assert!(response.contains("Settings → IM Bridge"), "{text}");
+            assert!(!response.contains("/resume"), "{text}");
+        }
+        im_state::update(&store, &group_id, |state| {
+            state[im_state::ALLOW_CHAT_MANAGEMENT] = json!(true);
+            Ok(())
+        })
+        .expect("enable trusted chat management");
+        assert!(command(&home, &group_id, "/resume").contains("resumed"));
+        assert!(command(&home, &group_id, "/unsub").contains("removed"));
     }
 
     #[test]

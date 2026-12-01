@@ -1673,6 +1673,8 @@ export type IMStatus = {
   last_error?: string | null;
   pid?: number | null;
   subscribers: number;
+  /** False when bridge settings may be changed only in CCCC, not by chat commands. */
+  allow_chat_management?: boolean;
 };
 
 export type WeixinLoginStatus = {

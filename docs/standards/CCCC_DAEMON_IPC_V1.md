@@ -8706,6 +8706,23 @@ command and Web verbose control MUST update the same relay state and its
 `verbose` projection atomically: on selects `all`; off changes `all` to
 `mentions` and preserves `to_user_only`. Absent relay uses the existing verbose
 setting. These choices MUST agree across authorized and subscribed records.
+A Group's own record of a message it sent to another Group, locally or over
+Connect (a `chat.message` carrying `dst_group_id`), carries `to: ["user"]` only
+so the Web shows what left the Group; the message is addressed to the other
+Group's recipients. `mentions` and `to_user_only` MUST NOT treat it as
+user-facing, and it MUST NOT complete IM processing feedback; `all` relays it
+like other Group traffic.
+An IM bridge's `allow_chat_management` setting is kept with the Group's IM
+configuration; absent means `true`. When it is `false`, every chat of that
+bridge, including chats authorized later, MUST refuse `/verbose`, `/relay`,
+`/pause`, `/resume` and `/unsubscribe`, with their aliases, without changing
+state, and the check MUST hold under the same IM state lock as the write.
+Pairing requests and messages are unaffected, and `/status` and `/help` remain
+available; help then omits the refused commands. Saving
+credentials or starting and stopping the bridge MUST NOT reset the setting.
+Web `POST /api/im/chat-management` sets it and `GET /api/im/status` reports it.
+Web `POST /api/im/pause` sets one authorized chat's `paused` flag in the same
+records as the IM commands; resuming keeps that chat's relay mode.
 Telegram diagnostics distinguish API reachability (`last_api_ok_at`,
 `last_api_error`, `last_api_error_at`) from delivery (`last_send_ok_at`,
 `last_error`, `last_error_at`). A successful reachability probe is not evidence

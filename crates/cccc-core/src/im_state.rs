@@ -9,7 +9,15 @@ use crate::{GroupDoc, GroupStore};
 const CONFIG_KEY: &str = "im";
 const RUST_SHADOW_KEY: &str = "im_bridge";
 const PENDING_TTL_SECONDS: f64 = 600.0;
-const DURABLE_KEYS: &[&str] = &["config", "enabled", "authorized", "pending", "subscribers"];
+pub const ALLOW_CHAT_MANAGEMENT: &str = "allow_chat_management";
+const DURABLE_KEYS: &[&str] = &[
+    "config",
+    "enabled",
+    ALLOW_CHAT_MANAGEMENT,
+    "authorized",
+    "pending",
+    "subscribers",
+];
 const SUPPORTED_PLATFORMS: &[&str] = &[
     "telegram",
     "slack",
@@ -284,12 +292,19 @@ pub fn preserve_config_policy(
     });
 }
 
+pub fn chat_management_allowed(value: &Value) -> bool {
+    value
+        .get(ALLOW_CHAT_MANAGEMENT)
+        .is_none_or(|allowed| allowed.as_bool() == Some(true))
+}
+
 pub fn status_payload(group_id: &str, value: &Value) -> Value {
     let config = value.get("config").filter(|value| value.is_object());
     json!({
         "group_id":group_id,
         "configured":config.is_some(),
         "enabled":value["enabled"].as_bool().unwrap_or(false),
+        "allow_chat_management":chat_management_allowed(value),
         "platform":config.and_then(|value|value["platform"].as_str()).unwrap_or(""),
         "running":value["running"].as_bool().unwrap_or(false),
         "adapter_available":value["adapter_available"].as_bool().unwrap_or(false),
@@ -507,6 +522,10 @@ fn load_from_paths(group: &GroupDoc, state_dir: &Path) -> Value {
                 .remove("enabled")
                 .and_then(|value| value.as_bool())
                 .unwrap_or(false);
+            // Keep this policy out of the snapshot used to start or stop the provider.
+            if let Some(allowed) = config.remove(ALLOW_CHAT_MANAGEMENT) {
+                state.insert(ALLOW_CHAT_MANAGEMENT.into(), allowed);
+            }
             state.insert("config".into(), Value::Object(config));
             state.insert("enabled".into(), Value::Bool(enabled));
         }
@@ -543,6 +562,10 @@ fn load_from_paths(group: &GroupDoc, state_dir: &Path) -> Value {
 fn persist(group: &mut GroupDoc, state_dir: &Path, state: &Value) -> io::Result<()> {
     let object = state.as_object().cloned().unwrap_or_default();
     if let Some(mut config) = object.get("config").and_then(Value::as_object).cloned() {
+        config.remove(ALLOW_CHAT_MANAGEMENT);
+        if let Some(allowed) = object.get(ALLOW_CHAT_MANAGEMENT) {
+            config.insert(ALLOW_CHAT_MANAGEMENT.into(), allowed.clone());
+        }
         config.insert(
             "enabled".into(),
             Value::Bool(

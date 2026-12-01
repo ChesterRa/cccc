@@ -35,6 +35,15 @@ struct GroupQuery {
     verbose: bool,
 }
 
+#[derive(Debug, Deserialize)]
+struct PauseQuery {
+    group_id: String,
+    chat_id: String,
+    #[serde(default)]
+    thread_id: String,
+    paused: bool,
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/im/status", get(status))
@@ -53,6 +62,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/im/pending/reject", post(reject))
         .route("/api/im/revoke", post(revoke))
         .route("/api/im/verbose", post(verbose))
+        .route("/api/im/pause", post(pause))
+        .route("/api/im/chat-management", post(chat_management))
 }
 
 async fn status(
@@ -398,7 +409,10 @@ async fn authorized(
     ensure_access(&principal, &query.group_id)?;
     let value = load(&state, &query.group_id)?;
     let mut authorized = array_field(&value, "authorized");
-    super::im_authorization::enrich_verbose(&mut authorized, &array_field(&value, "subscribers"));
+    super::im_authorization::enrich_authorization(
+        &mut authorized,
+        &array_field(&value, "subscribers"),
+    );
     super::im_authorization::retain_active(&mut authorized);
     Ok(success(json!({"authorized":authorized})))
 }
@@ -497,6 +511,47 @@ async fn verbose(
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "authorized chat not found"))
     })?;
     Ok(success(changed))
+}
+
+async fn pause(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Query(query): Query<PauseQuery>,
+) -> ApiResult {
+    ensure_access(&principal, &query.group_id)?;
+    let changed = update(&state, &query.group_id, |value| {
+        super::im_authorization::set_paused(
+            object(value),
+            &query.chat_id,
+            &query.thread_id,
+            query.paused,
+        )
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "authorized chat not found"))
+    })?;
+    Ok(success(changed))
+}
+
+async fn chat_management(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let group_id = required(&body, "group_id")?;
+    ensure_access(&principal, &group_id)?;
+    let allowed = body["allowed"]
+        .as_bool()
+        .ok_or_else(|| ApiError::bad("allowed must be a boolean"))?;
+    update(&state, &group_id, |value| {
+        if !value["config"].is_object() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "IM bridge is not configured",
+            ));
+        }
+        value[im_state::ALLOW_CHAT_MANAGEMENT] = Value::Bool(allowed);
+        Ok(())
+    })?;
+    Ok(success(json!({"allow_chat_management":allowed})))
 }
 
 fn normalize_config(platform: &str, config: &mut Map<String, Value>) -> Result<(), ApiError> {

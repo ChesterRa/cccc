@@ -22,6 +22,9 @@ vi.mock("../../../services/api", async (importOriginal) => {
     fetchIMAuthorized: vi.fn(),
     fetchIMPending: vi.fn(),
     revokeIMChat: vi.fn(),
+    setIMVerbose: vi.fn(),
+    setIMPaused: vi.fn(),
+    setIMChatManagement: vi.fn(),
   };
 });
 
@@ -77,6 +80,73 @@ describe("IMBridgeTab revoke loading identity", () => {
 
     await act(async () => reject(new Error("network")));
     expect(revokeButtons()[1].disabled).toBe(false);
+  });
+
+  it("offers each chat's relay setting as a labelled choice and saves only a change", async () => {
+    vi.mocked(api.setIMVerbose).mockResolvedValue({
+      ok: true,
+      result: { chat_id: "same-chat", thread_id: 0, verbose: true },
+    });
+    const relay = () =>
+      container.querySelectorAll<HTMLButtonElement>(
+        'button[role="combobox"][aria-label="Messages forwarded to this chat"]',
+      )[0];
+    const option = (label: string) =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((node) =>
+        node.textContent?.includes(label),
+      )!;
+    expect(relay().textContent).toContain("User only");
+
+    await act(async () => relay().click());
+    expect(option("All messages").textContent).toContain("Includes messages between agents");
+    await act(async () => option("User only").click());
+    expect(api.setIMVerbose).not.toHaveBeenCalled();
+
+    await act(async () => relay().click());
+    await act(async () => option("All messages").click());
+    expect(api.setIMVerbose).toHaveBeenCalledWith("group-a", "same-chat", true, 0);
+    expect(relay().textContent).toContain("All messages");
+  });
+
+  it("lets the owner turn off settings commands in chats for the whole bridge", async () => {
+    vi.mocked(api.setIMChatManagement).mockResolvedValue({
+      ok: true,
+      result: { allow_chat_management: false },
+    });
+    const toggle = () =>
+      container.querySelector<HTMLInputElement>(
+        'input[role="switch"][aria-labelledby="im-chat-management-label"]',
+      )!;
+    expect(toggle().checked).toBe(true);
+    expect(container.textContent).toContain("Allow bridge settings commands in chats");
+
+    await act(async () => toggle().click());
+    expect(api.setIMChatManagement).toHaveBeenCalledWith("group-a", false);
+    expect(toggle().checked).toBe(false);
+  });
+
+  it("pauses and resumes one chat from its row", async () => {
+    vi.mocked(api.setIMPaused).mockResolvedValue({
+      ok: true,
+      result: { chat_id: "same-chat", thread_id: 0, paused: true },
+    });
+    const pauseButtons = () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) =>
+        ["Pause", "Resume"].includes(button.textContent ?? ""),
+      );
+    expect(pauseButtons().map((button) => button.textContent)).toEqual(["Pause", "Pause"]);
+
+    await act(async () => pauseButtons()[0].click());
+    expect(api.setIMPaused).toHaveBeenCalledWith("group-a", "same-chat", true, 0);
+    expect(pauseButtons().map((button) => button.textContent)).toEqual(["Resume", "Pause"]);
+
+    vi.mocked(api.setIMPaused).mockResolvedValue({
+      ok: true,
+      result: { chat_id: "same-chat", thread_id: 0, paused: false },
+    });
+    await act(async () => pauseButtons()[0].click());
+    expect(api.setIMPaused).toHaveBeenLastCalledWith("group-a", "same-chat", false, 0);
+    expect(pauseButtons().map((button) => button.textContent)).toEqual(["Pause", "Pause"]);
   });
 
   it("keeps the Weixin QR-login flow free of pairing controls", async () => {

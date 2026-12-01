@@ -856,14 +856,28 @@ async fn deliver_outbound<S, P, F, Fut>(
 }
 
 fn delivery_targets(chats: Vec<AuthorizedChat>, event: &Event) -> Vec<AuthorizedChat> {
+    let cross_group_record = is_cross_group_source_record(event);
     chats
         .into_iter()
         .filter(|chat| match chat.relay {
             RelayMode::All => true,
-            RelayMode::Mentions => event_is_user_facing(event),
-            RelayMode::ToUserOnly => event_addresses_user(event),
+            RelayMode::Mentions => !cross_group_record && event_is_user_facing(event),
+            RelayMode::ToUserOnly => !cross_group_record && event_addresses_user(event),
         })
         .collect()
+}
+
+/// A Group's own record of a message it sent to another Group, locally or over
+/// Connect. Its `to` names the local user only so the Web shows what left; the
+/// message is addressed to the other Group, so it is not user-facing and only
+/// `all` relays it.
+fn is_cross_group_source_record(event: &Event) -> bool {
+    event.kind == "chat.message"
+        && event
+            .data
+            .get("dst_group_id")
+            .and_then(Value::as_str)
+            .is_some_and(|group| !group.trim().is_empty())
 }
 
 /// Strictly addressed to the user: `to` contains user/@user/@all. Unlike
@@ -898,7 +912,9 @@ pub(super) fn is_outbound_or_stream(event: &Event) -> bool {
 }
 
 fn completes_processing(event: &Event) -> bool {
-    event.kind == "chat.message" && event_is_user_facing(event)
+    event.kind == "chat.message"
+        && !is_cross_group_source_record(event)
+        && event_is_user_facing(event)
 }
 
 pub(super) fn processing_reply_to(event: &Event) -> Option<&str> {
@@ -1507,6 +1523,57 @@ mod tests {
         assert_eq!(delivered(&event), vec!["all", "mentions", "only"]);
         event.data.insert("to".into(), json!(["@user"]));
         assert_eq!(delivered(&event), vec!["all", "mentions", "only"]);
+    }
+
+    #[test]
+    fn cross_group_source_records_reach_only_relay_all_chats() {
+        let targets = || {
+            ["all", "mentions", "only"]
+                .into_iter()
+                .zip([RelayMode::All, RelayMode::Mentions, RelayMode::ToUserOnly])
+                .map(|(chat_id, relay)| AuthorizedChat {
+                    chat_id: chat_id.into(),
+                    thread_id: String::new(),
+                    verbose: false,
+                    relay,
+                })
+                .collect::<Vec<_>>()
+        };
+        let delivered = |event: &Event| {
+            assert!(event_visible_to_im(event));
+            delivery_targets(targets(), event)
+                .into_iter()
+                .map(|chat| chat.chat_id)
+                .collect::<Vec<_>>()
+        };
+
+        // The source Group's record of a message sent to another Group names the
+        // local user, but it is addressed elsewhere: only `all` relays it, and it
+        // does not finish the processing feedback of a chat that receives it.
+        let mut local = Event::new("chat.message", "g_test");
+        local.data.insert("to".into(), json!(["user"]));
+        local.data.insert("dst_group_id".into(), json!("g_other"));
+        local.data.insert("dst_to".into(), json!(["@foreman"]));
+        assert_eq!(delivered(&local), vec!["all"]);
+        assert!(!completes_processing(&local));
+        let mut connect = local.clone();
+        connect
+            .data
+            .insert("dst_instance_id".into(), json!("i_remote"));
+        assert_eq!(delivered(&connect), vec!["all"]);
+        assert!(!completes_processing(&connect));
+
+        // The copy delivered into the destination Group carries no dst_group_id,
+        // and an ordinary reply to the user is unaffected.
+        let mut arrived = Event::new("chat.message", "g_test");
+        arrived.data.insert("to".into(), json!(["user"]));
+        arrived.data.insert("src_group_id".into(), json!("g_other"));
+        assert_eq!(delivered(&arrived), vec!["all", "mentions", "only"]);
+        assert!(completes_processing(&arrived));
+        let mut reply = Event::new("chat.message", "g_test");
+        reply.data.insert("to".into(), json!(["user"]));
+        assert_eq!(delivered(&reply), vec!["all", "mentions", "only"]);
+        assert!(completes_processing(&reply));
     }
 
     #[tokio::test]

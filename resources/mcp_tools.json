@@ -193,7 +193,7 @@
         },
         "dst_group_id": {
           "type": "string",
-          "description": "Target Group ID. For Connect, always also pass its dst_instance_id; IDs are not interchangeable between instances."
+          "description": "Target Group ID. Alone it sends to another Group on this instance; with dst_instance_id it is the Group on a connected instance. IDs are not interchangeable between instances."
         },
         "text": {
           "type": "string"

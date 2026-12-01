@@ -770,6 +770,8 @@ export function SettingsModal({
 
                 {activeTab === "im" && (
                   <IMBridgeTab
+                    // A save still on its way for one Group must not show in another's.
+                    key={groupId ?? ""}
                     isDark={isDark}
                     groupId={groupId}
                     imStatus={imStatus}
