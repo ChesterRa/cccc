@@ -1,8 +1,8 @@
 use super::outbound_attachment::safe_filename;
 use cccc_core::HomeLayout;
-use image::{ImageFormat, ImageReader};
+use image::{ColorType, DynamicImage, ImageFormat, ImageReader};
 use serde_json::Value;
-use std::io::Cursor;
+use std::io::{self, Cursor, Write};
 use std::path::Path;
 
 pub(super) const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
@@ -47,18 +47,7 @@ pub(super) async fn prepare_attachment(
         .or_else(|| mime_guess::from_path(&path).first_raw())
         .unwrap_or("application/octet-stream")
         .to_owned();
-    let webp = mime
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .eq_ignore_ascii_case("image/webp")
-        || Path::new(&title)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("webp"))
-        || (raw.starts_with(b"RIFF") && raw.get(8..12) == Some(b"WEBP"));
-    if webp {
+    if raw.starts_with(b"RIFF") && raw.get(8..12) == Some(b"WEBP") {
         // Decoding/compressing images must not block the IM event loop.
         return tokio::task::spawn_blocking(move || webp_to_png(raw, title))
             .await
@@ -80,15 +69,8 @@ fn webp_to_png(raw: Vec<u8>, title: String) -> Result<PreparedAttachment, String
     let image = reader
         .decode()
         .map_err(|error| format!("DingTalk WebP decode failed: {error}"))?;
-    let mut output = Cursor::new(Vec::new());
-    image
-        .write_to(&mut output, ImageFormat::Png)
-        .map_err(|error| format!("DingTalk PNG encoding failed: {error}"))?;
-    let raw = output.into_inner();
-    // A small compressed WebP can become a larger PNG; keep the same upload cap.
-    validate_loaded_size(&raw)?;
     Ok(PreparedAttachment {
-        raw,
+        raw: encode_png(&image, MAX_ATTACHMENT_BYTES as usize)?,
         title: Path::new(&title)
             .with_extension("png")
             .to_string_lossy()
@@ -98,8 +80,91 @@ fn webp_to_png(raw: Vec<u8>, title: String) -> Result<PreparedAttachment, String
     })
 }
 
+fn encode_png(image: &DynamicImage, limit: usize) -> Result<Vec<u8>, String> {
+    let color = match image.color() {
+        ColorType::Rgb8 => png::ColorType::Rgb,
+        ColorType::Rgba8 => png::ColorType::Rgba,
+        _ => return Err("DingTalk WebP decoder returned an unsupported color type".into()),
+    };
+    let mut output = PngOutput {
+        bytes: Vec::new(),
+        limit,
+        exceeded: false,
+    };
+    let mut encoder = png::Encoder::new(&mut output, image.width(), image.height());
+    encoder.set_color(color);
+    // Stream chunks to the capped writer so we stop compressing as soon as the
+    // converted attachment exceeds the upload limit.
+    let result = (|| -> Result<(), png::EncodingError> {
+        let mut writer = encoder.write_header()?;
+        let mut stream = writer.stream_writer()?;
+        stream.write_all(image.as_bytes())?;
+        stream.finish()?;
+        writer.finish()
+    })();
+    match result {
+        Ok(()) => Ok(output.bytes),
+        Err(_) if output.exceeded => Err("converted DingTalk PNG exceeds 10 MiB".into()),
+        Err(error) => Err(format!("DingTalk PNG encoding failed: {error}")),
+    }
+}
+
+struct PngOutput {
+    bytes: Vec<u8>,
+    limit: usize,
+    exceeded: bool,
+}
+
+impl Write for PngOutput {
+    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
+        if chunk.len() > self.limit - self.bytes.len() {
+            self.exceeded = true;
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.bytes.extend_from_slice(chunk);
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 pub(super) fn validate_loaded_size(raw: &[u8]) -> Result<(), String> {
     (raw.len() as u64 <= MAX_ATTACHMENT_BYTES)
         .then_some(())
         .ok_or_else(|| "attachment exceeds 10 MiB after read".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn png_output_stops_at_the_upload_limit() {
+        let image = DynamicImage::new_rgba8(16, 16);
+        let complete = encode_png(&image, MAX_ATTACHMENT_BYTES as usize).expect("encode PNG");
+        assert_eq!(
+            encode_png(&image, complete.len()).expect("accept PNG at the limit"),
+            complete
+        );
+        assert_eq!(
+            encode_png(&image, complete.len() - 1).expect_err("PNG exceeds the limit by one byte"),
+            "converted DingTalk PNG exceeds 10 MiB"
+        );
+    }
+
+    #[test]
+    fn png_output_reports_the_limit_when_a_chunk_overflows() {
+        let mut noise = 1_u32;
+        let pixels = image::RgbaImage::from_fn(256, 256, |_, _| {
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgba(noise.to_le_bytes())
+        });
+        assert_eq!(
+            encode_png(&DynamicImage::ImageRgba8(pixels), 4 * 1024)
+                .expect_err("PNG exceeds the limit during compression"),
+            "converted DingTalk PNG exceeds 10 MiB"
+        );
+    }
 }

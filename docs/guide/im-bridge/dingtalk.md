@@ -177,7 +177,7 @@ DingTalk supports these message types through the Rust worker:
 - **Image/File**: Outbound attachments uploaded through DingTalk OpenAPI
 - **AI Card Streaming**: User-facing agent responses are created as one card per authorized chat and updated progressively with a typewriter effect
 
-For DingTalk delivery, CCCC converts WebP images to PNG (the first frame for animated WebP) while retaining the original attachment. The 10 MiB CCCC attachment limit is checked both before and after conversion. Other formats remain subject to [DingTalk's media upload restrictions](https://open.dingtalk.com/document/orgapp/upload-media-files).
+For DingTalk delivery, CCCC converts WebP images to PNG (the first frame for animated WebP) while retaining the original attachment. CCCC checks the 10 MiB attachment limit on the WebP input and stops PNG encoding if the output exceeds that limit. Other formats remain subject to [DingTalk's media upload restrictions](https://open.dingtalk.com/document/orgapp/upload-media-files).
 
 The native worker consumes `chat.stream` start/update/end frames, throttles intermediate full-snapshot writes, and always sends the final frame. A chat suppresses the matching completed Markdown message only after its card finalization succeeds with the exact complete content; otherwise the completed message remains the fallback, so one failed, normalized, or overlong target does not affect other subscribed chats. Long final replies are delivered in lossless 4,096-character / 64-line chunks.
 

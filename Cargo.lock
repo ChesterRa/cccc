@@ -950,6 +950,7 @@ dependencies = [
  "mime_guess",
  "notify",
  "percent-encoding",
+ "png",
  "reqwest 0.12.28",
  "rust-embed",
  "rustls 0.23.46",
@@ -2556,7 +2557,7 @@ dependencies = [
  "tokio",
  "tower-service",
  "tracing",
- "windows-registry 0.6.1",
+ "windows-registry 0.5.3",
 ]
 
 [[package]]

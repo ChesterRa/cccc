@@ -1,5 +1,5 @@
 use super::*;
-use image::{ExtendedColorType, ImageFormat};
+use image::{ExtendedColorType, ImageEncoder, ImageFormat};
 
 fn webp_fixture() -> (Vec<u8>, Vec<u8>) {
     let pixels = vec![255, 0, 0, 255, 0, 255, 0, 128];
@@ -46,8 +46,12 @@ async fn webp_attachment_is_sent_as_a_real_png_without_changing_the_source_blob(
 #[tokio::test]
 async fn invalid_webp_fails_before_upload_or_message_send() {
     let (_temp, sender, mut requests, mut uploads) = test_sender(ServerMode::Success).await;
-    let blob =
-        cccc_core::blobs::store(&sender.home, &sender.group_id, b"broken WebP").expect("blob");
+    let blob = cccc_core::blobs::store(
+        &sender.home,
+        &sender.group_id,
+        b"RIFF\x06\x00\x00\x00WEBPxx",
+    )
+    .expect("blob");
     let report = sender
         .send_attachments(
             &[target("2", "cid-group", "")],
@@ -62,4 +66,27 @@ async fn invalid_webp_fails_before_upload_or_message_send() {
     assert!(report.failures[0].error.contains("WebP decode failed"));
     assert!(uploads.try_recv().is_err());
     assert!(requests.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn non_webp_with_webp_filename_keeps_its_original_bytes() {
+    let (_temp, sender, _requests, mut uploads) = test_sender(ServerMode::Success).await;
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(&[255, 0, 0, 255], 1, 1, ExtendedColorType::Rgba8)
+        .expect("encode synthetic PNG");
+    let blob = cccc_core::blobs::store(&sender.home, &sender.group_id, &png).expect("blob");
+    let report = sender
+        .send_attachments(
+            &[target("2", "cid-group", "")],
+            &[json!({"path":blob.path,"title":"overview.webp","mime_type":"image/png"})],
+        )
+        .await;
+
+    assert_eq!(report.delivered_targets, 1);
+    assert!(report.failures.is_empty());
+    let upload = uploads.recv().await.expect("media upload");
+    assert_eq!(upload.raw, png);
+    assert_eq!(upload.filename, "overview.webp");
+    assert_eq!(upload.mime, "image/png");
 }
