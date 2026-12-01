@@ -93,6 +93,12 @@ fn discovery_and_calls_only_forward_platform_and_explicit_environment() {
             .env("CCCC_STDIO_FIXTURE_DECLARED", "fixture-parent")
             .env("CCCC_STDIO_FIXTURE_AMBIENT", "fixture-ambient")
             .env("PYTHONPATH", "synthetic-module-path")
+            .env("DISPLAY", ":123")
+            .env("XAUTHORITY", "/fixture/x11-authority")
+            .env("WAYLAND_DISPLAY", "wayland-fixture")
+            .env("XDG_RUNTIME_DIR", "/fixture/xdg-runtime")
+            .env("SSH_AUTH_SOCK", "/fixture/ssh-agent")
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/fixture/session-bus")
             .env("HTTP_PROXY", "http://127.0.0.1:1")
             .env("HTTPS_PROXY", AUTHENTICATED_PROXY)
             .env("SSL_CERT_FILE", "fixture-ca-bundle")
@@ -122,7 +128,10 @@ fn discovery_and_calls_only_forward_platform_and_explicit_environment() {
         .collect::<Vec<_>>();
     let discovery = json!({
         "path":true, "declared":true, "ambient":false, "pythonpath":false,
-        "proxy":true, "proxy_with_credentials":false, "ca_bundle":true
+        "proxy":true, "proxy_with_credentials":false, "ca_bundle":true,
+        "display":cfg!(not(windows)), "xauthority":cfg!(not(windows)),
+        "wayland_display":cfg!(not(windows)), "xdg_runtime_dir":cfg!(not(windows)),
+        "ssh_agent":false, "session_bus":false
     });
     let mut call = discovery.clone();
     call["proxy_with_credentials"] = json!(true);

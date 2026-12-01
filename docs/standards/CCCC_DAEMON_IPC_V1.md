@@ -1276,7 +1276,9 @@ requirements summary names the required setup.
 
 When CCCC starts a stdio server, it passes a platform allowlist of startup
 variables, plain proxy addresses, proxy exclusions, and CA file or directory
-settings. Proxy URLs that contain credentials require an explicit declaration.
+settings. The non-Windows allowlist includes X11 and Wayland display settings
+for graphical servers. Proxy URLs that contain credentials require an explicit
+declaration.
 Keys declared in `required_env` authorize forwarding the corresponding daemon
 values. A probe uses the recipe it is preparing. A tool call resolves the
 declared keys from the current catalog record and uses the installed command.

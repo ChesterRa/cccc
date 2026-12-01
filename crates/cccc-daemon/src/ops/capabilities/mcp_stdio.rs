@@ -23,6 +23,11 @@ const PLATFORM_ENV_KEYS: &[&str] = &[
     "SHELL",
     "TERM",
     "TMPDIR",
+    // Graphical stdio servers need the display and its X11 authorization path.
+    "DISPLAY",
+    "XAUTHORITY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
     "LANG",
     "LANGUAGE",
     "LC_ALL",
