@@ -1157,6 +1157,7 @@
     "botTokenDiscord": "Bot Token（令牌或环境变量）",
     "mattermostUrl": "Mattermost 站点地址",
     "mattermostUrlInvalid": "请输入 HTTP 或 HTTPS 站点地址，不含凭据、查询参数、片段或 /api/v4 后缀。",
+    "configFailed": "IM 桥接操作失败。请检查配置后重试。",
     "mattermostConfigFailed": "Mattermost 连接器操作失败。请检查连接与配置后重试。",
     "mattermostBotIsolationHint": "每个工作组及运行中的 CCCC 实例应使用独立 Bot 身份，不同令牌也不能复用同一 Bot。这是部署要求；CCCC 不会跨工作组或实例检测 Bot 是否重复使用。",
     "mattermostUrlHint": "填写站点根地址，可包含安装子路径，不要附加 /api/v4、查询参数或凭据。建议使用 HTTPS；HTTP 不加密令牌和消息。",

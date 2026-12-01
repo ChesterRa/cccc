@@ -22,7 +22,7 @@ import {
   settingsWorkspaceSoftPanelClass,
 } from "./types";
 import { copyTextToClipboard } from "../../../utils/copy";
-import { canStartIMBridge, isValidMattermostUrl } from "./imBridgeConfig";
+import { canStartIMBridge, type IMSecretSlot, isValidMattermostUrl } from "./imBridgeConfig";
 import { imRevokeKey, revokeIMChatAuthorization } from "./imBridgeRevoke";
 
 const IM_PENDING_AUTO_REFRESH_MS = 12000;
@@ -61,6 +61,8 @@ interface IMBridgeTabProps {
   // Weixin fields
   imWeixinAccountId: string;
   setImWeixinAccountId: (v: string) => void;
+  /** Whether the server keeps this credential if the field stays empty. */
+  imSecretSaved: (slot: IMSecretSlot) => boolean;
   weixinLoginStatus: WeixinLoginStatus | null;
   onStartWeixinLogin: () => void;
   onVerifyWeixin: (verifyCode: string) => void;
@@ -168,6 +170,7 @@ export function IMBridgeTab({
   setImWecomSecret,
   imWeixinAccountId,
   setImWeixinAccountId,
+  imSecretSaved,
   weixinLoginStatus,
   onStartWeixinLogin,
   onVerifyWeixin,
@@ -222,22 +225,28 @@ export function IMBridgeTab({
     }
   };
 
+  // A saved credential counts as filled: the server keeps it while the field stays empty.
+  const hasSecret = (value: string, slot: IMSecretSlot) => !!value || imSecretSaved(slot);
+  // An empty field with a saved credential says so instead of showing an example value.
+  const secretPlaceholder = (value: string, slot: IMSecretSlot, example: string) =>
+    !value && imSecretSaved(slot) ? t("assistants.externalAsr.keepSecret") : example;
+
   const canSaveIM = () => {
     if (imPlatform === "feishu") {
-      return !!imFeishuAppId && !!imFeishuAppSecret;
+      return !!imFeishuAppId && hasSecret(imFeishuAppSecret, "feishu_app_secret");
     }
     if (imPlatform === "dingtalk") {
-      return !!imDingtalkAppKey && !!imDingtalkAppSecret;
+      return !!imDingtalkAppKey && hasSecret(imDingtalkAppSecret, "dingtalk_app_secret");
     }
     if (imPlatform === "wecom") {
-      return !!imWecomBotId && !!imWecomSecret;
+      return !!imWecomBotId && hasSecret(imWecomSecret, "wecom_secret");
     }
     if (imPlatform === "weixin") {
       return true;
     }
-    if (!imBotTokenEnv) return false;
+    if (!hasSecret(imBotTokenEnv, "bot_token")) return false;
     if (imPlatform === "mattermost" && !isValidMattermostUrl(imMattermostUrl)) return false;
-    if (imPlatform === "slack" && !imAppTokenEnv) return false;
+    if (imPlatform === "slack" && !hasSecret(imAppTokenEnv, "app_token")) return false;
     return true;
   };
 
@@ -673,7 +682,11 @@ export function IMBridgeTab({
                     type="text"
                     value={imBotTokenEnv}
                     onChange={(e) => setImBotTokenEnv(e.target.value)}
-                    placeholder={getBotTokenPlaceholder()}
+                    placeholder={secretPlaceholder(
+                      imBotTokenEnv,
+                      "bot_token",
+                      getBotTokenPlaceholder(),
+                    )}
                     className={`${inputClass()} placeholder-[var(--color-text-muted)]`}
                   />
                   <p className="text-xs mt-1 text-[var(--color-text-muted)]">
@@ -692,7 +705,11 @@ export function IMBridgeTab({
                     type="text"
                     value={imAppTokenEnv}
                     onChange={(e) => setImAppTokenEnv(e.target.value)}
-                    placeholder="SLACK_APP_TOKEN (or xapp-...)"
+                    placeholder={secretPlaceholder(
+                      imAppTokenEnv,
+                      "app_token",
+                      "SLACK_APP_TOKEN (or xapp-...)",
+                    )}
                     className={`${inputClass()} placeholder-[var(--color-text-muted)]`}
                   />
                   <p className="text-xs mt-1 text-[var(--color-text-muted)]">
@@ -739,7 +756,11 @@ export function IMBridgeTab({
                       type="password"
                       value={imFeishuAppSecret}
                       onChange={(e) => setImFeishuAppSecret(e.target.value)}
-                      placeholder="FEISHU_APP_SECRET (or secret)"
+                      placeholder={secretPlaceholder(
+                        imFeishuAppSecret,
+                        "feishu_app_secret",
+                        "FEISHU_APP_SECRET (or secret)",
+                      )}
                       className={`${inputClass()} placeholder-[var(--color-text-muted)]`}
                     />
                     <p className="text-xs mt-1 text-[var(--color-text-muted)]">
@@ -771,7 +792,11 @@ export function IMBridgeTab({
                       type="password"
                       value={imDingtalkAppSecret}
                       onChange={(e) => setImDingtalkAppSecret(e.target.value)}
-                      placeholder="DINGTALK_APP_SECRET (or secret)"
+                      placeholder={secretPlaceholder(
+                        imDingtalkAppSecret,
+                        "dingtalk_app_secret",
+                        "DINGTALK_APP_SECRET (or secret)",
+                      )}
                       className={`${inputClass()} placeholder-[var(--color-text-muted)]`}
                     />
                     <p className="text-xs mt-1 text-[var(--color-text-muted)]">
@@ -816,7 +841,11 @@ export function IMBridgeTab({
                       type="password"
                       value={imWecomSecret}
                       onChange={(e) => setImWecomSecret(e.target.value)}
-                      placeholder="WECOM_SECRET (or secret)"
+                      placeholder={secretPlaceholder(
+                        imWecomSecret,
+                        "wecom_secret",
+                        "WECOM_SECRET (or secret)",
+                      )}
                       className={`${inputClass()} placeholder-[var(--color-text-muted)]`}
                     />
                     <p className="text-xs mt-1 text-[var(--color-text-muted)]">
@@ -1231,7 +1260,7 @@ export function IMBridgeTab({
                 <SettingsSwitch
                   checked={allowChatManagement}
                   labelledBy="im-chat-management-label"
-                  disabled={chatManagementSaving}
+                  busy={chatManagementSaving}
                   onChange={(allowed) => void handleSetChatManagement(allowed)}
                 />
               </div>
@@ -1374,10 +1403,12 @@ export function IMBridgeTab({
                             wrapOptionLabels
                           />
                           <button
-                            onClick={() =>
-                              void handleSetPaused(chat.chat_id, chat.thread_id, !chat.paused)
-                            }
-                            disabled={pausing !== null}
+                            onClick={() => {
+                              // Not disabled while saving: a disabled button would drop keyboard focus.
+                              if (pausing !== null) return;
+                              void handleSetPaused(chat.chat_id, chat.thread_id, !chat.paused);
+                            }}
+                            aria-disabled={pausing !== null || undefined}
                             title={
                               chat.paused
                                 ? t(
@@ -1389,7 +1420,10 @@ export function IMBridgeTab({
                                     "Stop forwarding to and from this chat until resumed.",
                                   )
                             }
-                            className={compactSecondaryButtonClass}
+                            className={cn(
+                              compactSecondaryButtonClass,
+                              "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+                            )}
                           >
                             {isPausing
                               ? "..."

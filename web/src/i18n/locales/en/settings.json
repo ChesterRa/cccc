@@ -1160,6 +1160,7 @@
     "botTokenDiscord": "Bot Token (token or env var)",
     "mattermostUrl": "Mattermost site URL",
     "mattermostUrlInvalid": "Enter an HTTP or HTTPS site URL without credentials, a query, a fragment, or an /api/v4 suffix.",
+    "configFailed": "Could not complete the IM bridge operation. Check the configuration, then try again.",
     "mattermostConfigFailed": "Could not complete the Mattermost bridge operation. Check the connection and configuration, then try again.",
     "mattermostBotIsolationHint": "Use a separate bot identity for each group and running CCCC instance, even when tokens differ. This is a deployment requirement; CCCC does not detect duplicate bot use across groups or instances.",
     "mattermostUrlHint": "Enter the site root, including any installation subpath, without /api/v4, query parameters, or credentials. HTTPS is recommended; HTTP does not encrypt tokens or messages.",

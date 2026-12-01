@@ -2471,6 +2471,10 @@ Result:
 }
 ```
 
+The Group projection omits `im` and the former `im_bridge` section. Operations
+that return the same Group projection after a write also omit both sections.
+Use `im_config` for the IM configuration view.
+
 `effective_scope` is a caller-scoped read projection, not persisted Group or
 Actor state. It uses the authoritative `by` after port identity binding
 (default `user`), never a target `actor_id`. A running managed owner supplies its
@@ -8739,6 +8743,37 @@ number or a non-empty JSON string and MUST NOT coerce string identifiers (for
 example, Slack timestamps such as `1710000000.100`) through an integer or
 floating-point representation. Omitted, null, empty, integer `0`, and string
 `"0"` mean no thread; unsupported JSON value types MAY normalize to numeric `0`.
+
+#### `im_config`
+
+Read a Group's IM configuration. The result contains `group_id` and `im`,
+which is null for an unconfigured Group. The Web `GET /api/im/config` uses the
+same `im` projection.
+
+The projection MUST omit literal values for `bot_token` (including the legacy
+`token` input), `app_token`, `feishu_app_secret`, `dingtalk_app_secret`, and
+`wecom_secret`. `saved_secrets` lists the canonical names of the slots with
+stored literal values. Configured environment variable names remain visible.
+
+#### `im_set`
+
+Save a Group's provider configuration. Normalize the supplied field names and
+credential references before comparing them with the current configuration
+under `im_state.lock`. An omitted, null or blank credential retains a saved
+literal or environment reference for the same slot only when both platform and
+destination match. This applies to the five slots listed for `im_config`.
+Mattermost destinations use the canonical site URL including its installation
+subpath. Feishu destinations use the effective API domain, with the China
+domain as the default. An explicit credential replaces the saved one. Ignore
+`saved_secrets` in write requests.
+
+Perform required-credential validation after this merge. A change of
+destination requires new credential input. With Web-owned configuration,
+delegate to the Web writer with the normalized request before merging any
+saved credentials. `POST /api/im/set` uses the same rules. An authenticated
+Web caller without instance administrator access can keep an existing host
+environment reference in its current field at the same platform and
+destination. Only an instance administrator can establish a new reference.
 
 #### `im_bind_chat`
 

@@ -5,6 +5,10 @@ import * as api from "../../../services/api";
 import {
   canStartIMBridge,
   type IMConfigDraft,
+  type IMSavedSecrets,
+  type IMSecretSlot,
+  imSecretDestination,
+  isIMSecretSaved,
   saveAndStartIMBridge,
   saveIMConfigDraft,
 } from "./imBridgeConfig";
@@ -40,6 +44,15 @@ export function useSettingsIMBridge(args: {
   // Weixin fields
   const [imWeixinAccountId, setImWeixinAccountId] = useState("");
   const [weixinLoginStatus, setWeixinLoginStatus] = useState<WeixinLoginStatus | null>(null);
+  // Literal credentials stay on the server; the form only learns which ones are saved.
+  const [imSavedSecrets, setImSavedSecrets] = useState<IMSavedSecrets | null>(null);
+  // Environment variable names prefilled for a site-bound platform; another site must not take
+  // them along.
+  const [imPrefilledRefs, setImPrefilledRefs] = useState<{
+    botTokenEnv: string;
+    feishuAppId: string;
+    feishuAppSecret: string;
+  } | null>(null);
   const [imBusy, setImBusy] = useState(false);
   const [imConfigError, setImConfigError] = useState<{ groupId: string; message: string } | null>(
     null,
@@ -62,6 +75,11 @@ export function useSettingsIMBridge(args: {
     imActionScope.current = { groupId, isOpen, platform: imPlatform };
   }
   imCurrentPlatform.current = imPlatform;
+  // Every action, on any platform, belongs to the Group and settings opening that started it.
+  const imGroupScope = useRef({ groupId, isOpen });
+  if (imGroupScope.current.groupId !== groupId || imGroupScope.current.isOpen !== isOpen) {
+    imGroupScope.current = { groupId, isOpen };
+  }
   useEffect(
     () => () => {
       // AppModals unmounts settings on close; stale management continuations must not reload or start.
@@ -77,15 +95,17 @@ export function useSettingsIMBridge(args: {
   // Weixin login and Mattermost mutations belong to the initiating Group and platform visit.
   const currentIMAction = useCallback(() => {
     const actionScope = imActionScope.current;
+    const groupScope = imGroupScope.current;
     const edit = imMattermostEditSeq.current;
     const visit = imMattermostVisitSeq.current;
     if (imPlatform === "mattermost") imMattermostBusy.current = true;
     const isCurrent = () =>
-      (imPlatform !== "mattermost" &&
+      imGroupScope.current === groupScope &&
+      ((imPlatform !== "mattermost" &&
         imPlatform !== "weixin" &&
         imCurrentPlatform.current !== "mattermost" &&
         imMattermostVisitSeq.current === visit) ||
-      imActionScope.current === actionScope;
+        imActionScope.current === actionScope);
     return {
       isCurrent,
       canReload: () =>
@@ -97,15 +117,6 @@ export function useSettingsIMBridge(args: {
   const [imConfigDrafts, setImConfigDrafts] = useState<Partial<Record<IMPlatform, IMConfigDraft>>>(
     {},
   );
-
-  useEffect(() => {
-    setImConfigDrafts((drafts) => {
-      if (!drafts.mattermost) return drafts;
-      const next = { ...drafts };
-      delete next.mattermost;
-      return next;
-    });
-  }, [groupId]);
 
   useEffect(() => {
     if (imMattermostBusy.current || imPlatform === "mattermost") {
@@ -130,9 +141,13 @@ export function useSettingsIMBridge(args: {
   };
 
   const resetIMState = () => {
+    // Unsaved credentials typed for one Group never carry over to another.
+    setImConfigDrafts({});
     setImConfigError(null);
     setImStatus(null);
     setWeixinLoginStatus(null);
+    setImSavedSecrets(null);
+    setImPrefilledRefs(null);
     setImPlatform("telegram");
     clearIMCredentialsDraft();
   };
@@ -167,30 +182,52 @@ export function useSettingsIMBridge(args: {
           !canReloadConfig()
         )
           return;
+        // Drafts cached while switching platforms belong to the configuration they started from.
+        if (configResp.ok) setImConfigDrafts({});
         if (configResp.ok && configResp.result.im) {
           const im = configResp.result.im;
           if (im.platform) setImPlatform(im.platform);
-          setImBotTokenEnvState(im.bot_token_env || im.bot_token || im.token_env || im.token || "");
-          setImAppTokenEnv(im.app_token_env || im.app_token || "");
+          // Credential fields show environment variable names only; saved literals stay blank.
+          setImBotTokenEnvState(im.bot_token_env || im.token_env || "");
+          setImAppTokenEnv(im.app_token_env || "");
           setImMattermostUrlState(im.mattermost_url || "");
-          {
-            const raw = String(im.feishu_domain || "https://open.feishu.cn").trim();
-            const canon = raw
-              .replace(/\/+$/, "")
-              .replace(/\/open-apis$/, "")
-              .replace(/^open\.larksuite\.com$/i, "https://open.larkoffice.com")
-              .replace(/^https?:\/\/open\.larksuite\.com$/i, "https://open.larkoffice.com")
-              .replace(/^open\.larkoffice\.com$/i, "https://open.larkoffice.com");
-            setImFeishuDomain(canon);
-          }
+          const feishuDomain = String(im.feishu_domain || "https://open.feishu.cn")
+            .trim()
+            .replace(/\/+$/, "")
+            .replace(/\/open-apis$/, "")
+            .replace(/^open\.larksuite\.com$/i, "https://open.larkoffice.com")
+            .replace(/^https?:\/\/open\.larksuite\.com$/i, "https://open.larkoffice.com")
+            .replace(/^open\.larkoffice\.com$/i, "https://open.larkoffice.com");
+          setImFeishuDomain(feishuDomain);
           setImFeishuAppId(im.feishu_app_id || im.feishu_app_id_env || "");
-          setImFeishuAppSecret(im.feishu_app_secret || im.feishu_app_secret_env || "");
+          setImFeishuAppSecret(im.feishu_app_secret_env || "");
           setImDingtalkAppKey(im.dingtalk_app_key || im.dingtalk_app_key_env || "");
-          setImDingtalkAppSecret(im.dingtalk_app_secret || im.dingtalk_app_secret_env || "");
+          setImDingtalkAppSecret(im.dingtalk_app_secret_env || "");
           setImDingtalkRobotCode(im.dingtalk_robot_code || im.dingtalk_robot_code_env || "");
-          setImWecomBotId(im.wecom_bot_id || "");
-          setImWecomSecret(im.wecom_secret || "");
+          setImWecomBotId(im.wecom_bot_id || im.wecom_bot_id_env || "");
+          setImWecomSecret(im.wecom_secret_env || "");
           setImWeixinAccountId(im.weixin_account_id || "");
+          setImPrefilledRefs({
+            botTokenEnv: im.bot_token_env || im.token_env || "",
+            feishuAppId: im.feishu_app_id ? "" : im.feishu_app_id_env || "",
+            feishuAppSecret: im.feishu_app_secret_env || "",
+          });
+          setImSavedSecrets(
+            im.platform
+              ? {
+                  platform: im.platform,
+                  destination: imSecretDestination(
+                    im.platform,
+                    im.mattermost_url || "",
+                    feishuDomain,
+                  ),
+                  slots: im.saved_secrets ?? [],
+                }
+              : null,
+          );
+        } else if (configResp.ok) {
+          setImSavedSecrets(null);
+          setImPrefilledRefs(null);
         }
       } catch (e) {
         console.error("Failed to load IM status:", e);
@@ -376,6 +413,18 @@ export function useSettingsIMBridge(args: {
     setImWeixinAccountId(draft.weixinAccountId);
   };
 
+  // Save and start failures are shown on every platform: the server may refuse a site change or a
+  // new environment variable reference that the form cannot judge on its own.
+  const imFailureText = () =>
+    t(imPlatform === "mattermost" ? "imBridge.mattermostConfigFailed" : "imBridge.configFailed");
+
+  const imSecretSaved = (slot: IMSecretSlot) =>
+    isIMSecretSaved(
+      imSavedSecrets,
+      { platform: imPlatform, mattermostUrl: imMattermostUrl, feishuDomain: imFeishuDomain },
+      slot,
+    );
+
   const getCurrentIMSaveRequest = () => ({
     groupId: String(groupId || ""),
     platform: imPlatform,
@@ -418,18 +467,13 @@ export function useSettingsIMBridge(args: {
         if (!isCurrent()) return;
         if (resp.ok) {
           await loadIMStatus({ isCurrent, canReloadConfig: canReload });
-        } else if (imPlatform === "mattermost") {
-          setImConfigError({
-            groupId,
-            message: resp.error?.message || t("imBridge.mattermostConfigFailed"),
-          });
+        } else {
+          setImConfigError({ groupId, message: resp.error?.message || imFailureText() });
         }
       });
     } catch (e) {
       if (!isCurrent()) return;
-      if (imPlatform === "mattermost") {
-        setImConfigError({ groupId, message: t("imBridge.mattermostConfigFailed") });
-      }
+      setImConfigError({ groupId, message: imFailureText() });
       console.error("Failed to save IM config:", e);
     } finally {
       if (isCurrent()) {
@@ -506,29 +550,22 @@ export function useSettingsIMBridge(args: {
         if (!isCurrent()) return;
         await loadIMStatus({ isCurrent, canReloadConfig: canReload });
         if (!isCurrent()) return;
-        if (!resp.ok && imPlatform === "mattermost") {
+        if (!resp.ok) {
           setImConfigError({
             groupId,
-            message: resp.error?.message || t("imBridge.mattermostConfigFailed"),
-          });
-        }
-        if (!resp.ok && imPlatform === "weixin") {
-          setImConfigError({
-            groupId,
-            message: resp.error?.message || t("imBridge.weixinBridgeStartFailed"),
+            message:
+              resp.error?.message ||
+              (imPlatform === "weixin" ? t("imBridge.weixinBridgeStartFailed") : imFailureText()),
           });
         }
       });
     } catch (e) {
       if (!isCurrent()) return;
-      if (imPlatform === "mattermost") {
-        setImConfigError({ groupId, message: t("imBridge.mattermostConfigFailed") });
-      }
-      if (imPlatform === "weixin") {
-        setImConfigError({ groupId, message: t("imBridge.weixinBridgeStartFailed") });
-      } else {
-        console.error("Failed to start bridge:", e);
-      }
+      setImConfigError({
+        groupId,
+        message: imPlatform === "weixin" ? t("imBridge.weixinBridgeStartFailed") : imFailureText(),
+      });
+      if (imPlatform !== "weixin") console.error("Failed to start bridge:", e);
     } finally {
       if (isCurrent()) {
         imMattermostBusy.current = false;
@@ -670,9 +707,35 @@ export function useSettingsIMBridge(args: {
     setImBotTokenEnvState(value);
   };
 
+  // Another Mattermost site or Feishu region needs its own credentials. A prefilled environment
+  // variable name the user has not edited leaves its field while the site differs, so it is never
+  // submitted for that site, and returns when the saved site is entered again.
+  const syncPrefilledRefsWithSite = (mattermostUrl: string, feishuDomain: string) => {
+    if (!imSavedSecrets || !imPrefilledRefs || imSavedSecrets.platform !== imPlatform) return;
+    const savedSite =
+      imSecretDestination(imPlatform, mattermostUrl, feishuDomain) === imSavedSecrets.destination;
+    const sync = (prefilled: string, current: string, set: (value: string) => void) => {
+      if (!prefilled) return;
+      if (!savedSite && current === prefilled) set("");
+      else if (savedSite && current === "") set(prefilled);
+    };
+    if (imPlatform === "mattermost") {
+      sync(imPrefilledRefs.botTokenEnv, imBotTokenEnv, setImBotTokenEnvState);
+    } else if (imPlatform === "feishu") {
+      sync(imPrefilledRefs.feishuAppId, imFeishuAppId, setImFeishuAppId);
+      sync(imPrefilledRefs.feishuAppSecret, imFeishuAppSecret, setImFeishuAppSecret);
+    }
+  };
+
   const setImMattermostUrl = (value: string) => {
     imMattermostEditSeq.current += 1;
     setImMattermostUrlState(value);
+    syncPrefilledRefsWithSite(value, imFeishuDomain);
+  };
+
+  const setImFeishuDomainByUser = (value: string) => {
+    setImFeishuDomain(value);
+    syncPrefilledRefsWithSite(imMattermostUrl, value);
   };
 
   return {
@@ -692,7 +755,7 @@ export function useSettingsIMBridge(args: {
     imFeishuAppSecret,
     setImFeishuAppSecret,
     imFeishuDomain,
-    setImFeishuDomain,
+    setImFeishuDomain: setImFeishuDomainByUser,
     imDingtalkAppKey,
     setImDingtalkAppKey,
     imDingtalkAppSecret,
@@ -705,6 +768,7 @@ export function useSettingsIMBridge(args: {
     setImWecomSecret,
     imWeixinAccountId,
     setImWeixinAccountId,
+    imSecretSaved,
     weixinLoginStatus,
     handleStartWeixinLogin,
     handleVerifyWeixin,

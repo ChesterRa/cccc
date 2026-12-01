@@ -183,6 +183,84 @@ async fn web_im_management_updates_policy_and_pauses_a_chat_without_changing_its
     assert_eq!(reconfigured["result"]["allow_chat_management"], false);
 }
 
+#[tokio::test]
+async fn im_config_redacts_saved_values_and_scoped_saves_keep_host_references_at_their_site() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    home.initialize().expect("initialize");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let group_id = store.create("IM credentials", "").expect("group").group_id;
+    let tokens = AccessTokenStore::new(home.clone()).expect("tokens");
+    let scoped = tokens
+        .create("scoped", vec![group_id.clone()], false, None)
+        .expect("group token");
+    let admin = tokens
+        .create("admin", Vec::new(), true, None)
+        .expect("admin token");
+    let site = "https://mm.example.test/team";
+    im_state::update(&store, &group_id, |state| {
+        *state = json!({"config":{"platform":"mattermost","mattermost_url":site,"bot_token":"fixture-token"}});
+        Ok(())
+    }).expect("stored configuration");
+    let app = cccc_web::app(home.clone());
+    for app in [
+        app.clone(),
+        cccc_web::app_with_mode(home, cccc_web::WebMode::Exhibit),
+    ] {
+        let view = request(
+            app,
+            Request::get(format!("/api/im/config?group_id={group_id}")),
+            &scoped.token,
+            None,
+        )
+        .await;
+        assert_eq!(view["result"]["im"]["saved_secrets"], json!(["bot_token"]));
+        assert_eq!(view["result"]["im"]["mattermost_url"], site);
+        assert!(view["result"]["im"].get("bot_token").is_none());
+    }
+
+    let blank = json!({"group_id":group_id,"platform":"mattermost","mattermost_url":site,"bot_token_env":""});
+    let save = |token: String, body: Value| {
+        let app = app.clone();
+        async move {
+            send_request(app, Request::post("/api/im/set"), &token, Some(&body))
+                .await
+                .status()
+        }
+    };
+    assert_eq!(
+        save(scoped.token.clone(), blank.clone()).await,
+        StatusCode::OK
+    );
+    let mut changed_site = blank.clone();
+    changed_site["mattermost_url"] = json!("https://mm.example.test/another-team");
+    assert_eq!(
+        save(scoped.token.clone(), changed_site.clone()).await,
+        StatusCode::BAD_REQUEST
+    );
+    let config = im_state::load(&store, &group_id).expect("configuration")["config"].clone();
+    assert_eq!(config["mattermost_url"], site);
+    assert_eq!(config["bot_token"], "fixture-token");
+
+    let mut reference = blank;
+    reference["bot_token_env"] = json!("MM_FIXTURE_ENV");
+    assert_eq!(
+        save(scoped.token.clone(), reference.clone()).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(save(admin.token, reference.clone()).await, StatusCode::OK);
+    assert_eq!(save(scoped.token.clone(), reference).await, StatusCode::OK);
+    changed_site["bot_token_env"] = json!("MM_FIXTURE_ENV");
+    assert_eq!(
+        save(scoped.token, changed_site).await,
+        StatusCode::FORBIDDEN
+    );
+    let config = im_state::load(&store, &group_id).expect("configuration")["config"].clone();
+    assert_eq!(config["mattermost_url"], site);
+    assert_eq!(config["bot_token_env"], "MM_FIXTURE_ENV");
+    assert!(config.get("bot_token").is_none());
+}
+
 async fn send_request(
     app: axum::Router,
     request: axum::http::request::Builder,

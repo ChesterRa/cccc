@@ -424,7 +424,7 @@ same page has no user message or active response and its staged composer exactly
 matches the recorded legacy prompt. User-edited or otherwise unverifiable drafts
 remain paused, preserving the at-most-once boundary.
 
-Cursor, Kilo, and Antigravity PTY sessions receive an idempotent MCP setup
+Kilo and Antigravity PTY sessions receive an idempotent MCP setup
 contract before the normal preamble. It first checks for `cccc_bootstrap` and
 only installs the `cccc mcp` stdio server when unavailable. Custom PTY runtimes
 receive the same identity, group, bootstrap, and reply protocol preamble as

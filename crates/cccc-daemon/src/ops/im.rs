@@ -7,6 +7,7 @@ use cccc_core::access_tokens::AccessTokenStore;
 use cccc_core::im_state;
 use cccc_core::{GroupStore, HomeLayout, settings};
 use serde_json::{Map, Value, json};
+use std::fmt;
 use std::io;
 
 use crate::dispatch::{OpError, OpResult, object, required_arg};
@@ -38,57 +39,59 @@ fn status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 fn config(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group_id = required_im_arg(request, "group_id", "missing_group_id")?;
     let value = load(home, &group_id)?;
-    object(json!({"group_id":group_id,"im":value.get("config").cloned().unwrap_or(Value::Null)}))
+    object(json!({"group_id":group_id,"im":im_state::public_config(&value["config"])}))
 }
 
 fn set(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group_id = required_im_arg(request, "group_id", "missing_group_id")?;
-    let platform = required_arg(request, "platform")?.to_ascii_lowercase();
-    if !matches!(
-        platform.as_str(),
-        "telegram"
-            | "slack"
-            | "discord"
-            | "feishu"
-            | "dingtalk"
-            | "wecom"
-            | "weixin"
-            | "mattermost"
-    ) {
-        return Err(OpError::new("invalid_args", "unsupported IM platform"));
-    }
-    let mut config: Map<String, Value> = request
-        .args
-        .iter()
-        .filter(|(key, _)| !matches!(key.as_str(), "group_id" | "by"))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    normalize_config(&platform, &mut config)?;
-    let current = load(home, &group_id)?;
-    let delegated = update(home, &group_id, |state| {
-        // Check ownership and write under the same config lock so stale snapshots cannot bypass Web worker ownership.
+    let platform = required_arg(request, "platform")?
+        .trim()
+        .to_ascii_lowercase();
+    let mut config = im_state::canonicalize_config(&platform, &request.args)
+        .ok_or_else(|| OpError::new("invalid_args", "unsupported IM platform"))?;
+    let store = GroupStore::new(home.clone()).map_err(OpError::io)?;
+    let saved = im_state::update(&store, &group_id, |state| {
+        // Materialize local changes only when this port owns the configuration.
         if platform == "mattermost" || web_owns_config(state.get("config")) {
-            return Ok(true);
+            return Err(io::Error::other(WebOwnsConfig));
         }
-        preserve_config_policy(
+        im_state::complete_config_update(
             &platform,
             &mut config,
-            current.get("config").and_then(Value::as_object),
-        );
-        state.insert("config".into(), Value::Object(config.clone()));
-        state.insert("enabled".into(), Value::Bool(false));
-        state.insert("running".into(), Value::Bool(false));
-        state.insert("updated_at".into(), json!(utc_now()));
-        Ok(false)
-    })?;
-    if delegated {
-        config.insert("group_id".into(), json!(group_id));
-        let mut result = delegate_im_action(home, "set", &Value::Object(config))?;
-        result.insert("group_id".into(), json!(group_id));
-        return Ok(result);
+            state.get("config").and_then(Value::as_object),
+        )?;
+        state["config"] = Value::Object(config.clone());
+        state["enabled"] = Value::Bool(false);
+        state["running"] = Value::Bool(false);
+        state["updated_at"] = json!(utc_now());
+        Ok(())
+    });
+    match saved {
+        Ok(()) => object(json!({"group_id":group_id,"configured":true,"platform":platform})),
+        Err(error)
+            if error
+                .get_ref()
+                .is_some_and(|cause| cause.is::<WebOwnsConfig>()) =>
+        {
+            config.insert("group_id".into(), json!(group_id));
+            let mut result = delegate_im_action(home, "set", &Value::Object(config))?;
+            result.insert("group_id".into(), json!(group_id));
+            Ok(result)
+        }
+        Err(error) => Err(map_state_error(error, &group_id)),
     }
-    object(json!({"group_id":group_id,"configured":true,"platform":platform}))
 }
+
+#[derive(Debug)]
+struct WebOwnsConfig;
+
+impl fmt::Display for WebOwnsConfig {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        output.write_str("Web owns the IM configuration")
+    }
+}
+
+impl std::error::Error for WebOwnsConfig {}
 
 fn unset(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group_id = required_im_arg(request, "group_id", "missing_group_id")?;
@@ -217,7 +220,15 @@ fn delegate_im_action(home: &HomeLayout, action: &str, body: &Value) -> OpResult
             .pointer("/error/message")
             .and_then(Value::as_str)
             .unwrap_or("Rust Web rejected the IM worker request");
-        return Err(OpError::new("adapter_unavailable", message));
+        let code = if action == "set"
+            && status == reqwest::StatusCode::BAD_REQUEST
+            && body.pointer("/error/code").and_then(Value::as_str) == Some("invalid_request")
+        {
+            "invalid_args"
+        } else {
+            "adapter_unavailable"
+        };
+        return Err(OpError::new(code, message));
     }
     body.get("result")
         .and_then(Value::as_object)
@@ -231,19 +242,6 @@ fn url_host(host: &str) -> String {
     } else {
         host.to_owned()
     }
-}
-
-fn normalize_config(platform: &str, config: &mut Map<String, Value>) -> Result<(), OpError> {
-    im_state::validate_and_normalize_config(platform, config)
-        .map_err(|message| OpError::new("invalid_args", message))
-}
-
-fn preserve_config_policy(
-    platform: &str,
-    config: &mut Map<String, Value>,
-    previous: Option<&Map<String, Value>>,
-) {
-    im_state::preserve_config_policy(platform, config, previous);
 }
 
 fn status_payload(group_id: &str, value: &Value) -> Value {
@@ -392,10 +390,12 @@ fn required_im_arg(request: &DaemonRequest, name: &str, code: &str) -> Result<St
 }
 
 fn map_state_error(error: io::Error, group_id: &str) -> OpError {
-    if error.kind() == io::ErrorKind::NotFound {
-        OpError::new("group_not_found", format!("group not found: {group_id}"))
-    } else {
-        OpError::io(error)
+    match error.kind() {
+        io::ErrorKind::NotFound => {
+            OpError::new("group_not_found", format!("group not found: {group_id}"))
+        }
+        io::ErrorKind::InvalidInput => OpError::invalid(error),
+        _ => OpError::io(error),
     }
 }
 
@@ -447,8 +447,8 @@ fn legacy_target_from_key(key: &str) -> (String, Value) {
 #[cfg(test)]
 mod tests {
     use super::{
-        bind, delegate_start, normalize_config, preserve_config_policy, revoke, running, set,
-        status_payload, unset, url_host,
+        bind, delegate_start, map_state_error, revoke, running, set, status_payload, unset,
+        url_host,
     };
     use cccc_contracts::DaemonRequest;
     use cccc_core::{GroupStore, HomeLayout, im_state, settings};
@@ -709,19 +709,18 @@ mod tests {
 
     #[test]
     fn daemon_config_uses_canonical_credentials_and_preserves_policy() {
-        let mut config = json!({
+        let raw = json!({
             "app_key_env":"FEISHU_APP_ID",
             "app_secret_env":"raw-secret"
-        })
-        .as_object()
-        .cloned()
-        .expect("config");
-        normalize_config("feishu", &mut config).expect("normalize");
-        preserve_config_policy(
+        });
+        let mut config = im_state::canonicalize_config("feishu", raw.as_object().expect("config"))
+            .expect("platform");
+        im_state::complete_config_update(
             "feishu",
             &mut config,
             json!({"files":{"enabled":false,"max_mb":7},"skip_pending_on_start":false}).as_object(),
-        );
+        )
+        .expect("accepted configuration");
         assert_eq!(config["feishu_app_id_env"], "FEISHU_APP_ID");
         assert_eq!(config["feishu_app_secret"], "raw-secret");
         assert_eq!(config["files"]["max_mb"], 7);
@@ -745,12 +744,75 @@ mod tests {
                 "missing credentials for mattermost",
             ),
         ] {
-            let mut config = raw.as_object().expect("object").clone();
-            let error = normalize_config("mattermost", &mut config).expect_err("invalid");
+            let mut config =
+                im_state::canonicalize_config("mattermost", raw.as_object().expect("object"))
+                    .expect("platform");
+            let error = im_state::complete_config_update("mattermost", &mut config, None)
+                .map_err(|error| map_state_error(error, "group"))
+                .expect_err("invalid");
             assert_eq!(error.code, "invalid_args");
             assert_eq!(error.message, message);
-            assert_eq!(Value::Object(config), raw);
         }
+    }
+
+    #[test]
+    fn group_and_im_ipc_responses_exclude_credentials_and_blank_save_keeps_them() {
+        let temp = tempfile::tempdir().expect("temp");
+        let home = HomeLayout::from_path(temp.path()).expect("home");
+        home.initialize().expect("initialize");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let group_id = store.create("IM config", "").expect("group").group_id;
+        store
+            .mutate(&group_id, |group| {
+                group.extra.insert(
+                    "im".into(),
+                    json!({"platform":"discord","token":"fixture-token"}),
+                );
+                group.extra.insert(
+                    "im_bridge".into(),
+                    json!({"config":{"platform":"discord","token":"legacy-fixture-token"}}),
+                );
+                Ok(())
+            })
+            .expect("seed group");
+        let call = |op: &str, mut args: Value| {
+            args["group_id"] = json!(group_id);
+            args["by"] = json!("user");
+            crate::dispatch::dispatch(
+                &home,
+                &DaemonRequest {
+                    v: 1,
+                    op: op.into(),
+                    args: args.as_object().expect("arguments").clone(),
+                },
+            )
+        };
+        for (op, args) in [
+            ("group_show", json!({})),
+            ("group_update", json!({"title":"Updated"})),
+        ] {
+            let response = call(op, args);
+            assert!(response.ok, "{op}: {:?}", response.error);
+            let group = &response.result["group"];
+            assert_eq!(group["group_id"], group_id);
+            assert!(group.get("im").is_none());
+            assert!(group.get("im_bridge").is_none());
+        }
+
+        let response = call("im_config", json!({}));
+        assert!(response.ok);
+        let config = &response.result["im"];
+        assert_eq!(config["saved_secrets"], json!(["bot_token"]));
+        assert!(config.get("token").is_none());
+        assert!(config.get("bot_token").is_none());
+        let blank = json!({"platform":"discord","bot_token":null});
+        assert!(call("im_set", blank.clone()).ok);
+        let state = im_state::load(&store, &group_id).expect("state");
+        assert_eq!(state["config"]["bot_token"], "fixture-token");
+        assert!(call("im_unset", json!({})).ok);
+        let rejected = call("im_set", blank);
+        assert_eq!(rejected.error.expect("invalid input").code, "invalid_args");
+        assert!(im_state::load(&store, &group_id).expect("state")["config"].is_null());
     }
 
     #[test]
@@ -928,11 +990,12 @@ mod tests {
 
     #[test]
     fn mattermost_config_changes_delegate_complete_payload_without_local_state_writes() {
-        for (from, target) in [
-            ("telegram", "mattermost"),
-            ("mattermost", "mattermost"),
-            ("mattermost", "slack"),
-            ("mattermost", "unset"),
+        for (from, target, leave_blank) in [
+            ("telegram", "mattermost", false),
+            ("mattermost", "mattermost", false),
+            ("mattermost", "mattermost", true),
+            ("mattermost", "slack", false),
+            ("mattermost", "unset", false),
         ] {
             let temp = tempfile::tempdir().expect("temp");
             let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
@@ -959,17 +1022,32 @@ mod tests {
                 assert!(payload.get("by").is_none());
                 if target != "unset" {
                     assert_eq!(payload["platform"], target);
-                    assert_eq!(payload["bot_token_env"], "NEW_TOKEN");
                     assert_eq!(payload["files"]["enabled"], false);
-                    if target == "mattermost" {
-                        assert_eq!(payload["mattermost_url"], "https://new.example.test/chat");
+                    if leave_blank {
+                        assert!(payload.get("bot_token_env").is_none());
+                        assert!(payload.get("bot_token").is_none());
+                        assert_eq!(payload["mattermost_url"], "https://old.example.test");
                     } else {
+                        assert_eq!(payload["bot_token_env"], "NEW_TOKEN");
+                    }
+                    if target == "mattermost" && !leave_blank {
+                        assert_eq!(payload["mattermost_url"], "https://new.example.test/chat");
+                    } else if target == "slack" {
                         assert_eq!(payload["app_token_env"], "APP_TOKEN");
                     }
                 }
                 json!({"ok":true,"result":{"group_id":expected_id,"configured":target != "unset","platform":target}})
             });
-            let request = DaemonRequest { v: 1, op: "im_set".into(), args: json!({"group_id":group_id,"by":"user","platform":target,"bot_token_env":"NEW_TOKEN","app_token_env":"APP_TOKEN","mattermost_url":"https://new.example.test/chat/","files":{"enabled":false,"max_mb":3}}).as_object().cloned().expect("args") };
+            let mut args = json!({"group_id":group_id,"by":"user","platform":target,"bot_token_env":"NEW_TOKEN","app_token_env":"APP_TOKEN","mattermost_url":"https://new.example.test/chat/","files":{"enabled":false,"max_mb":3}});
+            if leave_blank {
+                args["bot_token_env"] = Value::Null;
+                args["mattermost_url"] = json!("https://old.example.test/");
+            }
+            let request = DaemonRequest {
+                v: 1,
+                op: "im_set".into(),
+                args: args.as_object().cloned().expect("args"),
+            };
             let result = if target == "unset" {
                 unset(&home, &request)
             } else {
@@ -1097,5 +1175,34 @@ mod tests {
             web.join().expect("closing Web");
             drop(held_port);
         }
+    }
+
+    #[test]
+    fn mattermost_platform_with_spaces_is_still_web_owned() {
+        let temp = tempfile::tempdir().expect("temp");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let group_id = store
+            .create("Switch to Mattermost", "")
+            .expect("group")
+            .group_id;
+        im_state::update(&store, &group_id, |state| {
+            state["config"] = json!({"platform":"telegram","bot_token":"fixture-token"});
+            Ok(())
+        })
+        .expect("configure Telegram");
+        let before = store.load(&group_id).expect("group before save");
+        let (_port, web) = closing_management_web(&home, 1);
+        let request = DaemonRequest {
+            v: 1,
+            op: "im_set".into(),
+            args: json!({"group_id":group_id,"platform":" MATTERMOST ","bot_token":"fixture-other-token","mattermost_url":"https://mm.example.test"})
+                .as_object().expect("request").clone(),
+        };
+        let error = set(&home, &request).expect_err("Mattermost requires the Web writer");
+        assert_eq!(error.code, "adapter_unavailable");
+        web.join().expect("closing Web");
+        assert_eq!(store.load(&group_id).expect("group after save"), before);
     }
 }

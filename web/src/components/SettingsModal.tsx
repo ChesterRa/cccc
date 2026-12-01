@@ -280,6 +280,7 @@ export function SettingsModal({
     setImWecomSecret,
     imWeixinAccountId,
     setImWeixinAccountId,
+    imSecretSaved,
     weixinLoginStatus,
     handleStartWeixinLogin,
     handleVerifyWeixin,
@@ -802,6 +803,7 @@ export function SettingsModal({
                     setImWecomSecret={setImWecomSecret}
                     imWeixinAccountId={imWeixinAccountId}
                     setImWeixinAccountId={setImWeixinAccountId}
+                    imSecretSaved={imSecretSaved}
                     weixinLoginStatus={weixinLoginStatus}
                     onStartWeixinLogin={handleStartWeixinLogin}
                     onVerifyWeixin={handleVerifyWeixin}

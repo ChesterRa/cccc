@@ -13,17 +13,6 @@ use crate::api::{ApiError, ApiResult, success};
 use crate::auth::Principal;
 use crate::im_runtime::{ImRequestVersion, adapter_commits_start_state};
 
-const PLATFORMS: &[&str] = &[
-    "telegram",
-    "slack",
-    "discord",
-    "feishu",
-    "dingtalk",
-    "wecom",
-    "weixin",
-    "mattermost",
-];
-
 #[derive(Debug, Deserialize)]
 struct GroupQuery {
     group_id: String,
@@ -85,7 +74,7 @@ async fn config(
     ensure_access(&principal, &query.group_id)?;
     let value = load(&state, &query.group_id)?;
     Ok(success(
-        json!({"im":value.get("config").cloned().unwrap_or(Value::Null)}),
+        json!({"im":im_state::public_config(&value["config"])}),
     ))
 }
 
@@ -97,19 +86,22 @@ async fn set(
     let group_id = required(&body, "group_id")?;
     ensure_access(&principal, &group_id)?;
     let platform = required(&body, "platform")?.to_ascii_lowercase();
-    if !PLATFORMS.contains(&platform.as_str()) {
-        return Err(ApiError::bad("unsupported IM platform"));
-    }
-    let mut config = body.as_object().cloned().unwrap_or_default();
-    config.remove("group_id");
-    normalize_config(&platform, &mut config)?;
-    let current = load(&state, &group_id)?;
-    preserve_config_policy(
-        &platform,
-        &mut config,
-        current.get("config").and_then(Value::as_object),
-    );
-    let invalidated = update(&state, &group_id, |value| {
+    let raw = body
+        .as_object()
+        .ok_or_else(|| ApiError::bad("expected an object"))?;
+    let mut config = im_state::canonicalize_config(&platform, raw)
+        .ok_or_else(|| ApiError::bad("unsupported IM platform"))?;
+    let store = GroupStore::new(state.home.clone()).map_err(io_error)?;
+    let invalidated = im_state::update(&store, &group_id, |value| {
+        let previous = value["config"].as_object();
+        if !principal.is_admin && !im_state::keeps_existing_env_refs(&config, previous) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Only an instance administrator can change IM environment variable references. \
+                 Enter the credential itself or ask an administrator.",
+            ));
+        }
+        im_state::complete_config_update(&platform, &mut config, previous)?;
         let invalidated = adapter_commits_start_state(Some(&platform))
             || adapter_commits_start_state(value["config"]["platform"].as_str());
         if invalidated {
@@ -121,11 +113,16 @@ async fn set(
             state.insert("pid".into(), Value::Null);
             state.insert("last_error".into(), Value::Null);
         }
-        state.insert("config".into(), Value::Object(config.clone()));
+        state.insert("config".into(), Value::Object(config));
         state.insert("enabled".into(), Value::Bool(false));
         state.insert("running".into(), Value::Bool(false));
         state.insert("updated_at".into(), Value::String(utc_now()));
         Ok(invalidated)
+    })
+    .map_err(|error| match error.kind() {
+        io::ErrorKind::PermissionDenied => ApiError::forbidden(error.to_string()),
+        io::ErrorKind::NotFound => ApiError::not_found(format!("group not found: {group_id}")),
+        _ => io_error(error),
     })?;
     if invalidated {
         state.im_workers.stop_invalidated(&group_id).await;
@@ -554,18 +551,6 @@ async fn chat_management(
     Ok(success(json!({"allow_chat_management":allowed})))
 }
 
-fn normalize_config(platform: &str, config: &mut Map<String, Value>) -> Result<(), ApiError> {
-    im_state::validate_and_normalize_config(platform, config).map_err(ApiError::bad)
-}
-
-fn preserve_config_policy(
-    platform: &str,
-    config: &mut Map<String, Value>,
-    previous: Option<&Map<String, Value>>,
-) {
-    im_state::preserve_config_policy(platform, config, previous);
-}
-
 fn load(state: &AppState, group_id: &str) -> Result<Value, ApiError> {
     let store = GroupStore::new(state.home.clone()).map_err(io_error)?;
     im_state::load(&store, group_id)
@@ -722,10 +707,13 @@ mod tests {
                 "missing credentials for mattermost",
             ),
         ] {
-            let mut config = raw.as_object().expect("object").clone();
-            let error = normalize_config("mattermost", &mut config).expect_err("invalid");
+            let mut config =
+                im_state::canonicalize_config("mattermost", raw.as_object().expect("object"))
+                    .expect("platform");
+            let error = im_state::complete_config_update("mattermost", &mut config, None)
+                .map_err(io_error)
+                .expect_err("invalid");
             assert_eq!(error.to_string(), format!("invalid_request: {message}"));
-            assert_eq!(Value::Object(config), raw);
         }
     }
 
@@ -886,8 +874,10 @@ mod tests {
                 ],
             ),
         ] {
-            let mut config = input.as_object().cloned().expect("config");
-            normalize_config(platform, &mut config).expect("normalize");
+            let mut config =
+                im_state::canonicalize_config(platform, input.as_object().expect("config"))
+                    .expect("platform");
+            im_state::complete_config_update(platform, &mut config, None).expect("valid config");
             for (key, value) in expected {
                 assert_eq!(config[key], value);
             }
@@ -900,19 +890,20 @@ mod tests {
             "files":{"enabled":false,"max_mb":7},
             "skip_pending_on_start":false
         });
-        let mut config = json!({"platform":"discord"})
+        let mut config = json!({"platform":"discord","bot_token_env":"BOT_ENV"})
             .as_object()
             .cloned()
             .expect("config");
-        preserve_config_policy("discord", &mut config, previous.as_object());
+        im_state::complete_config_update("discord", &mut config, previous.as_object())
+            .expect("valid config");
         assert_eq!(config["files"]["max_mb"], 7);
         assert!(config.get("skip_pending_on_start").is_none());
 
-        let mut fresh = json!({"platform":"discord"})
+        let mut fresh = json!({"platform":"discord","bot_token_env":"BOT_ENV"})
             .as_object()
             .cloned()
             .expect("config");
-        preserve_config_policy("discord", &mut fresh, None);
+        im_state::complete_config_update("discord", &mut fresh, None).expect("valid config");
         assert_eq!(fresh["files"], json!({"enabled":true,"max_mb":10}));
     }
 

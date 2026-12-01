@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as api from "../../../services/api";
 import {
   canStartIMBridge,
+  imSecretDestination,
+  isIMSecretSaved,
   isValidMattermostUrl,
   saveAndStartIMBridge,
   type IMConfigSaveRequest,
@@ -97,5 +99,44 @@ describe("Mattermost configuration draft", () => {
     vi.mocked(api.setIMConfig).mockResolvedValue(failure);
     expect(await saveAndStartIMBridge(draft)).toEqual(failure);
     expect(api.startIMBridge).not.toHaveBeenCalled();
+  });
+});
+
+describe("saved IM credentials", () => {
+  const saved = {
+    platform: "mattermost" as const,
+    destination: imSecretDestination("mattermost", "https://mm.example.test/team", ""),
+    slots: ["bot_token"],
+  };
+  const draft = (mattermostUrl: string, platform: "mattermost" | "slack" = "mattermost") => ({
+    platform,
+    mattermostUrl,
+    feishuDomain: "",
+  });
+
+  it("treats the same Mattermost site in another spelling as the same destination", () => {
+    expect(isIMSecretSaved(saved, draft(" https://MM.example.test/team/ "), "bot_token")).toBe(
+      true,
+    );
+  });
+
+  it("asks again after the site, its subpath or the platform changes", () => {
+    expect(isIMSecretSaved(saved, draft("https://mm.example.test/other"), "bot_token")).toBe(false);
+    expect(isIMSecretSaved(saved, draft("https://other.example.test/team"), "bot_token")).toBe(
+      false,
+    );
+    expect(
+      isIMSecretSaved(saved, draft("https://mm.example.test/team", "slack"), "bot_token"),
+    ).toBe(false);
+    expect(isIMSecretSaved(saved, draft("https://mm.example.test/team"), "app_token")).toBe(false);
+    expect(isIMSecretSaved(null, draft("https://mm.example.test/team"), "bot_token")).toBe(false);
+  });
+
+  it("compares the effective Feishu domain and ignores hosts on fixed-host platforms", () => {
+    expect(imSecretDestination("feishu", "", "")).toBe("https://open.feishu.cn");
+    expect(imSecretDestination("feishu", "", "https://open.larkoffice.com")).toBe(
+      "https://open.larkoffice.com",
+    );
+    expect(imSecretDestination("telegram", "https://ignored.example.test", "ignored")).toBe("");
   });
 });

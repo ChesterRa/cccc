@@ -44,6 +44,10 @@ fn group_snapshot(home: &cccc_core::HomeLayout, group: GroupDoc) -> Value {
     let available = runtime_status["available"].as_bool() != Some(false);
     let mut value = serde_json::to_value(&group).unwrap_or_else(|_| json!({}));
     if let Some(object) = value.as_object_mut() {
+        // Group responses never expose IM provider state. The IM configuration
+        // operation has a separate projection for editable settings.
+        object.remove("im");
+        object.remove("im_bridge");
         object.insert("desired_running".into(), Value::Bool(desired_running));
         object.insert("runtime_status".into(), runtime_status.clone());
         if available {

@@ -1631,14 +1631,11 @@ export type IMPlatform =
   | "wecom"
   | "weixin";
 
+/** The saved IM configuration as the server returns it: literal credentials stay on the server. */
 export type IMConfig = {
   platform?: IMPlatform;
-  // Legacy single token field (backward compat)
+  // Legacy single token env field
   token_env?: string;
-  token?: string;
-  // Canonical token fields
-  bot_token?: string;
-  app_token?: string;
   // Token env fields (Slack/Telegram/Discord/Mattermost)
   bot_token_env?: string;
   app_token_env?: string;
@@ -1647,20 +1644,21 @@ export type IMConfig = {
   feishu_domain?: string;
   feishu_app_id?: string;
   feishu_app_id_env?: string;
-  feishu_app_secret?: string;
   feishu_app_secret_env?: string;
   // DingTalk fields
   dingtalk_app_key?: string;
   dingtalk_app_key_env?: string;
-  dingtalk_app_secret?: string;
   dingtalk_app_secret_env?: string;
   dingtalk_robot_code?: string;
   dingtalk_robot_code_env?: string;
   // WeCom fields
   wecom_bot_id?: string;
-  wecom_secret?: string;
+  wecom_bot_id_env?: string;
+  wecom_secret_env?: string;
   // Weixin fields
   weixin_account_id?: string;
+  /** Credential fields saved as literal values, e.g. "bot_token"; their values are never returned. */
+  saved_secrets?: string[];
 };
 
 export type IMStatus = {

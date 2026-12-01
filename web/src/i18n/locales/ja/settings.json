@@ -1160,6 +1160,7 @@
     "botTokenDiscord": "ボットトークン (トークンまたは環境変数)",
     "mattermostUrl": "Mattermost サイト URL",
     "mattermostUrlInvalid": "認証情報、クエリ、フラグメント、/api/v4 サフィックスを含まない HTTP または HTTPS のサイト URL を入力してください。",
+    "configFailed": "IM ブリッジの操作に失敗しました。設定を確認して再試行してください。",
     "mattermostConfigFailed": "Mattermost ブリッジの操作に失敗しました。接続と設定を確認して再試行してください。",
     "mattermostBotIsolationHint": "各グループと実行中の CCCC インスタンスには、トークンが異なる場合も別のボットを使用してください。これは運用上の要件です。CCCC はグループやインスタンス間のボット重複を検出しません。",
     "mattermostUrlHint": "設置先のサブパスを含むサイトのルートを入力してください。/api/v4、クエリ、認証情報は含めないでください。HTTPS を推奨します。HTTP ではトークンやメッセージは暗号化されません。",

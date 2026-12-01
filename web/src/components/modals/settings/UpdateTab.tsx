@@ -311,7 +311,8 @@ export function UpdateTab({
             <SettingsSwitch
               checked={status.automatic.enabled}
               labelledBy="automatic-update-label"
-              disabled={savingAutomatic || status.automatic.disabled_by_environment}
+              disabled={status.automatic.disabled_by_environment}
+              busy={savingAutomatic}
               onChange={(enabled) => void changeAutomatic(enabled)}
             />
             {automaticError ? (

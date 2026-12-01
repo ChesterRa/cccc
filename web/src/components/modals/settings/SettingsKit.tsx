@@ -194,19 +194,26 @@ export function SettingsSwitch({
   onChange,
   labelledBy,
   disabled = false,
+  busy = false,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   labelledBy: string;
   disabled?: boolean;
+  /** A save is running: ignore changes but keep focus, which a disabled input would drop. */
+  busy?: boolean;
 }) {
   return (
     <Switch
       checked={checked}
       aria-checked={checked}
       aria-labelledby={labelledBy}
+      aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
       disabled={disabled}
-      onChange={(event) => onChange(event.currentTarget.checked)}
+      onChange={(event) => {
+        if (!busy) onChange(event.currentTarget.checked);
+      }}
     />
   );
 }

@@ -37,6 +37,56 @@ export function isValidMattermostUrl(value: string): boolean {
   }
 }
 
+/** Credential fields the server keeps when they are left empty. */
+export type IMSecretSlot =
+  | "bot_token"
+  | "app_token"
+  | "feishu_app_secret"
+  | "dingtalk_app_secret"
+  | "wecom_secret";
+
+/** Literal credentials the server reported as saved, and where the bridge sends them. */
+export type IMSavedSecrets = {
+  platform: IMPlatform;
+  destination: string;
+  slots: readonly string[];
+};
+
+const FEISHU_DEFAULT_DOMAIN = "https://open.feishu.cn";
+
+/** The Mattermost site or Feishu domain that receives the credentials; other platforms use fixed hosts. */
+export function imSecretDestination(
+  platform: IMPlatform,
+  mattermostUrl: string,
+  feishuDomain: string,
+): string {
+  if (platform === "mattermost") {
+    // Mirrors im_state::normalize_mattermost_url; the server decides whether a saved token is kept.
+    try {
+      return new URL(mattermostUrl.trim()).href.replace(/\/+$/, "");
+    } catch {
+      return mattermostUrl.trim();
+    }
+  }
+  if (platform === "feishu") return feishuDomain.trim() || FEISHU_DEFAULT_DOMAIN;
+  return "";
+}
+
+/** A saved credential may stay empty only while the platform and destination are unchanged. */
+export function isIMSecretSaved(
+  saved: IMSavedSecrets | null,
+  draft: { platform: IMPlatform; mattermostUrl: string; feishuDomain: string },
+  slot: IMSecretSlot,
+): boolean {
+  return (
+    !!saved &&
+    saved.platform === draft.platform &&
+    saved.slots.includes(slot) &&
+    saved.destination ===
+      imSecretDestination(draft.platform, draft.mattermostUrl, draft.feishuDomain)
+  );
+}
+
 export function canStartIMBridge(platform: IMPlatform, weixinLoggedIn: boolean): boolean {
   return platform !== "weixin" || weixinLoggedIn;
 }

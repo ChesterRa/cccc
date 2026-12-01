@@ -125,6 +125,83 @@ describe("IMBridgeTab revoke loading identity", () => {
     expect(toggle().checked).toBe(false);
   });
 
+  it("keeps the settings-commands switch focused while its change saves", async () => {
+    let resolve!: (value: Awaited<ReturnType<typeof api.setIMChatManagement>>) => void;
+    vi.mocked(api.setIMChatManagement).mockReturnValue(new Promise((done) => (resolve = done)));
+    const toggle = () =>
+      container.querySelector<HTMLInputElement>(
+        'input[role="switch"][aria-labelledby="im-chat-management-label"]',
+      )!;
+    toggle().focus();
+    await act(async () => toggle().click());
+    expect(toggle().disabled).toBe(false);
+    expect(toggle().getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(toggle());
+
+    await act(async () => toggle().click());
+    expect(api.setIMChatManagement).toHaveBeenCalledOnce();
+
+    await act(async () => resolve({ ok: true, result: { allow_chat_management: false } }));
+    expect(toggle().getAttribute("aria-disabled")).toBeNull();
+    expect(toggle().checked).toBe(false);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it("keeps a pause button focused while a pause saves and ignores repeats", async () => {
+    let resolve!: (value: Awaited<ReturnType<typeof api.setIMPaused>>) => void;
+    vi.mocked(api.setIMPaused).mockReturnValue(new Promise((done) => (resolve = done)));
+    const pauseButtons = () =>
+      [...container.querySelectorAll("button")].filter((button) =>
+        ["Pause", "Resume", "..."].includes(button.textContent ?? ""),
+      );
+    const first = pauseButtons()[0];
+    first.focus();
+    await act(async () => first.click());
+    expect(first.disabled).toBe(false);
+    expect(first.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(first);
+
+    await act(async () => pauseButtons()[1].click());
+    expect(api.setIMPaused).toHaveBeenCalledOnce();
+
+    await act(async () =>
+      resolve({ ok: true, result: { chat_id: "same-chat", thread_id: 0, paused: true } }),
+    );
+    expect(first.getAttribute("aria-disabled")).toBeNull();
+    expect(first.textContent).toBe("Resume");
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("keeps a saved token out of the form and counts it as filled", async () => {
+    const saveButton = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "imBridge.saveConfig",
+      )!;
+    const saved = '[placeholder="assistants.externalAsr.keepSecret"]';
+    const discord = {
+      ...props(),
+      imPlatform: "discord" as const,
+      imSecretSaved: (slot: string) => slot === "bot_token",
+    };
+    await act(async () => root.render(<IMBridgeTab {...discord} />));
+    expect(container.querySelector<HTMLInputElement>(saved)?.value).toBe("");
+    expect(saveButton().disabled).toBe(false);
+
+    await act(async () => root.render(<IMBridgeTab {...discord} imSecretSaved={() => false} />));
+    expect(container.querySelector(saved)).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+
+    const feishu = {
+      ...props(),
+      imPlatform: "feishu" as const,
+      imFeishuAppId: "cli_fixture",
+      imSecretSaved: (slot: string) => slot === "feishu_app_secret",
+    };
+    await act(async () => root.render(<IMBridgeTab {...feishu} />));
+    expect(container.querySelector<HTMLInputElement>(saved)?.type).toBe("password");
+    expect(saveButton().disabled).toBe(false);
+  });
+
   it("pauses and resumes one chat from its row", async () => {
     vi.mocked(api.setIMPaused).mockResolvedValue({
       ok: true,
@@ -309,6 +386,7 @@ function props(): ComponentProps<typeof IMBridgeTab> {
     setImWecomSecret: noop,
     imWeixinAccountId: "",
     setImWeixinAccountId: noop,
+    imSecretSaved: () => false,
     weixinLoginStatus: null,
     onStartWeixinLogin: noop,
     onVerifyWeixin: noop,

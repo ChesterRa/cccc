@@ -9,6 +9,7 @@ use crate::{GroupDoc, GroupStore};
 const CONFIG_KEY: &str = "im";
 const RUST_SHADOW_KEY: &str = "im_bridge";
 const PENDING_TTL_SECONDS: f64 = 600.0;
+const FEISHU_DEFAULT_DOMAIN: &str = "https://open.feishu.cn";
 pub const ALLOW_CHAT_MANAGEMENT: &str = "allow_chat_management";
 const DURABLE_KEYS: &[&str] = &[
     "config",
@@ -59,6 +60,13 @@ const CONFIG_INPUT_KEYS: &[&str] = &[
     "weixin_account_id",
     "weixin_command",
     "mattermost_url",
+];
+const SECRET_SLOTS: &[(&str, &str)] = &[
+    ("bot_token", "bot_token_env"),
+    ("app_token", "app_token_env"),
+    ("feishu_app_secret", "feishu_app_secret_env"),
+    ("dingtalk_app_secret", "dingtalk_app_secret_env"),
+    ("wecom_secret", "wecom_secret_env"),
 ];
 
 #[derive(Clone, Copy)]
@@ -202,7 +210,13 @@ pub fn canonicalize_config(platform: &str, raw: &Map<String, Value>) -> Option<M
             || CONFIG_INPUT_KEYS.contains(&key.as_str())
             || matches!(
                 key.as_str(),
-                "platform" | "enabled" | "files" | "skip_pending_on_start" | "group_id" | "by"
+                "platform"
+                    | "enabled"
+                    | "files"
+                    | "skip_pending_on_start"
+                    | "group_id"
+                    | "by"
+                    | "saved_secrets"
             )
         {
             continue;
@@ -250,29 +264,107 @@ pub fn has_required_credentials(platform: &str, config: &Map<String, Value>) -> 
     }
 }
 
-pub fn validate_and_normalize_config(
+/// Expose configuration without returning the literal secrets in its canonical slots.
+pub fn public_config(config: &Value) -> Value {
+    let Some(mut output) = config.as_object().cloned() else {
+        return Value::Null;
+    };
+    let mut saved = Vec::new();
+    for &(key, _) in SECRET_SLOTS {
+        if output
+            .remove(key)
+            .is_some_and(|value| value.as_str().is_some_and(|value| !value.trim().is_empty()))
+        {
+            saved.push(key);
+        }
+    }
+    output.insert("saved_secrets".into(), json!(saved));
+    Value::Object(output)
+}
+
+/// A scoped Web caller can keep a host environment reference at its original destination.
+pub fn keeps_existing_env_refs(
+    config: &Map<String, Value>,
+    previous: Option<&Map<String, Value>>,
+) -> bool {
+    let previous = previous.filter(|previous| same_destination(config, previous));
+    CONFIG_INPUT_KEYS
+        .iter()
+        .filter(|key| key.ends_with("_env"))
+        .all(|&key| {
+            config
+                .get(key)
+                .is_none_or(|value| previous.and_then(|previous| previous.get(key)) == Some(value))
+        })
+}
+
+/// Complete a canonical request from the current configuration under the IM state lock.
+pub fn complete_config_update(
     platform: &str,
     config: &mut Map<String, Value>,
-) -> Result<(), String> {
-    let normalized = canonicalize_config(platform, config)
-        .ok_or_else(|| "unsupported IM platform".to_owned())?;
+    previous: Option<&Map<String, Value>>,
+) -> io::Result<()> {
     if platform == "mattermost"
-        && normalized
+        && config
             .get("mattermost_url")
             .and_then(Value::as_str)
             .and_then(normalize_mattermost_url)
             .is_none()
     {
-        return Err("Mattermost site URL is invalid".into());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Mattermost site URL is invalid",
+        ));
     }
-    if !has_required_credentials(platform, &normalized) {
-        return Err(format!("missing credentials for {platform}"));
+    let same_platform =
+        previous.filter(|previous| previous.get("platform") == config.get("platform"));
+    let same_destination = same_platform.filter(|previous| same_destination(config, previous));
+    if let Some(previous) = same_destination {
+        for &(key, env_key) in SECRET_SLOTS {
+            if !config.contains_key(key) && !config.contains_key(env_key) {
+                for slot in [key, env_key] {
+                    if let Some(value) = previous.get(slot) {
+                        config.insert(slot.into(), value.clone());
+                    }
+                }
+            }
+        }
     }
-    *config = normalized;
+    if !has_required_credentials(platform, config) {
+        let message = if same_platform.is_some() && same_destination.is_none() {
+            "IM site changed; enter the credentials again".to_owned()
+        } else {
+            format!("missing credentials for {platform}")
+        };
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+    }
+    preserve_config_policy(platform, config, previous);
     Ok(())
 }
 
-pub fn preserve_config_policy(
+fn same_destination(config: &Map<String, Value>, previous: &Map<String, Value>) -> bool {
+    let platform = config.get("platform").and_then(Value::as_str);
+    if platform != previous.get("platform").and_then(Value::as_str) {
+        return false;
+    }
+    match platform {
+        Some("mattermost") => config
+            .get("mattermost_url")
+            .is_some_and(|site| previous.get("mattermost_url") == Some(site)),
+        Some("feishu") => feishu_domain(config) == feishu_domain(previous),
+        Some(_) => true,
+        None => false,
+    }
+}
+
+fn feishu_domain(config: &Map<String, Value>) -> &str {
+    config
+        .get("feishu_domain")
+        .and_then(Value::as_str)
+        .unwrap_or(FEISHU_DEFAULT_DOMAIN)
+}
+
+fn preserve_config_policy(
     platform: &str,
     config: &mut Map<String, Value>,
     previous: Option<&Map<String, Value>>,
@@ -862,7 +954,7 @@ fn normalize_feishu_domain(value: String) -> String {
     ) {
         "https://open.larkoffice.com".into()
     } else {
-        "https://open.feishu.cn".into()
+        FEISHU_DEFAULT_DOMAIN.into()
     }
 }
 
@@ -993,6 +1085,137 @@ mod tests {
         assert_eq!(token["bot_token"], "raw-token");
         assert!(!token.contains_key("bot_token_env"));
         assert!(has_required_credentials("telegram", &token));
+    }
+
+    #[test]
+    fn public_config_hides_literal_credentials_and_keeps_reference_names() {
+        for (platform, raw, saved) in [
+            (
+                "telegram",
+                json!({"token":"fixture-token"}),
+                json!(["bot_token"]),
+            ),
+            (
+                "slack",
+                json!({"app_token":"fixture-app","bot_token_env":"BOT_ENV"}),
+                json!(["app_token"]),
+            ),
+            (
+                "feishu",
+                json!({"app_secret_env":"fixture-secret"}),
+                json!(["feishu_app_secret"]),
+            ),
+            (
+                "dingtalk",
+                json!({"dingtalk_app_secret":"fixture-secret"}),
+                json!(["dingtalk_app_secret"]),
+            ),
+            (
+                "wecom",
+                json!({"wecom_secret":"fixture-secret"}),
+                json!(["wecom_secret"]),
+            ),
+            (
+                "discord",
+                json!({"bot_token":" ","saved_secrets":["bot_token"]}),
+                json!([]),
+            ),
+        ] {
+            let canonical =
+                canonicalize_config(platform, raw.as_object().expect("config")).expect("platform");
+            assert!(!canonical.contains_key("saved_secrets"));
+            let view = public_config(&Value::Object(canonical));
+            assert_eq!(view["platform"], platform);
+            assert_eq!(view["saved_secrets"], saved, "{platform}");
+            for &(key, _) in SECRET_SLOTS {
+                assert!(view.get(key).is_none(), "{platform}: {key}");
+            }
+            assert!(view.get("token").is_none());
+            if platform == "slack" {
+                assert_eq!(view["bot_token_env"], "BOT_ENV");
+            }
+        }
+        assert_eq!(public_config(&Value::Null), Value::Null);
+    }
+
+    #[test]
+    fn omitted_secrets_keep_the_configured_form_while_explicit_inputs_replace_it() {
+        let previous =
+            json!({"platform":"slack","bot_token":"fixture-bot","app_token_env":"APP_ENV"});
+        let previous = previous.as_object();
+        let mut blank = canonicalize_config(
+            "slack",
+            json!({"bot_token":null,"app_token_env":" "})
+                .as_object()
+                .expect("input"),
+        )
+        .expect("platform");
+        complete_config_update("slack", &mut blank, previous).expect("keep");
+        assert_eq!(blank["bot_token"], "fixture-bot");
+        assert_eq!(blank["app_token_env"], "APP_ENV");
+
+        let mut explicit = canonicalize_config(
+            "slack",
+            json!({"token_env":"NEW_BOT_ENV","app_token":"new-fixture-app"})
+                .as_object()
+                .expect("input"),
+        )
+        .expect("platform");
+        complete_config_update("slack", &mut explicit, previous).expect("replace");
+        assert_eq!(explicit["bot_token_env"], "NEW_BOT_ENV");
+        assert_eq!(explicit["app_token"], "new-fixture-app");
+        assert!(!explicit.contains_key("bot_token"));
+        assert!(!explicit.contains_key("app_token_env"));
+
+        let mut other = canonicalize_config("discord", &Map::new()).expect("platform");
+        assert!(complete_config_update("discord", &mut other, previous).is_err());
+
+        let previous = json!({"platform":"dingtalk","dingtalk_app_key":"fixture-id", "dingtalk_app_secret":"fixture-secret","dingtalk_robot_code":"old-robot"});
+        let mut dingtalk = canonicalize_config(
+            "dingtalk",
+            json!({"dingtalk_app_key":"fixture-id","dingtalk_robot_code":""})
+                .as_object()
+                .expect("input"),
+        )
+        .expect("platform");
+        complete_config_update("dingtalk", &mut dingtalk, previous.as_object()).expect("keep");
+        assert!(!dingtalk.contains_key("dingtalk_robot_code"));
+    }
+
+    #[test]
+    fn saved_credentials_and_scoped_env_references_stay_at_their_destination() {
+        let previous = json!({"platform":"mattermost","mattermost_url":"https://mm.example.test/team","bot_token_env":"BOT_ENV"});
+        for (url, can_keep) in [
+            ("https://MM.example.test/team/", true),
+            ("https://mm.example.test/elsewhere", false),
+            ("https://other.example.test/team", false),
+        ] {
+            let raw = json!({"mattermost_url":url});
+            let mut config = canonicalize_config("mattermost", raw.as_object().expect("input"))
+                .expect("platform");
+            let result = complete_config_update("mattermost", &mut config, previous.as_object());
+            assert_eq!(result.is_ok(), can_keep, "{url}");
+            if can_keep {
+                assert_eq!(config["bot_token_env"], "BOT_ENV");
+            }
+            config.insert("bot_token_env".into(), json!("BOT_ENV"));
+            assert_eq!(
+                keeps_existing_env_refs(&config, previous.as_object()),
+                can_keep,
+                "{url}"
+            );
+            config.insert("bot_token_env".into(), json!("OTHER_ENV"));
+            assert!(!keeps_existing_env_refs(&config, previous.as_object()));
+        }
+
+        let previous = json!({"platform":"feishu","feishu_domain":FEISHU_DEFAULT_DOMAIN,"feishu_app_id":"fixture-app","feishu_app_secret":"fixture-secret"});
+        for (domain, can_keep) in [(Value::Null, true), (json!("lark"), false)] {
+            let raw = json!({"domain":domain,"feishu_app_id":"fixture-app"});
+            let mut config =
+                canonicalize_config("feishu", raw.as_object().expect("input")).expect("platform");
+            let result = complete_config_update("feishu", &mut config, previous.as_object());
+            assert_eq!(result.is_ok(), can_keep);
+        }
     }
 
     #[test]
