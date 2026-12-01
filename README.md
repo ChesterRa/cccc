@@ -47,17 +47,16 @@ When several coding agents share work, you need to know who owns a task, whether
 - **CCCC Connect** links Groups across machines and teams; each instance keeps its own state.
 - **Local-first.** Runtime state stays in `CCCC_HOME` (default `~/.cccc/`), outside your repository.
 
-## What's new in 0.4.63
+## What's new in 0.4.64
 
-- **Release notices.** Supported official installations check for a new release about once a day while the Web service runs and show **View update** in the Web and `/update` in the terminal interface. Nothing is downloaded until you choose to update.
-- **Search in the message area.** Results take the place of the message list and can be filtered by time, recipient and task; open a result to read it in the conversation and step to the next one. Keyword search now matches message and notification content only.
-- **Paper and ink.** A warm palette with proportional type, consistent tabs, selections, statuses and notices, and Settings pages as grouped blocks. At 768 px and wider, the sidebar's dot texture frames the window and the messages and the right panel sit in it as flat sheets.
-- **Qoder CLI and Mistral Vibe.** Two new runtimes, each in its own terminal or as a managed ACP session, with auto-approval requested by default.
-- **Change the Foreman, understand failed deliveries.** Stop the Group and choose **Make Foreman** in a member's settings. A message's delivery status explains common failures and the next step in your language.
+- **IM bridges for public support channels.** CCCC's configuration and Group reads no longer return saved IM tokens and secrets. Chat commands that change a bridge can be turned off, and each chat's forwarding choice and pause are in **Settings → IM Bridge**. Messages a Group sends to other Groups stay out of chats that follow only user-facing messages.
+- **Four agents per page.** The terminal view fits up to four agents again, with a layout button to show fewer.
+- **Attachments view.** A tab beside **Pinned** lists every message with files in the Group's history.
+- **Terminal status and safer changes.** Member views can show the status a terminal program reports, a task retry with a changed title is refused, and a member on a retired runtime cannot become the new Foreman.
 
-**Upgrade notes.** Your Groups, members, settings, messages, tasks and Group connections are kept. The built-in update restarts CCCC for you; after replacing the program by hand, restart the daemon and Web together. Cursor CLI is retired: Cursor members keep their settings and wait for you to choose another runtime. Scripts that relied on keyword search matching metadata should use the dedicated filters. Local MCP servers now inherit a limited set of variables; declare any others in the recipe's `required_env`.
+**Upgrade notes.** Your Groups, members, settings, messages, tasks and IM bridges are kept. The built-in update restarts CCCC for you; after replacing the program by hand, restart the daemon and Web together. Saved IM credentials keep working: Settings leaves the field empty and marks it "Configured; leave blank to keep", and switching to another platform, Mattermost site or Feishu region needs that destination's credentials. Scripts that read IM settings from Group details should use `im_config`.
 
-Details: [0.4.63 release notes](https://chesterra.github.io/cccc/release/v0.4.63_release_notes).
+Details: [0.4.64 release notes](https://chesterra.github.io/cccc/release/v0.4.64_release_notes).
 
 ## Quick start
 

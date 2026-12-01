@@ -6,6 +6,62 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.64]
+
+### Added
+
+- **Settings → IM Bridge** has a switch, on by default, that allows `/verbose`, `/relay`, `/pause`,
+  `/resume` and `/unsubscribe` in chats; when it is off, every chat of that bridge refuses them
+  without changing anything and points to CCCC. Each authorized chat shows its forwarding choice as
+  a dropdown (**All messages** or **User only**) and a **Pause** or **Resume** button, backed by
+  `POST /api/im/pause` and `POST /api/im/chat-management`; the IM status carries
+  `allow_chat_management`.
+- An **Attachments** tab beside **Pinned** lists every message with attachments in the Group's
+  history, newest first, with previews and **Show in chat**. `ledger_search` accepts
+  `has_attachments: true`.
+- Member views show the state a terminal program reports for itself when no matching managed or
+  hook state is available, naming the terminal as the source (`terminal_program_status` on
+  `actor_list` rows and `actor.activity`; based on GitHub #244). The sign-in wait was checked end to
+  end with Antigravity CLI 1.5.20 on Linux.
+- The terminal view has a layout button that caps a page at the automatic layout, two side by side
+  or one agent.
+- When starting an Antigravity ACP session shows its sign-in error, the error stays until dismissed
+  and offers the sign-in command with a copy key (GitHub #243).
+
+### Changed
+
+- IM configuration reads (`GET /api/im/config`, `im_config`) no longer return saved literal
+  credentials and list the saved slots in `saved_secrets`. The Group projection (`group_show`,
+  `GET /api/v1/groups/{id}`, the MCP `cccc_group` tool and Group write responses) omits `im` and
+  `im_bridge`. Credentials remain in the Group's configuration under `CCCC_HOME`.
+- Saving an IM configuration keeps a credential left empty only for the same platform and
+  destination (the Mattermost site including its path, or the Feishu region); a destination change
+  needs that platform's required credentials again. From the Web, only an instance administrator
+  can set a new environment variable reference. **Settings → IM Bridge** no longer fills in saved
+  credentials.
+- The `mentions` and `to_user_only` relays no longer forward the record of a message the Group sent
+  to another Group (a `chat.message` with `dst_group_id`), and that record no longer ends a
+  bridge's processing feedback; `all` still forwards it.
+- The terminal view again fits up to four agents per page, as a 2×2 grid from a 1121 × 721 pixel
+  work area.
+- Creating a task again from the same caller with the same `client_request_id` but a different
+  title fails as `invalid_args` naming the existing task; tasks store
+  `client_request_title_sha256`.
+- `group_set_foreman` returns `runtime_retired` when assigning a new Foreman on a retired runtime;
+  keeping the current Foreman stays allowed. **Make Foreman** is disabled for such a member.
+- WebP images CCCC sends to DingTalk are converted to PNG first, recognized by their RIFF/WEBP
+  signature, with bounded conversion (GitHub #241).
+- The `cccc_message_send` description says that `dst_group_id` alone selects a Group on the same
+  instance, and the Discord guide matches the current Developer Portal.
+
+### Fixed
+
+- The **Back to latest** button no longer lands on the message scrollbar.
+- The **Allow bridge settings commands in chats** and **Check for updates automatically** switches
+  and each IM chat's **Pause** or **Resume** button keep keyboard focus while saving.
+- Save and start failures in **Settings → IM Bridge** show for every platform.
+- On phones, the controls of an IM chat row wrap instead of running past the screen edge.
+
 ## [0.4.63]
 
 ### Added
