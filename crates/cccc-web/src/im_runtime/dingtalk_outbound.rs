@@ -1,6 +1,8 @@
+use super::dingtalk_outbound_attachment::prepare_attachment;
+#[cfg(test)]
+use super::dingtalk_outbound_attachment::{MAX_ATTACHMENT_BYTES, validate_loaded_size};
 use super::dingtalk_outbound_media::AttachmentMedia;
 use super::dingtalk_outbound_report::{AttachmentDeliveryReport, persist_failures};
-use super::outbound_attachment::safe_filename;
 use super::outbound_chunks::split_message;
 use cccc_core::HomeLayout;
 use dingtalk_stream::DingTalkStreamClient;
@@ -9,7 +11,6 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
 const OPENAPI_BASE: &str = "https://api.dingtalk.com";
 const OTO_ENDPOINT: &str = "/v1.0/robot/oToMessages/batchSend";
 const GROUP_ENDPOINT: &str = "/v1.0/robot/groupMessages/send";
@@ -68,7 +69,7 @@ impl DingTalkOutboundSender {
             }
         }
         for attachment in attachments {
-            let item = match self.prepare(attachment).await {
+            let item = match prepare_attachment(&self.home, &self.group_id, attachment).await {
                 Ok(item) => item,
                 Err(error) => {
                     mark_routes_failed(&mut report, &routes);
@@ -153,43 +154,6 @@ impl DingTalkOutboundSender {
             }
         }
         delivered
-    }
-
-    async fn prepare(&self, value: &Value) -> Result<PreparedAttachment, String> {
-        let relative = value
-            .get("path")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "attachment path is missing".to_owned())?;
-        let path = cccc_core::blobs::resolve(&self.home, &self.group_id, relative)
-            .map_err(|error| error.to_string())?;
-        if path.metadata().map_err(|error| error.to_string())?.len() > MAX_ATTACHMENT_BYTES {
-            return Err("attachment exceeds 10 MiB before read".into());
-        }
-        let raw = tokio::fs::read(&path)
-            .await
-            .map_err(|error| error.to_string())?;
-        validate_loaded_size(&raw)?;
-        let title = value
-            .get("title")
-            .and_then(Value::as_str)
-            .and_then(safe_filename)
-            .or_else(|| path.file_name().and_then(|name| name.to_str()))
-            .unwrap_or("file")
-            .to_owned();
-        let mime = value
-            .get("mime_type")
-            .and_then(Value::as_str)
-            .filter(|mime| !mime.trim().is_empty())
-            .or_else(|| mime_guess::from_path(&path).first_raw())
-            .unwrap_or("application/octet-stream")
-            .to_owned();
-        let is_image = mime.starts_with("image/");
-        Ok(PreparedAttachment {
-            raw,
-            title,
-            mime,
-            is_image,
-        })
     }
 
     async fn deliver(
@@ -314,19 +278,6 @@ fn send_result_succeeded(value: &Value) -> bool {
         .flatten()
         .reduce(|accepted, field| accepted && field)
         == Some(true)
-}
-
-fn validate_loaded_size(raw: &[u8]) -> Result<(), String> {
-    (raw.len() as u64 <= MAX_ATTACHMENT_BYTES)
-        .then_some(())
-        .ok_or_else(|| "attachment exceeds 10 MiB after read".into())
-}
-
-struct PreparedAttachment {
-    raw: Vec<u8>,
-    title: String,
-    mime: String,
-    is_image: bool,
 }
 
 fn attachment_payload(media_id: &str, filename: &str, is_image: bool) -> Value {

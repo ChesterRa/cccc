@@ -58,6 +58,7 @@ takecell.workspace = true
 tempfile.workspace = true
 hound.workspace = true
 hmac.workspace = true
+image.workspace = true
 http-body-util.workspace = true
 hyper-util.workspace = true
 tokio.workspace = true

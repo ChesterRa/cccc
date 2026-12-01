@@ -7,6 +7,9 @@ use axum::{Json, Router};
 use serde_json::json;
 use tokio::sync::mpsc;
 
+#[path = "dingtalk_outbound_webp_tests.rs"]
+mod webp;
+
 #[derive(Debug, PartialEq, Eq)]
 struct CapturedUpload {
     raw: Vec<u8>,
