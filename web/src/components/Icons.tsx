@@ -15,6 +15,7 @@ import {
   CircleAlert,
   CircleUserRound,
   Clock3,
+  Columns2,
   Check,
   Clipboard,
   ClipboardPaste,
@@ -220,6 +221,12 @@ export function WorkMessagesIcon(props: IconProps) {
 }
 export function WorkGridIcon(props: IconProps) {
   return renderIcon(LayoutGrid, "grid-2x2-2", props);
+}
+/** The terminal view's arrangement: one pane, two side by side, or a 2×2 grid. */
+export function TerminalLayoutIcon({ panes, ...props }: IconProps & { panes: 1 | 2 | 4 }) {
+  if (panes === 4) return renderIcon(LayoutGrid, "grid-2x2-2", props);
+  if (panes === 2) return renderIcon(Columns2, "columns-2", props);
+  return renderIcon(Square, "square-frame", props);
 }
 export function InboxEmptyIcon(props: IconProps) {
   return renderIcon(Mail, "inbox", props);

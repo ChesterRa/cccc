@@ -209,10 +209,16 @@ with its draft, recipients and attachments, when you switch back to messages.
 Each Group remembers its view and terminal page in this browser, including after a page reload. Message drafts and
 the message reading position survive switching between views.
 
-The terminal view shows up to two agents per page, side by side at the full height, in the
-Group's existing order. Narrow areas show one agent per page. Page arrows appear only when there is more than one page, in the
-Group header or the single agent title bar on mobile. The arrows have 44-pixel targets, with a
-visible page count and disabled endpoints. On touchscreens, swipe horizontally on the agent
+The terminal view shows up to four agents per page, in the Group's existing order: a 2×2 grid
+when the work area is at least 1121 pixels wide and 721 pixels tall, two side by side when it is
+wide enough but shorter, and one agent per page in narrow areas. On a desktop Group with at least
+two agents, the layout button beside the view switch caps a page at that automatic layout (up
+to four), two side by side or one agent. The button shows the layout available in the current
+window. A work area too small for the choice shows fewer agents, and the menu says how many fit;
+a Group with fewer agents than the choice does not count. This browser remembers the choice for
+every Group. Page arrows appear only when there is more than one page, in the Group header or
+the single agent title bar on mobile. The pager shows the page count and disables the arrow at
+either end. On touchscreens, swipe horizontally on the agent
 title area to page; buttons, vertical gestures and the terminal body keep their own behavior.
 Resizing keeps the focused agent visible,
 or preserves the first visible agent when no terminal has focus. Removing agents displays a

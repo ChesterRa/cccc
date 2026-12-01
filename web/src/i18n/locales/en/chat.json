@@ -873,7 +873,14 @@
     "loading": "Loading agents…",
     "empty": "No agents in this Group yet.",
     "connecting": "Connecting…",
-    "switchTo": "Switch to {{view}}"
+    "switchTo": "Switch to {{view}}",
+    "layout": "Terminal layout",
+    "layoutTitle": "Terminal layout: {{layout}}",
+    "layoutLimit4": "Auto (up to 4)",
+    "layoutLimit2": "Up to 2 (side by side)",
+    "layoutLimit1": "1 per page",
+    "layoutReduced_one": "Only {{count}} fits in this space",
+    "layoutReduced_other": "Only {{count}} fit in this space"
   },
   "voiceSecretaryExternalAsrNotReady": "Configure Bailian or Volcengine credentials in Settings > This instance > Voice > Voice Secretary first.",
   "voiceSecretaryExternalAsrConnectionFailed": "External ASR connection failed. Check the server network and provider configuration.",

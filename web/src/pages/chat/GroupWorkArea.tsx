@@ -9,9 +9,17 @@ import { ErrorBoundary } from "../../components/ErrorBoundary";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
+  TerminalLayoutIcon,
   WorkGridIcon,
   WorkMessagesIcon,
 } from "../../components/Icons";
+import { SelectMenu } from "../../components/ui/select-menu";
+import {
+  setTerminalPaneLimit,
+  TERMINAL_PANE_LIMITS,
+  useTerminalPaneLimit,
+  type TerminalPaneLimit,
+} from "../../stores/terminalPaneLimit";
 import { terminalPageLayout } from "./groupWorkLayout";
 import { useRetainedRuntimeActors, type RuntimeActorRenderer } from "./useRetainedRuntimeActors";
 import { isRuntimeUnobservable } from "../../utils/terminalWorkingState";
@@ -62,10 +70,13 @@ export function GroupWorkArea({
   const root = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const tiled = session.workView === "terminals";
+  const paneLimit = useTerminalPaneLimit();
   const { page, pageCount, pageSize, start } = terminalPageLayout(
     actors.length,
     session.terminalPage,
     size.width,
+    size.height,
+    paneLimit,
   );
   // Do not attach PTYs to a provisional grid before its available size is known.
   const pageActors = size.width > 0 && size.height > 0 ? actors.slice(start, start + pageSize) : [];
@@ -95,11 +106,14 @@ export function GroupWorkArea({
     (left, right) => entryPosition(left) - entryPosition(right),
   );
 
-  const layoutRef = useRef({ actors, pageSize, start, loading });
+  const layoutRef = useRef({ actors, pageSize, start, loading, paneLimit });
   const measured = useRef(false);
+  // Opening the layout menu moves focus into it, so remember the pane that had it last.
+  // The area is reused across Groups, and Actor IDs repeat between Groups.
+  const lastFocused = useRef({ groupId: "", actorId: "" });
   useEffect(() => {
-    layoutRef.current = { actors, pageSize, start, loading };
-  }, [actors, pageSize, start, loading]);
+    layoutRef.current = { actors, pageSize, start, loading, paneLimit };
+  }, [actors, pageSize, start, loading, paneLimit]);
 
   useEffect(() => {
     const element = root.current;
@@ -109,7 +123,13 @@ export function GroupWorkArea({
       const nextHeight = element.clientHeight;
       if (nextWidth <= 0 || nextHeight <= 0) return;
       const previous = layoutRef.current;
-      const nextSize = terminalPageLayout(previous.actors.length, 0, nextWidth).pageSize;
+      const nextSize = terminalPageLayout(
+        previous.actors.length,
+        0,
+        nextWidth,
+        nextHeight,
+        previous.paneLimit,
+      ).pageSize;
       if (
         measured.current &&
         nextSize !== previous.pageSize &&
@@ -163,6 +183,46 @@ export function GroupWorkArea({
   const buttonClass = `${controlClass} px-2`;
   // Same size as the other header keys; touch screens get the larger target they use.
   const pageButtonClass = `${controlClass} w-8 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] md:pointer-coarse:min-h-10 md:pointer-coarse:min-w-10`;
+
+  const chooseLimit = (next: TerminalPaneLimit) => {
+    if (next === paneLimit) return;
+    const nextSize = terminalPageLayout(actors.length, 0, size.width, size.height, next).pageSize;
+    // The terminal last in use stays in view, or else the first one on this page.
+    const { groupId: focusedGroupId, actorId: focusedActorId } = lastFocused.current;
+    const focused =
+      focusedGroupId === groupId && pageIds.has(focusedActorId)
+        ? actors.findIndex((actor) => actor.id === focusedActorId)
+        : -1;
+    setTerminalPaneLimit(next);
+    setPage(groupId, Math.floor((focused >= 0 ? focused : start) / nextSize));
+  };
+  const layoutLabel = (limit: TerminalPaneLimit) => t(`workView.layoutLimit${limit}`);
+  // Only a work area that hides members counts as reduced; a short Group or last page does not.
+  const reducedTo =
+    size.width > 0 && size.height > 0 && pageSize < paneLimit && actors.length > pageSize
+      ? pageSize
+      : 0;
+  const layoutNote = reducedTo ? t("workView.layoutReduced", { count: reducedTo }) : undefined;
+  const shownPanes = Math.min(pageSize, actors.length);
+  const layoutMenu =
+    tiled && actors.length > 1 ? (
+      <SelectMenu
+        value={paneLimit}
+        options={TERMINAL_PANE_LIMITS.map((limit) => ({ value: limit, label: layoutLabel(limit) }))}
+        onChange={chooseLimit}
+        ariaLabel={t("workView.layout")}
+        title={[t("workView.layoutTitle", { layout: layoutLabel(paneLimit) }), layoutNote]
+          .filter(Boolean)
+          .join("\n")}
+        note={layoutNote}
+        trigger={
+          <TerminalLayoutIcon panes={shownPanes > 2 ? 4 : shownPanes === 2 ? 2 : 1} size={17} />
+        }
+        className={`${pageButtonClass} min-h-0 pointer-fine:min-h-0 bg-transparent px-0`}
+        contentClassName="w-max"
+        triggerProps={{ "data-lcd-key": "", "data-terminal-layout": "" }}
+      />
+    ) : null;
 
   const pager =
     pageCount > 1 && tiled ? (
@@ -222,6 +282,12 @@ export function GroupWorkArea({
   return (
     <div
       ref={root}
+      onFocus={(event) => {
+        const pane = (event.target as HTMLElement).closest<HTMLElement>("[data-runtime-actor-id]");
+        if (pane?.dataset.runtimeGroupId === groupId) {
+          lastFocused.current = { groupId, actorId: pane.dataset.runtimeActorId || "" };
+        }
+      }}
       inert={covered || undefined}
       aria-hidden={covered || undefined}
       className="relative flex min-h-0 min-w-0 flex-1 flex-col"
@@ -264,6 +330,7 @@ export function GroupWorkArea({
                 {tiled ? <WorkGridIcon size={17} /> : <WorkMessagesIcon size={17} />}
                 {unread}
               </button>
+              {!isSmallScreen ? layoutMenu : null}
               {!isSmallScreen ? pager : null}
             </>,
             workControlsHost,
@@ -285,7 +352,8 @@ export function GroupWorkArea({
           tiled
             ? {
                 gridTemplateColumns: `repeat(${Math.min(2, Math.max(1, pageActors.length))},minmax(0,1fr))`,
-                gridTemplateRows: "minmax(0,1fr)",
+                gridTemplateRows:
+                  pageActors.length > 2 ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)",
               }
             : undefined
         }

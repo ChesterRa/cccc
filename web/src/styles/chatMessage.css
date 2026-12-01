@@ -61,6 +61,7 @@
 [data-chat-bottom-controls] {
   position: relative;
   --chat-latest-gutter: 3.25rem;
+  --chat-latest-start: auto;
   --chat-latest-edge: 0px;
   --chat-latest-lift: 0px;
 }
@@ -69,21 +70,27 @@
   --chat-latest-gutter: 0px;
 }
 
-/* Keep equal, permanent gutters on narrow columns. When there is room beyond
-   the reading column, move the return key there and give both gutters back. */
-@container chat-bottom-row (min-width: 64rem) {
+/* Keep equal, permanent gutters on narrow columns. When there is room beyond the
+   message scroller, move the return key there and give both gutters back. The scroller
+   reaches 1rem and a 12px scrollbar gutter past each side of the reading column (lcd.css),
+   so the key starts 0.5rem beyond that. A row this wide fits the column and, on each
+   side, that reach, the gap and the widest key (2.75rem): 56rem + 2 × 5rem = 66rem. */
+@container chat-bottom-row (min-width: 66rem) {
   :root[data-ui-style="lcd"]:not([data-lcd-width="wide"], [data-lcd-width="full"])
     [data-chat-bottom-controls] {
     --chat-latest-gutter: 0px;
-    --chat-latest-edge: -3.25rem;
+    --chat-latest-start: calc(100% + 1rem + 12px + 0.5rem);
+    --chat-latest-edge: auto;
     --chat-latest-lift: 0.75rem;
   }
 }
 
-@container chat-bottom-row (min-width: 88rem) {
+/* The wide column is 80rem: 80rem + 2 × 5rem = 90rem. */
+@container chat-bottom-row (min-width: 90rem) {
   :root[data-ui-style="lcd"][data-lcd-width="wide"] [data-chat-bottom-controls] {
     --chat-latest-gutter: 0px;
-    --chat-latest-edge: -3.25rem;
+    --chat-latest-start: calc(100% + 1rem + 12px + 0.5rem);
+    --chat-latest-edge: auto;
     --chat-latest-lift: 0.75rem;
   }
 }
@@ -138,6 +145,7 @@
 
 [data-chat-bottom-row][data-floating] [data-chat-latest-host] {
   position: absolute;
+  inset-inline-start: var(--chat-latest-start);
   inset-inline-end: var(--chat-latest-edge);
   inset-block-end: var(--chat-latest-lift);
 }

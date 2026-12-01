@@ -25,6 +25,9 @@ export function SelectMenu<Value extends string | number>({
   contentClassName,
   triggerProps,
   contentProps,
+  trigger: triggerContent,
+  title,
+  note,
 }: {
   value: Value;
   options: SelectMenuOption<Value>[];
@@ -39,6 +42,11 @@ export function SelectMenu<Value extends string | number>({
   /** Extra hooks for the trigger, such as the data attributes end-to-end tests select on. */
   triggerProps?: DataAttributes;
   contentProps?: DataAttributes;
+  /** Replaces the selected label and chevron in the trigger, e.g. with an icon. */
+  trigger?: ReactNode;
+  title?: string;
+  /** A line above the options, such as why the current choice cannot fully apply. */
+  note?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -55,14 +63,19 @@ export function SelectMenu<Value extends string | number>({
           type="button"
           disabled={disabled}
           aria-label={ariaLabel}
+          title={title}
           aria-haspopup="menu"
           className={cn(
             "flex min-h-[44px] pointer-fine:min-h-9 min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--color-border-secondary)] bg-[var(--color-bg-primary)] px-3 text-sm text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50",
             className,
           )}
         >
-          <span className="truncate">{selected ? selected.label : placeholder}</span>
-          <ChevronDownIcon size={14} className="shrink-0" aria-hidden="true" />
+          {triggerContent ?? (
+            <>
+              <span className="truncate">{selected ? selected.label : placeholder}</span>
+              <ChevronDownIcon size={14} className="shrink-0" aria-hidden="true" />
+            </>
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -136,6 +149,9 @@ export function SelectMenu<Value extends string | number>({
           items[index]?.focus();
         }}
       >
+        {note ? (
+          <p className="px-3 pb-1 pt-2 text-xs text-[var(--color-text-tertiary)]">{note}</p>
+        ) : null}
         {options.map((option) => (
           <button
             key={option.value}

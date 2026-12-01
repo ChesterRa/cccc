@@ -873,7 +873,14 @@
     "loading": "正在加载智能体…",
     "empty": "此工作组暂无智能体。",
     "connecting": "连接中…",
-    "switchTo": "切换到{{view}}"
+    "switchTo": "切换到{{view}}",
+    "layout": "终端布局",
+    "layoutTitle": "终端布局：{{layout}}",
+    "layoutLimit4": "自动（最多 4 个）",
+    "layoutLimit2": "最多 2 个（左右）",
+    "layoutLimit1": "1 个",
+    "layoutReduced_one": "当前空间只能显示 {{count}} 个",
+    "layoutReduced_other": "当前空间只能显示 {{count}} 个"
   },
   "voiceSecretaryExternalAsrNotReady": "请先在“设置 → 整个实例 → 语音 → 语音秘书”中配置百炼或火山引擎凭据。",
   "voiceSecretaryExternalAsrConnectionFailed": "外部 ASR 连接失败，请检查服务端网络和供应商配置。",
