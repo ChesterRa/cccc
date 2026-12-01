@@ -52,6 +52,14 @@
   "reconnecting": "再接続中…",
   "disconnected": "接続なし",
   "dismissError": "エラーを閉じる",
+  "commandError": {
+    "antigravityAcpLogin": "Antigravity の ACP モードはまだサインインされていません。CCCC を実行しているコンピューターのターミナルで次のコマンドを実行し、開いたブラウザーでサインインを完了してから、もう一度お試しください。",
+    "generic": "先にコマンドの実行が必要です。CCCC を実行しているコンピューターのターミナルで実行してから、もう一度お試しください。",
+    "copy": "コマンドをコピー",
+    "copied": "コピーしました",
+    "copyFailed": "コピーに失敗しました",
+    "details": "元のエラー"
+  },
   "createNewGroup": "新しい作業グループを作成",
   "newGroup": "新規",
   "workingGroups": "作業グループ",
