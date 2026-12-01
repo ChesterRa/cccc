@@ -7,10 +7,7 @@ fn fixture(runtime: ActorRuntime) -> (tempfile::TempDir, HomeLayout, String) {
     let temp = tempfile::tempdir().expect("fixture");
     let home = HomeLayout::from_path(temp.path().join("cccc")).expect("home");
     home.initialize().expect("initialize");
-    let program = temp.path().join(match runtime {
-        ActorRuntime::Cursor => "cursor-agent",
-        _ => native_acp::name(runtime),
-    });
+    let program = temp.path().join(native_acp::name(runtime));
     std::fs::write(&program, include_str!("native_acp_fixture.py")).expect("script");
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).expect("executable");
     (temp, home, program.to_string_lossy().into_owned())
@@ -61,7 +58,7 @@ async fn wait_interaction(session: &AnalystSession) -> Value {
 async fn explicit_model_is_applied_after_both_new_and_load_and_rejection_is_visible() {
     for (runtime, requested, selected, method, field) in [
         (
-            ActorRuntime::Cursor,
+            ActorRuntime::Auggie,
             "fixture-model",
             "fixture-model[fast=true]",
             "session/set_model",
@@ -126,7 +123,7 @@ async fn native_acp_actors_isolate_empty_and_attempted_sessions_and_inject_mcp()
     for runtime in [
         ActorRuntime::Copilot,
         ActorRuntime::Devin,
-        ActorRuntime::Cursor,
+        ActorRuntime::Auggie,
     ] {
         let (temp, home, program) = fixture(runtime);
         let group = cccc_core::GroupStore::new(home.clone())
@@ -261,110 +258,9 @@ async fn native_acp_actors_isolate_empty_and_attempted_sessions_and_inject_mcp()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn cursor_yolo_still_waits_for_explicit_answers_and_plan_decisions() {
-    let (temp, home, program) = fixture(ActorRuntime::Cursor);
-    let mut config = LaunchConfig::new(temp.path());
-    config.runtime = ActorRuntime::Cursor;
-    config.runtime_mode = RuntimeMode::Acp;
-    config.command = vec![program, "--yolo".into(), "--model=fixture-model".into()];
-    config.environment = environment(temp.path());
-    let session = AnalystSession::launch(&home, config).await.expect("launch");
-    // The Web host persists a non-materialized binding before accepting input.
-    cccc_core::fs::write_json(
-        &home.daemon_dir().join("codex_voice_analyst.json"),
-        &json!({"thread_id":session.thread_id(),"materialized":false}),
-    )
-    .expect("host receipt");
-    assert!(!session.resumable());
-    let mut events = session.subscribe();
-    session
-        .start_turn(session.generation(), "question", "QUESTION")
-        .await
-        .expect("admission");
-    assert!(session.resumable());
-    let question = wait_interaction(&session).await;
-    assert_eq!(question["kind"], "question");
-    let request = question["request_id"].as_str().expect("request");
-    assert!(
-        session
-            .respond_permission(session.generation(), request, true)
-            .await
-            .is_err(),
-        "YOLO cannot answer a question"
-    );
-    assert!(
-        session
-            .respond_interaction("stale", request, json!({"outcome":{"outcome":"skipped"}}))
-            .await
-            .is_err()
-    );
-    assert!(
-        session
-            .respond_interaction(
-                session.generation(),
-                request,
-                json!({"outcome":{"outcome":"answered","answers":[]}})
-            )
-            .await
-            .is_err()
-    );
-    session.respond_interaction(session.generation(),request,json!({"outcome":{"outcome":"answered","answers":[{"questionId":"q1","selectedOptionIds":["b"]},{"questionId":"q2","selectedOptionIds":["c","d"]}]}})).await.expect("human answer");
-    terminal(&mut events).await;
-    assert!(
-        session
-            .respond_interaction(
-                session.generation(),
-                request,
-                json!({"outcome":{"outcome":"skipped"}})
-            )
-            .await
-            .is_err(),
-        "expired request"
-    );
-    session
-        .start_turn(session.generation(), "plan", "PLAN")
-        .await
-        .expect("plan admission");
-    let plan = wait_interaction(&session).await;
-    assert_eq!(plan["kind"], "plan");
-    session
-        .respond_interaction(
-            session.generation(),
-            plan["request_id"].as_str().expect("plan id"),
-            json!({"outcome":{"outcome":"rejected"}}),
-        )
-        .await
-        .expect("reject plan");
-    terminal(&mut events).await;
-    session
-        .start_turn(session.generation(), "cancel-question", "QUESTION")
-        .await
-        .expect("question again");
-    let pending = wait_interaction(&session).await;
-    session
-        .interrupt(session.generation(), "ignored-by-acp")
-        .await
-        .expect("cancel");
-    terminal(&mut events).await;
-    assert!(
-        session
-            .respond_interaction(
-                session.generation(),
-                pending["request_id"].as_str().expect("id"),
-                json!({"outcome":{"outcome":"skipped"}})
-            )
-            .await
-            .is_err()
-    );
-    session.stop(session.generation()).await.expect("stop");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reused_provider_ids_never_accept_retired_interaction_replies() {
     for (runtime, text) in [
-        (ActorRuntime::Cursor, "QUESTION"),
-        (ActorRuntime::Cursor, "PLAN"),
-        (ActorRuntime::Cursor, "PERMISSION"),
+        (ActorRuntime::Auggie, "PERMISSION"),
         (ActorRuntime::Copilot, "PERMISSION"),
         (ActorRuntime::Devin, "PERMISSION"),
     ] {
@@ -396,11 +292,7 @@ async fn reused_provider_ids_never_accept_retired_interaction_replies() {
             .await
             .expect("replacement admission");
         let replacement = wait_interaction(&session).await;
-        let reply = match text {
-            "QUESTION" => json!({"outcome":{"outcome":"skipped"}}),
-            "PLAN" => json!({"outcome":{"outcome":"accepted"}}),
-            _ => json!({"allow":true}),
-        };
+        let reply = json!({"allow":true});
         let stale_reply = session
             .respond_interaction(
                 session.generation(),

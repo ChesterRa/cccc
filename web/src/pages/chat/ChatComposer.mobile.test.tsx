@@ -3,9 +3,9 @@ import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { useComposerStore } from "../../stores/useComposerStore";
-import { useGroupStore } from "../../stores";
+import { useGroupStore, useModalStore } from "../../stores";
 import { useUIStore } from "../../stores/useUIStore";
-import type { ReplyTarget } from "../../types";
+import type { Actor, ReplyTarget } from "../../types";
 import { ChatComposer } from "./ChatComposer";
 
 const voice = vi.hoisted(() => vi.fn());
@@ -29,7 +29,9 @@ function Harness({
   replyTarget = null,
   unavailableRecipients = [],
   sendInFlight = false,
+  actors = [],
 }: {
+  actors?: Actor[];
   mode?: "send" | "request_reply" | "mail";
   initialTokens?: string[];
   replyTarget?: ReplyTarget;
@@ -45,7 +47,7 @@ function Harness({
       isDark={false}
       isSmallScreen
       selectedGroupId="g"
-      actors={[]}
+      actors={actors}
       destGroupId="g"
       setDestGroupId={noop}
       composerGroupSettled
@@ -362,6 +364,44 @@ it("answers Chet's message with Send when Mail is the saved preference", async (
     await act(async () => root.unmount());
     useUIStore.setState({ isWebAdmin: null });
     useGroupStore.setState({ refreshSettings: originalRefreshSettings });
+    host.remove();
+  }
+});
+
+it("names a retired recipient under the recipients and opens its settings", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  useComposerStore.setState({ composerText: "" });
+  const originalRefreshSettings = useGroupStore.getState().refreshSettings;
+  const originalOpenEditor = useModalStore.getState().openActorEditor;
+  const openActorEditor = vi.fn();
+  useGroupStore.setState({ refreshSettings: async () => {} });
+  useModalStore.setState({ openActorEditor });
+  const foreman = {
+    id: "lead",
+    title: "Lead",
+    role: "foreman",
+    runtime: "cursor",
+    runtime_retired: true,
+  } as Actor;
+  const peer = { id: "peer", title: "Peer", role: "peer", runtime: "codex" } as Actor;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    // No recipient reaches the Foreman, which is retired.
+    await act(async () => root.render(<Harness actors={[foreman, peer]} />));
+    const notice = host.querySelector("[data-composer-retired-recipients]");
+    expect(notice?.textContent).toContain("retiredRecipients");
+    await act(async () => notice!.querySelector("button")!.click());
+    expect(openActorEditor).toHaveBeenCalledWith(foreman);
+    await act(async () =>
+      root.render(<Harness key="peer" actors={[foreman, peer]} initialTokens={["peer"]} />),
+    );
+    expect(host.querySelector("[data-composer-retired-recipients]")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    useGroupStore.setState({ refreshSettings: originalRefreshSettings });
+    useModalStore.setState({ openActorEditor: originalOpenEditor });
     host.remove();
   }
 });

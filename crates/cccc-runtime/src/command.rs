@@ -320,7 +320,6 @@ pub fn default_command_for(runtime: ActorRuntime, mode: RuntimeMode) -> Vec<Stri
         }
         ActorRuntime::Deepseek => "dsh --profile acp",
         ActorRuntime::Copilot => "copilot --allow-all",
-        ActorRuntime::Cursor => "cursor-agent --yolo --approve-mcps",
         ActorRuntime::Devin => "devin --permission-mode dangerous",
         ActorRuntime::Kiro => "kiro-cli chat --trust-all-tools",
         ActorRuntime::Kilo => "kilo",
@@ -334,7 +333,8 @@ pub fn default_command_for(runtime: ActorRuntime, mode: RuntimeMode) -> Vec<Stri
         ActorRuntime::Qoder => "qoder --permission-mode bypass_permissions",
         ActorRuntime::Vibe if mode == RuntimeMode::Acp => "vibe-acp",
         ActorRuntime::Vibe => "vibe --auto-approve",
-        ActorRuntime::WebModel
+        ActorRuntime::Cursor
+        | ActorRuntime::WebModel
         | ActorRuntime::ChatgptDots
         | ActorRuntime::GrokWebModel
         | ActorRuntime::Custom => "",
@@ -395,7 +395,6 @@ pub fn detect_runtimes() -> Vec<RuntimeProbe> {
         "codex",
         "deepseek",
         "copilot",
-        "cursor",
         "devin",
         "kiro",
         "kilo",

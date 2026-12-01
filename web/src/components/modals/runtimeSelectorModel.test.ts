@@ -36,6 +36,26 @@ describe("runtimeSelectorItems", () => {
     }
   });
 
+  it("keeps a retired current value first and unselectable, and never offers it otherwise", () => {
+    const list = runtimeSelectorItems({
+      value: "cursor",
+      runtimes: [{ name: "codex", available: true } as RuntimeInfo],
+      status: "ready",
+      allowedRuntimes: ["codex"],
+      allowUndetected: false,
+      notDetectedGroup: "notDetected",
+      detectionLabel: (key) => key,
+    });
+    expect(list[0]).toMatchObject({
+      value: "cursor",
+      label: "Cursor CLI",
+      description: "retiredOption",
+      disabled: true,
+    });
+    expect(list.map((item) => item.value)).toEqual(["cursor", "codex"]);
+    expect(items([]).some((item) => item.value === "cursor")).toBe(false);
+  });
+
   it("shows two states only where the daemon checks the two modes separately", () => {
     const both = { default: true, acp: false };
     const list = items([

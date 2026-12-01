@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
-import { SUPPORTED_RUNTIMES } from "../../src/types";
+import { RETIRED_RUNTIMES, SUPPORTED_RUNTIMES } from "../../src/types";
 import { getRuntimeLogoSrc, RUNTIME_LOGO_FILE_BY_RUNTIME } from "../../src/utils/runtimeLogos";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
@@ -11,10 +11,11 @@ const WEB_ROOT = resolve(TEST_DIR, "../..");
 const PUBLIC_ROOT = resolve(WEB_ROOT, "public");
 
 describe("runtimeLogos", () => {
-  it("covers every built-in runtime with a file except the inline Claude logo", () => {
-    const expected = SUPPORTED_RUNTIMES.filter(
-      (runtime) => runtime !== "custom" && runtime !== "claude",
-    ).sort();
+  it("covers every built-in and retired runtime with a file except the inline Claude logo", () => {
+    // A retired runtime keeps its logo so saved members still show it.
+    const expected = [...SUPPORTED_RUNTIMES, ...RETIRED_RUNTIMES]
+      .filter((runtime) => runtime !== "custom" && runtime !== "claude")
+      .sort();
     const actual = Object.keys(RUNTIME_LOGO_FILE_BY_RUNTIME).sort();
     expect(actual).toEqual(expected);
   });

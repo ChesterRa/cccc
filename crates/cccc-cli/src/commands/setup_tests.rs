@@ -63,10 +63,7 @@ fn overview_lists_each_runtime_once_with_what_setup_would_write() {
         assert_eq!(entry(name)["members"], "per_launch");
         assert!(entry(name)["setup_writes"].is_string());
     }
-    assert_eq!(
-        entry("cursor"),
-        json!({"runtime":"cursor","members":"user_config_entry","setup_writes":"user MCP entry `cccc`"})
-    );
+    assert!(!names.contains(&"cursor"));
     assert_eq!(entry("custom")["members"], "manual");
 }
 

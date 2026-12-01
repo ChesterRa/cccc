@@ -21,7 +21,7 @@ pub mod voice_secretary;
 
 pub use actor::{
     ACTOR_AVATAR_COLORS, Actor, ActorAvatarBadge, ActorRole, ActorRuntime, ActorSubmit, GroupState,
-    RunnerKind, RuntimeMode, RuntimeStateSource,
+    RetiredRuntime, RunnerKind, RuntimeMode, RuntimeStateSource,
 };
 pub use codex_voice::{AgentRuntimeSettings, CodexVoiceSettings};
 pub use deepseek::{

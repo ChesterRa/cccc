@@ -321,6 +321,7 @@
     "savedPrivateAddressMissing": "当前网卡未列出已保存的私网 IP。可点「更改」选择新地址。如果对方仍可通过 VPN 或转发访问原地址，也可以继续使用。"
   },
   "groupRun": {
+    "retiredSkipped": "未启动：{{names}}。Cursor CLI 已退役，请在这些成员的设置里换一个运行时。",
     "control": "运行控制 · {{group}} · {{state}}",
     "start": "启动工作组",
     "resume": "恢复运行",

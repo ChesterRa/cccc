@@ -103,6 +103,9 @@ pub(in crate::ops) fn actor_response(
             &actor.external_session_id
         ));
     }
+    if super::retirement(home, group_id, actor).is_ok_and(|state| state.is_some()) {
+        value["runtime_retired"] = serde_json::Value::Bool(true);
+    }
     if actor.external_session_id.is_empty()
         && crate::session_owner::require_available(home, Some(group_id), Some(&actor.id)).is_err()
     {

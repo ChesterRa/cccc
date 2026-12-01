@@ -325,11 +325,6 @@ fn ensure_persistent(
             .map(|_| ())
             .map_err(|error| OpError::new("runtime_mcp_setup_failed", error.to_string()));
     }
-    if runtime == ActorRuntime::Cursor {
-        return cccc_core::runtime_mcp::ensure_cursor(cwd, env, executable)
-            .map(|_| ())
-            .map_err(|error| OpError::new("runtime_mcp_setup_failed", error.to_string()));
-    }
     let expected = cccc_core::runtime_mcp::expected_command(executable);
     let report = inspect(runtime, cwd, env, &expected)?;
     if report.state == State::Ready {
@@ -1052,37 +1047,6 @@ path.write_text(json.dumps(document))
         assert_eq!(project_after, project_document);
         let calls = std::fs::read_to_string(user_home.join("calls.log")).expect("calls");
         assert_eq!(calls.lines().count(), 2, "{calls}");
-    }
-
-    #[test]
-    fn cursor_actor_setup_writes_the_user_entry_before_launch_without_a_cli() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let cwd = temp.path().join("project");
-        let user_home = temp.path().join("user");
-        let env = BTreeMap::from([
-            ("HOME".into(), user_home.display().to_string()),
-            ("USERPROFILE".into(), user_home.display().to_string()),
-            (
-                "CCCC_HOME".into(),
-                temp.path().join("cccc-home").display().to_string(),
-            ),
-            ("PATH".into(), String::new()),
-        ]);
-        ensure_persistent(ActorRuntime::Cursor, &cwd, &env, Path::new("/opt/cccc"))
-            .expect("setup without a cursor-agent command");
-        let config: serde_json::Value =
-            cccc_core::fs::read_json(&user_home.join(".cursor/mcp.json")).expect("config");
-        assert_eq!(
-            config["mcpServers"]["cccc"],
-            serde_json::json!({
-                "command":"/opt/cccc","args":["mcp"],
-                "env":{
-                    "CCCC_HOME":"${env:CCCC_HOME}",
-                    "CCCC_GROUP_ID":"${env:CCCC_GROUP_ID}",
-                    "CCCC_ACTOR_ID":"${env:CCCC_ACTOR_ID}"
-                }
-            })
-        );
     }
 
     #[test]

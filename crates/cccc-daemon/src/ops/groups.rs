@@ -767,20 +767,14 @@ fn running(home: &HomeLayout, request: &DaemonRequest, value: bool) -> OpResult 
     } else {
         Vec::new()
     };
-    let runtimes = if value {
+    let (runtimes, skipped_retired) = if value {
         // Scheduler requests also use by=user, so their source marker must retain
         // confirmation pauses. User controls may retry an Active or Stopped Group.
-        if actor_runtime::user_confirmation_retry(request) {
-            for actor in group.actors.iter().filter(|actor| actor.enabled) {
-                if !actor_runtime::actor_is_running(&group, actor)
-                    && !actor_runtime::hermes_setup_open(home, &group.group_id, actor)?
-                {
-                    super::local_headless::retry_confirmation(&group.group_id, &actor.id)
-                        .map_err(OpError::io)?;
-                }
-            }
-        }
-        actor_runtime::start_group(home, &group)?
+        actor_runtime::start_group(
+            home,
+            &group,
+            actor_runtime::user_confirmation_retry(request),
+        )?
     } else {
         if group.actors.iter().any(|a| a.runtime.is_web_model()) {
             cccc_core::web_model_connectors::interrupt_automatic_pairings(
@@ -791,7 +785,7 @@ fn running(home: &HomeLayout, request: &DaemonRequest, value: bool) -> OpResult 
             .map_err(OpError::io)?;
         }
         actor_delivery::shutdown_group(&group.group_id);
-        actor_runtime::stop_group(home, &group)?
+        (actor_runtime::stop_group(home, &group)?, Vec::new())
     };
     let updated = store(home)?
         .mutate(&group.group_id, |doc| {
@@ -810,6 +804,9 @@ fn running(home: &HomeLayout, request: &DaemonRequest, value: bool) -> OpResult 
         actor_delivery::dispatch_group_unread(home, &updated);
     }
     let mut result = json!({"group": group_runtime::group(home, updated), "running": value, "runtimes": runtimes});
+    if !skipped_retired.is_empty() {
+        result["skipped_retired_actor_ids"] = json!(skipped_retired);
+    }
     let replaced: Vec<Value> = replaced_before
         .iter()
         .filter_map(|(actor_id, before)| {

@@ -334,6 +334,11 @@ pub(super) fn wait_next_turn(home: &HomeLayout, request: &DaemonRequest) -> OpRe
         ));
     }
     let actor = actor(&group, &actor_id)?;
+    if let Some(retired) =
+        super::actor_runtime::retirement(home, &group.group_id, actor).map_err(OpError::io)?
+    {
+        return Err(retired.into());
+    }
     if actor.runtime == cccc_contracts::ActorRuntime::ChatgptDots && request.op != "dots_work_claim"
     {
         return Err(OpError::new(

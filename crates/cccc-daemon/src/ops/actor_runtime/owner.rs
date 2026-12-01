@@ -2,7 +2,7 @@
 //! delivery or a pull that follows them could reach the wrong session.
 
 use crate::session_owner::runtime as cccc_runtime;
-use cccc_contracts::Actor;
+use cccc_contracts::{Actor, ActorRuntime};
 use cccc_core::{GroupDoc, HomeLayout};
 use cccc_runtime::{ActorLaunch, RuntimeError, SessionStatus};
 use std::io;
@@ -119,6 +119,41 @@ pub(crate) fn delivery_owner(
     actor_id: &str,
 ) -> io::Result<Option<RegisteredOwner>> {
     Ok(registered_owner(group_id, actor_id)?.filter(|owner| owner.state != OwnerState::Exited))
+}
+
+/// Look at the registered launch to recognize a Cursor process kept across
+/// an upgrade, even when its saved settings now select another runtime.
+pub(super) fn retained_runtime(group_id: &str, actor: &Actor) -> io::Result<Option<ActorRuntime>> {
+    let runtime = |structured: &serde_json::Value| {
+        if structured["running"].as_bool() == Some(true) {
+            serde_json::from_value::<ActorRuntime>(structured["runtime"].clone()).ok()
+        } else {
+            None
+        }
+    };
+    #[cfg(unix)]
+    if let Some(snapshot) = crate::session_owner::snapshot(group_id, &actor.id)? {
+        if snapshot.actor.actor_created_at != actor.created_at {
+            return Ok(None);
+        }
+        return Ok(snapshot.structured.as_ref().and_then(runtime).or_else(|| {
+            snapshot
+                .terminal
+                .filter(|status| status.running)
+                .and(snapshot.terminal_launch)
+                .map(|launch| launch.runtime)
+        }));
+    }
+    Ok(local_headless::structured_state(group_id, &actor.id)
+        .as_ref()
+        .and_then(runtime)
+        .or_else(|| {
+            ::cccc_runtime::status(group_id, &actor.id)
+                .ok()
+                .filter(|status| status.running)
+                .and_then(|status| status.launch)
+                .map(|launch| launch.runtime)
+        }))
 }
 
 /// Browser work in progress ends before the Actor's route changes. This answers

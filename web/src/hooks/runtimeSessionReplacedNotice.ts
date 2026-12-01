@@ -32,20 +32,27 @@ export function noticeRuntimeSessionReplaced(name: string, result: unknown): voi
   if (message) useUIStore.getState().showNotice({ message });
 }
 
-/** A Group start names each member whose start began a new conversation, in one notice. */
-export function noticeGroupSessionsReplaced(
-  nameOf: (actorId: string) => string,
-  result: unknown,
-): void {
+/**
+ * A Group start reports in one notice the members it skipped because their runtime is
+ * retired and each member whose start began a new conversation.
+ */
+export function noticeGroupStart(nameOf: (actorId: string) => string, result: unknown): void {
   if (!result || typeof result !== "object") return;
-  const replaced = (result as { runtime_sessions_replaced?: unknown }).runtime_sessions_replaced;
-  if (!Array.isArray(replaced)) return;
-  const message = replaced
-    .map((entry) => {
+  const { runtime_sessions_replaced: replaced, skipped_retired_actor_ids: skipped } = result as {
+    runtime_sessions_replaced?: unknown;
+    skipped_retired_actor_ids?: unknown;
+  };
+  const retired = Array.isArray(skipped)
+    ? skipped.filter((id): id is string => typeof id === "string" && !!id).map(nameOf)
+    : [];
+  const message = [
+    retired.length ? i18n.t("layout:groupRun.retiredSkipped", { names: retired.join(", ") }) : "",
+    ...(Array.isArray(replaced) ? replaced : []).map((entry) => {
       const actorId =
         entry && typeof entry === "object" ? (entry as { actor_id?: unknown }).actor_id : "";
       return typeof actorId === "string" && actorId ? describe(nameOf(actorId), entry) : "";
-    })
+    }),
+  ]
     .filter(Boolean)
     .join(" ");
   if (message) useUIStore.getState().showNotice({ message });

@@ -321,6 +321,7 @@
     "savedPrivateAddressMissing": "This saved private IP is absent from the current network interfaces. Choose Change to use another address, or keep it if the other computer can reach it through a VPN or forwarding."
   },
   "groupRun": {
+    "retiredSkipped": "Not started: {{names}}. Cursor CLI has been retired; choose another runtime in each member’s settings.",
     "control": "Run controls · {{group}} · {{state}}",
     "start": "Start Group",
     "resume": "Resume running",

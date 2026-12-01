@@ -19,6 +19,8 @@ export function codexVoiceNeedsAttention({
     (controller.analyst?.permissions?.length ?? 0) > 0 ||
     chetAttention ||
     // Unattended copies wait for a Chet that cannot run; the panel says why.
-    (unattended && controller.readiness?.analyst_runtime_available === false),
+    (unattended &&
+      (controller.readiness?.analyst_runtime_available === false ||
+        controller.readiness?.runtime_retired === true)),
   );
 }

@@ -2172,6 +2172,8 @@
       "configureHint": "入力は保存されています。秘書を設定すると処理できます。",
       "configurationHint": "入力は保存されています。診断情報と音声設定を確認してください。",
       "ownerHint": "入力は保存されています。実行詳細で原因を確認してください。",
+      "runtimeRetired": "音声秘書のランタイムは廃止されました",
+      "runtimeRetiredHint": "入力は保存されています。Cursor CLI は Grok Build に統合されました。音声設定で別のランタイムを選んでください。",
       "askAdminToCheck": "管理者にサービスの確認を依頼してください。"
     },
     "sourcesUnavailable": "{{count}} 件の入力は保存されています。音声秘書が利用可能になるまで待機しています。"

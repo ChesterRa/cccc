@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as api from "../../../services/api";
-import type { ActorProfile } from "../../../types";
+import { isRetiredRuntime, type ActorProfile } from "../../../types";
 import { actorProfileIdentityKey, actorProfileMatchesRef } from "../../../utils/actorProfiles";
 import { formatRuntimeCommand } from "../runtimeProfileControlsModel";
 import {
@@ -11,6 +11,7 @@ import {
 } from "../actorSecretManagerModel";
 import {
   bindVoiceAnalystProfile,
+  commandAfterRuntimeChange,
   defaultAnalystRuntimeCommand,
   type VoiceAnalystDraftSettings,
 } from "../../../features/codexVoice/codexVoiceAnalystSettingsModel";
@@ -193,7 +194,10 @@ export function useVoiceSecretarySettings(active: boolean) {
     setSettings((current) =>
       bindVoiceAnalystProfile(
         current,
-        value === "profile" ? selectedProfile || compatibleProfiles[0] : undefined,
+        value === "profile"
+          ? selectedProfile ||
+              compatibleProfiles.find((profile) => !isRetiredRuntime(profile.runtime))
+          : undefined,
       ),
     );
     changed();
@@ -230,10 +234,7 @@ export function useVoiceSecretarySettings(active: boolean) {
       ...current,
       runtime,
       runtime_mode: voiceRuntimeUsesAcp(runtime) ? "acp" : "default",
-      command:
-        !runtime || current.command.trim() === defaultAnalystRuntimeCommand(current.runtime)
-          ? ""
-          : current.command,
+      command: runtime ? commandAfterRuntimeChange(current) : "",
     }));
     changed();
   };

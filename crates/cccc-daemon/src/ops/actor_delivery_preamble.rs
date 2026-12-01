@@ -83,8 +83,7 @@ pub(super) fn receiving_context(group: &GroupDoc, actor: &Actor) -> String {
     format!("[CCCC] Receiving context: {context}")
 }
 
-/// Cursor's MCP entry is written before launch like every other automatically
-/// configured runtime, so no runtime receives a setup request here.
+/// Runtime MCP setup happens before launch. The prompt covers collaboration.
 pub fn render(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> String {
     super::actor_runtime::session_prompt(home, group, actor)
 }
@@ -116,18 +115,18 @@ mod tests {
     }
 
     #[test]
-    fn cursor_receives_the_plain_session_prompt_without_a_setup_request() {
+    fn auggie_receives_the_plain_session_prompt_without_a_setup_request() {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
         let store = GroupStore::new(home.clone()).expect("store");
         let mut group = store.create("test", "").expect("group");
-        let mut actor = Actor::new("cursor1");
-        actor.runtime = ActorRuntime::Cursor;
+        let mut actor = Actor::new("auggie1");
+        actor.runtime = ActorRuntime::Auggie;
         group.actors.push(actor.clone());
 
         let prompt = render(&home, &group, &actor);
         assert_eq!(prompt, system_prompt::render_session(&home, &group, &actor));
-        assert!(prompt.contains("[CCCC] You are cursor1"));
+        assert!(prompt.contains("[CCCC] You are auggie1"));
         assert!(!prompt.contains("MCP setup request"));
     }
 

@@ -270,19 +270,23 @@ function RuntimeDockActorButtonView({
     item.actor.runtime,
     item.actor.runtime_confirmation_pause_reason,
   );
-  const statusLabel = item.actor.runtime_confirmation_required
-    ? t(`actors:${confirmationKeys.pending}`)
-    : startupWaiting
-      ? t("actors:runtimeStartupInputPending")
-      : item.actor.runtime_confirmation_paused === true
-        ? t(`actors:${confirmationKeys.paused}`)
-        : nativeStatusKey
-          ? t(nativeStatusKey.includes(":") ? nativeStatusKey : `actors:${nativeStatusKey}`)
-          : item.liveWorkCard && !useRuntimeStatus
-            ? getLiveWorkBadgeLabel(item.liveWorkCard, (key, options) => t(`chat:${key}`, options))
-            : getRuntimeStatusLabel(isRunning, workingState, (key, options) =>
-                t(key === "error" ? "common:error" : `actors:${key}`, options),
-              );
+  const statusLabel = item.actor.runtime_retired
+    ? t("actors:runtimeDetection.retired")
+    : item.actor.runtime_confirmation_required
+      ? t(`actors:${confirmationKeys.pending}`)
+      : startupWaiting
+        ? t("actors:runtimeStartupInputPending")
+        : item.actor.runtime_confirmation_paused === true
+          ? t(`actors:${confirmationKeys.paused}`)
+          : nativeStatusKey
+            ? t(nativeStatusKey.includes(":") ? nativeStatusKey : `actors:${nativeStatusKey}`)
+            : item.liveWorkCard && !useRuntimeStatus
+              ? getLiveWorkBadgeLabel(item.liveWorkCard, (key, options) =>
+                  t(`chat:${key}`, options),
+                )
+              : getRuntimeStatusLabel(isRunning, workingState, (key, options) =>
+                  t(key === "error" ? "common:error" : `actors:${key}`, options),
+                );
   // When the daemon could not observe the agent, its diagnostic names the next step.
   const observationError = String(item.actor.runtime_observation_error || "").trim();
   const queuedCount = Math.max(0, Number(item.webModelQueuedCount || 0));

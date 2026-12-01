@@ -22,21 +22,27 @@ pub(super) fn wake_message_targets(
             .flatten()
             .filter_map(Value::as_str)
             .collect::<Vec<_>>();
-        let target_ids = group
-            .actors
-            .iter()
-            .filter(|actor| cccc_core::inbox::is_for_actor(&group, &event, &actor.id))
-            // Broadcast membership is not consent to re-enable a stopped Actor.
-            // Explicit IDs and the single-role selector keep their wake behavior.
-            .filter(|actor| {
-                actor.enabled
-                    || recipients.contains(&actor.id.as_str())
-                    || (recipients.contains(&"@foreman")
-                        && cccc_core::actors::effective_role(&group, &actor.id)
-                            == Some(ActorRole::Foreman))
-            })
-            .map(|actor| actor.id.clone())
-            .collect::<Vec<_>>();
+        let target_ids = crate::session_owner::read_scope(|| {
+            group
+                .actors
+                .iter()
+                .filter(|actor| cccc_core::inbox::is_for_actor(&group, &event, &actor.id))
+                // Broadcast membership is not consent to re-enable a stopped Actor.
+                // Explicit IDs and the single-role selector keep their wake behavior.
+                .filter(|actor| {
+                    actor.enabled
+                        || recipients.contains(&actor.id.as_str())
+                        || (recipients.contains(&"@foreman")
+                            && cccc_core::actors::effective_role(&group, &actor.id)
+                                == Some(ActorRole::Foreman))
+                })
+                .filter(|actor| {
+                    !crate::ops::actor_runtime::retirement(home, &group.group_id, actor)
+                        .is_ok_and(|state| state.is_some())
+                })
+                .map(|actor| actor.id.clone())
+                .collect::<Vec<_>>()
+        });
         return activate_message_targets(home, group, &target_ids);
     }
 

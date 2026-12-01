@@ -123,6 +123,7 @@ pub(crate) fn name(runtime: ActorRuntime) -> &'static str {
     match runtime {
         ActorRuntime::Copilot => "copilot",
         ActorRuntime::Devin => "devin",
+        // Saved Cursor ACP receipts still use this namespace.
         ActorRuntime::Cursor => "cursor",
         ActorRuntime::Kimi => "kimi",
         ActorRuntime::Auggie => "auggie",
@@ -142,6 +143,7 @@ pub(crate) fn hermes_profile(command: &[String]) -> io::Result<Option<String>> {
 }
 
 pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<Options> {
+    runtime.require_active()?;
     let default = cccc_runtime::default_command_for(runtime, cccc_contracts::RuntimeMode::Acp);
     let command = if command.is_empty() {
         &default
@@ -155,7 +157,6 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
     let valid = match runtime {
         ActorRuntime::Copilot => stem == Some("copilot"),
         ActorRuntime::Devin => stem == Some("devin"),
-        ActorRuntime::Cursor => matches!(stem, Some("agent" | "cursor-agent")),
         ActorRuntime::Kimi => stem == Some("kimi"),
         ActorRuntime::Auggie => stem == Some("auggie"),
         ActorRuntime::Kiro => stem == Some("kiro-cli"),
@@ -295,32 +296,25 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
                 // policy as well as selecting the corresponding ACP mode.
                 result.command.extend([flag.into(), value]);
             }
-            (ActorRuntime::Cursor, "--mode") | (ActorRuntime::Copilot, "--mode") => {
+            (ActorRuntime::Copilot, "--mode") => {
                 let value = value(inline, &mut args)?;
-                let mode = match (runtime, value.as_str()) {
-                    (ActorRuntime::Cursor, "ask" | "plan") => value.clone(),
-                    (ActorRuntime::Copilot, "interactive") => "agent".into(),
-                    (ActorRuntime::Copilot, "plan") => value.clone(),
+                let mode = match value.as_str() {
+                    "interactive" => "agent".into(),
+                    "plan" => value.clone(),
                     _ => return Err(invalid("Unsupported ACP session mode")),
                 };
                 result.mode = Some(mode);
                 result.command.extend([flag.into(), value]);
             }
-            (ActorRuntime::Cursor, "--force" | "--yolo" | "-f")
-            | (ActorRuntime::Copilot, "--allow-all" | "--yolo")
-                if inline.is_none() =>
-            {
+            (ActorRuntime::Copilot, "--allow-all" | "--yolo") if inline.is_none() => {
                 result.unrestricted = true;
                 result.command.push(flag.into());
             }
-            (ActorRuntime::Cursor, "--plan") | (ActorRuntime::Copilot, "--plan")
-                if inline.is_none() =>
-            {
+            (ActorRuntime::Copilot, "--plan") if inline.is_none() => {
                 result.mode = Some("plan".into());
                 result.command.push(flag.into());
             }
-            (ActorRuntime::Cursor, "--approve-mcps" | "--trust" | "--auto-review")
-            | (
+            (
                 ActorRuntime::Copilot,
                 "--allow-all-tools"
                 | "--allow-all-paths"
@@ -335,7 +329,6 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
                 | "--allow-tool" | "--deny-tool" | "--allow-url" | "--deny-url" | "--add-dir"
                 | "--context",
             )
-            | (ActorRuntime::Cursor, "--sandbox" | "--add-dir")
             | (ActorRuntime::Devin, "--config")
             | (
                 ActorRuntime::Droid,
@@ -366,7 +359,7 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
                 result.command.push("--no-auto-update".into());
             }
         }
-        ActorRuntime::Devin | ActorRuntime::Cursor | ActorRuntime::Kimi => {
+        ActorRuntime::Devin | ActorRuntime::Kimi => {
             result.command.push("acp".into());
         }
         ActorRuntime::Auggie => result.command.push("--acp".into()),
@@ -461,15 +454,6 @@ pub(super) async fn initialize(
             "Official ACP server cannot resume this attempted session; use New Session explicitly",
         ));
     }
-    if runtime == ActorRuntime::Cursor {
-        protocol
-            .request(
-                "authenticate",
-                json!({"methodId":"cursor_login"}),
-                HANDSHAKE_TIMEOUT,
-            )
-            .await?;
-    }
     if runtime == ActorRuntime::Hermes
         && let Some(id) = resume
     {
@@ -547,10 +531,7 @@ pub(super) async fn initialize(
                         io::Error::other(format!("{} ACP model selection failed: {error}. Use an exact configured model ID or advertised name", name(runtime)))
                     }
                 })?;
-        } else if matches!(
-            runtime,
-            ActorRuntime::Cursor | ActorRuntime::Auggie | ActorRuntime::Hermes
-        ) {
+        } else if matches!(runtime, ActorRuntime::Auggie | ActorRuntime::Hermes) {
             protocol
                 .request(
                     "session/set_model",
@@ -738,7 +719,7 @@ fn advertised_model<'a>(
     requested: &'a str,
 ) -> io::Result<&'a str> {
     let choices: Vec<(&str, &str)> = match runtime {
-        ActorRuntime::Cursor | ActorRuntime::Auggie | ActorRuntime::Hermes => result
+        ActorRuntime::Auggie | ActorRuntime::Hermes => result
             .pointer("/models/availableModels")
             .and_then(Value::as_array)
             .into_iter()
@@ -866,22 +847,22 @@ mod tests {
 
     #[test]
     fn explicit_models_use_advertised_ids_without_guessing_or_defaulting() {
-        let cursor = json!({"models":{"availableModels":[
+        let available = json!({"models":{"availableModels":[
             {"modelId":"default[]","name":"Auto"},
             {"modelId":"grok-4.7[reasoning_effort=high]","name":"grok-4.7"}
         ]}});
         assert_eq!(
-            advertised_model(ActorRuntime::Cursor, &cursor, "grok-4.7")
+            advertised_model(ActorRuntime::Auggie, &available, "grok-4.7")
                 .expect("valid model selection"),
             "grok-4.7[reasoning_effort=high]"
         );
         assert_eq!(
-            advertised_model(ActorRuntime::Cursor, &cursor, "default[]")
+            advertised_model(ActorRuntime::Auggie, &available, "default[]")
                 .expect("valid model selection"),
             "default[]"
         );
         assert_eq!(
-            advertised_model(ActorRuntime::Cursor, &cursor, "unknown")
+            advertised_model(ActorRuntime::Auggie, &available, "unknown")
                 .expect("valid model selection"),
             "unknown"
         );
@@ -900,7 +881,7 @@ mod tests {
         );
         assert!(advertised_model(ActorRuntime::Devin, &devin, "Repeated").is_err());
         for (runtime, program) in [
-            (ActorRuntime::Cursor, "cursor-agent"),
+            (ActorRuntime::Auggie, "auggie"),
             (ActorRuntime::Devin, "devin"),
         ] {
             let intent = options(runtime, &[program.into(), "--model=exact-id".into()])
@@ -925,7 +906,6 @@ mod tests {
         for (runtime, program) in [
             (ActorRuntime::Copilot, "copilot"),
             (ActorRuntime::Devin, "devin"),
-            (ActorRuntime::Cursor, "cursor-agent"),
         ] {
             assert!(options(runtime, &[]).expect("default").unrestricted);
             assert!(

@@ -39,7 +39,9 @@ export function ActorRuntimeConfirmationNotice({
       </div>
     );
   }
-  if (readOnly) return null;
+  // A retired runtime takes no new work, so neither the startup release nor the paused
+  // delivery applies; its terminal stays the user's own.
+  if (readOnly || actor.runtime_retired === true) return null;
   if (startupWaiting) {
     const release = async () => {
       const generation = startupInputGeneration(actor);

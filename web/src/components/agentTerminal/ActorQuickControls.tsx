@@ -15,6 +15,7 @@ export function ActorQuickControls({
   connectionFailed,
   canStartNewSession,
   pauseCcccAccess = false,
+  retired = false,
   dotsConnected = true,
   unreadCount,
   onInterrupt,
@@ -39,6 +40,8 @@ export function ActorQuickControls({
   connectionFailed: boolean;
   canStartNewSession: boolean;
   pauseCcccAccess?: boolean;
+  /** The runtime is retired: CCCC no longer starts it, and Stop stays available. */
+  retired?: boolean;
   dotsConnected?: boolean;
   unreadCount: number;
   onInterrupt: () => void;
@@ -78,7 +81,7 @@ export function ActorQuickControls({
       className="ml-auto flex shrink-0 items-center @min-[480px]/actor-view:gap-0.5"
       data-actor-quick-controls
     >
-      {!readOnly && !running ? (
+      {!readOnly && !running && !retired ? (
         <button
           className={button}
           data-lcd-key
@@ -177,17 +180,17 @@ export function ActorQuickControls({
                 {t("sendInterruptLabel")}
               </button>
             ) : null}
-            {!running ? (
+            {!running && !retired ? (
               <button className={item} disabled={busy} onClick={() => run(onLaunch)}>
                 {t(startLabel)}
               </button>
             ) : null}
-            {canStartNewSession ? (
+            {canStartNewSession && !retired ? (
               <button className={item} disabled={busy} onClick={() => run(onNewSession)}>
                 {t("newSession")}
               </button>
             ) : null}
-            {running && !pauseCcccAccess ? (
+            {running && !pauseCcccAccess && !retired ? (
               <button className={item} disabled={busy} onClick={() => run(onRestart)}>
                 {t("relaunch")}
               </button>

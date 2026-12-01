@@ -98,6 +98,8 @@
     "unknown": "尚未检测",
     "web": "无需本机 CLI",
     "custom": "自行配置",
+    "retired": "已退役：Cursor CLI 已并入 Grok Build，请换一个运行时。",
+    "retiredOption": "已退役",
     "recheck": "重新检测",
     "scope": "检测运行 CCCC 的机器。检测到组件不代表已登录或可以执行任务。",
     "deepseekSetup": "首次启动前，请在运行 CCCC 的机器上执行 <0>cccc setup --runtime deepseek</0>。"

@@ -9,8 +9,8 @@ import {
 } from "./RuntimeProfileControls";
 import { SelectCombobox } from "../SelectCombobox";
 import { inputClass } from "./settings/types";
-import { SettingsCard, SettingsRow } from "./settings/SettingsKit";
-import type { ActorProfile } from "../../types";
+import { SettingsCard, SettingsNotice, SettingsRow } from "./settings/SettingsKit";
+import { isRetiredRuntime, RUNTIME_INFO, type ActorProfile } from "../../types";
 import { runtimeSetupHintKey } from "../../utils/runtimeModes";
 import {
   structuredVoiceRuntimes,
@@ -55,6 +55,8 @@ export function StructuredRuntimeSettingsFields({
   const { t } = useTranslation("modals");
   const { t: tActors } = useTranslation("actors");
   const setupHintKey = runtimeSetupHintKey(form.settings.runtime);
+  // A retired saved value stays visible, cannot be chosen again, and says what to do.
+  const retired = isRetiredRuntime(form.settings.runtime);
   return (
     <SettingsCard title={tActors("sectionRuntime")} description={runtimeHint}>
       <div className="py-3.5">
@@ -90,6 +92,17 @@ export function StructuredRuntimeSettingsFields({
                 disabled={form.editingDisabled}
                 onChange={form.setRuntime}
                 items={[
+                  ...(retired
+                    ? [
+                        {
+                          value: form.settings.runtime,
+                          label:
+                            RUNTIME_INFO[form.settings.runtime]?.label || form.settings.runtime,
+                          description: tActors("runtimeDetection.retiredOption"),
+                          disabled: true,
+                        },
+                      ]
+                    : []),
                   ...(allowUnconfigured ? [{ value: "", label: tActors("selectRuntime") }] : []),
                   ...availableRuntimes.map((runtime) => ({
                     value: runtime,
@@ -97,6 +110,11 @@ export function StructuredRuntimeSettingsFields({
                   })),
                 ]}
               />
+              {retired ? (
+                <SettingsNotice tone="warning" role="status" className="mt-2">
+                  {tActors("runtimeDetection.retired")}
+                </SettingsNotice>
+              ) : null}
               <OpenCodeManagedModelHint runtime={form.settings.runtime} />
               {setupHintKey && (
                 <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">

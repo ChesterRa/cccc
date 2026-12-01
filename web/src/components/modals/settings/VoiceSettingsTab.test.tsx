@@ -380,7 +380,7 @@ describe("global voice configuration", () => {
   });
   it("retains failed preference drafts and retries without submitting the Runtime", async () => {
     await render();
-    await change("runtime", "cursor");
+    await change("runtime", "kimi");
     mocks.preferences.mockResolvedValueOnce({
       ok: false,
       error: { code: "fixture", message: "preference failure" },
@@ -392,7 +392,7 @@ describe("global voice configuration", () => {
     );
     await act(async () => button("voiceSettings.retryPreferences").click());
     expect(mocks.preferences).toHaveBeenLastCalledWith({ recognition_language: "ja-JP" });
-    expect(select("runtime").value).toBe("cursor");
+    expect(select("runtime").value).toBe("kimi");
     expect(mocks.save).not.toHaveBeenCalled();
   });
   it("keeps an earlier failed preference visible after a different preference succeeds", async () => {

@@ -534,10 +534,7 @@ impl CodexVoiceSessions {
 
     fn saved_analyst_runtime(home: &HomeLayout) -> Option<cccc_contracts::ActorRuntime> {
         let settings = cccc_core::codex_voice_settings::load(home).ok()?;
-        let environment = cccc_core::codex_voice_settings::private_environment(home).ok()?;
-        cccc_core::codex_voice_settings::resolve(home, &settings, &environment)
-            .ok()
-            .map(|resolved| resolved.runtime)
+        cccc_core::codex_voice_settings::configured_runtime(home, &settings).ok()
     }
 
     pub(crate) async fn current(&self) -> VoiceState {
@@ -855,6 +852,9 @@ fn chet_start_problem(error: &anyhow::Error) -> Option<serde_json::Value> {
     }
     if let Some(reason) = super::start_error::authentication_refused(error) {
         return Some(serde_json::json!({"code":reason.code()}));
+    }
+    if super::start_error::retired_runtime(error).is_some() {
+        return Some(serde_json::json!({"code":cccc_contracts::RetiredRuntime::CODE}));
     }
     if error.chain().any(|cause| {
         cause

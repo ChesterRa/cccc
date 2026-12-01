@@ -11,7 +11,6 @@ const SUPPORTED: &[&str] = &[
     "cline",
     "codex",
     "copilot",
-    "cursor",
     "devin",
     "kiro",
     "kilo",
@@ -42,8 +41,11 @@ fn hermes_setup() -> serde_json::Value {
 }
 
 pub fn run(home: &HomeLayout, args: SetupArgs) -> Result<()> {
-    let executable = public_executable()?;
     let runtime = args.runtime.as_deref().map(str::trim).unwrap_or("");
+    if let Ok(runtime) = serde_json::from_value::<cccc_contracts::ActorRuntime>(json!(runtime)) {
+        runtime.require_active()?;
+    }
+    let executable = public_executable()?;
     if args.login && (runtime != "antigravity" || args.runtime_mode != "acp") {
         bail!("--login requires --runtime antigravity --runtime-mode acp");
     }
@@ -84,7 +86,7 @@ pub fn run(home: &HomeLayout, args: SetupArgs) -> Result<()> {
     if args.runtime_mode == "acp" && runtime != "antigravity" {
         if !matches!(
             runtime,
-            "auggie" | "copilot" | "devin" | "cursor" | "kimi" | "kiro" | "hermes" | "droid"
+            "auggie" | "copilot" | "devin" | "kimi" | "kiro" | "hermes" | "droid"
         ) {
             bail!("--runtime-mode acp requires a Runtime with official optional ACP support");
         }
@@ -237,17 +239,6 @@ fn setup_one(
     executable: &Path,
     config: &serde_json::Value,
 ) -> Result<serde_json::Value> {
-    if runtime == "cursor" {
-        let path = cccc_core::runtime_mcp::ensure_cursor(
-            &absolute(&args.path)?,
-            &std::collections::BTreeMap::new(),
-            executable,
-        )?;
-        return Ok(json!({
-            "runtime":runtime,"mode":"auto","status":"ready","path":path,
-            "note":outside_session_note("A Cursor session")
-        }));
-    }
     if runtime == "antigravity" {
         let environment = cccc_runtime::unicode_environment().collect();
         let cwd = absolute(&args.path)?;

@@ -33,7 +33,8 @@ export type GlobalVoiceSecretarySettings = {
 export type SecretaryReadinessCode =
   | "not_configured"
   | "invalid_configuration"
-  | "owner_unavailable";
+  | "owner_unavailable"
+  | "runtime_retired";
 /** Host admission readiness; provider login and process phase are separate observations. */
 export type SecretaryReadiness = {
   configured: boolean;

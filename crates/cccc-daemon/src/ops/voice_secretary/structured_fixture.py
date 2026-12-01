@@ -393,23 +393,13 @@ for line in sys.stdin:
             while not (Path(os.environ["FIXTURE_EVENTS"]) / "release-interaction").exists():
                 assert time.monotonic() < deadline, "Owner fixture did not release interaction"
                 time.sleep(0.01)
-            if "INTERACTION_QUESTION" in text:
-                emit({"id": "fixture-interaction", "method": "cursor/ask_question", "params": {
-                    "sessionId": session_id, "toolCallId": "fixture-tool", "questions": [{
-                        "id": "date", "prompt": "Which date should I use? " + os.environ["FIXTURE_PRIVATE_KEY"] + " " + os.environ["CCCC_SECRETARY_TASK_TOKEN"],
-                        "options": [{"id": "today", "label": "Today"}]}]}})
-            elif "INTERACTION_PLAN" in text:
-                emit({"id": "fixture-interaction", "method": "cursor/create_plan", "params": {
-                    "sessionId": session_id, "toolCallId": "fixture-tool", "name": "Read project notes",
-                    "plan": "Read the accepted Group notes, then answer."}})
-            else:
-                options = [{"optionId": "yes", "kind": "allow_once", "name": "Allow"},
-                           {"optionId": "no", "kind": "reject_once", "name": "Reject"}]
-                if "INTERACTION_DENIED" in text:
-                    options = options[1:]
-                emit({"id": "fixture-interaction", "method": "session/request_permission", "params": {
-                    "sessionId": session_id, "toolCall": {"toolCallId": "fixture-tool", "title": "Read project notes"},
-                    "options": options}})
+            options = [{"optionId": "yes", "kind": "allow_once", "name": "Allow"},
+                       {"optionId": "no", "kind": "reject_once", "name": "Reject"}]
+            if "INTERACTION_DENIED" in text:
+                options = options[1:]
+            emit({"id": "fixture-interaction", "method": "session/request_permission", "params": {
+                "sessionId": session_id, "toolCall": {"toolCallId": "fixture-tool", "title": "Read project notes"},
+                "options": options}})
             continue
         if "HOLD" in text:
             continue

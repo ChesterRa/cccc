@@ -1,5 +1,5 @@
 import { useModalA11y } from "../../../hooks/useModalA11y";
-import { supportsAcpMode } from "../../../types";
+import { isRetiredRuntime, supportsAcpMode } from "../../../types";
 import { AcpRuntimeMode } from "../AcpRuntimeMode";
 import { isWebModelRuntime } from "../../../types";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -71,7 +71,9 @@ function buildEditor(profile?: ActorProfile | null): EditorState {
   const defaultCommand = defaultCommandForRuntime(runtime, runtimeMode);
   const useDefaultCommand =
     supportsRuntimeDefaultCommand(runtime) &&
-    (!command.trim() || command.trim() === defaultCommand);
+    (!command.trim() ||
+      // A retired runtime's saved command is saved back exactly as written.
+      (!isRetiredRuntime(runtime) && command.trim() === defaultCommand));
   return {
     id: String(profile?.id || ""),
     revision: Number(profile?.revision || 0),
@@ -276,6 +278,9 @@ export function ActorProfilesTab({
                   const nextRuntime = String(value || "");
                   setEditor((prev) => {
                     const supportsDefault = supportsRuntimeDefaultCommand(nextRuntime);
+                    // A retired runtime's command never carries over to its replacement.
+                    const fromRetired = isRetiredRuntime(prev.runtime);
+                    const useDefault = prev.useDefaultCommand || fromRetired;
                     return {
                       ...prev,
                       runtime: nextRuntime,
@@ -283,8 +288,8 @@ export function ActorProfilesTab({
                         structuredOnly && supportsAcpMode(nextRuntime)
                           ? "acp"
                           : initialRuntimeMode(nextRuntime),
-                      useDefaultCommand: supportsDefault ? prev.useDefaultCommand : false,
-                      command: supportsDefault && prev.useDefaultCommand ? "" : prev.command,
+                      useDefaultCommand: supportsDefault ? useDefault : false,
+                      command: (supportsDefault && useDefault) || fromRetired ? "" : prev.command,
                     };
                   });
                 }}
@@ -294,14 +299,16 @@ export function ActorProfilesTab({
             </div>
           </div>
 
-          {!structuredOnly && supportsAcpMode(editor.runtime) && (
-            <AcpRuntimeMode
-              runtime={editor.runtime}
-              value={editor.runtimeMode}
-              onChange={(runtimeMode) => setEditor((prev) => ({ ...prev, runtimeMode }))}
-              disabled={editorBusy}
-            />
-          )}
+          {!structuredOnly &&
+            supportsAcpMode(editor.runtime) &&
+            !isRetiredRuntime(editor.runtime) && (
+              <AcpRuntimeMode
+                runtime={editor.runtime}
+                value={editor.runtimeMode}
+                onChange={(runtimeMode) => setEditor((prev) => ({ ...prev, runtimeMode }))}
+                disabled={editorBusy}
+              />
+            )}
           {!isWebModelRuntime(editor.runtime) && (
             <>
               <div>

@@ -292,6 +292,8 @@
   "modeSendReply": "发送 + 回复",
   "modeSendReplyDesc": "立即投递并要求具体回复",
   "modeSendReplyRequiresConcrete": "移除 @all 和 @peers，或清除收件人以请领班回复",
+  "retiredRecipients": "{{names}} 用的 Cursor CLI 已退役，暂缓向其投递。",
+  "retiredRecipientsAction": "打开设置",
   "answerReceiptSelected": "已选 {{id}}：",
   "answerReceiptOther": "其他：",
   "answerReceiptNote": "补充：",

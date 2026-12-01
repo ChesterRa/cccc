@@ -285,6 +285,7 @@ pub(in crate::ops) fn set_group_paused(group_id: &str, paused: bool) {
 pub(in crate::ops) fn record_member_catchup(group: &GroupDoc, actor: &Actor) {
     if matches!(group.state, GroupState::Paused | GroupState::Stopped)
         || !actor.enabled
+        || actor.runtime.is_retired() && actor.profile_id.is_empty()
         || held_for_switch(group, actor)
     {
         return;
@@ -1019,6 +1020,27 @@ fn dispatch_to_inner_outcome(
         } else {
             None
         };
+        // An unread page was checked before it was read, and explicit delivery
+        // preflights its whole recipient list before claiming anything.
+        if !preclaimed && !matches!(source, DispatchSource::Unread(_)) {
+            let retired = || {
+                source
+                    .observe(|| crate::ops::actor_runtime::retirement(home, &group.group_id, actor))
+            };
+            match target
+                .as_ref()
+                .map_or_else(retired, |target| target.observe(retired))
+            {
+                Ok(Some(_)) => continue,
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::debug!(%error, actor_id = %actor.id, "delivery target is not observable");
+                    source.missed(group, actor, event);
+                    interrupted = true;
+                    continue;
+                }
+            }
+        }
         let observe_pause = || {
             source.observe(|| {
                 crate::ops::actor_runtime::confirmation_pause_applies(home, &group.group_id, actor)
@@ -1230,6 +1252,19 @@ pub fn dispatch_unread(home: &HomeLayout, group: &GroupDoc, actor_id: &str) -> u
         return 0;
     }
     let gap = gaps::resume_member(&group.group_id, actor_id);
+    match crate::ops::actor_runtime::retirement(home, &group.group_id, actor) {
+        Ok(Some(_)) => {
+            set_refill(&group.group_id, actor_id, false);
+            gaps::complete(&group.group_id, actor_id, gap.as_ref());
+            return 0;
+        }
+        Ok(None) => {}
+        Err(error) => {
+            tracing::debug!(%error, %actor_id, "pending delivery target is not observable");
+            record_member_catchup(group, actor);
+            return 0;
+        }
+    }
     // Pull members need no pending-page read unless a running push owner takes their work.
     let saved_push = configured_for_push(actor);
     let observed =

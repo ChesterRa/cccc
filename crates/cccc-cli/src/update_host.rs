@@ -2059,6 +2059,35 @@ fn expected(stopped: &ShutdownReport) -> &[AgentIdentity] {
 /// stopped with a launch of its own. What one look proves stays proven.
 async fn observe_agents(home: &HomeLayout, stopped: &ShutdownReport) -> UpdateAgents {
     let deadline = Instant::now() + AGENTS_OBSERVE_BUDGET;
+    let mut titles = Titles::new(home);
+    let retired: Vec<_> = stopped
+        .confirmed_stopped
+        .iter()
+        .filter(|identity| {
+            titles
+                .member(
+                    &identity.group_id,
+                    &identity.actor_id,
+                    Some(&identity.actor_created_at),
+                )
+                .is_some_and(|actor| {
+                    if actor.profile_id.is_empty() {
+                        actor.runtime.is_retired()
+                    } else {
+                        cccc_core::profiles::ProfileStore::configured_runtime(
+                            home,
+                            &actor.profile_id,
+                            &actor.profile_scope,
+                            &actor.profile_owner,
+                        )
+                        .ok()
+                        .flatten()
+                        .is_some_and(cccc_contracts::ActorRuntime::is_retired)
+                    }
+                })
+        })
+        .cloned()
+        .collect();
     let mut found = Reconciled::default();
     loop {
         let budget = deadline
@@ -2067,7 +2096,7 @@ async fn observe_agents(home: &HomeLayout, stopped: &ShutdownReport) -> UpdateAg
         let observed = cccc_daemon::session_owner::observations(home, budget)
             .await
             .ok();
-        found = reconcile(stopped, observed.as_ref(), &found);
+        found = reconcile(stopped, observed.as_ref(), &found, &retired);
         if found.settled || Instant::now() >= deadline {
             return named(home, found);
         }
@@ -2093,6 +2122,7 @@ fn reconcile(
     stopped: &ShutdownReport,
     observed: Option<&AgentObservations>,
     earlier: &Reconciled,
+    retired: &[AgentIdentity],
 ) -> Reconciled {
     let same_agent = |one: &AgentIdentity, other: &AgentIdentity| {
         one.group_id == other.group_id
@@ -2146,7 +2176,6 @@ fn reconcile(
                 found.restarted.push(running.clone());
             }
             _ => {
-                found.settled = false;
                 let unknown = running.is_some()
                     || observed.is_none_or(|observed| {
                         !observed.unavailable_owners.is_empty()
@@ -2155,6 +2184,26 @@ fn reconcile(
                                 .iter()
                                 .any(|other| same_agent(other, identity))
                     });
+                // A retired member intentionally stopped for the update will
+                // stay stopped. Confirm absence without calling it a restart.
+                if !keep
+                    && !unknown
+                    && retired.iter().any(|other| same_agent(other, identity))
+                    && observed.is_some_and(|observed| {
+                        observed
+                            .running
+                            .iter()
+                            .chain(&observed.unconfirmed)
+                            .all(|other| {
+                                other.group_id != identity.group_id
+                                    || other.actor_id != identity.actor_id
+                            })
+                    })
+                {
+                    found.not_back.push(identity.clone());
+                    continue;
+                }
+                found.settled = false;
                 // Only a kept agent's absence is evidence: every holder answered
                 // and none holds it. After a restart the daemon starts agents
                 // again in the background, one by one, so one not seen yet may
@@ -2197,6 +2246,17 @@ impl Titles {
         actor_id: &str,
         created_at: Option<&str>,
     ) -> Option<String> {
+        self.member(group_id, actor_id, created_at)
+            .map(|actor| actor.title.trim().to_owned())
+            .filter(|title| !title.is_empty())
+    }
+
+    fn member(
+        &mut self,
+        group_id: &str,
+        actor_id: &str,
+        created_at: Option<&str>,
+    ) -> Option<&cccc_contracts::Actor> {
         let store = self.store.as_ref();
         self.groups
             .entry(group_id.to_owned())
@@ -2207,8 +2267,6 @@ impl Titles {
             .find(|actor| {
                 actor.id == actor_id && created_at.is_none_or(|created| actor.created_at == created)
             })
-            .map(|actor| actor.title.trim().to_owned())
-            .filter(|title| !title.is_empty())
     }
 }
 

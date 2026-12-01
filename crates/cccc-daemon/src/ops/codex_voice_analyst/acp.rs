@@ -10,7 +10,6 @@ use tokio::task::JoinHandle;
 mod diagnostic;
 mod events;
 mod framing;
-mod interactions;
 mod pending;
 mod permissions;
 mod protocol_loop;
@@ -370,11 +369,7 @@ impl AcpClient {
 
     pub(super) fn permissions(&self) -> Vec<Value> {
         self.permissions.lock().map(|items| items.iter().map(|(key, message)| {
-            match message["method"].as_str() {
-                Some("cursor/ask_question") => json!({"request_id":key,"kind":"question","title":message["params"]["title"],"questions":message["params"]["questions"]}),
-                Some("cursor/create_plan") => json!({"request_id":key,"kind":"plan","title":message["params"]["name"],"overview":message["params"]["overview"],"plan":message["params"]["plan"],"todos":message["params"]["todos"]}),
-                _ => json!({"request_id":key,"kind":"permission","title":message.pointer("/params/toolCall/title").and_then(Value::as_str).unwrap_or("Permission requested"),"details":message.pointer("/params/toolCall/rawInput")}),
-            }
+            json!({"request_id":key,"kind":"permission","title":message.pointer("/params/toolCall/title").and_then(Value::as_str).unwrap_or("Permission requested"),"details":message.pointer("/params/toolCall/rawInput")})
         }).collect()).unwrap_or_default()
     }
 

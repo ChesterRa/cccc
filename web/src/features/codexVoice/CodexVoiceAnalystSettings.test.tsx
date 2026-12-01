@@ -637,6 +637,80 @@ it("offers Pi Profiles and only the controlled modes of optional ACP runtimes to
   }
 });
 
+it("keeps the saved retired Profile visible and picks only active ones by default", async () => {
+  api.fetchSettings.mockResolvedValue({
+    ok: true,
+    result: {
+      settings: { ...customSettings, runtime: "cursor", profile_id: "saved-cursor" },
+      environment_keys: [],
+    },
+  });
+  api.listProfiles.mockResolvedValue({
+    ok: true,
+    result: {
+      profiles: [
+        { id: "saved-cursor", runtime: "cursor", runtime_mode: "acp" },
+        { id: "other-cursor", runtime: "cursor", runtime_mode: "acp" },
+        { id: "kimi-acp", runtime: "kimi", runtime_mode: "acp" },
+      ],
+    },
+  });
+  let form!: ReturnType<typeof useCodexVoiceAnalystSettings>;
+  const sessionController = controller();
+  function Harness() {
+    form = useCodexVoiceAnalystSettings(true, sessionController);
+    return null;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Harness />));
+    expect(form.compatibleProfiles.map((profile) => profile.id)).toEqual([
+      "saved-cursor",
+      "kimi-acp",
+    ]);
+    expect(form.selectedProfile?.id).toBe("saved-cursor");
+    expect(form.hasChanges).toBe(false);
+    await act(async () => form.changeMode("custom"));
+    await act(async () => form.changeMode("profile"));
+    expect(form.settings.profile_id).toBe("kimi-acp");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("reads a retired runtime back unchanged and drops its command on a switch", async () => {
+  api.fetchSettings.mockResolvedValue({
+    ok: true,
+    result: {
+      settings: { ...customSettings, runtime: "cursor", command: ["cursor-agent", "--yolo"] },
+      environment_keys: [],
+    },
+  });
+  api.listProfiles.mockResolvedValue({ ok: true, result: { profiles: [] } });
+  let form!: ReturnType<typeof useCodexVoiceAnalystSettings>;
+  const sessionController = controller();
+  function Harness() {
+    form = useCodexVoiceAnalystSettings(true, sessionController);
+    return null;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Harness />));
+    expect(form.settings.runtime_mode).toBe("acp");
+    expect(form.hasChanges).toBe(false);
+    await act(async () => form.setRuntime("grok"));
+    expect(form.settings).toMatchObject({ runtime: "grok", command: "" });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("keeps a Custom credential draft when choosing a Profile and returning before saving", async () => {
   api.fetchSettings.mockResolvedValue({
     ok: true,

@@ -134,9 +134,10 @@ fn upsert(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .args
         .get("expected_revision")
         .and_then(Value::as_u64);
-    let profile = profiles
-        .upsert(profile, expected)
-        .map_err(OpError::invalid)?;
+    let profile = profiles.upsert(profile, expected).map_err(|error| {
+        cccc_contracts::RetiredRuntime::from_io(&error)
+            .map_or_else(|| OpError::invalid(error), OpError::from)
+    })?;
     object(json!({"profile":profile}))
 }
 

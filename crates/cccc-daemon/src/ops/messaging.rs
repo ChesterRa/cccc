@@ -1250,6 +1250,13 @@ fn message_deliver(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             .iter()
             .find(|actor| actor.id == actor_id)
             .ok_or_else(|| OpError::new("unknown_actor", format!("unknown actor: {actor_id}")))?;
+        if let Some(retired) =
+            super::actor_runtime::retirement(home, &group.group_id, actor).map_err(OpError::io)?
+        {
+            let mut error = OpError::from(retired);
+            error.details.insert("actor_id".into(), json!(actor_id));
+            return Err(error);
+        }
         if !actor.enabled {
             let mut error =
                 OpError::new("delivery_blocked", format!("actor is stopped: {actor_id}"));

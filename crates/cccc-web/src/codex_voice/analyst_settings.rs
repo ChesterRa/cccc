@@ -64,14 +64,29 @@ impl CodexVoiceSessions {
             environment_set,
             &environment_unset,
         )?;
-        let candidate_runtime =
-            cccc_core::codex_voice_settings::resolve(home, &settings, &environment)
-                .context("resolve Chet's Runtime configuration")?;
+        let same_configuration =
+            settings == previous_settings && environment == previous_environment;
+        let runtime = cccc_core::codex_voice_settings::resolve(home, &settings, &environment);
+        if same_configuration
+            && runtime
+                .as_ref()
+                .err()
+                .and_then(cccc_contracts::RetiredRuntime::from_io)
+                .is_some()
+        {
+            return Ok(AnalystSettingsOutcome {
+                analyst: state.analyst.as_ref().map(|analyst| analyst.info()),
+                restarted: false,
+                started_new_session: false,
+                discarded_work: false,
+            });
+        }
+        let candidate_runtime = runtime.context("resolve Chet's Runtime configuration")?;
         let analyst_matches = state
             .analyst
             .as_ref()
             .is_none_or(|analyst| analyst.matches_launch(candidate_runtime.fingerprint()));
-        if settings == previous_settings && environment == previous_environment && analyst_matches {
+        if same_configuration && analyst_matches {
             return Ok(AnalystSettingsOutcome {
                 analyst: state.analyst.as_ref().map(|analyst| analyst.info()),
                 restarted: false,
@@ -306,6 +321,7 @@ fn validate_replacement(
 
 #[cfg(test)]
 mod tests {
+    use super::super::ChetSubmitError;
     use super::{CodexVoiceSessions, validate_replacement};
     use cccc_contracts::{ActorRuntime, AgentRuntimeSettings};
     use cccc_core::HomeLayout;
@@ -318,6 +334,52 @@ mod tests {
         assert!(validate_replacement(false, true, false).is_err());
         assert!(validate_replacement(false, true, true).is_ok());
         assert!(validate_replacement(true, false, true).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_saved_cursor_setting_can_be_echoed_or_replaced_but_never_reselected() {
+        let temp = tempfile::tempdir().expect("fixture");
+        let home = HomeLayout::from_path(temp.path()).expect("home");
+        home.initialize().expect("initialize");
+        let cursor = AgentRuntimeSettings {
+            runtime: ActorRuntime::Cursor,
+            runtime_mode: cccc_contracts::RuntimeMode::Acp,
+            command: vec!["old-cursor-command".into()],
+            ..Default::default()
+        };
+        cccc_core::codex_voice_settings::save(&home, &cursor).expect("legacy settings");
+        let sessions = CodexVoiceSessions::default();
+        let apply = |settings| {
+            sessions.apply_analyst_settings(&home, settings, BTreeMap::new(), vec![], false, false)
+        };
+        let echoed = apply(cursor.clone()).await.expect("echo legacy settings");
+        assert!(!echoed.restarted);
+        assert!(echoed.analyst.is_none());
+        assert!(matches!(
+            sessions.prepare_chet_for_group_input(&home).await,
+            Err(ChetSubmitError::NotStarted)
+        ));
+        assert_eq!(
+            sessions.chet_status().await["start_problem"],
+            json!({"code":"runtime_retired"})
+        );
+        let new = AgentRuntimeSettings {
+            runtime: ActorRuntime::Grok,
+            ..Default::default()
+        };
+        apply(new.clone()).await.expect("choose an active Runtime");
+        let refused = apply(cursor).await;
+        assert!(
+            refused
+                .as_ref()
+                .err()
+                .and_then(super::super::start_error::retired_runtime)
+                .is_some()
+        );
+        assert_eq!(
+            cccc_core::codex_voice_settings::load(&home).expect("settings"),
+            new
+        );
     }
 
     #[tokio::test]

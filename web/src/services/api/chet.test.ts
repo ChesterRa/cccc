@@ -186,6 +186,7 @@ it("rejects a malformed status rather than guessing live work", async () => {
     "qoder_login_required",
     "vibe_credentials_required",
     "start_timeout",
+    "runtime_retired",
     "start_failed",
   ] as const) {
     respond({

@@ -63,6 +63,7 @@ pub enum SecretaryReadinessCode {
     NotConfigured,
     InvalidConfiguration,
     OwnerUnavailable,
+    RuntimeRetired,
 }
 
 /// Read-only admission state, shared by settings, tasks, health and runtime.

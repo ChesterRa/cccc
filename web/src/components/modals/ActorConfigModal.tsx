@@ -14,7 +14,7 @@ import {
   hasPendingActorSwitch,
   openWebSetup,
 } from "../../features/runtimeSwitch/runtimeSwitchState";
-import { supportsAcpMode } from "../../types";
+import { isRetiredRuntime, supportsAcpMode } from "../../types";
 import { GrokActorSetup } from "../webModel/GrokActorSetup";
 import { isWebModelRuntime } from "../../types";
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
@@ -327,10 +327,6 @@ const SECRETS_PLACEHOLDER: Record<string, { set: string; unset: string }> = {
     set: "# Configure GitHub Copilot CLI auth with `copilot` before starting this actor.",
     unset: "",
   },
-  cursor: {
-    set: "# Configure Cursor CLI auth with `cursor-agent login` before starting this actor.",
-    unset: "",
-  },
   devin: { set: "# Configure Devin auth and providers through Devin CLI setup.", unset: "" },
   kiro: {
     set: "# Configure Kiro auth with kiro-cli login and providers through Kiro CLI setup.",
@@ -522,7 +518,10 @@ function CreateActorConfigModal({
   const selectableActorProfiles = useMemo(
     () =>
       actorProfiles.filter(
-        (profile) => isWebModelRuntime(profile.runtime) === (createCategory === "web"),
+        (profile) =>
+          // A new member cannot use a retired runtime, so its Profiles are not offered.
+          !isRetiredRuntime(profile.runtime) &&
+          isWebModelRuntime(profile.runtime) === (createCategory === "web"),
       ),
     [actorProfiles, createCategory],
   );
@@ -931,7 +930,7 @@ function CreateActorConfigModal({
                               ariaLabel={t("runtime")}
                             />
                             <OpenCodeManagedModelHint runtime={runtime} />
-                            {supportsAcpMode(runtime) && (
+                            {supportsAcpMode(runtime) && !isRetiredRuntime(runtime) && (
                               <AcpRuntimeMode
                                 runtime={runtime}
                                 value={runtimeMode}
@@ -2321,17 +2320,20 @@ function EditActorConfigModal({
                   {t("common:cancel")}
                 </Button>
               )}
-              {(formChanges || linked) && (!applyRunningTarget || stagingGrok) && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full sm:w-auto font-semibold transition-all ease-spring duration-300"
-                  onClick={() => void saveFromFooter(true)}
-                  disabled={saveDisabled || switchPending || managedSwitchBlocked}
-                >
-                  {t("saveAndRestart")}
-                </Button>
-              )}
+              {(formChanges || linked) &&
+                (!applyRunningTarget || stagingGrok) &&
+                // A retired runtime cannot start, so only a plain save applies.
+                !isRetiredRuntime(editMode === "profile" ? selectedProfile?.runtime : runtime) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full sm:w-auto font-semibold transition-all ease-spring duration-300"
+                    onClick={() => void saveFromFooter(true)}
+                    disabled={saveDisabled || switchPending || managedSwitchBlocked}
+                  >
+                    {t("saveAndRestart")}
+                  </Button>
+                )}
               <Button
                 type="button"
                 className="w-full sm:w-auto font-semibold transition-all ease-spring duration-300"
@@ -2559,7 +2561,7 @@ function EditActorConfigModal({
                               ariaLabel={t("runtime")}
                             />
                             <OpenCodeManagedModelHint runtime={runtime} />
-                            {supportsAcpMode(runtime) && (
+                            {supportsAcpMode(runtime) && !isRetiredRuntime(runtime) && (
                               <AcpRuntimeMode
                                 runtime={runtime}
                                 value={runtimeMode}
@@ -2603,7 +2605,7 @@ function EditActorConfigModal({
                                   onChange={(e) => onChangeCommand(e.target.value)}
                                   placeholder={defaultCommand || t("enterCommand")}
                                 />
-                                {isRunning ? (
+                                {isRunning && !isRetiredRuntime(runtime) ? (
                                   <div className="text-[10px] mt-1.5 text-[var(--color-text-muted)]">
                                     {t("runtimeChangesNote")}
                                   </div>

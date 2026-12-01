@@ -1,6 +1,7 @@
 import { NativeSessionPanel } from "../features/localSessions/NativeSessionPanel";
 import { RuntimeSwitchPendingNotice } from "../features/runtimeSwitch/RuntimeSwitchPendingNotice";
 import { ActorRuntimeConfirmationNotice } from "./agentTerminal/ActorRuntimeConfirmationNotice";
+import { SettingsNotice } from "./modals/settings/SettingsKit";
 import { useStartupInputWaiting } from "../hooks/useStartupInputWaiting";
 import { isWebModelRuntime } from "../types";
 import { useTerminalTitlePaging } from "./agentTerminal/useTerminalTitlePaging";
@@ -202,8 +203,10 @@ export function AgentTab({
     eventSnapshot.runtime === actor.runtime;
   const eventState = eventVisit && canAccessGlobalSettings ? eventSnapshot.state : null;
   const eventStartKey = isNativeSession || eventState?.connected ? "dotsResume" : "dotsEnable";
+  // A retired runtime no longer starts; the owner may still run until the user stops it.
+  const retired = actor.runtime_retired === true;
   const canStartNewSession =
-    !accessOnly && actorSupportsNewSession(actor.runtime, actor.runtime_mode);
+    !accessOnly && !retired && actorSupportsNewSession(actor.runtime, actor.runtime_mode);
   const hasRuntimeResumeFailure = actorHasRuntimeResumeFailure(actor);
   const sessionReplacement = actorSessionReplacement(actor);
   const sessionReplacedMark = sessionReplacement ? (
@@ -888,6 +891,7 @@ export function AgentTab({
             connectionFailed={connectionFailed}
             canStartNewSession={canStartNewSession}
             pauseCcccAccess={accessOnly}
+            retired={retired}
             dotsConnected={isNativeSession || Boolean(eventState?.connected)}
             unreadCount={unreadCount}
             onInterrupt={sendInterrupt}
@@ -1163,6 +1167,11 @@ export function AgentTab({
                   }
                 />
               ) : null}
+              {retired ? (
+                <SettingsNotice tone="warning" role="status">
+                  {t("common:daemonErrors.runtime_retired")}
+                </SettingsNotice>
+              ) : null}
               {hasManagedRuntimeControls(actor) && (
                 <ActorAcpControls
                   groupId={groupId}
@@ -1278,7 +1287,16 @@ export function AgentTab({
             )}
           >
             <div className="flex flex-col items-center flex-shrink-0">
-              {resumeFailureNotice ? (
+              {retired ? (
+                <>
+                  <div className="mb-4">
+                    <TerminalIcon size={48} />
+                  </div>
+                  <div className="text-sm text-center max-w-md mb-4" role="status">
+                    {t("common:daemonErrors.runtime_retired")}
+                  </div>
+                </>
+              ) : resumeFailureNotice ? (
                 <div className="mb-4">{resumeFailureNotice}</div>
               ) : (
                 <>
@@ -1291,7 +1309,7 @@ export function AgentTab({
                   </div>
                 </>
               )}
-              {canControl ? (
+              {canControl && !retired ? (
                 <Button
                   type="button"
                   variant="default"
@@ -1361,7 +1379,7 @@ export function AgentTab({
                   ⌃C
                 </Button>
               ) : null}
-              {!accessOnly ? (
+              {!accessOnly && !retired ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -1404,7 +1422,7 @@ export function AgentTab({
             </>
           ) : (
             <>
-              {!stoppedTerminal ? (
+              {!stoppedTerminal && !retired ? (
                 <Button
                   type="button"
                   variant="default"

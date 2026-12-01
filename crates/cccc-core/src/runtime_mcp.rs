@@ -5,8 +5,6 @@ use std::path::{Path, PathBuf};
 mod json_entry;
 mod kimi;
 pub use kimi::ensure as ensure_kimi;
-mod cursor;
-pub use cursor::ensure as ensure_cursor;
 mod antigravity;
 pub use antigravity::ensure as ensure_antigravity;
 mod grok;
@@ -67,7 +65,6 @@ pub const fn is_auto_managed(runtime: ActorRuntime) -> bool {
             | ActorRuntime::Cline
             | ActorRuntime::Codex
             | ActorRuntime::Copilot
-            | ActorRuntime::Cursor
             | ActorRuntime::Devin
             | ActorRuntime::Kiro
             | ActorRuntime::Droid
@@ -255,7 +252,6 @@ mod tests {
             ActorRuntime::Cline,
             ActorRuntime::Codex,
             ActorRuntime::Copilot,
-            ActorRuntime::Cursor,
             ActorRuntime::Devin,
             ActorRuntime::Kiro,
             ActorRuntime::Droid,

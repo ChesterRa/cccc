@@ -283,6 +283,7 @@ fn cleanup_failed_start(item: &Session, primary: io::Error) -> io::Error {
 }
 
 pub fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> io::Result<()> {
+    actor.runtime.require_active()?;
     start_session(home, group, actor)
 }
 

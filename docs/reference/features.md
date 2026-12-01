@@ -573,7 +573,6 @@ Recommended options:
 | cline | `cline` | Cline CLI native TUI |
 | codex | `codex` | Codex CLI |
 | copilot | `copilot` | GitHub Copilot CLI |
-| cursor | `cursor-agent` | Cursor CLI |
 | deepseek | `dsh` | DeepSeek Harness (developer preview) |
 | devin | `devin` | Devin CLI |
 | kiro | `kiro-cli` | Kiro CLI |
@@ -602,7 +601,6 @@ cccc setup --runtime claude   # Report CCCC-owned per-session MCP
 cccc setup --runtime cline
 cccc setup --runtime codex    # Register `cccc` for Codex sessions you start yourself
 cccc setup --runtime copilot  # Register `cccc` for Copilot sessions you start yourself
-cccc setup --runtime cursor
 cccc setup --runtime deepseek     # Install or repair the pinned DeepSeek Harness
 cccc setup --runtime devin
 cccc setup --runtime droid

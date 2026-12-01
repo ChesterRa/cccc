@@ -238,11 +238,6 @@ fn devin_native_delivery_survives_saved_acp_mode() {
 }
 
 #[test]
-fn cursor_native_delivery_survives_saved_acp_mode() {
-    exercise_pending_acp_mode(ActorRuntime::Cursor);
-}
-
-#[test]
 fn kimi_native_delivery_survives_saved_acp_mode() {
     exercise_pending_acp_mode(ActorRuntime::Kimi);
 }
@@ -604,7 +599,7 @@ fn a_closed_startup_terminal_holds_claimed_mail_until_explicit_start() {
     )
     .expect("attach scope");
     let mut actor = Actor::new("worker");
-    actor.runtime = ActorRuntime::Cursor;
+    actor.runtime = ActorRuntime::Copilot;
     actor.command = vec![
         "/bin/sh".into(),
         "-c".into(),
@@ -631,7 +626,7 @@ fn a_closed_startup_terminal_holds_claimed_mail_until_explicit_start() {
             hot_bytes: 8192,
             persist: false,
         },
-        cccc_runtime::ActorLaunch { runtime: ActorRuntime::Cursor, submit: actor.submit },
+        cccc_runtime::ActorLaunch { runtime: ActorRuntime::Copilot, submit: actor.submit },
     ).expect("start terminal with startup prompt");
     let call = |op: &str, extra: Value| {
         let mut args = extra.as_object().expect("arguments").clone();

@@ -288,6 +288,8 @@
   "modeSendReply": "送信 + 返信",
   "modeSendReplyDesc": "今すぐ配信し、具体的な返信を依頼",
   "modeSendReplyRequiresConcrete": "@all と @peers を外すか、宛先をクリアしてフォアマンに返信を依頼してください",
+  "retiredRecipients": "{{names}} の Cursor CLI は廃止されたため、配信を保留しています。",
+  "retiredRecipientsAction": "設定を開く",
   "answerReceiptSelected": "選択 {{id}}：",
   "answerReceiptOther": "その他：",
   "answerReceiptNote": "補足：",

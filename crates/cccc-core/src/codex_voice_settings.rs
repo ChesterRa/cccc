@@ -167,7 +167,6 @@ pub fn supports_structured_runtime(
             | ActorRuntime::Auggie
             | ActorRuntime::Copilot
             | ActorRuntime::Devin
-            | ActorRuntime::Cursor
             | ActorRuntime::Claude
             | ActorRuntime::Codex
             | ActorRuntime::Grok
@@ -201,12 +200,36 @@ pub fn normalize(mut value: AgentRuntimeSettings) -> io::Result<AgentRuntimeSett
     Ok(value)
 }
 
+pub fn configured_runtime(
+    home: &HomeLayout,
+    settings: &AgentRuntimeSettings,
+) -> io::Result<ActorRuntime> {
+    if !settings.uses_profile() {
+        return Ok(settings.runtime);
+    }
+    ProfileStore::configured_runtime(
+        home,
+        &settings.profile_id,
+        &settings.profile_scope,
+        &settings.profile_owner,
+    )?
+    .ok_or_else(|| missing_profile(&settings.profile_id))
+}
+
+fn missing_profile(profile_id: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("Runtime Profile not found: {profile_id}"),
+    )
+}
+
 pub fn resolve(
     home: &HomeLayout,
     settings: &AgentRuntimeSettings,
     custom_environment: &BTreeMap<String, String>,
 ) -> io::Result<ResolvedAgentRuntime> {
     let settings = normalize(settings.clone())?;
+    configured_runtime(home, &settings)?.require_active()?;
     let mut resolved = if settings.uses_profile() {
         let profile = ProfileStore::new(home.clone())?
             .runtime_ref(
@@ -214,12 +237,7 @@ pub fn resolve(
                 &settings.profile_scope,
                 &settings.profile_owner,
             )?
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("Runtime Profile not found: {}", settings.profile_id),
-                )
-            })?;
+            .ok_or_else(|| missing_profile(&settings.profile_id))?;
         ResolvedAgentRuntime {
             runtime: profile.runtime,
             runtime_mode: profile.runtime_mode,
@@ -234,6 +252,7 @@ pub fn resolve(
             environment: custom_environment.clone(),
         }
     };
+    resolved.runtime.require_active()?;
     resolved
         .runtime_mode
         .validate(resolved.runtime)

@@ -123,6 +123,8 @@ impl CodexVoiceSessions {
                 "Wait for or cancel the current Voice Analyst investigation before starting a new Analyst session"
             );
         }
+        let settings = cccc_core::codex_voice_settings::load(home)?;
+        cccc_core::codex_voice_settings::configured_runtime(home, &settings)?.require_active()?;
         // Reserve the owner before releasing the state lock. Once admitted,
         // finish the reset even if the HTTP caller disconnects; its outcome
         // may then be unknown to that caller, but it must not spawn twice.
@@ -152,7 +154,9 @@ impl CodexVoiceSessions {
             let replacement = Arc::new(persistence::launch_fresh_analyst(&home, String::new())
                 .await
                 .map_err(|error| {
-                    if start_error::authentication_refused(&error).is_some() {
+                    if start_error::authentication_refused(&error).is_some()
+                        || start_error::retired_runtime(&error).is_some()
+                    {
                         // Both the old owner and the rejected startup are gone.
                         // Keep the saved session for retry after configuring the provider.
                         sessions.cancel_prepared_restart();

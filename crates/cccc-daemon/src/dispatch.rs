@@ -325,6 +325,12 @@ impl OpError {
     }
 }
 
+impl From<cccc_contracts::RetiredRuntime> for OpError {
+    fn from(error: cccc_contracts::RetiredRuntime) -> Self {
+        Self::new(cccc_contracts::RetiredRuntime::CODE, error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{dispatch, first_non_blank_arg};

@@ -43,8 +43,9 @@ async fn runtime_endpoint_returns_frontend_availability_contract() {
             && runtime["display_name"] == "Pi"
             && runtime["recommended_command"] == "pi"
     }));
+    assert!(runtimes.iter().all(|runtime| runtime["name"] != "cursor"));
     for name in [
-        "auggie", "copilot", "devin", "cursor", "kimi", "kiro", "hermes", "droid",
+        "auggie", "copilot", "devin", "kimi", "kiro", "hermes", "droid",
     ] {
         let runtime = runtimes
             .iter()

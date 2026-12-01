@@ -24,7 +24,8 @@ export function codexVoiceCallStatus(
       controller.readiness &&
       (!controller.readiness.realtime_credentials_available ||
         controller.readiness.realtime_runtime_available === false ||
-        !controller.readiness.analyst_runtime_available),
+        !controller.readiness.analyst_runtime_available ||
+        controller.readiness.runtime_retired === true),
     );
   const labelKey = controller.externalCall
     ? "codexVoiceActiveElsewhere"
@@ -57,6 +58,7 @@ export function codexVoiceAnalystReadinessProblem(
   t: (key: string, options?: Record<string, unknown>) => string,
   readiness: CodexVoiceReadiness | null,
 ): string {
+  if (readiness?.runtime_retired) return t("common:daemonErrors.runtime_retired");
   if (!readiness || readiness.analyst_runtime_available) return "";
   return readiness.analyst_runtime_setup_required
     ? t("codexVoiceAntigravityAcpSetupRequired")

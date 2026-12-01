@@ -489,6 +489,10 @@ data: {
   does not authorize automatic retry.
 - A concurrent claimant that observes `claimed` MUST treat the delivery as in
   progress; it MUST NOT reinterpret or retry the active attempt.
+- A retired runtime cannot take a new delivery. The daemon MUST leave the
+  source's recipient and delivery history intact. It MUST skip automatic
+  delivery and refuse explicit delivery before claiming the work, allowing it
+  to be delivered after the member switches to an available runtime.
 - During daemon startup, a latest `claimed` state left by the previous daemon
   process MUST be settled to `ambiguous` before runtime recovery begins.
 - `accepted` means the runtime adapter accepted the payload (queue, PTY,

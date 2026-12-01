@@ -101,7 +101,10 @@ fn restore_group(home: &HomeLayout, store: &GroupStore, group_id: &str) -> Resul
                 continue;
             }
         };
-        if !should_restore_actor(group.state, &actor) {
+        if !should_restore_actor(group.state, &actor)
+            || actor_runtime::retirement(home, &group.group_id, &actor)
+                .is_ok_and(|state| state.is_some())
+        {
             continue;
         }
         if deepseek_restore_blocked(home, &group, &actor) {

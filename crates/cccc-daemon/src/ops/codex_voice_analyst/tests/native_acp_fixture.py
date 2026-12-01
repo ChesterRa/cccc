@@ -84,16 +84,7 @@ for line in sys.stdin:
             "_meta": {"isReplay": True}, "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "REPLAY"}}}})
         emit({"method": "session/update", "params": {"sessionId": "wrong-session",
             "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "FOREIGN"}}}})
-        if "QUESTION" in text or "PLAN" in text:
-            pending_permission = "interaction-opaque-id"
-            if "QUESTION" in text:
-                emit({"id": pending_permission, "method": "cursor/ask_question", "params": {
-                    "toolCallId": "call-question", "title": "Choose a fixture", "questions": [
-                        {"id": "q1", "prompt": "First?", "options": [{"id": "a", "label": "Alpha"}, {"id": "b", "label": "Beta"}]},
-                        {"id": "q2", "prompt": "Second?", "allowMultiple": True, "options": [{"id": "c", "label": "Charlie"}, {"id": "d", "label": "Delta"}]}]}})
-            else:
-                emit({"id": pending_permission, "method": "cursor/create_plan", "params": {"toolCallId": "call-plan", "name": "Fixture plan", "overview": "Offline only", "plan": "1. Inspect fixture\n2. Finish", "todos": []}})
-        elif "PERMISSION" in text:
+        if "PERMISSION" in text:
             pending_permission = "permission-opaque-id"
             emit({"id": pending_permission, "method": "session/request_permission", "params": {
                 "sessionId": session_id,

@@ -1,4 +1,4 @@
-use cccc_contracts::Actor;
+use cccc_contracts::{Actor, ActorRuntime};
 use cccc_core::HomeLayout;
 use cccc_core::profiles::{ProfileStore, RuntimeProfileConfig};
 use serde_json::Value;
@@ -37,6 +37,24 @@ pub fn resolve(home: &HomeLayout, actor: &Actor) -> Result<Actor, OpError> {
     };
     resolved.normalize_runtime_constraints();
     Ok(resolved)
+}
+
+/// Read the next Runtime without reading Profile secrets or normalizing a launch.
+pub(crate) fn configured_runtime(
+    home: &HomeLayout,
+    actor: &Actor,
+) -> Result<ActorRuntime, OpError> {
+    if actor.profile_id.is_empty() || !actor.external_session_id.is_empty() {
+        return Ok(actor.runtime);
+    }
+    ProfileStore::configured_runtime(
+        home,
+        &actor.profile_id,
+        &actor.profile_scope,
+        &actor.profile_owner,
+    )
+    .map_err(OpError::io)?
+    .ok_or_else(|| OpError::new("profile_not_found", "profile not found"))
 }
 
 pub fn profile_secrets(

@@ -91,6 +91,7 @@ export type ChetStartProblem =
   | { code: "hermes_setup_required" }
   | { code: "qoder_login_required" | "vibe_credentials_required" }
   | { code: "start_timeout" }
+  | { code: "runtime_retired" }
   | { code: "start_failed" };
 
 function startProblem(value: unknown): ChetStartProblem | null | undefined {
@@ -108,6 +109,8 @@ function startProblem(value: unknown): ChetStartProblem | null | undefined {
       return { code: value.code };
     case "start_timeout":
       return { code: "start_timeout" };
+    case "runtime_retired":
+      return { code: "runtime_retired" };
     case "start_failed":
       return { code: "start_failed" };
     default:

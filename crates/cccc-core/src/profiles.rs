@@ -119,10 +119,18 @@ impl ProfileStore {
         scope: &str,
         owner_id: &str,
     ) -> io::Result<Option<Value>> {
+        Self::read_ref(&self.load()?, profile_id, scope, owner_id)
+    }
+
+    fn read_ref(
+        doc: &ProfileDoc,
+        profile_id: &str,
+        scope: &str,
+        owner_id: &str,
+    ) -> io::Result<Option<Value>> {
         validate_profile_ref(profile_id, scope, owner_id)?;
         let key =
             serde_json::to_string(&(scope, owner_id, profile_id)).map_err(io::Error::other)?;
-        let doc = self.load()?;
         Ok(doc
             .profiles
             .get(&key)
@@ -162,6 +170,24 @@ impl ProfileStore {
             revision: profile["revision"].as_u64().unwrap_or(0),
             environment,
         }))
+    }
+
+    /// Read the configured Runtime without migrating or opening private environment files.
+    pub fn configured_runtime(
+        home: &HomeLayout,
+        profile_id: &str,
+        scope: &str,
+        owner_id: &str,
+    ) -> io::Result<Option<ActorRuntime>> {
+        let store = Self { home: home.clone() };
+        let mut doc = store.load()?;
+        if !store.migration_marker().exists() {
+            store.merge_legacy_profiles(&mut doc)?;
+        }
+        Self::read_ref(&doc, profile_id, scope, owner_id)?
+            .as_ref()
+            .map(parse_profile_runtime)
+            .transpose()
     }
 
     pub fn upsert(
@@ -224,6 +250,9 @@ impl ProfileStore {
         profile.insert("owner_id".into(), json!(owner_id));
         profile.entry("runtime").or_insert_with(|| json!("codex"));
         let runtime = parse_profile_runtime(&Value::Object(profile.clone()))?;
+        if current.and_then(|profile| parse_profile_runtime(profile).ok()) != Some(runtime) {
+            runtime.require_active()?;
+        }
         let runtime_mode: RuntimeMode = parse_profile_field(
             &Value::Object(profile.clone()),
             "runtime_mode",
@@ -514,11 +543,33 @@ impl ProfileStore {
         }
     }
 
-    fn migrate_legacy_env(&self) -> io::Result<()> {
-        let marker = self
-            .home
+    fn migration_marker(&self) -> std::path::PathBuf {
+        self.home
             .root()
-            .join("state/actor_profiles/.rust-profiles-migrated-v1");
+            .join("state/actor_profiles/.rust-profiles-migrated-v1")
+    }
+
+    fn merge_legacy_profiles(&self, profiles: &mut ProfileDoc) -> io::Result<bool> {
+        let mut changed = false;
+        let path = self.home.root().join("profiles.json");
+        if path.exists() {
+            let legacy: ProfileDoc = read_json(&path)?;
+            for (key, profile) in legacy.profiles {
+                if find_profile(&profiles.profiles, profile["id"].as_str().unwrap_or(&key))
+                    .is_none()
+                {
+                    profiles
+                        .profiles
+                        .insert(profile_storage_key(&profile), profile);
+                    changed = true;
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    fn migrate_legacy_env(&self) -> io::Result<()> {
+        let marker = self.migration_marker();
         with_exclusive_lock(
             &self
                 .home
@@ -528,22 +579,7 @@ impl ProfileStore {
                 let mut profiles = self.load()?;
                 let mut changed = false;
                 if !marker.exists() {
-                    let legacy_profiles = self.home.root().join("profiles.json");
-                    if legacy_profiles.exists() {
-                        let legacy: ProfileDoc = read_json(&legacy_profiles)?;
-                        for (key, profile) in legacy.profiles {
-                            if find_profile(
-                                &profiles.profiles,
-                                profile["id"].as_str().unwrap_or(&key),
-                            )
-                            .is_none()
-                            {
-                                let storage_key = profile_storage_key(&profile);
-                                profiles.profiles.insert(storage_key, profile);
-                                changed = true;
-                            }
-                        }
-                    }
+                    changed = self.merge_legacy_profiles(&mut profiles)?;
                     let legacy_secrets = self.home.root().join("profile-secrets.json");
                     if legacy_secrets.exists() {
                         let secrets: SecretDoc = read_json(&legacy_secrets)?;

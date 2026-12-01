@@ -32,6 +32,7 @@ impl AnalystSession {
         cancellation: tokio::sync::watch::Receiver<bool>,
         task_token: &str,
     ) -> io::Result<Self> {
+        config.runtime.require_active()?;
         if !cccc_core::voice_secretary_settings::supports_runtime(
             config.runtime,
             config.runtime_mode,
@@ -113,7 +114,6 @@ impl AnalystSession {
                 }
                 ActorRuntime::Copilot
                 | ActorRuntime::Devin
-                | ActorRuntime::Cursor
                 | ActorRuntime::Auggie
                 | ActorRuntime::Kimi
                 | ActorRuntime::Kiro

@@ -27,7 +27,7 @@ import {
   type VoiceSecretaryCaptureMode,
 } from "./LazyVoiceSecretaryComposerControl";
 import { SlashCommandMenu } from "./SlashCommandMenu";
-import { useGroupStore } from "../../stores";
+import { useGroupStore, useModalStore } from "../../stores";
 import { getChatSession, useUIStore } from "../../stores/useUIStore";
 import {
   filterSlashCommands,
@@ -983,6 +983,19 @@ export function ChatComposer({
   );
   const visibleUnavailableRecipients =
     selectedGroupActorsHydrating || recipientActorsBusy ? [] : unavailableRecipients;
+  // Delivery to a member on a retired runtime is on hold; say so where the recipients are
+  // chosen, with the way to switch. With no recipient chosen, the message goes to the Foreman.
+  const retiredRecipients = useMemo(() => {
+    if (destGroupId && destGroupId !== selectedGroupId) return [];
+    const toForeman = toTokens.length === 0 || toTokens.includes("@foreman");
+    return actors.filter(
+      (actor) =>
+        actor.runtime_retired === true &&
+        (toTokens.includes(actor.id) ||
+          toTokens.includes("@all") ||
+          (actor.role === "foreman" ? toForeman : toTokens.includes("@peers"))),
+    );
+  }, [actors, destGroupId, selectedGroupId, toTokens]);
   const recipientTitles = [
     ...visibleUnavailableRecipients.map((name) => t("unavailableRecipient", { name })),
     ...toTokens.map((token) => actors.find((actor) => actor.id === token)?.title || token),
@@ -1195,6 +1208,25 @@ export function ChatComposer({
               onToggleRecipient={onToggleRecipient}
               onClearRecipients={onClearRecipients}
             />
+            {retiredRecipients.length > 0 ? (
+              <p
+                data-composer-retired-recipients
+                className="flex flex-wrap items-center gap-x-2 px-3 pb-1 text-xs text-[var(--color-text-secondary)]"
+              >
+                <span>
+                  {t("retiredRecipients", {
+                    names: retiredRecipients.map((actor) => actor.title || actor.id).join(", "),
+                  })}
+                </span>
+                <button
+                  type="button"
+                  className="font-medium text-[var(--color-text-primary)] underline underline-offset-2"
+                  onClick={() => useModalStore.getState().openActorEditor(retiredRecipients[0])}
+                >
+                  {t("retiredRecipientsAction")}
+                </button>
+              </p>
+            ) : null}
             {replyRecipientsBlocked ? (
               <p
                 data-composer-send-blocked

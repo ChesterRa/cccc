@@ -462,7 +462,7 @@ fn kept_agents_are_reattached_only_with_the_same_launch_and_holder() {
         ],
         &[],
     );
-    let found = reconcile(&kept, Some(&now), &Reconciled::default());
+    let found = reconcile(&kept, Some(&now), &Reconciled::default(), &[]);
     assert_eq!(actors(&found.reattached), ["same"]);
     assert_eq!(actors(&found.restarted), ["relaunched"]);
     // An agent started again is recorded with the launch now running.
@@ -475,7 +475,7 @@ fn kept_agents_are_reattached_only_with_the_same_launch_and_holder() {
     assert!(!found.settled);
 
     // A later look whose holder does not answer keeps what was proven.
-    let later = reconcile(&kept, Some(&observed(Vec::new(), &["o1"])), &found);
+    let later = reconcile(&kept, Some(&observed(Vec::new(), &["o1"])), &found, &[]);
     assert_eq!(later.reattached, found.reattached);
     assert_eq!(later.restarted, found.restarted);
     assert!(later.not_back.is_empty());
@@ -486,11 +486,11 @@ fn kept_agents_are_reattached_only_with_the_same_launch_and_holder() {
 
     // An agent no holder answered for may still run.
     let empty = Reconciled::default();
-    let found = reconcile(&kept, Some(&observed(Vec::new(), &["o1"])), &empty);
+    let found = reconcile(&kept, Some(&observed(Vec::new(), &["o1"])), &empty, &[]);
     assert!(found.not_back.is_empty());
     assert_eq!(found.unconfirmed.len(), 6);
     // Nothing observed at all: nothing is known.
-    let found = reconcile(&kept, None, &empty);
+    let found = reconcile(&kept, None, &empty, &[]);
     assert!(found.reattached.is_empty() && found.not_back.is_empty());
     assert_eq!(found.unconfirmed.len(), 6);
 }
@@ -513,7 +513,7 @@ fn stopped_agents_count_as_restarted_only_with_a_new_launch() {
         ],
         &[],
     );
-    let found = reconcile(&stopped, Some(&now), &Reconciled::default());
+    let found = reconcile(&stopped, Some(&now), &Reconciled::default(), &[]);
     assert!(found.reattached.is_empty());
     assert_eq!(actors(&found.restarted), ["new"]);
     // The daemon starts agents again in the background, one by one: one not
@@ -530,7 +530,29 @@ fn stopped_agents_count_as_restarted_only_with_a_new_launch() {
         ],
         &[],
     );
-    assert!(reconcile(&stopped, Some(&all_back), &Reconciled::default()).settled);
+    assert!(reconcile(&stopped, Some(&all_back), &Reconciled::default(), &[]).settled);
+}
+
+#[test]
+fn update_reports_a_stopped_retired_member_only_after_confirming_absence() {
+    let retired = agent("old", Some("g1"), Some("o1"));
+    let stopped = receipt(ShutdownMode::Stop, vec![retired.clone()], Vec::new());
+    let complete = observed(Vec::new(), &[]);
+    let find = |sample| {
+        reconcile(
+            &stopped,
+            Some(sample),
+            &Reconciled::default(),
+            std::slice::from_ref(&retired),
+        )
+    };
+    let absent = find(&complete);
+    assert!(absent.settled);
+    assert_eq!(actors(&absent.not_back), ["old"]);
+    assert!(absent.restarted.is_empty());
+    let unreadable = find(&observed(Vec::new(), &["o1"]));
+    assert!(!unreadable.settled);
+    assert_eq!(actors(&unreadable.unconfirmed), ["old"]);
 }
 
 #[test]

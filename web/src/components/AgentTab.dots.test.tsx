@@ -297,6 +297,9 @@ it("shows a terminal's startup wait only after the delay and releases that termi
   expect(mocks.refresh).toHaveBeenCalledWith("g_startup");
   expect(mocks.error).not.toHaveBeenCalled();
   expect(mocks.launch).not.toHaveBeenCalled();
+  // A retired runtime takes no new work, so CCCC offers no release into it.
+  await render(true, { ...waiting, runtime_retired: true }, "g_startup", false, false);
+  expect(host.querySelector("[data-runtime-confirmation]")).toBeNull();
   // A read-only viewer sees the state but gets no control.
   await render(true, waiting, "g_startup", true, false);
   expect(host.querySelector("[data-runtime-confirmation]")).toBeNull();
@@ -307,10 +310,27 @@ it("shows a terminal's startup wait only after the delay and releases that termi
   expect(host.textContent).not.toContain("runtimeStartupInputPending");
 });
 
+it("explains a retired runtime above a stopped ACP member's history", async () => {
+  const retired: Actor = {
+    id: "old",
+    title: "Old",
+    runtime: "cursor",
+    runtime_mode: "acp",
+    runner_effective: "headless",
+    enabled: true,
+    running: false,
+    runtime_retired: true,
+  };
+  await render(false, retired, "g_retired");
+  const notice = host.querySelector('[data-settings-notice="warning"]');
+  expect(notice?.textContent).toContain("runtime_retired");
+  expect(notice?.getAttribute("role")).toBe("status");
+});
+
 it("reports a replaced terminal instead of releasing input into it", async () => {
   const waiting: Actor = {
-    id: "cursor",
-    runtime: "cursor",
+    id: "kimi",
+    runtime: "kimi",
     runner_effective: "pty",
     running: true,
     runtime_state_source: "terminal",

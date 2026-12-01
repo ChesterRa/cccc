@@ -32,8 +32,6 @@ async fn normalized_interactions_settle_tasks_and_release_the_shared_lane() {
     }
     for (runtime, program, marker) in [
         (ActorRuntime::Copilot, "copilot", "INTERACTION_PERMISSION"),
-        (ActorRuntime::Cursor, "cursor-agent", "INTERACTION_QUESTION"),
-        (ActorRuntime::Cursor, "cursor-agent", "INTERACTION_PLAN"),
         (ActorRuntime::Antigravity, "agy", "INTERACTION_PERMISSION"),
         (ActorRuntime::Copilot, "copilot", "INTERACTION_DENIED"),
     ] {
@@ -62,8 +60,6 @@ async fn normalized_interactions_settle_tasks_and_release_the_shared_lane() {
         };
         if marker == "INTERACTION_DENIED" {
             command.push("--allow-all".into());
-        } else if marker == "INTERACTION_PLAN" {
-            command.push("--force".into());
         }
         let profiles = ProfileStore::new(home.clone()).expect("profiles");
         let profile = profiles
@@ -163,20 +159,6 @@ async fn normalized_interactions_settle_tasks_and_release_the_shared_lane() {
         );
         let persisted = serde_json::to_string(&settled).expect("task");
         assert!(!persisted.contains("fixture-approval-secret"));
-        if marker == "INTERACTION_QUESTION" {
-            assert!(
-                receipt.output["reply_text"]
-                    .as_str()
-                    .expect("question")
-                    .contains("Which date should I use?")
-            );
-            assert!(
-                receipt.output["reply_text"]
-                    .as_str()
-                    .expect("redacted question")
-                    .contains("[redacted]")
-            );
-        }
         let evidence: Value =
             cccc_core::fs::read_json(&events.join(ask_id)).expect("process receipt");
         assert!(
@@ -212,32 +194,6 @@ async fn normalized_interactions_settle_tasks_and_release_the_shared_lane() {
                 .expect("no automatic retry")
                 .is_none()
         );
-        if marker == "INTERACTION_QUESTION" {
-            let retried = client
-                .call(&DaemonRequest {
-                    v: 1,
-                    op: "voice_secretary_task_retry".into(),
-                    args: json!({"group_id":a,"task_id":ask_id,"followup":"Use January 10."})
-                        .as_object()
-                        .expect("args")
-                        .clone(),
-                })
-                .await
-                .expect("followup");
-            assert!(retried.ok);
-            let successor = retried.result["task"]["task_id"]
-                .as_str()
-                .expect("successor");
-            wait_until(|| {
-                jobs.load(successor)
-                    .is_ok_and(|t| t.phase == SecretaryTaskPhase::Done && t.cleanup_confirmed)
-            })
-            .await;
-            assert_eq!(
-                jobs.load(successor).expect("retry target").target,
-                settled.target
-            );
-        }
         client
             .call(&DaemonRequest {
                 v: 1,

@@ -1,10 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import i18n from "../i18n";
 import { useUIStore } from "../stores";
-import {
-  noticeGroupSessionsReplaced,
-  noticeRuntimeSessionReplaced,
-} from "./runtimeSessionReplacedNotice";
+import { noticeGroupStart, noticeRuntimeSessionReplaced } from "./runtimeSessionReplacedNotice";
 
 const uiBefore = useUIStore.getState();
 
@@ -50,7 +47,7 @@ it("names each member a Group start replaced, in one notice, and stays silent ot
   await i18n.changeLanguage("en");
   const nameOf = (actorId: string) => (actorId === "rev" ? "Reviewer" : actorId);
 
-  noticeGroupSessionsReplaced(nameOf, {
+  noticeGroupStart(nameOf, {
     group: {},
     runtime_sessions_replaced: [
       { actor_id: "rev", at: "2026-11-21T10:00:00Z", reasons: ["model"] },
@@ -66,8 +63,28 @@ it("names each member a Group start replaced, in one notice, and stays silent ot
   expect(message).toContain("impl started a new conversation");
   expect(message).not.toContain(i18n.t("actors:runtimeSessionReplacedReason.command"));
 
-  noticeGroupSessionsReplaced(nameOf, { group: {} });
-  noticeGroupSessionsReplaced(nameOf, { runtime_sessions_replaced: [] });
-  noticeGroupSessionsReplaced(nameOf, undefined);
+  noticeGroupStart(nameOf, { group: {} });
+  noticeGroupStart(nameOf, { runtime_sessions_replaced: [] });
+  noticeGroupStart(nameOf, undefined);
+  expect(notice).toHaveBeenCalledTimes(1);
+});
+
+it("reports members skipped on a retired runtime in the same notice as replaced sessions", async () => {
+  const notice = vi.fn();
+  useUIStore.setState({ showNotice: notice });
+  await i18n.changeLanguage("en");
+  const nameOf = (actorId: string) => (actorId === "old" ? "Old Lead" : actorId);
+
+  noticeGroupStart(nameOf, {
+    skipped_retired_actor_ids: ["old", 7],
+    runtime_sessions_replaced: [{ actor_id: "rev", at: "2026-12-01T03:00:00Z", reasons: [] }],
+  });
+
+  expect(notice).toHaveBeenCalledTimes(1);
+  const message = notice.mock.calls[0][0].message as string;
+  expect(message).toContain(i18n.t("layout:groupRun.retiredSkipped", { names: "Old Lead" }));
+  expect(message).toContain("rev started a new conversation");
+
+  noticeGroupStart(nameOf, { skipped_retired_actor_ids: [] });
   expect(notice).toHaveBeenCalledTimes(1);
 });

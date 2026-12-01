@@ -26,7 +26,6 @@ async fn live_native_acp_actor_and_voice() {
     let runtime = match name.as_str() {
         "copilot" => ActorRuntime::Copilot,
         "devin" => ActorRuntime::Devin,
-        "cursor" => ActorRuntime::Cursor,
         _ => panic!("unsupported probe Runtime"),
     };
     let root = PathBuf::from(std::env::var("CCCC_NATIVE_ACP_LIVE_ROOT").expect("isolated root"));

@@ -463,7 +463,6 @@ mod tests {
             cccc_contracts::ActorRuntime::Kimi,
             cccc_contracts::ActorRuntime::Copilot,
             cccc_contracts::ActorRuntime::Devin,
-            cccc_contracts::ActorRuntime::Cursor,
         ] {
             let (_temp, home, group_id, _cwd) = fixture();
             let store = GroupStore::new(home.clone()).expect("store");

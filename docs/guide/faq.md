@@ -156,7 +156,7 @@ before removing the executable:
      `kiro-cli mcp remove --name cccc --scope global`,
      `droid mcp remove cccc`, `amp mcp remove cccc`, `auggie mcp remove cccc`,
      `agy mcp remove cccc`.
-   - Cursor: the `cccc` server in `~/.cursor/mcp.json`. Kimi Code: the `cccc`
+   - Cursor (earlier versions): the `cccc` server in `~/.cursor/mcp.json`. Kimi Code: the `cccc`
      server in `~/.kimi-code/mcp.json` (or under `KIMI_CODE_HOME`).
      Grok: the `[mcp_servers.cccc]` table in `~/.grok/config.toml` (or under
      `GROK_HOME`). Cline: the `cccc` server in its
@@ -227,7 +227,6 @@ fails browser startup when Xvfb is missing instead of silently falling back to t
 - Cline CLI (`cline`)
 - Codex CLI (`codex`)
 - GitHub Copilot CLI (`copilot`)
-- Cursor CLI (`cursor-agent`)
 - DeepSeek Harness (`deepseek` / `dsh`, developer preview)
 - Devin CLI (`devin`)
 - Kiro CLI (`kiro-cli`)

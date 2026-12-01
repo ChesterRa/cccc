@@ -82,7 +82,10 @@ pub(crate) fn prepare_maintenance(
         observed.with_scope(|| {
             let eligible = actors::visible(&group)
                 .filter(|actor| {
-                    actor.enabled && actor_runtime_status::resolve(home, &group, actor).running
+                    actor.enabled
+                        && actor_runtime_status::resolve(home, &group, actor).running
+                        && super::actor_runtime::retirement(home, group_id, actor)
+                            .is_ok_and(|state| state.is_none())
                 })
                 .map(|actor| actor.id.clone())
                 .collect::<HashSet<_>>();
@@ -198,8 +201,11 @@ fn idle_actor_ids(
 /// permit of the send, which the tick also takes, so the two never both notify.
 pub fn notify_idle_mail_recipients(home: &HomeLayout, group: &GroupDoc, mail: &Event) {
     notify_idle_mail_recipients_with(home, group, mail, |actor| {
-        let ready =
-            || super::working_state::ready_for_mail_notice(home, &group.group_id, &actor.id);
+        let ready = || {
+            super::actor_runtime::retirement(home, &group.group_id, actor)
+                .is_ok_and(|state| state.is_none())
+                && super::working_state::ready_for_mail_notice(home, &group.group_id, &actor.id)
+        };
         if !crate::session_owner::enabled(home) {
             return ready();
         }

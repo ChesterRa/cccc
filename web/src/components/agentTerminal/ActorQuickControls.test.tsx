@@ -13,6 +13,7 @@ async function render(
   onRemove: () => void,
   pauseCcccAccess = false,
   onStop = vi.fn(),
+  retired = false,
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -26,10 +27,11 @@ async function render(
         readOnly={false}
         hasTerminal={!pauseCcccAccess}
         pauseCcccAccess={pauseCcccAccess}
+        retired={retired}
         writable
         connected
         connectionFailed={false}
-        canStartNewSession={false}
+        canStartNewSession={retired}
         unreadCount={0}
         onInterrupt={vi.fn()}
         onLaunch={vi.fn()}
@@ -88,6 +90,29 @@ describe("ActorQuickControls", () => {
     expect(onStop).toHaveBeenCalledOnce();
     await act(async () => root.unmount());
     host.remove();
+  });
+  it("offers no start, restart or new session on a retired runtime, but keeps Stop", async () => {
+    const stopped = await render(false, vi.fn(), false, vi.fn(), true);
+    expect(stopped.host.querySelector('button[aria-label="launchAgentLabel"]')).toBeNull();
+    let labels = [...document.querySelectorAll("button")].map((button) => button.textContent);
+    expect(labels).not.toContain("launchAgentLabel");
+    expect(labels).not.toContain("newSession");
+    expect(labels).toContain("editAgentConfig");
+    await act(async () => stopped.root.unmount());
+    stopped.host.remove();
+    document.body.innerHTML = "";
+    const onStop = vi.fn();
+    const running = await render(true, vi.fn(), false, onStop, true);
+    labels = [...document.querySelectorAll("button")].map((button) => button.textContent);
+    expect(labels).not.toContain("relaunch");
+    expect(labels).not.toContain("newSession");
+    const stop = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "quitAgent",
+    )!;
+    await act(async () => stop.click());
+    expect(onStop).toHaveBeenCalledOnce();
+    await act(async () => running.root.unmount());
+    running.host.remove();
   });
   it("describes starting a paused Dot as resuming CCCC access in both compact entries", async () => {
     const { root, host } = await render(false, vi.fn(), true);

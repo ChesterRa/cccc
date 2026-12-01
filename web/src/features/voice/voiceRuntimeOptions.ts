@@ -11,7 +11,6 @@ export const structuredVoiceRuntimes = [
   "antigravity",
   "copilot",
   "devin",
-  "cursor",
   "kimi",
   "auggie",
   "kiro",

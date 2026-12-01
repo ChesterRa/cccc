@@ -1,5 +1,5 @@
 use crate::session_owner::runtime as cccc_runtime;
-use cccc_contracts::{Actor, ActorRuntime, RunnerKind};
+use cccc_contracts::{Actor, ActorRuntime, RetiredRuntime, RunnerKind};
 use cccc_core::{GroupDoc, GroupStore, HomeLayout};
 use cccc_runtime::{LaunchSpec, SessionStatus};
 use std::path::PathBuf;
@@ -44,6 +44,26 @@ pub(crate) const CLAUDE_RESUME_FAILED: &str = "claude_resume_failed";
 pub(crate) const RUNTIME_RESUME_FAILED: &str = "runtime_resume_failed";
 pub(crate) const RUNTIME_CONFIRMATION_PAUSED: &str = "runtime_confirmation_paused";
 
+/// This is a read of next-launch settings and any process the user retained.
+/// A missing Profile can still be shown with its last stored runtime.
+pub(super) fn retirement(
+    home: &HomeLayout,
+    group_id: &str,
+    actor: &Actor,
+) -> std::io::Result<Option<RetiredRuntime>> {
+    let configured = actor_profile_runtime::configured_runtime(home, actor)
+        .unwrap_or(actor.runtime)
+        .require_active()
+        .err();
+    if configured.is_some() || !actor.external_session_id.is_empty() {
+        return Ok(configured);
+    }
+    Ok(
+        owner::retained_runtime(group_id, actor)?
+            .and_then(|runtime| runtime.require_active().err()),
+    )
+}
+
 pub fn apply(
     home: &HomeLayout,
     group: &GroupDoc,
@@ -68,6 +88,13 @@ pub(super) fn apply_with_stop_target(
     if !stored_actor.external_session_id.is_empty() {
         return apply_resolved(home, group, stored_actor, kind);
     }
+    let next_actor = if kind == "actor.stop" {
+        None
+    } else {
+        let actor = actor_profile_runtime::resolve(home, stored_actor)?;
+        actor.runtime.require_active()?;
+        Some(actor)
+    };
     // Configuration may already name a different backend. Lifecycle ownership
     // comes from the registries, not from the next launch configuration.
     if matches!(kind, "actor.stop" | "actor.restart" | "actor.new_session") {
@@ -85,14 +112,14 @@ pub(super) fn apply_with_stop_target(
         )
         .map_err(OpError::io)?;
     }
-    if kind == "actor.stop" {
+    if let Some(actor) = next_actor {
+        apply_resolved(home, group, &actor, kind)
+    } else {
         if let Some(target) = target {
             return target.stop().map_err(OpError::io);
         }
-        return stop_registered(group, actor_id);
+        stop_registered(group, actor_id)
     }
-    let actor = actor_profile_runtime::resolve(home, stored_actor)?;
-    apply_resolved(home, group, &actor, kind)
 }
 
 pub(super) fn require_owner_observation(
@@ -115,12 +142,21 @@ pub(super) fn apply_resolved(
     actor: &Actor,
     kind: &str,
 ) -> Result<Option<SessionStatus>, OpError> {
+    if kind != "actor.stop" {
+        actor.runtime.require_active()?;
+    }
     if !actor.external_session_id.is_empty() {
         let result = external_lifecycle(kind)?;
         if matches!(kind, "actor.start" | "actor.restore") {
             super::capabilities::apply_native_foreman_startup_baseline(home, group, actor);
         }
         return Ok(result);
+    }
+    if matches!(kind, "actor.start" | "actor.restore")
+        && let Some(runtime) =
+            owner::retained_runtime(&group.group_id, actor).map_err(OpError::io)?
+    {
+        runtime.require_active()?;
     }
     let actor_id = &actor.id;
     // Recheck at execution in case an owner became unavailable after the caller's preflight.
@@ -467,15 +503,35 @@ pub fn is_structured(actor: &Actor) -> bool {
         && (actor.runner == RunnerKind::Headless || actor.runtime.is_web_model())
 }
 
-pub fn start_group(home: &HomeLayout, group: &GroupDoc) -> Result<Vec<SessionStatus>, OpError> {
+pub fn start_group(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    retry_confirmation: bool,
+) -> Result<(Vec<SessionStatus>, Vec<String>), OpError> {
     let mut statuses = Vec::new();
-    let mut started_actor_ids = Vec::new();
-    for actor in group.actors.iter().filter(|actor| actor.enabled) {
-        // Held until its own retry. Skipped before anything of it is read, so
-        // nothing about this member can stop the rest of the Group.
-        if cccc_core::runtime_switches::has_pending(group, &actor.id) {
-            continue;
+    let (retired, eligible): (Vec<_>, Vec<_>) = crate::session_owner::read_scope(|| {
+        group
+            .actors
+            .iter()
+            .filter(|actor| {
+                actor.enabled && !cccc_core::runtime_switches::has_pending(group, &actor.id)
+            })
+            .partition(|actor| {
+                retirement(home, &group.group_id, actor).is_ok_and(|state| state.is_some())
+            })
+    });
+    let mut skipped_retired: Vec<_> = retired.into_iter().map(|actor| actor.id.clone()).collect();
+    if retry_confirmation {
+        for actor in &eligible {
+            if !actor_is_running(group, actor) && !hermes_setup_open(home, &group.group_id, actor)?
+            {
+                super::local_headless::retry_confirmation(&group.group_id, &actor.id)
+                    .map_err(OpError::io)?;
+            }
         }
+    }
+    let mut started_actor_ids = Vec::new();
+    for actor in eligible {
         let was_running = actor_is_running(group, actor);
         match apply(home, group, &actor.id, "actor.start") {
             Ok(status) => {
@@ -485,6 +541,9 @@ pub fn start_group(home: &HomeLayout, group: &GroupDoc) -> Result<Vec<SessionSta
                 if let Some(status) = status {
                     statuses.push(status);
                 }
+            }
+            Err(error) if error.code == RetiredRuntime::CODE => {
+                skipped_retired.push(actor.id.clone());
             }
             Err(error)
                 if error.code == RUNTIME_CONFIRMATION_PAUSED
@@ -517,7 +576,7 @@ pub fn start_group(home: &HomeLayout, group: &GroupDoc) -> Result<Vec<SessionSta
             }
         }
     }
-    Ok(statuses)
+    Ok((statuses, skipped_retired))
 }
 
 pub(super) fn actor_is_running(group: &GroupDoc, actor: &Actor) -> bool {

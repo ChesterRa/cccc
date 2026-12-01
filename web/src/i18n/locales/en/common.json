@@ -66,6 +66,7 @@
     "actor_browser_busy": "The browser is delivering work. Wait for it to finish, then try again ({{code}}).",
     "actor_switch_pending": "Finish the previous switch first. Refresh the page, then choose Retry completion on the member ({{code}}).",
     "qoder_login_required": "Sign in to Qoder on the machine running CCCC with qoder login (or qodercli login if you use that executable), then try again.",
-    "vibe_credentials_required": "For the hosted Mistral provider, run vibe-acp --setup on the machine running CCCC or set MISTRAL_API_KEY in Vibe’s environment. Then try again."
+    "vibe_credentials_required": "For the hosted Mistral provider, run vibe-acp --setup on the machine running CCCC or set MISTRAL_API_KEY in Vibe’s environment. Then try again.",
+    "runtime_retired": "Cursor CLI has been retired: it merged into Grok Build, and CCCC no longer starts it. Choose another runtime, such as Grok Build, in Settings."
   }
 }

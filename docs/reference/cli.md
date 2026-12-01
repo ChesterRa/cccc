@@ -550,7 +550,6 @@ cccc setup                         # List how each runtime gets CCCC's MCP; writ
 cccc setup --runtime claude        # Report CCCC-owned per-session MCP for Claude Code
 cccc setup --runtime codex         # Register `cccc` for Codex sessions you start yourself
 cccc setup --runtime copilot       # Register `cccc` for Copilot sessions you start yourself
-cccc setup --runtime cursor        # Configure native Cursor CLI MCP
 cccc setup --runtime devin         # Auto-configure for Devin CLI
 cccc setup --runtime kiro          # Auto-configure for Kiro CLI
 cccc setup --runtime kimi          # Configure native Kimi Code MCP

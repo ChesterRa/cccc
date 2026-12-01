@@ -154,6 +154,26 @@ pub(super) fn process_batch_tracked(
         Ok(target) => target,
         Err(_) => return BatchOutcome::Retry,
     };
+    let retired = || actor_runtime::retirement(&job.home, &current_group.group_id, &current_actor);
+    match target
+        .as_ref()
+        .map_or_else(retired, |target| target.observe(retired))
+    {
+        Ok(Some(_)) => {
+            jobs.retain(|job| {
+                if job.claimed || attempted.contains(&job.event.id) {
+                    true
+                } else {
+                    super::actor_delivery::release_in_flight(job);
+                    false
+                }
+            });
+            return_to_queue(jobs, attempted, "its runtime was retired");
+            return BatchOutcome::Delivered;
+        }
+        Ok(None) => {}
+        Err(_) => return BatchOutcome::Retry,
+    }
     if let Some(target) = &target
         && target
             .observe(|| {
@@ -194,7 +214,7 @@ pub(super) fn process_batch_tracked(
         owner.as_ref(),
     );
     if jobs.iter().any(|job| job.transport != transport) {
-        return_to_queue(jobs, attempted);
+        return_to_queue(jobs, attempted, "its owner stopped");
         refill_released_jobs(&job.home, &current_group, &current_actor);
         return BatchOutcome::Delivered;
     }
@@ -508,20 +528,20 @@ fn process_owned_pty_batch(
 /// The owner that took this work is gone. The next owner claims what was never
 /// written; a handoff that may have been written stays for review, like any other
 /// replaced owner's.
-fn return_to_queue(jobs: &mut Vec<DeliveryJob>, attempted: &HashSet<String>) {
+fn return_to_queue(jobs: &mut Vec<DeliveryJob>, attempted: &HashSet<String>, reason: &str) {
     for job in jobs.drain(..) {
         if attempted.contains(&job.event.id) {
             finish_job(
                 &job,
                 CompletedDelivery::Ambiguous(
-                    "its owner stopped while this delivery was being submitted".into(),
+                    format!("{reason} while this delivery was being submitted").into(),
                 ),
             );
         } else {
             finish_job(
                 &job,
                 CompletedDelivery::Unsubmitted(
-                    "its owner stopped before this delivery was submitted".into(),
+                    format!("{reason} before this delivery was submitted").into(),
                 ),
             );
         }
@@ -822,7 +842,7 @@ fn settle_deepseek_attempts(
             Ok(RetainedDelivery::Accepted(evidence)) => complete_job(&jobs.remove(0), evidence),
             Ok(RetainedDelivery::Unsubmitted) => {
                 attempted.remove(&job.event.id);
-                return_to_queue(jobs, attempted);
+                return_to_queue(jobs, attempted, "its owner stopped");
                 refill_released_jobs(home, group, actor);
                 return Some(BatchOutcome::Delivered);
             }

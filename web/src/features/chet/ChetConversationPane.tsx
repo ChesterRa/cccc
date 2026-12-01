@@ -80,6 +80,7 @@ export function ChetConversationPane({
         return t("chet.startHermesSetup");
       case "qoder_login_required":
       case "vibe_credentials_required":
+      case "runtime_retired":
         return t(`common:daemonErrors.${problem.code}`);
       case "start_timeout":
         return t("chet.startTimeout");

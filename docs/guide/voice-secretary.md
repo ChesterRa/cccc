@@ -43,7 +43,7 @@ do not block the Secretary, and viewing status does not retry failed work.
 Open **Settings → This instance → Voice → Voice Secretary** to select a Runtime
 directly or link a Runtime Profile, and manage recognition and document-processing defaults. Secretary supports the same
 structured runtimes as Chet: **Codex, Claude Code, Grok Build, OpenCode,
-Kilo**, and **Antigravity, GitHub Copilot, Devin and Cursor in ACP mode**. Native
+Kilo**, and **Antigravity, GitHub Copilot and Devin in ACP mode**. Native
 TUI Profiles are excluded. Tasks have distinct working copies and share one persistent execution session;
 native tools follow the Runtime permission model. CCCC binds its task MCP to the
 accepted target and checks document versions before committing working copies.
@@ -165,7 +165,7 @@ for missing Groups; actual state or cleanup errors still prevent Secretary start
 Tasks show saved inputs waiting for processing and uncommitted document sources.
 Status reminders highlight unresolved work. **Recent tasks** is ordered by creation
 time, newest first, matching each row's timestamp regardless of status. Blocking
-Runtime permission requests and Cursor questions/plans become **Needs information** tasks instead of
+Runtime permission requests become **Needs information** tasks instead of
 holding up other Groups. The Secretary does not approve them; it stops and cleans
 up that task process. Provide the missing information or adjust Runtime permissions,
 then use the ordinary task continuation. User cancellation retains

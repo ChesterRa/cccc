@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 use crate::AppState;
 use crate::api::{ApiError, ApiResult, success};
 use crate::codex_voice::StartOutcome;
-use crate::codex_voice::start_error::{StartDiagnostic, authentication_api_error};
+use crate::codex_voice::start_error::{
+    StartDiagnostic, authentication_api_error, retired_runtime_api_error,
+};
 
 mod attach_deadline;
 pub(super) mod notifications;
@@ -157,6 +159,9 @@ pub(super) async fn start(State(state): State<AppState>, Json(body): Json<Value>
         if let Some(error) = crate::codex_voice::restart::api_error(&error) {
             return error;
         }
+        if let Some(error) = retired_runtime_api_error(&error) {
+            return error;
+        }
         let diagnostic = StartDiagnostic::from_error(&error, started.elapsed().as_millis() as u64);
         // The packaged cccc entrypoint has no tracing subscriber. Emit one
         // safe line on failure without globally enabling unrelated logs.
@@ -202,6 +207,9 @@ pub(super) async fn reset_analyst(
                 return error;
             }
             if let Some(error) = authentication_api_error(&error) {
+                return error;
+            }
+            if let Some(error) = retired_runtime_api_error(&error) {
                 return error;
             }
             tracing::warn!(%error, %generation, "Voice Analyst reset failed");

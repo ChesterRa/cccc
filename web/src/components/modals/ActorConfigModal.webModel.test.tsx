@@ -210,13 +210,13 @@ describe("Web Model effective Actor configuration", () => {
     expect(host.textContent).toContain("antigravityMode.hint");
     expect(button("common:save")).toBeDefined();
   });
-  it.each(["copilot", "devin", "cursor", "kimi", "auggie", "kiro", "hermes", "droid"] as const)(
+  it.each(["copilot", "devin", "kimi", "auggie", "kiro", "hermes", "droid"] as const)(
     "preserves %s ACP mode when saving an Actor",
     async (runtime) => {
       const p = props();
       p.runtime = runtime;
       p.savedRuntime = runtime;
-      p.command = runtime === "cursor" ? "cursor-agent" : runtime;
+      p.command = runtime;
       p.savedActor = {
         id: "alpha",
         runtime,
@@ -233,6 +233,27 @@ describe("Web Model effective Actor configuration", () => {
       expect(p.onSave).toHaveBeenCalledWith(expect.objectContaining({ runtimeMode: "acp" }));
     },
   );
+  it("keeps a retired runtime's ACP mode on save without offering a mode switch or a restart", async () => {
+    const p = props();
+    // A saved member keeps its retired runtime, which the supported list no longer names.
+    p.runtime = "cursor" as typeof p.runtime;
+    p.savedRuntime = "cursor";
+    p.command = "cursor-agent";
+    p.savedActor = {
+      id: "alpha",
+      runtime: "cursor",
+      runtime_mode: "acp",
+      command: ["cursor-agent"],
+      title: p.title,
+      capability_autoload: ["skill:fixture"],
+    };
+    await act(async () => root.render(<ActorConfigModal {...p} />));
+    expect(host.textContent).not.toContain("acpMode.hint");
+    await act(async () => button("stage-env-draft").click());
+    expect(host.textContent).not.toContain("saveAndRestart");
+    await act(async () => button("common:save").click());
+    expect(p.onSave).toHaveBeenCalledWith(expect.objectContaining({ runtimeMode: "acp" }));
+  });
   it("saves Pi's default controlled surface without offering ACP or a native mode switch", async () => {
     const p = props();
     p.runtime = "pi";

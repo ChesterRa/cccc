@@ -3,7 +3,6 @@ use super::events::{
     settle_turn, status_from_stop_reason,
 };
 use super::framing::{parse_frame, write_message};
-use super::interactions;
 use super::pending::PendingKind;
 use super::permissions::{pending_request, permission_response};
 use super::{
@@ -289,9 +288,7 @@ pub(super) async fn run(
                         let _ = response.send(Err(io::Error::new(io::ErrorKind::NotFound,"ACP interaction belongs to a retired turn")));
                         continue;
                     }
-                    let result = if request["method"] == "session/request_permission" {
-                        reply["allow"].as_bool().map(|allow| permission_response(&request, if allow { PermissionPolicy::AllowOnce } else { PermissionPolicy::Reject }).0).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"Tool permission requires boolean allow"))
-                    } else { interactions::response(&request,&reply) };
+                    let result = reply["allow"].as_bool().map(|allow| permission_response(&request, if allow { PermissionPolicy::AllowOnce } else { PermissionPolicy::Reject }).0).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"Tool permission requires boolean allow"));
                     let result = match result { Ok(result) => result, Err(error) => { let _ = response.send(Err(error)); continue; } };
                     let result = write_message(&stdin, json!({"jsonrpc":"2.0","id":request["id"],"result":result})).await;
                     let failed = result.is_err();
@@ -444,34 +441,14 @@ pub(super) async fn run(
                 if prompt_completion == PromptCompletion::ResponseWithActivityReceipt
                     && loading_request_id.is_none()
                     && message.pointer("/params/_meta/isReplay").and_then(Value::as_bool) != Some(true)
-                    && ((message.pointer("/params/sessionId").and_then(Value::as_str) == Some(session_id.as_str())
-                        && (is_turn_activity(&message) || message["method"] == "session/request_permission"))
-                        || (interactions::is_cursor_interaction(&message,runtime) && active.is_some() && cancelling_turn_id.is_none()
-                            && message.pointer("/params/sessionId").and_then(Value::as_str).is_none_or(|id| id == session_id)))
+                    && message.pointer("/params/sessionId").and_then(Value::as_str) == Some(session_id.as_str())
+                    && (is_turn_activity(&message) || message["method"] == "session/request_permission")
                 {
                     admit_activity_prompt(&mut pending,&mut active,&events,&generation,&session_id);
                 }
                 if let Some(method) = message.get("method").and_then(Value::as_str) {
                     if message.get("id").is_some() {
                         let id = message["id"].clone();
-                        if interactions::is_cursor_interaction(&message,runtime) {
-                            let live = active.is_some() && loading_request_id.is_none() && cancelling_turn_id.is_none()
-                                && message.pointer("/params/sessionId").and_then(Value::as_str).is_none_or(|id| id == session_id)
-                                && message.pointer("/params/_meta/isReplay").and_then(Value::as_bool) != Some(true);
-                            if !live {
-                                if let Err(error) = write_message(&stdin,json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"cancelled"}}})).await { break error.to_string(); }
-                                continue;
-                            }
-                            if !interactions::valid_request(&message) {
-                                if let Err(error) = write_message(&stdin,json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"Malformed Cursor user interaction"}})).await { break error.to_string(); }
-                                continue;
-                            }
-                            let (token, request) = pending_request(&message, &active.as_ref().expect("live Cursor interaction").turn_id);
-                            if let Ok(mut items) = permissions.lock() { items.insert(token,request); }
-                            let _ = events.send(AnalystEvent {generation:generation.clone(),requested_delegation_id:None,message:json!({"method":"thread/status/changed","params":{"threadId":session_id,"status":{"type":"active","activeFlags":["waitingOnApproval"]}}})});
-                            let _ = events.send(AnalystEvent {generation:generation.clone(),requested_delegation_id:None,message:json!({"method":"cccc/approvalRequired","params":{"threadId":session_id}})});
-                            continue;
-                        }
                         if method == "session/request_permission" {
                             if active.is_none() || loading_request_id.is_some() || cancelling_turn_id.is_some()
                                 || message.pointer("/params/sessionId").and_then(Value::as_str) != Some(session_id.as_str())

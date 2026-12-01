@@ -6,7 +6,7 @@ import type { GroupControl } from "../utils/groupControls";
 import i18n from "../i18n";
 import { getCachedGroupActors } from "../stores/groupStoreCore";
 import { formatDaemonError } from "../utils/daemonErrorText";
-import { noticeGroupSessionsReplaced } from "./runtimeSessionReplacedNotice";
+import { noticeGroupStart } from "./runtimeSessionReplacedNotice";
 
 export function useGroupActions() {
   const pending = useRef(false);
@@ -54,7 +54,7 @@ export function useGroupActions() {
           const current = useGroupStore.getState();
           const actors =
             current.selectedGroupId === gid ? current.actors : getCachedGroupActors(gid);
-          noticeGroupSessionsReplaced(
+          noticeGroupStart(
             (actorId) => actors.find((actor) => actor.id === actorId)?.title || actorId,
             response.result,
           );

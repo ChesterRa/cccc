@@ -25,6 +25,18 @@ describe("Voice readiness diagnostics", () => {
     },
   );
 
+  it("names a retired Chet runtime before any detection result", () => {
+    const t = (key: string) => key;
+    expect(
+      codexVoiceReadinessProblem(t, {
+        ...ready,
+        analyst_runtime: "cursor",
+        analyst_runtime_available: true,
+        runtime_retired: true,
+      }),
+    ).toBe("common:daemonErrors.runtime_retired");
+  });
+
   it("preserves native runtime diagnostics and credential precedence", () => {
     const t = (key: string, options?: Record<string, unknown>) =>
       `${key}:${String(options?.runtime ?? "")}`;

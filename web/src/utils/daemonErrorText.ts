@@ -24,6 +24,7 @@ const DAEMON_ERROR_KEY_BY_CODE: Record<string, string> = {
   actor_switch_pending: "common:daemonErrors.actor_switch_pending",
   qoder_login_required: "common:daemonErrors.qoder_login_required",
   vibe_credentials_required: "common:daemonErrors.vibe_credentials_required",
+  runtime_retired: "common:daemonErrors.runtime_retired",
 };
 
 const LIMIT_REQUIRED_CODES = new Set([

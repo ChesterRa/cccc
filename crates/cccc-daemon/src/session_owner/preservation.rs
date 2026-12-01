@@ -251,7 +251,7 @@ fn complete_decision(
         };
     }
     covered.extend(remote.covered);
-    match uncovered_members(&remote.groups, &covered, &occupied, deadline) {
+    match uncovered_members(home, &remote.groups, &covered, &occupied, deadline) {
         Ok(refusals) => KeepDecision {
             allowed: refusals.is_empty(),
             refusals,
@@ -272,6 +272,7 @@ fn complete_decision(
 }
 
 fn uncovered_members(
+    home: &HomeLayout,
     groups: &[cccc_core::GroupDoc],
     covered: &BTreeSet<(String, String, String)>,
     occupied: &BTreeSet<(String, String)>,
@@ -301,11 +302,11 @@ fn uncovered_members(
             {
                 continue;
             }
-            // On an enabled holder platform, shared browser launches must go
-            // through these holders. decide() already rejected unreadable or
-            // pending resources, so no live mapping means no browser to keep.
-            // A mapping for an older creation of this member is not absence.
-            if actor.runtime.is_browser_web_model()
+            // With complete owner observations, an unoccupied browser or retired
+            // member has no process to keep. An older creation is not absence.
+            if (actor.runtime.is_browser_web_model()
+                || crate::ops::actor_profile_runtime::configured_runtime(home, actor)
+                    .is_ok_and(cccc_contracts::ActorRuntime::is_retired))
                 && !occupied.contains(&(id.clone(), actor.id.clone()))
             {
                 continue;

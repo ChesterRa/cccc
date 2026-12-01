@@ -403,6 +403,12 @@ fn plan_managed(
         patch.insert("default_scope_key".into(), Value::String(scope));
     }
     let mut actor = apply_patch(&base, &patch)?;
+    if profile.id.is_empty() {
+        actor.runtime.require_active()?;
+        if base.runtime.is_retired() && !patch.contains_key("command") {
+            actor.command.clear();
+        }
+    }
     if !profile.id.is_empty() {
         actor.profile_scope.clone_from(&profile.scope);
         actor.profile_owner.clone_from(&profile.owner);
@@ -420,6 +426,7 @@ fn plan_managed(
             ));
         }
         actor = actor_profile_runtime::link(home, &actor, &profile.id)?;
+        actor.runtime.require_active()?;
     }
     actor
         .runtime_mode

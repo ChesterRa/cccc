@@ -14,6 +14,33 @@ fn capabilities() -> UpdateCapabilities {
     }
 }
 
+#[test]
+fn keep_accepts_known_absence_of_retired_members_only() {
+    let temp = tempfile::tempdir().expect("home");
+    let home = HomeLayout::from_path(temp.path()).expect("home");
+    let store = cccc_core::GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("Retired member", "").expect("group");
+    let mut actor = cccc_contracts::Actor::new("old");
+    actor.runtime = cccc_contracts::ActorRuntime::Cursor;
+    group.actors.push(actor);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let occupied = BTreeSet::from([(group.group_id.clone(), "old".into())]);
+    assert!(
+        uncovered_members(
+            &home,
+            std::slice::from_ref(&group),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            deadline
+        )
+        .expect("known absence")
+        .is_empty()
+    );
+    let refusals = uncovered_members(&home, &[group], &BTreeSet::new(), &occupied, deadline)
+        .expect("occupied ID");
+    assert_eq!(refusals[0].code, "member_state_unconfirmed");
+}
+
 fn member(owner: &str) -> ActorSnapshot {
     let binding = Binding {
         owner_id: owner.into(),

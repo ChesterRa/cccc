@@ -1931,7 +1931,6 @@ fn profiles_match_analyst_structured_runtimes_and_exclude_native_tui() {
         ActorRuntime::Antigravity,
         ActorRuntime::Copilot,
         ActorRuntime::Devin,
-        ActorRuntime::Cursor,
         ActorRuntime::Auggie,
         ActorRuntime::Kimi,
         ActorRuntime::Pi,

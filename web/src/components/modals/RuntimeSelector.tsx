@@ -46,11 +46,12 @@ export function RuntimeSelector({
   const selectedInfo = runtimes.find((item) => item.name === value);
   const selectedKey = runtimeDetectionKey(value, selectedInfo, status, runtimeMode);
   const captionKey =
-    status === "error"
+    status === "error" && selectedKey !== "retired"
       ? "failed"
       : value === "deepseek" && selectedKey === "detected" && !selectedInfo?.path
         ? "deepseekSetup"
         : selectedKey;
+  const warning = ["failed", "missing", "retired"].includes(captionKey);
   const checking = status === "idle" || status === "loading";
   // A Web Model or custom runtime has no local CLI to find, so there is nothing to recheck.
   const showDetection = !quietWhenDetected || !["web", "custom"].includes(captionKey);
@@ -77,6 +78,7 @@ export function RuntimeSelector({
         disabled={disabled}
         ariaLabel={ariaLabel || t("runtime")}
         items={runtimeSelectorItems({
+          value,
           runtimes,
           status,
           allowedRuntimes,
@@ -91,13 +93,9 @@ export function RuntimeSelector({
           {showStatus ? (
             <span
               role="status"
-              data-status-tone={
-                captionKey === "failed" || captionKey === "missing" ? "warning" : undefined
-              }
+              data-status-tone={warning ? "warning" : undefined}
               className={
-                captionKey === "failed" || captionKey === "missing"
-                  ? "text-orange-700 dark:text-orange-300"
-                  : "text-[var(--color-text-muted)]"
+                warning ? "text-orange-700 dark:text-orange-300" : "text-[var(--color-text-muted)]"
               }
             >
               {modeLabel ? `${modeLabel}: ` : ""}
@@ -112,24 +110,26 @@ export function RuntimeSelector({
               )}
             </span>
           ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            data-lcd-key
-            size="sm"
-            className="ml-auto gap-1.5 text-xs"
-            disabled={disabled || checking}
-            onClick={() => void refresh()}
-          >
-            {checking ? (
-              <LcdSpinner className="h-[13px] w-[13px]">
+          {captionKey === "retired" ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              data-lcd-key
+              size="sm"
+              className="ml-auto gap-1.5 text-xs"
+              disabled={disabled || checking}
+              onClick={() => void refresh()}
+            >
+              {checking ? (
+                <LcdSpinner className="h-[13px] w-[13px]">
+                  <LcdIcon icon={RefreshCw} glyph="reload" size={13} aria-hidden="true" />
+                </LcdSpinner>
+              ) : (
                 <LcdIcon icon={RefreshCw} glyph="reload" size={13} aria-hidden="true" />
-              </LcdSpinner>
-            ) : (
-              <LcdIcon icon={RefreshCw} glyph="reload" size={13} aria-hidden="true" />
-            )}
-            {t("runtimeDetection.recheck")}
-          </Button>
+              )}
+              {t("runtimeDetection.recheck")}
+            </Button>
+          )}
         </div>
       ) : null}
       {showHint || value === "pi" || setupHintKey ? (

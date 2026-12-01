@@ -77,6 +77,7 @@ fn add(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = store(home)?.load(&group_id).map_err(OpError::not_found)?;
     authorize(&group, request, ActorAction::Add, "")?;
     let mut actor = actor_from_args(request)?;
+    actor.runtime.require_active()?;
     let private_env = private_env_arg(request)?;
     let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     if private_env.is_some() && !by.trim().is_empty() && by.trim() != "user" {
@@ -94,6 +95,7 @@ fn add(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         }
         super::profile_access::require_actor_link(home, request, &actor)?;
         actor = actor_profile_runtime::link(home, &actor, &actor.profile_id)?;
+        actor.runtime.require_active()?;
     }
     actor.normalize_runtime_constraints();
     actor.default_scope_key = normalize_default_scope_key(&group, &actor.default_scope_key)?;
@@ -277,6 +279,16 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             "linked actor runtime fields are read-only; convert to custom first",
         ));
     }
+    // A switch off a retired runtime never inherits its provider command.
+    if current.runtime.is_retired()
+        && !patch.contains_key("command")
+        && patch
+            .get("runtime")
+            .and_then(|runtime| serde_json::from_value::<ActorRuntime>(runtime.clone()).ok())
+            .is_some_and(|runtime| !runtime.is_retired())
+    {
+        patch.insert("command".into(), json!([]));
+    }
     let mut preview_group = group.clone();
     let patched_preview =
         actors::update(&mut preview_group, &actor_id, &patch).map_err(OpError::invalid)?;
@@ -302,9 +314,35 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     };
     final_preview.role = None;
     final_preview.normalize_runtime_constraints();
+    let configured_runtime = if profile_reference_patched && profile_id.is_empty() {
+        actor_profile_runtime::configured_runtime(home, &final_preview)?
+    } else {
+        actor_profile_runtime::configured_runtime(home, &final_preview)
+            .unwrap_or(final_preview.runtime)
+    };
+    let mut enabled_patched = patch.contains_key("enabled");
+    if let Err(retired) = configured_runtime.require_active() {
+        let profile_changed = final_preview.profile_id != original_actor.profile_id
+            || final_preview.profile_scope != original_actor.profile_scope
+            || final_preview.profile_owner != original_actor.profile_owner;
+        // The existing detach flow copies the current Runtime before the user
+        // changes it. A different link or a newly selected Runtime is a new choice.
+        let detaching_current = profile_action == "convert_to_custom"
+            && actor_profile_runtime::configured_runtime(home, &original_actor)
+                .is_ok_and(|runtime| runtime == configured_runtime);
+        if (!detaching_current
+            && (profile_changed
+                || (final_preview.profile_id.is_empty()
+                    && final_preview.runtime != original_actor.runtime)))
+            || (final_preview.enabled && !original_actor.enabled)
+        {
+            return Err(retired.into());
+        }
+        // Echoing Enabled must not turn a metadata update into a start.
+        enabled_patched &= !final_preview.enabled;
+    }
     // Saving Enabled can stop or start a runtime. Verify its owner before
     // changing the saved member or shutting down any delivery work.
-    let enabled_patched = patch.contains_key("enabled");
     let was_running = if enabled_patched {
         observe_actor_process_running(home, &group, &original_actor)?
     } else {
@@ -929,9 +967,6 @@ pub(super) fn lifecycle_leading(
         "actor_lifecycle", group_id = %group_id, actor_id = %actor_id, action = kind
     )
     .entered();
-    // The saved-conversation note before a start, to tell whether this start replaced it.
-    let replaced_before = matches!(kind, "actor.start" | "actor.restart")
-        .then(|| super::runtime_session::replaced_at(home, &group_id, &actor_id));
     let group = store(home)?.load(&group_id).map_err(OpError::not_found)?;
     let action = match kind {
         "actor.start" => ActorAction::Start,
@@ -957,6 +992,18 @@ pub(super) fn lifecycle_leading(
             "Reset this session in its original runtime; CCCC only controls collaboration access",
         ));
     }
+    if kind != "actor.stop" {
+        actor_profile_runtime::configured_runtime(home, &original_actor)?.require_active()?;
+        if kind == "actor.start"
+            && let Some(retired) =
+                actor_runtime::retirement(home, &group_id, &original_actor).map_err(OpError::io)?
+        {
+            return Err(retired.into());
+        }
+    }
+    // The saved-conversation note before a start, to tell whether this start replaced it.
+    let replaced_before = matches!(kind, "actor.start" | "actor.restart")
+        .then(|| super::runtime_session::replaced_at(home, &group_id, &actor_id));
     let stop_target = if kind == "actor.stop" {
         crate::session_owner::running_target(home, &group_id, &original_actor)
             .map_err(OpError::io)?

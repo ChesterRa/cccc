@@ -321,6 +321,7 @@
     "savedPrivateAddressMissing": "保存済みのプライベート IP は現在のネットワークインターフェースにありません。「変更」で別のアドレスを選べます。VPN や転送先から到達できる場合は、そのまま使えます。"
   },
   "groupRun": {
+    "retiredSkipped": "起動しませんでした：{{names}}。Cursor CLI は廃止されました。各メンバーの設定で別のランタイムを選んでください。",
     "control": "実行操作 · {{group}} · {{state}}",
     "start": "グループを起動",
     "resume": "実行を再開",

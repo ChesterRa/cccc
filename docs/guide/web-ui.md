@@ -960,7 +960,7 @@ console to mute the microphone, resume browser-blocked playback, or stop the cal
 Chet uses the configured Runtime under the same local user authority as CCCC. Its
 authentication and model provider are independent from the Realtime login: the default launch
 inherits the normal Codex configuration, while Custom or Runtime Profile settings can select Codex,
-Claude Code, Grok, OpenCode, Kilo, or official ACP for Antigravity, Copilot, Devin and Cursor,
+Claude Code, Grok, OpenCode, Kilo, or official ACP for Antigravity, Copilot and Devin,
 and configure that runtime's provider home, model provider, or API key without
 changing the Realtime credential path. The two sides exchange only
 delegations, progress, and results through the CCCC controller. The Runtime's actual permission

@@ -292,6 +292,8 @@
   "modeSendReply": "Send + Reply",
   "modeSendReplyDesc": "Deliver now and request a concrete reply",
   "modeSendReplyRequiresConcrete": "Remove @all and @peers, or clear recipients to ask the Foreman",
+  "retiredRecipients": "{{names}}: Cursor CLI has been retired, so delivery to them is on hold.",
+  "retiredRecipientsAction": "Open settings",
   "answerReceiptSelected": "Selected {{id}}: ",
   "answerReceiptOther": "Other: ",
   "answerReceiptNote": "Note: ",

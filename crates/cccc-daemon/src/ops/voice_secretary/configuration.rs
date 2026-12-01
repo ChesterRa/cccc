@@ -66,6 +66,14 @@ fn readiness_for_settings(
         }
     };
     if let Err(error) = cccc_core::voice_secretary_settings::resolve(home, settings, environment) {
+        if let Some(retired) = cccc_contracts::RetiredRuntime::from_io(&error) {
+            return SecretaryReadiness {
+                configured,
+                ready: false,
+                readiness_code: Some(SecretaryReadinessCode::RuntimeRetired),
+                readiness_error: Some(retired.to_string()),
+            };
+        }
         return invalid_configuration(configured, "resolving saved Runtime or Profile", &error);
     }
     let readiness_error = owner_readiness_error(home);
@@ -143,6 +151,14 @@ pub(super) fn get(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }
     .into_iter()
     .filter(|profile| {
+        // Keep the Secretary's saved retired Profile visible in its picker.
+        if readiness.readiness_code == Some(SecretaryReadinessCode::RuntimeRetired)
+            && profile["id"].as_str() == Some(settings.profile_id.as_str())
+            && profile["scope"].as_str().unwrap_or("global") == settings.profile_scope
+            && profile["owner_id"].as_str().unwrap_or_default() == settings.profile_owner
+        {
+            return true;
+        }
         serde_json::from_value(profile["runtime"].clone()).is_ok_and(|runtime| {
             serde_json::from_value(
                 profile
@@ -255,13 +271,19 @@ pub(super) fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         &patch.unset,
     )
     .map_err(OpError::invalid)?;
-    let configured = setting.runtime_settings().is_some();
-    if configured {
-        cccc_core::voice_secretary_settings::resolve(home, &setting, &environment)
-            .map_err(OpError::invalid)?;
-    }
     let runtime_changed = previous.runtime_settings() != setting.runtime_settings()
         || prior_environment != environment;
+    let configured = setting.runtime_settings().is_some();
+    if configured
+        && let Err(error) =
+            cccc_core::voice_secretary_settings::resolve(home, &setting, &environment)
+    {
+        match cccc_contracts::RetiredRuntime::from_io(&error) {
+            Some(retired) if runtime_changed => return Err(retired.into()),
+            Some(_) => {} // An unchanged retired configuration can still save other preferences.
+            None => return Err(OpError::invalid(error)),
+        }
+    }
     let backlog_action = match request.args.get("backlog_action") {
         None => None,
         Some(Value::String(action)) if matches!(action.as_str(), "process" | "hold") => {

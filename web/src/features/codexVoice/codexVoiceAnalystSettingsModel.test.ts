@@ -4,6 +4,7 @@ import type { ActorProfile } from "../../types";
 import {
   analystIdentityEnvironmentKeys,
   bindVoiceAnalystProfile,
+  commandAfterRuntimeChange,
   defaultAnalystRuntimeCommand,
   managedAnalystRuntimes,
   normalizeVoiceAnalystSettings,
@@ -89,29 +90,33 @@ describe("Voice Analyst settings model", () => {
     expect(voiceAnalystIdentityChanged(loaded, loaded, "custom", [], false)).toBe(false);
   });
 
-  it.each([
-    "copilot",
-    "devin",
-    "cursor",
-    "kimi",
-    "auggie",
-    "kiro",
-    "hermes",
-    "droid",
-    "qoder",
-    "vibe",
-  ])("selects ACP and detects launch identity changes for %s Voice Analyst", (runtime) => {
-    expect(managedAnalystRuntimes.has(runtime)).toBe(true);
-    const loaded = normalizeVoiceAnalystSettings({ runtime, command: [] });
+  it.each(["copilot", "devin", "kimi", "auggie", "kiro", "hermes", "droid", "qoder", "vibe"])(
+    "selects ACP and detects launch identity changes for %s Voice Analyst",
+    (runtime) => {
+      expect(managedAnalystRuntimes.has(runtime)).toBe(true);
+      const loaded = normalizeVoiceAnalystSettings({ runtime, command: [] });
+      expect(loaded.runtime_mode).toBe("acp");
+      expect(loaded.command).toBe("");
+      expect(defaultAnalystRuntimeCommand(runtime)).toContain(runtime);
+      expect(
+        voiceAnalystIdentityChanged({ ...loaded, command: "changed" }, loaded, "custom", [], false),
+      ).toBe(true);
+      expect(voiceAnalystIdentityChanged(loaded, loaded, "custom", [], false)).toBe(false);
+    },
+  );
+  it("reads a retired runtime's saved settings back unchanged and never carries its command", () => {
+    expect(managedAnalystRuntimes.has("cursor")).toBe(false);
+    const loaded = normalizeVoiceAnalystSettings({
+      runtime: "cursor",
+      command: ["cursor-agent", "--yolo"],
+    });
     expect(loaded.runtime_mode).toBe("acp");
-    expect(loaded.command).toBe("");
-    expect(defaultAnalystRuntimeCommand(runtime)).toContain(
-      runtime === "cursor" ? "cursor-agent" : runtime,
-    );
+    expect(defaultAnalystRuntimeCommand("cursor")).toContain("cursor-agent");
+    expect(commandAfterRuntimeChange(loaded)).toBe("");
+    expect(commandAfterRuntimeChange({ ...loaded, runtime: "codex", command: "codex" })).toBe("");
     expect(
-      voiceAnalystIdentityChanged({ ...loaded, command: "changed" }, loaded, "custom", [], false),
-    ).toBe(true);
-    expect(voiceAnalystIdentityChanged(loaded, loaded, "custom", [], false)).toBe(false);
+      commandAfterRuntimeChange({ ...loaded, runtime: "codex", command: "codex --profile x" }),
+    ).toBe("codex --profile x");
   });
   it("admits Pi's default controlled session without claiming ACP", () => {
     expect(managedAnalystRuntimes.has("pi")).toBe(true);

@@ -3,7 +3,7 @@ import {
   formatRuntimeCommand,
 } from "../../components/modals/runtimeProfileControlsModel";
 import type { CodexVoiceAnalystSettings } from "../../services/api";
-import type { ActorProfile } from "../../types";
+import { isRetiredRuntime, type ActorProfile } from "../../types";
 import { structuredVoiceRuntimes, voiceRuntimeUsesAcp } from "../voice/voiceRuntimeOptions";
 
 export type VoiceAnalystDraftSettings = {
@@ -50,6 +50,7 @@ export function defaultAnalystRuntimeCommand(runtime: string): string {
   if (runtime === "antigravity") return "agy --dangerously-skip-permissions";
   if (runtime === "copilot") return "copilot --allow-all";
   if (runtime === "devin") return "devin --permission-mode dangerous";
+  // Retired: kept so saved settings show the command they used.
   if (runtime === "cursor") return "cursor-agent --yolo --approve-mcps";
   if (runtime === "claude") return "claude";
   if (runtime === "grok") return "grok";
@@ -63,6 +64,19 @@ export function defaultAnalystRuntimeCommand(runtime: string): string {
   if (runtime === "droid") return "droid --auto high";
   if (runtime === "qoder" || runtime === "vibe") return defaultCommandForRuntime(runtime, "acp");
   return "codex";
+}
+
+/**
+ * The command a runtime change keeps. The old runtime's default is dropped so the new
+ * runtime uses its own; a retired runtime's command never carries over.
+ */
+export function commandAfterRuntimeChange(settings: VoiceAnalystDraftSettings): string {
+  const command = settings.command.trim();
+  return !command ||
+    command === defaultAnalystRuntimeCommand(settings.runtime) ||
+    isRetiredRuntime(settings.runtime)
+    ? ""
+    : settings.command;
 }
 
 export function normalizeVoiceAnalystSettings(

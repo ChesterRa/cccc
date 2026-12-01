@@ -10,6 +10,7 @@ export const RUNTIME_DEFAULT_COMMANDS: Record<string, string> = {
     "codex -c shell_environment_policy.inherit=all --dangerously-bypass-approvals-and-sandbox --search",
   deepseek: "dsh --profile acp",
   copilot: "copilot --allow-all",
+  // Retired: kept so a saved member shows the command it used.
   cursor: "cursor-agent --yolo --approve-mcps",
   devin: "devin --permission-mode dangerous",
   kiro: "kiro-cli chat --trust-all-tools",

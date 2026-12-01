@@ -98,6 +98,8 @@
     "unknown": "Not checked",
     "web": "No local CLI required",
     "custom": "Configured manually",
+    "retired": "Retired: Cursor CLI merged into Grok Build. Choose another runtime.",
+    "retiredOption": "Retired",
     "recheck": "Check again",
     "scope": "Checks the machine running CCCC. Detection does not confirm login or task readiness.",
     "deepseekSetup": "Before the first start, run <0>cccc setup --runtime deepseek</0> on the CCCC host."

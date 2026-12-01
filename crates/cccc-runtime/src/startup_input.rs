@@ -15,7 +15,6 @@ pub fn required(runtime: ActorRuntime) -> bool {
         ActorRuntime::Kiro
             | ActorRuntime::Amp
             | ActorRuntime::Auggie
-            | ActorRuntime::Cursor
             | ActorRuntime::Devin
             | ActorRuntime::Droid
             | ActorRuntime::Copilot
@@ -215,7 +214,6 @@ pub(crate) fn ready(runtime: ActorRuntime, rows: &[String]) -> bool {
                 .collect::<String>(),
         )
     };
-    let input = |text: &str| lines.contains(&text);
     match runtime {
         ActorRuntime::Kiro => {
             has("ask a question or describe a task")
@@ -231,11 +229,6 @@ pub(crate) fn ready(runtime: ActorRuntime, rows: &[String]) -> bool {
         }
         ActorRuntime::Auggie => {
             bordered_input(&lines, "›") && !has("Workspace Indexing Permission")
-        }
-        ActorRuntime::Cursor => {
-            // Cursor can retain the old trust box above its newly drawn input.
-            // That residue must not override the complete new input region.
-            input("→ Plan, search, build anything")
         }
         ActorRuntime::Devin => {
             has("Ask Devin")
@@ -355,10 +348,6 @@ mod tests {
                 "Workspace Indexing Permission\n→ [1] Always index this workspace",
             ),
             (
-                ActorRuntime::Cursor,
-                "Workspace Trust Required\n▶ [a] Trust this workspace\n[q] Quit",
-            ),
-            (
                 ActorRuntime::Devin,
                 "Do you trust the authors of this directory?\n❭ 1 Yes, trust",
             ),
@@ -412,10 +401,6 @@ mod tests {
             ),
             (ActorRuntime::Auggie, "──────────\n›\n──────────"),
             (
-                ActorRuntime::Cursor,
-                "Workspace Trust Required\n▶ [a] Trust this workspace\n[q] Quit\nTrusting workspace...\n→ Plan, search, build anything\nRun Everything",
-            ),
-            (
                 ActorRuntime::Devin,
                 "❭ Ask Devin to build features, fix bugs, or work on your code",
             ),
@@ -438,14 +423,10 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_devin_input_and_cursor_without_yolo_are_ready() {
+    fn a_narrow_devin_input_is_ready() {
         assert!(screen(
             ActorRuntime::Devin,
             "❭ Ask Devin to build\nfeatures, fix bugs, or work on your code"
-        ));
-        assert!(screen(
-            ActorRuntime::Cursor,
-            "→ Plan, search, build anything\nAsk for approval"
         ));
         assert!(!screen(
             ActorRuntime::Devin,

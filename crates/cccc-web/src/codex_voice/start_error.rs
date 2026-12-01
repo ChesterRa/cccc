@@ -45,6 +45,22 @@ pub(crate) fn authentication_refused(error: &Error) -> Option<AcpAuthenticationR
         .find_map(AcpAuthenticationRequired::from_io)
 }
 
+pub(crate) fn retired_runtime(error: &Error) -> Option<cccc_contracts::RetiredRuntime> {
+    error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<io::Error>())
+        .find_map(cccc_contracts::RetiredRuntime::from_io)
+}
+
+pub(crate) fn retired_runtime_api_error(error: &Error) -> Option<ApiError> {
+    let retired = retired_runtime(error)?;
+    Some(ApiError::bad_code(
+        cccc_contracts::RetiredRuntime::CODE,
+        retired.to_string(),
+        serde_json::json!({"runtime": retired.runtime()}),
+    ))
+}
+
 #[derive(Debug)]
 pub(super) struct PreviousRuntimeStopped;
 

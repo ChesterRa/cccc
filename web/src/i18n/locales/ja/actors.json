@@ -98,6 +98,8 @@
     "unknown": "未確認",
     "web": "ローカル CLI は不要",
     "custom": "手動で設定",
+    "retired": "廃止：Cursor CLI は Grok Build に統合されました。別のランタイムを選んでください。",
+    "retiredOption": "廃止",
     "recheck": "再確認",
     "scope": "CCCC が動作するマシンを確認します。検出済みでも、ログインやタスクの実行が保証されるわけではありません。",
     "deepseekSetup": "初回起動の前に、CCCC を実行しているマシンで <0>cccc setup --runtime deepseek</0> を実行してください。"

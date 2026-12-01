@@ -185,8 +185,14 @@ fn prepare_member(
         .with_scope(|| {
             use crate::dispatch::OpError;
             use crate::ops::actor_runtime::{
-                OwnerState, confirmation_pause_applies, delivery_owner,
+                OwnerState, confirmation_pause_applies, delivery_owner, retirement,
             };
+            if retirement(home, &group.group_id, actor)
+                .map_err(OpError::io)?
+                .is_some()
+            {
+                return Ok(None);
+            }
             let owner = delivery_owner(&group.group_id, actor_id).map_err(OpError::io)?;
             if (!configured_for_push(actor)
                 && !owner
@@ -278,6 +284,14 @@ pub(super) fn apply_group(home: &HomeLayout, group: &GroupDoc, prepared: Vec<Pre
             };
             if held_for_switch(group, actor) {
                 continue;
+            }
+            match crate::ops::actor_runtime::retirement(home, &group.group_id, actor) {
+                Ok(Some(_)) => {
+                    complete(&group.group_id, &actor_id, Some(&gap));
+                    continue;
+                }
+                Ok(None) => {}
+                Err(_) => continue,
             }
             let settled = sources.into_iter().all(|(event, claim)| {
                 // The live worker can still own its slot after a no-handoff

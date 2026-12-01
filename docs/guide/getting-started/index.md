@@ -50,7 +50,6 @@ Macs.
   - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (recommended)
   - [Codex CLI](https://github.com/openai/codex)
   - [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference)
-  - [Cursor CLI](https://cursor.com/docs/cli/overview)
   - [Devin CLI](https://docs.devin.ai/cli)
   - [Kiro CLI](https://kiro.dev/docs/cli/)
   - [Kilo Code CLI](https://kilo.ai/docs/code-with-ai/platforms/cli)

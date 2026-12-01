@@ -499,11 +499,7 @@ fn native_acp_voice_profiles_resolve_mode_and_preserve_private_configuration() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     let profiles = ProfileStore::new(home.clone()).expect("profiles");
-    for runtime in [
-        ActorRuntime::Copilot,
-        ActorRuntime::Devin,
-        ActorRuntime::Cursor,
-    ] {
+    for runtime in [ActorRuntime::Copilot, ActorRuntime::Devin] {
         for mode in ["default", "acp"] {
             profiles
                 .upsert(

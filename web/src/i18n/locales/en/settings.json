@@ -2172,6 +2172,8 @@
       "configureHint": "Input is saved. Configure the Secretary to process it.",
       "configurationHint": "Input is saved. Check the diagnostic and voice settings.",
       "ownerHint": "Input is saved. Check execution details for the cause.",
+      "runtimeRetired": "Voice Secretary’s runtime has been retired",
+      "runtimeRetiredHint": "Input is saved. Cursor CLI merged into Grok Build; choose another runtime in voice settings.",
       "askAdminToCheck": "Ask an administrator to check the service."
     },
     "sourcesUnavailable": "{{count}} inputs are saved, awaiting an available Secretary."

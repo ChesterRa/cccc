@@ -384,6 +384,8 @@ export type Actor = {
   has_custom_avatar?: boolean;
   enabled?: boolean;
   running?: boolean; // Actual process running status
+  /** The configured runtime or a retained running session uses a retired runtime. */
+  runtime_retired?: true;
   idle_seconds?: number | null; // Legacy idle duration, independent of terminal output activity.
   effective_working_state?: "stopped" | "idle" | "working" | "waiting" | "stuck" | string;
   effective_working_reason?: string;
@@ -1701,7 +1703,6 @@ export const SUPPORTED_RUNTIMES = [
   "codex",
   "deepseek",
   "copilot",
-  "cursor",
   "devin",
   "kiro",
   "kilo",
@@ -1724,6 +1725,13 @@ export const SUPPORTED_RUNTIMES = [
 
 export type SupportedRuntime = (typeof SUPPORTED_RUNTIMES)[number];
 
+/** Runtimes CCCC no longer launches; saved members and settings keep the value for display. */
+export const RETIRED_RUNTIMES = ["cursor"] as const;
+
+export function isRetiredRuntime(runtime: string | null | undefined): boolean {
+  return (RETIRED_RUNTIMES as readonly string[]).includes(runtime || "");
+}
+
 export function isWebModelRuntime(runtime: string | undefined): boolean {
   return (
     runtime === "chatgpt_dots" || runtime === "grok_web_model" || isBrowserWebModelRuntime(runtime)
@@ -1745,10 +1753,7 @@ export const RUNTIME_INFO: Record<string, { label: string; desc: string }> = {
     desc: "Experimental ACP runtime. Install with cccc setup --runtime deepseek.",
   },
   copilot: { label: "GitHub Copilot CLI", desc: "Uses Copilot's native terminal with CCCC MCP" },
-  cursor: {
-    label: "Cursor CLI",
-    desc: "Uses an idempotent MCP setup prompt in Cursor's native terminal",
-  },
+  cursor: { label: "Cursor CLI", desc: "Retired: merged into Grok Build" },
   devin: { label: "Devin CLI", desc: "Uses Devin's native terminal with CCCC MCP" },
   kiro: { label: "Kiro CLI", desc: "Uses Kiro's native terminal with CCCC MCP" },
   kilo: { label: "Kilo Code CLI", desc: "Managed delivery in the same native Kilo TUI" },
@@ -1798,7 +1803,10 @@ export function getActorAccentIndex(actorId?: string): number {
   return id ? _fnv1a32(id) % ACTOR_ACCENT_COUNT : 0;
 }
 
-/** Whether the user can choose between ACP and the runtime's default surface. */
+/**
+ * Whether the runtime has an ACP mode besides its default surface. A retired runtime keeps
+ * its entry so a saved member's mode reads back unchanged; isRetiredRuntime gates new use.
+ */
 export function supportsAcpMode(runtime?: string | null): boolean {
   return [
     "antigravity",
