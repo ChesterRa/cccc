@@ -5,6 +5,7 @@ import { ModalFrame } from "../../components/modals/ModalFrame";
 import { AcpRuntimeMode } from "../../components/modals/AcpRuntimeMode";
 import { ActorWorkingDirectory } from "../../components/modals/ActorWorkingDirectory";
 import { RuntimeSelector } from "../../components/modals/RuntimeSelector";
+import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import {
   commandOverrideForRuntime,
   runtimeCommandHint,
@@ -639,10 +640,7 @@ export function RuntimeSwitchConfirm({
             </span>
           ) : null}
         </p>
-        <p
-          className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs leading-5 text-amber-700 dark:text-amber-300"
-          data-status-tone="warning"
-        >
+        <SettingsNotice tone="warning" className="break-words">
           {joinRuntimeSentences([
             t(
               leavingNative
@@ -675,7 +673,7 @@ export function RuntimeSwitchConfirm({
               ? t("runtimeSwitch.secretKeys", { keys: secretKeys.join(", ") })
               : "",
           ])}
-        </p>
+        </SettingsNotice>
         {actor.enabled === false && (leavingNative || targetKind === "native") ? (
           <p className="text-xs text-[var(--color-text-secondary)]">
             {t(

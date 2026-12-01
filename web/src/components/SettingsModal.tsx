@@ -13,6 +13,7 @@ import {
   writeSettingsLastLocation,
 } from "./modals/settings/settingsLastLocation";
 import { ModalFrame } from "./modals/ModalFrame";
+import { SettingsNotice } from "./modals/settings/SettingsKit";
 import { SettingsNavigation } from "./modals/settings/SettingsNavigation";
 import { useSettingsDiagnostics } from "./modals/settings/useSettingsDiagnostics";
 import { useSettingsIMBridge } from "./modals/settings/useSettingsIMBridge";
@@ -673,12 +674,11 @@ export function SettingsModal({
         >
           <div className="px-4 pt-5 pb-4 sm:px-8 sm:pt-7 lg:px-10 space-y-6">
             {scope === "global" && !globalSettingsEnabled && !currentBrowserSignedIn ? (
-              <div
-                data-status-tone="warning"
-                className={`rounded-xl border p-6 ${isDark ? "border-amber-700/40 bg-amber-900/10 text-amber-200" : "border-amber-200 bg-amber-50 text-amber-800"}`}
-              >
-                <div className="text-sm font-semibold">{t("navigation.globalLockedTitle")}</div>
-                <div className="mt-2 text-sm leading-6">{t("navigation.globalLockedContent")}</div>
+              <div>
+                <SettingsNotice tone="warning">
+                  <div className="font-medium">{t("navigation.globalLockedTitle")}</div>
+                  <div className="mt-1">{t("navigation.globalLockedContent")}</div>
+                </SettingsNotice>
                 {groupId ? (
                   <button
                     type="button"

@@ -99,19 +99,6 @@ function laneStatusText(state: LaneVisualState, t: (key: string) => string): str
   return t("groupSpace.notBound");
 }
 
-function statusChipClass(tone: "neutral" | "good" | "warn" | "danger"): string {
-  if (tone === "good") {
-    return "border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
-  }
-  if (tone === "warn") {
-    return "border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-300";
-  }
-  if (tone === "danger") {
-    return "border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-300";
-  }
-  return "border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-secondary)]";
-}
-
 export function GroupSpaceTab({ isDark: _isDark, groupId, isActive = true }: GroupSpaceTabProps) {
   const { t } = useTranslation("settings");
   const [provider] = useState("notebooklm");
@@ -547,8 +534,6 @@ export function GroupSpaceTab({ isDark: _isDark, groupId, isActive = true }: Gro
         (item) =>
           String(item.remote_space_id || "").trim() === String(selectedRemoteId || "").trim(),
       ) || null;
-    const headerTone: "good" | "neutral" | "warn" =
-      laneState === "active" ? "good" : laneState === "saved" ? "warn" : "neutral";
     const chooseId = `${laneIdPrefix}-${lane}-choose`;
 
     return (
@@ -565,11 +550,16 @@ export function GroupSpaceTab({ isDark: _isDark, groupId, isActive = true }: Gro
             ) : null}
           </div>
           <span
-            className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${statusChipClass(headerTone)}`}
-            data-status-tone={
-              headerTone === "good" ? "ok" : headerTone === "warn" ? "warning" : undefined
-            }
+            className="inline-flex items-center gap-1 text-xs text-[var(--color-text-secondary)]"
+            data-status-label
           >
+            {laneState === "saved" ? (
+              <span
+                aria-hidden="true"
+                data-status-dot="attention"
+                className="h-1.5 w-1.5 shrink-0"
+              />
+            ) : null}
             {notebookStateText}
           </span>
           {canUnbind ? (

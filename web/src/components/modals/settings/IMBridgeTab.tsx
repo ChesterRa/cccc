@@ -6,7 +6,7 @@ import { IMStatus, IMPlatform, WeixinLoginStatus } from "../../../types";
 import * as api from "../../../services/api";
 import { cn } from "../../../lib/utils";
 import { SelectCombobox } from "../../SelectCombobox";
-import { SettingsCard } from "./SettingsKit";
+import { SettingsCard, SettingsNotice } from "./SettingsKit";
 import {
   dangerButtonClass,
   inputClass,
@@ -115,12 +115,9 @@ function WeixinQrCode({
 
   if (error) {
     return (
-      <div
-        className="mt-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-500"
-        data-status-tone="error"
-      >
+      <SettingsNotice tone="error" role={null} className="mt-3 break-words">
         {errorLabel}: {error}
-      </div>
+      </SettingsNotice>
     );
   }
 
@@ -807,21 +804,15 @@ export function IMBridgeTab({
                       </div>
                     </div>
                     {weixinErrorText && (
-                      <div
-                        className="mt-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-600 dark:text-red-400"
-                        data-status-tone="error"
-                      >
+                      <SettingsNotice tone="error" role={null} className="mt-3">
                         <div className="font-medium">{t("imBridge.weixinErrorDetails")}</div>
                         <div className="mt-1 break-words">{weixinErrorText}</div>
                         {weixinLoginStatus?.updated_at && (
-                          <div
-                            className="mt-2 text-xs text-red-500/80 dark:text-red-300/80"
-                            data-status-tone="error"
-                          >
+                          <div className="mt-2 text-[var(--color-text-secondary)]">
                             {t("imBridge.weixinLastUpdated")}: {weixinLoginStatus.updated_at}
                           </div>
                         )}
-                      </div>
+                      </SettingsNotice>
                     )}
                     {weixinLoginStatus?.qrcode_url && (
                       <div className="mt-3 flex flex-col items-start gap-2">

@@ -19,6 +19,7 @@ import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import { useActorDisplayNameMap } from "../hooks/useActorDisplayName";
 import { useChatObscuringView } from "../hooks/useChatObscuringView";
 import { ChevronDownIcon, CloseIcon, CopyIcon, ExpandIcon, ReplyIcon, SearchIcon } from "./Icons";
+import { SettingsNotice } from "./modals/settings/SettingsKit";
 import { Button } from "./ui/button";
 import { IconButton } from "./ui/icon-button";
 import { Input } from "./ui/input";
@@ -776,12 +777,9 @@ function SearchBody({
       </form>
 
       {error && (
-        <div
-          className="mx-3 mt-2 flex-shrink-0 rounded-lg border border-rose-500/20 bg-rose-500/5 px-3 py-2 text-sm text-rose-600 dark:text-rose-400"
-          role="alert"
-        >
+        <SettingsNotice tone="error" className="mx-3 mt-2 shrink-0 break-words">
           {error}
-        </div>
+        </SettingsNotice>
       )}
 
       <div

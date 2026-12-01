@@ -41,6 +41,7 @@ import { useUnattendedStore } from "../../stores/useUnattendedStore";
 import { ModalFrame } from "./ModalFrame";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { ProcessRecoveryDialog } from "./ProcessRecoveryDialog";
+import { SettingsNotice } from "./settings/SettingsKit";
 import { VoiceProviderSelect } from "../../features/codexVoice/VoiceProviderSelect";
 import { SpeakingVoiceSelect } from "../../features/codexVoice/SpeakingVoiceSelect";
 
@@ -57,6 +58,8 @@ type Props = {
 type MobilePane = "conversation" | "analyst";
 const VOICE_CONSOLE_SPLIT_MEDIA_QUERY = "(min-width: 1024px)";
 const IN_CALL_PHASES = new Set(["listening", "responding", "speaking", "analysing"]);
+const NOTICE_ROW_CLASS =
+  "flex flex-none flex-wrap items-center justify-between gap-3 border-b border-[var(--glass-border-subtle)] px-5 py-2.5 sm:px-6";
 
 function analystResultSignature(analyst: CodexVoiceSessionController["analyst"]): string {
   if (!analyst) return "";
@@ -342,13 +345,10 @@ export function CodexVoiceAnalystModal({
     >
       <div className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
         {controller.refreshError && !controller.owned ? (
-          <div
-            data-codex-voice-status-read
-            data-status-tone="warning"
-            className="flex flex-none flex-wrap items-center justify-between gap-3 border-b border-amber-400/25 bg-amber-400/8 px-5 py-2.5 text-sm text-amber-700 dark:text-amber-300 sm:px-6"
-            role="status"
-          >
-            <span className="min-w-0 flex-1 break-words">{controller.refreshError}</span>
+          <div data-codex-voice-status-read className={NOTICE_ROW_CLASS} role="status">
+            <SettingsNotice tone="warning" className="flex-1 basis-60 break-words">
+              {controller.refreshError}
+            </SettingsNotice>
             <Button
               type="button"
               variant="ghost"
@@ -362,13 +362,11 @@ export function CodexVoiceAnalystModal({
           </div>
         ) : null}
         {controller.error ? (
-          <div
-            data-status-tone="error"
-            className="flex flex-none flex-wrap items-center justify-between gap-3 border-b border-rose-400/25 bg-rose-500/8 px-5 py-2.5 text-sm text-rose-500 sm:px-6"
-            role="alert"
-          >
-            <span className="min-w-0 flex-1 break-words">{controller.error}</span>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className={NOTICE_ROW_CLASS} role="alert">
+            <SettingsNotice tone="error" role={null} className="flex-1 basis-60 break-words">
+              {controller.error}
+            </SettingsNotice>
+            <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
               {callBlocked && analystProblem && !showReadiness && (
                 <Button type="button" variant="secondary" size="sm" onClick={openProblemSettings}>
                   {t("codexVoiceOpenSettings")}
@@ -399,11 +397,10 @@ export function CodexVoiceAnalystModal({
         ) : null}
 
         {controller.playbackBlocked && controller.owned ? (
-          <div
-            data-status-tone="warning"
-            className="flex flex-none items-center justify-between gap-3 border-b border-amber-400/25 bg-amber-400/8 px-5 py-2.5 text-sm text-[var(--color-text-secondary)] sm:px-6"
-          >
-            <span>{t("codexVoicePlaybackBlocked")}</span>
+          <div className={NOTICE_ROW_CLASS}>
+            <SettingsNotice tone="warning" className="flex-1 basis-60">
+              {t("codexVoicePlaybackBlocked")}
+            </SettingsNotice>
             <Button
               type="button"
               variant="ghost"
@@ -450,13 +447,9 @@ export function CodexVoiceAnalystModal({
         ) : null}
 
         {controller.notificationPaused && controller.isEngaged ? (
-          <p
-            role="status"
-            data-status-tone="warning"
-            className="border-b border-amber-400/25 bg-amber-400/8 px-5 py-3 text-sm text-amber-700 dark:text-amber-300"
-          >
-            {t("voicePreferences.paused")}
-          </p>
+          <div role="status" className={NOTICE_ROW_CLASS}>
+            <SettingsNotice tone="warning">{t("voicePreferences.paused")}</SettingsNotice>
+          </div>
         ) : null}
         <div className="flex min-h-0 flex-1 flex-col" data-codex-voice-console="true">
           <UnderlineTabs

@@ -25,6 +25,7 @@ import * as api from "../../services/api";
 import { publishCapabilityChanged } from "../../utils/capabilityEvents";
 import { formatFullTime, formatMessageTimestamp } from "../../utils/time";
 import { HoverTooltip } from "../HoverTooltip";
+import { SettingsNotice } from "../modals/settings/SettingsKit";
 import { Button } from "../ui/button";
 import { SegmentedChoice } from "../ui/segmented-choice";
 import { UnderlineTabs } from "../ui/underline-tabs";
@@ -1075,12 +1076,9 @@ export function CapabilityCenterWorkspace({
                     </>
                   ) : null}
                   {err ? (
-                    <div
-                      className="mt-2 rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
-                      data-status-tone="error"
-                    >
+                    <SettingsNotice tone="error" role={null} className="mt-2 break-words">
                       {err}
-                    </div>
+                    </SettingsNotice>
                   ) : null}
                 </div>
               )}

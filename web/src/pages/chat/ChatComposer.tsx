@@ -1113,20 +1113,8 @@ export function ChatComposer({
         )}
 
         {quotedPresentationRef && (
-          <div
-            className={classNames(
-              "mb-2.5 flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs",
-              isDark
-                ? "border-cyan-400/12 bg-cyan-500/6 text-[var(--color-text-tertiary)]"
-                : "border-cyan-200/70 bg-cyan-50/70 text-gray-600",
-            )}
-          >
-            <span
-              className={classNames(
-                "flex-shrink-0 font-medium",
-                isDark ? "text-cyan-100/90" : "text-cyan-700",
-              )}
-            >
+          <div className="mb-2.5 flex items-center gap-1.5 rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)]">
+            <span className="shrink-0 font-medium text-[var(--color-text-primary)]">
               {t("presentationQuotedViewLabel", { defaultValue: "Quoted view" })}
             </span>
             <span
@@ -1136,12 +1124,7 @@ export function ChatComposer({
               {quotedPresentationRefLabel}
             </span>
             <button
-              className={classNames(
-                "rounded-full p-1 transition-colors",
-                isDark
-                  ? "text-[var(--color-text-tertiary)] hover:bg-white/[0.08] hover:text-[var(--color-text-primary)]"
-                  : "text-gray-400 hover:bg-black/[0.06] hover:text-gray-600",
-              )}
+              className="rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
               onClick={onClearQuotedPresentationRef}
               title={t("presentationRemoveQuotedView", { defaultValue: "Remove quoted view" })}
               aria-label={t("presentationRemoveQuotedView", { defaultValue: "Remove quoted view" })}
@@ -1152,20 +1135,8 @@ export function ChatComposer({
         )}
 
         {quotedVoiceDocumentRef && (
-          <div
-            className={classNames(
-              "mb-2.5 flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs",
-              isDark
-                ? "border-violet-400/12 bg-violet-500/6 text-[var(--color-text-tertiary)]"
-                : "border-violet-200/70 bg-violet-50/70 text-gray-600",
-            )}
-          >
-            <span
-              className={classNames(
-                "flex-shrink-0 font-medium",
-                isDark ? "text-violet-100/90" : "text-violet-700",
-              )}
-            >
+          <div className="mb-2.5 flex items-center gap-1.5 rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)]">
+            <span className="shrink-0 font-medium text-[var(--color-text-primary)]">
               {t("voiceSecretaryQuotedDocumentLabel", { defaultValue: "Quoted document" })}
             </span>
             <span
@@ -1175,12 +1146,7 @@ export function ChatComposer({
               {quotedVoiceDocumentRefLabel}
             </span>
             <button
-              className={classNames(
-                "rounded-full p-1 transition-colors",
-                isDark
-                  ? "text-[var(--color-text-tertiary)] hover:bg-white/[0.08] hover:text-[var(--color-text-primary)]"
-                  : "text-gray-400 hover:bg-black/[0.06] hover:text-gray-600",
-              )}
+              className="rounded-full p-1 text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]"
               onClick={onClearQuotedVoiceDocumentRef}
               title={t("voiceSecretaryRemoveQuotedDocument", {
                 defaultValue: "Remove quoted document",

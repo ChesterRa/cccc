@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StopIcon, TerminalIcon } from "../../components/Icons";
+import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
 import { RUNTIME_INFO } from "../../types";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
@@ -186,11 +187,12 @@ export function CodexVoiceAnalystPane({
       {controller.analystWarning &&
       !(analyst?.structured && analyst.warning === "analyst_turn_failed" && analyst.last_error) ? (
         <div
-          className="flex-none border-b border-amber-400/25 bg-amber-400/8 px-5 py-2.5 text-xs leading-5 text-amber-700 dark:text-amber-300"
-          data-status-tone="warning"
+          className="flex-none border-b border-[var(--glass-border-subtle)] px-5 py-2.5"
           role="status"
         >
-          {controller.analystWarning}
+          <SettingsNotice tone="warning" className="break-words">
+            {controller.analystWarning}
+          </SettingsNotice>
         </div>
       ) : null}
 

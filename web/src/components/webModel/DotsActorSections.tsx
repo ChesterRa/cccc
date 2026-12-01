@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SettingsNotice } from "../modals/settings/SettingsKit";
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
@@ -79,18 +80,17 @@ export function DotsSetupStep({
 export function DotsSetupTips({ t, children }: { t: T; children?: ReactNode }) {
   return (
     <section
-      className="flex flex-col rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3"
+      className="rounded-xl border border-[var(--glass-border-subtle)] px-4 py-3"
       aria-label={t("dotsActor.setup.tipsTitle")}
-      data-status-tone="neutral"
     >
-      <h3 className="text-xs font-semibold text-amber-800 dark:text-amber-200">
-        {t("dotsActor.setup.tipsTitle")}
-      </h3>
-      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-amber-900 dark:text-amber-100">
-        <li>{t("dotsActor.setup.tipRefresh")}</li>
-        <li>{t("dotsActor.setup.tipPermissions")}</li>
-        <li>{t("dotsActor.setup.tipRetry")}</li>
-      </ul>
+      <SettingsNotice>
+        <h3 className="font-medium">{t("dotsActor.setup.tipsTitle")}</h3>
+        <ul className="mt-2 list-disc space-y-1 pl-4">
+          <li>{t("dotsActor.setup.tipRefresh")}</li>
+          <li>{t("dotsActor.setup.tipPermissions")}</li>
+          <li>{t("dotsActor.setup.tipRetry")}</li>
+        </ul>
+      </SettingsNotice>
       {children ? <div className="pt-4">{children}</div> : null}
     </section>
   );

@@ -5,6 +5,7 @@ import { useModalStore } from "../../../stores/useModalStore";
 import { publishCapabilityChanged } from "../../../utils/capabilityEvents";
 import { SlashCommandVisibilityButton } from "./SlashCommandVisibilityButton";
 import { SkillAssignmentManagerModal } from "./SkillAssignmentManagerModal";
+import { SettingsNotice } from "./SettingsKit";
 import {
   Actor,
   CapabilityImportRecord,
@@ -1048,24 +1049,16 @@ export function CapabilitiesTab({
           </div>
           {err ? (
             <div className={settingsWorkspaceBodyClass}>
-              <div
-                className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400"
-                data-status-tone="error"
-                role="alert"
-              >
+              <SettingsNotice tone="error" className="break-words">
                 {err}
-              </div>
+              </SettingsNotice>
             </div>
           ) : null}
         </section>
       ) : err ? (
-        <div
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400"
-          data-status-tone="error"
-          role="alert"
-        >
+        <SettingsNotice tone="error" className="break-words">
           {err}
-        </div>
+        </SettingsNotice>
       ) : null}
 
       <section className={settingsWorkspaceShellClass(_isDark)}>

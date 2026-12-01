@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import type { AgentState } from "../../../types";
 import { formatFullTime, formatTime } from "../../../utils/time";
 import { classNames } from "../../../utils/classNames";
+import { SettingsNotice } from "../../modals/settings/SettingsKit";
 import {
   agentHot,
   agentWarm,
@@ -217,31 +218,14 @@ export function AgentStateCard({
               </div>
             ) : null}
             {hot.blockers.length > 0 ? (
-              <div
-                className={classNames(
-                  "rounded-xl border px-3 py-3",
-                  "border-rose-500/30 bg-rose-500/10",
-                )}
-              >
-                <div
-                  className={classNames(
-                    "text-xs font-medium uppercase tracking-wide",
-                    "text-rose-600 dark:text-rose-300",
-                  )}
-                >
-                  {tr("context.blockers", "Blockers")}
-                </div>
-                <ul
-                  className={classNames(
-                    "mt-2 space-y-1 text-sm list-disc pl-5",
-                    "text-rose-700 dark:text-rose-200",
-                  )}
-                >
+              <SettingsNotice tone="error" role={null}>
+                <div className="font-medium">{tr("context.blockers", "Blockers")}</div>
+                <ul className="mt-1 list-disc space-y-1 break-words pl-5">
                   {hot.blockers.map((blocker, index) => (
                     <li key={`${agent.id}-blocker-${index}`}>{blocker}</li>
                   ))}
                 </ul>
-              </div>
+              </SettingsNotice>
             ) : null}
           </div>
         )}

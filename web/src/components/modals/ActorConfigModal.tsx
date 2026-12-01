@@ -73,6 +73,7 @@ import { useGroupStore, useModalStore, useUIStore } from "../../stores";
 import { SUPPORTED_RUNTIMES } from "../../types";
 import { isGrokBotUrl } from "../../utils/webModelTargetDraft";
 import { ModalFrame } from "./ModalFrame";
+import { SettingsNotice } from "./settings/SettingsKit";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 
 // Centered with equal breathing room above and below: the frame already pads
@@ -100,6 +101,55 @@ function AdvancedSubsection({ title, children }: { title: string; children: Reac
       </h4>
       {children}
     </section>
+  );
+}
+
+function WebModelRuntimeNotice({ runtime }: { runtime: string }) {
+  const { t } = useTranslation("actors");
+  return (
+    <SettingsNotice>
+      <div className="font-medium">
+        {runtime === "grok_web_model"
+          ? "Grok Bot Web Model"
+          : runtime === "chatgpt_dots"
+            ? "ChatGPT Dots"
+            : t("webModelActorBoundConnectorTitle", { defaultValue: "ChatGPT Web Model" })}
+      </div>
+      <div className="mt-1">
+        {runtime === "grok_web_model"
+          ? t("settings:grokActor.hint")
+          : runtime === "chatgpt_dots"
+            ? t("settings:dotsActor.createHint")
+            : t("webModelActorBoundConnectorHint", {
+                defaultValue:
+                  "Use shared login and one connector in global Web Model settings. After saving this Actor, pair its own conversation below.",
+              })}
+      </div>
+    </SettingsNotice>
+  );
+}
+
+function ManualMcpSetupNotice() {
+  const { t } = useTranslation("actors");
+  return (
+    <SettingsNotice tone="warning">
+      <div className="font-medium">{t("manualMcpRequired")}</div>
+      <div className="mt-1">
+        {t("configureMcpStdio")}{" "}
+        <code className="rounded px-1" data-settings-code>
+          cccc
+        </code>{" "}
+        {t("thatRuns")}{" "}
+        <code className="rounded px-1" data-settings-code>
+          cccc mcp
+        </code>
+        .
+      </div>
+      <pre className="mt-1.5 overflow-x-auto rounded p-2 text-xs whitespace-pre" data-settings-code>
+        <code>{BASIC_MCP_CONFIG_SNIPPET}</code>
+      </pre>
+      <div className="mt-1">{t("restartAfterConfig")}</div>
+    </SettingsNotice>
   );
 }
 
@@ -672,22 +722,18 @@ function CreateActorConfigModal({
         existingActive ? undefined : (
           <>
             {error ? (
-              <div
-                className="mb-3 rounded-xl border px-3 py-2 text-xs border-rose-500/20 bg-rose-500/5 text-rose-600 dark:text-rose-400"
-                role="alert"
-                data-status-tone="error"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <span>{error}</span>
-                  <button
-                    type="button"
-                    className="text-rose-600 dark:text-rose-400 hover:opacity-80"
-                    onClick={() => onChangeError("")}
-                    aria-label={t("common:close")}
-                  >
-                    x
-                  </button>
-                </div>
+              <div className="mb-3 flex items-start justify-between gap-3" role="alert">
+                <SettingsNotice tone="error" role={null} className="flex-1 break-words">
+                  {error}
+                </SettingsNotice>
+                <button
+                  type="button"
+                  className="shrink-0 text-[var(--color-text-secondary)] hover:opacity-80"
+                  onClick={() => onChangeError("")}
+                  aria-label={t("common:close")}
+                >
+                  x
+                </button>
               </div>
             ) : null}
 
@@ -922,30 +968,7 @@ function CreateActorConfigModal({
                           ) : null}
 
                           {webModelSetupIsActorBound ? (
-                            <div
-                              className="rounded-xl border px-3 py-2 text-[11px] border-sky-500/20 bg-sky-500/5 text-sky-700 dark:text-sky-300"
-                              data-status-tone="info"
-                            >
-                              <div className="font-medium">
-                                {runtime === "grok_web_model"
-                                  ? "Grok Bot Web Model"
-                                  : runtime === "chatgpt_dots"
-                                    ? "ChatGPT Dots"
-                                    : t("webModelActorBoundConnectorTitle", {
-                                        defaultValue: "ChatGPT Web Model",
-                                      })}
-                              </div>
-                              <div className="mt-1">
-                                {runtime === "grok_web_model"
-                                  ? t("settings:grokActor.hint")
-                                  : runtime === "chatgpt_dots"
-                                    ? t("settings:dotsActor.createHint")
-                                    : t("webModelActorBoundConnectorHint", {
-                                        defaultValue:
-                                          "Use shared login and one connector in global Web Model settings. After saving this Actor, pair its own conversation below.",
-                                      })}
-                              </div>
-                            </div>
+                            <WebModelRuntimeNotice runtime={runtime} />
                           ) : null}
                         </div>
                       )}
@@ -1011,31 +1034,7 @@ function CreateActorConfigModal({
                                       ) : null}
                                       {showRuntimeSetup ? (
                                         <AdvancedSubsection title={t("runtimeSetupSection")}>
-                                          <div
-                                            className="rounded-xl border px-3 py-2 text-[11px] border-amber-500/20 bg-amber-500/5 text-amber-700 dark:text-amber-400"
-                                            data-status-tone="warning"
-                                          >
-                                            <div className="font-medium">
-                                              {t("manualMcpRequired")}
-                                            </div>
-                                            <div className="mt-1">
-                                              {t("configureMcpStdio")}{" "}
-                                              <code className="px-1 rounded bg-amber-500/15">
-                                                cccc
-                                              </code>{" "}
-                                              {t("thatRuns")}{" "}
-                                              <code className="px-1 rounded bg-amber-500/15">
-                                                cccc mcp
-                                              </code>
-                                              .
-                                            </div>
-                                            <pre className="mt-1.5 p-2 rounded overflow-x-auto whitespace-pre bg-amber-500/10 text-amber-800 dark:text-amber-100">
-                                              <code>{BASIC_MCP_CONFIG_SNIPPET}</code>
-                                            </pre>
-                                            <div className="mt-1 text-[10px] text-amber-700/80 dark:text-amber-400/80">
-                                              {t("restartAfterConfig")}
-                                            </div>
-                                          </div>
+                                          <ManualMcpSetupNotice />
                                         </AdvancedSubsection>
                                       ) : null}
                                       <AdvancedSubsection title={t("secretsSection")}>
@@ -2238,13 +2237,9 @@ function EditActorConfigModal({
       footerActions={
         <>
           {secretsError ? (
-            <div
-              className="mb-3 rounded-xl border px-3 py-2 text-xs border-rose-500/20 bg-rose-500/5 text-rose-600 dark:text-rose-400"
-              role="alert"
-              data-status-tone="error"
-            >
+            <SettingsNotice tone="error" className="mb-3 break-words">
               {secretsError}
-            </div>
+            </SettingsNotice>
           ) : null}
 
           {String(localNotice || inlineNotice || "").trim() ? (
@@ -2583,30 +2578,7 @@ function EditActorConfigModal({
                           </div>
 
                           {isWebModelRuntime(runtime) ? (
-                            <div
-                              className="rounded-xl border px-3 py-2 text-[11px] border-sky-500/20 bg-sky-500/5 text-sky-700 dark:text-sky-300"
-                              data-status-tone="info"
-                            >
-                              <div className="font-medium">
-                                {runtime === "grok_web_model"
-                                  ? "Grok Bot Web Model"
-                                  : runtime === "chatgpt_dots"
-                                    ? "ChatGPT Dots"
-                                    : t("webModelActorBoundConnectorTitle", {
-                                        defaultValue: "ChatGPT Web Model",
-                                      })}
-                              </div>
-                              <div className="mt-1">
-                                {runtime === "grok_web_model"
-                                  ? t("settings:grokActor.hint")
-                                  : runtime === "chatgpt_dots"
-                                    ? t("settings:dotsActor.createHint")
-                                    : t("webModelActorBoundConnectorHint", {
-                                        defaultValue:
-                                          "Use shared login and one connector in global Web Model settings. After saving this Actor, pair its own conversation below.",
-                                      })}
-                              </div>
-                            </div>
+                            <WebModelRuntimeNotice runtime={runtime} />
                           ) : null}
 
                           {runtime === "deepseek" ? (
@@ -2764,27 +2736,7 @@ function EditActorConfigModal({
                                     <AdvancedSubsection
                                       title={t("runtimeSetupSection", "Connection setup")}
                                     >
-                                      <div
-                                        className="rounded-xl border px-3 py-2 text-[11px] border-amber-500/20 bg-amber-500/5 text-amber-700 dark:text-amber-400"
-                                        data-status-tone="warning"
-                                      >
-                                        <div className="font-medium">{t("manualMcpRequired")}</div>
-                                        <div className="mt-1">
-                                          {t("configureMcpStdio")}{" "}
-                                          <code className="px-1 rounded bg-amber-500/15">cccc</code>{" "}
-                                          {t("thatRuns")}{" "}
-                                          <code className="px-1 rounded bg-amber-500/15">
-                                            cccc mcp
-                                          </code>
-                                          .
-                                        </div>
-                                        <pre className="mt-1.5 p-2 rounded overflow-x-auto whitespace-pre bg-amber-500/10 text-amber-800 dark:text-amber-100">
-                                          <code>{BASIC_MCP_CONFIG_SNIPPET}</code>
-                                        </pre>
-                                        <div className="mt-1 text-[10px] text-amber-700/80 dark:text-amber-400/80">
-                                          {t("restartAfterConfig")}
-                                        </div>
-                                      </div>
+                                      <ManualMcpSetupNotice />
                                     </AdvancedSubsection>
                                   ) : null}
                                   <AdvancedSubsection

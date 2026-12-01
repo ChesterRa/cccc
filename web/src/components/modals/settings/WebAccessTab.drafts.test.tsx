@@ -122,6 +122,25 @@ describe("Web Access connection drafts", () => {
     expect(lan.querySelector("[data-settings-choice-saved]")).not.toBeNull();
   });
 
+  it("reports a saved setting as status and a failed save as an alert", async () => {
+    await render();
+    await choose("lan");
+    await click("webAccess.saveChanges");
+    expect(host.querySelector('[data-settings-notice][role="status"]')?.textContent).toBe(
+      "common:saved",
+    );
+
+    vi.mocked(api.updateRemoteAccessConfig).mockResolvedValueOnce({
+      ok: false,
+      error: { code: "fixture_failure", message: "Could not save the setting" },
+    });
+    await choose("local");
+    await click("webAccess.saveChanges");
+    expect(host.querySelector('[data-settings-notice][role="alert"]')?.textContent).toBe(
+      "Could not save the setting",
+    );
+  });
+
   it("opens the access-token dialog in a portal", async () => {
     await render("tokens");
     await click("common:create");

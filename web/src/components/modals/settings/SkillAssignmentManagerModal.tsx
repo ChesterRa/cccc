@@ -7,6 +7,7 @@ import {
 import { useModalA11y } from "../../../hooks/useModalA11y";
 import { useScrimEntry } from "../../ui/useScrimEntry";
 import { BodyPortal } from "../../ui/BodyPortal";
+import { SettingsNotice } from "./SettingsKit";
 import {
   inputClass,
   primaryButtonClass,
@@ -15,8 +16,6 @@ import {
   settingsWorkspaceSoftPanelClass,
 } from "./types";
 
-const noticeClass =
-  "rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-3 py-2 text-xs text-[var(--color-text-secondary)]";
 const neutralActionButtonClass =
   "bg-[var(--glass-panel-bg)] text-[var(--color-text-primary)] border border-[var(--glass-border-subtle)] hover:bg-[var(--glass-bg-hover)] active:bg-[var(--glass-bg-active)]";
 
@@ -199,51 +198,37 @@ export function SkillAssignmentManagerModal({
             </div>
 
             {!String(groupId || "").trim() ? (
-              <div
-                className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
-                data-status-tone="warning"
-              >
+              <SettingsNotice tone="warning" className="mt-3">
                 {labels.noGroupHint}
-              </div>
+              </SettingsNotice>
             ) : null}
 
             {error ? (
-              <div
-                className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400"
-                data-status-tone="error"
-                role="alert"
-              >
+              <SettingsNotice tone="error" className="mt-3 break-words">
                 {error}
-              </div>
+              </SettingsNotice>
             ) : null}
             {notice ? (
-              <div className={`mt-3 ${noticeClass}`} role="status">
+              <SettingsNotice role="status" className="mt-3 break-words">
                 {notice}
-              </div>
+              </SettingsNotice>
             ) : null}
 
             {editable && duplicateCandidates.length ? (
-              <div
-                className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2"
-                data-status-tone="warning"
-              >
-                <div className="text-xs font-medium text-amber-800 dark:text-amber-200">
-                  {labels.duplicateTitle}
-                </div>
-                <div className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                  {labels.duplicateHint}
-                </div>
+              <SettingsNotice tone="warning" className="mt-3">
+                <div className="font-medium">{labels.duplicateTitle}</div>
+                <div className="mt-1">{labels.duplicateHint}</div>
                 <div className="mt-2 space-y-1">
                   {duplicateCandidates.map((row) => (
                     <div
                       key={String(row.capability_id || "")}
-                      className="truncate font-mono text-xs text-amber-800 dark:text-amber-200"
+                      className="truncate font-mono text-xs"
                     >
                       {String(row.capability_id || "")}
                     </div>
                   ))}
                 </div>
-              </div>
+              </SettingsNotice>
             ) : null}
 
             <div className={`mt-4 ${settingsWorkspacePanelClass(isDark)}`}>
@@ -323,12 +308,9 @@ export function SkillAssignmentManagerModal({
             ) : null}
 
             {qualificationStatus === "blocked" ? (
-              <div
-                className="mt-4 rounded-lg border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
-                data-status-tone="error"
-              >
+              <SettingsNotice tone="error" role={null} className="mt-4">
                 {labels.blockedBanner}
-              </div>
+              </SettingsNotice>
             ) : null}
 
             <div className="mt-4">
@@ -388,12 +370,9 @@ export function SkillAssignmentManagerModal({
                         </div>
                       ))}
                       {usage.blocked ? (
-                        <div
-                          className="rounded-md bg-rose-500/10 px-2 py-1.5 text-xs text-rose-600 dark:text-rose-300"
-                          data-status-tone="error"
-                        >
+                        <SettingsNotice tone="error" role={null}>
                           {labels.usageBlocked}
-                        </div>
+                        </SettingsNotice>
                       ) : null}
                     </div>
                   ) : (

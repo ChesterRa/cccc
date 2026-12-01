@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { RefreshIcon } from "../../Icons";
+import { SettingsNotice } from "./SettingsKit";
 import {
   membershipApprovalUrl,
   membershipManagementUrl,
@@ -205,23 +206,15 @@ export function AccountTab({
         ) : null}
 
         {membership?.account_reachable === false && membership?.logged_in ? (
-          <p
-            className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs leading-5 text-amber-700 dark:text-amber-300"
-            data-status-tone="warning"
-            role="status"
-          >
+          <SettingsNotice tone="warning" role="status">
             {t("account.accountUnavailable")}
-          </p>
+          </SettingsNotice>
         ) : null}
 
         {membershipError ? (
-          <p
-            className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-xs leading-5 text-red-700 dark:text-red-300"
-            data-status-tone="error"
-            role="alert"
-          >
+          <SettingsNotice tone="error" className="break-words">
             {membershipError}
-          </p>
+          </SettingsNotice>
         ) : null}
 
         {kind === "linked" ? (

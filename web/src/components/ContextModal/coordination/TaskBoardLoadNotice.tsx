@@ -1,4 +1,5 @@
 import { classNames } from "../../../utils/classNames";
+import { SettingsNotice } from "../../modals/settings/SettingsKit";
 import type { ContextTranslator } from "../model";
 import type { ContextModalUi } from "../ui";
 
@@ -17,11 +18,10 @@ export function TaskBoardLoadNotice({
 }) {
   if (error) {
     return (
-      <div
-        className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-600 dark:text-rose-400"
-        role="alert"
-      >
-        <span>{error || tr("context.failedToLoadTasks", "Failed to load tasks")}</span>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2" role="alert">
+        <SettingsNotice tone="error" role={null} className="flex-1 basis-60 break-words">
+          {error || tr("context.failedToLoadTasks", "Failed to load tasks")}
+        </SettingsNotice>
         <button type="button" className={ui.buttonSecondaryClass} onClick={onRetry}>
           {tr("common:retry", "Retry")}
         </button>

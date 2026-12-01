@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
 import { completeActorRuntimeSwitch } from "../../services/api/actors";
 import { useGroupStore, useUIStore } from "../../stores";
@@ -82,11 +83,12 @@ export function RuntimeSwitchPendingNotice({ actor, groupId }: { actor: Actor; g
 
   return (
     <div
-      className="flex flex-wrap items-center gap-2 border-b border-amber-500/20 bg-amber-500/5 px-4 py-2 text-xs text-amber-700 dark:text-amber-300"
+      className="flex flex-wrap items-center gap-2 border-b border-[var(--glass-border-subtle)] px-4 py-2"
       role="status"
-      data-status-tone="warning"
     >
-      <span>{t("runtimeSwitch.pending")}</span>
+      <SettingsNotice tone="warning" className="flex-1 basis-60">
+        {t("runtimeSwitch.pending")}
+      </SettingsNotice>
       {canRetry ? (
         <Button
           type="button"
@@ -98,7 +100,11 @@ export function RuntimeSwitchPendingNotice({ actor, groupId }: { actor: Actor; g
           {t(busy ? "runtimeSwitch.retrying" : "runtimeSwitch.retry")}
         </Button>
       ) : null}
-      {error ? <span role="alert">{error}</span> : null}
+      {error ? (
+        <SettingsNotice tone="error" className="basis-full break-words">
+          {error}
+        </SettingsNotice>
+      ) : null}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { CreateGroupDirectoryBrowser } from "../CreateGroupDirectoryBrowser";
 import { driveSuggestions } from "../createGroupDirectoryModel";
 import { useWorkspaceDirectoryPicker } from "./useWorkspaceDirectoryPicker";
 import { inputClass, primaryButtonClass, secondaryButtonClass } from "./types";
-import { SettingsCard, SettingsPage, SettingsRow } from "./SettingsKit";
+import { SettingsCard, SettingsNotice, SettingsPage, SettingsRow } from "./SettingsKit";
 
 interface CopyGroupsTabProps {
   isDark: boolean;
@@ -265,13 +265,9 @@ export function CopyGroupsTab({ groupId, groupTitle }: CopyGroupsTabProps) {
             </span>
           ) : null}
           {err ? (
-            <div
-              role="alert"
-              data-status-tone="error"
-              className="w-full rounded-lg border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-rose-700 dark:text-rose-300"
-            >
+            <SettingsNotice tone="error" className="w-full break-words">
               {err}
-            </div>
+            </SettingsNotice>
           ) : null}
         </div>
       ) : null}

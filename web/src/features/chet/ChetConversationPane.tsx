@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StopIcon } from "../../components/Icons";
+import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
 import type { ChetStartProblem } from "../../services/api/chet";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
@@ -117,12 +118,15 @@ export function ChetConversationPane({
       {notices.length ? (
         <div
           role="status"
-          data-status-tone="warning"
-          className="flex flex-none flex-col gap-1 border-b border-amber-400/25 bg-amber-400/8 px-4 py-2 text-xs text-amber-700 sm:px-6 dark:text-amber-300"
+          className="flex-none border-b border-[var(--glass-border-subtle)] px-4 py-2 sm:px-6"
         >
-          {notices.map((notice) => (
-            <p key={notice}>{notice}</p>
-          ))}
+          <SettingsNotice tone="warning">
+            <div className="space-y-1 break-words">
+              {notices.map((notice) => (
+                <p key={notice}>{notice}</p>
+              ))}
+            </div>
+          </SettingsNotice>
         </div>
       ) : null}
       <ChetTimeline

@@ -3,6 +3,7 @@ import { VoiceLiveTranscript } from "./VoiceLiveTranscript";
 import type { VoiceTranscriptPreview } from "./voiceStreamModel";
 import { useId, useMemo, type ReactNode } from "react";
 import { MarkdownDocumentSurface } from "../../../components/document/MarkdownDocumentSurface";
+import { SettingsNotice } from "../../../components/modals/settings/SettingsKit";
 import {
   DownloadIcon,
   FileTextIcon,
@@ -369,16 +370,10 @@ export function VoiceSecretaryWorkspacePanel({
 
       {view === "document" && documentConflict ? (
         <div
-          data-status-tone="warning"
           role="alert"
-          className={classNames(
-            "mt-3 flex flex-wrap items-center gap-2 rounded-lg border p-2 text-sm",
-            isDark
-              ? "border-amber-300/25 bg-amber-400/10 text-amber-100"
-              : "border-amber-200 bg-amber-50 text-amber-900",
-          )}
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--glass-border-subtle)] p-2"
         >
-          <span className="min-w-0 flex-1">
+          <SettingsNotice tone="warning" className="flex-1 basis-60">
             {t(
               documentConflict === "unavailable"
                 ? "voiceSecretaryDocumentUnavailableDraft"
@@ -388,7 +383,7 @@ export function VoiceSecretaryWorkspacePanel({
                     ? "voiceSecretaryDocumentMissingConflict"
                     : "voiceSecretaryDocumentContentConflict",
             )}
-          </span>
+          </SettingsNotice>
           {documentConflict === "content" ? (
             <button
               type="button"
@@ -472,22 +467,14 @@ export function VoiceSecretaryWorkspacePanel({
             />
           ) : null}
           {!recording && !processingRows.length && failedRows.length ? (
-            <div
-              data-status-tone="error"
-              className={classNames(
-                "rounded-2xl border px-3 py-2.5 text-sm",
-                isDark
-                  ? "border-red-300/20 bg-red-300/10 text-red-100"
-                  : "border-red-200 bg-red-50 text-red-800",
-              )}
-            >
+            <SettingsNotice tone="error" role={null} className="break-words">
               {normalizeTranscriptText(
                 failedRows[0]?.text ||
                   t("voiceSecretaryTranscriptFinalFailed", {
                     defaultValue: "Final audio analysis failed.",
                   }),
               )}
-            </div>
+            </SettingsNotice>
           ) : null}
           <VoiceLiveTranscript
             preview={livePreview}

@@ -5,6 +5,7 @@ import { classNames } from "../../../utils/classNames";
 import { newClientId } from "../../../utils/clientId";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon, RefreshIcon } from "../../Icons";
 import { SelectCombobox } from "../../SelectCombobox";
+import { SettingsNotice } from "../../modals/settings/SettingsKit";
 import type { ContextTranslator } from "../model";
 import type { ContextModalUi } from "../ui";
 import { BacklogEntryItem } from "./BacklogEntryItem";
@@ -781,11 +782,10 @@ export function BacklogPanel({
       ) : null}
 
       {failure ? (
-        <div
-          role="alert"
-          className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-sm text-rose-600 dark:text-rose-400"
-        >
-          <p className="break-words">{failure}</p>
+        <div role="alert" className="space-y-2">
+          <SettingsNotice tone="error" role={null} className="break-words">
+            {failure}
+          </SettingsNotice>
           <button
             type="button"
             className={ui.buttonSecondaryClass}
@@ -800,17 +800,14 @@ export function BacklogPanel({
         </div>
       ) : null}
       {linkFailed ? (
-        <div
-          role="alert"
-          className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-sm text-rose-600 dark:text-rose-400"
-        >
-          <p className="break-words">
+        <div role="alert" className="space-y-2">
+          <SettingsNotice tone="error" role={null} className="break-words">
             {tr(
               "context.backlogLinkFailed",
               "The entry was saved, but {{id}} could not be linked to it: {{error}}",
               { id: linkFailed.task.id, error: linkFailed.error },
             )}
-          </p>
+          </SettingsNotice>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -867,13 +864,13 @@ export function BacklogPanel({
       ) : null}
 
       {orphan ? (
-        <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm">
-          <p className="text-amber-700 dark:text-amber-300">
+        <div className="space-y-2">
+          <SettingsNotice tone="warning">
             {tr(
               "context.backlogDraftOrphaned",
               "The file or the entry this draft was for has changed, so the draft cannot be saved. Copy what you want to keep, then start again from the current text.",
             )}
-          </p>
+          </SettingsNotice>
           {orphanText ? (
             <textarea
               readOnly

@@ -85,6 +85,7 @@ import { useFormStore, useGroupStore, useModalStore, useUIStore } from "../../st
 import { setAuthToken } from "../../services/api/base";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
 import { updateActorHelpNote } from "../../utils/helpMarkdown";
+import { BASIC_MCP_CONFIG_SNIPPET } from "../../utils/mcpConfigSnippets";
 import * as switchState from "../../features/runtimeSwitch/runtimeSwitchState";
 
 let host: HTMLDivElement;
@@ -288,6 +289,9 @@ it("groups create's command, connection, and environment settings under one Laun
   await renderModal();
   expect(tabLabels()).toEqual(["launchSection", "capabilitiesSection", "profileToolsSection"]);
   expect(panel().textContent).toContain("runtimeSetupSection");
+  const setupNotice = panel().querySelector('[data-settings-notice="warning"]');
+  expect(setupNotice?.querySelector("pre code")?.textContent).toBe(BASIC_MCP_CONFIG_SNIPPET);
+  expect(setupNotice?.textContent).toContain("restartAfterConfig");
   expect(panel().textContent).toContain("secretsSection");
 });
 

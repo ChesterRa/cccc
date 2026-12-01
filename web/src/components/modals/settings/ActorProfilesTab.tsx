@@ -25,6 +25,7 @@ import {
   settingsWorkspaceShellClass,
 } from "./types";
 import { CapabilityPicker } from "../../CapabilityPicker";
+import { SettingsNotice } from "./SettingsKit";
 import { SelectCombobox } from "../../SelectCombobox";
 import { BodyPortal } from "../../ui/BodyPortal";
 import {
@@ -248,13 +249,9 @@ export function ActorProfilesTab({
         </div>
         <div className={`${settingsDialogBodyClass} space-y-4`}>
           {editorErr ? (
-            <div
-              role="alert"
-              className="rounded-lg border px-3 py-2 text-sm border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-              data-status-tone="error"
-            >
+            <SettingsNotice tone="error" className="break-words">
               {editorErr}
-            </div>
+            </SettingsNotice>
           ) : null}
 
           <div>
@@ -1005,12 +1002,9 @@ export function ActorProfilesTab({
 
         <div className={settingsWorkspaceBodyClass}>
           {err ? (
-            <div
-              className="rounded-lg border px-3 py-2 text-sm border-rose-500/30 bg-rose-500/10 text-rose-400"
-              data-status-tone="error"
-            >
+            <SettingsNotice tone="error" role={null} className="break-words">
               {err}
-            </div>
+            </SettingsNotice>
           ) : null}
 
           {hasProfiles ? (

@@ -15,6 +15,7 @@ import { useModalStore } from "../../stores";
 import { HoverTooltip } from "../HoverTooltip";
 import { InfoIcon, RefreshIcon, SettingsIcon } from "../Icons";
 import { ProjectedBrowserSurfacePanel } from "../browser/ProjectedBrowserSurfacePanel";
+import { SettingsNotice } from "../modals/settings/SettingsKit";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { WebModelConnectionStatus, WebModelManagedConnection } from "./WebModelConnectionStatus";
 import { Button } from "../ui/button";
@@ -567,12 +568,13 @@ function RuntimePanel({
         <div
           role="alert"
           className={classNames(
-            "shrink-0 border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs leading-5 text-rose-700 dark:text-rose-300",
-            compact ? "border-t" : "rounded-xl border",
+            "shrink-0",
+            compact && "border-t border-[var(--glass-border-subtle)] px-3 py-2",
           )}
-          data-status-tone="error"
         >
-          {error}
+          <SettingsNotice tone="error" role={null} className="break-words">
+            {error}
+          </SettingsNotice>
         </div>
       ) : null}
     </section>

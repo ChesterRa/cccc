@@ -1,5 +1,6 @@
 import type { AgentsMdInfo } from "../../../types";
 import { LazyMarkdownRenderer } from "../../LazyMarkdownRenderer";
+import { SettingsNotice } from "../../modals/settings/SettingsKit";
 import { classNames } from "../../../utils/classNames";
 import type { ContextTranslator } from "../model";
 import type { ContextModalUi } from "../ui";
@@ -116,35 +117,16 @@ export function AgentsMdPanel({
         </p>
       ) : null}
       {agentsMdError ? (
-        <div
-          className={classNames(
-            "mt-3 rounded-lg border px-3 py-2 text-sm",
-            "border-rose-500/30 bg-rose-500/15 text-rose-600 dark:text-rose-400",
-          )}
-        >
+        <SettingsNotice tone="error" role={null} className="mt-3 break-words">
           {agentsMdError}
-        </div>
+        </SettingsNotice>
       ) : null}
       {notifyError ? (
-        <div
-          className={classNames(
-            "mt-3 rounded-lg border px-3 py-2 text-sm",
-            "border-rose-500/30 bg-rose-500/15 text-rose-600 dark:text-rose-400",
-          )}
-        >
+        <SettingsNotice tone="error" role={null} className="mt-3 break-words">
           {notifyError}
-        </div>
+        </SettingsNotice>
       ) : null}
-      {agentsMdNotice ? (
-        <div
-          className={classNames(
-            "mt-3 rounded-lg border px-3 py-2 text-sm",
-            "border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-          )}
-        >
-          {agentsMdNotice}
-        </div>
-      ) : null}
+      {agentsMdNotice ? <SettingsNotice className="mt-3">{agentsMdNotice}</SettingsNotice> : null}
       <div className={contentClass}>
         {editingAgentsMd ? (
           <>

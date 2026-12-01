@@ -6,10 +6,10 @@ import { useGroupStore, useUIStore } from "../../stores";
 import type { Actor } from "../../types";
 import { formatDaemonError } from "../../utils/daemonErrorText";
 import { runtimeConfirmationKeys } from "../../utils/runtimeConfirmationKeys";
+import { SettingsNotice } from "../modals/settings/SettingsKit";
 import { Button } from "../ui/button";
 
-const NOTICE_CLASS =
-  "shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-5 text-[var(--color-text-primary)]";
+const NOTICE_CLASS = "shrink-0 border-b border-[var(--glass-border-subtle)] px-4 py-2";
 
 /** What to do while a prompt waits in this terminal, or after the terminal closed before CCCC
  *  could use it; the header already names the state. The terminal stays the user's own control
@@ -32,14 +32,11 @@ export function ActorRuntimeConfirmationNotice({
   const refreshActors = useGroupStore((state) => state.refreshActors);
   if (actor.runtime_confirmation_required) {
     return (
-      <p
-        role="status"
-        data-runtime-confirmation="pending"
-        data-status-tone="warning"
-        className={NOTICE_CLASS}
-      >
-        {t(runtimeConfirmationKeys(actor.runtime).hint)}
-      </p>
+      <div role="status" data-runtime-confirmation="pending" className={NOTICE_CLASS}>
+        <SettingsNotice tone="warning">
+          {t(runtimeConfirmationKeys(actor.runtime).hint)}
+        </SettingsNotice>
+      </div>
     );
   }
   if (readOnly) return null;
@@ -60,16 +57,15 @@ export function ActorRuntimeConfirmationNotice({
       <div
         role="status"
         data-runtime-confirmation="startup"
-        data-status-tone="warning"
         className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${NOTICE_CLASS}`}
       >
-        <span className="min-w-0 flex-1 basis-64">
+        <SettingsNotice tone="warning" className="flex-1 basis-64">
           {t(
             actor.runtime_startup_input?.manual_release
               ? "runtimeStartupInputHintQoder"
               : "runtimeStartupInputHint",
           )}
-        </span>
+        </SettingsNotice>
         <Button
           type="button"
           size="sm"
@@ -85,17 +81,14 @@ export function ActorRuntimeConfirmationNotice({
   }
   if (actor.runtime_confirmation_paused === true) {
     return (
-      <p
-        role="status"
-        data-runtime-confirmation="paused"
-        data-status-tone="warning"
-        className={NOTICE_CLASS}
-      >
-        {t(
-          runtimeConfirmationKeys(actor.runtime, actor.runtime_confirmation_pause_reason)
-            .pausedHint,
-        )}
-      </p>
+      <div role="status" data-runtime-confirmation="paused" className={NOTICE_CLASS}>
+        <SettingsNotice tone="warning">
+          {t(
+            runtimeConfirmationKeys(actor.runtime, actor.runtime_confirmation_pause_reason)
+              .pausedHint,
+          )}
+        </SettingsNotice>
+      </div>
     );
   }
   return null;

@@ -25,6 +25,7 @@ import {
 } from "../../services/api";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
 import { useBacklogSignals } from "../../stores/backlogSignals";
+import { SettingsNotice } from "../modals/settings/SettingsKit";
 import { UnderlineTabs } from "../ui/underline-tabs";
 import { BacklogPanel, type BacklogScopeState } from "./backlog/BacklogPanel";
 import {
@@ -41,7 +42,6 @@ import { reloadContextAfterWrite } from "../../features/contextModal/contextWrit
 import { useTaskBoardData } from "../../features/contextModal/useTaskBoardData";
 import type { GroupContext, AgentsMdInfo, BacklogSource, Task } from "../../types";
 import { evaluateTaskWorkflow, getTaskTypeDefinition } from "../../utils/taskWorkflow";
-import { classNames } from "../../utils/classNames";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { useScrimEntry } from "../ui/useScrimEntry";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
@@ -1672,16 +1672,9 @@ export function ContextModal({
           <div className="flex min-h-full flex-col gap-4 p-4 sm:p-5">
             {[boardError, taskEditorVisible ? "" : syncError].map((message, index) =>
               message ? (
-                <div
-                  key={index}
-                  role="alert"
-                  className={classNames(
-                    "rounded-xl border px-3 py-2 text-sm",
-                    "border-rose-500/30 bg-rose-500/15 text-rose-600 dark:text-rose-400",
-                  )}
-                >
+                <SettingsNotice key={index} tone="error" className="break-words">
                   {message}
-                </div>
+                </SettingsNotice>
               ) : null,
             )}
 

@@ -5,6 +5,7 @@ import { InfoIcon } from "../../Icons";
 import { BodyPortal } from "../../ui/BodyPortal";
 import { SelectCombobox } from "../../SelectCombobox";
 import { InfoPopover } from "./InfoPopover";
+import { SettingsNotice } from "./SettingsKit";
 import { ReachMembershipSection } from "./ReachMembershipSection";
 import { useMembershipController } from "./useMembershipController";
 import {
@@ -21,6 +22,7 @@ import * as api from "../../../services/api";
 import { endConnectFrame } from "../../../features/connect/protocol";
 import { unbindBeforeSignOut } from "../../../features/pushNotifications/subscription";
 import {
+  dangerButtonClass,
   inputClass,
   labelClass,
   primaryButtonClass,
@@ -1059,27 +1061,21 @@ export function WebAccessTab({
         {newToken ? (
           <>
             <div className={`${settingsDialogBodyClass} space-y-5`}>
-              <div
-                className="rounded-xl border border-emerald-500/30 bg-emerald-500/15 p-4"
-                data-status-tone="ok"
-              >
+              <div className="space-y-3">
                 <div
-                  className="break-all rounded-lg border border-emerald-500/20 bg-[var(--color-bg-primary)] px-3 py-3 text-xs font-mono text-emerald-600 dark:text-emerald-400"
-                  data-status-tone="ok"
+                  className="break-all rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--color-bg-primary)] px-3 py-3 text-xs font-mono"
+                  data-settings-code
                 >
                   {newToken}
                 </div>
-                <div
-                  className="mt-3 space-y-1 text-xs leading-6 text-emerald-600 dark:text-emerald-400"
-                  data-status-tone="ok"
-                >
+                <SettingsNotice>
                   <div>
                     {newTokenAutoBound
                       ? t("webAccess.newTokenAutoLoginHint")
                       : t("webAccess.newTokenNoAutoLoginHint")}
                   </div>
                   <div>{t("webAccess.newTokenVerifyHint")}</div>
-                </div>
+                </SettingsNotice>
               </div>
             </div>
             <div className={settingsDialogFooterClass}>
@@ -1278,12 +1274,7 @@ export function WebAccessTab({
         </div>
 
         <div className={`${settingsDialogBodyClass} space-y-5`}>
-          <div
-            className="rounded-xl border border-amber-500/30 bg-amber-500/12 px-4 py-3 text-xs leading-6 text-[var(--color-text-secondary)]"
-            data-status-tone="warning"
-          >
-            {t("webAccess.restartDialogWhy")}
-          </div>
+          <SettingsNotice tone="warning">{t("webAccess.restartDialogWhy")}</SettingsNotice>
 
           <div className="grid gap-3 lg:grid-cols-2">
             <div className="rounded-xl border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] p-4">
@@ -1437,17 +1428,13 @@ export function WebAccessTab({
 
         {(error || hint) && (
           <div className={settingsWorkspaceBodyClass}>
-            <div
+            <SettingsNotice
+              tone={error ? "error" : "info"}
               role={error ? "alert" : "status"}
-              data-status-tone={error ? "error" : "ok"}
-              className={`rounded-lg border px-3 py-2 text-xs ${
-                error
-                  ? "border-red-500/30 bg-red-500/15 text-red-600 dark:text-red-400"
-                  : "border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-              }`}
+              className="break-words"
             >
               {error || hint}
-            </div>
+            </SettingsNotice>
           </div>
         )}
       </div>
@@ -1494,15 +1481,10 @@ export function WebAccessTab({
                   </div>
                 ) : null}
                 {!canAccessGlobalSettings ? (
-                  <div
-                    className="rounded-lg border border-amber-500/30 bg-amber-500/15 p-6 text-sm text-amber-600 dark:text-amber-400"
-                    data-status-tone="warning"
-                  >
+                  <SettingsNotice tone="warning">
                     <div className="font-medium">{t("webAccess.managementLockedTitle")}</div>
-                    <div className="mt-2 text-xs leading-6">
-                      {t("webAccess.managementLockedHint")}
-                    </div>
-                  </div>
+                    <div className="mt-1">{t("webAccess.managementLockedHint")}</div>
+                  </SettingsNotice>
                 ) : busy && accessTokens.length === 0 ? (
                   <p role="status" className="py-4 text-sm text-[var(--color-text-muted)]">
                     {t("common:loading")}
@@ -1590,7 +1572,7 @@ export function WebAccessTab({
                                   );
                                 }}
                                 disabled={!tokenId || deleteBusyTokenId === tokenId}
-                                className="inline-flex min-h-[36px] items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/12 px-3 py-1.5 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-500/18 disabled:opacity-50 dark:text-rose-300"
+                                className={dangerButtonClass("sm")}
                                 data-status-tone="error"
                               >
                                 {t("webAccess.delete")}
@@ -1599,22 +1581,16 @@ export function WebAccessTab({
                           </div>
 
                           {pendingDeleteTokenId === tokenId && (
-                            <div
-                              className="mt-3 rounded-lg border border-red-500/30 bg-red-500/15 p-3"
-                              data-status-tone="error"
-                            >
-                              <div
-                                className="text-xs text-red-600 dark:text-red-400"
-                                data-status-tone="error"
-                              >
+                            <div className="mt-3 rounded-lg border border-[var(--glass-border-subtle)] p-3">
+                              <SettingsNotice tone="error" role={null}>
                                 {t("webAccess.deleteConfirm")}
-                              </div>
+                              </SettingsNotice>
                               <div className="mt-3 flex flex-wrap gap-2">
                                 <button
                                   type="button"
                                   onClick={() => void handleDeleteAccessToken(tokenId)}
                                   disabled={deleteBusyTokenId === tokenId}
-                                  className="inline-flex min-h-[36px] items-center justify-center rounded-xl border border-rose-600 bg-rose-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-rose-700 disabled:opacity-50"
+                                  className={dangerButtonClass("sm")}
                                   data-status-tone="error"
                                 >
                                   {deleteBusyTokenId === tokenId
@@ -1985,13 +1961,10 @@ export function WebAccessTab({
                     </div>
                   ) : null}
                   {runningInWsl ? (
-                    <div
-                      className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/12 px-3 py-3 text-xs leading-6 text-amber-700 dark:text-amber-300"
-                      data-status-tone="warning"
-                    >
+                    <SettingsNotice tone="warning" className="mt-3">
                       <div className="font-medium">{t("webAccess.wslHintTitle")}</div>
                       <div className="mt-1">{t("webAccess.wslHintBody")}</div>
-                    </div>
+                    </SettingsNotice>
                   ) : null}
                 </>
               ) : null}
@@ -2016,39 +1989,21 @@ export function WebAccessTab({
                       {t("webAccess.goalPublicUrlHint")}
                     </div>
                   </div>
-                  <div
-                    className={`mt-3 rounded-lg border px-3 py-3 ${
-                      publicAccessTokenConfigured
-                        ? "border-emerald-500/30 bg-emerald-500/12"
-                        : "border-amber-500/30 bg-amber-500/12"
-                    }`}
-                    data-status-tone={publicAccessTokenConfigured ? "ok" : "warning"}
+                  <SettingsNotice
+                    tone={publicAccessTokenConfigured ? "info" : "warning"}
+                    className="mt-3"
                   >
-                    <div
-                      className={`text-sm font-medium ${
-                        publicAccessTokenConfigured
-                          ? "text-emerald-700 dark:text-emerald-300"
-                          : "text-amber-700 dark:text-amber-300"
-                      }`}
-                      data-status-tone={publicAccessTokenConfigured ? "ok" : "warning"}
-                    >
+                    <div className="font-medium">
                       {publicAccessTokenConfigured
                         ? t("webAccess.publicTokenProtectedTitle")
                         : t("webAccess.publicTokenRequiredTitle")}
                     </div>
-                    <div
-                      className={`mt-1 text-xs leading-6 ${
-                        publicAccessTokenConfigured
-                          ? "text-emerald-700 dark:text-emerald-300"
-                          : "text-amber-700 dark:text-amber-300"
-                      }`}
-                      data-status-tone={publicAccessTokenConfigured ? "ok" : "warning"}
-                    >
+                    <div className="mt-1">
                       {publicAccessTokenConfigured
                         ? t("webAccess.publicTokenProtectedHint")
                         : t("webAccess.publicTokenRequiredHint")}
                     </div>
-                  </div>
+                  </SettingsNotice>
                 </>
               ) : null}
             </div>
@@ -2182,13 +2137,10 @@ export function WebAccessTab({
                 ) : null}
 
                 {lastApplyError ? (
-                  <div
-                    className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/12 px-3 py-3 text-xs leading-6 text-amber-700 dark:text-amber-300"
-                    data-status-tone="warning"
-                  >
+                  <SettingsNotice tone="warning" className="mt-4">
                     <div className="font-medium">{t("webAccess.lastApplyErrorTitle")}</div>
                     <div className="mt-1 break-words">{lastApplyError}</div>
-                  </div>
+                  </SettingsNotice>
                 ) : null}
 
                 <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">

@@ -5,6 +5,7 @@ import { FolderIcon, PlusIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { directoryNameFromPath } from "./createGroupDirectoryModel";
+import { SettingsNotice } from "./settings/SettingsKit";
 
 interface CreateGroupDirectoryBrowserProps {
   dirItems: DirItem[];
@@ -67,9 +68,7 @@ export function CreateGroupDirectoryBrowser({
   };
 
   return (
-    <div
-      className={`rounded-xl max-h-56 overflow-auto ${error ? "border border-rose-500/30 bg-rose-500/10" : "glass-panel"}`}
-    >
+    <div className="glass-panel max-h-56 overflow-auto rounded-xl">
       {driveLocations.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 border-[var(--glass-border-subtle)]">
           <span className="text-xs text-[var(--color-text-muted)]">
@@ -89,8 +88,10 @@ export function CreateGroupDirectoryBrowser({
         </div>
       )}
       {error && (
-        <div className="space-y-2 border-b px-3 py-3 text-sm break-words text-rose-600 dark:text-rose-400 border-rose-500/30">
-          <p role="alert">{error}</p>
+        <div className="space-y-2 px-3 py-3">
+          <SettingsNotice tone="error" className="break-words">
+            {error}
+          </SettingsNotice>
           {onRetry && (
             <Button
               type="button"
@@ -174,9 +175,9 @@ export function CreateGroupDirectoryBrowser({
                 </div>
               </div>
               {createError && (
-                <p role="alert" className="break-words text-sm text-rose-600 dark:text-rose-400">
+                <SettingsNotice tone="error" className="break-words">
                   {createError}
-                </p>
+                </SettingsNotice>
               )}
             </form>
           )}
