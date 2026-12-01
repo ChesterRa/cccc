@@ -302,7 +302,7 @@ function FilesPanel({
                   </code>
                   <button
                     type="button"
-                    className="min-h-[36px] shrink-0 rounded-lg border border-[var(--glass-border-subtle)] px-2 py-1 text-[11px] font-medium"
+                    className="min-h-[36px] shrink-0 rounded-lg border border-[var(--glass-border-subtle)] px-2 py-1 text-[11px] font-medium pointer-fine:min-h-8 pointer-fine:text-[13px]"
                     data-lcd-key
                     onClick={() => {
                       void copyWithFeedback(attachCommand, {

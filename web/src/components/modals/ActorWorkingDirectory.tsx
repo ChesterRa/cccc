@@ -159,7 +159,7 @@ export function ActorWorkingDirectory({
           disabled={disabled || attaching}
           placeholder={t("workingDirectoryUnavailable")}
           contentClassName="[&_[role=option]_.truncate]:whitespace-normal [&_[role=option]_.truncate]:break-all"
-          className="w-full min-h-[44px] border border-[var(--color-border-secondary)] bg-[var(--color-bg-primary)] px-3 text-sm text-[var(--color-text-primary)]"
+          className="w-full min-h-[44px] pointer-fine:min-h-9 border border-[var(--color-border-secondary)] bg-[var(--color-bg-primary)] px-3 text-sm text-[var(--color-text-primary)]"
           items={[
             { value: "", label: t("followGroupDirectory") },
             ...scopes.map((scope) => ({

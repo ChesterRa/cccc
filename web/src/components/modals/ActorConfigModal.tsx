@@ -863,7 +863,7 @@ function CreateActorConfigModal({
                             <RuntimeSelector
                               quietWhenDetected
                               showHint={false}
-                              className="w-full rounded-xl border px-4 py-2.5 text-sm min-h-[44px] transition-colors glass-input text-[var(--color-text-primary)]"
+                              className="w-full rounded-xl border px-4 py-2.5 text-sm min-h-[44px] pointer-fine:min-h-9 pointer-fine:py-1.5 transition-colors glass-input text-[var(--color-text-primary)]"
                               value={runtime}
                               runtimeMode={runtimeMode}
                               disabled={busy === "actor-add"}
@@ -2544,7 +2544,7 @@ function EditActorConfigModal({
                             </label>
                             <RuntimeSelector
                               showHint={false}
-                              className="w-full rounded-xl border px-4 py-2.5 text-sm min-h-[44px] transition-colors glass-input text-[var(--color-text-primary)]"
+                              className="w-full rounded-xl border px-4 py-2.5 text-sm min-h-[44px] pointer-fine:min-h-9 pointer-fine:py-1.5 transition-colors glass-input text-[var(--color-text-primary)]"
                               value={runtime}
                               runtimeMode={runtimeMode}
                               disabled={busy === "actor-update"}

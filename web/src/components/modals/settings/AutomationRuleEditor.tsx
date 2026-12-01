@@ -619,7 +619,7 @@ export function AutomationRuleEditor(props: AutomationRuleEditorProps) {
                       defaultValue: "No recipients available.",
                     })}
                     ariaLabel={t("automation.addRecipient")}
-                    triggerClassName="glass-input min-h-[44px] min-w-[17rem] px-3 py-2 text-sm text-[var(--color-text-primary)]"
+                    triggerClassName="glass-input min-h-[44px] pointer-fine:min-h-9 min-w-[17rem] px-3 py-2 pointer-fine:py-1.5 text-sm text-[var(--color-text-primary)]"
                     contentClassName="min-w-[18rem]"
                     matchTriggerWidth
                   />
@@ -832,7 +832,7 @@ export function AutomationRuleEditor(props: AutomationRuleEditorProps) {
                       defaultValue: "No targets available.",
                     })}
                     ariaLabel={t("automation.addTarget")}
-                    triggerClassName="glass-input min-h-[44px] min-w-[17rem] px-3 py-2 text-sm text-[var(--color-text-primary)]"
+                    triggerClassName="glass-input min-h-[44px] pointer-fine:min-h-9 min-w-[17rem] px-3 py-2 pointer-fine:py-1.5 text-sm text-[var(--color-text-primary)]"
                     contentClassName="min-w-[18rem]"
                     matchTriggerWidth
                   />

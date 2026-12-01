@@ -110,7 +110,7 @@ export function RolePresetPicker({
           searchPlaceholder={t("rolePresetFill")}
           emptyText={t("common:noResults", { defaultValue: "No matching results" })}
           ariaLabel={t("rolePreset")}
-          triggerClassName="glass-input min-h-[36px] w-full px-3 py-1.5 text-xs sm:w-56"
+          triggerClassName="glass-input min-h-[36px] w-full px-3 py-1.5 text-xs pointer-fine:min-h-8 pointer-fine:py-1 pointer-fine:text-[13px] sm:w-56"
           contentClassName="p-0"
           disabled={disabled}
           searchable={false}

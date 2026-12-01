@@ -96,7 +96,7 @@ export function DirectReceiveForm({
                   </label>
                   <select
                     id={`${id}-candidates`}
-                    className="glass-input w-full min-h-[44px] rounded-xl px-3 text-sm"
+                    className="glass-input w-full min-h-[44px] pointer-fine:min-h-9 rounded-xl px-3 text-sm"
                     value=""
                     onChange={(e) => {
                       const selected = addresses.find((a) => a.address === e.target.value);

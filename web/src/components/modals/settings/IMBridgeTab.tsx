@@ -4,6 +4,7 @@ import { useTranslation, Trans } from "react-i18next";
 import QRCode from "qrcode";
 import { IMStatus, IMPlatform, WeixinLoginStatus } from "../../../types";
 import * as api from "../../../services/api";
+import { cn } from "../../../lib/utils";
 import { SelectCombobox } from "../../SelectCombobox";
 import { SettingsCard } from "./SettingsKit";
 import {
@@ -1202,7 +1203,10 @@ export function IMBridgeTab({
                       }
                     }}
                     disabled={binding || !bindKey.trim()}
-                    className={`${primaryButtonClass(binding)} min-h-[36px] px-3 py-1 text-xs`}
+                    className={cn(
+                      primaryButtonClass(binding),
+                      "text-xs pointer-fine:min-h-8 pointer-fine:py-1 pointer-fine:text-[13px]",
+                    )}
                   >
                     {binding ? "..." : t("imBridge.bind", "Bind")}
                   </button>

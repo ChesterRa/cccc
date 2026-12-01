@@ -1451,7 +1451,7 @@ export function AgentTab({
             data-lcd-key
             data-status-tone="neutral"
             className={classNames(
-              "ml-auto flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm min-h-[44px] transition-colors flex-shrink-0 whitespace-nowrap border",
+              "ml-auto flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm min-h-[44px] pointer-fine:min-h-9 pointer-fine:py-1.5 transition-colors flex-shrink-0 whitespace-nowrap border",
               unreadCount > 0
                 ? isDark
                   ? "border-white/12 bg-white/[0.08] text-white hover:bg-white/[0.12]"
@@ -1481,7 +1481,7 @@ export function AgentTab({
             onClick={onRemove}
             disabled={isBusy}
             className={classNames(
-              "flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm disabled:opacity-50 min-h-[44px] transition-colors flex-shrink-0 whitespace-nowrap",
+              "flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm disabled:opacity-50 min-h-[44px] pointer-fine:min-h-9 pointer-fine:py-1.5 transition-colors flex-shrink-0 whitespace-nowrap",
               "destructive-key text-rose-600 hover:bg-rose-500/10 dark:text-rose-400",
             )}
             title={t("removeAgent")}

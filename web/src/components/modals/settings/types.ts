@@ -30,7 +30,7 @@ export type GlobalTabId =
 
 // Settings share the same controls as the rest of the workbench.
 export const inputClass = (_isDark?: boolean) =>
-  "glass-input w-full rounded-lg px-3 py-2.5 text-sm leading-6 min-h-[44px] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] disabled:opacity-50 disabled:cursor-not-allowed";
+  "glass-input w-full rounded-lg px-3 py-2.5 text-sm leading-6 min-h-[44px] pointer-fine:[&:not(textarea)]:min-h-9 pointer-fine:[&:not(textarea)]:py-1.5 pointer-fine:[&:not(textarea)]:leading-5 text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] disabled:opacity-50 disabled:cursor-not-allowed";
 
 export const labelClass = (_isDark?: boolean) =>
   "block text-sm mb-1.5 font-medium text-[var(--color-text-secondary)]";

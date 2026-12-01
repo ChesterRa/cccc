@@ -193,8 +193,9 @@
    form values use radio marks): run type, role and profile in agent configuration, and
    every SegmentedChoice of kind "value", which sets one setting. The frame stays
    constant; the filled dot carries the value. A value choice's keys keep apart and wrap
-   instead of sharing edges like a switch. Desktop tightens the empty padding; touch keeps
-   the 44px target from the shared class. */
+   instead of sharing edges like a switch. With a mouse a radio key matches the fields
+   beside it (36px, 14px text); touch keeps its own sizes (44px for a mode choice, 40px
+   for a value key). */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-value-choice] {
   gap: 0.5rem;
   padding: 0;
@@ -266,7 +267,8 @@
 @media (pointer: fine) {
   :root[data-ui-style="lcd"] [data-lcd-scope] [data-mode-choice],
   :root[data-ui-style="lcd"] [data-lcd-scope] [data-value-choice] > [role="radio"] {
-    min-height: 2rem;
+    min-height: 2.25rem;
     padding-block: 0.375rem;
+    font-size: 0.875rem;
   }
 }

@@ -69,7 +69,7 @@ export function RuntimeSelector({
       <SelectCombobox
         className={
           className ||
-          "w-full min-h-[44px] rounded-xl border px-4 py-2.5 text-sm glass-input text-[var(--color-text-primary)]"
+          "w-full min-h-[44px] pointer-fine:min-h-9 pointer-fine:py-1.5 rounded-xl border px-4 py-2.5 text-sm glass-input text-[var(--color-text-primary)]"
         }
         contentClassName="[&_[role=option]_.truncate]:whitespace-normal"
         value={value}

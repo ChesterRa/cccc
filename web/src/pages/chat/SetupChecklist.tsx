@@ -41,7 +41,7 @@ export function SetupChecklist({
     <button
       type="button"
       className={classNames(
-        "flex-shrink-0 rounded-lg px-2 py-1 min-h-[36px] flex items-center text-[11px] font-medium border",
+        "flex-shrink-0 rounded-lg px-2 py-1 min-h-[36px] flex items-center text-[11px] font-medium border pointer-fine:min-h-8 pointer-fine:text-[13px]",
         isDark
           ? "border-slate-700 text-slate-300 hover:bg-slate-800"
           : "border-gray-200 text-gray-700 hover:bg-gray-50",
@@ -192,8 +192,8 @@ export function SetupChecklist({
             className={classNames(
               "flex-shrink-0 font-semibold border border-[rgb(35,36,37)] bg-[rgb(35,36,37)] text-white hover:border-black hover:bg-black dark:border-white dark:bg-white dark:text-[rgb(35,36,37)] dark:hover:border-white dark:hover:bg-white/92",
               isCompact
-                ? "rounded-xl px-3 py-1.5 min-h-[36px] flex items-center text-[11px]"
-                : "mt-3 w-full rounded-xl px-4 py-2 text-sm",
+                ? "rounded-xl px-3 py-1.5 min-h-[36px] flex items-center text-[11px] pointer-fine:min-h-8 pointer-fine:text-[13px]"
+                : "mt-3 w-full rounded-xl px-4 py-2 text-sm pointer-fine:min-h-9 pointer-fine:py-1.5",
             )}
             onClick={onAddAgent}
             data-lcd-primary
@@ -243,7 +243,7 @@ export function SetupChecklist({
             <button
               type="button"
               className={classNames(
-                "flex-shrink-0 rounded-lg px-2 py-1 min-h-[36px] flex items-center justify-center text-[11px] font-medium border",
+                "flex-shrink-0 rounded-lg px-2 py-1 min-h-[36px] flex items-center justify-center text-[11px] font-medium border pointer-fine:min-h-8 pointer-fine:text-[13px]",
                 isCompact ? "" : "mt-3 w-full",
                 isDark
                   ? "border-slate-700 text-slate-300 hover:bg-slate-800"
@@ -300,8 +300,8 @@ export function SetupChecklist({
             className={classNames(
               "flex-shrink-0 font-semibold border border-[rgb(35,36,37)] bg-[rgb(35,36,37)] text-white hover:border-black hover:bg-black dark:border-white dark:bg-white dark:text-[rgb(35,36,37)] dark:hover:border-white dark:hover:bg-white/92",
               isCompact
-                ? "rounded-xl px-3 py-1.5 min-h-[36px] flex items-center text-[11px]"
-                : "mt-3 w-full rounded-xl px-4 py-2 text-sm",
+                ? "rounded-xl px-3 py-1.5 min-h-[36px] flex items-center text-[11px] pointer-fine:min-h-8 pointer-fine:text-[13px]"
+                : "mt-3 w-full rounded-xl px-4 py-2 text-sm pointer-fine:min-h-9 pointer-fine:py-1.5",
               busy === "group-start" ? "opacity-60" : "",
             )}
             onClick={onStartGroup}

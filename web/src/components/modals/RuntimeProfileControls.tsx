@@ -113,7 +113,7 @@ export function RuntimeProfilePicker({
           {t("actorProfile")}
         </label>
         <SelectCombobox
-          className="w-full min-h-[40px] rounded-xl border px-3 py-2 text-sm glass-input text-[var(--color-text-primary)]"
+          className="w-full min-h-[40px] pointer-fine:min-h-9 pointer-fine:py-1.5 rounded-xl border px-3 py-2 text-sm glass-input text-[var(--color-text-primary)]"
           value={value}
           onChange={onChange}
           disabled={busy || disabled}

@@ -226,7 +226,7 @@ export function RelayMessageModal({
                     searchPlaceholder={t("relay.searchDestinationGroup")}
                     emptyText={t("relay.noMatchingGroups")}
                     ariaLabel={t("relay.destinationGroup")}
-                    triggerClassName="glass-input min-h-[44px] w-full px-3 py-2.5 text-sm"
+                    triggerClassName="glass-input min-h-[44px] pointer-fine:min-h-9 w-full px-3 py-2.5 pointer-fine:py-1.5 text-sm"
                     contentClassName="w-[var(--radix-popover-trigger-width)]"
                     disabled={busy || dstGroups.length === 0}
                   />

@@ -50,7 +50,7 @@ export function InboxModal({
 
   const headerActions = (
     <button
-      className="rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors min-h-[40px] glass-btn text-[var(--color-text-secondary)]"
+      className="rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors min-h-[40px] pointer-fine:min-h-8 pointer-fine:py-1 pointer-fine:text-[13px] glass-btn text-[var(--color-text-secondary)]"
       data-lcd-key
       data-inbox-action
       onClick={onMarkAllRead}

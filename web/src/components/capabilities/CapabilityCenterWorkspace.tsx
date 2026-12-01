@@ -1001,7 +1001,7 @@ export function CapabilityCenterWorkspace({
                             aria-hidden="true"
                           />
                           <input
-                            className="h-9 w-full rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] pl-9 pr-3 text-sm outline-none sm:h-10"
+                            className="h-9 w-full rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] pl-9 pr-3 text-sm outline-none sm:h-10 sm:pointer-fine:h-9"
                             data-lcd-field
                             value={query}
                             placeholder={t("capabilityCenter.searchPlaceholder")}
@@ -1060,7 +1060,7 @@ export function CapabilityCenterWorkspace({
                           </div>
                           <button
                             type="button"
-                            className={`min-h-[36px] shrink-0 self-start rounded-lg border px-3 text-xs font-medium sm:h-9 ${
+                            className={`min-h-[36px] shrink-0 self-start rounded-lg border px-3 text-xs font-medium pointer-fine:min-h-8 pointer-fine:text-[13px] sm:h-9 sm:pointer-fine:h-8 ${
                               showSystem
                                 ? "border-[var(--glass-border-subtle)] bg-[var(--glass-bg-active)] text-[var(--color-text-primary)]"
                                 : "border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] text-[var(--color-text-secondary)] hover:bg-[var(--glass-bg-hover)]"
@@ -1688,7 +1688,7 @@ function CapabilityPaginationBar(props: {
         <div className="grid grid-cols-[minmax(0,1fr)_64px_minmax(0,1fr)] items-center gap-2 sm:flex">
           <button
             type="button"
-            className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] px-3 text-xs hover:bg-[var(--glass-bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 sm:h-8 sm:min-h-0"
+            className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] px-3 text-xs hover:bg-[var(--glass-bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 pointer-fine:min-h-8 pointer-fine:text-[13px] sm:h-8 sm:min-h-0"
             disabled={!canPrev}
             onClick={() => props.onPageIndexChange(Math.max(0, props.pageIndex - 1))}
             data-lcd-key
@@ -1700,7 +1700,7 @@ function CapabilityPaginationBar(props: {
           </span>
           <button
             type="button"
-            className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] px-3 text-xs hover:bg-[var(--glass-bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 sm:h-8 sm:min-h-0"
+            className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] px-3 text-xs hover:bg-[var(--glass-bg-hover)] disabled:cursor-not-allowed disabled:opacity-50 pointer-fine:min-h-8 pointer-fine:text-[13px] sm:h-8 sm:min-h-0"
             disabled={!canNext}
             onClick={() =>
               props.onPageIndexChange(Math.min(props.totalPages - 1, props.pageIndex + 1))

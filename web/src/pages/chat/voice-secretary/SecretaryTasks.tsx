@@ -218,7 +218,7 @@ export function SecretaryTasks({
             type="button"
             aria-expanded={historyOpen}
             onClick={() => setHistoryOpen((value) => !value)}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-xs font-medium pointer-fine:min-h-8 pointer-fine:text-[13px] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
           >
             {groupTitle ? `${groupTitle} · ` : ""}
             {t("voiceSettings.recentTasks", { count: groupTasks.length })}

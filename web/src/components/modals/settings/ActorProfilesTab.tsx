@@ -10,6 +10,7 @@ import { parsePrivateEnvSetText, parsePrivateEnvUnsetText } from "../../../utils
 import { formatCapabilityIdInput, parseCapabilityIdInput } from "../../../utils/capabilityAutoload";
 import { useGroupStore } from "../../../stores";
 import {
+  dangerButtonClass,
   inputClass,
   labelClass,
   primaryButtonClass,
@@ -1086,7 +1087,7 @@ export function ActorProfilesTab({
                     </button>
                     <button
                       onClick={() => void handleDelete(profile)}
-                      className="inline-flex min-h-[36px] items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/12 px-3 py-1.5 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-500/18 dark:text-rose-300"
+                      className={dangerButtonClass("sm")}
                       data-status-tone="error"
                     >
                       {t("common:delete")}

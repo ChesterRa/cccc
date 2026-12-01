@@ -312,7 +312,7 @@ export function RuntimeSwitchControls({
             searchable
             disabled={disabled || busy || loading || blocked || Boolean(result)}
             items={choices}
-            className="w-full min-h-11 rounded-xl border px-4 py-2.5 text-sm glass-input text-[var(--color-text-primary)]"
+            className="w-full min-h-11 rounded-xl border px-4 py-2.5 text-sm pointer-fine:min-h-9 pointer-fine:py-1.5 glass-input text-[var(--color-text-primary)]"
             contentClassName="[&_[role=option]_.truncate]:whitespace-normal"
           />
           <p className="text-xs text-[var(--color-text-muted)]">{t("runtimeSwitch.sourceHint")}</p>

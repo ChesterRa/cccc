@@ -6578,7 +6578,7 @@ export function VoiceSecretaryComposerControl({
                             setExecutionTaskId("");
                             setExecutionOpen((value) => !value);
                           }}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-2 text-xs font-medium pointer-fine:min-h-8 pointer-fine:text-[13px] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
                         >
                           {executionOpen ? (
                             <ChevronLeftIcon size={15} aria-hidden="true" />
@@ -6752,7 +6752,7 @@ export function VoiceSecretaryComposerControl({
                         data-voice-document-list-toggle
                         aria-expanded={mobileDocumentListOpen}
                         onClick={() => setMobileDocumentListOpen((value) => !value)}
-                        className="mb-3 inline-flex min-h-11 shrink-0 items-center gap-1 self-start rounded-lg px-2 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] lg:hidden"
+                        className="mb-3 inline-flex min-h-11 shrink-0 items-center gap-1 self-start rounded-lg px-2 text-sm font-medium pointer-fine:min-h-9 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] lg:hidden"
                       >
                         {mobileDocumentListOpen ? (
                           <>

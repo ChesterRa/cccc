@@ -16,8 +16,8 @@ export const buttonVariants = cva(
           "border border-transparent bg-transparent text-[var(--color-text-secondary)] shadow-none hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]",
       },
       size: {
-        default: "min-h-[44px] px-4 py-2.5 text-sm",
-        sm: "min-h-[36px] rounded-md px-3 py-1.5 text-xs",
+        default: "min-h-[44px] px-4 py-2.5 text-sm pointer-fine:min-h-9 pointer-fine:py-1.5",
+        sm: "min-h-[36px] rounded-md px-3 py-1.5 text-xs pointer-fine:min-h-8 pointer-fine:text-[13px]",
         lg: "min-h-[52px] px-5 py-3 text-base",
         icon: "h-10 w-10 shrink-0",
         iconSm: "h-8 w-8 shrink-0 rounded-lg",

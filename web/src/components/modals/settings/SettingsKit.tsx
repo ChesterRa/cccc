@@ -241,7 +241,7 @@ export function SettingsNumberInput({
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="glass-input h-9 w-28 rounded-[9px] px-2.5 text-[13px] text-[var(--color-text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+        className="glass-input h-9 w-28 rounded-[9px] px-2.5 text-[13px] pointer-fine:text-sm text-[var(--color-text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
       />
       {showDuration ? (
         <span className="font-mono text-xs text-[var(--color-text-muted)]">
