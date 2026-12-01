@@ -29,6 +29,7 @@ export function ChatFilterTabs({
   // strip has to scroll.
   const options: Array<[ChatFilter, string]> = [["all", t("filterAll")]];
   if (pinned) options.push(["pinned", t("filterPinned")]);
+  options.push(["attachments", t("filterAttachments")]);
   options.push(["user", t("filterUser")]);
   if (waiting) options.unshift(["pending_user", t("filterWaitingForYou")]);
   const shown = options.map(([key]) => key).join(" ");

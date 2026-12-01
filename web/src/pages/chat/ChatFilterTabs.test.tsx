@@ -43,6 +43,7 @@ it("shows waiting first when needed and retains the active view after the last a
     expect(buttons().map((button) => button.textContent)).toEqual([
       "filterAll",
       "filterPinned",
+      "filterAttachments",
       "filterUser",
     ]);
     await render({ state: "fresh", pending: 2 });
@@ -77,11 +78,22 @@ it("offers Pinned after All with its count, and not where pins are unavailable",
   const labels = () => [...host.querySelectorAll("button")].map((button) => button.textContent);
   try {
     await render({ count: 3 });
-    expect(labels()).toEqual(["filterWaitingForYou2", "filterAll", "filterPinned3", "filterUser"]);
+    expect(labels()).toEqual([
+      "filterWaitingForYou2",
+      "filterAll",
+      "filterPinned3",
+      "filterAttachments",
+      "filterUser",
+    ]);
     await render({ count: 0 });
     expect(labels()[2]).toBe("filterPinned");
     await render(null);
-    expect(labels()).toEqual(["filterWaitingForYou2", "filterAll", "filterUser"]);
+    expect(labels()).toEqual([
+      "filterWaitingForYou2",
+      "filterAll",
+      "filterAttachments",
+      "filterUser",
+    ]);
   } finally {
     await act(async () => root.unmount());
     host.remove();

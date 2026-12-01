@@ -231,6 +231,7 @@ export function useChatTab({
   const chatFilter = shownChatFilter(storedChatFilter, {
     waiting: waitingTabOffered && showPendingPrompts,
     pinned: pinnedTabOffered,
+    attachments: !webReadOnly,
   });
   const senders = chatSenderFilter;
   const taskView = useTaskView(selectedGroupId);
@@ -587,6 +588,7 @@ export function useChatTab({
     pendingActive,
     pendingEmpty,
     pinnedActive,
+    attachmentsActive,
     pinnedError,
     pinnedUnavailable,
     retryPinned,
@@ -850,6 +852,7 @@ export function useChatTab({
       shownChatFilter(session.chatFilter, {
         waiting: waitingTabOffered && ui.showPendingPrompts,
         pinned: pinnedTabOffered,
+        attachments: !webReadOnly,
       }) !== "all" ||
       session.chatSenderFilter.length ||
       !bucket.events.some((event) => event.id === chatWindow.centerEventId) ||
@@ -874,6 +877,7 @@ export function useChatTab({
     selectedGroupId,
     senders.length,
     pinnedTabOffered,
+    webReadOnly,
     waitingTabOffered,
   ]);
 
@@ -901,6 +905,7 @@ export function useChatTab({
       shownChatFilter(session.chatFilter, {
         waiting: waitingTabOffered && ui.showPendingPrompts,
         pinned: pinnedTabOffered,
+        attachments: !webReadOnly,
       }) !== "all" ||
       session.chatSenderFilter.length ||
       !bucket.events.some((event) => event.id === chatWindow.centerEventId) ||
@@ -930,6 +935,7 @@ export function useChatTab({
     scrollRef,
     selectedGroupId,
     pinnedTabOffered,
+    webReadOnly,
     waitingTabOffered,
   ]);
   const onContextReady =
@@ -1058,6 +1064,7 @@ export function useChatTab({
         shownChatFilter(session.chatFilter, {
           waiting: waitingTabOffered && ui.showPendingPrompts,
           pinned: pinnedTabOffered,
+          attachments: !webReadOnly,
         }) !== "all" ||
         session.chatSenderFilter.length ||
         !contextTailInLive ||
@@ -1099,6 +1106,7 @@ export function useChatTab({
       scrollRef,
       selectedGroupId,
       pinnedTabOffered,
+      webReadOnly,
       waitingTabOffered,
     ],
   );
@@ -1446,6 +1454,7 @@ export function useChatTab({
       const currentFilter = shownChatFilter(currentSession.chatFilter, {
         waiting: waitingTabOffered && ui.showPendingPrompts,
         pinned: pinnedTabOffered,
+        attachments: !webReadOnly,
       });
       // A reply may have answered the last request, so recount now rather than at the next poll.
       if (currentFilter === "pending_user") refreshPending?.();
@@ -1523,6 +1532,7 @@ export function useChatTab({
     chatAtBottomRef,
     chatViewKey,
     pinnedTabOffered,
+    webReadOnly,
     waitingTabOffered,
     refreshPending,
   ]);
@@ -1546,6 +1556,9 @@ export function useChatTab({
     retryPendingPage,
     pendingActive,
     pinnedActive,
+    attachmentsActive,
+    // The loaded conversation, from which the Attachments list takes messages as they arrive.
+    loadedEvents: events,
     pinnedError,
     pinnedUnavailable,
     retryPinned,
@@ -1575,7 +1588,7 @@ export function useChatTab({
       ? undefined
       : pendingActive
         ? loadPendingPage
-        : inChatWindow || pinnedActive
+        : inChatWindow || pinnedActive || attachmentsActive
           ? undefined
           : senders.length > 0
             ? loadSenderHistory

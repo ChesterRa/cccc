@@ -68,12 +68,17 @@ it("matches Pinned by the Group's pins, combined with the sender set", () => {
 });
 
 it("shows All for a stored filter whose tab is not offered", () => {
-  const all = { waiting: true, pinned: true };
+  const all = { waiting: true, pinned: true, attachments: true };
   expect(shownChatFilter("pinned", all)).toBe("pinned");
   expect(shownChatFilter("pending_user", all)).toBe("pending_user");
   expect(shownChatFilter("pinned", { ...all, pinned: false })).toBe("all");
   expect(shownChatFilter("pending_user", { ...all, waiting: false })).toBe("all");
-  expect(shownChatFilter("user", { waiting: false, pinned: false })).toBe("user");
+  expect(shownChatFilter("attachments", all)).toBe("attachments");
+  // An exhibit shows no filter tabs, so a remembered Attachments view would have no way out.
+  expect(shownChatFilter("attachments", { ...all, attachments: false })).toBe("all");
+  expect(shownChatFilter("user", { waiting: false, pinned: false, attachments: false })).toBe(
+    "user",
+  );
 });
 
 it("says a Group has no pinned messages only when it has none", () => {
@@ -83,4 +88,23 @@ it("says a Group has no pinned messages only when it has none", () => {
   // Two pins exist, but the sender filter hides them or they can no longer be read.
   expect(pinnedEmptyKey(false, 2)).toBeUndefined();
   expect(pinnedEmptyKey(true, 2)).toBe("pins.loadFailed");
+});
+
+it("keeps only chat messages that carry attachments under Attachments, combined with senders", () => {
+  const file = { path: "state/blobs/0123_report.pdf", title: "report.pdf" };
+  const message = {
+    kind: "chat.message",
+    by: "leader",
+    data: { text: "see the report", attachments: [file] },
+  } as LedgerEvent;
+  expect(matchesChatFilters(message, "attachments", [])).toBe(true);
+  expect(matchesChatFilters(message, "attachments", ["leader"])).toBe(true);
+  expect(matchesChatFilters(message, "attachments", ["peer"])).toBe(false);
+  expect(
+    matchesChatFilters({ ...message, data: { text: "x", attachments: [] } }, "attachments", []),
+  ).toBe(false);
+  expect(
+    matchesChatFilters({ ...message, data: { text: "x", attachments: "a" } }, "attachments", []),
+  ).toBe(false);
+  expect(matchesChatFilters({ ...message, kind: "system.notify" }, "attachments", [])).toBe(false);
 });

@@ -87,6 +87,11 @@
   "scrollToBottomUnread_other": "{{displayCount}} 条新消息",
   "filterUser": "用户相关",
   "filterPinned": "已固定",
+  "filterAttachments": "附件",
+  "attachmentsView": {
+    "empty": "这个组还没有带附件的消息。",
+    "loadFailed": "无法加载带附件的消息。"
+  },
   "filterWaitingForYou": "待你答复",
   "filterWaitingForYouShort": "待你答复",
   "pendingReply": {

@@ -129,6 +129,21 @@ describe("useUIStore sidebar width", () => {
     ).toBeNull();
   });
 
+  it("keeps a Group on Attachments across a reload and drops an unknown filter", async () => {
+    localStorageMock.setItem(
+      "cccc-chat-sessions",
+      JSON.stringify({
+        "g-files": { chatFilter: "attachments" },
+        "g-odd": { chatFilter: "images" },
+      }),
+    );
+
+    const mod = await import("../../src/stores/useUIStore");
+    const sessions = mod.useUIStore.getState().chatSessions;
+    expect(mod.getChatSession("g-files", sessions).chatFilter).toBe("attachments");
+    expect(mod.getChatSession("g-odd", sessions).chatFilter).toBe("all");
+  });
+
   it("ignores obsolete runtime dock and Presentation display payloads on reload", async () => {
     localStorageMock.setItem(
       "cccc-chat-sessions",

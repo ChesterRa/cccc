@@ -6153,6 +6153,7 @@ Read events from one Group without delivering messages or creating runtime work.
   task_id?: string               // a task ID in T<number> format
   by?: string                    // exact event.by filter; empty means unrestricted
   by_any?: string[]              // OR of concrete event.by identities; empty/omitted means unrestricted
+  has_attachments?: boolean      // true: only chat.message events with a nonempty data.attachments array
   to?: string                    // exact member of event.data.to
   since_ts?: string              // inclusive RFC3339 lower bound on event.ts
   until_ts?: string              // inclusive RFC3339 upper bound on event.ts
@@ -6172,6 +6173,9 @@ event kind, including internal ones. `ledger_window` accepts the same values;
 Filters combine with AND; `by_any` matches any identity in its set. Both sender
 filters may be used together, in which case both must match. Entries in `by_any`
 MUST be nonblank strings; invalid collections return `invalid_args`.
+`has_attachments: true` keeps only `chat.message` events whose `data.attachments`
+is a nonempty array, whatever the attachments' kind; `false`, `null` or an
+omitted value is unrestricted, and any other value returns `invalid_args`.
 `q` is split on Unicode whitespace into terms; a blank `q` is unrestricted.
 Every term MUST occur, ignoring case, as a substring of the event's displayed
 text: for `chat.message`, `data.text`, `data.insight`, each attachment's

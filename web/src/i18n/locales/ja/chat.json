@@ -83,6 +83,11 @@
   "scrollToBottomUnread_other": "新着メッセージ {{displayCount}} 件",
   "filterUser": "ユーザー関連",
   "filterPinned": "ピン留め",
+  "filterAttachments": "添付ファイル",
+  "attachmentsView": {
+    "empty": "このグループには添付ファイル付きのメッセージはまだありません。",
+    "loadFailed": "添付ファイル付きのメッセージを読み込めませんでした。"
+  },
   "filterWaitingForYou": "あなたの回答待ち",
   "filterWaitingForYouShort": "回答待ち",
   "pendingReply": {

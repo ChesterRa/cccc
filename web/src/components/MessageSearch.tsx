@@ -16,7 +16,6 @@ import { Actor, LedgerEvent } from "../types";
 import { formatFullTime, formatTime } from "../utils/time";
 import { classNames } from "../utils/classNames";
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
-import { useActorDisplayNameMap } from "../hooks/useActorDisplayName";
 import { useChatObscuringView } from "../hooks/useChatObscuringView";
 import { ChevronDownIcon, CloseIcon, CopyIcon, ExpandIcon, ReplyIcon, SearchIcon } from "./Icons";
 import { SettingsNotice } from "./modals/settings/SettingsKit";
@@ -27,6 +26,12 @@ import { SegmentedChoice } from "./ui/segmented-choice";
 import { SelectMenu } from "./ui/select-menu";
 import { getMessageInsight } from "../utils/messagePerspective";
 import { useGroupTaskIndex } from "../hooks/chat/useGroupTaskIndex";
+import { MessageRowHeader, MessageRowSnippet } from "./messageRow/MessageRowSummary";
+import {
+  messageRowRecipients,
+  messageRowText,
+  useMessageRowNames,
+} from "./messageRow/messageRowParts";
 
 type KindFilter = "all" | "chat" | "notify";
 type TimeFilter = "" | "today" | "7d" | "30d" | "custom";
@@ -117,27 +122,12 @@ function resolveTime(filters: FilterState, now: Date): TimeBounds {
 type SearchPanelProps = {
   groupId: string;
   actors: Actor[];
+  /** Group titles by ID, for naming the sender of a copy from another Group. */
+  groupLabelById?: Record<string, string>;
   onReply: (ev: LedgerEvent) => void;
   onJumpToMessage?: (eventId: string) => void;
   onClose: () => void;
 };
-
-function formatEventText(ev: LedgerEvent): string {
-  if (ev.kind === "chat.message" && ev.data && typeof ev.data === "object") {
-    const d = ev.data as Record<string, unknown>;
-    return typeof d.text === "string" ? d.text : "";
-  }
-  if (ev.kind === "system.notify" && ev.data && typeof ev.data === "object") {
-    const d = ev.data as Record<string, unknown>;
-    const kind = typeof d.kind === "string" ? d.kind : "info";
-    const title = typeof d.title === "string" ? d.title : "";
-    const message = typeof d.message === "string" ? d.message : "";
-    const targetId = typeof d.target_actor_id === "string" ? d.target_actor_id : "";
-    const target = targetId ? ` → ${targetId}` : "";
-    return `[${kind}]${target}: ${title}${message ? ` - ${message}` : ""}`;
-  }
-  return String(ev.kind || "event");
-}
 
 /**
  * Attachment names and linked tasks shown under a chat result: the daemon also matches the
@@ -213,14 +203,6 @@ function snippetOf(text: string, terms: string[]): string {
   return first > lead ? `…${flat.slice(first - lead)}` : flat;
 }
 
-function recipientsOf(ev: LedgerEvent): string[] {
-  if (!ev.data || typeof ev.data !== "object") return [];
-  const to = (ev.data as Record<string, unknown>).to;
-  return Array.isArray(to)
-    ? to.map((item) => (typeof item === "string" ? item.trim() : "")).filter(Boolean)
-    : [];
-}
-
 /** What a closed search leaves behind, per Group, for this page session. */
 type KeptSearch = {
   query: string;
@@ -248,6 +230,7 @@ function SearchBody({
   authEpoch,
   groupId,
   actors,
+  groupLabelById,
   onReply,
   onJumpToMessage,
   onClose,
@@ -288,13 +271,7 @@ function SearchBody({
     return ids;
   }, [actors]);
 
-  // Display name for an actor id; "user" is the reader, "system" the product.
-  const displayNameMap = useActorDisplayNameMap(actors);
-  const getDisplayName = (id: string) => {
-    if (id === "user") return t("messageAuthorYou");
-    if (id === "system") return t("searchSenderSystem");
-    return displayNameMap.get(id) || id;
-  };
+  const { nameOf: getDisplayName, senderOf } = useMessageRowNames(groupId, actors, groupLabelById);
 
   const requestId = useRef(0);
   const lastSearch = useRef<SearchCriteria | null>(keptSearches.get(groupId)?.lastSearch ?? null);
@@ -808,15 +785,14 @@ function SearchBody({
         {ordered.length > 0 && (
           <ol ref={listRef} className="space-y-px" data-search-results>
             {ordered.map((ev, idx) => {
-              const text = formatEventText(ev);
+              const text = messageRowText(ev);
               const isChat = ev.kind === "chat.message";
               const insight = isChat ? getMessageInsight(ev.data) : "";
               const extras = formatEventExtras(ev);
               const evId = ev.id ? String(ev.id) : "";
-              const senderId = String(ev.by || "").trim();
-              const senderName = senderId ? getDisplayName(senderId) : "";
+              const senderName = senderOf(ev);
               const senderLabel = senderName || "—";
-              const recipients = recipientsOf(ev).map(getDisplayName);
+              const recipients = messageRowRecipients(ev).map(getDisplayName);
               const shownExtras = terms.length && matchesAny(extras.join(" "), terms) ? extras : [];
               // The sender perspective is searched too; say so when only it explains the hit.
               const insightHit =
@@ -829,36 +805,17 @@ function SearchBody({
               const hasActions = isChat && !!evId;
               const body = (
                 <>
-                  <span className="flex min-w-0 items-baseline gap-1.5 text-xs">
-                    <span className="truncate font-semibold text-[var(--color-text-primary)]">
-                      {senderLabel}
-                    </span>
-                    {ev.kind === "system.notify" ? (
-                      <span className="shrink-0 text-[var(--color-text-tertiary)]">
-                        {t("kindNotify")}
-                      </span>
-                    ) : recipients.length ? (
-                      <span className="min-w-0 truncate text-[var(--color-text-tertiary)]">
-                        → {recipients.join(", ")}
-                      </span>
-                    ) : null}
-                    <span
-                      className={classNames(
-                        "ml-auto shrink-0 pl-2 font-mono text-[11px] text-[var(--color-text-muted)]",
-                        // The row actions take this place; a long date must not show around them.
-                        hasActions && "group-focus-within:invisible group-hover:invisible",
-                      )}
-                      title={formatFullTime(ev.ts)}
-                    >
-                      {formatTime(ev.ts, i18n?.language)}
-                    </span>
-                  </span>
-                  <span
-                    className="mt-0.5 line-clamp-2 break-words text-sm leading-snug text-[var(--color-text-primary)]"
-                    data-search-snippet
-                  >
+                  <MessageRowHeader
+                    sender={senderLabel}
+                    kindLabel={ev.kind === "system.notify" ? t("kindNotify") : undefined}
+                    recipients={recipients}
+                    time={formatTime(ev.ts, i18n?.language)}
+                    fullTime={formatFullTime(ev.ts)}
+                    hideTimeOnHover={hasActions}
+                  />
+                  <MessageRowSnippet data-search-snippet>
                     {highlightText(snippetOf(text, terms), searchedQuery || "")}
-                  </span>
+                  </MessageRowSnippet>
                   {shownExtras.length ? (
                     <span
                       className="mt-0.5 block truncate text-xs text-[var(--color-text-tertiary)]"

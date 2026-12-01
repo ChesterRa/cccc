@@ -1,4 +1,4 @@
-export const MESSAGE_IMAGE_PREVIEW_HEIGHT_PX = { hero: 224, grid: 128 } as const;
+export const MESSAGE_IMAGE_PREVIEW_HEIGHT_PX = { hero: 224, grid: 128, thumb: 48 } as const;
 
 export const MESSAGE_IMAGE_GRID_GAP_PX = 8;
 /** The attachments' own top margin (mt-3) under the message text. */

@@ -87,6 +87,11 @@
   "scrollToBottomUnread_other": "{{displayCount}} new messages",
   "filterUser": "User-related",
   "filterPinned": "Pinned",
+  "filterAttachments": "Attachments",
+  "attachmentsView": {
+    "empty": "No messages with attachments in this Group yet.",
+    "loadFailed": "Couldn't load messages with attachments."
+  },
   "filterWaitingForYou": "Waiting for you",
   "filterWaitingForYouShort": "Waiting",
   "pendingReply": {

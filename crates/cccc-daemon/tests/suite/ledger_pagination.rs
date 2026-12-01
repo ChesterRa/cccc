@@ -156,6 +156,72 @@ fn sender_union_uses_one_history_cursor_and_filters_before_limiting() {
 }
 
 #[test]
+fn attachment_filter_keeps_chat_messages_with_attachments_across_pages() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+    let created = call(&home, "group_create", json!({"title":"attachments"}));
+    let group_id = created.result["group"]["group_id"].as_str().expect("group");
+    let file = json!([{"path":"state/blobs/0123","title":"report.pdf"}]);
+    // Every third message carries an attachment; the others carry none, an empty
+    // array or a non-array value, and a notification with attachments never matches.
+    for index in 0..9 {
+        let mut event = Event::new("chat.message", group_id);
+        event.id = format!("message-{index}");
+        event.by = ["lead", "peer"][index % 2].into();
+        event.data.insert("text".into(), json!("text"));
+        match index % 3 {
+            0 => {
+                event.data.insert("attachments".into(), file.clone());
+            }
+            1 => {
+                event.data.insert("attachments".into(), json!([]));
+            }
+            _ => {
+                event.data.insert("attachments".into(), json!("report.pdf"));
+            }
+        }
+        call(&home, "event_append", json!({"event":event}));
+        let mut notice = Event::new("system.notify", group_id);
+        notice.id = format!("notice-{index}");
+        notice.data.insert("attachments".into(), file.clone());
+        call(&home, "event_append", json!({"event":notice}));
+    }
+    let query = json!({"group_id":group_id,"kind":"all","has_attachments":true,"limit":2});
+    let latest = call(&home, "ledger_search", query.clone());
+    assert_eq!(ids(&latest), ["message-3", "message-6"]);
+    assert_eq!(latest.result["has_more"], true);
+    let mut older = query.clone();
+    older["before"] = json!("message-3");
+    let older = call(&home, "ledger_search", older);
+    assert_eq!(ids(&older), ["message-0"]);
+    assert_eq!(older.result["has_more"], false);
+    let mut with_sender = query.clone();
+    with_sender["by_any"] = json!(["lead"]);
+    with_sender["limit"] = json!(10);
+    assert_eq!(
+        ids(&call(&home, "ledger_search", with_sender)),
+        ["message-0", "message-6"]
+    );
+    let mut unrestricted = query;
+    unrestricted["has_attachments"] = json!(false);
+    unrestricted["kind"] = json!("chat");
+    unrestricted["limit"] = json!(20);
+    assert_eq!(ids(&call(&home, "ledger_search", unrestricted)).len(), 9);
+    for value in [json!("true"), json!(1)] {
+        let response = call_raw(
+            &home,
+            "ledger_search",
+            json!({"group_id":group_id,"has_attachments":value}),
+        );
+        assert!(!response.ok);
+        assert_eq!(
+            response.error.expect("invalid attachment filter").code,
+            "invalid_args"
+        );
+    }
+}
+
+#[test]
 fn invalid_sender_collections_do_not_silently_remove_the_filter() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");

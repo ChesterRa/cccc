@@ -125,6 +125,8 @@ function createMockUseChatTabResult(): UseChatTabResult {
     retryPendingPage: vi.fn(),
     pendingActive: false,
     pinnedActive: false,
+    attachmentsActive: false,
+    loadedEvents: [],
     pinnedError: false,
     pinnedUnavailable: [],
     retryPinned: vi.fn(),

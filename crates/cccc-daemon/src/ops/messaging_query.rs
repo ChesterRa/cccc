@@ -31,6 +31,7 @@ pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         task_id: task_filter(request)?,
         by: string_arg(request, "by").unwrap_or_default(),
         by_any: sender_ids(request)?,
+        has_attachments: attachment_filter(request)?,
         recipient: recipient(request)?,
         since: timestamp(request, "since_ts")?,
         until: timestamp(request, "until_ts")?,
@@ -147,6 +148,7 @@ struct Query {
     task_id: Option<String>,
     by: String,
     by_any: HashSet<String>,
+    has_attachments: bool,
     recipient: Option<String>,
     since: Option<chrono::DateTime<chrono::FixedOffset>>,
     until: Option<chrono::DateTime<chrono::FixedOffset>>,
@@ -178,6 +180,7 @@ fn page(
         matches_kind(event, query.kind)
             && (query.by.is_empty() || event.by == query.by)
             && (query.by_any.is_empty() || query.by_any.contains(&event.by))
+            && (!query.has_attachments || has_attachments(event))
             && query.recipient.as_ref().is_none_or(|recipient| {
                 event
                     .data
@@ -421,6 +424,27 @@ fn sender_ids(request: &DaemonRequest) -> Result<HashSet<String>, OpError> {
                 .ok_or_else(invalid)
         })
         .collect()
+}
+
+fn attachment_filter(request: &DaemonRequest) -> Result<bool, OpError> {
+    match request.args.get("has_attachments") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(OpError::new(
+            "invalid_args",
+            "has_attachments must be a boolean",
+        )),
+    }
+}
+
+/// A chat message that carries at least one attachment.
+fn has_attachments(event: &Event) -> bool {
+    event.kind == "chat.message"
+        && event
+            .data
+            .get("attachments")
+            .and_then(Value::as_array)
+            .is_some_and(|attachments| !attachments.is_empty())
 }
 
 fn matches_kind(event: &Event, kind: Kind) -> bool {

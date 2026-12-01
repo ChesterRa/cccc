@@ -39,7 +39,8 @@ export function ImagePreview({
   isSvg: boolean;
   isUserMessage: boolean;
   isDark: boolean;
-  layout?: "hero" | "grid";
+  /** thumb: a 48 px square for compact lists, loaded only when it scrolls into view. */
+  layout?: "hero" | "grid" | "thumb";
 }) {
   const [loadError, setLoadError] = useState(() => IMAGE_LOAD_ERROR_CACHE.has(href));
   const [resolvedHref, setResolvedHref] = useState<string>(isSvg ? "" : href);
@@ -47,6 +48,7 @@ export function ImagePreview({
   const [displaySrc, setDisplaySrc] = useState<string>(isSvg ? "" : href);
   const { t } = useTranslation("chat");
   const isGridLayout = layout === "grid";
+  const isThumb = layout === "thumb";
   const previewHeight = MESSAGE_IMAGE_PREVIEW_HEIGHT_PX[layout];
 
   useEffect(() => {
@@ -163,8 +165,9 @@ export function ImagePreview({
     <button
       type="button"
       className={classNames(
-        "group inline-flex w-full overflow-hidden rounded-xl border transition-colors",
-        isGridLayout ? "p-1.5" : "p-2",
+        "group inline-flex overflow-hidden border transition-colors",
+        isThumb ? "w-12 shrink-0 rounded-md p-0.5" : "w-full rounded-xl",
+        isThumb ? null : isGridLayout ? "p-1.5" : "p-2",
         isUserMessage
           ? "border-[rgb(35,36,37)]/14 bg-white/10 hover:bg-white/14"
           : isDark
@@ -196,7 +199,8 @@ export function ImagePreview({
           alt={alt}
           data-image-canvas
           className={classNames(
-            "block h-full w-full cursor-zoom-in rounded-lg object-contain transition-opacity group-hover:opacity-95",
+            "block h-full w-full cursor-zoom-in transition-opacity group-hover:opacity-95",
+            isThumb ? "rounded object-cover" : "rounded-lg object-contain",
             isSvg
               ? null
               : isUserMessage
@@ -206,7 +210,7 @@ export function ImagePreview({
                   : "bg-white shadow-[0_10px_24px_-18px_rgba(15,23,42,0.22),0_0_0_1px_rgba(15,23,42,0.08)]",
           )}
           style={isSvg ? undefined : IMAGE_CANVAS_STYLE}
-          loading={isSvg ? "lazy" : "eager"}
+          loading={isSvg || isThumb ? "lazy" : "eager"}
           decoding="async"
           onError={(event) => {
             // A previous preview can remain visible while the next source is preloaded.

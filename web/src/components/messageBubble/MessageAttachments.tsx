@@ -18,8 +18,16 @@ import { DocumentAttachment } from "./DocumentAttachment";
 import { ImagePreview } from "./ImagePreview";
 import { VideoPreview } from "./VideoPreview";
 import { AuthenticatedDownloadLink } from "../AuthenticatedDownloadLink";
-import type { MessageAttachmentSource } from "../resourcePanel/openAttachmentResource";
+import {
+  openAttachmentResource,
+  type MessageAttachmentSource,
+} from "../resourcePanel/openAttachmentResource";
 import { type PlacedAttachment, previewItems } from "./attachmentPreviewItems";
+
+const FILE_PILL_CLASS = classNames(
+  "inline-flex max-w-full items-center gap-2 rounded-full px-2.5 py-1.5 text-xs transition-colors",
+  "border border-[var(--glass-border-subtle)] bg-transparent text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)]",
+);
 
 export function MessageAttachments({
   attachments,
@@ -32,6 +40,7 @@ export function MessageAttachments({
   attachmentKeyPrefix,
   sourceEventId = "",
   downloadTitle,
+  compact = false,
 }: {
   attachments: PlacedAttachment[];
   blobGroupId: string;
@@ -43,6 +52,8 @@ export function MessageAttachments({
   attachmentKeyPrefix: string;
   sourceEventId?: string;
   downloadTitle: (name: string) => string;
+  /** One row for compact lists: image thumbnails, then files; video opens in the page. */
+  compact?: boolean;
 }) {
   const imageAttachments = attachments.filter((attachment) => isImageAttachment(attachment));
   const videoAttachments = attachments.filter((attachment) => isVideoAttachment(attachment));
@@ -81,6 +92,91 @@ export function MessageAttachments({
   }, [attachmentKeyPrefix, blobGroupId, panelGroupId, shown, siblings]);
 
   if (attachments.length <= 0 || !blobGroupId) return null;
+
+  const linksFor = (attachment: PlacedAttachment, fallbackLabel: string) =>
+    buildMessageAttachmentLinks({
+      groupId: blobGroupId,
+      path: attachment.path,
+      title: attachment.title,
+      localPreviewUrl: attachment.local_preview_url,
+      fallbackLabel,
+    });
+  const renderFile = (attachment: PlacedAttachment, index: number) => {
+    const links = linksFor(attachment, "file");
+    const documentKind = attachmentDocumentKind(attachment);
+    if (documentKind) {
+      return (
+        <DocumentAttachment
+          key={`file:${attachmentKeyPrefix}:${index}`}
+          resource={sourceFor(attachment)}
+          kind={documentKind}
+          downloadHref={links.downloadHref}
+          downloadName={links.downloadName}
+          label={links.label}
+          downloadTitle={downloadTitle(links.label)}
+        />
+      );
+    }
+    return (
+      <AuthenticatedDownloadLink
+        key={`file:${attachmentKeyPrefix}:${index}`}
+        href={links.downloadHref}
+        className={FILE_PILL_CLASS}
+        title={downloadTitle(links.label)}
+        download={links.downloadName}
+      >
+        <FileIcon size={13} className="opacity-60 flex-shrink-0" />
+        <span className="truncate font-medium" style={{ color: "var(--color-text-primary)" }}>
+          {links.label}
+        </span>
+      </AuthenticatedDownloadLink>
+    );
+  };
+
+  if (compact) {
+    return (
+      <div
+        className="mt-1.5 flex max-w-full flex-wrap items-center gap-1.5"
+        data-message-attachments
+      >
+        {imageAttachments.map((attachment, index) => {
+          const links = linksFor(attachment, "image");
+          return (
+            <ImagePreview
+              key={`img:${attachmentKeyPrefix}:${index}`}
+              resource={sourceFor(attachment)}
+              href={links.previewHref}
+              downloadHref={links.downloadHref}
+              downloadName={links.downloadName}
+              alt={links.label}
+              isSvg={isSvgAttachment(attachment)}
+              isUserMessage={isUserMessage}
+              isDark={isDark}
+              layout="thumb"
+            />
+          );
+        })}
+        {videoAttachments.map((attachment, index) => {
+          const links = linksFor(attachment, "video");
+          return (
+            <button
+              key={`video:${attachmentKeyPrefix}:${index}`}
+              type="button"
+              className={FILE_PILL_CLASS}
+              onClick={() => openAttachmentResource(sourceFor(attachment), "video", links.label)}
+              title={links.label}
+            >
+              <FileIcon size={13} className="opacity-60 flex-shrink-0" />
+              <span className="truncate font-medium" style={{ color: "var(--color-text-primary)" }}>
+                {links.label}
+              </span>
+            </button>
+          );
+        })}
+        {[...audioAttachments, ...fileAttachments].map(renderFile)}
+      </div>
+    );
+  }
 
   return (
     <div className="mt-3" data-message-attachments>
@@ -180,49 +276,7 @@ export function MessageAttachments({
               "mt-3",
           )}
         >
-          {fileAttachments.map((attachment, index) => {
-            const links = buildMessageAttachmentLinks({
-              groupId: blobGroupId,
-              path: attachment.path,
-              title: attachment.title,
-              localPreviewUrl: attachment.local_preview_url,
-              fallbackLabel: "file",
-            });
-            const documentKind = attachmentDocumentKind(attachment);
-            if (documentKind) {
-              return (
-                <DocumentAttachment
-                  key={`file:${attachmentKeyPrefix}:${index}`}
-                  resource={sourceFor(attachment)}
-                  kind={documentKind}
-                  downloadHref={links.downloadHref}
-                  downloadName={links.downloadName}
-                  label={links.label}
-                  downloadTitle={downloadTitle(links.label)}
-                />
-              );
-            }
-            return (
-              <AuthenticatedDownloadLink
-                key={`file:${attachmentKeyPrefix}:${index}`}
-                href={links.downloadHref}
-                className={classNames(
-                  "inline-flex max-w-full items-center gap-2 rounded-full px-2.5 py-1.5 text-xs transition-colors",
-                  "border border-[var(--glass-border-subtle)] bg-transparent text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)]",
-                )}
-                title={downloadTitle(links.label)}
-                download={links.downloadName}
-              >
-                <FileIcon size={13} className="opacity-60 flex-shrink-0" />
-                <span
-                  className="truncate font-medium"
-                  style={{ color: "var(--color-text-primary)" }}
-                >
-                  {links.label}
-                </span>
-              </AuthenticatedDownloadLink>
-            );
-          })}
+          {fileAttachments.map(renderFile)}
         </div>
       )}
     </div>

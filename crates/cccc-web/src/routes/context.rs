@@ -144,6 +144,7 @@ async fn ledger_search(
             "task_id":query.get("task_id"),
             "by":query.get("by"),
             "by_any":by_any,
+            "has_attachments":query_bool(&query, "has_attachments")?,
             "to":query.get("to"),
             "since_ts":query.get("since_ts"),
             "until_ts":query.get("until_ts"),

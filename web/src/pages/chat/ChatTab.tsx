@@ -38,6 +38,8 @@ import { buttonVariants } from "../../components/ui/button-variants";
 import { ChatComposer } from "./ChatComposer";
 import { ComposerFailedSends } from "./ComposerFailedSends";
 import { ChatFilterTabs } from "./ChatFilterTabs";
+import { ChatAttachmentList } from "./ChatAttachmentList";
+import { forgetAttachmentListReturns } from "../../hooks/chat/useAttachmentMessages";
 import { TaskViewBanner } from "../../features/taskView/TaskViewBanner";
 import { useTaskViewStore } from "../../features/taskView/taskViewStore";
 import { usePinnedIds } from "../../features/pins/pinStore";
@@ -298,6 +300,8 @@ export function ChatTab({
     retryPendingPage,
     pendingActive,
     pinnedActive,
+    attachmentsActive,
+    loadedEvents,
     pinnedError,
     pinnedUnavailable,
     retryPinned,
@@ -498,7 +502,7 @@ export function ChatTab({
   const livePendingStatuses = useLivePendingStatuses(
     selectedGroupId,
     chatMessages,
-    !readOnly && !pendingActive,
+    !readOnly && !pendingActive && !attachmentsActive,
   );
   const isBusinessEmptyState = chatMessages.length === 0 && chatEmptyState === "business_empty";
   const isFilteredEmptyState = chatMessages.length === 0 && chatEmptyState === "filtered_empty";
@@ -1101,6 +1105,11 @@ export function ChatTab({
     chatFilter === "pending_user",
   );
   const hasChatFilter = chatFilter !== "all" || chatSenderFilter.length > 0 || taskView !== null;
+  // Show in chat keeps the Attachments filter while the message's place covers it; choosing
+  // another filter leaves the view for good, so its kept place goes too.
+  useEffect(() => {
+    if (chatFilter !== "attachments") forgetAttachmentListReturns();
+  }, [chatFilter]);
   const showMessageFilters =
     !readOnly &&
     !chatWindowProps &&
@@ -1222,6 +1231,8 @@ export function ChatTab({
     !pendingPageError &&
     !pinnedError &&
     !(pinnedUnavailable.length > 0 && toggleMessagePin) &&
+    // The Attachments list scrolls on its own, under filters kept in place.
+    !attachmentsActive &&
     showMessageFilters;
   useLayoutEffect(() => {
     onMobileReadingOverlayChange?.(overlayMobileChrome);
@@ -1446,6 +1457,7 @@ export function ChatTab({
                       <MessageSearch
                         groupId={selectedGroupId}
                         actors={actors}
+                        groupLabelById={messageGroupLabelById}
                         // The body already pads the safe area, so only the header height is cleared.
                         top={overlayMobileChrome ? MOBILE_APP_HEADER_HEIGHT_PX : 0}
                         barInFlow={!showMessageFilters}
@@ -1601,7 +1613,19 @@ export function ChatTab({
                       </div>
                     )}
 
-                    {isBusinessEmptyState && showSetupCard ? (
+                    {attachmentsActive ? (
+                      <ChatAttachmentList
+                        groupId={selectedGroupId}
+                        senders={chatSenderFilter}
+                        loadedEvents={loadedEvents}
+                        actors={actors}
+                        groupLabelById={messageGroupLabelById}
+                        isDark={isDark}
+                        readOnly={!!readOnly}
+                        bottomInsetPx={memberDockHeight}
+                        onShowInConversation={showInConversation}
+                      />
+                    ) : isBusinessEmptyState && showSetupCard ? (
                       <div
                         ref={scrollRef}
                         className="flex-1 min-h-0 overflow-auto px-4 py-4 relative"

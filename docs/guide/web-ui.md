@@ -412,6 +412,14 @@ page becomes visible. A read-only exhibit neither shows nor changes them, and ag
 them in messages or tools. A Group keeps up to 100 pins. When a pinned message can no longer be
 read, the tab says so and offers to remove its pin.
 
+**Attachments** lists the Group's messages that carry files or images, newest first, across its
+whole history. Each row shows the sender and recipients, the time, the first two lines of the text,
+and the thumbnails and file cards; a thumbnail opens the same preview as in the chat. **Show in
+chat** opens the message among its neighbours, and coming back returns the list to the row you
+left. The sender filter applies here too, scrolling down loads older messages, and a message with
+attachments that arrives while the tab is open appears at the top. A read-only exhibit does not
+offer the tab.
+
 **Tasks in messages.** A task ID written in a message, such as `T98`, is highlighted when the
 task exists in this Group; pointing at it shows the task's title and status, and clicking it opens
 the task's details. A finished task's ID is dimmed. IDs inside code, links and file paths, and in

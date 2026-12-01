@@ -71,8 +71,11 @@ export function useChatMessageView(input: {
     input.selectedGroupId,
     input.chatFilter === "pinned" && !inChatWindow && !taskId,
   );
-  // Waiting for you and Pinned are server projections; they filter by sender themselves.
-  const projection = pending.active || pinned.active || task.active;
+  // Attachments lists its own rows, read from the server, in place of the conversation list.
+  const attachmentsActive = input.chatFilter === "attachments" && !inChatWindow && !taskId;
+  // Waiting for you, Pinned and Attachments are server projections; they filter by sender
+  // themselves.
+  const projection = pending.active || pinned.active || task.active || attachmentsActive;
   const senderHistory = useChatSenderHistory(
     input.selectedGroupId,
     projection ? EMPTY_SENDERS : senders,
@@ -241,7 +244,8 @@ export function useChatMessageView(input: {
     !!input.selectedGroupId &&
     (input.actors.length > 0 || input.groupContext !== null || input.groupSettings !== null);
   const emptyState: ChatEmptyState =
-    displayedMessages.length > 0
+    // The Attachments list says itself when it is loading or empty.
+    displayedMessages.length > 0 || attachmentsActive
       ? "ready"
       : task.active
         ? !task.loaded && !task.error
@@ -301,6 +305,7 @@ export function useChatMessageView(input: {
     // The projection itself read cleanly and holds no rows, whatever the sender filter shows.
     pendingEmpty: pending.active && pending.loaded && !pending.error && pending.events.length === 0,
     pinnedActive: pinned.active,
+    attachmentsActive,
     pinnedError: pinned.active && pinned.error,
     pinnedUnavailable: pinned.active ? pinned.unavailable : EMPTY_IDS,
     retryPinned: pinned.refresh,

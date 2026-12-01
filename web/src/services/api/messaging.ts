@@ -80,6 +80,8 @@ export async function searchChatMessages(
     by?: string;
     byAny?: string[];
     taskId?: string;
+    /** Only messages that carry at least one attachment. */
+    hasAttachments?: boolean;
   },
   init?: RequestInit,
 ) {
@@ -92,6 +94,7 @@ export async function searchChatMessages(
   if (opts?.by) params.set("by", opts.by);
   if (opts?.byAny?.length) params.set("by_any", JSON.stringify(opts.byAny));
   if (opts?.taskId !== undefined) params.set("task_id", opts.taskId);
+  if (opts?.hasAttachments) params.set("has_attachments", "true");
   return apiJson<{ events: LedgerEvent[]; has_more: boolean; count: number }>(
     `/api/v1/groups/${encodeURIComponent(groupId)}/ledger/search?${params.toString()}`,
     init,

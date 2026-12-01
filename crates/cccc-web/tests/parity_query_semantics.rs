@@ -260,4 +260,44 @@ async fn ledger_search_http_forwards_exact_task_filter() {
     assert_eq!(response["result"]["has_more"], false);
 }
 
+#[tokio::test]
+async fn ledger_search_http_forwards_attachment_filter() {
+    let (_temp, home, group_id, daemon) = running_home().await;
+    let store = GroupStore::new(home.clone()).expect("store");
+    let path = store.ledger_path(&group_id).expect("ledger");
+    for (id, attachments) in [
+        (
+            "file",
+            json!([{"path":"state/blobs/0123","title":"report.pdf"}]),
+        ),
+        ("plain", json!([])),
+    ] {
+        let mut event = Event::new("chat.message", &group_id);
+        event.id = id.into();
+        event.by = "user".into();
+        event.data.insert("text".into(), json!("text"));
+        event.data.insert("attachments".into(), attachments);
+        ledger::append(&path, &event).expect("append");
+    }
+    let filtered = get(
+        &home,
+        format!("/api/v1/groups/{group_id}/ledger/search?kind=chat&has_attachments=true"),
+    )
+    .await;
+    let invalid = get(
+        &home,
+        format!("/api/v1/groups/{group_id}/ledger/search?kind=chat&has_attachments=maybe"),
+    )
+    .await;
+    daemon.0.abort();
+    let ids = filtered["result"]["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .map(|event| event["id"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(ids, [json!("file")]);
+    assert_eq!(invalid["status"], 400);
+}
+
 cccc_daemon::session_owner_test_entry!();

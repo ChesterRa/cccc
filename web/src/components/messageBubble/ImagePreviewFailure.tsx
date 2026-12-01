@@ -19,13 +19,28 @@ export function ImagePreviewFailure({
   alt: string;
   isUserMessage: boolean;
   isDark: boolean;
-  layout: "hero" | "grid";
+  layout: "hero" | "grid" | "thumb";
   height: number;
   title: string;
   unavailableLabel: string;
   openOriginalLabel: string;
 }) {
   const isGridLayout = layout === "grid";
+  if (layout === "thumb") {
+    // Too small for the explanation: the square keeps its place, and the title says the rest.
+    return (
+      <AuthenticatedDownloadLink
+        href={href}
+        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-dashed border-[var(--glass-border-subtle)] text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)]"
+        title={`${unavailableLabel} · ${title}`}
+        download={downloadName}
+        data-image-frame
+      >
+        <ImageIcon size={18} className="opacity-75" />
+        <span className="sr-only">{`${unavailableLabel}: ${alt}`}</span>
+      </AuthenticatedDownloadLink>
+    );
+  }
 
   return (
     <AuthenticatedDownloadLink
