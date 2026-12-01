@@ -47,16 +47,17 @@ When several coding agents share work, you need to know who owns a task, whether
 - **CCCC Connect** links Groups across machines and teams; each instance keeps its own state.
 - **Local-first.** Runtime state stays in `CCCC_HOME` (default `~/.cccc/`), outside your repository.
 
-## What's new in 0.4.62
+## What's new in 0.4.63
 
-- **Tasks in messages.** A task ID written in a message, such as `T98`, links to that task when it exists in the Group: hover for its title and status, click to open it. Type `#` in the composer to pick a task. In a task's details, **View conversation** shows the task's messages and their reply context.
-- **Member avatars.** Give an agent an initials badge on a palette colour or an uploaded image instead of the runtime icon. Agents can change their own avatar.
-- **Removing a member closes its open requests.** The unanswered parts of the local requests it sent in that Group close automatically; its unfinished tasks are unassigned, as before. With unattended mode on, an administrator's sidebar separates requests that need you from requests Chet is handling.
-- **A calmer sidebar and roomier settings.** Group status moves to a small line under the Group name where it applies. **Add Agent** puts its three ways to add an agent in top-level tabs, and the terminal view gives up to two terminals the full height.
+- **Release notices.** Supported official installations check for a new release about once a day while the Web service runs and show **View update** in the Web and `/update` in the terminal interface. Nothing is downloaded until you choose to update.
+- **Search in the message area.** Results take the place of the message list and can be filtered by time, recipient and task; open a result to read it in the conversation and step to the next one. Keyword search now matches message and notification content only.
+- **Paper and ink.** A warm palette with proportional type, consistent tabs, selections, statuses and notices, and Settings pages as grouped blocks. At 768 px and wider, the sidebar's dot texture frames the window and the messages and the right panel sit in it as flat sheets.
+- **Qoder CLI and Mistral Vibe.** Two new runtimes, each in its own terminal or as a managed ACP session, with auto-approval requested by default.
+- **Change the Foreman, understand failed deliveries.** Stop the Group and choose **Make Foreman** in a member's settings. A message's delivery status explains common failures and the next step in your language.
 
-**Upgrade notes.** Your Groups, members, settings, messages, tasks and Group connections are kept. Restart the daemon and Web together after updating. Agents that were already running keep their CCCC tool list until their CCCC MCP integration is reloaded; `cccc actor avatar` works at once.
+**Upgrade notes.** Your Groups, members, settings, messages, tasks and Group connections are kept. The built-in update restarts CCCC for you; after replacing the program by hand, restart the daemon and Web together. Cursor CLI is retired: Cursor members keep their settings and wait for you to choose another runtime. Scripts that relied on keyword search matching metadata should use the dedicated filters. Local MCP servers now inherit a limited set of variables; declare any others in the recipe's `required_env`.
 
-Details: [0.4.62 release notes](https://chesterra.github.io/cccc/release/v0.4.62_release_notes).
+Details: [0.4.63 release notes](https://chesterra.github.io/cccc/release/v0.4.63_release_notes).
 
 ## Quick start
 

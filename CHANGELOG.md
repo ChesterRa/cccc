@@ -6,6 +6,87 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.63]
+
+### Added
+
+- Supported official installations check for a new release about once a day while the Web service
+  runs and show a notice in the Web (**View update**) and the terminal interface (`/update`);
+  nothing is downloaded until you choose to update. Turn the check off in **Settings → This instance
+  → Update** or with `CCCC_DISABLE_UPDATE_CHECK=1`.
+- Qoder CLI (`qoder`, 1.1.101 or newer) and Mistral Vibe (`vibe`, 3.1.5 or newer) runtimes, each in
+  its own terminal or as a managed ACP session, with the runtime's auto-approval requested by
+  default. Actor responses can carry the read-only `runtime_confirmation_pause_reason`
+  (`qoder_login_required` or `vibe_credentials_required`).
+- Search is a mode of the message area with **Today**, **Last 7 days**, **Last 30 days**, **Custom
+  dates**, **To** and **Task** filters, result navigation in the conversation and highlighted terms.
+  `ledger_search` and `ledger_window` accept `kind=messages`, also available as `cccc ledger search
+  --kind messages`.
+- **Make Foreman** in a member's settings while the Group is stopped, backed by the daemon operation
+  `group_set_foreman` and `POST /api/v1/groups/{group_id}/foreman`.
+- Failed or ambiguous `runtime.delivery` receipts may carry a stable `reason_code`, and recipients
+  in `obligation_status` may carry `delivery_reason_code`; the Web explains common failures and next
+  steps in English, Chinese and Japanese.
+- On a phone, swipe sideways over an attachment to move between the attachments of a message; on a
+  desktop, drag an image shown at fit size sideways to do the same.
+- The daemon's ping advertises `actor_avatar_update`.
+
+### Changed
+
+- Keyword search matches every whitespace-separated term as a case-insensitive substring of message
+  or notification content; field names, envelope IDs, sender and recipient metadata and quoted text
+  no longer match. Agents' `cccc_message_history` with `query` matches the same way.
+- The interface moves to a warm paper-and-ink palette with proportional type. Selections, tabs,
+  statuses and notices each use one look; desktop controls use two default sizes; Settings pages
+  read as grouped blocks. At widths of 768 px and up, the sidebar's dot texture frames the window
+  and the messages and right panel sit in it as flat sheets.
+- Adding and editing an agent share one **Run type** picker and an **Advanced** section grouped into
+  **Launch**, **Capabilities** and **Runtime Profile**; the runtime picker sorts by name. The
+  **Delivery**, **Messaging**, **Transcript** and **Developer** settings save only after a change.
+- In desktop chat, typing after a click in the message area goes to the composer. The send-key
+  choice also applies to the answer box of a reply request and to Chet's composer.
+- Skills and MCP share the capability center's **Library**; **Needs setup** appears at the top of
+  **Recommended** when an item needs attention.
+- Automation rules and snippets open inside Settings, unsaved edits are protected, and switching a
+  rule's action keeps its schedule. A repeating rule with an operational action now opens with its
+  saved schedule and a notice instead of being switched to a one-time run.
+- Local stdio MCP servers inherit a limited set of daemon variables plus the recipe's
+  `required_env`; new installations keep `{NAME}` in package arguments literally.
+- Kimi Code members using the default command start the terminal with `kimi --auto`; ACP sessions
+  follow the command's own setting.
+- A task's assignee and handoff must be a Group member or `user`. An `indexed` capability can be
+  enabled explicitly by ID; importing it does not enable it, and a dry-run import reports
+  `would_enable`.
+- After a change of Foreman, for Sends addressed only to the Foreman, a settled attempt for a
+  previous member prevents the first automatic delivery to the successor. A former Foreman's
+  catch-up skips messages that matched it only through Peers and were sent during its recorded time
+  as Foreman; a receipt of its own keeps the usual rules.
+- Chet's gear opens its **Runtime** tab, and **Message notifications** is now **Call
+  announcements**.
+
+### Removed
+
+- Cursor CLI (`cursor`) is retired: CCCC no longer discovers, sets up or launches it. Saved members,
+  Runtime Profiles and Chet or Voice Secretary settings keep their values; choosing it anew,
+  enabling such a member, starting it or delivering to it explicitly returns `runtime_retired`, and
+  `group_start` reports skipped members in `skipped_retired_actor_ids`. A Cursor process kept
+  through the update can still answer a pending request and be stopped.
+
+### Fixed
+
+- Managed Remote Access tries to reconnect after a computer restart; an old helper record that
+  points at a process number another program has taken no longer blocks it.
+- An offline Group whose members are all sessions opened in your own terminals says where those
+  sessions resume.
+- On Windows, new Grok sessions for managed members, Chet and the Voice Secretary use the ordinary
+  drive path, so Grok's own terminal can find them (GitHub #239); verified with Grok Build 1.0.96.
+- Restoring a failed send in a task view works when the composer holds only the automatic task
+  prefix.
+- The terminal interface shows **waiting for terminal** for a member stuck at its startup input
+  after the same 8-second grace period as the Web, and at once when the runtime needs a manual
+  release.
+- A headless member's raw trace names each session state in your language.
+
 ## [0.4.62]
 
 ### Added
