@@ -2068,10 +2068,12 @@
   animation: lcd-scrim-in 100ms cubic-bezier(0, 0, 0.2, 1) backwards;
 }
 
-/* The frame: the sidebar, the desktop top bar and the right panel share the side tone.
-   Only the sidebar carries the dot texture, CCCC's mark of where you are; the top bar
-   loses its soft shadow (one light, hard shadows only). Phone headers keep their own
-   transparent treatment. */
+/* The frame. The sidebar's dot texture is CCCC's mark of where you are. On desktop it
+   covers the whole shell (sidebar, top bar and gutters) as one surface, and the reading
+   column and the right panel are sheets of plain paper set into it with one rule each, so
+   content never carries texture. Phones keep the textured sidebar and their own
+   transparent header. Other bars built on .glass-header, such as modal and terminal
+   footers, keep the side tone without the soft shadow (one light, hard shadows only). */
 :root[data-ui-style="lcd"] [data-lcd-scope] .glass-sidebar {
   --color-sidebar-bg: var(--lcd-side);
   background-image: var(--lcd-sidebar-texture);
@@ -2089,6 +2091,59 @@
 :root[data-ui-style="lcd"] [data-lcd-scope] #group-side-panel {
   border-left-color: var(--lcd-rule);
   background-color: var(--lcd-side);
+}
+
+/* These follow the two rules above, which they override on desktop. */
+@media (min-width: 768px) {
+  :root[data-ui-style="lcd"] [data-lcd-scope] main[data-group-shell] {
+    background-color: var(--lcd-side);
+    background-image: var(--lcd-sidebar-texture);
+    background-size: 3px 3px;
+  }
+
+  /* The sidebar and the top bar are part of the frame and draw no edge of their own. */
+  :root[data-ui-style="lcd"] [data-lcd-scope] .glass-sidebar {
+    --color-sidebar-border: transparent;
+  }
+
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-app-header] {
+    background: transparent;
+    border-bottom-color: transparent;
+  }
+
+  /* The reading column is a sheet. The Terminals view, drawn inside it, takes the same
+     inset and edge, so its panes keep a margin of paper and switching views keeps the
+     frame. */
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-chat-column],
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-terminal-view="visible"] {
+    margin: 0 6px 6px;
+    border: 1px solid var(--lcd-rule-strong);
+    background-color: var(--lcd-bg);
+  }
+
+  :root[data-ui-style="lcd"] [data-lcd-scope] #group-side-panel {
+    margin: 0 6px 6px 0;
+    border: 1px solid var(--lcd-rule-strong);
+    background-color: var(--lcd-bg);
+    background-image: none;
+  }
+
+  /* Every header of the side sheet sits on one darker band closed by an ink line, so the
+     sheet keeps one look whether it shows files, a file, a diff or a presentation. */
+  :root[data-ui-style="lcd"] [data-lcd-scope] #group-side-panel [data-side-panel-header],
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-resource-bar] {
+    background-color: var(--lcd-panel-2);
+    border-bottom: 2px solid var(--lcd-ink);
+  }
+
+  /* The gap between the two sheets is a gutter, not a third rule: the resize line shows
+     only while its handle is hovered, focused or dragged. Its hit area is unchanged. */
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    [data-side-panel-resize]:not(:hover, :focus-visible, [data-resizing])
+    > :first-child {
+    background-color: transparent;
+  }
 }
 
 /* Sidebar: the open Group is the current position in the list — a leading ink line on
