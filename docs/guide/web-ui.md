@@ -131,7 +131,7 @@ Reordering or archiving Groups does not move an existing selection.
 
 ### Group message and terminal views
 
-Use a Group's **Add Agent → Add existing sessions** to admit user-owned CLI sessions: Codex, Claude Code, Pi and OpenCode V2 on this computer, and the same applications on a paired computer; **Settings → Session access** manages which sessions and computers may join. Their native applications retain runtime ownership; the Web shows Group access, receive availability and recovery guidance instead of a mirrored terminal. See [native session setup and lifecycle](./local-sessions).
+Use a Group's **Add Agent → Native session** to admit user-owned CLI sessions: Codex, Claude Code, Pi and OpenCode V2 on this computer, and the same applications on a paired computer; **Settings → Session access** manages which sessions and computers may join. Their native applications retain runtime ownership; the Web shows Group access, receive availability and recovery guidance instead of a mirrored terminal. See [native session setup and lifecycle](./local-sessions).
 
 On desktop, Group editing, search, context and runtime controls stay directly in the header.
 **Group connections** is available under the current Group’s settings and in each Group’s sidebar **⋮** menu, including remote Groups
@@ -1182,11 +1182,13 @@ and Google; Presentation may use its own Chromium runtime. Browser-native UI tha
 page is only visible through **Browser** (or through the physical browser window on platforms that
 expose it).
 
-In Web Model settings, **Open ChatGPT** reuses the current page without reloading it. Complete sign-in
-and any website security verification manually in that browser. **Browser connected** describes the
-viewer connection; it does not mean ChatGPT is signed in. Delivery waits for the signed-in conversation
-composer, leaving the sign-in or verification page in place. Use **Reload ChatGPT page** only when you
-intend to restart the dedicated browser; its saved profile and delivery target are retained.
+In Web Model settings, **Open login window** opens the shared ChatGPT sign-in window or brings it to the front,
+preserving any sign-in already in progress. Complete sign-in and any website security verification manually
+in that browser. **Interactive view ready** describes the
+viewer connection; it does not mean ChatGPT is signed in, which the login card shows as **Signed in**.
+Delivery waits for the signed-in conversation composer, leaving the sign-in or verification page in place.
+**Refresh Web Model page** reloads the page without restarting the dedicated browser; its saved profile and
+delivery target are retained.
 
 ## Performance behavior
 
@@ -1736,7 +1738,7 @@ Configure Telegram, Slack, Discord, [Mattermost](./im-bridge/mattermost), Feishu
 ### Group Space
 
 Connect the provider account and bind the Group's work and memory notebooks.
-The Web page shows a connection summary; source ingestion, queries and jobs use
+The Web page shows connection and binding status; source ingestion, queries and jobs use
 agent-facing tools or the CLI. The provider-backed memory notebook is separate from the former
 local Group memory files; CCCC no longer automatically uploads those files. Automatic two-way
 synchronization is retired.
@@ -1914,7 +1916,7 @@ does not sign the browser into this device. The displayed check time is the last
 status observation, not a continuous availability guarantee.
 
 Reach follows the same credential rule. Its status payload exposes only a tokenless public
-address. Clicking **Open Web** or **Copy Admin Link** asks the local authenticated
+address. Clicking **Open Web** or **Copy admin sign-in link** asks the local authenticated
 Rust Web session for a 120-second, one-time exchange code bound to that Reach
 origin. The public endpoint consumes the code once, establishes the HttpOnly
 cookie, and redirects to a clean `/ui/` URL.

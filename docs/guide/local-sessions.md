@@ -94,7 +94,7 @@ If the original host is still open, CCCC does not transfer its memberships.
 Close that instance if you intend to continue elsewhere, then reload the CCCC
 receive integration. A different conversation, unknown configuration directory,
 explicitly disabled integration, or conflicting old/new members requires an
-explicit choice in **Add Agent → Add existing sessions**. Only the host's last recorded
+explicit choice in **Add Agent → Native session**. Only the host's last recorded
 conversation can be matched; CCCC does not scan native history. Restarting only
 the daemon or relisting tools from an old MCP process does not update that
 process's tool declarations.
@@ -112,7 +112,7 @@ Update the existing `[features]` table, then use a session connected to the shar
 
 ## Add sessions to a Group
 
-Open a Group, choose **Add Agent**, then switch to **Add existing sessions**. **New session** stays the default tab, and its first screen points to the second tab. A switch above the list chooses whose sessions it shows: **This computer** (the default) or **Other computers**, where each paired computer has its own section. Sessions you select stay selected when you switch. The CCCC host is the session source, including when the browser is remote. To start a new Group from running sessions instead, choose **New** → **Create from existing sessions**. Discovery alone creates no Groups or agents and does not change the active Group.
+As a Web administrator, open a Group, choose **Add Agent**, then set **Run type** to **Native session**. A switch above the list chooses whose sessions it shows: **This computer** (the default) or **Other computers**, where each paired computer has its own section. Sessions you select stay selected when you switch. The CCCC host is the session source, including when the browser is remote. To start a new Group from running sessions instead, choose **New** → **Create from existing sessions**. Discovery alone creates no Groups or agents and does not change the active Group.
 
 The footer names the destination as **Target Group · *name*** and counts the selected sessions per computer. The primary button states what happens: **Add 2 sessions**, or a disabled **Add selected sessions** while nothing is selected. When creating a Group, the button reads **Create Group** and the footer says how many selected sessions it uses. A new Group created this way is always new, even for one session; it does not reopen an older conversation. Native session-to-session direct messaging still creates or reuses its Group automatically. All Groups remain in the sidebar until removed.
 
@@ -139,7 +139,7 @@ session** or **Web Model**, then the item within it. Only the instance
 administrator can switch; the control is unavailable in Exhibit. The agent keeps
 its ID, role, tasks, Mail, reply requests, message history, agent state and
 notes; only the runtime that runs it changes. To add a new member that is a native session, use
-**Add Agent → Add existing sessions** in that Group.
+**Add Agent → Native session** in that Group.
 
 What a switch does:
 
@@ -286,9 +286,9 @@ Enabling the integration is a one-time configuration step, not a per-conversatio
 - **Start a new Pi conversation or reload within the same native host:** the source and Group memberships remain, while the captured lifecycle revision changes. An old extension cannot act for the replacement context. Exiting retires the source. A replacement Pi process is a new source: when it restores the old host's last recorded conversation, for example with `pi --session <id>`, with the same provider configuration, its receive integration reconnects the previous Group memberships under the recovery rules above. Any other replacement requires explicit admission as a new agent.
 - **Clear Claude's conversation within the same native host:** the source and Group memberships remain; a lifecycle callback with a new native conversation ID updates the revision. Clearing context does not leave those Groups. A replacement Claude host is a new source: when it resumes the old host's last recorded conversation with the same provider configuration after that host exited, its receive integration reconnects the previous Group memberships under the recovery rules above. Any other replacement requires explicit admission as a new agent.
 
-The **Add existing sessions** list also shows registered live sessions whose receive channel is not ready; they cannot be selected for admission until ready. Each source shows whether it is already a member of the Group or has paused access. Choose **Resume access to this Group** explicitly to restore a paused member; the primary button only adds selected new members. Group pause/stop remains independent.
+The **Native session** list also shows registered live sessions whose receive channel is not ready; they cannot be selected for admission until ready. Each source shows whether it is already a member of the Group or has paused access. Choose **Resume access to this Group** explicitly to restore a paused member; the primary button only adds selected new members. Group pause/stop remains independent.
 
-To collaborate from a new source, create a conversation or explicitly add it to an existing Group through **Add Agent → Add existing sessions**. Discovery and restoring native history do not join a new identity to old Groups. If you are switching to an unrelated task, explicitly pause CCCC access or leave the old memberships instead of assuming a new or cleared native conversation ends them.
+To collaborate from a new source, create a conversation or explicitly add it to an existing Group through **Add Agent → Native session**. Discovery and restoring native history do not join a new identity to old Groups. If you are switching to an unrelated task, explicitly pause CCCC access or leave the old memberships instead of assuming a new or cleared native conversation ends them.
 
 ### Resume a native session locally
 
@@ -317,7 +317,7 @@ CCCC retains its last lifecycle metadata after an End or host exit, without reta
 
 These are manual recovery commands, not availability checks: restoring a session can resume queued work and use the model. Resuming the same Codex thread can reconnect its existing memberships. Claude and Pi in a replacement host reconnect their previous memberships when they resume the old host's last recorded conversation with the same provider configuration after that host exited. A different conversation, a still-open original host or another provider configuration needs explicit admission as a new agent. You do not need to reinstall hooks for any of these cases.
 
-When a replacement Claude or Pi host does not reconnect this way, open the original Group, choose **Add Agent → Add existing sessions**, select the reconnected source and add it. This adds a new agent without taking over the old agent, role or pending work. To continue as the original agent instead, switch that agent to the reconnected session with **Switch runtime**. Resume paused membership access and paused/stopped Groups separately when you intend to continue delivery. If integration setup itself was disabled, re-enable it and reload native configuration first; merely resuming provider history does not reinstall the integration.
+When a replacement Claude or Pi host does not reconnect this way, open the original Group, choose **Add Agent → Native session**, select the reconnected source and add it. This adds a new agent without taking over the old agent, role or pending work. To continue as the original agent instead, switch that agent to the reconnected session with **Switch runtime**. Resume paused membership access and paused/stopped Groups separately when you intend to continue delivery. If integration setup itself was disabled, re-enable it and reload native configuration first; merely resuming provider history does not reinstall the integration.
 
 ### Delivery across reconnects
 
@@ -339,11 +339,11 @@ Receiver presence is ephemeral and reconnects after a daemon restart. Current na
 
 A paired **computer** contributes its sessions to this hub through the device connector. Pairing does not register it with the account. The devices listed on the account website are CCCC instances linked through [CCCC Connect](connect.md), not the computers paired here.
 
-The device connector supports existing **Codex, Claude Code, Pi and OpenCode** sessions. Both computers need a CCCC build with session-node protocol 1 (Rust 1.91). Pi and OpenCode also need a CCCC version that offers them on both computers. An older hub shares only Codex and Claude Code sessions; when you pair with `--runtime pi` or `--runtime opencode`, the connector says so. Sessions from paired computers appear in **Add existing sessions** when you switch to **Other computers**, one section per computer. Selecting sources does not admit them: adding still waits for verified Group membership and rejects unavailable sources. Pairing alone creates no Group membership.
+The device connector supports existing **Codex, Claude Code, Pi and OpenCode** sessions. Both computers need a CCCC build with session-node protocol 1 (Rust 1.91). Pi and OpenCode also need a CCCC version that offers them on both computers. An older hub shares only Codex and Claude Code sessions; when you pair with `--runtime pi` or `--runtime opencode`, the connector says so. Sessions from paired computers appear under **Add Agent → Native session** when you switch to **Other computers**, one section per computer. Selecting sources does not admit them: adding still waits for verified Group membership and rejects unavailable sources. Pairing alone creates no Group membership.
 
 ### Pair a computer from its terminal
 
-1. On the hub, open a Group's **Add Agent → Add existing sessions**, switch to **Other computers** and choose **Pair a computer**; the sessions you already selected stay selected. Select the application: **Codex**, **Claude Code**, **Pi** or **OpenCode**. Copy the command and run it on the other computer in the OS account and `CCCC_HOME` that own its native sessions. For Codex, run:
+1. On the hub, open a Group's **Add Agent → Native session**, switch to **Other computers** and choose **Pair a computer**; the sessions you already selected stay selected. Select the application: **Codex**, **Claude Code**, **Pi** or **OpenCode**. Copy the command and run it on the other computer in the OS account and `CCCC_HOME` that own its native sessions. For Codex, run:
 
    ```sh
    cccc sessions node connect --runtime codex --ticket-stdin

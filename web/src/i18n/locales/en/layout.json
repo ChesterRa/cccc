@@ -206,7 +206,7 @@
     "accountRequirement": "Account + remote access",
     "directRequirement": "LAN / VPN",
     "membersStaySeparate": "Each side keeps its own members and history; nothing moves here. To make a session on another computer a member of this Group, use",
-    "useExistingSessions": "Add Agent → Add existing sessions"
+    "useExistingSessions": "Add Agent → Native session"
   },
   "workspaceFilesButton": "Workspace files",
   "resourcesButton": "Resources",
@@ -395,7 +395,7 @@
     "setupEnableHeading": "System terminal: enable an app",
     "setupFinishHeading": "CCCC page: choose and connect",
     "setupFinish": "Return here after the previous step. The list refreshes every 3 seconds. Select available sessions, then connect below.",
-    "setupFinishInSettings": "After the previous step, the session appears in the list above automatically. Then add it in a Group under Add Agent → Add existing sessions.",
+    "setupFinishInSettings": "After the previous step, the session appears in the list above automatically. Then add it in a Group under Add Agent → Native session.",
     "remoteHeading": "Sessions on another computer?",
     "remoteBrowser": "Opening the Web remotely does not attach sessions from the browser’s computer.",
     "remoteHost": "Choose Pair a computer under Other computers. New pairing tickets include a relay entry only after public Web access is enabled on the host and the relay is turned on.",
@@ -405,10 +405,8 @@
     "addDevice": "Pair a computer",
     "thisDevice": "This computer",
     "ready": "Ready to receive",
-    "newSessionTab": "New session",
     "otherComputers": "Other computers",
     "selectedCountByComputer": "Selected {{count}} (this computer {{localCount}} · other computers {{remoteCount}})",
-    "existingSessionsEntryHint": "Already have a running session? Switch to Add existing sessions to choose one from this computer or a paired computer.",
     "attachSessions_one": "Add {{count}} session",
     "attachSessions_other": "Add {{count}} sessions",
     "attachSelectedSessions": "Add selected sessions",
@@ -461,7 +459,7 @@
     "sessionsHub": "Receiving hub",
     "ticketStage": "Use ticket",
     "ticketGenerateHint": "When the target terminal asks for a ticket, generate and copy it here, then paste it at that prompt. Each ticket pairs one computer and expires in ten minutes.",
-    "ticketDirectoryHint": "When that terminal shows Session node connected, its connected sessions can be chosen in a Group under Add Agent → Add existing sessions.",
+    "ticketDirectoryHint": "When that terminal shows Session node connected, its connected sessions can be chosen in a Group under Add Agent → Native session.",
     "ticketCopiedHint": "Pairing ticket copied. Paste it into the waiting terminal on the other computer.",
     "copyCommandText": "Copy command",
     "progress": "Pairing steps",
@@ -536,7 +534,7 @@
     }
   },
   "sessionAccess": {
-    "intro": "Manage which running sessions may join Groups. Adding them happens in a Group under Add Agent → Add existing sessions.",
+    "intro": "Manage which running sessions may join Groups. Adding them happens in a Group under Add Agent → Native session.",
     "thisComputer": "This computer",
     "otherComputers": "Other computers",
     "noLocalSessions": "No sessions on this computer can connect yet. Follow the setup steps below to load the CCCC integration in an app."

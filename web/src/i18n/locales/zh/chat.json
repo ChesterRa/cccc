@@ -426,7 +426,7 @@
   "voiceSecretaryGetUserMediaUnavailable": "当前浏览器页面无法访问麦克风 API。请用 localhost 或 HTTPS 打开页面，并允许麦克风权限。",
   "voiceSecretaryRecognitionBackendUnsupported": "请在内建助手设置中选择受支持的识别后端。",
   "voiceSecretaryLanguage": "语言",
-  "voiceSecretaryLanguageMixed": "中英混合",
+  "voiceSecretaryLanguageMixed": "多语言混合",
   "voiceSecretaryLanguageAuto": "系统默认",
   "voiceSecretaryLanguageChinese": "中文",
   "voiceSecretaryLanguageEnglish": "英语",

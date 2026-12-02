@@ -25,7 +25,8 @@ The pencil beside the name edits the Group's name and description.
 
 ## 3. Add an Agent
 
-Use the **+** in the Agent bar near the composer. Choose an installed Runtime
+For the first Agent, choose **Add Agent** in the middle of the new Group; for later
+ones, use the **+** in the Agent bar near the composer. Choose an installed Runtime
 (for example, Claude Code or Codex), set an agent ID and review the configuration.
 Add the Agent when ready. The first Group coordinator has the **foreman** role;
 additional Agents can work as peers.
@@ -41,10 +42,11 @@ Grok Build and OpenCode sessions receive their scoped CCCC MCP entry at startup.
 
 ## 4. Start and communicate
 
-Open the Group status button in the header and choose **Start** to launch enabled
-Agents. To inspect or control one Agent, open it from the Agent bar.
+Choose **Start Group** in the middle of the page, or from the Group status button
+in the header, to launch enabled Agents. To inspect or control one Agent, open it
+from the Agent bar.
 
-In **Messages**, choose recipients using the **To** controls above the input,
+In **Messages**, choose recipients with the buttons above the input,
 write a message and click **Send** or press `Ctrl+Enter` / `Cmd+Enter`.
 Choose an individual Agent or `@foreman` for directed work; use `@all` when every
 enabled Agent needs the message.

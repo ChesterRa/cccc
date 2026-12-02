@@ -398,7 +398,7 @@ Expected: the result contains the created NotebookLM `source_id`.
 
 ### Disconnect safely (core workflows keep running)
 
-Use **Disconnect Google** in the Notebook settings to remove this machine's
+Use **Disconnect** in the Notebook settings' **Google Account** card to remove this machine's
 stored credential and disable provider access from this installation.
 
 Expected after disconnect:

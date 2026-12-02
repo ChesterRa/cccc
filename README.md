@@ -92,7 +92,7 @@ On servers, in containers and in scripts, use `cccc --headless` (the same as `cc
 | Who starts it | You, in Codex, Claude Code, Pi or OpenCode V2 | CCCC, with the Runtime you choose |
 | Who owns it | The app keeps its process, conversation, account, model, approvals and terminal | CCCC starts, stops and restarts it; most runtimes show their terminal in the Web UI |
 | Approval prompts | The app's own prompts still apply | Many runtimes start with them bypassed |
-| Set up with | `/setup` or `cccc sessions enable`, then **Add Agent → Add existing sessions** | **New** and **Add an agent** in the Web UI, or `cccc attach` and `cccc actor add` |
+| Set up with | `/setup` or `cccc sessions enable`, then **Add Agent → Native session** | **New** and **Add an agent** in the Web UI, or `cccc attach` and `cccc actor add` |
 
 Both kinds can work in the same Group. Steps: [Connect the sessions you already run](#connect-the-sessions-you-already-run) or [Let CCCC run agents](#let-cccc-run-agents).
 
@@ -114,7 +114,7 @@ daemon_auto_start = true
    - **Pi:** run `/reload`, or start Pi.
    - **OpenCode V2:** reopen the original session; a blank new session needs a first message.
 3. **Check** with `cccc sessions list`. Add `--include-offline` to also see registered sessions that cannot receive right now.
-4. **Add them to a Group.** In the Web UI, open the Group, choose **Add Agent**, switch to **Add existing sessions**, select the sessions and choose **Add *N* sessions**. To start a new Group from them, choose **New** → **Create from existing sessions**; with several sessions, choose the **Foreman** under **New Group defaults**. Setup steps for each app are under **How to connect · 3 steps** in the list, and **Troubleshooting** sits beside them. A session marked **Unavailable to receive** cannot be selected; when CCCC knows why, its row shows the reason and **Check again**. **Settings → Session access** manages which sessions and paired computers may join.
+4. **Add them to a Group.** In the Web UI, open the Group, choose **Add Agent**, set **Run type** to **Native session**, select the sessions and choose **Add *N* sessions**. To start a new Group from them, choose **New** → **Create from existing sessions**; with several sessions, choose the **Foreman** under **New Group defaults**. Setup steps for each app are under **How to connect · 3 steps** in the list, and **Troubleshooting** sits beside them. A session marked **Unavailable to receive** cannot be selected; when CCCC knows why, its row shows the reason and **Check again**. **Settings → Session access** manages which sessions and paired computers may join.
 
 You can also ask from inside a session; CCCC creates or reuses a Group for both:
 
@@ -129,8 +129,8 @@ After upgrading CCCC, [reload the integration in each app](https://chesterra.git
 Install and sign in to the agent CLIs you want to use first. In the Web UI:
 
 1. Choose **New** in the sidebar, pick the **Project Directory** on the machine running CCCC (**Browse** helps), then **Create Group**.
-2. Choose **+** (**Add an agent**) in the members' row above the message box, pick a detected **Runtime**, enter an **Agent ID** and choose **Add Agent**. The first agent becomes the foreman; later ones are peers.
-3. Open the Group status button in the header and choose **Start Group**.
+2. Choose **Add Agent** in the middle of the new Group, pick a detected **Runtime**, enter an **Agent ID** and choose **Add Agent**. The first agent becomes the foreman; later ones are peers.
+3. Choose **Start Group** in the middle of the page (it is also in the Group status button in the header).
 4. Write in **Messages** and choose **Send** (Ctrl+Enter, or Cmd+Enter on a Mac).
 
 From the command line, with CCCC running (for example `cccc` in another terminal):
@@ -178,7 +178,7 @@ Chet is one assistant for the whole CCCC instance, outside every Group's member 
 | Send, Send + Reply, Mail | Send delivers now; Send + Reply also tracks a reply; Mail waits in an agent's Inbox without interrupting. A message goes to you or to agents, not both |
 | Waiting for you | Requests from agents that need your answer |
 | `CCCC_HOME` | Where runtime state lives, `~/.cccc/` by default |
-| Add existing sessions, CCCC Connect | **Add existing sessions** makes running sessions, on this machine or a paired one, members of a Group; CCCC Connect links Groups across instances |
+| Native sessions, CCCC Connect | **Add Agent → Native session** makes running sessions, on this machine or a paired one, members of a Group; CCCC Connect links Groups across instances |
 
 Use Mail for updates that can wait, Send when the recipient should know now, and Send + Reply when you need an answer. Use `tracked-send` for delegated work that needs an owner, an outcome and evidence.
 
@@ -234,7 +234,7 @@ Telegram, Slack, Discord, Mattermost, Feishu/Lark, DingTalk, WeCom and Weixin (d
 
 ### CCCC Connect
 
-CCCC Connect links Groups across CCCC instances; it is separate from **Add existing sessions**. "Account" means your CCCC account, not a provider login. With an account, each instance also needs a reachable HTTPS address, such as the one **Remote Access** sets up; linking the account alone does not make it reachable.
+CCCC Connect links Groups across CCCC instances; it is separate from adding sessions with **Add Agent → Native session**. "Account" means your CCCC account, not a provider login. With an account, each instance also needs a reachable HTTPS address, such as the one **Remote Access** sets up; linking the account alone does not make it reachable.
 
 | Method | Scope and setup |
 |---|---|

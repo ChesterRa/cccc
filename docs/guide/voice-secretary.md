@@ -8,7 +8,7 @@ or a linked Runtime Profile. Groups keep their own documents, transcripts and re
 no secretary appears in the normal agent roster. Chet is a separate global
 assistant with its own Runtime, conversation and optional Realtime calls.
 
-In the expanded Secretary workspace, **View Secretary** opens the shared execution
+In the expanded Secretary workspace, **Execution details** opens the shared execution
 view. Codex, Claude Code, Grok Build, OpenCode and Kilo offer an interactive native
 terminal; ACP-only runtimes show actual output and tool activity. The header names
 the Group/task currently being processed. Results return to the original document,
@@ -301,7 +301,7 @@ Document/Transcript view, with document updates and questions submitted from its
 input bar. Ask keeps questions, Markdown answers and sources together. Recording
 fixes its destination at start; viewing another document does not retarget it.
 
-**View Secretary** opens the shared runtime's terminal or structured output.
+**Execution details** opens the shared runtime's terminal or structured output.
 Recent tasks remain available for explicit recovery, clarification and reviewing
 retained candidates. Returning to the workspace or closing the panel does not
 stop recording or the resident Secretary.

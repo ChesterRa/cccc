@@ -651,7 +651,7 @@ agent controls.
 
 1. Save an agent with runtime **ChatGPT Dots** and open its main pane. Adding or
    enabling the agent does not create the task in ChatGPT.
-2. If needed, open **Shared ChatGPT setup**, configure a publicly reachable HTTPS
+2. If needed, open **ChatGPT shared setup**, configure a publicly reachable HTTPS
    Web address and create the shared connector (the Dots pane can create it in
    one click). Add its private MCP URL as the CCCC plugin in the account you use
    for Dots: in ChatGPT open Plugins, choose Add → Add custom MCP server, name it
@@ -751,8 +751,8 @@ lost. `paired_actor_identity_changed` means the agent was replaced;
 `paired_actor_runtime_changed` means its runtime changed. Review the intended
 agent before reconnecting in either of those cases.
 
-For failed setup or tool calls, open the instance's **ChatGPT Dots** settings
-and check **Shared plugin diagnostics**. It keeps ten recent subscription and
+For failed setup or tool calls, open **Settings → This instance → Web Models → ChatGPT**
+and check **Connector diagnostics** (shown once the connector exists). It keeps ten recent subscription and
 task-tool outcomes with safe reason codes and setup hints. Pairing and claim
 records may include expandable **Host identity fingerprints**: connector-scoped
 salted hashes for conversation, user and organization, with absent optional

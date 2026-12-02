@@ -534,7 +534,7 @@ cccc_automation(action=run_now, rule_id=..., expected_version=...)
 ### Main Features
 
 - Group management (create/edit/delete, Copy Groups export/import, CCCC Connect)
-- Agent management (add/start/stop/restart/edit/delete, plus **Add existing sessions** from local or paired computers)
+- Agent management (add/start/stop/restart/edit/delete, plus **Native session** members from local or paired computers)
 - Message sending (`@` agent mentions, `#` Group mentions, configurable send key, reply/quote, forward, pin, audio chip playback)
 - Embedded terminals (xterm.js with single-writer control and owner-reported PTY sizing for read-only views)
 - **Project Context** (**Tasks** + repository **Backlog**, **AGENTS.md**, **Agent State**, **Skills**)

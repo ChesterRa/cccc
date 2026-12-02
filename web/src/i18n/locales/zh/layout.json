@@ -206,7 +206,7 @@
     "accountRequirement": "需会员与远程访问",
     "directRequirement": "局域网 / VPN",
     "membersStaySeparate": "两边的成员和历史各自保留，不会搬到这边。想把另一台电脑上的会话直接变成本组成员？用",
-    "useExistingSessions": "添加智能体 → 接入已有会话"
+    "useExistingSessions": "添加智能体 → 原生会话"
   },
   "workspaceFilesButton": "工作区文件",
   "resourcesButton": "资源",
@@ -395,7 +395,7 @@
     "setupEnableHeading": "系统终端：启用应用",
     "setupFinishHeading": "CCCC 页面：选择并接入",
     "setupFinish": "完成上一步后回到这里。列表每 3 秒自动更新；勾选可用会话，再点击底部按钮接入。",
-    "setupFinishInSettings": "完成上一步后，会话会自动出现在上方列表。随后在工作组里点「添加智能体 → 接入已有会话」即可接入。",
+    "setupFinishInSettings": "完成上一步后，会话会自动出现在上方列表。随后在工作组里点「添加智能体 → 原生会话」即可接入。",
     "remoteHeading": "想接入另一台电脑的会话？",
     "remoteBrowser": "远程打开网页不会自动接入浏览器所在电脑的会话。",
     "remoteHost": "在「其他电脑」里点「配对电脑」。主机开启公网访问并打开中继后，新的配对码才会包含中继入口。",
@@ -405,10 +405,8 @@
     "addDevice": "配对电脑",
     "thisDevice": "本机",
     "ready": "可接收",
-    "newSessionTab": "新建会话",
     "otherComputers": "其他电脑",
     "selectedCountByComputer": "已选 {{count}}（本机 {{localCount}} · 其他电脑 {{remoteCount}}）",
-    "existingSessionsEntryHint": "已有会话？切到「接入已有会话」，可从本机或已配对电脑选择。",
     "attachSessions_one": "接入 {{count}} 个会话",
     "attachSessions_other": "接入 {{count}} 个会话",
     "attachSelectedSessions": "接入所选会话",
@@ -461,7 +459,7 @@
     "sessionsHub": "接收主机",
     "ticketStage": "使用配对码",
     "ticketGenerateHint": "看到输入提示后，在这里生成并复制配对码，再粘贴到目标终端。每个码仅用于一台电脑，10 分钟有效。",
-    "ticketDirectoryHint": "那台终端显示 Session node connected 后，它已接入的会话可以在组里的「添加智能体 → 接入已有会话」中选择。",
+    "ticketDirectoryHint": "那台终端显示 Session node connected 后，它已接入的会话可以在组里的「添加智能体 → 原生会话」中选择。",
     "ticketCopiedHint": "配对码已复制，可直接粘贴到另一台电脑的终端。",
     "copyCommandText": "复制命令",
     "progress": "配对步骤",
@@ -536,7 +534,7 @@
     }
   },
   "sessionAccess": {
-    "intro": "管理哪些已在运行的会话可以加入工作组。加入本身在组里的「添加智能体 → 接入已有会话」完成。",
+    "intro": "管理哪些已在运行的会话可以加入工作组。加入本身在组里的「添加智能体 → 原生会话」完成。",
     "thisComputer": "本机",
     "otherComputers": "其他电脑",
     "noLocalSessions": "本机还没有可接入的会话。按下面的启用步骤为应用加载 CCCC 集成。"

@@ -45,7 +45,7 @@ Notes:
 In **Work Notebook**:
 
 1. Choose an existing notebook from the selector, or
-2. Click **Create and bind new**.
+2. Click **Create new**.
 
 Use `Work Notebook` for shared project knowledge and working materials.
 
@@ -59,7 +59,7 @@ Expected result:
 In **Memory Notebook**:
 
 1. Choose an existing notebook from the selector, or
-2. Click **Create and bind new**.
+2. Click **Create new**.
 
 Use `Memory Notebook` to query an existing notebook. CCCC no longer creates or
 automatically synchronizes Group memory files to it.
@@ -69,16 +69,15 @@ Expected result:
 - Memory binding becomes `Bound`.
 - The current notebook title/id updates immediately.
 
-## 6. Connection Summary
+## 6. Connection Status
 
-Use **Connection Summary** only as a lightweight status snapshot:
+Notebook settings show status next to each part:
 
-1. Google connected or not
-2. Work notebook bound or not
-3. Memory notebook bound or not
-4. a short warning message if something is degraded
+1. the **Google Account** card: **Connected**, **Not connected**, **Connecting** or **Reconnect required**
+2. each visible notebook card: **Bound**, **Saved target** or **Not bound**
+3. a **Warning** line below the notebook cards when a connection or provider error is available
 
-The summary is intentionally human-oriented and does not expose internal queue/job/runtime details.
+The status is intentionally human-oriented and does not expose internal queue/job/runtime details.
 
 ## 7. What the Web Page No Longer Does
 
@@ -106,7 +105,7 @@ The Web page is now only for account connection and notebook binding.
 
 ## 9. Disconnect
 
-Use **Disconnect Google** in the Notebook settings when this machine should no
+Use **Disconnect** in the Notebook settings' **Google Account** card when this machine should no
 longer use the stored NotebookLM credential.
 
 ## 10. Explicit source ingestion and legacy sync state

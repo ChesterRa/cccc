@@ -216,7 +216,7 @@ lock and should be stopped normally.
 ### Why does an embedded browser open a physical Chrome window on Linux?
 
 Projected browsers require `Xvfb` to stay off the host desktop. Install `xvfb` (and optionally
-`x11vnc` for the VNC viewer), run `cccc doctor`, then use **Restart ChatGPT browser**. Current CCCC
+`x11vnc` for the VNC viewer), run `cccc doctor`, then try again. Current CCCC
 fails browser startup when Xvfb is missing instead of silently falling back to the host `DISPLAY`.
 
 ## Agents

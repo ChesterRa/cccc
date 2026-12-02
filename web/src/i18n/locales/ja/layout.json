@@ -206,7 +206,7 @@
     "accountRequirement": "アカウント・リモートアクセスが必要",
     "directRequirement": "LAN / VPN",
     "membersStaySeparate": "メンバーと履歴はそれぞれの側に残り、こちらへは移りません。別のコンピューターのセッションをこのグループのメンバーにするには、",
-    "useExistingSessions": "エージェントを追加 → 既存のセッションを追加"
+    "useExistingSessions": "エージェントを追加 → ネイティブセッション"
   },
   "workspaceFilesButton": "ワークスペースのファイル",
   "resourcesButton": "リソース",
@@ -395,7 +395,7 @@
     "setupEnableHeading": "システム端末：アプリの連携を有効化",
     "setupFinishHeading": "CCCC 画面：選んで接続",
     "setupFinish": "前の手順が済んだら、この画面に戻ります。一覧は 3 秒ごとに更新されます。利用可能なセッションを選び、下のボタンで接続してください。",
-    "setupFinishInSettings": "前の手順が済むと、上のリストに自動で表示されます。その後、グループの「エージェントを追加 → 既存のセッションを追加」から追加してください。",
+    "setupFinishInSettings": "前の手順が済むと、上のリストに自動で表示されます。その後、グループの「エージェントを追加 → ネイティブセッション」から追加してください。",
     "remoteHeading": "別のマシンのセッションは？",
     "remoteBrowser": "リモートで Web を開くだけでは、ブラウザー側の端末のセッションは接続されません。",
     "remoteHost": "「他のコンピューター」で「コンピューターをペアリング」を選びます。ホストで公開 Web アクセスを有効にしてリレーをオンにすると、新しいコードにリレーの接続先が含まれます。",
@@ -405,10 +405,8 @@
     "addDevice": "コンピューターをペアリング",
     "thisDevice": "このコンピューター",
     "ready": "受信可能",
-    "newSessionTab": "新規セッション",
     "otherComputers": "他のコンピューター",
     "selectedCountByComputer": "{{count}} 件選択済み（このコンピューター {{localCount}} 件・他のコンピューター {{remoteCount}} 件）",
-    "existingSessionsEntryHint": "実行中のセッションがありますか？「既存のセッションを追加」に切り替えると、このコンピューターやペアリング済みのコンピューターから選べます。",
     "attachSessions_one": "{{count}} 件のセッションを追加",
     "attachSessions_other": "{{count}} 件のセッションを追加",
     "attachSelectedSessions": "選択したセッションを追加",
@@ -461,7 +459,7 @@
     "sessionsHub": "接続先ハブ",
     "ticketStage": "コードを入力",
     "ticketGenerateHint": "対象のターミナルに入力プロンプトが出たら、ここでコードを発行してコピーし、そのターミナルに貼り付けます。コードは 1 台専用で、10 分間有効です。",
-    "ticketDirectoryHint": "そのターミナルに Session node connected と表示されたら、接続済みのセッションをグループの「エージェントを追加 → 既存のセッションを追加」で選べます。",
+    "ticketDirectoryHint": "そのターミナルに Session node connected と表示されたら、接続済みのセッションをグループの「エージェントを追加 → ネイティブセッション」で選べます。",
     "ticketCopiedHint": "接続コードをコピーしました。もう一台のコンピューターで入力を待っているターミナルに貼り付けてください。",
     "copyCommandText": "コマンドをコピー",
     "progress": "ペアリングの手順",
@@ -536,7 +534,7 @@
     }
   },
   "sessionAccess": {
-    "intro": "実行中のどのセッションをグループに参加させられるかを管理します。追加そのものはグループの「エージェントを追加 → 既存のセッションを追加」で行います。",
+    "intro": "実行中のどのセッションをグループに参加させられるかを管理します。追加そのものはグループの「エージェントを追加 → ネイティブセッション」で行います。",
     "thisComputer": "このコンピューター",
     "otherComputers": "他のコンピューター",
     "noLocalSessions": "このコンピューターには接続できるセッションがまだありません。下の手順でアプリに CCCC 連携を読み込んでください。"
