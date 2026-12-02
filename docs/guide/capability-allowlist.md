@@ -1,6 +1,8 @@
 # Capability Allowlist (A1/A2)
 
-This guide documents the release behavior of capability governance.
+This guide documents the release behavior of capability governance. Allowlists control
+which optional MCP capabilities agents can see and use; they are not a sandbox for agent
+processes.
 
 ## 1. Files and Merge Model
 

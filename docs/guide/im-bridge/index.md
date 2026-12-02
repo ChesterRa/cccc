@@ -128,7 +128,7 @@ WeCom currently uses the same start/stop/status CLI controls, but credentials ar
 
 ## Saved Credentials
 
-A token or secret saved for the bridge stays on the server. **Settings → IM Bridge** leaves its field empty and marks it as configured, and saving with the field still empty keeps the saved value. `cccc im config` and Group details never show it either. Changing the platform, the Mattermost site or the Feishu region requires entering the credential again. Environment variable names stay visible; from the Web, only an instance administrator can set a new one, while a Group access token can keep the existing name.
+A token or secret saved for the bridge stays on the server. **Settings → IM Bridge** leaves its field empty and marks it as configured, and saving with the field still empty keeps the saved value. `cccc im config` and Group details never show it either. Changing the platform, the Mattermost site or the Feishu region requires entering the credential again. Environment variable names stay visible; from the Web, only an instance administrator can set a new one, while a Group access token can keep the existing name. Prefer an environment variable reference, such as `cccc im set telegram --token-env TELEGRAM_BOT_TOKEN`, over a literal value.
 
 ## Quick Start
 

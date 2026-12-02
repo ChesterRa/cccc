@@ -29,6 +29,7 @@ Use CCCC when you need:
 - operationally reliable human-in-the-loop collaboration
 - message-level accountability (delivery/read/reply facts)
 - remote/mobile operations via IM bridge
+- Groups that span machines or teams, linked with CCCC Connect
 
 ## Non-Ideal Scenarios
 

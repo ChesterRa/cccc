@@ -1,6 +1,8 @@
 # CLI Reference
 
-Complete command reference for the CCCC CLI.
+Complete command reference for the CCCC CLI. For the MCP tools agents use, see
+[Core Collaboration Tools](./architecture#core-collaboration-tools); for Python,
+TypeScript and Rust clients, see the [SDK](/sdk/).
 
 ## Global Commands
 
@@ -130,7 +132,7 @@ cccc runtime list --all # Also include the custom runtime
 
 ## Local native sessions
 
-`cccc sessions enable|disable --runtime codex|claude|pi|opencode` installs or removes the same-user native integration; `/setup` in the terminal interface runs the same enable step for the apps you pick. Use `cccc sessions list [--include-offline]`, `send --to <source_id> --text <text>`, and `create --sources <ids...>` to collaborate without pairwise invitations.
+`cccc sessions enable|disable --runtime codex|claude|pi|opencode` installs or removes the same-user native integration; `/setup` in the terminal interface runs the same enable step for the apps you pick. Use `cccc sessions list` (`--include-offline` also lists registered sources that cannot receive right now), `send --to <source_id> --text <text>`, and `create --sources <ids...>` to collaborate without pairwise invitations.
 
 Use `cccc sessions join --group <group_id> --sources <ids...>` to add sources to an existing Group, or `leave --group <group_id> --from <source_id>` to pause one source's access without stopping its native process. `recovery --group <group_id> --actor <actor_id>` reads local recovery instructions; adding `--refresh` explicitly rechecks Codex's existing receive channel. Neither form starts or resumes the native application or replays messages.
 
@@ -179,6 +181,10 @@ cccc reach on          # Publish the authenticated Web surface
 cccc reach status      # Show account, hostname, Web, and publication state
 cccc reach off         # Stop publication without removing local identity
 ```
+
+`cccc reach install` keeps the pinned `cloudflared` under `CCCC_HOME`. Publishing
+serves the authenticated Web surface through the tunnel; it does not upload your
+repository or your ledger.
 
 The token-bearing Web URL is shown here; keep it private. ChatGPT/Web Model
 connector credentials are agent-specific and are managed from that agent's Web

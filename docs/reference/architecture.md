@@ -87,6 +87,17 @@ CLI and MCP collaboration tools ─────────── IPC ── Dae
                                       Actor runtime supervision
 ```
 
+Who connects to the daemon, and how:
+
+- Agents CCCC runs (Claude Code, Codex, Grok Build and the other managed runtimes, or `custom`):
+  their terminal or runtime protocol, plus MCP.
+- Sessions you run yourself (Codex, Claude Code, Pi, OpenCode): MCP plus native hooks, a plugin
+  or an extension.
+- Web models (ChatGPT Web, Grok Bot): browser delivery or a Webhook, plus a remote MCP connector.
+- ChatGPT Dots: MCP events, plus a remote MCP connector.
+- The Web UI, the terminal interface, the CLI and MCP tools. IM bridges run inside the Web host.
+- Connected CCCC Groups: CCCC Connect or a Direct connection, over approved connections only.
+
 The Web host also owns browser and media integrations, including Voice Analyst
 sessions and IM workers. These resources are not roster Actors. MCP additionally
 hosts local command tools. Persistent command sessions carry their owning Home;
@@ -372,16 +383,21 @@ whole-file SHA-256, and a task made from a topic records
 read-only exhibit Web refuses all backlog routes. Operations, the snapshot and
 error codes are specified in the daemon IPC standard under "Repository backlog".
 
-### Core Collaboration Capability Groups
+### Core Collaboration Tools
+
+Agents always see this compact core:
 
 - Session and guidance: `cccc_bootstrap`, `cccc_help`
-- Messaging and files: `cccc_inbox_read`, `cccc_message_history`, `cccc_message_send`, `cccc_message_reply`, `cccc_file`, `cccc_file_send`
-- Group and actor control: `cccc_group`, `cccc_actor`
-- Coordination and state: `cccc_context_get`, `cccc_coordination`, `cccc_task`, `cccc_backlog`, `cccc_agent_state`, `cccc_context_sync`
-- Automation: `cccc_automation`
+- Capability search and dispatch: `cccc_capability_search`, `cccc_capability_use`
+- Messaging and files: `cccc_inbox_read`, `cccc_message_history`, `cccc_message_send`, `cccc_message_reply`, `cccc_message_deliver`, `cccc_reply_request_cancel`, `cccc_file`, `cccc_file_send`
+- Coordination and state: `cccc_context_get`, `cccc_coordination`, `cccc_task`, `cccc_backlog`, `cccc_agent_state`
+- Connected instances: `cccc_connect`
+
+Native sessions also get `cccc_session` to list, message and group other sessions.
 
 ### Capability-Managed and Optional Groups
 
+- Other built-in tools are reached through `cccc_capability_use`, for example `cccc_tracked_send`, `cccc_group`, `cccc_actor`, `cccc_repo`, `cccc_context_sync` and `cccc_automation`.
 - These capability groups expand the surface without hardcoding a fixed namespace count. The current grouped tools include lifecycle and pack control (`cccc_capability_search`, `cccc_capability_enable`, `cccc_capability_block`, `cccc_capability_state`, `cccc_capability_import`, `cccc_capability_uninstall`, `cccc_capability_use`).
 - Space / notebook integrations: `cccc_space`
 - Terminal and diagnostics: `cccc_terminal`, `cccc_debug`

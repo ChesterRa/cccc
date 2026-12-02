@@ -469,6 +469,7 @@ out, possibly to only some recipients.
 | Behavior | Config | Default | Description |
 |----------|--------|---------|-------------|
 | Mail notice | `delivery.mail_notice_after_seconds` | 1800s | One content-free Inbox reminder for a concrete pending Mail batch; no repeat or escalation |
+| Early Mail notice for idle agents | `delivery.mail_notice_idle_after_seconds` | 60s | New Mail to an idle managed agent that reports its working state is announced on arrival; Mail that arrived while it was busy is announced once it is idle and has waited this long, at the latest by the Mail notice delay. `0` turns early notices off |
 | Reply notice | `delivery.reply_notice_after_seconds` | 900s | One content-free reminder after an accepted `request_reply` remains unanswered |
 
 Mail and reply notices are bounded delivery semantics, not periodic automation:

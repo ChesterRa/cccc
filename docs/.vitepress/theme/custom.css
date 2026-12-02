@@ -65,3 +65,59 @@
 .dark .VPHomeHero .VPButton.alt {
   border-color: rgba(255, 255, 255, 0.12);
 }
+
+.home-screens {
+  margin: 48px 0 0;
+}
+
+.home-screens-images {
+  display: flex;
+  align-items: flex-start;
+  gap: 2%;
+}
+
+.home-screens-desktop {
+  flex: 0 0 78%;
+}
+
+.home-screens-phone {
+  flex: 0 0 20%;
+}
+
+.home-screens img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+}
+
+.home-screens figcaption {
+  margin-top: 12px;
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+  text-align: center;
+}
+
+@media (max-width: 639px) {
+  .home-screens-images {
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .home-screens-desktop {
+    flex: none;
+    width: 100%;
+  }
+
+  .home-screens-phone {
+    flex: none;
+    width: 64%;
+  }
+}
+
+.dark .VPNavBarTitle .logo,
+.dark .VPHomeHero .image-src {
+  filter: invert(1);
+}

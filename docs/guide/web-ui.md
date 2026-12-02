@@ -423,13 +423,16 @@ left. The sender filter applies here too, scrolling down loads older messages, a
 attachments that arrives while the tab is open appears at the top. A read-only exhibit does not
 offer the tab.
 
-**Tasks in messages.** A task ID written in a message, such as `T98`, is highlighted when the
+<a id="tasks-in-messages"></a>**Tasks in messages.** A task ID written in a message, such as `T98`, is highlighted when the
 task exists in this Group; pointing at it shows the task's title and status, and clicking it opens
 the task's details. A finished task's ID is dimmed. IDs inside code, links and file paths, and in
 messages copied in from another Group, stay plain. To mention a task, type `#` in the composer: the
 Group's most recent open tasks are listed below the Groups, and typing `T9` or a keyword from a title
 narrows the list (the search ends at a space). Choosing one inserts its ID as plain text. `#` followed only by digits, as in
 `PR #233`, lists no tasks. Known task IDs use the same highlight tint while you type in the composer.
+To create a task, choose **New task** under **Project Context** → **Tasks**, then mention it with `#`.
+From the CLI, `cccc tracked-send` creates a task and sends one message linked to it in a single
+step; agents do the same with the `cccc_tracked_send` tool.
 
 **A task's conversation.** Choose **View conversation** in a task's details, and the chat shows
 only that task's messages. The filters make way for a bar that names
@@ -691,13 +694,14 @@ now and then and moves while Chet has work being sent, queued or carried out; wi
 under Appearance, or the system's reduced-motion setting, it holds still. You can write a message
 without starting a voice call. Chet uses its configured, signed-in
 Runtime; if a Group is selected when you send, it is included as context, not as a permission boundary.
-The adjacent microphone/square control starts or stops live audio. Minimizing Chet does not stop its
+The adjacent microphone/square control (**Start voice** / **Stop voice**) starts or stops live audio. Minimizing Chet does not stop its
 work or an active call. Sending text does not start a call. If a native Runtime combines that text
 with work already underway for a voice conversation or a background notification, the combined
 answer may also be returned through voice.
 
 Text sent through Chet's main input, observed voice transcripts and voice delegations, and their
-available work receipts and results are retained on the machine running CCCC as Chet's history. Drafts that have not
+available work receipts and results are retained on the machine running CCCC as Chet's history; what
+you send still goes to the model and voice providers you configure. Drafts that have not
 been sent stay in this browser and are shared by tabs using the same Web address; editing the draft
 concurrently in two tabs can overwrite a change. A receipt means work was accepted, not that it
 finished; if the outcome cannot be confirmed, Chet says so and does not automatically replay it.
@@ -848,6 +852,7 @@ subscription login (`grok login`) and requires `grok` on CCCC's PATH. Neither pa
 API key. The console distinguishes a missing Grok executable from a missing login and offers a status
 refresh. Status reads do not start a CLI or refresh login; Start uses Grok's native authentication
 manager, including its credential lock, and gives the browser only a short-lived connection secret.
+Reported drift in Grok Voice's pitch and timbre is not confirmed fixed.
 You can close the ChatGPT voice login reminder; this browser remembers your choice, and the login instructions remain available on Chet's call control.
 Grok uses `grok-voice-3.0`, direct browser WebSocket audio and server voice-activity detection. The
 browser resamples its microphone to 24 kHz PCM and plays output through the shared selected speaker.
@@ -1306,7 +1311,8 @@ on the host Web UI or CLI.
 On first launch, managed Claude may ask you to trust its workspace or acknowledge
 its bypass-permissions disclaimer. The existing agent terminal stays available,
 and agent details show a persistent **Awaiting your confirmation in the terminal**
-notice. Make the choice yourself in that terminal and keep it open. CCCC does not
+notice; **Open confirmation terminal** takes you there. Make the choice yourself in that terminal
+and keep it open. CCCC does not
 answer the prompt or grant approval for you.
 
 CCCC treats changes to Claude's confirmation files as a reason to retry the managed
@@ -1483,6 +1489,7 @@ Available Actor references include:
 - `@<actor_id>` - Reference a specific agent for targeted work
 
 For concrete delegated work that needs an owner, done criterion, evidence, handoff, or acceptance trail, use task-backed delegation. In chat it appears as a linked task chip; ordinary messages remain the right path for quick questions and discussion.
+[Tasks in messages](#tasks-in-messages) covers creating a task, mentioning it and reading its conversation.
 
 ### Replying
 
@@ -1809,6 +1816,12 @@ CCCC_WEB_HOST=$(tailscale ip -4) cccc
 ```
 
 ### Security
+
+The Web UI is a high-privilege interface: an administrator can start agents, change their
+commands and read every Group. Create an Admin Access Token before any non-local exposure, as
+described below, and serve public access over HTTPS. The daemon's IPC endpoint (a Unix socket or
+loopback TCP) is a trusted local interface without application authentication: do not expose it,
+and do not share `CCCC_HOME` with users you do not trust.
 
 Direct browser access through `localhost`, `127.0.0.1`, or `::1` is passwordless and does not
 create an Access Token. CCCC grants that request an in-memory local administrator principal only

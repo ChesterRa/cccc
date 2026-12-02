@@ -101,7 +101,8 @@ export default defineConfig({
       { text: 'Reference', link: '/reference/architecture' },
       { text: 'Standards', link: '/standards/' },
       { text: 'SDK', link: '/sdk/' },
-      { text: 'Release', link: '/release/' }
+      { text: 'Release', link: '/release/' },
+      { text: 'Website', link: 'https://cccc.sh/en' }
     ],
 
     sidebar: {
