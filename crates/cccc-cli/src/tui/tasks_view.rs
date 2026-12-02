@@ -2,11 +2,12 @@
 use super::app::App;
 use super::tasks::{self, Counts, Data, Snapshot, Task};
 use super::text;
-use super::view::{Theme, content_area, notice_line, separator, window_start};
+use super::view::{Theme, content_area, list_message, notice_line, separator, window_start};
 use crate::host_state::WebState;
 use ratatui::{
     Frame,
     layout::Rect,
+    style::Style,
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -70,21 +71,13 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: Theme, now: Instant) {
             frame.render_widget(Paragraph::new(columns(theme, width)), row(area, 4, 1));
             if page.tasks.is_empty() {
                 let line = if view.page > 0 {
-                    " No tasks on this page. PgUp returns to the previous page."
+                    "No tasks on this page. PgUp returns to the previous page."
                 } else if view.done {
-                    " No completed tasks in this Group."
+                    "No completed tasks in this Group."
                 } else {
-                    " No active or planned tasks. Right shows completed tasks."
+                    "No active or planned tasks. Right shows completed tasks."
                 };
-                frame.render_widget(
-                    Paragraph::new(
-                        text::wrap(line, width)
-                            .into_iter()
-                            .map(Line::raw)
-                            .collect::<Vec<_>>(),
-                    ),
-                    body,
-                );
+                list_message(frame, (line.to_owned(), Style::new()), body);
             } else {
                 let selected = page
                     .tasks
@@ -121,6 +114,12 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: Theme, now: Instant) {
     );
     let keys = if view.details {
         " Up/Down scroll   PgUp/PgDn   Home/End   Esc back"
+    } else if snapshot
+        .and_then(Snapshot::page)
+        .is_none_or(|page| page.tasks.is_empty())
+    {
+        // No task to choose or open yet; the tabs still switch.
+        " Left/Right tabs   Esc back"
     } else {
         " Up/Down task   Enter details   Left/Right tabs   Esc back"
     };
@@ -179,15 +178,16 @@ fn tabs(done: bool, counts: Option<&Counts>, theme: Theme, width: usize) -> Line
 fn message(frame: &mut Frame, snapshot: Option<&Snapshot>, theme: Theme, area: Rect) {
     let (message, style) = if let Some(error) = snapshot.and_then(|s| s.error.as_deref()) {
         (
-            format!(" Could not read tasks: {}", text::one_line(error)),
+            format!("Could not read tasks: {}", text::one_line(error)),
             theme.error(),
         )
     } else {
-        (" Reading tasks...".into(), theme.dim())
+        ("Reading tasks...".into(), theme.dim())
     };
-    let lines: Vec<_> = text::wrap(&message, usize::from(area.width).saturating_sub(1))
+    // `wrap` drops leading spaces, so the indent is added to every line.
+    let lines: Vec<_> = text::wrap(&message, usize::from(area.width).saturating_sub(2))
         .into_iter()
-        .map(|line| Line::styled(line, style))
+        .map(|line| Line::styled(format!(" {line}"), style))
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -310,7 +310,7 @@ fn details(task: &Task, theme: Theme, width: usize) -> Vec<Line<'static>> {
         if value.is_empty() || label == "Waiting on" && value == "none" {
             continue;
         }
-        for (index, part) in text::wrap_exact(&text::one_line(&value), width.saturating_sub(13))
+        for (index, part) in text::wrap_words(&text::one_line(&value), width.saturating_sub(13))
             .into_iter()
             .enumerate()
         {
@@ -340,7 +340,7 @@ fn details(task: &Task, theme: Theme, width: usize) -> Vec<Line<'static>> {
                 Some("in_progress") => "[~]",
                 _ => "[ ]",
             };
-            for (index, part) in text::wrap_exact(
+            for (index, part) in text::wrap_words(
                 &text::one_line(item["text"].as_str().unwrap_or_default()),
                 width.saturating_sub(7),
             )
@@ -363,7 +363,7 @@ fn details(task: &Task, theme: Theme, width: usize) -> Vec<Line<'static>> {
         let value = tasks::string(fields, key);
         let value = if value.is_empty() { empty } else { &value };
         for line in value.lines() {
-            for part in text::wrap_exact(&text::one_line(line), width.saturating_sub(2)) {
+            for part in text::wrap_words(&text::one_line(line), width.saturating_sub(2)) {
                 lines.push(Line::raw(format!(" {part}")));
             }
         }

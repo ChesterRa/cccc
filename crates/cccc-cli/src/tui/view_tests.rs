@@ -263,6 +263,16 @@ fn empty_lists_offer_setup_and_collaboration_without_faking_readiness() {
         assert!(row_with(&rows, "No sessions yet").contains("Tab menu"));
         assert!(rows[15].contains("Tab for menu"));
     }
+    app.screen = Screen::Sessions;
+    for width in [60, 80] {
+        let rows = screen_rows(&draw(&app, width, 16, now));
+        assert!(row_with(&rows, "No sessions yet").contains("Tab menu"));
+        assert!(
+            !rows.iter().any(|row| row.contains("Choose a session")),
+            "{rows:#?}"
+        );
+        assert_eq!(rows[15], " Esc back");
+    }
 }
 
 #[test]
@@ -679,4 +689,49 @@ fn source_details_scroll_to_the_complete_id_without_truncating_it() {
     let rows = screen_rows(&draw(&app, 60, 16, now));
     assert!(row_with(&rows, "conversation-final-sentinel").contains("sentinel"));
     assert!(rows[15].contains("Esc back"));
+}
+
+#[test]
+fn a_session_title_wraps_between_words_and_its_directory_wraps_exactly() {
+    let now = Instant::now();
+    let mut app = app();
+    let cwd = "/srv/a very long directory name/with spaces inside the next segment";
+    let native = source(
+        LocalSessionRuntime::Codex,
+        cwd,
+        "Refactor the authentication middleware so expired tokens refresh quietly",
+        true,
+    );
+    let mut list = crate::tui::sessions::SessionList::default();
+    list.record(Ok(vec![native]), now);
+    app.set_sessions(list);
+    for ch in "/sessions".chars() {
+        app.handle(press(KeyCode::Char(ch)));
+    }
+    app.handle(press(KeyCode::Enter));
+    app.handle(press(KeyCode::Enter));
+    let rows = screen_rows(&draw(&app, 60, 16, now));
+    let title = rows
+        .iter()
+        .position(|row| row.starts_with(" Title "))
+        .expect("title row");
+    assert_eq!(
+        rows[title],
+        " Title      Refactor the authentication middleware so"
+    );
+    assert_eq!(
+        rows[title + 1],
+        "            expired tokens refresh quietly"
+    );
+    let directory = rows
+        .iter()
+        .position(|row| row.starts_with(" Directory "))
+        .expect("directory row");
+    // The exact wrap cuts inside "inside" at column 47; a word wrap would
+    // start the second line with "inside" instead.
+    assert_eq!(
+        rows[directory],
+        " Directory  /srv/a very long directory name/with spaces ins"
+    );
+    assert_eq!(rows[directory + 1], "            ide the next segment");
 }

@@ -95,6 +95,11 @@ fn keys(app: &App) -> String {
             text::fit(&text::one_line(&busy.name), 32)
         );
     }
+    // While groups load, or when none or a gone one is selected, there is
+    // nothing to choose or open.
+    if app.selected_group().is_none() {
+        return " Esc back".into();
+    }
     " Up/Down choose   Enter open   Esc back".into()
 }
 

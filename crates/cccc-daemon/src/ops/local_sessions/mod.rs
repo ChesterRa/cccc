@@ -517,17 +517,44 @@ pub(super) fn connected(home: &HomeLayout, source_id: &str) -> bool {
     store::connected(home, source_id)
 }
 
-/// True only when this computer's registration of a native Codex session is
-/// active and its recorded host process has positively exited, as read now. A
-/// Codex registration can still say it receives after its shared background
-/// server is gone, so `connected` cannot tell this apart. Unreadable metadata,
-/// device sources, other runtimes and inconclusive process checks are unknown.
-pub(super) fn host_exited(home: &HomeLayout, source_id: &str) -> bool {
-    !source_id.is_empty()
-        && !cccc_core::session_nodes::is_remote_source(source_id)
-        && cccc_core::local_sessions::read(home, source_id).is_ok_and(|session| {
-            session.runtime == LocalSessionRuntime::Codex && session.host.has_exited()
-        })
+/// Why this computer's registration of a native Codex session cannot take a
+/// message now, as read from it when asked.
+pub(super) enum CodexUnreachable {
+    /// The active registration's recorded host process has positively exited.
+    /// A Codex registration can still say it receives after its shared
+    /// background server is gone, so `connected` cannot tell this apart.
+    HostExited,
+    /// The last registration ended with its session (SessionEnd), so no
+    /// delivery is attempted until the same conversation registers again. It
+    /// says nothing about whether a Codex window shows that conversation now.
+    SessionEnded,
+}
+
+/// Unreadable metadata, device sources, other runtimes, inconclusive process
+/// checks, removed access, a disabled integration and any other end of a
+/// registration are unknown.
+pub(super) fn codex_unreachable(home: &HomeLayout, source_id: &str) -> Option<CodexUnreachable> {
+    use cccc_core::local_sessions::{self as native, RetireReason};
+    if source_id.is_empty() || cccc_core::session_nodes::is_remote_source(source_id) {
+        return None;
+    }
+    match native::read(home, source_id) {
+        Ok(session) => (session.runtime == LocalSessionRuntime::Codex && session.host.has_exited())
+            .then_some(CodexUnreachable::HostExited),
+        // `read` refuses an ended registration and a disabled integration
+        // alike; count only a SessionEnd while the integration is enabled
+        // and access is allowed.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let session = native::read_record(home, source_id).ok()?;
+            (session.runtime == LocalSessionRuntime::Codex
+                && session.retired == Some(RetireReason::SessionEnd)
+                && native::integration_disabled(home, LocalSessionRuntime::Codex).ok()
+                    == Some(false)
+                && native::source_control::blocked(home, source_id).ok() == Some(false))
+            .then_some(CodexUnreachable::SessionEnded)
+        }
+        Err(_) => None,
+    }
 }
 
 fn detach(home: &HomeLayout, request: &DaemonRequest) -> OpResult {

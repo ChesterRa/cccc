@@ -736,6 +736,26 @@ async fn connect_reply_and_follow_up_use_original_identity_without_a_reverse_cat
             .is_none()
     );
     let mut reply=DaemonRequest{v:1,op:"reply".into(),args:json!({"group_id":target.group_id,"by":"worker","reply_to":received.id,"text":"answer from original worker","client_id":"answer","message_mode":"send"}).as_object().expect("args").clone()};
+    // Receiving the question starts its own delivery to the worker, which
+    // fails here for want of a project root. Let that attempt settle, so the
+    // snapshots below compare only what the preflight could write.
+    let target_ledger = target_store.ledger_path(&target.group_id).expect("path");
+    let settle_by = std::time::Instant::now() + Duration::from_secs(10);
+    while !cccc_core::ledger::read_all(&target_ledger)
+        .expect("events")
+        .iter()
+        .any(|event| {
+            event.kind == "runtime.delivery"
+                && event.data["source_event_id"] == received.id.as_str()
+                && event.data["state"] == "failed"
+        })
+    {
+        assert!(
+            std::time::Instant::now() < settle_by,
+            "the question's own delivery attempt did not settle"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let before_preflight =
         cccc_core::ledger::read_all(&target_store.ledger_path(&target.group_id).expect("path"))
             .expect("events");

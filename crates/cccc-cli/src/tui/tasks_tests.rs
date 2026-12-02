@@ -180,12 +180,37 @@ fn task_views_switch_during_loading_without_stale_counts_or_extra_writes() {
     let screen = rows(&app, 60, 16).join("\n");
     assert!(screen.contains("Open ?") && screen.contains("Done ?"));
     assert!(!screen.contains("Active 21"));
+    assert!(screen.ends_with(" Left/Right tabs   Esc back"), "{screen}");
     press(&mut app, KeyCode::Left);
     assert!(!app.tasks_view.done);
     press(&mut app, KeyCode::Tab);
     assert!(app.tasks_view.done);
     press(&mut app, KeyCode::Tab);
     assert!(!app.tasks_view.done);
+}
+
+#[test]
+fn an_empty_task_list_offers_only_the_tabs_and_the_way_back() {
+    let mut app = open();
+    let request = app.want().tasks.expect("task list request");
+    let empty = parse_page(json!({"pages":{
+        "planned":{"tasks":[],"has_more":false},
+        "active":{"tasks":[],"has_more":false}},
+        "facets":{"status_counts":{"active":0,"planned":0,"done":0},"waiting_user":0,"blocked":0,"pending_handoffs":0}
+    }).as_object().expect("response"), "active,planned").expect("page");
+    let mut snapshot = Snapshot::default();
+    snapshot.record(&request, Ok(Data::Page(empty)), Instant::now());
+    app.set_tasks(snapshot);
+    let screen = rows(&app, 60, 16);
+    assert!(
+        screen
+            .iter()
+            .any(|row| row.starts_with("   No active or planned tasks")),
+        "{screen:#?}"
+    );
+    assert_eq!(screen[15], " Left/Right tabs   Esc back");
+    press(&mut app, KeyCode::Enter);
+    assert!(!app.tasks_view.details);
 }
 
 #[test]

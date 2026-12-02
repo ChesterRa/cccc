@@ -125,6 +125,18 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: Theme) {
         } else {
             " Up/Down scroll   PgUp/PgDn   Esc back"
         }
+    } else if app
+        .selected_pending()
+        .and_then(|snapshot| snapshot.page.as_ref())
+        .is_none_or(|page| page.rows.is_empty())
+    {
+        // No request to choose or open yet. An empty page is never followed
+        // by another, but PgUp still returns from a later page.
+        if view.cursors.len() > 1 {
+            " PgUp previous page   Esc back"
+        } else {
+            " Esc back"
+        }
     } else {
         " Up/Down choose   Enter open   PgUp/PgDn pages   Esc back"
     };
@@ -163,7 +175,7 @@ fn detail(frame: &mut Frame, app: &App, request: &super::pending::Row, theme: Th
     };
     for line in body.split('\n') {
         let clean = text::one_line(line);
-        let wrapped = text::wrap_exact(&clean, width.saturating_sub(2));
+        let wrapped = text::wrap_words(&clean, width.saturating_sub(2));
         if wrapped.is_empty() {
             lines.push(Line::raw(" "));
         } else {
@@ -191,14 +203,14 @@ fn detail(frame: &mut Frame, app: &App, request: &super::pending::Row, theme: Th
                 .map(|option| format!("{}. {}", id, option.label))
                 .unwrap_or_else(|| id.clone());
             lines.extend(
-                text::wrap_exact(&text::one_line(&label), width.saturating_sub(2))
+                text::wrap_words(&text::one_line(&label), width.saturating_sub(2))
                     .into_iter()
                     .map(|part| Line::raw(format!(" {part}"))),
             );
         }
         for line in draft.text.split('\n') {
             let clean = text::one_line(line);
-            let wrapped = text::wrap_exact(&clean, width.saturating_sub(2));
+            let wrapped = text::wrap_words(&clean, width.saturating_sub(2));
             if wrapped.is_empty() {
                 lines.push(Line::raw(" "));
             } else {

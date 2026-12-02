@@ -1413,3 +1413,84 @@ fn pending_entry_focus_returns_to_tasks_when_the_count_clears() {
     app.handle(press(KeyCode::Esc));
     assert_eq!(app.groups_view.choice, super::GroupChoice::Tasks);
 }
+
+#[test]
+fn an_empty_pending_page_offers_only_the_keys_that_work() {
+    use crate::tui::pending::{Page, Row, Snapshot};
+    use ratatui::{Terminal, backend::TestBackend};
+    use std::time::Instant;
+
+    fn screen(app: &App) -> Vec<String> {
+        let mut terminal = Terminal::new(TestBackend::new(60, 16)).expect("test terminal");
+        terminal
+            .draw(|frame| crate::tui::view::render(frame, app, Instant::now()))
+            .expect("draw");
+        let buffer = terminal.backend().buffer();
+        (0..16)
+            .map(|y| {
+                (0..60)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect()
+    }
+    fn loaded(app: &App, rows: Vec<Row>, before: Option<&str>) -> Snapshot {
+        Snapshot {
+            request: app.want().pending,
+            page: Some(Page {
+                total: if rows.is_empty() { 0 } else { 1 },
+                rows,
+                before: before.map(str::to_owned),
+                has_more: before.is_some(),
+                detail_status: None,
+            }),
+            last_ok: Some(Instant::now()),
+            error: None,
+        }
+    }
+
+    let mut app = pending_app();
+    let rows = app
+        .selected_pending()
+        .and_then(|snapshot| snapshot.page.clone())
+        .expect("first page")
+        .rows;
+    assert_eq!(
+        screen(&app)[15],
+        " Up/Down choose   Enter open   PgUp/PgDn pages   Esc back"
+    );
+
+    // The first page, empty or still being read: only the way back works.
+    app.set_pending(loaded(&app, Vec::new(), None));
+    let rendered = screen(&app);
+    assert!(rendered.contains(&" No requests on this page.".to_owned()));
+    assert_eq!(rendered[15], " Esc back");
+    app.handle(press(KeyCode::Enter));
+    app.handle(press(KeyCode::PageUp));
+    app.handle(press(KeyCode::PageDown));
+    assert!(app.pending_view.detail.is_none());
+    assert_eq!(app.pending_view.cursors.len(), 1);
+    app.set_pending(Snapshot::default());
+    let rendered = screen(&app);
+    assert!(rendered.contains(&" Reading requests...".to_owned()));
+    assert_eq!(rendered[15], " Esc back");
+
+    // A later page, while it is read and once it comes back empty, still
+    // returns to the page before it.
+    app.set_pending(loaded(&app, rows, Some("older")));
+    app.handle(press(KeyCode::PageDown));
+    assert_eq!(app.pending_view.cursors.len(), 2);
+    let rendered = screen(&app);
+    assert!(rendered.contains(&" Reading requests...".to_owned()));
+    assert_eq!(rendered[15], " PgUp previous page   Esc back");
+    app.set_pending(loaded(&app, Vec::new(), None));
+    let rendered = screen(&app);
+    assert!(rendered.contains(&" 0 open  |  page 2".to_owned()));
+    assert!(rendered.contains(&" No requests on this page.".to_owned()));
+    assert_eq!(rendered[15], " PgUp previous page   Esc back");
+    app.handle(press(KeyCode::PageUp));
+    assert_eq!(app.pending_view.cursors, vec![None]);
+    assert_eq!(screen(&app)[15], " Esc back");
+}

@@ -6473,7 +6473,7 @@ Result:
   mail_advisory?: string         // fixed note, present with mail_recipient_advisories
   send_recipient_advisories?: {  // new Send or request_reply from an agent; see below
     actor_id: string
-    reasons: ("disabled" | "group_paused" | "group_stopped" | "native_host_exited")[]
+    reasons: ("disabled" | "group_paused" | "group_stopped" | "native_host_exited" | "native_session_ended")[]
   }[]
   send_advisory?: string         // fixed note per kind of reason, present with send_recipient_advisories
 }
@@ -6540,10 +6540,18 @@ stopped Group, so no delivery is attempted and no `runtime.delivery` appears.
 When none of those applies, `native_host_exited` names a native Codex member
 whose session is registered on this computer and whose recorded host process
 has positively exited, as read from that registration when the message is
-sent. This reason does not change delivery: the message takes the usual
-delivery path, and `runtime.delivery` reports its outcome. It is not reported for
-other native runtimes or device sources, or when the registration or the
-process check is unreadable or inconclusive. `send_advisory` covers only the
+sent. `native_session_ended` names a native Codex member on this computer
+whose last registration was retired by a matching lifecycle End (the
+`session_ended` recovery state); CCCC attempts no delivery to it until the
+same conversation registers again, and the reason does not say whether a
+Codex window shows that conversation. Neither reason changes delivery: the
+message takes the usual delivery path, and `runtime.delivery` reports its
+outcome. They are not reported for other native runtimes or device sources, for
+a registration retired because its integration was disabled, while the
+integration is disabled or the source's CCCC access is removed, or when the
+registration or the integration or access state is unreadable. An unreadable or
+inconclusive host process check cannot produce `native_host_exited`.
+`send_advisory` covers only the
 kinds of reason present. An enabled Actor whose process CCCC manages is not
 listed when it is not running, because delivery starts it. A message from the
 user gets neither field, and a result without them does not mean that every

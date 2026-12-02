@@ -148,7 +148,7 @@ In terminal mode, Amp, Auggie, Cline, Copilot, Devin, Droid, Kimi Code, Kiro, Qo
 
 #### Native session validation
 
-On 2026-11-26, Kilo 7.8.32 was checked on Linux x86-64 with the native CLI, isolated
+On 2026-12-02, Kilo 7.8.40 was checked on Linux x86-64 with the native CLI, isolated
 provider homes and a loopback test model. The shared agent/Chet probe covers idle startup,
 empty and populated session resume, consecutive results, native TUI cancellation,
 and a busy-state follow-up exceeding 16,000 characters. A second probe checks
@@ -179,8 +179,8 @@ additional Hub/session lifecycle work, not simply the existing ACP adapter.
 CCCC keeps its current terminal agent support instead of creating a synthetic
 startup prompt or a second Chet-only session path.
 
-Linux CI checks empty-session recovery with Codex 0.172.0 and Claude Code
-2.1.332. It also runs both native Kilo probes with version 7.8.32. To repeat
+Linux CI checks empty-session recovery with Codex 0.173.0 and Claude Code
+2.1.334. It also runs both native Kilo probes with version 7.8.40. To repeat
 the Kilo checks locally after building the current `cccc` binary:
 
 ```bash
@@ -401,7 +401,7 @@ When a Kilo terminal opens or reopens, CCCC waits for its empty chat input befor
 sending the first queued message. If it stays queued, open the member's terminal,
 return to its session, close any menu, and finish or clear your draft. Leave the
 cursor in the empty chat input. CCCC retries the queued message automatically.
-This input check passed on Linux with Kilo 7.8.32 at 120×40 and 40×20.
+This input check passed on Linux with Kilo 7.8.40 at 120×40 and 40×20.
 CCCC marks the first delivery accepted when that session records the message.
 If delivery is uncertain, check Kilo's history before choosing **Retry**.
 

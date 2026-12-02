@@ -646,6 +646,148 @@ fn an_agent_sender_is_told_only_when_a_local_codex_host_has_positively_exited() 
 }
 
 #[test]
+fn an_agent_sender_is_told_when_a_local_codex_session_has_ended() {
+    let mut fixture = Fixture::with_runtime(LocalSessionRuntime::Codex);
+    fixture.source.codex_program = Some(fixture._temp.path().join("missing-codex"));
+    fixture.source.codex_home = Some(fixture._temp.path().to_owned());
+    fixture.source.codex_can_receive = true;
+    native::write(&fixture.home, fixture.source.clone()).expect("ready Codex source");
+    let created = fixture.call(
+        "local_session_conversation",
+        json!({"source_ids":[fixture.source.source_id]}),
+    );
+    let group_id = created["group_id"].as_str().expect("Group ID").to_owned();
+    let groups = GroupStore::new(fixture.home.clone()).expect("store");
+    let member = groups.load(&group_id).expect("Group").actors[0].id.clone();
+    for actor_id in ["sender", "idle"] {
+        fixture.call(
+            "actor_add",
+            json!({
+                "group_id":group_id,"actor_id":actor_id,"runtime":"custom",
+                "command":["unused-fixture"],"enabled":false,"by":"user"
+            }),
+        );
+    }
+    let send = |by: &str, to: &[&str]| {
+        fixture.call(
+            "message_send",
+            json!({
+                "group_id":group_id,"by":by,"to":to,"message_mode":"send",
+                "text":"fixture work","insight":"fixture context"
+            }),
+        )
+    };
+    let ended_advisory = json!([{"actor_id":member,"reasons":["native_session_ended"]}]);
+
+    // Leaving Codex ends the registration; its host keeps running.
+    native::retire(
+        &fixture.home,
+        &fixture.source.source_id,
+        &fixture.source.native_session_id,
+        &fixture.source.host,
+        native::RetireReason::SessionEnd,
+    )
+    .expect("End");
+    let ended = send("sender", &[&member]);
+    assert_eq!(ended["send_recipient_advisories"], ended_advisory);
+    let note = ended["send_advisory"].as_str().expect("note");
+    assert!(note.contains("For native_session_ended:"), "{note}");
+    assert!(
+        note.contains("resume the same conversation in Codex"),
+        "{note}"
+    );
+    assert!(!note.contains("disabled"), "{note}");
+    assert!(!note.contains("native_host_exited"), "{note}");
+    assert_eq!(
+        send("user", &[&member]).get("send_recipient_advisories"),
+        None
+    );
+
+    let mixed = send("sender", &[&member, "idle"]);
+    assert_eq!(
+        mixed["send_recipient_advisories"],
+        json!([
+            {"actor_id":member,"reasons":["native_session_ended"]},
+            {"actor_id":"idle","reasons":["disabled"]}
+        ])
+    );
+    let note = mixed["send_advisory"].as_str().expect("note");
+    assert!(
+        note.contains("For disabled, group_paused and group_stopped:"),
+        "{note}"
+    );
+    assert!(note.contains("For native_session_ended:"), "{note}");
+
+    // Removed access is not reported.
+    let source_id = &fixture.source.source_id;
+    let mut control = native::source_control::state(&fixture.home, source_id).expect("access");
+    control.access_blocked = true;
+    native::source_control::save(&fixture.home, source_id, &control).expect("remove access");
+    assert_eq!(
+        send("sender", &[&member]).get("send_recipient_advisories"),
+        None
+    );
+    control.access_blocked = false;
+    native::source_control::save(&fixture.home, source_id, &control).expect("restore access");
+    assert_eq!(
+        send("sender", &[&member])["send_recipient_advisories"],
+        ended_advisory
+    );
+
+    // Nor is a disabled integration as an interrupted disable leaves it, with
+    // the record still ended, or one whose flag cannot be read.
+    let flag = fixture
+        .home
+        .root()
+        .join("state/local_sessions/codex.disabled");
+    for unknown in ["true", "{"] {
+        std::fs::write(&flag, unknown).expect("integration flag");
+        assert_eq!(
+            send("sender", &[&member]).get("send_recipient_advisories"),
+            None,
+            "{unknown}"
+        );
+    }
+    std::fs::write(&flag, "false").expect("integration flag cleared");
+    assert_eq!(
+        send("sender", &[&member])["send_recipient_advisories"],
+        ended_advisory
+    );
+
+    // The End is still what is reported after its host has exited.
+    let mut gone = native::read_record(&fixture.home, source_id).expect("record");
+    gone.host.started.push('0');
+    native::write(&fixture.home, gone).expect("host fingerprint no longer present");
+    assert_eq!(
+        send("sender", &[&member])["send_recipient_advisories"],
+        ended_advisory
+    );
+
+    // Registered again: nothing to say.
+    native::write(&fixture.home, fixture.source.clone()).expect("registered again");
+    assert_eq!(
+        send("sender", &[&member]).get("send_recipient_advisories"),
+        None
+    );
+
+    // A registration retired by disabling the integration is not reported.
+    native::set_integration_disabled(&fixture.home, LocalSessionRuntime::Codex, true)
+        .expect("disable Codex");
+    native::set_integration_disabled(&fixture.home, LocalSessionRuntime::Codex, false)
+        .expect("enable Codex");
+    assert_eq!(
+        native::read_record(&fixture.home, source_id)
+            .expect("record")
+            .retired,
+        Some(native::RetireReason::IntegrationDisabled)
+    );
+    assert_eq!(
+        send("sender", &[&member]).get("send_recipient_advisories"),
+        None
+    );
+}
+
+#[test]
 fn an_exited_claude_host_is_left_to_its_receive_lease() {
     let fixture = Fixture::new();
     let group = fixture.conversation();
@@ -659,14 +801,27 @@ fn an_exited_claude_host_is_left_to_its_receive_lease() {
     let mut exited = fixture.source.clone();
     exited.host.started.push('0');
     native::write(&fixture.home, exited).expect("host fingerprint no longer present");
-    let sent = fixture.call(
-        "message_send",
-        json!({
-            "group_id":group.group_id,"by":"sender","to":[group.actors[0].id],
-            "message_mode":"send","text":"fixture work","insight":"fixture context"
-        }),
-    );
-    assert_eq!(sent.get("send_recipient_advisories"), None);
+    let send = || {
+        fixture.call(
+            "message_send",
+            json!({
+                "group_id":group.group_id,"by":"sender","to":[group.actors[0].id],
+                "message_mode":"send","text":"fixture work","insight":"fixture context"
+            }),
+        )
+    };
+    assert_eq!(send().get("send_recipient_advisories"), None);
+    // An ended Claude registration is not reported either.
+    native::write(&fixture.home, fixture.source.clone()).expect("live host");
+    native::retire(
+        &fixture.home,
+        &fixture.source.source_id,
+        &fixture.source.native_session_id,
+        &fixture.source.host,
+        native::RetireReason::SessionEnd,
+    )
+    .expect("End");
+    assert_eq!(send().get("send_recipient_advisories"), None);
 }
 
 #[test]

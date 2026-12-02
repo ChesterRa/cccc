@@ -82,6 +82,67 @@ fn pi_native_setup_preserves_actor_scoped_mcp_configuration() {
 }
 
 #[test]
+fn unreadable_native_version_names_the_command_and_changes_nothing() {
+    // A crashing CLI exits non-zero; a broken one may also exit 0 without a version.
+    for (runtime, outcome) in [
+        ("codex", "exit 1"),
+        ("claude", "exit 1"),
+        ("pi", "exit 1"),
+        ("claude", "echo 'Claude Code'; exit 0"),
+    ] {
+        let temp = tempfile::tempdir().expect("isolated installation");
+        let directory = temp.path();
+        let bin = directory.join("bin");
+        let provider = directory.join("provider");
+        std::fs::create_dir(&bin).expect("bin");
+        std::fs::create_dir(&provider).expect("provider state");
+        let program = bin.join(runtime);
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$HOME/native-calls\"\n{outcome}\n"),
+        )
+        .expect("native CLI fixture");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700))
+            .expect("executable fixture");
+        let output = Command::new(env!("CARGO_BIN_EXE_cccc"))
+            .args(["sessions", "enable", "--runtime", runtime])
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("HOME", directory)
+            .env("USERPROFILE", directory)
+            .env("CODEX_HOME", &provider)
+            .env("CLAUDE_CONFIG_DIR", &provider)
+            .env("PI_CODING_AGENT_DIR", &provider)
+            .env("CCCC_HOME", directory.join("cccc"))
+            .current_dir(directory)
+            .output()
+            .expect("enable fixture");
+        assert!(!output.status.success(), "{runtime}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!(
+                "Version check failed: run `{runtime} --version` in a terminal"
+            )),
+            "{runtime}: {stderr}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(directory.join("native-calls"))
+                .expect("native calls")
+                .trim(),
+            "--version",
+            "{runtime}"
+        );
+        assert!(
+            std::fs::read_dir(&provider)
+                .expect("provider")
+                .next()
+                .is_none(),
+            "{runtime} changed provider state"
+        );
+    }
+}
+
+#[test]
 fn failed_native_mcp_install_does_not_enable_receive_hooks_or_plugins() {
     for runtime in ["codex", "claude"] {
         let temp = tempfile::tempdir().expect("isolated installation");

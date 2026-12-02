@@ -9,8 +9,10 @@
 //! A Send from an agent enables no disabled Actor and resumes no Group, so its
 //! result names those recipients too. Delivery does start an enabled Actor.
 //! It also names a native Codex member on this computer whose recorded host
-//! process has exited: CCCC cannot start that session, and the registration
-//! alone can still read as able to receive.
+//! process has exited (CCCC cannot start that session, and the registration
+//! alone can still read as able to receive), or whose last registration ended
+//! with its session, so no delivery is attempted until the conversation
+//! registers again.
 
 use cccc_contracts::{Actor, ActorRuntime, Event, GroupState};
 use cccc_core::{GroupDoc, HomeLayout, actors, inbox};
@@ -22,6 +24,7 @@ const SEND_NOTE: &str = "Recipient states as the daemon reported them when this 
 const SEND_BLOCKED_NOTE: &str = " A message from an agent does not enable a disabled Actor or resume a paused or stopped Group, so nothing is being delivered to these recipients for now.";
 const SEND_BLOCKED_MIXED_NOTE: &str = " For disabled, group_paused and group_stopped: a message from an agent does not enable a disabled Actor or resume a paused or stopped Group, so nothing is being delivered to those recipients for now.";
 const SEND_HOST_EXITED_NOTE: &str = " For native_host_exited: the process that hosted that native Codex session has exited, so it cannot receive now. The message was recorded; check its delivery status for the outcome. If Codex's background server was restarted or updated, ask the session's owner to submit a message in the original session, or to resume that conversation in Codex.";
+const SEND_SESSION_ENDED_NOTE: &str = " For native_session_ended: CCCC's last receive registration for that native Codex session on this computer has ended. The message was recorded; check its delivery status for the outcome. To have it receive again, ask the session's owner to resume the same conversation in Codex and submit a message in it.";
 
 /// One entry per named recipient in one of those states. Mail to a
 /// broadcast selector gets none, and an empty list says nothing about whether
@@ -46,40 +49,45 @@ pub(super) fn advisories(home: &HomeLayout, group: &GroupDoc, mail: &Event) -> V
 
 /// The same for a Send from an agent. An enabled Actor that is not running is
 /// left out, because delivery starts it. A blocking reason above takes
-/// precedence over `native_host_exited`.
+/// precedence over `native_host_exited` and `native_session_ended`.
 pub(super) fn send_advisories(home: &HomeLayout, group: &GroupDoc, message: &Event) -> Vec<Value> {
+    use super::local_sessions::{CodexUnreachable, codex_unreachable};
     report(group, message, |actor, reasons| {
-        if reasons.is_empty()
-            && actor.runtime == ActorRuntime::Codex
-            && super::local_sessions::host_exited(home, &actor.external_session_id)
-        {
-            reasons.push("native_host_exited");
+        if reasons.is_empty() && actor.runtime == ActorRuntime::Codex {
+            match codex_unreachable(home, &actor.external_session_id) {
+                Some(CodexUnreachable::HostExited) => reasons.push("native_host_exited"),
+                Some(CodexUnreachable::SessionEnded) => reasons.push("native_session_ended"),
+                None => {}
+            }
         }
     })
 }
 
 /// The note for these advisories, naming only the kinds of reason present.
 pub(super) fn send_note(advisories: &[Value]) -> String {
-    let (mut exited, mut blocked) = (false, false);
+    let (mut exited, mut ended, mut blocked) = (false, false, false);
     for reason in advisories
         .iter()
         .filter_map(|entry| entry["reasons"].as_array())
         .flatten()
     {
-        if reason == "native_host_exited" {
-            exited = true;
-        } else {
-            blocked = true;
+        match reason.as_str() {
+            Some("native_host_exited") => exited = true,
+            Some("native_session_ended") => ended = true,
+            _ => blocked = true,
         }
     }
     let mut note = SEND_NOTE.to_owned();
-    match (blocked, exited) {
+    match (blocked, exited || ended) {
         (true, false) => note.push_str(SEND_BLOCKED_NOTE),
         (true, true) => note.push_str(SEND_BLOCKED_MIXED_NOTE),
         _ => {}
     }
     if exited {
         note.push_str(SEND_HOST_EXITED_NOTE);
+    }
+    if ended {
+        note.push_str(SEND_SESSION_ENDED_NOTE);
     }
     note
 }

@@ -215,16 +215,19 @@ async fn checked(program: &str, args: &[String]) -> Result<()> {
 }
 
 async fn version(runtime: &str) -> Result<String> {
+    let unreadable = || {
+        // The first /setup screen cuts this to one line, so the command comes first.
+        anyhow::anyhow!("Version check failed: run `{runtime} --version` in a terminal")
+    };
     let output = invoke(runtime, &["--version".into()]).await?;
-    anyhow::ensure!(
-        output.status.success() && !output.stdout_truncated,
-        "Native CLI version is unavailable"
-    );
-    let text = String::from_utf8(output.stdout)?;
+    if !output.status.success() || output.stdout_truncated {
+        return Err(unreadable());
+    }
+    let text = String::from_utf8(output.stdout).map_err(|_| unreadable())?;
     let version = text
         .split_whitespace()
         .find_map(|word| semver::Version::parse(word.trim_start_matches('v')).ok())
-        .context("Native CLI version is unavailable")?;
+        .ok_or_else(unreadable)?;
     let minimum = semver::Version::parse(match runtime {
         "codex" => "0.163.0",
         "pi" => "1.4.0",

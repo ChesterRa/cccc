@@ -41,7 +41,14 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: Theme, now: Instant) {
                 ("Origin", source.origin.as_deref().unwrap_or("not reported")),
             ] {
                 let value = text::one_line(value);
-                let parts = text::wrap_exact(
+                // A title is prose. Paths and ids wrap exactly, so a space at
+                // a line break is never lost.
+                let wrap = if label == "Title" {
+                    text::wrap_words
+                } else {
+                    text::wrap_exact
+                };
+                let parts = wrap(
                     if value.is_empty() {
                         "(not reported)"
                     } else {
@@ -131,19 +138,24 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: Theme, now: Instant) {
         .iter()
         .position(|source| Some(&source.source_id) == app.sessions_view.selected.as_ref())
         .map(|index| index + 1);
-    let hint = position.map_or_else(
-        || " Choose a session with Up/Down.".to_owned(),
-        |position| {
-            if app.sessions_view.details {
-                format!(" {position}/{}", app.sessions.sources.len())
-            } else {
-                format!(
-                    " {position}/{}   Receive readiness is not model activity.",
-                    app.sessions.sources.len()
-                )
-            }
-        },
-    );
+    // With nothing listed there is nothing to choose; the body says why.
+    let hint = if app.sessions.sources.is_empty() {
+        String::new()
+    } else {
+        position.map_or_else(
+            || " Choose a session with Up/Down.".to_owned(),
+            |position| {
+                if app.sessions_view.details {
+                    format!(" {position}/{}", app.sessions.sources.len())
+                } else {
+                    format!(
+                        " {position}/{}   Receive readiness is not model activity.",
+                        app.sessions.sources.len()
+                    )
+                }
+            },
+        )
+    };
     frame.render_widget(
         Paragraph::new(
             notice_line(app, theme, width)
@@ -157,6 +169,8 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: Theme, now: Instant) {
     );
     let keys = if app.sessions_view.details {
         " Up/Down scroll   PgUp/PgDn   Esc back"
+    } else if app.sessions.sources.is_empty() {
+        " Esc back"
     } else {
         " Up/Down choose   Enter details   Esc back"
     };

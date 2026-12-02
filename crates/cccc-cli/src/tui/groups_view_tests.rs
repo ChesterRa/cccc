@@ -282,6 +282,20 @@ fn opening_groups_while_the_first_list_is_loading_says_so() {
     type_command(&mut app, "/groups");
     let rows = draw_rows(&app, 60, 16);
     assert!(rows.iter().any(|line| line.contains("Reading groups...")));
+    assert_eq!(rows[15], " Esc back");
+}
+
+#[test]
+fn an_empty_group_list_offers_only_the_way_back() {
+    let mut app = app_with(Vec::new());
+    let rows = draw_rows(&app, 60, 16);
+    assert!(
+        rows.iter().any(|line| line.contains("No groups yet")),
+        "{rows:#?}"
+    );
+    assert_eq!(rows[15], " Esc back");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.screen, crate::tui::app::Screen::Main);
 }
 
 #[test]
@@ -502,6 +516,7 @@ fn a_gone_group_is_said_to_be_gone() {
         rows[0].contains("The selected group is no longer listed"),
         "{rows:#?}"
     );
+    assert_eq!(rows[15], " Esc back");
 }
 
 #[test]
