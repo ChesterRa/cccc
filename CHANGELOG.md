@@ -6,6 +6,86 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.65]
+
+### Changed
+
+- A message opened from a notification, a link, the resource panel or a forwarded message's source
+  lands in the live conversation when it is loaded and the current view can show it: **All**, or
+  **User-related** for a message to the user. **Pinned**, **Waiting for you**, **Attachments**, a
+  sender filter and a task's conversation give way to **All**, and the **Back to filtered
+  conversation** banner no longer follows such a jump. A message whose whole row is already
+  readable is highlighted in place without laying the list out again. A search result, **Show in
+  chat** and **View message** still open under **Viewing a message** and offer a return to the view
+  they came from.
+- In the resource panel on desktop, showing one tab at a time (not **Side by side**), while an
+  attachment tab is shown, the arrow keys and a sideways drag on a fitted image move to the
+  neighbouring tab; full-screen previews step between the attachments of the same message the same
+  way. The image follows the pointer, slides to the neighbour or springs back at either end, and
+  steps without the slide when **Motion** is off or the system asks for reduced motion.
+- In IM chats, a question card eligible for **Waiting for you** keeps its context, prompt and
+  options and ends with "Answer in CCCC Web under Waiting for you." on all eight platforms. Other
+  messages, requests without a question and questions whose text no longer matches keep their
+  stored text. `Question::text` produces the same complete text as before;
+  `Question::text_without_reply_instruction` returns it without the closing instruction.
+- The setup help in **Settings → IM Bridge** and the **Request Key** steps match the form: fill in
+  the credentials and connection details shown above and, on platforms that use a subscription
+  command, send `/subscribe` (`@Bot /subscribe` on Mattermost) and approve the chat under **Pending
+  Requests**. WeChat keeps its QR code steps.
+- The Mattermost connector puts the bot mention before `/relay` in its replies too, as it already
+  did for the other chat commands.
+- Group settings show the Group's title in the dialog title, wrapped in full; the phone scope switch
+  shows only **This group** or **This instance**.
+- On narrow screens, the avatar and run type choices in **Add Agent** and **Edit Agent** take the
+  width their labels need and wrap, and opening the initials editor or upload controls leaves the
+  choices in place. Desktop layouts are unchanged.
+- Setup hints, the `native_membership_missing` MCP error, the guides and `CCCC_DAEMON_IPC_V1.md`
+  point to **Add Agent** with **Run type** set to **Native session** instead of the **Add existing
+  sessions** tab removed in 0.4.63. Two unused translation keys are removed.
+- The Reach administrator sign-in link warning says the link signs in as an administrator, works
+  once and expires after two minutes. The message for changing slash-command visibility outside a
+  Group says to open the tab from a Group.
+- Some Japanese labels that were still in English are translated, the skill management panel uses
+  the same word for blocking as the capability settings in Chinese and Japanese, the Voice Secretary
+  **Ask** task type is translated, and the **Mixed** recognition language is labelled as
+  multilingual in Chinese and Japanese.
+- The English, Chinese and Japanese READMEs are short front pages with links to the website, docs
+  and Discord, the website's screenshots, install, two ways to start and where to read more; a link
+  to the latest release notes replaces the per-release section. The documentation home routes by
+  task, and the Web UI guide explains how to create a task and send a message linked to it.
+  CONTRIBUTING lists the Discord server.
+- `/setup` in the terminal status panel and `cccc sessions enable` report "Version check failed:
+  run `<app> --version` in a terminal" when the app's version cannot be read (the command fails,
+  its output is cut off or holds no version) instead of "Native CLI version is unavailable". Setup
+  stops before changing the app's CCCC integration or provider configuration.
+- A new local Send or `request_reply` from an agent that names a native Codex member whose last
+  receive registration on this computer ended with its session lists the member in
+  `send_recipient_advisories` with the reason `native_session_ended`; `send_advisory` says the
+  message was recorded and how to have the session receive again. A reopened conversation can be in
+  this state until its first submitted message. It is not reported while the Codex integration is
+  disabled or the source's access is removed, and `disabled`, `group_paused` and `group_stopped`
+  take precedence. Delivery is unchanged; no delivery is attempted until the conversation registers
+  again.
+- Linux CI checks native sessions with Codex 0.173.0, Claude Code 2.1.334 and Kilo 7.8.40.
+
+### Fixed
+
+- Opening a message no longer shows an empty placeholder window while its neighbours load.
+  Message-window requests have a 10-second timeout. If the message cannot be opened, the
+  destination conversation keeps its reading position and a notice appears; for notifications, the
+  notice offers a retry.
+- Late window results, send receipts, leaving search and closing a diff no longer move you away
+  from a newer message opening.
+- Command names in the IM Bridge chat management hint no longer break inside a word on phones.
+- Resource panel tabs reached from the keyboard show their whole focus ring.
+- The two README screenshots stay side by side on phone-width GitHub pages.
+- In the terminal status panel, a question under **Waiting for you**, its saved draft, task fields,
+  checklist items, notes and a native session's title wrap between words instead of breaking
+  inside them; a word longer than a line is still split without losing characters. Paths, IDs,
+  URLs, commands and the reply editor keep their exact wrapping.
+- On empty **Native sessions**, **Groups**, task list and **Waiting for you** pages of the terminal
+  status panel, the key line lists only the keys that work there instead of keys that do nothing.
+
 ## [0.4.64]
 
 ### Added
