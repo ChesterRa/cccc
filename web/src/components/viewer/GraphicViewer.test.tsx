@@ -297,6 +297,108 @@ describe("static graphic navigation", () => {
     expect(viewport.scrollLeft).toBeGreaterThan(before);
     expect(onStep).toHaveBeenCalledTimes(2);
   });
+  it("slides a dragged image to its neighbour, gives at an end, and steps at once without motion", async () => {
+    vi.useFakeTimers();
+    const onStep = vi.fn();
+    const nextSvg = '<svg viewBox="0 0 12000 7999"></svg>';
+    const otherSvg = '<svg viewBox="0 0 12000 7998"></svg>';
+    const show = (graphic: string, edges: { previous?: string; next?: string }, stepping = true) =>
+      act(async () =>
+        root.render(
+          <GraphicViewer
+            svg={graphic}
+            width={12000}
+            height={8000}
+            alt="Map"
+            onStep={stepping ? onStep : undefined}
+            stepEdges={edges}
+          />,
+        ),
+      );
+    const image = () => region().querySelector<HTMLElement>("[data-graphic-image]")!;
+    const pointer = (type: string, x: number, pointerType = "mouse") => {
+      const target = type === "pointerdown" ? image() : region();
+      region().setPointerCapture = vi.fn();
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: 1,
+          pointerType,
+          button: 0,
+          clientX: x,
+          clientY: 180,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    };
+    const dragOut = () =>
+      act(async () => {
+        pointer("pointerdown", 250);
+        pointer("pointermove", 170);
+        pointer("pointerup", 170);
+      });
+    try {
+      await show(svg, { next: nextSvg });
+      expect(image().hasAttribute("data-graphic-step-drag")).toBe(true);
+      // The image follows the drag, then slides out before its neighbour is asked for.
+      await act(async () => {
+        pointer("pointerdown", 250);
+        pointer("pointermove", 170);
+      });
+      expect(image().style.transform).toBe("translateX(-80px)");
+      await act(async () => pointer("pointerup", 170));
+      expect(image().style.transform).toBe("translateX(-500px)");
+      expect(onStep).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTime(140));
+      expect(onStep).toHaveBeenCalledWith(1);
+      expect(image().style.transform).toBe("");
+
+      // Only that neighbour slides in; another image shown meanwhile appears in place.
+      await show(otherSvg, { previous: svg });
+      expect(image().style.transition).toBe("");
+      await show(nextSvg, { previous: svg });
+      expect(image().style.transition).toBe("transform 200ms ease-out");
+      expect(image().style.transform).toBe("");
+
+      // Past the first image a drag gives only a little and settles back.
+      await show(svg, { next: nextSvg });
+      await act(async () => {
+        pointer("pointerdown", 250);
+        pointer("pointermove", 370);
+      });
+      expect(image().style.transform).toBe("translateX(40px)");
+      await act(async () => pointer("pointerup", 370));
+      expect(image().style.transform).toBe("");
+
+      // A slide-out still running ends without a step on a new gesture or once stepping stops.
+      await dragOut();
+      await act(async () => pointer("pointerdown", 250));
+      expect(image().style.transform).toBe("");
+      // Lifted without moving it would be a click, which zooms.
+      await act(async () => pointer("pointercancel", 250));
+      await dragOut();
+      // Stepping stops, as when a key shows another tab, then comes back before the slide ends.
+      await show(svg, { next: nextSvg }, false);
+      await show(svg, { next: nextSvg });
+      await act(async () => vi.advanceTimersByTime(200));
+      expect(image().style.transform).toBe("");
+      expect(onStep).toHaveBeenCalledTimes(1);
+
+      // A touch drag steps too; with motion off it steps at once.
+      await show(svg, { next: nextSvg });
+      document.documentElement.dataset.lcdMotion = "off";
+      await act(async () => {
+        pointer("pointerdown", 250, "touch");
+        pointer("pointermove", 170, "touch");
+        pointer("pointerup", 170, "touch");
+      });
+      expect(onStep).toHaveBeenCalledTimes(2);
+      expect(image().style.transform).toBe("");
+    } finally {
+      delete document.documentElement.dataset.lcdMotion;
+      vi.useRealTimers();
+    }
+  });
   it("does not turn the end of a pinch into a tap or a blank-space close", async () => {
     const close = vi.fn();
     await act(async () =>

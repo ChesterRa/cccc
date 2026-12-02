@@ -40,6 +40,7 @@ import { buildMessageAttachmentLinks } from "../../utils/messageAttachmentLinks"
 import { readFrameProof } from "../../features/connect/protocol";
 import { AuthenticatedDownloadLink } from "../AuthenticatedDownloadLink";
 import { CloseIcon, LcdIcon } from "../Icons";
+import { attachmentStepKey } from "../messageBubble/attachmentStepKey";
 import { buttonVariants } from "../ui/button-variants";
 import { toolbarIconKey, toolbarTextKey } from "../ui/toolbarKey";
 import { Popover, PopoverAnchor, PopoverContent } from "../ui/popover";
@@ -477,15 +478,19 @@ export function ResourcePanel({
     },
     [activate, files, groupId, split],
   );
-  // A fitted image can step between its message's open tabs in strip order. The split view
-  // keeps both sides where the reader chose them.
-  const attachmentTabs =
-    shown && !phone && !split && !underReader && active?.kind === "attachment"
-      ? tabs.filter((tab) => tab.kind === "attachment" && tab.messageKey === active.messageKey)
-      : [];
-  const stepOpenAttachment = (delta: -1 | 1) => {
-    const index = attachmentTabs.findIndex((tab) => tab.key === panel.activeKey);
-    const target = index >= 0 ? attachmentTabs[index + delta] : undefined;
+  // From an attachment, an arrow key or dragging a fitted image steps to the neighboring tab in
+  // strip order, as the arrows on the strip do; the full-screen reader keeps the message's own
+  // list. The split view keeps both sides where the reader chose them.
+  const tabStepping =
+    shown && !phone && !split && !underReader && active?.kind === "attachment" && tabs.length > 1;
+  const activeTabIndex = tabs.findIndex((tab) => tab.key === panel.activeKey);
+  const tabStepEdges = {
+    previous: tabs[activeTabIndex - 1]?.key,
+    next: activeTabIndex >= 0 ? tabs[activeTabIndex + 1]?.key : undefined,
+  };
+  const stepTab = (delta: -1 | 1) => {
+    const index = tabs.findIndex((tab) => tab.key === panel.activeKey);
+    const target = index >= 0 ? tabs[index + delta] : undefined;
     if (!target) return;
     select(target, false);
     requestAnimationFrame(() =>
@@ -776,6 +781,15 @@ export function ResourcePanel({
         !phone && dock === "right" && !maximized && "border-l border-[var(--glass-border-subtle)]",
       )}
       hidden={!shown}
+      // The strip's own arrows come first. A menu drawn elsewhere on the page is not the panel.
+      onKeyDown={(event) => {
+        if (!tabStepping || active?.kind !== "attachment") return;
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        const delta = attachmentStepKey(event, active.media, "[data-resource-attachment]");
+        if (!delta) return;
+        event.preventDefault();
+        stepTab(delta);
+      }}
       data-resource-panel
       data-dock={phone ? "phone" : dock}
       data-maximized={maximized || undefined}
@@ -1367,10 +1381,9 @@ export function ResourcePanel({
                 }
                 visible={shown && front && !underReader}
                 resourceKey={tab.key}
-                onImageStep={
-                  attachmentTabs.length > 1 && tab.key === panel.activeKey
-                    ? stepOpenAttachment
-                    : undefined
+                onImageStep={tabStepping && tab.key === panel.activeKey ? stepTab : undefined}
+                imageStepEdges={
+                  tabStepping && tab.key === panel.activeKey ? tabStepEdges : undefined
                 }
                 actionsTarget={
                   !front

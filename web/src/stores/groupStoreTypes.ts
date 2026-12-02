@@ -12,7 +12,12 @@ import type {
   RuntimeInfo,
   StreamingActivity,
 } from "../types";
-import type { ChatWindowState, GroupChatBucket, ObligationStatusPatch } from "./groupStoreCore";
+import type {
+  ChatWindowOptions,
+  ChatWindowState,
+  GroupChatBucket,
+  ObligationStatusPatch,
+} from "./groupStoreCore";
 
 export interface GroupState {
   groups: GroupMeta[];
@@ -147,8 +152,13 @@ export interface GroupState {
   loadGroup: (groupId: string) => Promise<void>;
   warmGroup: (groupId: string) => Promise<void>;
   loadMoreHistory: (groupId?: string) => Promise<void | false>;
-  /** Resolves to false when the message and its neighbours could not be loaded. */
-  openChatWindow: (groupId: string, centerEventId: string) => Promise<boolean>;
+  /** False when the active request could not show the requested message. */
+  openChatWindow: (
+    groupId: string,
+    centerEventId: string,
+    options?: ChatWindowOptions,
+  ) => Promise<boolean>;
+  settleChatWindowPending: (groupId: string, requestId?: number) => void;
   loadMoreChatWindowAfter: (groupId: string) => Promise<void>;
   closeChatWindow: (groupId?: string) => void;
 }
@@ -173,6 +183,7 @@ export type GroupStoreAsyncActions = Pick<
   | "warmGroup"
   | "loadMoreHistory"
   | "openChatWindow"
+  | "settleChatWindowPending"
   | "loadMoreChatWindowAfter"
   | "closeChatWindow"
 >;

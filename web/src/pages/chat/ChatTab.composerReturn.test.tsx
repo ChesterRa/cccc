@@ -149,6 +149,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     chatInitialScrollHighlight: false,
     chatHighlightEventId: undefined,
     liveJumpActive: false,
+    highlightVisibleMessageRef: { current: null },
     inChatWindow: false,
     isLoadingHistory: false,
     hasMoreHistory: false,

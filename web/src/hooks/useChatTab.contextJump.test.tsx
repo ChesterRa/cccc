@@ -7,8 +7,9 @@ import {
   CHAT_SCROLL_SNAPSHOT_COORDINATE_VERSION,
   type ChatScrollSnapshot,
 } from "../stores/useUIStore";
-import { EMPTY_CHAT_BUCKET } from "../stores/groupStoreCore";
+import { EMPTY_CHAT_BUCKET, type ChatWindowPending } from "../stores/groupStoreCore";
 import type { Actor, GroupMeta, LedgerEvent } from "../types";
+import { useTaskViewStore } from "../features/taskView/taskViewStore";
 import { useChatTab } from "./useChatTab";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -96,6 +97,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  useTaskViewStore.getState().close();
   host.remove();
   log.remove();
   scrollRef.current = null;
@@ -125,6 +127,28 @@ it("moves a loaded target to live chat under a stored Waiting for you filter it 
   await act(async () => chat.onContextReady?.());
   expect(chat.inChatWindow).toBe(false);
   expect(chat.chatInitialScrollAnchorId).toBe("2");
+});
+
+it("keeps a window opened over a task's conversation, whose way back returns to the task", async () => {
+  await act(async () => useTaskViewStore.getState().open("a", "T1"));
+  expect(chat.onContextReady).toBeTypeOf("function");
+  await act(async () => chat.onContextReady?.());
+  expect(chat.inChatWindow).toBe(true);
+  expect(useTaskViewStore.getState().view?.taskId).toBe("T1");
+});
+
+it("hands a window put back as it was to live chat without flashing its message", async () => {
+  await act(async () =>
+    useGroupStore
+      .getState()
+      .setChatWindow({ ...groupWindow(), mode: "peek", restore: true, highlight: false }, "a"),
+  );
+  expect(chat.chatHighlightEventId).toBeUndefined();
+  expect(chat.onContextReady).toBeTypeOf("function");
+  await act(async () => chat.onContextReady?.());
+  expect(chat.inChatWindow).toBe(false);
+  expect(chat.chatInitialScrollAnchorId).toBe("2");
+  expect(chat.chatInitialScrollHighlight).toBe(false);
 });
 
 it("does not turn an older target absent from the live tail into a jump", async () => {
@@ -166,22 +190,30 @@ it("does not close a newer request when a late callback belongs to the old windo
   expect(useGroupStore.getState().chatByGroup.a.chatWindow?.centerEventId).toBe("3");
 });
 
-it("opens an already loaded message without waiting for a context fetch", async () => {
-  await act(async () =>
+// A message asked for from outside (a notification, link or panel) is waited for without a
+// placeholder window: the view stays as it is until the message can be shown.
+const awaitMessage = (centerEventId: string, extra: Partial<ChatWindowPending> = {}) =>
+  act(async () =>
     useGroupStore.setState((state) => ({
       chatByGroup: {
         ...state.chatByGroup,
         a: {
           ...state.chatByGroup.a,
-          chatWindow: { ...groupWindow(), events: [] },
-          isChatWindowLoading: true,
+          chatWindow: null,
+          chatWindowPending: { requestId: 7, centerEventId, mode: "go", local: true, ...extra },
         },
       },
     })),
   );
+
+it("lands a loaded message in place without a window and stops waiting for it", async () => {
+  await awaitMessage("2");
   expect(chat.inChatWindow).toBe(false);
   expect(chat.chatInitialScrollAnchorId).toBe("2");
-  expect(useGroupStore.getState().chatByGroup.a.isChatWindowLoading).toBe(false);
+  expect(chat.chatInitialScrollHighlight).toBe(true);
+  expect(chat.liveJumpActive).toBe(true);
+  expect(useGroupStore.getState().chatByGroup.a.chatWindowPending).toBeNull();
+  expect(new URLSearchParams(location.search).has("event")).toBe(false);
 });
 
 it("opens a loaded message at the reading top, not at another place the chat saved", async () => {
@@ -197,21 +229,145 @@ it("opens a loaded message at the reading top, not at another place the chat sav
         updatedAt: Date.now(),
       }),
   );
+  await awaitMessage("2");
+  expect(chat.chatInitialScrollAnchorId).toBe("2");
+  // No height of its own: the list opens it at the reading top, below any chrome over it.
+  expect(chat.chatInitialScrollAnchorOffsetPx).toBeUndefined();
+});
+
+it("keeps User-related when that view shows the message", async () => {
+  await act(async () => useUIStore.getState().setChatFilter("a", "user"));
+  await awaitMessage("2");
+  expect(chat.chatFilter).toBe("user");
+  expect(chat.chatInitialScrollAnchorId).toBe("2");
+  expect(chat.liveJumpActive).toBe(true);
+});
+
+// The live list on screen, with no window over it.
+const showLive = () =>
+  act(async () =>
+    useGroupStore.setState((state) => ({
+      chatByGroup: { ...state.chatByGroup, a: { ...state.chatByGroup.a, chatWindow: null } },
+    })),
+  );
+
+it("marks a message the view already shows whole where it is, without a jump", async () => {
+  await act(async () => useUIStore.getState().setChatFilter("a", "user"));
+  await showLive();
+  const viewKey = chat.chatViewKey;
+  const highlight = vi.fn(() => true);
+  chat.highlightVisibleMessageRef.current = highlight;
+  await awaitMessage("2");
+  expect(highlight).toHaveBeenCalledWith("2");
+  expect(chat.liveJumpActive).toBe(false);
+  expect(chat.chatViewKey).toBe(viewKey);
+  expect(chat.chatFilter).toBe("user");
+  expect(useGroupStore.getState().chatByGroup.a.chatWindowPending).toBeNull();
+  expect(new URLSearchParams(location.search).has("event")).toBe(false);
+});
+
+it("jumps to a message the view does not show whole", async () => {
+  await showLive();
+  const highlight = vi.fn(() => false);
+  chat.highlightVisibleMessageRef.current = highlight;
+  await awaitMessage("2");
+  expect(highlight).toHaveBeenCalledWith("2");
+  expect(chat.liveJumpActive).toBe(true);
+  expect(chat.chatInitialScrollAnchorId).toBe("2");
+});
+
+it("closes a window to land a message asked for over it, without marking it in place", async () => {
+  const highlight = vi.fn(() => true);
+  chat.highlightVisibleMessageRef.current = highlight;
   await act(async () =>
     useGroupStore.setState((state) => ({
       chatByGroup: {
         ...state.chatByGroup,
         a: {
           ...state.chatByGroup.a,
-          chatWindow: { ...groupWindow(), events: [] },
-          isChatWindowLoading: true,
+          chatWindowPending: { requestId: 7, centerEventId: "3", mode: "go", local: true },
         },
       },
     })),
   );
+  expect(highlight).not.toHaveBeenCalled();
+  expect(chat.inChatWindow).toBe(false);
+  expect(chat.liveJumpActive).toBe(true);
+  expect(chat.chatInitialScrollAnchorId).toBe("3");
+});
+
+it("switches to All when the filtered view cannot show the message", async () => {
+  const between = { ...message("2"), data: { text: "between members", to: ["peer"] } };
+  await act(async () => {
+    useGroupStore.setState((state) => ({
+      chatByGroup: {
+        ...state.chatByGroup,
+        a: { ...state.chatByGroup.a, events: [message("1"), between, message("3")] },
+      },
+    }));
+    useUIStore.getState().setChatFilter("a", "user");
+  });
+  await awaitMessage("2");
+  expect(chat.chatFilter).toBe("all");
   expect(chat.chatInitialScrollAnchorId).toBe("2");
-  // No height of its own: the list opens it at the reading top, below any chrome over it.
-  expect(chat.chatInitialScrollAnchorOffsetPx).toBeUndefined();
+
+  await act(async () => useUIStore.getState().setChatSenderFilter("a", ["someone-else"]));
+  await awaitMessage("3", { requestId: 8 });
+  expect(useUIStore.getState().chatSessions.a.chatSenderFilter).toEqual([]);
+  expect(chat.chatInitialScrollAnchorId).toBe("3");
+});
+
+it("lands a message that arrives while its context is read", async () => {
+  await awaitMessage("4", { local: false });
+  expect(chat.liveJumpActive).toBe(false);
+  expect(useGroupStore.getState().chatByGroup.a.chatWindowPending?.requestId).toBe(7);
+  await act(async () => useGroupStore.getState().appendEvent(message("4"), "a"));
+  expect(chat.chatInitialScrollAnchorId).toBe("4");
+  expect(useGroupStore.getState().chatByGroup.a.chatWindowPending).toBeNull();
+});
+
+it("leaves a message opened for its context to the window it opens in", async () => {
+  await awaitMessage("2", { mode: "peek", local: false });
+  expect(chat.liveJumpActive).toBe(false);
+  expect(useGroupStore.getState().chatByGroup.a.chatWindowPending?.mode).toBe("peek");
+});
+
+it("keeps an open window while another message is on its way", async () => {
+  await act(async () =>
+    useGroupStore.setState((state) => ({
+      chatByGroup: {
+        ...state.chatByGroup,
+        a: {
+          ...state.chatByGroup.a,
+          chatWindowPending: { requestId: 7, centerEventId: "9", mode: "go", local: false },
+        },
+      },
+    })),
+  );
+  expect(chat.inChatWindow).toBe(true);
+  expect(chat.onContextReady).toBeUndefined();
+});
+
+it("stops waiting once the reader chooses a filter, and leaves a window opened from outside", async () => {
+  await awaitMessage("9", { local: false });
+  await act(async () => chat.setChatFilter("user"));
+  expect(useGroupStore.getState().chatByGroup.a.chatWindowPending).toBeNull();
+
+  await act(async () =>
+    useGroupStore.getState().setChatWindow({ ...groupWindow(), mode: "go", landing: 9 }, "a"),
+  );
+  expect(chat.inChatWindow).toBe(true);
+  await act(async () => chat.setChatFilter("all"));
+  expect(chat.inChatWindow).toBe(false);
+  expect(chat.chatFilter).toBe("all");
+});
+
+it("does not bring a landed message back after the filter changes and returns", async () => {
+  await awaitMessage("2");
+  expect(chat.liveJumpActive).toBe(true);
+  await act(async () => chat.setChatFilter("user"));
+  await act(async () => chat.setChatFilter("all"));
+  expect(chat.liveJumpActive).toBe(false);
 });
 
 it("returns from an older context without acknowledging unread messages until live bottom", async () => {

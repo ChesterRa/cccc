@@ -46,7 +46,6 @@ function Probe({ taskId, events }: { taskId: string; events: LedgerEvent[] }) {
     hasLoadedTail: true,
     hasMoreHistory: true,
     isLoadingHistory: false,
-    isChatWindowLoading: false,
     groupDoc: null,
     groupContext: null,
     groupSettings: null,

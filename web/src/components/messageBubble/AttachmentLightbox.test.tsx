@@ -228,6 +228,14 @@ it("treats a second finger outside the attachment as a pinch", () => {
   expect(position()).toBe("1/3");
 });
 
+it("leaves a swipe to an image whose own drag steps it", () => {
+  show(0);
+  const view = document.querySelector<HTMLElement>("[data-media-content] [data-view]")!;
+  view.setAttribute("data-graphic-step-drag", "");
+  swipe(view, [300, 400], [150, 400]);
+  expect(position()).toBe("1/3");
+});
+
 it("leaves a swipe to content that pans sideways", () => {
   show(0);
   const view = document.querySelector<HTMLElement>("[data-media-content] [data-view]")!;

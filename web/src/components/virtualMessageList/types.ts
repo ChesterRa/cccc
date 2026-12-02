@@ -38,6 +38,8 @@ export interface VirtualMessageListProps {
   scrollRef?: MutableRefObject<HTMLDivElement | null>;
   /** Reads the place being read now, without waiting for the saved place to catch up. */
   captureSnapshotRef?: MutableRefObject<(() => ChatScrollSnapshot | null) | null>;
+  /** Marks a message where it is when its whole row is readable now; false leaves the view as it is. */
+  highlightVisibleMessageRef?: MutableRefObject<((eventId: string) => boolean) | null>;
   /** Place the return key alongside the Group's member controls, outside the scroll area. */
   scrollLatestHost?: HTMLElement | null;
   onReply: (event: LedgerEvent) => void;
@@ -63,6 +65,10 @@ export interface VirtualMessageListProps {
   /** The current live view was opened on an explicit message. */
   liveJumpActive?: boolean;
   contextWindow?: boolean;
+  /** A window without a banner says at its top that older messages are not loaded here. */
+  contextTruncated?: boolean;
+  /** A window without a banner keeps its key to the latest, also read-only or short. */
+  contextLatestKey?: boolean;
   /** The reader reached the end of a context window; initial means it opened there. */
   onReachedContextEnd?: (initial: boolean, atBottom: boolean) => boolean | void;
   onLoadNewerContext?: () => void;

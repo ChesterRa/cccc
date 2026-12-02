@@ -26,6 +26,8 @@ type AttachmentResourceViewProps = {
   onBlankClick?: () => void;
   /** Browse a neighboring attachment by dragging the fitted image. */
   onImageStep?: (delta: -1 | 1) => void;
+  /** The neighbours' resource keys, so the dragged image can slide to one or give at an end. */
+  imageStepEdges?: { previous?: string; next?: string };
   /** A document's source switch in the host bar's own key and icon sizes. */
   toggleButtonClassName?: string;
   toggleIconClassName?: string;
@@ -41,6 +43,7 @@ function ResourceImage({
   resourceKey,
   onBlankClick,
   onImageStep,
+  imageStepEdges,
 }: AttachmentResourceViewProps) {
   const { t } = useTranslation("chat");
   const [svg, setSvg] = useState<SvgSource | null>(null);
@@ -105,6 +108,7 @@ function ResourceImage({
         resourceKey={resourceKey}
         onBlankClick={onBlankClick}
         onStep={onImageStep}
+        stepEdges={imageStepEdges}
       />
     );
   }
@@ -115,6 +119,7 @@ function ResourceImage({
       resourceKey={resourceKey}
       onBlankClick={onBlankClick}
       onStep={onImageStep}
+      stepEdges={imageStepEdges}
     />
   );
 }

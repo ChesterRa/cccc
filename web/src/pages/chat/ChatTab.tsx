@@ -41,7 +41,7 @@ import { ChatFilterTabs } from "./ChatFilterTabs";
 import { ChatAttachmentList } from "./ChatAttachmentList";
 import { forgetAttachmentListReturns } from "../../hooks/chat/useAttachmentMessages";
 import { TaskViewBanner } from "../../features/taskView/TaskViewBanner";
-import { useTaskViewStore } from "../../features/taskView/taskViewStore";
+import { useTaskView, useTaskViewStore } from "../../features/taskView/taskViewStore";
 import { usePinnedIds } from "../../features/pins/pinStore";
 import { GroupWorkArea, type RuntimeActorRenderer } from "./GroupWorkArea";
 import { WorkViewComposerSlot } from "./WorkViewComposerSlot";
@@ -54,6 +54,8 @@ import { useShallow } from "zustand/react/shallow";
 import { useComposerStore, useGroupStore, useModalStore, useUIStore } from "../../stores";
 import { type ChatScrollSnapshot, getChatSession } from "../../stores/useUIStore";
 import { requestWorkspaceNavigation } from "../../stores/workspaceNavigation";
+import { selectChatBucketState, type ChatWindowMode } from "../../stores/groupStoreCore";
+import { externalMessageNavigationCount } from "../../stores/chatMessageNavigation";
 import { findPresentationSlot } from "../../utils/presentation";
 import { buildPresentationRefForSlot } from "../../utils/presentationRefs";
 import { clearPresentationSlot } from "../../services/api";
@@ -323,6 +325,7 @@ export function ChatTab({
     chatInitialScrollOffsetPx,
     chatInitialScrollHighlight,
     liveJumpActive,
+    highlightVisibleMessageRef,
     chatHighlightEventId,
     isLoadingHistory,
     hasMoreHistory,
@@ -607,6 +610,22 @@ export function ChatTab({
     !!changesSelection &&
     !resourcePanelCoversChat;
   const chatCovered = resourcePanelCoversChat || showChangesViewer;
+  // A message opened from outside shows the conversation: a diff over it closes, as a panel over
+  // it steps aside. The tree stays in Changes, and no file edit is touched.
+  // Only the diff shown when the message was asked for closes: one the reader opens while it
+  // is on its way stays.
+  const awaitedFromOutside = useGroupStore((state) => {
+    const pending = selectChatBucketState(state, selectedGroupId).chatWindowPending;
+    return pending?.mode === "go" && !pending.restore ? pending.requestId : 0;
+  });
+  const closeChanges = workspaceFiles.changes.close;
+  const changesClosedFor = useRef("");
+  useLayoutEffect(() => {
+    const request = awaitedFromOutside ? `${selectedGroupId}:${awaitedFromOutside}` : "";
+    if (!request || changesClosedFor.current === request) return;
+    changesClosedFor.current = request;
+    if (showChangesViewer) closeChanges();
+  }, [awaitedFromOutside, closeChanges, selectedGroupId, showChangesViewer]);
   const setWorkspaceFileViewerGroupId = useUIStore((state) => state.setWorkspaceFileViewerGroupId);
   useLayoutEffect(() => {
     if (!chatCovered) return;
@@ -1008,21 +1027,47 @@ export function ChatTab({
     (eventId: string) => {
       const gid = String(selectedGroupId || "").trim();
       if (!gid || !eventId) return;
-      if (isSmallScreen || resourceDock === "left" || resourcePanel.maximized) {
+      void useGroupStore
+        .getState()
+        .openChatWindow(gid, eventId, { mode: "go" })
+        .then((opened) => {
+          if (!opened && useGroupStore.getState().selectedGroupId === gid)
+            showError(t("messageWindowFailed"));
+        });
+    },
+    [selectedGroupId, showError, t],
+  );
+  // A search result opens with the messages around it, over the view search was opened from;
+  // leaving search returns there. A panel over the messages steps aside for it.
+  const openSearchResult = useCallback(
+    (eventId: string) => {
+      const gid = String(selectedGroupId || "").trim();
+      if (!gid || !eventId) return;
+      if (isSmallScreen || resourcePanelDock === "left" || resourcePanel.maximized) {
         setResourcePanelOpen(gid, false);
       }
       if (isSmallScreen) setChatMobileSurface(gid, "messages");
       else if (workView === "terminals") setGroupWorkView(gid, "messages");
-      void useGroupStore.getState().openChatWindow(gid, eventId);
+      void useGroupStore
+        .getState()
+        .openChatWindow(gid, eventId, { mode: "peek" })
+        .then((opened) => {
+          if (!opened && useGroupStore.getState().selectedGroupId === gid)
+            showError(t("messageWindowFailed"));
+        });
+      // The read is asked for at once, so leaving search can settle exactly this one.
+      return selectChatBucketState(useGroupStore.getState(), gid).chatWindowPending?.requestId;
     },
     [
       isSmallScreen,
-      resourceDock,
+      resourcePanelDock,
       resourcePanel.maximized,
       selectedGroupId,
       setChatMobileSurface,
       setGroupWorkView,
       setResourcePanelOpen,
+      showError,
+      t,
       workView,
     ],
   );
@@ -1105,15 +1150,24 @@ export function ChatTab({
     chatFilter === "pending_user",
   );
   const hasChatFilter = chatFilter !== "all" || chatSenderFilter.length > 0 || taskView !== null;
+  // A window hides the task's conversation it was opened over; its way back returns there.
+  const taskUnderWindow = useTaskView(selectedGroupId);
+  const windowReturnKeepsPlace = hasChatFilter || (!!chatWindowProps && taskUnderWindow !== null);
   // Show in chat keeps the Attachments filter while the message's place covers it; choosing
   // another filter leaves the view for good, so its kept place goes too.
   useEffect(() => {
     if (chatFilter !== "attachments") forgetAttachmentListReturns();
   }, [chatFilter]);
+  // A message opened from outside sits in All with its filters in reach, the way back to a
+  // filtered view; a context opened from a filtered view keeps its banner instead.
+  const peekWindow = chatWindowProps?.mode === "peek" ? chatWindowProps : null;
   const showMessageFilters =
     !readOnly &&
-    !chatWindowProps &&
-    (hasAnyChatMessages || hasChatFilter || waitingIndicator !== null);
+    !peekWindow &&
+    (hasAnyChatMessages ||
+      hasChatFilter ||
+      waitingIndicator !== null ||
+      chatWindowProps?.mode === "go");
   const showSetupNotice =
     !readOnly &&
     (needsScope || needsActors || needsNativeResume) &&
@@ -1152,7 +1206,12 @@ export function ChatTab({
     groupId: string;
     place: ChatScrollSnapshot | null;
     windowCenterId: string;
+    windowMode: ChatWindowMode;
+    /** A message opened from outside closes search and takes the reader elsewhere. */
+    navigation: number;
     jumped: boolean;
+    /** The read of the last result opened, settled if search closes before it lands. */
+    requestId?: number;
   } | null>(null);
 
   // The main area shows an operable attach command: the setup notice, or the empty
@@ -1169,11 +1228,35 @@ export function ChatTab({
     if (!showSearch) {
       const entry = searchEntry.current;
       searchEntry.current = null;
-      if (!entry || entry.groupId !== selectedGroupId) return;
+      if (
+        !entry ||
+        entry.groupId !== selectedGroupId ||
+        entry.navigation !== externalMessageNavigationCount()
+      )
+        return;
       if (entry.jumped) {
-        if (entry.windowCenterId)
-          void useGroupStore.getState().openChatWindow(selectedGroupId, entry.windowCenterId);
-        else restoreChatPlace(entry.place);
+        const store = useGroupStore.getState();
+        if (entry.requestId !== undefined)
+          store.settleChatWindowPending(selectedGroupId, entry.requestId);
+        // A message asked for elsewhere while search was open is where the reader goes next;
+        // otherwise the context search was opened over may still be the one shown.
+        const bucket = selectChatBucketState(useGroupStore.getState(), selectedGroupId);
+        const shown = bucket.chatWindow;
+        if (!bucket.chatWindowPending) {
+          if (!entry.windowCenterId) restoreChatPlace(entry.place);
+          else if (
+            shown?.centerEventId !== entry.windowCenterId ||
+            (shown.mode ?? "peek") !== entry.windowMode
+          ) {
+            const gid = selectedGroupId;
+            void store
+              .openChatWindow(gid, entry.windowCenterId, { mode: entry.windowMode, restore: true })
+              .then((opened) => {
+                if (!opened && useGroupStore.getState().selectedGroupId === gid)
+                  showError(t("messageWindowFailed"));
+              });
+          }
+        }
       }
       const header = workControlsHost?.closest("header");
       const trigger = Array.from(
@@ -1198,23 +1281,46 @@ export function ChatTab({
         captureListPlace.current?.() ??
         getChatSession(selectedGroupId, useUIStore.getState().chatSessions).scrollSnapshot,
       windowCenterId: chatWindowProps ? chatWindowProps.centerEventId : "",
+      windowMode: chatWindowProps?.mode ?? "peek",
+      navigation: externalMessageNavigationCount(),
       jumped: false,
     };
-  }, [chatWindowProps, restoreChatPlace, selectedGroupId, showSearch, workControlsHost]);
+  }, [
+    chatWindowProps,
+    restoreChatPlace,
+    selectedGroupId,
+    showError,
+    showSearch,
+    t,
+    workControlsHost,
+  ]);
   // The key that opened a message from a filtered view leaves with its row. Focus goes to
   // the opened view's way back, not into the message list, where it would end the brief
   // hold that keeps the message in place.
   const windowReturnKeyRef = useRef<HTMLButtonElement | null>(null);
+  // A task's conversation stays under the window, so its way back returns to the task, and a
+  // window that fails to open leaves the task as it was.
+  const focusWindowReturn = useRef<{ groupId: string; requestId: number } | null>(null);
   const showInConversation = useCallback(
     (eventId: string) => {
-      if (taskView) closeTaskView();
       viewMessageContext(eventId);
-      requestAnimationFrame(() => {
-        if (document.activeElement === document.body) windowReturnKeyRef.current?.focus();
-      });
+      const requestId = selectChatBucketState(useGroupStore.getState(), selectedGroupId)
+        .chatWindowPending?.requestId;
+      focusWindowReturn.current =
+        requestId === undefined ? null : { groupId: selectedGroupId, requestId };
     },
-    [closeTaskView, taskView, viewMessageContext],
+    [selectedGroupId, viewMessageContext],
   );
+  const peekLanding = chatWindowProps?.mode === "peek" ? chatWindowProps.landing : undefined;
+  useLayoutEffect(() => {
+    const wanted = focusWindowReturn.current;
+    if (!wanted || peekLanding === undefined) return;
+    if (wanted.groupId !== selectedGroupId || wanted.requestId !== peekLanding) return;
+    focusWindowReturn.current = null;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected)
+      windowReturnKeyRef.current?.focus();
+  }, [peekLanding, selectedGroupId]);
   // Keep the scroll viewport fixed beneath the mobile header and filters, so
   // showing or hiding those controls cannot move the reader's anchor. The
   // overlay reserves a fixed height, so extra rows under the filters keep the
@@ -1325,7 +1431,7 @@ export function ChatTab({
                 className="relative flex min-h-0 flex-1 flex-col"
                 data-chat-work-surface
               >
-                {(chatWindowProps || showSetupNotice) && (
+                {(peekWindow || showSetupNotice) && (
                   <div
                     className="shrink-0"
                     inert={chatCovered || undefined}
@@ -1333,7 +1439,7 @@ export function ChatTab({
                     data-chat-notices
                   >
                     {/* Jump-to window banner; search keeps its own line for this. */}
-                    {chatWindowProps && !showSearch && (
+                    {peekWindow && !showSearch && (
                       <div className="px-4 pt-4">
                         <div
                           className="flex items-center justify-between gap-3 border border-[var(--color-border-primary)] bg-[var(--color-bg-elevated)] px-4 py-3"
@@ -1345,13 +1451,11 @@ export function ChatTab({
                               {t("viewingMessage")}
                             </div>
                             <div className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                              {isLoadingHistory
-                                ? t("loadingContext")
-                                : chatWindowProps.hasMoreBefore
-                                  ? t("contextTruncated")
-                                  : chatWindowProps.hasMoreAfter
-                                    ? t("contextNewerNotLoaded")
-                                    : t("contextLoaded")}
+                              {peekWindow.hasMoreBefore
+                                ? t("contextTruncated")
+                                : peekWindow.hasMoreAfter
+                                  ? t("contextNewerNotLoaded")
+                                  : t("contextLoaded")}
                             </div>
                           </div>
                           <button
@@ -1363,11 +1467,11 @@ export function ChatTab({
                               returnToLatest(
                                 event.detail === 0 ||
                                   document.activeElement === event.currentTarget,
-                                hasChatFilter,
+                                windowReturnKeepsPlace,
                               )
                             }
                           >
-                            {t(hasChatFilter ? "returnToFilteredChat" : "returnToLatest")}
+                            {t(windowReturnKeepsPlace ? "returnToFilteredChat" : "returnToLatest")}
                           </button>
                         </div>
                       </div>
@@ -1464,8 +1568,11 @@ export function ChatTab({
                         onResultsShownChange={setSearchResultsShown}
                         onClose={exitSearch}
                         onJumpToMessage={(eventId) => {
-                          if (searchEntry.current) searchEntry.current.jumped = true;
-                          locateMessageFromPanel(eventId);
+                          const requestId = openSearchResult(eventId);
+                          if (searchEntry.current) {
+                            searchEntry.current.jumped = true;
+                            searchEntry.current.requestId = requestId;
+                          }
                         }}
                         onReply={(event) => {
                           startReply(event);
@@ -1713,8 +1820,16 @@ export function ChatTab({
                               highlightEventId={chatHighlightEventId}
                               liveJumpActive={liveJumpActive}
                               contextWindow={!!chatWindowProps}
+                              contextTruncated={
+                                chatWindowProps?.mode === "go" && chatWindowProps.hasMoreBefore
+                              }
+                              // Its way back to the latest; there is no banner to hold one.
+                              contextLatestKey={
+                                chatWindowProps?.mode === "go" && inlineReplyEditor === null
+                              }
                               scrollRef={scrollRef}
                               captureSnapshotRef={captureListPlace}
+                              highlightVisibleMessageRef={highlightVisibleMessageRef}
                               scrollLatestHost={scrollLatestHost}
                               onReply={startReply}
                               onShowRecipients={showRecipients}

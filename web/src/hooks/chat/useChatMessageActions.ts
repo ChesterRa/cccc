@@ -2,6 +2,7 @@ import { requestWorkspaceNavigation } from "../../stores/workspaceNavigation";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { TFunction } from "i18next";
 import { useGroupStore, useUIStore } from "../../stores";
+import type { ChatWindowMode, ChatWindowOptions } from "../../stores/groupStoreCore";
 import {
   CHAT_SCROLL_SNAPSHOT_COORDINATE_VERSION,
   groupMessagesVisible,
@@ -37,7 +38,11 @@ export function useChatMessageActions(input: {
   ) => void;
   setRecipientsModal: (eventId: string | null) => void;
   setRelayModal: (eventId: string | null, groupId?: string, event?: LedgerEvent) => void;
-  openChatWindow: (groupId: string, eventId: string) => Promise<unknown>;
+  openChatWindow: (
+    groupId: string,
+    eventId: string,
+    options: ChatWindowOptions,
+  ) => Promise<boolean>;
   closeChatWindow: (groupId?: string) => void;
   setShowScrollButton: (groupId: string, value: boolean) => void;
   setChatUnreadCount: (groupId: string, value: number) => void;
@@ -51,6 +56,7 @@ export function useChatMessageActions(input: {
   // a row neither re-renders because its caller built a new input object nor keeps an earlier
   // render's actors or settings. Scroll and view handlers run from effects and keep theirs.
   const actionInput = useRef(input);
+  const sourceRequest = useRef(0);
   useLayoutEffect(() => {
     actionInput.current = input;
   });
@@ -91,46 +97,45 @@ export function useChatMessageActions(input: {
     requestAnimationFrame(() => input.composerRef?.current?.focus());
   }, []);
 
-  const openSourceMessage = useCallback((srcGroupId: string, srcEventId: string) => {
-    const input = actionInput.current;
-    const groupId = String(srcGroupId || "").trim();
-    const eventId = String(srcEventId || "").trim();
-    if (!groupId || !eventId) return;
-    if (!canOpenSourceMessageLocally(useGroupStore.getState().groups, groupId)) {
-      input.showError(
-        input.t("sourceMessageNotLocal", {
-          groupId,
-          defaultValue:
-            "Original message is in a remote group that is not open locally: {{groupId}}",
-        }),
-      );
-      return;
-    }
-    const navigate = () => {
-      const url = new URL(window.location.href);
-      url.searchParams.set("group", groupId);
-      url.searchParams.set("event", eventId);
-      url.searchParams.set("tab", "chat");
-      window.history.replaceState({}, "", `${url.pathname}?${url.searchParams.toString()}`);
-      const store = useGroupStore.getState();
-      if (store.selectedGroupId !== groupId) store.setSelectedGroupId(groupId);
-      useUIStore.getState().setActiveTab("chat");
-      void input.openChatWindow(groupId, eventId).then((opened) => {
-        // Only for the message still awaited, not after the reader moved to another Group
-        // or message: the view stayed where it was, so say so and clear it from the address.
-        if (
-          opened !== false ||
-          useGroupStore.getState().selectedGroupId !== groupId ||
-          new URL(window.location.href).searchParams.get("event") !== eventId
-        )
+  const openSourceMessage = useCallback(
+    (srcGroupId: string, srcEventId: string, mode: ChatWindowMode = "go") => {
+      const input = actionInput.current;
+      const groupId = String(srcGroupId || "").trim();
+      const eventId = String(srcEventId || "").trim();
+      if (!groupId || !eventId) return;
+      const navigate = () => {
+        const store = useGroupStore.getState();
+        if (!canOpenSourceMessageLocally(store.groups, groupId)) {
+          input.showError(
+            input.t("sourceMessageNotLocal", {
+              groupId,
+              defaultValue:
+                "Original message is in a remote group that is not open locally: {{groupId}}",
+            }),
+          );
           return;
-        clearOpenedMessageFromUrl();
-        input.showError(input.t("chat:messageWindowFailed"));
-      });
-    };
-    if (useGroupStore.getState().selectedGroupId === groupId) navigate();
-    else requestWorkspaceNavigation(navigate);
-  }, []);
+        }
+        const request = ++sourceRequest.current;
+        if (store.selectedGroupId !== groupId) store.setSelectedGroupId(groupId);
+        void input.openChatWindow(groupId, eventId, { mode }).then((opened) => {
+          if (
+            opened === false &&
+            sourceRequest.current === request &&
+            useGroupStore.getState().selectedGroupId === groupId
+          )
+            input.showError(input.t("chat:messageWindowFailed"));
+        });
+      };
+      const store = useGroupStore.getState();
+      if (
+        store.selectedGroupId === groupId ||
+        !canOpenSourceMessageLocally(store.groups, groupId)
+      ) {
+        navigate();
+      } else requestWorkspaceNavigation(navigate);
+    },
+    [],
+  );
 
   const exitChatWindow = useCallback(() => {
     input.closeChatWindow(input.selectedGroupId);

@@ -245,6 +245,20 @@ it("does not offer a request during loading, after exhaustion or in a message wi
   expect(host.querySelector("[data-load-older-history]")).toBeNull();
 });
 
+it("says at the top of a window without a banner that earlier messages are not loaded", async () => {
+  logHeights(400);
+  const input = props();
+  await act(async () => root.render(<VirtualMessageList {...input} contextWindow />));
+  expect(host.querySelector("[data-context-truncated]")).toBeNull();
+  await act(async () =>
+    root.render(<VirtualMessageList {...input} contextWindow contextTruncated />),
+  );
+  expect(host.querySelector("[data-context-truncated]")?.textContent).toBe("contextTruncated");
+  // Only a window has earlier messages left out.
+  await act(async () => root.render(<VirtualMessageList {...input} contextTruncated />));
+  expect(host.querySelector("[data-context-truncated]")).toBeNull();
+});
+
 it("cancels forced bottom follow when keyboard focus enters a message", async () => {
   await act(async () => root.render(<VirtualMessageList {...props()} />));
   mocks.cancel.mockClear();

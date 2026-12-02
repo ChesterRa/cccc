@@ -1,12 +1,14 @@
 import {
   getDisplayedTaskView,
+  getTaskView,
   useDisplayedTaskView,
   useEndTaskViewOnGroupChange,
   useTaskView,
+  useTaskViewStore,
 } from "../features/taskView/taskViewStore";
 import { chatSetupRequirements, projectScopeRoot } from "./chat/chatSetupRequirements";
 import { getSelectedGroupStatus } from "../utils/groupStatus";
-import { clearOpenedMessageFromUrl } from "./chat/chatTabBasics";
+import { clearOpenedMessageFromUrl, shouldShowInConversation } from "./chat/chatTabBasics";
 import { sentMessageShowsInTaskView } from "../features/taskView/taskSendVisibility";
 import { useTaskViewPrefill } from "../features/taskView/useTaskViewPrefill";
 import { groupMessagesVisible } from "../stores/useUIStore";
@@ -34,7 +36,7 @@ import {
 import { useChatOutboxStore, selectOutboxEntries } from "../stores/chatOutboxStore";
 import { beginPendingPageWork } from "../stores/usePendingPageWork";
 import type { Actor, GroupRuntimeStatus, LedgerEvent, MessageRef } from "../types";
-import { formatSendMessageError } from "../utils/chatSend";
+import { formatSendMessageError, isFormalChatMessageEvent } from "../utils/chatSend";
 import { CHET_SELECTOR, chetGeneration } from "../utils/chetIdentity";
 import { messageModeForRecipients } from "../stores/composerMessageMode";
 import { parseSlashCommandInput } from "../utils/slashCommands";
@@ -141,22 +143,27 @@ export function useChatTab({
   const { t } = useTranslation(["chat", "common"]);
   const [sendScrollRequest, setSendScrollRequest] = useState<ChatSendScrollRequest | null>(null);
   // A jump opens its message at the reading top of the live list, below any chrome laid over it.
+  // It belongs to the filter it landed in.
   const [liveJump, setLiveJump] = useState<{
     groupId: string;
     eventId: string;
     requestId: number;
+    filter: ReturnType<typeof getChatSession>["chatFilter"];
+    highlight?: false;
   } | null>(null);
   const nextLiveJumpIdRef = useRef(0);
+  // The live list marks a message whose whole row it shows now, without a jump.
+  const highlightVisibleMessageRef = useRef<((eventId: string) => boolean) | null>(null);
   const nextSendScrollRequestIdRef = useRef(0);
   // ============ Stores ============
   const {
     events,
     streamingEvents,
     chatWindow,
+    chatWindowPending,
     hasMoreHistory,
     hasLoadedTail,
     isLoadingHistory,
-    isChatWindowLoading,
   } = useGroupStore(
     useShallow((state) => {
       const bucket = selectChatBucketState(state, selectedGroupId);
@@ -164,10 +171,10 @@ export function useChatTab({
         events: bucket.events,
         streamingEvents: bucket.streamingEvents,
         chatWindow: bucket.chatWindow,
+        chatWindowPending: bucket.chatWindowPending,
         hasMoreHistory: bucket.hasMoreHistory,
         hasLoadedTail: bucket.hasLoadedTail,
         isLoadingHistory: bucket.isLoadingHistory,
-        isChatWindowLoading: bucket.isChatWindowLoading,
       };
     }),
   );
@@ -612,7 +619,6 @@ export function useChatTab({
     hasLoadedTail,
     hasMoreHistory,
     isLoadingHistory,
-    isChatWindowLoading,
     groupDoc,
     groupContext,
     groupSettings,
@@ -663,18 +669,30 @@ export function useChatTab({
     setSendScrollRequest((current) => consumeChatSendScrollRequest(current, requestId));
   }, []);
 
+  // Choosing a filter or senders is the reader's own move: a message still on its way is no
+  // longer waited for, and a message opened from outside gives way to the chosen view.
+  const leaveForChosenView = useCallback(() => {
+    const store = useGroupStore.getState();
+    if (selectChatBucketState(store, selectedGroupId).chatWindow?.mode === "go") {
+      closeChatWindow(selectedGroupId);
+      clearOpenedMessageFromUrl();
+    } else store.settleChatWindowPending(selectedGroupId);
+  }, [closeChatWindow, selectedGroupId]);
   const updateChatFilter = useCallback(
     (nextFilter: ReturnType<typeof getChatSession>["chatFilter"]) => {
       if (!selectedGroupId) return;
+      leaveForChosenView();
       setChatFilter(selectedGroupId, nextFilter);
     },
-    [selectedGroupId, setChatFilter],
+    [leaveForChosenView, selectedGroupId, setChatFilter],
   );
   const updateChatSenderFilter = useCallback(
     (value: ReturnType<typeof getChatSession>["chatSenderFilter"]) => {
-      if (selectedGroupId) setChatSenderFilter(selectedGroupId, value);
+      if (!selectedGroupId) return;
+      leaveForChosenView();
+      setChatSenderFilter(selectedGroupId, value);
     },
-    [selectedGroupId, setChatSenderFilter],
+    [leaveForChosenView, selectedGroupId, setChatSenderFilter],
   );
   const toggleMessagePin = useCallback(
     async (eventId: string, pinned: boolean) => {
@@ -810,13 +828,29 @@ export function useChatTab({
     loadMoreHistory,
   });
 
+  // Another Group, filter, sender choice or task conversation ends a landed jump, so it never
+  // returns when its view is shown again; so does a context window opening over it.
+  const windowLanding = chatWindow?.landing;
   useEffect(() => {
     setLiveJump((current) =>
-      current && (current.groupId !== selectedGroupId || chatFilter !== "all" || senders.length)
+      current &&
+      (current.groupId !== selectedGroupId ||
+        current.filter !== chatFilter ||
+        senders.length ||
+        taskViewActive ||
+        windowLanding !== undefined)
         ? null
         : current,
     );
-  }, [selectedGroupId, chatFilter, senders.length]);
+  }, [selectedGroupId, chatFilter, senders.length, taskViewActive, windowLanding]);
+  // A window opened from outside also leaves a task's conversation for good, so closing the
+  // window does not bring the task back over the conversation.
+  const outsideLanding =
+    chatWindow?.mode === "go" && !chatWindow.restore ? chatWindow.landing : undefined;
+  useEffect(() => {
+    if (outsideLanding !== undefined && getTaskView(selectedGroupId))
+      useTaskViewStore.getState().close();
+  }, [outsideLanding, selectedGroupId]);
 
   const contextTailId = String(chatMessages.at(-1)?.id || "");
   const liveTailId = String(unfilteredLiveChatMessages.at(-1)?.id || "");
@@ -825,60 +859,73 @@ export function useChatTab({
   const contextCenterInLive =
     !!chatWindow &&
     unfilteredLiveChatMessages.some((event) => event.id === chatWindow.centerEventId);
-  // An explicit target already in the live list can be opened without waiting for a context
-  // fetch. Closing the pending window invalidates its request, so a late response cannot reopen it.
+  // A message asked for from outside the conversation (a notification, link, panel or source
+  // key) lands in the live list as soon as it is there, whether it was already loaded or arrives
+  // while its context is read: in place when the view shows it, otherwise in All. Pinned,
+  // Waiting for you and Attachments are server projections and always give way to All.
   useLayoutEffect(() => {
-    if (
-      !inChatWindow ||
-      !isChatWindowLoading ||
-      !chatWindow ||
-      !hasLoadedTail ||
-      chatFilter !== "all" ||
-      senders.length ||
-      !contextCenterInLive
-    )
-      return;
+    const pending = chatWindowPending;
+    if (!selectedGroupId || !pending || pending.mode !== "go" || pending.restore) return;
     const state = useGroupStore.getState();
     const bucket = selectChatBucketState(state, selectedGroupId);
-    const ui = useUIStore.getState();
-    const session = getChatSession(selectedGroupId, ui.chatSessions);
-    const params = new URLSearchParams(window.location.search);
     if (
       state.selectedGroupId !== selectedGroupId ||
-      !groupMessagesVisible(selectedGroupId, ui) ||
-      bucket.chatWindow !== chatWindow ||
-      !bucket.isChatWindowLoading ||
-      !bucket.hasLoadedTail ||
-      shownChatFilter(session.chatFilter, {
-        waiting: waitingTabOffered && ui.showPendingPrompts,
-        pinned: pinnedTabOffered,
-        attachments: !webReadOnly,
-      }) !== "all" ||
-      session.chatSenderFilter.length ||
-      !bucket.events.some((event) => event.id === chatWindow.centerEventId) ||
-      (params.get("group") && params.get("group") !== selectedGroupId) ||
-      (params.get("event") && params.get("event") !== chatWindow.centerEventId)
+      bucket.chatWindowPending?.requestId !== pending.requestId
     )
       return;
+    const target = bucket.events.find(
+      (event) =>
+        event.id === pending.centerEventId &&
+        isFormalChatMessageEvent(event) &&
+        shouldShowInConversation(event),
+    );
+    if (!target) return;
+    const ui = useUIStore.getState();
+    const session = getChatSession(selectedGroupId, ui.chatSessions);
+    const shown = shownChatFilter(session.chatFilter, {
+      waiting: waitingTabOffered && ui.showPendingPrompts,
+      pinned: pinnedTabOffered,
+      attachments: !webReadOnly,
+    });
+    // A task's conversation counts even under a window: closing the window would bring it back
+    // over the message.
+    const taskOpen = !!getTaskView(selectedGroupId);
+    const inPlace =
+      !taskOpen &&
+      session.chatSenderFilter.length === 0 &&
+      (shown === "all" || (shown === "user" && matchesChatFilters(target, "user", [])));
+    state.settleChatWindowPending(selectedGroupId, pending.requestId);
+    // A message the view already shows whole is marked where it is: a jump would open a new
+    // view and lay the list out again under the reader.
+    if (
+      inPlace &&
+      !bucket.chatWindow &&
+      highlightVisibleMessageRef.current?.(pending.centerEventId)
+    ) {
+      clearOpenedMessageFromUrl();
+      return;
+    }
+    if (bucket.chatWindow) closeChatWindow(selectedGroupId);
+    if (!inPlace) {
+      if (taskOpen) useTaskViewStore.getState().close();
+      ui.setChatSenderFilter(selectedGroupId, []);
+      ui.setChatFilter(selectedGroupId, "all");
+    }
+    clearOpenedMessageFromUrl();
     setLiveJump({
       groupId: selectedGroupId,
-      eventId: chatWindow.centerEventId,
+      eventId: pending.centerEventId,
       requestId: ++nextLiveJumpIdRef.current,
+      filter: inPlace ? shown : "all",
     });
-    exitChatWindow();
   }, [
-    chatFilter,
-    chatWindow,
-    contextCenterInLive,
-    exitChatWindow,
-    hasLoadedTail,
-    inChatWindow,
-    isChatWindowLoading,
-    selectedGroupId,
-    senders.length,
+    chatWindowPending,
+    closeChatWindow,
+    events,
     pinnedTabOffered,
-    webReadOnly,
+    selectedGroupId,
     waitingTabOffered,
+    webReadOnly,
   ]);
 
   const handleContextReady = useCallback(() => {
@@ -900,8 +947,9 @@ export function useChatTab({
       state.selectedGroupId !== selectedGroupId ||
       !groupMessagesVisible(selectedGroupId, ui) ||
       bucket.chatWindow !== chatWindow ||
-      bucket.isChatWindowLoading ||
+      bucket.chatWindowPending ||
       !bucket.hasLoadedTail ||
+      getTaskView(selectedGroupId) ||
       shownChatFilter(session.chatFilter, {
         waiting: waitingTabOffered && ui.showPendingPrompts,
         pinned: pinnedTabOffered,
@@ -917,7 +965,13 @@ export function useChatTab({
     // opens it at its own, which on a phone lies below the chrome laid over the list.
     const eventId = chatWindow.centerEventId;
     const restoreFocus = el.contains(document.activeElement);
-    setLiveJump({ groupId: selectedGroupId, eventId, requestId: ++nextLiveJumpIdRef.current });
+    setLiveJump({
+      groupId: selectedGroupId,
+      eventId,
+      requestId: ++nextLiveJumpIdRef.current,
+      filter: "all",
+      ...(chatWindow.highlight === false ? { highlight: false as const } : {}),
+    });
     exitChatWindow();
     if (restoreFocus)
       requestAnimationFrame(() => {
@@ -938,9 +992,10 @@ export function useChatTab({
     webReadOnly,
     waitingTabOffered,
   ]);
+  // A message still on its way owns the next landing; the window on screen stays as it is.
   const onContextReady =
     inChatWindow &&
-    !isChatWindowLoading &&
+    !chatWindowPending &&
     hasLoadedTail &&
     chatFilter === "all" &&
     senders.length === 0 &&
@@ -1048,11 +1103,12 @@ export function useChatTab({
         state.selectedGroupId !== selectedGroupId ||
         !groupMessagesVisible(selectedGroupId, ui) ||
         bucket.chatWindow !== chatWindow ||
-        bucket.isChatWindowLoading ||
         (params.get("group") && params.get("group") !== selectedGroupId) ||
         (params.get("event") && params.get("event") !== chatWindow.centerEventId)
       )
         return false;
+      // The window keeps reading forward while another message is on its way; only handing the
+      // view back to the live list waits for that message.
       if (chatWindow.hasMoreAfter) {
         if (initial || chatWindow.isLoadingAfter || chatWindow.afterError) return false;
         void loadMoreChatWindowAfter(selectedGroupId);
@@ -1060,7 +1116,9 @@ export function useChatTab({
       }
       if (
         !atBottom ||
+        bucket.chatWindowPending ||
         !bucket.hasLoadedTail ||
+        getTaskView(selectedGroupId) ||
         shownChatFilter(session.chatFilter, {
           waiting: waitingTabOffered && ui.showPendingPrompts,
           pinned: pinnedTabOffered,
@@ -1112,11 +1170,10 @@ export function useChatTab({
   );
   const onReachedContextEnd =
     inChatWindow &&
-    !isChatWindowLoading &&
     chatWindow &&
     (chatWindow.hasMoreAfter
       ? !chatWindow.isLoadingAfter && !chatWindow.afterError
-      : chatFilter === "all" && senders.length === 0)
+      : !chatWindowPending && chatFilter === "all" && senders.length === 0)
       ? handleReachedContextEnd
       : undefined;
   const onLoadNewerContext =
@@ -1130,8 +1187,12 @@ export function useChatTab({
     const groupAtSend = useGroupStore.getState();
     const latestSelectedGroupId = String(groupAtSend.selectedGroupId || "").trim();
     if (latestSelectedGroupId !== selectedGroupId) return;
-    const contextEventAtSend = selectChatBucketState(groupAtSend, selectedGroupId).chatWindow
-      ?.centerEventId;
+    // The window the message was sent from, by its landing: paging replaces the window object
+    // but keeps the landing, and a later landing on the same message is another window.
+    const windowAtSend = selectChatBucketState(groupAtSend, selectedGroupId).chatWindow;
+    const windowLandingAtSend = windowAtSend
+      ? { center: windowAtSend.centerEventId, landing: windowAtSend.landing }
+      : null;
     const composerStateSnapshot = useComposerStore.getState();
     const routingSnapshot = buildComposerSendRoutingSnapshot({
       selectedGroupId: latestSelectedGroupId,
@@ -1366,6 +1427,8 @@ export function useChatTab({
       insertLocalAssistantPlaceholders();
     }
 
+    // The send follows the conversation; a message still on its way would pull it elsewhere.
+    useGroupStore.getState().settleChatWindowPending(selectedGroupId);
     const finishPageWork = beginPendingPageWork();
     const uploadController = composerFilesSnapshot.length > 0 ? new AbortController() : null;
     let afterClear: ReturnType<typeof applyImmediateComposerFeedback> | undefined;
@@ -1435,11 +1498,14 @@ export function useChatTab({
       }
       if (fileInputRef?.current) fileInputRef.current.value = "";
       const currentGroups = useGroupStore.getState();
+      const bucketAfterSend = selectChatBucketState(currentGroups, selectedGroupId);
+      // A message opened after the send began is on its way; it settles the window itself.
       if (
-        contextEventAtSend &&
+        windowLandingAtSend &&
         currentGroups.selectedGroupId === selectedGroupId &&
-        selectChatBucketState(currentGroups, selectedGroupId).chatWindow?.centerEventId ===
-          contextEventAtSend
+        !bucketAfterSend.chatWindowPending &&
+        bucketAfterSend.chatWindow?.centerEventId === windowLandingAtSend.center &&
+        bucketAfterSend.chatWindow.landing === windowLandingAtSend.landing
       ) {
         closeChatWindow(selectedGroupId);
         clearOpenedMessageFromUrl();
@@ -1476,7 +1542,7 @@ export function useChatTab({
           actionLabel: t("viewSentMessage"),
           onAction: () => {
             useUIStore.getState().dismissNotice();
-            openSourceMessage(selectedGroupId, eventId);
+            openSourceMessage(selectedGroupId, eventId, "peek");
           },
         };
         hiddenSendNotice.current = { notice, groupId: selectedGroupId, event: sourceEvent };
@@ -1571,7 +1637,7 @@ export function useChatTab({
     taskViewContextIncomplete,
     retryTaskView,
     toggleMessagePin: pinnedTabOffered ? toggleMessagePin : undefined,
-    viewMessageContext: (eventId: string) => openSourceMessage(selectedGroupId, eventId),
+    viewMessageContext: (eventId: string) => openSourceMessage(selectedGroupId, eventId, "peek"),
     chatViewKey,
     chatWindowProps,
     chatInitialScrollTargetId,
@@ -1581,6 +1647,7 @@ export function useChatTab({
     chatInitialScrollHighlight,
     chatHighlightEventId,
     liveJumpActive,
+    highlightVisibleMessageRef,
     inChatWindow,
     isLoadingHistory: effectiveIsLoadingHistory,
     hasMoreHistory: effectiveHasMoreHistory,

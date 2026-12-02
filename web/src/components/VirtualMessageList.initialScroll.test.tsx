@@ -476,3 +476,43 @@ it("keeps a detached reader's place when the live list becomes virtualized", asy
   });
   expect(log.scrollTop).toBe(460);
 });
+
+it("marks a message whose whole row it shows, not one under the chrome or past the end", async () => {
+  const highlightRef: { current: ((eventId: string) => boolean) | null } = { current: null };
+  const values = {
+    ...props(),
+    initialScrollAnchorId: undefined,
+    highlightInitialScrollAnchor: false,
+    topInsetPx: 56,
+    highlightVisibleMessageRef: highlightRef,
+  };
+  await act(async () => root.render(<VirtualMessageList {...values} />));
+  const log = host.querySelector<HTMLElement>('[role="log"]')!;
+  log.getBoundingClientRect = () => ({ top: 0, bottom: 400 }) as DOMRect;
+  const place = (id: string, top: number, bottom: number) => {
+    host.querySelector<HTMLElement>(`[data-message-id="${id}"]`)!.getBoundingClientRect = () =>
+      ({ top, bottom }) as DOMRect;
+  };
+  const marked = (id: string) =>
+    host.querySelector(`[data-message-id="${id}"]`)!.hasAttribute("data-highlighted");
+  place("m1", 30, 90);
+  place("m2", 120, 380);
+  let shown = true;
+  await act(async () => {
+    shown = highlightRef.current!("m1");
+  });
+  expect(shown).toBe(false);
+  expect(marked("m1")).toBe(false);
+  await act(async () => {
+    shown = highlightRef.current!("m2");
+  });
+  expect(shown).toBe(true);
+  expect(marked("m2")).toBe(true);
+  place("m2", 120, 420);
+  await act(async () => {
+    shown = highlightRef.current!("m2");
+  });
+  expect(shown).toBe(false);
+  await act(async () => root.render(<div />));
+  expect(highlightRef.current).toBeNull();
+});

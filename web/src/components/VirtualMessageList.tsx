@@ -96,11 +96,14 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   highlightEventId,
   liveJumpActive,
   contextWindow,
+  contextTruncated = false,
+  contextLatestKey = false,
   className,
   topInsetPx = 0,
   bottomInsetPx = 0,
   scrollRef,
   captureSnapshotRef,
+  highlightVisibleMessageRef,
   scrollLatestHost,
   onReply,
   onShowRecipients,
@@ -288,6 +291,30 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     },
     [],
   );
+  // A message asked for while its whole row is readable is marked where it is: a jump to it
+  // would open a new view, and the list would be laid out again under the reader.
+  const highlightVisibleMessage = useCallback(
+    (eventId: string) => {
+      const el = parentRef.current;
+      const row = getMessageRowById(eventId);
+      if (!el || !row || el.clientHeight <= 0) return false;
+      const box = el.getBoundingClientRect();
+      const item = row.getBoundingClientRect();
+      if (item.top < box.top + topInset - 1 || item.bottom > box.bottom - bottomInset + 1)
+        return false;
+      markArrival(eventId);
+      return true;
+    },
+    [bottomInset, getMessageRowById, markArrival, topInset],
+  );
+  useLayoutEffect(() => {
+    if (!highlightVisibleMessageRef) return;
+    highlightVisibleMessageRef.current = highlightVisibleMessage;
+    return () => {
+      if (highlightVisibleMessageRef.current === highlightVisibleMessage)
+        highlightVisibleMessageRef.current = null;
+    };
+  }, [highlightVisibleMessage, highlightVisibleMessageRef]);
   const writeEngagedSnapshot = useCallback(
     (snapshot: ChatScrollSnapshot) => {
       if (engagedRef.current) onScrollSnapshot?.(snapshot);
@@ -1436,9 +1463,11 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   const showManualHistory =
     !contextWindow && !!onLoadMore && hasMoreHistory && (hasActiveFilters || shortForHistory);
   // A list that fits on the page has nothing above it to run out of.
+  const truncatedContext = !!contextWindow && contextTruncated;
   const showHistoryStatus =
     showManualHistory ||
     isLoadingHistory ||
+    truncatedContext ||
     (!contextWindow && !hasMoreHistory && !shortForHistory);
   const nonVirtualTopMargin = getNonVirtualMessageListTopMargin({ topInset });
   const scrollLatestLabel = t("scrollToBottom");
@@ -1447,7 +1476,8 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     chatUnreadCount > 0
       ? t("scrollToBottomUnread", { count: chatUnreadCount, displayCount: unreadDisplayCount })
       : "";
-  const latestButton = !readOnly && showScrollButton && !(unscrollable && chatUnreadCount <= 0) && (
+  const latestButton = ((contextWindow && contextLatestKey) ||
+    (!readOnly && showScrollButton && !(unscrollable && chatUnreadCount <= 0))) && (
     <button
       type="button"
       data-scroll-latest
@@ -1609,6 +1639,13 @@ const VirtualMessageListInner = function VirtualMessageListInner({
                     <span className="text-xs">
                       {t("loadingHistory", { defaultValue: "Loading..." })}
                     </span>
+                  </div>
+                ) : truncatedContext ? (
+                  <div
+                    className="glass-panel rounded-full px-3 py-1.5 text-xs text-[var(--color-text-tertiary)] shadow-sm"
+                    data-context-truncated
+                  >
+                    {t("contextTruncated")}
                   </div>
                 ) : (
                   <div className="glass-panel rounded-full px-3 py-1.5 text-xs text-[var(--color-text-tertiary)] shadow-sm">

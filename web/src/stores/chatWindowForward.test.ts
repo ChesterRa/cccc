@@ -144,6 +144,22 @@ describe("newer context pages", () => {
       "4",
     ]);
   });
+  it("lets the visible window page forward while another center is still being fetched", async () => {
+    let finishJump!: (response: Awaited<ReturnType<typeof api.fetchMessageWindow>>) => void;
+    vi.mocked(api.fetchMessageWindow)
+      .mockReturnValueOnce(new Promise((resolve) => (finishJump = resolve)))
+      .mockResolvedValueOnce(result([message("3"), message("4")]));
+    const store = useGroupStore.getState();
+    const jumping = store.openChatWindow("a", "9", { mode: "go" });
+    await store.loadMoreChatWindowAfter("a");
+    expect(useGroupStore.getState().chatByGroup.a.chatWindowPending?.centerEventId).toBe("9");
+    expect(useGroupStore.getState().chatByGroup.a.chatWindow?.centerEventId).toBe("2");
+    finishJump({ ok: false, error: { code: "offline", message: "Offline" } });
+    expect(await jumping).toBe(false);
+    expect(
+      useGroupStore.getState().chatByGroup.a.chatWindow?.events.map((event) => event.id),
+    ).toEqual(["1", "2", "3", "4"]);
+  });
   it("discards a late page after switching away and back, while allowing a retry", async () => {
     let finish!: (value: ReturnType<typeof result>) => void;
     vi.mocked(api.fetchMessageWindow)

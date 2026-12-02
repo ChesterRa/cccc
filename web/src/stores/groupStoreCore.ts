@@ -36,6 +36,18 @@ import type {
 import { dedupeStreamingActivities, type StreamingReplySession } from "./chatStreamingSessions";
 import { projectSenderHistory, type SenderHistory } from "./senderHistoryProjection";
 
+export type ChatWindowMode = "go" | "peek";
+
+export type ChatWindowOptions = { mode?: ChatWindowMode; restore?: true };
+
+export type ChatWindowPending = {
+  requestId: number;
+  centerEventId: string;
+  mode: ChatWindowMode;
+  restore?: true;
+  local: boolean;
+};
+
 export type ChatWindowState = {
   groupId: string;
   centerEventId: string;
@@ -43,6 +55,10 @@ export type ChatWindowState = {
   events: LedgerEvent[];
   hasMoreBefore: boolean;
   hasMoreAfter: boolean;
+  mode?: ChatWindowMode;
+  restore?: true;
+  highlight?: boolean;
+  landing?: number;
   isLoadingAfter?: boolean;
   afterError?: boolean;
 };
@@ -61,6 +77,7 @@ export type GroupChatBucket = {
   latestActorTextByActorId: Record<string, string>;
   latestActorActivitiesByActorId: Record<string, StreamingActivity[]>;
   chatWindow: ChatWindowState | null;
+  chatWindowPending: ChatWindowPending | null;
   hasMoreHistory: boolean;
   hasLoadedTail: boolean;
   isLoadingHistory: boolean;
@@ -92,6 +109,7 @@ export const EMPTY_CHAT_BUCKET: GroupChatBucket = {
   latestActorTextByActorId: {},
   latestActorActivitiesByActorId: {},
   chatWindow: null,
+  chatWindowPending: null,
   hasMoreHistory: false,
   hasLoadedTail: false,
   isLoadingHistory: false,
@@ -121,6 +139,7 @@ export const deferredUnreadRefreshTimers = new Map<
 export const settingsRequestEpochByGroup = new Map<string, number>();
 export const presentationRequestEpochByGroup = new Map<string, number>();
 export const chatWindowRequestEpochByGroup = new Map<string, number>();
+export const chatWindowAfterRequestEpochByGroup = new Map<string, number>();
 export const internalActorsRequestEpochByGroup = new Map<string, number>();
 export const contextRequestEpochByGroup = new Map<string, number>();
 export const groupViewCache = new GroupViewCache<GroupViewSnapshot>();
@@ -575,6 +594,7 @@ export function getGroupChatBucket(
     latestActorTextByActorId: {},
     latestActorActivitiesByActorId: {},
     chatWindow: null,
+    chatWindowPending: null,
     hasMoreHistory: cached?.hasMoreHistory ?? true,
     hasLoadedTail: false,
     isLoadingHistory: false,
@@ -978,6 +998,10 @@ export function buildChatBucketPatch(
           latestActorTextByActorId: previewIndex.latestActorTextByActorId,
           latestActorActivitiesByActorId: previewIndex.latestActorActivitiesByActorId,
           chatWindow: patch.chatWindow !== undefined ? patch.chatWindow : prev.chatWindow,
+          chatWindowPending:
+            patch.chatWindowPending !== undefined
+              ? patch.chatWindowPending
+              : prev.chatWindowPending,
           hasMoreHistory: nextHasMoreHistory,
           hasLoadedTail:
             patch.hasLoadedTail !== undefined ? patch.hasLoadedTail : prev.hasLoadedTail,

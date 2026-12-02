@@ -326,7 +326,8 @@
 
 /* A tab strip scrolls sideways and clips what is drawn outside it, so a tab draws its focus
    mark inside its own edge. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-underline-tabs] [role="tab"]:focus-visible {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-underline-tabs] [role="tab"]:focus-visible,
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-resource-tabs] [role="tab"]:focus-visible {
   outline-offset: -2px;
 }
 

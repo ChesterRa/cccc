@@ -199,7 +199,11 @@ it("keeps filters when sending and offers the exact hidden message in full conte
     actionLabel: "viewSentMessage",
   });
   await act(async () => notice?.onAction?.());
-  expect(api.fetchMessageWindow).toHaveBeenCalledWith("a", "3", { before: 30, after: 30 });
+  expect(api.fetchMessageWindow).toHaveBeenCalledWith(
+    "a",
+    "3",
+    expect.objectContaining({ before: 30, after: 30 }),
+  );
   expect(chat.inChatWindow).toBe(true);
   expect(chat.chatMessages.map((event) => event.by)).toEqual(["leader", "user"]);
   await act(async () => chat.exitChatWindow());
@@ -251,7 +255,11 @@ it("resolves the active Group when a persistent hidden-send notice is followed",
   expect(useGroupStore.getState().selectedGroupId).toBe("a");
   expect(new URL(window.location.href).searchParams.get("group")).toBe("a");
   expect(new URL(window.location.href).searchParams.get("event")).toBe("3");
-  expect(api.fetchMessageWindow).toHaveBeenCalledWith("a", "3", { before: 30, after: 30 });
+  expect(api.fetchMessageWindow).toHaveBeenCalledWith(
+    "a",
+    "3",
+    expect.objectContaining({ before: 30, after: 30 }),
+  );
   expect(chat.inChatWindow).toBe(true);
   expect(chat.chatMessages.map((event) => event.id)).toEqual(["3"]);
   expect(getChatSession("a", useUIStore.getState().chatSessions).chatSenderFilter).toEqual([
@@ -297,7 +305,11 @@ it.each(["source_event", "src_event"])(
       actionLabel: "viewSentMessage",
     });
     await act(async () => notice?.onAction?.());
-    expect(api.fetchMessageWindow).toHaveBeenCalledWith("a", "3", { before: 30, after: 30 });
+    expect(api.fetchMessageWindow).toHaveBeenCalledWith(
+      "a",
+      "3",
+      expect.objectContaining({ before: 30, after: 30 }),
+    );
   },
 );
 
@@ -338,7 +350,11 @@ it("confirms the originating message after a mixed local and cross-Group send", 
   const notice = useUIStore.getState().notice;
   expect(notice?.actionLabel).toBe("viewSentMessage");
   await act(async () => notice?.onAction?.());
-  expect(api.fetchMessageWindow).toHaveBeenCalledWith("a", "4", { before: 30, after: 30 });
+  expect(api.fetchMessageWindow).toHaveBeenCalledWith(
+    "a",
+    "4",
+    expect.objectContaining({ before: 30, after: 30 }),
+  );
 });
 
 it("renders the filtered conversation in ledger order despite clock rollback", async () => {

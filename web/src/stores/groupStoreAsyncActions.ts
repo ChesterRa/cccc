@@ -1,7 +1,10 @@
 import { useUIStore } from "./useUIStore";
+import i18n from "i18next";
 import type { Actor, GroupContext, GroupDoc, LedgerEvent } from "../types";
 import * as api from "../services/api";
 import { mergeLedgerEvents, projectCrossGroupReceipts } from "../utils/mergeLedgerEvents";
+import { isFormalChatMessageEvent } from "../utils/chatSend";
+import { shouldShowInConversation } from "../hooks/chat/chatTabBasics";
 import {
   beginContextRequest,
   beginGroupRequestEpoch,
@@ -41,7 +44,9 @@ import {
   settingsRequestEpochByGroup,
   warmGroupInFlight,
   incrementLoadGroupToken,
+  chatWindowAfterRequestEpochByGroup,
   chatWindowRequestEpochByGroup,
+  type ChatWindowPending,
   deriveRuntimeStatusFromActors,
 } from "./groupStoreCore";
 import type {
@@ -54,6 +59,11 @@ import { useComposerStore } from "./useComposerStore";
 import { mergeOlderLedgerEvents } from "./groupHistoryMerge";
 import { getGroupWarmupRead, startGroupWarmupRead } from "./groupWarmupRead";
 import { recordMessageJumpFailure } from "../features/pushNotifications/messageJumpTrace";
+import {
+  revealMessageConversation,
+  selectMessageUrlGroup,
+  showMessageWindowInUrl,
+} from "./chatMessageNavigation";
 
 function splitFetchedActors(actors: Actor[]): { actors: Actor[]; internalRuntimeActors: Actor[] } {
   const visibleActors: Actor[] = [];
@@ -74,6 +84,16 @@ function splitFetchedActors(actors: Actor[]): { actors: Actor[]; internalRuntime
 }
 
 const loadGroupAbortControllers = new Map<string, AbortController>();
+const chatWindowReaders = new Map<string, AbortController>();
+const CHAT_WINDOW_NOTICE_DELAY_MS = 400;
+const CHAT_WINDOW_TIMEOUT_MS = 10_000;
+
+function stopChatWindowRead(groupId: string): void {
+  const controller = chatWindowReaders.get(groupId);
+  if (!controller) return;
+  chatWindowReaders.delete(groupId);
+  controller.abort();
+}
 
 function abortStaleLoadGroupRequests(activeGroupId: string): void {
   const active = String(activeGroupId || "").trim();
@@ -117,6 +137,10 @@ function projectFetchedChatEvents(events: LedgerEvent[]): LedgerEvent[] {
   );
 }
 
+function isVisibleChatEvent(event: LedgerEvent, id: string): boolean {
+  return event.id === id && isFormalChatMessageEvent(event) && shouldShowInConversation(event);
+}
+
 export function createGroupStoreAsyncActions(
   set: GroupStoreSet,
   get: GroupStoreGet,
@@ -124,6 +148,18 @@ export function createGroupStoreAsyncActions(
   // The actors a Group shows now: the selected Group's from the store, another's from its cache.
   const shownActors = (gid: string): Actor[] =>
     get().selectedGroupId === gid ? get().actors : getCachedGroupView(gid)?.actors || [];
+  const settleChatWindowPending = (groupId: string, requestId?: number) => {
+    const gid = groupId.trim();
+    const pending = get().chatByGroup[gid]?.chatWindowPending;
+    if (!pending || (requestId !== undefined && pending.requestId !== requestId)) return;
+    beginGroupRequestEpoch(chatWindowRequestEpochByGroup, gid);
+    stopChatWindowRead(gid);
+    set(
+      (state) =>
+        buildChatBucketPatch(state, gid, { chatWindowPending: null, isChatWindowLoading: false }) ??
+        state,
+    );
+  };
 
   return {
     refreshGroups: async () => {
@@ -490,11 +526,14 @@ export function createGroupStoreAsyncActions(
 
           const code = String(show.error?.code || "").trim();
           if (code === "group_not_found") {
+            settleChatWindowPending(gid);
+            beginGroupRequestEpoch(chatWindowAfterRequestEpochByGroup, gid);
             groupViewCache.delete(gid);
             set((state) => ({
               ...(buildChatBucketPatch(state, gid, {
                 events: [],
                 chatWindow: null,
+                chatWindowPending: null,
                 hasMoreHistory: false,
                 hasLoadedTail: true,
                 isLoadingHistory: false,
@@ -719,58 +758,134 @@ export function createGroupStoreAsyncActions(
       }
     },
 
-    openChatWindow: async (groupId: string, centerEventId: string) => {
+    openChatWindow: async (groupId, centerEventId, options) => {
       const gid = String(groupId || "").trim();
       const eid = String(centerEventId || "").trim();
       if (!gid || !eid) return false;
-      useUIStore.getState().setGroupWorkView(gid, "messages");
-      const epoch = beginGroupRequestEpoch(chatWindowRequestEpochByGroup, gid);
+      const mode = options?.mode ?? "peek";
+      const restore = options?.restore;
+      const go = mode === "go" && !restore;
+      const requestId = beginGroupRequestEpoch(chatWindowRequestEpochByGroup, gid);
+      stopChatWindowRead(gid);
+      revealMessageConversation(gid, go);
+      selectMessageUrlGroup(gid);
 
-      set(
-        (state) =>
-          buildChatBucketPatch(state, gid, {
-            isChatWindowLoading: true,
-            chatWindow: {
-              groupId: gid,
-              centerEventId: eid,
-              centerIndex: 0,
-              events: [],
-              hasMoreBefore: false,
-              hasMoreAfter: false,
-            },
-          }) ?? state,
-      );
-      try {
-        const resp = await api.fetchMessageWindow(gid, eid, { before: 30, after: 30 });
-        // A newer request took over; what it shows is not this one's failure.
-        if (!isLatestGroupRequestEpoch(chatWindowRequestEpochByGroup, gid, epoch)) return true;
-        if (!resp.ok) {
-          recordMessageJumpFailure(gid, eid, resp.error.httpStatus, resp.error.code);
-          set((state) => buildChatBucketPatch(state, gid, { chatWindow: null }) ?? state);
-          return false;
-        }
-
-        const events = projectFetchedChatEvents(resp.result.events || []);
+      const canLandLocally = () =>
+        go && !!get().chatByGroup[gid]?.events.some((event) => isVisibleChatEvent(event, eid));
+      const pending: ChatWindowPending = {
+        requestId,
+        centerEventId: eid,
+        mode,
+        restore,
+        local: canLandLocally(),
+      };
+      const updatePending = (value: ChatWindowPending) =>
         set(
           (state) =>
             buildChatBucketPatch(state, gid, {
-              chatWindow: {
-                groupId: gid,
-                centerEventId: resp.result.center_id,
-                centerIndex: resp.result.center_index,
-                events,
-                hasMoreBefore: !!resp.result.has_more_before,
-                hasMoreAfter: !!resp.result.has_more_after,
-              },
+              chatWindowPending: value,
+              isChatWindowLoading: !value.local,
             }) ?? state,
         );
-        return true;
-      } finally {
-        if (isLatestGroupRequestEpoch(chatWindowRequestEpochByGroup, gid, epoch)) {
-          set((state) => buildChatBucketPatch(state, gid, { isChatWindowLoading: false }) ?? state);
+      updatePending(pending);
+      if (pending.local) return true;
+
+      const stillPending = () =>
+        get().chatByGroup[gid]?.chatWindowPending?.requestId === requestId &&
+        isLatestGroupRequestEpoch(chatWindowRequestEpochByGroup, gid, requestId);
+      if (!stillPending()) return true;
+      const controller = new AbortController();
+      chatWindowReaders.set(gid, controller);
+      const cancelled = new Promise<api.ApiResponse<never>>((resolve) => {
+        controller.signal.addEventListener("abort", () => resolve(abortedResponse()), {
+          once: true,
+        });
+      });
+      const deadline = window.setTimeout(() => controller.abort(), CHAT_WINDOW_TIMEOUT_MS);
+      const waitingNotice = {
+        message: i18n.t("chat:loadingContext"),
+        durationMs: CHAT_WINDOW_TIMEOUT_MS,
+      };
+      const waitHint = window.setTimeout(() => {
+        const ui = useUIStore.getState();
+        if (stillPending() && get().selectedGroupId === gid && !ui.notice)
+          ui.showNotice(waitingNotice);
+      }, CHAT_WINDOW_NOTICE_DELAY_MS);
+      try {
+        const read = api
+          .fetchMessageWindow(gid, eid, { before: 30, after: 30, signal: controller.signal })
+          .catch(
+            (): api.ApiResponse<never> => ({
+              ok: false,
+              error: { code: "NETWORK_ERROR", message: "Message window request failed" },
+            }),
+          );
+        const response = await Promise.race([read, cancelled]);
+        if (!stillPending()) return true;
+        // A live delivery can succeed even when the now-unneeded window request failed.
+        if (canLandLocally()) {
+          updatePending({ ...pending, local: true });
+          return true;
         }
+        if (
+          response.ok &&
+          response.result?.center_id === eid &&
+          Array.isArray(response.result.events)
+        ) {
+          const events = projectFetchedChatEvents(response.result.events);
+          const centerIndex = events.findIndex((event) => isVisibleChatEvent(event, eid));
+          if (centerIndex >= 0) {
+            if (go) {
+              const ui = useUIStore.getState();
+              ui.setChatFilter(gid, "all");
+              ui.setChatSenderFilter(gid, []);
+            }
+            beginGroupRequestEpoch(chatWindowAfterRequestEpochByGroup, gid);
+            showMessageWindowInUrl(gid, eid);
+            set(
+              (state) =>
+                buildChatBucketPatch(state, gid, {
+                  chatWindowPending: null,
+                  isChatWindowLoading: false,
+                  chatWindow: {
+                    groupId: gid,
+                    centerEventId: eid,
+                    centerIndex,
+                    events,
+                    hasMoreBefore: !!response.result.has_more_before,
+                    hasMoreAfter: !!response.result.has_more_after,
+                    mode,
+                    restore,
+                    highlight: !restore,
+                    landing: requestId,
+                  },
+                }) ?? state,
+            );
+            return true;
+          }
+        }
+        recordMessageJumpFailure(
+          gid,
+          eid,
+          response.ok ? undefined : response.error.httpStatus,
+          controller.signal.aborted
+            ? "timeout"
+            : response.ok
+              ? "unrenderable_center"
+              : response.error.code,
+        );
+        settleChatWindowPending(gid, requestId);
+        return false;
+      } finally {
+        window.clearTimeout(deadline);
+        window.clearTimeout(waitHint);
+        const ui = useUIStore.getState();
+        if (ui.notice === waitingNotice) ui.dismissNotice();
+        if (chatWindowReaders.get(gid) === controller) chatWindowReaders.delete(gid);
       }
     },
+
+    settleChatWindowPending,
 
     loadMoreChatWindowAfter: async (groupId: string) => {
       const gid = String(groupId || "").trim();
@@ -778,10 +893,10 @@ export function createGroupStoreAsyncActions(
       const tailId = String(original?.events.at(-1)?.id || "").trim();
       if (!gid || !original || !original.hasMoreAfter || original.isLoadingAfter || !tailId) return;
       const centerId = original.centerEventId;
-      const epoch = beginGroupRequestEpoch(chatWindowRequestEpochByGroup, gid);
+      const epoch = beginGroupRequestEpoch(chatWindowAfterRequestEpochByGroup, gid);
       const currentWindow = (state: GroupState) => {
         const current = state.chatByGroup[gid]?.chatWindow;
-        return isLatestGroupRequestEpoch(chatWindowRequestEpochByGroup, gid, epoch) &&
+        return isLatestGroupRequestEpoch(chatWindowAfterRequestEpochByGroup, gid, epoch) &&
           current?.centerEventId === centerId &&
           current.events.at(-1)?.id === tailId
           ? current
@@ -848,14 +963,16 @@ export function createGroupStoreAsyncActions(
       }
     },
 
-    closeChatWindow: (groupId?: string) =>
+    closeChatWindow: (groupId?: string) => {
+      const gid = String(groupId || get().selectedGroupId || "").trim();
+      settleChatWindowPending(gid);
+      beginGroupRequestEpoch(chatWindowAfterRequestEpochByGroup, gid);
       set((state) => {
-        const gid = String(groupId || state.selectedGroupId || "").trim();
-        beginGroupRequestEpoch(chatWindowRequestEpochByGroup, gid);
         return (
           buildChatBucketPatch(state, gid, { chatWindow: null, isChatWindowLoading: false }) ??
           state
         );
-      }),
+      });
+    },
   };
 }

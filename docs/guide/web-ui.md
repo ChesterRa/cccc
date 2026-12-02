@@ -324,7 +324,10 @@ filter by name, path or sender, followed by **Recently closed**. Several tabs cl
 come back together, from that list or from the **Undo** notice that follows for eight seconds.
 Closing the last tab leaves the desktop panel open with **Recently closed** available inside it.
 If **Files** or **Presentation** is open in the right column, it takes that space again.
-Focus the tab strip and use the left and right arrow keys to select open tabs. Right-click a tab
+Focus the tab strip and use the left and right arrow keys to select open tabs. While an
+attachment tab is shown on desktop, the arrow keys and a sideways drag on a fitted image also move
+to the neighbouring tab without focusing the strip; content that uses the arrow keys itself, such
+as an enlarged image, a video, a PDF or a web page, keeps them. Right-click a tab
 for **Close**, **Close others**, **Close tabs to the right** and **Close all**. **All** also offers
 **Close others** and **Close all**. Delete closes the selected tab.
 
@@ -471,15 +474,26 @@ where the column has room for it, or follows the message's time on touch screens
 narrower column. **Back to filtered conversation** restores the filters and returns to the
 place you were reading.
 
-Opening a message from a notification, a link or search shows it in the live conversation when it
-is already loaded and no filter is on; new messages keep arriving as usual. Otherwise **Viewing a
-message** shows it with the messages around it. Either way it opens just below the header and is
-held there briefly as the view settles, unless you scroll first; on a phone the Group list stays
-closed. Scrolling down past the end, or **Load newer messages**, loads the messages that follow,
-and scrolling on from the newest returns to the live conversation when no filter is on. Earlier
-messages cannot be loaded in that view. **Return to latest** at the top leaves it at any time, and
-the floating **Back to latest** button, when shown, also leaves it. With a filter on, the top
-button reads **Back to filtered conversation**, and both return to the filtered conversation.
+Opening a message from a notification, a link, the resource panel or a forwarded message's source
+brings its Group's conversation forward and leaves what you were reading in place until the message
+can be shown; it also closes search. A message already loaded opens in the live conversation: where
+you are when the view shows it, such as **All**, or **User-related** for a message to you, and
+otherwise in **All**, with any sender choice or task conversation left. A message not loaded yet is
+read together with the messages around it, and **Loading nearby messages…** appears if that takes a
+moment. If it arrives meanwhile, it opens in the live conversation; otherwise those messages open in
+**All** with the filter tabs in reach, and a note at the top says when earlier messages are not
+loaded there. Scrolling down past the end, or **Load newer messages**, loads the messages that
+follow, scrolling on from the newest returns to the live conversation, the floating **Back to
+latest** button leaves those messages, also in a read-only view, and choosing a filter opens that view. Either way the message
+opens just below the header and is held there briefly as the view settles, unless you scroll first;
+on a phone the Group list stays closed. If the message cannot be opened, or takes longer than 10
+seconds, the view stays as it was and a notice says so.
+
+**Show in chat** and **View message** open the message with the messages around it under **Viewing
+a message** and keep the view you came from: **Return to latest**, or **Back to filtered
+conversation** when a filter or a task's conversation is on, returns to it. A search result opens the
+same way while search stays open, and leaving search returns to the place you were reading when you
+opened it. If the message cannot be opened, the view stays as it was and a notice says so.
 
 Message search shows the current Group name and sender display names. Enter or **Search** submits the keywords; changing a filter reruns the submitted query. Typing new keywords does not change existing highlights or pagination until you submit again. Initial guidance, loading, no matches and failed requests are separate states. **Open** returns to the message context; reply and copying the event ID remain available.
 
@@ -1379,7 +1393,11 @@ Close the preview to return to the original tab and its reading or playback posi
 
 Use the previous and next buttons to browse the previewable attachments in the same message in
 order. On a wide screen the buttons flank the preview. On a narrow screen they sit beneath it.
-The left and right arrow keys also work when focus is on the preview's controls. Within a PDF
+The left and right arrow keys also work when focus is on the preview's controls. Dragging a fitted
+image sideways, with the mouse or a finger, moves to the neighbouring attachment too: the image
+follows, then slides over, and at the first or last one it gives a little and springs back. On a
+touch screen, a sideways swipe elsewhere on the preview also steps. With **Motion** off under
+Appearance, or the system's reduced-motion setting, the step happens without the slide. Within a PDF
 or HTML frame, use the viewer's own controls. On desktop, **Open in a resource tab** opens
 the attachment shown in the preview in a resource tab.
 

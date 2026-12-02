@@ -11,7 +11,6 @@ const base = {
   hasLoadedTail: true,
   hasMoreHistory: true,
   isLoadingHistory: false,
-  isChatWindowLoading: false,
 };
 
 describe("resolveChatListHistoryState", () => {
@@ -33,10 +32,10 @@ describe("resolveChatListHistoryState", () => {
     ).toEqual({ isLoadingHistory: true, hasMoreHistory: true, isFilteredEmpty: false });
   });
 
-  it("keeps centered chat windows bounded to their own loading state", () => {
+  it("keeps an open window settled while the live conversation loads history", () => {
     expect(
-      resolveChatListHistoryState({ ...base, inChatWindow: true, isChatWindowLoading: true }),
-    ).toEqual({ isLoadingHistory: true, hasMoreHistory: false, isFilteredEmpty: false });
+      resolveChatListHistoryState({ ...base, inChatWindow: true, isLoadingHistory: true }),
+    ).toEqual({ isLoadingHistory: false, hasMoreHistory: false, isFilteredEmpty: false });
   });
 
   it("settles an exhausted filtered history as a real empty result", () => {

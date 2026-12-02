@@ -6,6 +6,8 @@ import { useRef, useEffect, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GroupMeta } from "../types";
 import { apiJson } from "../services/api/base";
+import type { ChatWindowOptions } from "../stores/groupStoreCore";
+import { selectMessageUrlGroup } from "../stores/chatMessageNavigation";
 import { useUIStore } from "../stores/useUIStore";
 import {
   isPushWorker,
@@ -35,7 +37,11 @@ interface UseDeepLinkOptions {
   /** Set active tab */
   setActiveTab: (tab: string) => void;
   /** Open chat window for an event */
-  openChatWindow: (groupId: string, eventId: string) => Promise<unknown>;
+  openChatWindow: (
+    groupId: string,
+    eventId: string,
+    options: ChatWindowOptions,
+  ) => Promise<boolean>;
   /** Show error message */
   showError: (msg: string) => void;
 }
@@ -112,21 +118,15 @@ export function useDeepLink({
       const request = ++messageRequestRef.current;
       const finishTrace = startMessageWindowRequest(groupId, eventId);
       void (async () => {
-        let opened: unknown;
+        let opened: boolean;
         try {
-          opened = await openChatWindow(groupId, eventId);
+          opened = await openChatWindow(groupId, eventId, { mode: "go" });
         } catch {
           opened = false;
         }
         finishTrace?.(opened === false ? "failed" : "resolved");
         if (opened !== false || messageRequestRef.current !== request) return;
-        const params = new URLSearchParams(window.location.search);
-        if (
-          selectedGroupRef.current !== groupId ||
-          params.get("group") !== groupId ||
-          params.get("event") !== eventId
-        )
-          return;
+        if (selectedGroupRef.current !== groupId) return;
         const notice = {
           message: t("notifications.messageUnavailable"),
           actionLabel: t("notifications.retryMessage"),
@@ -179,11 +179,10 @@ export function useDeepLink({
       return;
     }
 
-    setActiveTab("chat");
     if (eid) {
       beginMessageJumpNavigation(gid, eid);
       openTarget(gid, eid);
-    }
+    } else setActiveTab("chat");
     deepLinkRef.current = null;
     setUrlLookupGroup(null);
   }, [
@@ -203,12 +202,7 @@ export function useDeepLink({
     if (!urlParsedRef.current || deepLinkRef.current) return;
     const gid = String(selectedGroupId || "").trim();
     if (!gid || !groups.some((group) => group.group_id === gid)) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("group") === gid) return;
-    url.searchParams.set("group", gid);
-    url.searchParams.delete("event");
-    url.searchParams.delete("tab");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    selectMessageUrlGroup(gid);
   }, [groups, selectedGroupId]);
 
   const navigateToMessage = useCallback(
@@ -219,16 +213,8 @@ export function useDeepLink({
       beginMessageJumpNavigation(gid, eid);
       // On a phone the Group list is a drawer over the chat, which the message must not hide.
       useUIStore.getState().setSidebarOpen(false);
-      // Update URL
-      const url = new URL(window.location.href);
-      url.searchParams.set("group", gid);
-      url.searchParams.set("event", eid);
-      url.searchParams.set("tab", "chat");
-      window.history.replaceState({}, "", url.pathname + "?" + url.searchParams.toString());
-
       // If we're already in the target group, jump immediately
       if (selectedGroupRef.current === gid) {
-        setActiveTab("chat");
         openTarget(gid, eid);
         deepLinkRef.current = null;
         setUrlLookupGroup(null);
@@ -240,7 +226,7 @@ export function useDeepLink({
       setUrlLookupGroup(gid);
       setSelectedGroupId(gid);
     },
-    [clearJumpNotice, setActiveTab, openTarget, setSelectedGroupId],
+    [clearJumpNotice, openTarget, setSelectedGroupId],
   );
 
   retryMessageRef.current = (groupId, eventId) => {

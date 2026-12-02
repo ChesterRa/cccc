@@ -63,10 +63,11 @@ const VIDEO_CONTROLS_PX = 72;
 
 /**
  * Whether a touch belongs to the content rather than to stepping: something it can pan sideways
- * (a zoomed image, a wide code block) or a video's own controls.
+ * (a zoomed image, a wide code block), a video's own controls, or an image whose own drag steps.
  */
 function touchOwnedByContent(target: EventTarget | null, root: HTMLElement, y: number): boolean {
   for (let node = target instanceof Element ? target : null; node; node = node.parentElement) {
+    if (node.hasAttribute("data-graphic-step-drag")) return true;
     if (
       node instanceof HTMLVideoElement &&
       y > node.getBoundingClientRect().bottom - VIDEO_CONTROLS_PX

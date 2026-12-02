@@ -81,7 +81,7 @@ it.each(["", "event=message&"])(
     });
     expect(selected).toBe("b");
     expect(error).not.toHaveBeenCalled();
-    if (event) expect(message).toHaveBeenCalledWith("b", "message");
+    if (event) expect(message).toHaveBeenCalledWith("b", "message", { mode: "go" });
     else expect(message).not.toHaveBeenCalled();
   },
 );
@@ -117,7 +117,7 @@ it("keeps a message link until it is applied, then follows manual Group selectio
     parse();
     root.render(<Probe loaded />);
   });
-  expect(message).toHaveBeenCalledExactlyOnceWith("b", "message");
+  expect(message).toHaveBeenCalledExactlyOnceWith("b", "message", { mode: "go" });
   expect(new URLSearchParams(location.search).get("event")).toBe("message");
 
   setWorkspaceDirty(Symbol("unsaved editor"), true);
@@ -211,17 +211,21 @@ it("opens a worker notification without discarding unsaved work", async () => {
 
   await act(async () => pushMessage(container, data));
   await act(async () => finishWorkspaceNavigation(true));
-  expect(message).toHaveBeenCalledExactlyOnceWith("a", "message-1");
+  expect(message).toHaveBeenCalledExactlyOnceWith("a", "message-1", { mode: "go" });
   expect(useUIStore.getState().sidebarOpen).toBe(false);
-  expect(new URLSearchParams(location.search).get("event")).toBe("message-1");
+  expect(new URLSearchParams(location.search).has("event")).toBe(false);
   expect(error).not.toHaveBeenCalled();
 });
 
 it("offers a manual retry when opening a notification's message fails", async () => {
   const container = new EventTarget();
   Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: container });
-  window.history.replaceState({}, "", "/?group=a");
-  const message = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  window.history.replaceState({}, "", "/?group=a&event=old");
+  let finish!: (opened: boolean) => void;
+  const message = vi
+    .fn()
+    .mockReturnValueOnce(new Promise<boolean>((resolve) => (finish = resolve)))
+    .mockResolvedValueOnce(true);
   function Probe() {
     const [id, setId] = useState("a");
     useDeepLink({
@@ -240,12 +244,15 @@ it("offers a manual retry when opening a notification's message fails", async ()
   await act(async () => {
     pushMessage(container, { type: "cccc:push:open", v: 1, group_id: "a", event_id: "message-1" });
   });
+  expect(new URLSearchParams(location.search).get("event")).toBe("old");
+  await act(async () => finish(false));
+  expect(new URLSearchParams(location.search).get("event")).toBe("old");
   const notice = useUIStore.getState().notice;
   expect(notice?.message).toBe("notifications.messageUnavailable");
   expect(notice?.actionLabel).toBe("notifications.retryMessage");
   await act(async () => notice?.onAction?.());
   expect(message).toHaveBeenCalledTimes(2);
-  expect(message).toHaveBeenLastCalledWith("a", "message-1");
+  expect(message).toHaveBeenLastCalledWith("a", "message-1", { mode: "go" });
 });
 
 it("does not report an old failure after a newer notification takes over", async () => {
@@ -365,7 +372,7 @@ it("closes the phone's Group list when a notification opens a message in an open
   await act(async () =>
     pushMessage(container, { type: "cccc:push:open", v: 1, group_id: "a", event_id: "m-1" }),
   );
-  expect(message).toHaveBeenCalledExactlyOnceWith("a", "m-1");
+  expect(message).toHaveBeenCalledExactlyOnceWith("a", "m-1", { mode: "go" });
   expect(useUIStore.getState().sidebarOpen).toBe(false);
 });
 
@@ -446,7 +453,7 @@ it("keeps a notification until an earlier navigation confirmation is resolved", 
   expect(useWorkspaceNavigation.getState().pending).not.toBeNull();
   expect(useWorkspaceNavigation.getState().pending).not.toBe(previous);
   await act(async () => finishWorkspaceNavigation(true));
-  expect(message).toHaveBeenCalledExactlyOnceWith("a", "message-3");
+  expect(message).toHaveBeenCalledExactlyOnceWith("a", "message-3", { mode: "go" });
 });
 
 it("loads a notification's group when the page has not loaded its initial list yet", async () => {
@@ -480,7 +487,7 @@ it("loads a notification's group when the page has not loaded its initial list y
     cache: "no-store",
     signal: expect.any(AbortSignal),
   });
-  expect(message).toHaveBeenCalledExactlyOnceWith("b", "message");
+  expect(message).toHaveBeenCalledExactlyOnceWith("b", "message", { mode: "go" });
   expect(error).not.toHaveBeenCalled();
 });
 
@@ -528,7 +535,7 @@ it.each(["worker", "URL"])(
       signal: expect.any(AbortSignal),
     });
     expect(error).not.toHaveBeenCalled();
-    expect(message).toHaveBeenCalledExactlyOnceWith("b", "message");
+    expect(message).toHaveBeenCalledExactlyOnceWith("b", "message", { mode: "go" });
   },
 );
 
@@ -559,7 +566,7 @@ it("refreshes the list for an ordinary message link to a newly visible Group", a
   await act(async () => open("b", "message"));
   expect(apiJson).toHaveBeenCalledOnce();
   expect(error).not.toHaveBeenCalled();
-  expect(message).toHaveBeenCalledExactlyOnceWith("b", "message");
+  expect(message).toHaveBeenCalledExactlyOnceWith("b", "message", { mode: "go" });
 });
 
 it.each([
@@ -667,7 +674,7 @@ it("waits for the page's first group list before resolving a URL target", async 
   await act(async () => root.render(<Probe list={groups} loaded />));
   expect(apiJson).not.toHaveBeenCalled();
   expect(error).not.toHaveBeenCalled();
-  expect(message).toHaveBeenCalledExactlyOnceWith("b", "message");
+  expect(message).toHaveBeenCalledExactlyOnceWith("b", "message", { mode: "go" });
 });
 
 it("reports a URL target missing from a loaded list that is empty", async () => {
@@ -755,7 +762,7 @@ it("acts on a click that reaches the page late, but not on a stale or older one"
   // Half a minute past the worker's own deadline, as when the page or browser was slow to
   // respond after the click: still taken.
   await open("b", Date.now() - 30000);
-  expect(message).toHaveBeenLastCalledWith("b", "in-b");
+  expect(message).toHaveBeenLastCalledWith("b", "in-b", { mode: "go" });
   // Over a minute past it: ignored.
   await open("c", Date.now() - 61000);
   // Older than the click already taken: ignored.
@@ -802,7 +809,7 @@ it("does not replace a newer group list with an older empty response", async () 
   expect(setGroups).not.toHaveBeenCalled();
   expect(error).not.toHaveBeenCalled();
   await act(async () => root.render(<Probe list={latest} />));
-  expect(message).toHaveBeenCalledExactlyOnceWith("a", "message");
+  expect(message).toHaveBeenCalledExactlyOnceWith("a", "message", { mode: "go" });
 });
 
 it("reports a stalled notification lookup instead of waiting indefinitely", async () => {
@@ -947,7 +954,7 @@ it("lets a new notification supersede an unresolved URL lookup", async () => {
   await act(async () =>
     pushMessage(container, { type: "cccc:push:open", v: 1, group_id: "b", event_id: "newer" }),
   );
-  expect(message).toHaveBeenCalledExactlyOnceWith("b", "newer");
+  expect(message).toHaveBeenCalledExactlyOnceWith("b", "newer", { mode: "go" });
   await act(async () => finishOld({ ok: true, result: { groups: [] } }));
   expect(error).not.toHaveBeenCalled();
   expect(message).toHaveBeenCalledTimes(1);
@@ -984,7 +991,7 @@ it("lets a new same-Group message link supersede an unresolved URL lookup", asyn
     open("a", "newer");
     finishOld({ ok: true, result: { groups } });
   });
-  expect(message).toHaveBeenCalledExactlyOnceWith("a", "newer");
+  expect(message).toHaveBeenCalledExactlyOnceWith("a", "newer", { mode: "go" });
   expect(error).not.toHaveBeenCalled();
 });
 
@@ -1016,5 +1023,5 @@ it("uses the current group when a pending navigation is confirmed", async () => 
   );
   await act(async () => forceSelect("b"));
   await act(async () => finishWorkspaceNavigation(true));
-  expect(message).toHaveBeenCalledExactlyOnceWith("a", "message");
+  expect(message).toHaveBeenCalledExactlyOnceWith("a", "message", { mode: "go" });
 });

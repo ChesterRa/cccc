@@ -32,7 +32,12 @@ function makeStorage() {
 
 const localStorageMock = makeStorage();
 vi.stubGlobal("localStorage", localStorageMock);
-vi.stubGlobal("window", { setTimeout, clearTimeout });
+vi.stubGlobal("window", {
+  setTimeout,
+  clearTimeout,
+  location: { href: "http://localhost/" },
+  history: { state: null, replaceState: vi.fn() },
+});
 
 let useGroupStore: typeof import("../../src/stores/useGroupStore").useGroupStore;
 let useComposerStore: typeof import("../../src/stores/useComposerStore").useComposerStore;

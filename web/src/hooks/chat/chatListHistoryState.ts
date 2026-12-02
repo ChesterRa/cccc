@@ -10,17 +10,14 @@ export function resolveChatListHistoryState(input: {
   hasLoadedTail: boolean;
   hasMoreHistory: boolean;
   isLoadingHistory: boolean;
-  isChatWindowLoading: boolean;
 }): { isLoadingHistory: boolean; hasMoreHistory: boolean; isFilteredEmpty: boolean } {
   if (!input.selectedGroupId) {
     return { isLoadingHistory: false, hasMoreHistory: false, isFilteredEmpty: false };
   }
+  // A window opens with its messages loaded. While another message is on its way it stays as
+  // it is, and reading forward shows its own progress at the end.
   if (input.inChatWindow) {
-    return {
-      isLoadingHistory: input.isChatWindowLoading,
-      hasMoreHistory: false,
-      isFilteredEmpty: false,
-    };
+    return { isLoadingHistory: false, hasMoreHistory: false, isFilteredEmpty: false };
   }
   const isFilteredEmpty =
     input.hasLoadedTail &&

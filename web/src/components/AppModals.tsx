@@ -1367,12 +1367,13 @@ export function AppModals({
       const gid = String(selectedGroupId || "").trim();
       const eid = String(eventId || "").trim();
       if (!gid || !eid) return;
-      setActiveTab("chat");
-      setChatMobileSurface(gid, "messages");
-      setPresentationViewer(null);
-      await openChatWindow(gid, eid);
+      if (
+        !(await openChatWindow(gid, eid, { mode: "go" })) &&
+        useGroupStore.getState().selectedGroupId === gid
+      )
+        showError(t("chat:notifications.messageUnavailable"));
     },
-    [openChatWindow, selectedGroupId, setActiveTab, setChatMobileSurface, setPresentationViewer],
+    [openChatWindow, selectedGroupId, showError, t],
   );
 
   const handleReplyToPresentationMessage = useCallback(
@@ -1380,22 +1381,11 @@ export function AppModals({
       const gid = String(selectedGroupId || "").trim();
       const eid = String(event.id || "").trim();
       if (!gid || !eid) return;
-      setActiveTab("chat");
-      setChatMobileSurface(gid, "messages");
+      const opening = handleOpenPresentationMessageContext(eid);
       onStartReply(event);
-      setPresentationViewer(null);
-      await openChatWindow(gid, eid);
-      window.setTimeout(() => composerRef.current?.focus(), 0);
+      await opening;
     },
-    [
-      composerRef,
-      onStartReply,
-      openChatWindow,
-      selectedGroupId,
-      setActiveTab,
-      setChatMobileSurface,
-      setPresentationViewer,
-    ],
+    [handleOpenPresentationMessageContext, onStartReply, selectedGroupId],
   );
 
   return (

@@ -49,7 +49,7 @@ export async function fetchOlderMessages(groupId: string, beforeEventId: string,
 export async function fetchMessageWindow(
   groupId: string,
   centerEventId: string,
-  opts?: { before?: number; after?: number },
+  opts?: { before?: number; after?: number; signal?: AbortSignal },
 ) {
   const params = new URLSearchParams({
     kind: "chat",
@@ -66,7 +66,10 @@ export async function fetchMessageWindow(
     has_more_before: boolean;
     has_more_after: boolean;
     count: number;
-  }>(`/api/v1/groups/${encodeURIComponent(groupId)}/ledger/window?${params.toString()}`);
+  }>(
+    `/api/v1/groups/${encodeURIComponent(groupId)}/ledger/window?${params.toString()}`,
+    opts?.signal ? { signal: opts.signal } : undefined,
+  );
 }
 
 export async function searchChatMessages(

@@ -10,10 +10,10 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 afterEach(() => window.history.replaceState({}, "", "/"));
 
-// A message that cannot be loaded leaves the view where it was: the reader is told, and the
-// address stops naming the message, as it does when its view is left.
+// A message that cannot be loaded leaves the old window's address available for returning.
 it("reports a message it could not open and keeps the address in step with the view", async () => {
   useGroupStore.setState({ groups: [{ group_id: "g" }] as never, selectedGroupId: "g" });
+  window.history.replaceState({}, "", "/?group=g&event=shown");
   const showError = vi.fn();
   let finishLate: (opened: boolean) => void = () => undefined;
   const openChatWindow = vi.fn((_groupId: string, eventId: string) =>
@@ -58,25 +58,23 @@ it("reports a message it could not open and keeps the address in step with the v
     // Let the opening settle, as it does before a person looks again.
     const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-    await act(async () => actions!.openSourceMessage("g", "shown"));
-    await settle();
     expect(event()).toBe("shown");
-    expect(showError).not.toHaveBeenCalled();
 
     await act(async () => actions!.openSourceMessage("g", "missing"));
     await settle();
-    expect(openChatWindow).toHaveBeenLastCalledWith("g", "missing");
+    expect(openChatWindow).toHaveBeenLastCalledWith("g", "missing", { mode: "go" });
     expect(showError).toHaveBeenCalledWith("chat:messageWindowFailed");
-    expect(event()).toBeNull();
+    expect(event()).toBe("shown");
 
     // A failure that arrives after the reader moved to another Group says nothing there.
     showError.mockClear();
-    await act(async () => actions!.openSourceMessage("g", "late"));
+    await act(async () => actions!.openSourceMessage("g", "late", "peek"));
+    expect(openChatWindow).toHaveBeenLastCalledWith("g", "late", { mode: "peek" });
     await act(async () => useGroupStore.setState({ selectedGroupId: "other" }));
     await act(async () => finishLate(false));
     await settle();
     expect(showError).not.toHaveBeenCalled();
-    expect(event()).toBe("late");
+    expect(event()).toBe("shown");
   } finally {
     await act(async () => root.unmount());
   }

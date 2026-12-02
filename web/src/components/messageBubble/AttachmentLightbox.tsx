@@ -124,6 +124,14 @@ export function AttachmentLightbox({
         actionsTarget={actions}
         onBlankClick={resource.media === "image" ? close : undefined}
         onImageStep={sequence ? step : undefined}
+        imageStepEdges={
+          sequence
+            ? {
+                previous: sequence.previous ? resourceKey(sequence.previous.resource) : undefined,
+                next: sequence.next ? resourceKey(sequence.next.resource) : undefined,
+              }
+            : undefined
+        }
         toggleButtonClassName={dialogIconKey}
         toggleIconClassName="h-[18px] w-[18px]"
       />

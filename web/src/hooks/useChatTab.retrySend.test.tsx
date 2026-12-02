@@ -236,9 +236,32 @@ it.each(["ordinary chat", "another task"])(
   },
 );
 
+// A context window shows once its messages are read; until then the task's view stays.
+const unrelatedWindow = () =>
+  vi
+    .mocked(api.fetchMessageWindow)
+    .mockResolvedValue({
+      ok: true,
+      result: {
+        center_id: "unrelated-event",
+        center_index: 0,
+        events: [
+          {
+            id: "unrelated-event",
+            kind: "chat.message",
+            by: "peer",
+            group_id: "g-a",
+            ts: "2026-01-01T00:00:00Z",
+            data: { text: "elsewhere", to: ["user"] },
+          },
+        ],
+        has_more_before: false,
+        has_more_after: false,
+      },
+    } as Awaited<ReturnType<typeof api.fetchMessageWindow>>);
+
 it("takes back an untouched prefix when a message's context window covers the task's view", async () => {
-  // The window's read stays pending: the window is on screen while it loads.
-  vi.mocked(api.fetchMessageWindow).mockReturnValue(new Promise(() => {}));
+  unrelatedWindow();
   vi.mocked(api.sendMessage).mockImplementation(acceptedText("from the window"));
   await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
   expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
@@ -256,8 +279,61 @@ it("takes back an untouched prefix when a message's context window covers the ta
   expect(useComposerStore.getState().composerText).toBe("taskViewPrefill");
 });
 
+// The send closes only the window it was sent from: a message asked for meanwhile, or the same
+// message opened again, belongs to that later request.
+it("leaves a message asked for during a send from a window to its own request", async () => {
+  unrelatedWindow();
+  await act(async () => {
+    await useGroupStore.getState().openChatWindow("g-a", "unrelated-event");
+  });
+  const opened = useGroupStore.getState().chatByGroup["g-a"]?.chatWindow;
+  expect(opened?.landing).toBeTypeOf("number");
+  const sendThrough = async (during: () => void) => {
+    let finish!: (response: unknown) => void;
+    vi.mocked(api.sendMessage).mockImplementationOnce(
+      (...args: unknown[]) =>
+        new Promise((resolve) => {
+          finish = () => resolve(acceptedText(String(args[1]))(...args));
+        }) as ReturnType<typeof api.sendMessage>,
+    );
+    await act(async () => useComposerStore.getState().setComposerText("from the window"));
+    let sending!: Promise<void>;
+    await act(async () => {
+      sending = chat.sendMessage();
+    });
+    await act(async () => during());
+    await act(async () => {
+      finish(undefined);
+      await sending;
+    });
+  };
+  const bucket = () => useGroupStore.getState().chatByGroup["g-a"]!;
+
+  await sendThrough(() =>
+    useGroupStore.setState((state) => ({
+      chatByGroup: {
+        ...state.chatByGroup,
+        "g-a": {
+          ...state.chatByGroup["g-a"]!,
+          chatWindowPending: { requestId: 99, centerEventId: "later", mode: "go", local: false },
+        },
+      },
+    })),
+  );
+  expect(bucket().chatWindow?.centerEventId).toBe("unrelated-event");
+  expect(bucket().chatWindowPending?.requestId).toBe(99);
+
+  await act(async () => useGroupStore.getState().settleChatWindowPending("g-a"));
+  await sendThrough(() =>
+    useGroupStore
+      .getState()
+      .setChatWindow({ ...opened!, landing: (opened!.landing ?? 0) + 50 }, "g-a"),
+  );
+  expect(bucket().chatWindow?.landing).toBe((opened!.landing ?? 0) + 50);
+});
+
 it("keeps an edited draft when a message's context window covers the task's view", async () => {
-  vi.mocked(api.fetchMessageWindow).mockReturnValue(new Promise(() => {}));
+  unrelatedWindow();
   await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
   await act(async () => useComposerStore.getState().setComposerText("taskViewPrefill and more"));
   await act(async () => {

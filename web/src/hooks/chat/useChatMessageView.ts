@@ -36,7 +36,13 @@ type ChatEmptyState = "ready" | "hydrating" | "business_empty" | "filtered_empty
 
 export function useChatMessageView(input: {
   selectedGroupId: string;
-  liveJump: { groupId: string; eventId: string; requestId: number } | null;
+  liveJump: {
+    groupId: string;
+    eventId: string;
+    requestId: number;
+    filter: ReturnType<typeof getChatSession>["chatFilter"];
+    highlight?: false;
+  } | null;
   events: LedgerEvent[];
   streamingEvents: LedgerEvent[];
   outboxEntries: Pick<OutboxEntry, "localId" | "event">[];
@@ -49,7 +55,6 @@ export function useChatMessageView(input: {
   hasLoadedTail: boolean;
   hasMoreHistory: boolean;
   isLoadingHistory: boolean;
-  isChatWindowLoading: boolean;
   groupDoc: GroupDoc | null;
   groupContext: unknown;
   groupSettings: unknown;
@@ -81,17 +86,20 @@ export function useChatMessageView(input: {
     projection ? EMPTY_SENDERS : senders,
   );
   const conversationEvents = senders.length === 0 ? input.events : senderHistory.events;
+  // A jump lands in All, or in User-related when that view shows the message.
   const liveJump =
     !inChatWindow &&
     input.liveJump?.groupId === input.selectedGroupId &&
-    input.chatFilter === "all" &&
+    input.liveJump.filter === input.chatFilter &&
+    (input.chatFilter === "all" || input.chatFilter === "user") &&
     !senders.length &&
     !taskId
       ? input.liveJump
       : null;
+  // Each landing opens its own window, also on the message the window already shows.
   const viewKey =
     inChatWindow && input.chatWindow
-      ? `${input.selectedGroupId}:window:${input.chatWindow.centerEventId}`
+      ? `${input.selectedGroupId}:window:${input.chatWindow.centerEventId}${input.chatWindow.landing !== undefined ? `:${input.chatWindow.landing}` : ""}`
       : taskId
         ? `${input.selectedGroupId}:task:${taskId}`
         : `${input.selectedGroupId}:live:${input.chatFilter}:${JSON.stringify(senders)}${liveJump ? `:jump:${liveJump.requestId}` : ""}`;
@@ -218,7 +226,6 @@ export function useChatMessageView(input: {
     hasLoadedTail: senders.length === 0 ? input.hasLoadedTail : senderHistory.loaded,
     hasMoreHistory: senders.length === 0 ? input.hasMoreHistory : senderHistory.hasMore,
     isLoadingHistory: senders.length === 0 ? input.isLoadingHistory : senderHistory.loading,
-    isChatWindowLoading: input.isChatWindowLoading,
   });
   const effectiveIsLoadingHistory = task.active
     ? task.loading
@@ -282,12 +289,16 @@ export function useChatMessageView(input: {
     // A jump opens at the reading top, never at another view's saved place.
     chatInitialScrollAnchorOffsetPx: liveJump ? undefined : initialScroll.anchorOffsetPx,
     chatInitialScrollOffsetPx: initialScroll.scrollOffsetPx,
-    chatInitialScrollHighlight: !!liveJump || initialScroll.highlight === true,
+    chatInitialScrollHighlight: liveJump
+      ? liveJump.highlight !== false
+      : initialScroll.highlight === true,
     liveJumpActive: !!liveJump,
     chatWindowProps:
       inChatWindow && input.chatWindow
         ? {
             centerEventId: input.chatWindow.centerEventId,
+            mode: input.chatWindow.mode ?? "peek",
+            landing: input.chatWindow.landing,
             hasMoreBefore: input.chatWindow.hasMoreBefore,
             hasMoreAfter: input.chatWindow.hasMoreAfter,
             isLoadingAfter: input.chatWindow.isLoadingAfter === true,
@@ -295,7 +306,8 @@ export function useChatMessageView(input: {
           }
         : null,
     chatInitialScrollTargetId: centerEventId,
-    chatHighlightEventId: centerEventId,
+    // A window put back as it was, as on leaving search, does not flash its message again.
+    chatHighlightEventId: input.chatWindow?.highlight === false ? undefined : centerEventId,
     effectiveIsLoadingHistory,
     effectiveHasMoreHistory,
     chatEmptyState: emptyState,
