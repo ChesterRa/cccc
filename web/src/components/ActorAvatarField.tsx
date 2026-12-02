@@ -213,7 +213,7 @@ export function ActorAvatarField({
   ];
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-actor-choice-panel>
       {effectiveLabel ? (
         <label className="block text-xs font-medium mb-2 text-[var(--color-text-muted)]">
           {effectiveLabel}
@@ -262,11 +262,12 @@ export function ActorAvatarField({
           ) : null}
         </div>
 
-        <div className="min-w-0 flex-1 space-y-2.5">
+        <div className="min-w-0 flex-1 space-y-2.5" data-avatar-options>
           <div
             role="group"
             aria-label={t("avatarTitle")}
             className="grid grid-cols-3 gap-1.5 max-w-xs"
+            data-actor-choice-row
           >
             {modeButtons.map((option) => {
               const choice = modeChoiceProps(activeMode === option.id);
@@ -289,7 +290,7 @@ export function ActorAvatarField({
           </div>
 
           {activeMode === "initials" ? (
-            <div className="space-y-2">
+            <div className="space-y-2" data-avatar-details>
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor={initialsInputId} className="sr-only">
                   {t("avatarInitialsLabel")}
@@ -366,7 +367,7 @@ export function ActorAvatarField({
           ) : null}
 
           {activeMode === "image" ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2" data-avatar-details>
               <Button
                 type="button"
                 size="sm"

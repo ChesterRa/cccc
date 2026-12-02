@@ -187,7 +187,6 @@ describe("settings pages on the kit", () => {
       render(
         <SettingsNavigation
           groupId="g1"
-          groupTitle="cccc"
           scope="group"
           scopeRootUrl=""
           globalEnabled={globalEnabled}

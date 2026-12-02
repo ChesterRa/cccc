@@ -23,12 +23,13 @@ export function RuntimeCategoryPicker({
   const unavailable = (choice: RuntimeCategory) =>
     !canSwitch && choice !== current && (choice === "native" || current === "native");
   return (
-    <div>
+    <div data-actor-choice-panel>
       <div className="mb-2 text-xs font-medium text-[var(--color-text-muted)]">
         {t("runtimeSwitch.category")}
       </div>
       <div
         className={`grid gap-1.5 ${choices.length === 2 ? "grid-cols-2" : "grid-cols-3"}`}
+        data-actor-choice-row
         role="group"
         aria-label={t("runtimeSwitch.category")}
       >
@@ -44,7 +45,7 @@ export function RuntimeCategoryPicker({
               title={reason || (unavailable(choice) ? t("runtimeSwitch.notAdmin") : undefined)}
               onClick={() => onChange(choice)}
             >
-              {t(`runtimeSwitch.${choice}`)}
+              <span>{t(`runtimeSwitch.${choice}`)}</span>
             </button>
           );
         })}

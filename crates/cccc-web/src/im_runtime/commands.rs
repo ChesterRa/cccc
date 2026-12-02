@@ -570,7 +570,7 @@ fn unauthorized_plain_text(home: &HomeLayout, group_id: &str, platform: &str) ->
     )
 }
 
-fn help_text(platform: &str, allow_chat_management: bool) -> String {
+pub(super) fn help_text(platform: &str, allow_chat_management: bool) -> String {
     let subscribe = if platform.eq_ignore_ascii_case("weixin") {
         ""
     } else {

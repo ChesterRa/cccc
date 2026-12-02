@@ -618,10 +618,15 @@ export function SettingsModal({
 
   if (!isOpen) return null;
 
+  // A document still loading for the previously selected group must not name this one.
+  const ownGroupDoc =
+    groupDoc && String(groupDoc.group_id || "") === String(groupId || "") ? groupDoc : null;
+  const groupTitle = String(ownGroupDoc?.title || "").trim();
+
   const scopeRootUrl = (() => {
-    if (!groupDoc || String(groupDoc.group_id || "") !== String(groupId || "")) return "";
-    const scopes = Array.isArray(groupDoc.scopes) ? groupDoc.scopes : [];
-    const activeKey = String(groupDoc.active_scope_key || "");
+    if (!ownGroupDoc) return "";
+    const scopes = Array.isArray(ownGroupDoc.scopes) ? ownGroupDoc.scopes : [];
+    const activeKey = String(ownGroupDoc.active_scope_key || "");
     const active = scopes.find(
       (s) => String(s?.scope_key || "") === activeKey && String(s?.url || "").trim(),
     );
@@ -636,8 +641,16 @@ export function SettingsModal({
       titleId="settings-modal-title"
       surface="solid"
       title={
-        <h2 className="truncate text-lg font-semibold text-[var(--color-text-primary)]">
+        // Group settings name their group, wrapped in full, so two similar names stay
+        // distinguishable on a phone; the scope switch below only says which scope.
+        <h2
+          className="text-lg font-semibold text-[var(--color-text-primary)] [overflow-wrap:anywhere]"
+          data-settings-title
+        >
           {t("title")}
+          {scope === "group" && groupTitle ? (
+            <span className="font-normal text-[var(--color-text-secondary)]"> · {groupTitle}</span>
+          ) : null}
         </h2>
       }
       closeAriaLabel={t("closeAriaLabel")}
@@ -647,7 +660,6 @@ export function SettingsModal({
       <div className="min-h-0 flex-1 flex flex-col sm:flex-row overflow-hidden">
         <SettingsNavigation
           groupId={groupId}
-          groupTitle={groupDoc?.title}
           scope={scope}
           scopeRootUrl={scopeRootUrl}
           globalEnabled={globalScopeEnabled}

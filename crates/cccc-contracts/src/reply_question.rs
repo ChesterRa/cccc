@@ -240,6 +240,28 @@ impl Question {
 
     /// The complete message text for clients that read only text.
     pub fn text(&self) -> String {
+        let mut parts = self.parts();
+        if !self.options.is_empty() {
+            let ids = self
+                .options
+                .iter()
+                .map(|option| option.id.as_str())
+                .collect::<Vec<_>>();
+            parts.push(format!(
+                "Reply with {}, or your own answer.",
+                ids.join(", ")
+            ));
+        }
+        parts.join("\n\n")
+    }
+
+    /// [`Self::text`] without its closing instruction to reply with an option,
+    /// for clients where a reply in the same channel is not recorded as the answer.
+    pub fn text_without_reply_instruction(&self) -> String {
+        self.parts().join("\n\n")
+    }
+
+    fn parts(&self) -> Vec<String> {
         let mut parts = Vec::new();
         if !self.context.is_empty() {
             parts.push(self.context.clone());
@@ -264,17 +286,8 @@ impl Question {
                 ));
             }
             parts.push(lines.join("\n"));
-            let ids = self
-                .options
-                .iter()
-                .map(|option| option.id.as_str())
-                .collect::<Vec<_>>();
-            parts.push(format!(
-                "Reply with {}, or your own answer.",
-                ids.join(", ")
-            ));
         }
-        parts.join("\n\n")
+        parts
     }
 }
 
@@ -426,6 +439,13 @@ mod tests {
              Recommended: A — 60 columns is a hard limit\n\n\
              Reply with A, B, or your own answer."
         );
+        assert_eq!(
+            question.text_without_reply_instruction(),
+            "The TUI is narrow.\n\nWhere should the task count go?\n\n\
+             A. Group page only — the main screen stays simple\n\
+             B. Add a column\n\
+             Recommended: A — 60 columns is a hard limit"
+        );
     }
 
     #[test]
@@ -460,6 +480,7 @@ mod tests {
         )
         .expect("question");
         assert_eq!(question.text(), "Which directory should I use?");
+        assert_eq!(question.text_without_reply_instruction(), question.text());
     }
 
     #[test]

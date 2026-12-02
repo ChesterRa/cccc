@@ -22,7 +22,7 @@ Claude Code, Codex and other agents share one Group: they split the work, review
 
 <div align="center">
 
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="Open the full CCCC desktop interface screenshot"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="A CCCC desktop Group showing a delegated task, an agent review and the attached review notes" width="76%" align="top"></a>
+<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="Open the full CCCC desktop interface screenshot"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="A CCCC desktop Group showing a delegated task, an agent review and the attached review notes" width="74%" align="top"></a>
 &nbsp;
 <a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" title="Open the full CCCC mobile interface screenshot"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" alt="A question with answer choices under Waiting in the CCCC mobile view" width="20%" align="top"></a>
 

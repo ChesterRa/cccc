@@ -163,20 +163,7 @@ impl MattermostInbound {
         .await
         {
             InboundDecision::Reply(reply) => {
-                // Mattermost intercepts bare slash commands; show the @Bot prefix in help.
-                let mut reply = reply;
-                for command in [
-                    "/subscribe",
-                    "/unsubscribe",
-                    "/send",
-                    "/pause",
-                    "/resume",
-                    "/verbose",
-                    "/status",
-                    "/help",
-                ] {
-                    reply = reply.replace(command, &format!("@{} {command}", self.api.username));
-                }
+                let reply = with_bot_mention(&reply, &self.api.username);
                 // The decision may have changed authorization; remember it before feedback to prevent control-command replay.
                 self.remember(post_id);
                 self.api.post(chat_id, thread_id, &reply, &[]).await?;
@@ -325,6 +312,25 @@ fn eligible_post(post: &Value, bot_id: &str) -> bool {
         && post["delete_at"].as_i64().unwrap_or(0) == 0
 }
 
+/// Mattermost intercepts bare slash commands, so a reply names each command after the bot mention.
+fn with_bot_mention(reply: &str, username: &str) -> String {
+    let mut reply = reply.to_owned();
+    for command in [
+        "/subscribe",
+        "/unsubscribe",
+        "/send",
+        "/pause",
+        "/resume",
+        "/verbose",
+        "/relay",
+        "/status",
+        "/help",
+    ] {
+        reply = reply.replace(command, &format!("@{username} {command}"));
+    }
+    reply
+}
+
 fn mention_remainder<'a>(raw: &'a str, username: &str) -> Option<&'a str> {
     let rest = raw.strip_prefix(&format!("@{username}"))?;
     if rest
@@ -427,6 +433,17 @@ mod tests {
     // Non-ASCII filenames are intentional fixtures for attachment metadata preservation.
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn replies_name_every_chat_command_after_the_bot_mention() {
+        let help = with_bot_mention(
+            &super::super::commands::help_text(PLATFORM, true),
+            "cccc_bot",
+        );
+        assert!(help.contains("@cccc_bot /relay"), "{help}");
+        // No command is left bare for Mattermost to intercept.
+        assert!(!help.replace("@cccc_bot /", "").contains('/'), "{help}");
+    }
 
     #[tokio::test]
     async fn remembered_posts_are_bounded_and_scoped_to_one_worker() {

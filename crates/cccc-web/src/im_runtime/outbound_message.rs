@@ -1,5 +1,10 @@
 use cccc_contracts::Event;
+use cccc_contracts::reply_question::{self, Stored};
 use serde_json::Value;
+
+/// A reply in an IM chat reaches CCCC as an ordinary message, never as the
+/// answer to a question, so a question tells the reader where to answer it.
+const ANSWER_IN_WEB: &str = "Answer in CCCC Web under Waiting for you.";
 
 pub(super) fn outbound_text(event: &Event, markdown_bold: bool) -> Option<String> {
     let text = event_text(event)?;
@@ -13,6 +18,15 @@ pub(super) fn outbound_text(event: &Event, markdown_bold: bool) -> Option<String
 
 fn event_text(event: &Event) -> Option<String> {
     if event.kind != "system.notify" {
+        // Only a question eligible for Waiting for you points there.
+        if cccc_core::user_requests::is_request(event)
+            && let Stored::Valid(question) = reply_question::stored(&event.data)
+        {
+            return Some(format!(
+                "{}\n\n{ANSWER_IN_WEB}",
+                question.text_without_reply_instruction()
+            ));
+        }
         return event
             .data
             .get("text")
@@ -80,6 +94,105 @@ mod tests {
                 Some("**actor-id**\n\nresult")
             );
         }
+    }
+
+    fn question_message(question: &reply_question::Question, text: &str) -> Event {
+        let mut event = message(Some(json!("Agent")));
+        event.data.insert("text".into(), json!(text));
+        event.data.insert("to".into(), json!(["user"]));
+        event
+            .data
+            .insert("message_mode".into(), json!("request_reply"));
+        event.data.insert(
+            "question".into(),
+            serde_json::to_value(question).expect("question json"),
+        );
+        event
+    }
+
+    fn choice() -> reply_question::Question {
+        reply_question::Question::from_request(
+            &json!({
+                "v": 1,
+                "prompt": "Release now?",
+                "options": [{"label": "Ship it", "consequence": "Tag now."}, {"label": "Wait"}],
+                "recommended": {"option_id": "A", "reason": "Tests pass."}
+            }),
+            "The build finished.",
+        )
+        .expect("choice question")
+    }
+
+    #[test]
+    fn a_choice_points_to_the_web_instead_of_asking_for_a_reply_here() {
+        let question = choice();
+        assert_eq!(
+            outbound_text(&question_message(&question, &question.text()), true).as_deref(),
+            Some(
+                "**Agent**\n\nThe build finished.\n\nRelease now?\n\n\
+                 A. Ship it — Tag now.\nB. Wait\nRecommended: A — Tests pass.\n\n\
+                 Answer in CCCC Web under Waiting for you."
+            )
+        );
+    }
+
+    #[test]
+    fn a_free_answer_question_also_points_to_the_web() {
+        let question = reply_question::Question::from_request(
+            &json!({"v": 1, "prompt": "Which directory should I use?"}),
+            "",
+        )
+        .expect("free answer question");
+        assert_eq!(
+            outbound_text(&question_message(&question, &question.text()), false).as_deref(),
+            Some(
+                "Agent\n\nWhich directory should I use?\n\nAnswer in CCCC Web under Waiting for you."
+            )
+        );
+    }
+
+    #[test]
+    fn requests_without_a_readable_question_keep_their_text() {
+        let question = choice();
+        // Text that no longer matches its question is shown as stored.
+        let altered = format!("{} Edited.", question.text());
+        let mismatched = question_message(&question, &altered);
+        // A request for a reply in the user's own words carries no question.
+        let mut plain_request = message(Some(json!("Agent")));
+        plain_request
+            .data
+            .insert("text".into(), json!("Reply with A, B, or your own answer."));
+        plain_request
+            .data
+            .insert("message_mode".into(), json!("request_reply"));
+        // A question that does not parse is also left alone.
+        let mut unreadable = question_message(&question, &question.text());
+        unreadable
+            .data
+            .insert("question".into(), json!({"v": 1, "options": "broken"}));
+        // A well-formed question that is not a request, such as an imported
+        // record sent as an ordinary message, is not under Waiting for you.
+        let mut not_a_request = question_message(&question, &question.text());
+        not_a_request
+            .data
+            .insert("message_mode".into(), json!("send"));
+
+        assert_eq!(
+            outbound_text(&mismatched, false).as_deref(),
+            Some(format!("Agent\n\n{altered}").as_str())
+        );
+        assert_eq!(
+            outbound_text(&not_a_request, false).as_deref(),
+            Some(format!("Agent\n\n{}", question.text()).as_str())
+        );
+        assert_eq!(
+            outbound_text(&plain_request, false).as_deref(),
+            Some("Agent\n\nReply with A, B, or your own answer.")
+        );
+        assert_eq!(
+            outbound_text(&unreadable, false).as_deref(),
+            Some(format!("Agent\n\n{}", question.text()).as_str())
+        );
     }
 
     #[test]

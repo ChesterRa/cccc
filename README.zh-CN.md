@@ -22,7 +22,7 @@ Claude Code、Codex 等智能体在同一个工作组里分工、互相审查，
 
 <div align="center">
 
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="打开完整的 CCCC 桌面界面截图"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="CCCC 桌面工作组里的任务委派、成员复核和评审附件" width="76%" align="top"></a>
+<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="打开完整的 CCCC 桌面界面截图"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="CCCC 桌面工作组里的任务委派、成员复核和评审附件" width="74%" align="top"></a>
 &nbsp;
 <a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" title="打开完整的 CCCC 移动端界面截图"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" alt="CCCC 手机界面的待答问题和可选答案" width="20%" align="top"></a>
 

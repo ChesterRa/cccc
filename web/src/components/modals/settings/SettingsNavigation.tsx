@@ -10,7 +10,6 @@ interface SettingsTabOption {
 
 interface SettingsNavigationProps {
   groupId?: string;
-  groupTitle?: string;
   scope: SettingsScope;
   scopeRootUrl: string;
   globalEnabled: boolean;
@@ -22,7 +21,6 @@ interface SettingsNavigationProps {
 
 export function SettingsNavigation({
   groupId,
-  groupTitle,
   scope,
   scopeRootUrl,
   globalEnabled,
@@ -147,15 +145,7 @@ export function SettingsNavigation({
                 disabled={!groupId}
                 className={`${mobileScopeButtonClass(scope === "group")} disabled:opacity-40`}
               >
-                <span className="min-w-0 truncate">
-                  {t("navigation.thisGroup")}
-                  {groupTitle ? (
-                    <span className="font-normal text-[var(--color-text-secondary)]">
-                      {" "}
-                      · {groupTitle}
-                    </span>
-                  ) : null}
-                </span>
+                <span className="min-w-0 truncate">{t("navigation.thisGroup")}</span>
               </button>
 
               <button

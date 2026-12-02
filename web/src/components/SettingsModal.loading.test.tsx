@@ -8,7 +8,7 @@ import type { IMBridgeTab } from "./modals/settings/IMBridgeTab";
 import { writeSettingsLastLocation } from "./modals/settings/settingsLastLocation";
 import { useModalStore } from "../stores";
 import * as api from "../services/api";
-import type { WeixinLoginStatus } from "../types";
+import type { GroupDoc, WeixinLoginStatus } from "../types";
 
 const developer = vi.hoisted(() => ({ props: null as ComponentProps<typeof DeveloperTab> | null }));
 vi.mock("./modals/settings/DeveloperTab", () => ({
@@ -310,6 +310,54 @@ describe("settings read ownership", () => {
     await tab("guidance");
     await tab("im");
     expect(api.startIMBridge).not.toHaveBeenCalled();
+  });
+  it("names the selected group in the title, never a document for another group", async () => {
+    const renderWith = async (groupDoc: GroupDoc | null) =>
+      act(async () =>
+        root.render(
+          <SettingsModal
+            codexVoice={
+              {} as import("../features/codexVoice/useCodexVoiceShell").CodexVoiceShellState
+            }
+            isOpen
+            onClose={() => {}}
+            settings={null}
+            onUpdateSettings={async () => {}}
+            busy={false}
+            isDark={false}
+            groupId="g1"
+            groupDoc={groupDoc}
+          />,
+        ),
+      );
+    const title = () => host.querySelector("[data-settings-title]")?.textContent;
+    await renderWith({ group_id: "g1", title: " Checkout Production " } as GroupDoc);
+    expect(title()).toBe("title · Checkout Production");
+    // The phone scope switch says only which scope; the title carries the name.
+    const scopeKeys = [...host.querySelectorAll("[data-settings-scope-switch] button")];
+    expect(scopeKeys.map((key) => key.textContent)).not.toContain(
+      "navigation.thisGroup · Checkout Production",
+    );
+    // Instance settings are not about one group.
+    const instanceKey = host.querySelectorAll<HTMLButtonElement>(
+      "[data-settings-nav] [data-settings-scope-switch] button",
+    )[1];
+    expect(instanceKey.disabled).toBe(false);
+    await act(async () => instanceKey.click());
+    expect(title()).toBe("title");
+    await act(async () =>
+      host
+        .querySelectorAll<HTMLButtonElement>(
+          "[data-settings-nav] [data-settings-scope-switch] button",
+        )[0]
+        .click(),
+    );
+    expect(title()).toBe("title · Checkout Production");
+    // Right after a switch the document can still be the previous group's.
+    await renderWith({ group_id: "g0", title: "Checkout Staging" } as GroupDoc);
+    expect(title()).toBe("title");
+    await renderWith(null);
+    expect(title()).toBe("title");
   });
   it("translates the lazy settings tab fallback through common:loading", async () => {
     await act(async () => root.render(<SettingsTabFallback />));

@@ -22,7 +22,7 @@ Claude Code や Codex などのエージェントがひとつのグループで�
 
 <div align="center">
 
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="CCCC デスクトップ画面の全体画像を開く"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="デスクトップの CCCC グループに表示されたタスクの依頼、エージェント同士のレビュー、添付のレビュー資料" width="76%" align="top"></a>
+<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="CCCC デスクトップ画面の全体画像を開く"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="デスクトップの CCCC グループに表示されたタスクの依頼、エージェント同士のレビュー、添付のレビュー資料" width="74%" align="top"></a>
 &nbsp;
 <a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" title="CCCC モバイル画面の全体画像を開く"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" alt="モバイル版 CCCC の回答待ちの質問と選択肢" width="20%" align="top"></a>
 

@@ -1150,7 +1150,7 @@
   },
   "imBridge": {
     "title": "IMブリッジ",
-    "description": "このグループを Telegram、Slack、Discord、Mattermost、Feishu/Lark、DingTalk、または WeCom に接続します。",
+    "description": "このグループをチャットアプリに接続します。",
     "running": "稼働中",
     "stopped": "停止中",
     "platform": "プラットフォーム",
@@ -1255,8 +1255,8 @@
     "expiresIn": "{{seconds}}秒で期限切れ",
     "revoke": "取り消し",
     "requestKey": "キーを申請",
-    "requestHint": "手順1: IMチャットで /subscribe を送信して一時キーを取得します。手順2: リクエストが下の「保留中のリクエスト」に表示されるので「承認」を押します（またはキーを Bind に貼り付けて手動バインド）。フォアマンが稼働中なら、キーを渡して代行バインドを依頼できます。",
-    "requestCopied": "/subscribe をコピーしました。IMチャットでキーを申請し、「保留中のリクエスト」から承認してください（またはキーで手動バインド）。",
+    "requestHint": "{{guide}}一時キーを使って「{{bind}}」から手動で登録したり、稼働中のフォアマンに登録を依頼したりできます。",
+    "requestCopied": "/subscribe をコピーしました。{{instructions}}",
     "bind": "バインド",
     "bindKey": "キー",
     "bindPlaceholder": "バインドキーを貼り付け",
@@ -1272,7 +1272,7 @@
     "relayAllDescription": "エージェント同士のメッセージも含む",
     "relayUserOnlyDescription": "あなた宛てと全員宛てのメッセージ",
     "chatManagement": "チャットのコマンドでブリッジ設定を変更できるようにする",
-    "chatManagementHint": "公開チャンネルではオフにしてください。オフにすると、チャットでは /verbose、/relay、/pause、/resume、/unsubscribe を使えなくなり、これらの設定は CCCC で変更します。",
+    "chatManagementHint": "公開チャンネルではオフにしてください。オフにすると、チャットでは <command>/verbose</command>、<command>/relay</command>、<command>/pause</command>、<command>/resume</command>、<command>/unsubscribe</command> を使えなくなり、これらの設定は CCCC で変更します。",
     "chatManagementSaveFailed": "この設定を保存できませんでした。",
     "pause": "一時停止",
     "resume": "再開",
@@ -1281,9 +1281,10 @@
     "pauseFailed": "このチャットを一時停止または再開できませんでした。",
     "setupGuide": "IM ブリッジを使用するには：",
     "setupStep1": "IM プラットフォームでボットを作成する",
-    "setupStep2": "トークンを環境変数として設定します。",
+    "setupStep2": "上の欄に認証情報と接続情報を入力します",
     "setupStep3": "設定を保存してブリッジを開始します",
-    "setupStep4": "IM チャットで /subscribe を送信してメッセージを受信します"
+    "setupStep4": "チャットで {{command}} を送信し、「{{pending}}」で「{{approve}}」を選びます。",
+    "mattermostSetupStep4": "チャットで {{command}} を送信し、「{{pending}}」で「{{approve}}」を選びます。@Bot はボットのユーザー名に置き換えます。"
   },
   "transcript": {
     "title": "ターミナルログ",

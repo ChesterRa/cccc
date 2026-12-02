@@ -1150,7 +1150,7 @@
   },
   "imBridge": {
     "title": "IM Bridge",
-    "description": "Connect this group to Telegram, Slack, Discord, Mattermost, Feishu/Lark, DingTalk, or WeCom.",
+    "description": "Connect this Group to a chat app.",
     "running": "Running",
     "stopped": "Stopped",
     "platform": "Platform",
@@ -1255,8 +1255,8 @@
     "expiresIn": "expires in {{seconds}}s",
     "revoke": "Revoke",
     "requestKey": "Request Key",
-    "requestHint": "Step 1: In your IM chat, send /subscribe to request a temporary key. Step 2: the request will appear below in Pending Requests; click Approve (or paste the key in Bind). If foreman is online, you can forward the key and ask foreman to bind it for you.",
-    "requestCopied": "Copied /subscribe. Send it in your IM chat to request a key, then approve it from Pending Requests (or bind by key).",
+    "requestHint": "{{guide}} You can also use {{bind}} with the temporary key or ask the Foreman to bind it if they are online.",
+    "requestCopied": "Copied /subscribe. {{instructions}}",
     "bind": "Bind",
     "bindKey": "Key",
     "bindPlaceholder": "Paste bind key",
@@ -1272,7 +1272,7 @@
     "relayAllDescription": "Includes messages between agents",
     "relayUserOnlyDescription": "Messages for you and the whole group",
     "chatManagement": "Allow bridge settings commands in chats",
-    "chatManagementHint": "Turn this off for public channels. Chats then can't use /verbose, /relay, /pause, /resume or /unsubscribe; change those settings in CCCC.",
+    "chatManagementHint": "Turn this off for public channels. Chats then can't use <command>/verbose</command>, <command>/relay</command>, <command>/pause</command>, <command>/resume</command> or <command>/unsubscribe</command>. Change those settings in CCCC.",
     "chatManagementSaveFailed": "Couldn't save this setting.",
     "pause": "Pause",
     "resume": "Resume",
@@ -1281,9 +1281,10 @@
     "pauseFailed": "Couldn't pause or resume this chat.",
     "setupGuide": "To use IM Bridge:",
     "setupStep1": "Create a bot on your IM platform",
-    "setupStep2": "Set the token(s) as environment variable(s)",
+    "setupStep2": "Fill in the credentials and connection details shown above",
     "setupStep3": "Save the config and start the bridge",
-    "setupStep4": "In your IM chat, send /subscribe to receive messages"
+    "setupStep4": "Send {{command}} in the chat, then choose {{approve}} under {{pending}}.",
+    "mattermostSetupStep4": "Send {{command}} in the chat, then choose {{approve}} under {{pending}}. Use the bot's username in place of @Bot."
   },
   "transcript": {
     "title": "Terminal transcript",

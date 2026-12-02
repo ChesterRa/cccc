@@ -272,3 +272,64 @@
     font-size: 0.875rem;
   }
 }
+
+@media (max-width: 639px) {
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-actor-choice-panel] {
+    container: actor-choice / inline-size;
+  }
+
+  /* The phone keeps equal keys where their labels fit. A longer label takes
+     its natural width and can move a key to the next row. */
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-actor-choice-row] {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-actor-choice-row] > [data-mode-choice] {
+    flex: 1;
+    min-width: min-content;
+    padding-inline: 0.375rem;
+  }
+
+  /* Give the choices the full row if the preview leaves too little space. */
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-avatar-options] {
+    flex-basis: max-content;
+  }
+
+  /* Opening the initials editor or upload controls keeps the choices in place. */
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-avatar-details] {
+    contain: inline-size;
+  }
+
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    [data-avatar-options]
+    [data-actor-choice-row]
+    > button {
+    min-width: max-content;
+  }
+
+  @container actor-choice (max-width: 16rem) {
+    :root[data-ui-style="lcd"] [data-lcd-scope] [data-actor-choice-row] > [data-mode-choice] {
+      gap: 0;
+      padding-inline: 0.125rem;
+    }
+
+    /* Keep the status dot beside a two-line label when the form is very narrow. */
+    :root[data-ui-style="lcd"] [data-lcd-scope] [data-runtime-category] {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    :root[data-ui-style="lcd"]
+      [data-lcd-scope]
+      [data-actor-choice-row]
+      > [data-mode-choice]::before {
+      flex: none;
+      width: 0.5rem;
+      height: 0.5rem;
+      margin-right: 0.125rem;
+    }
+  }
+}

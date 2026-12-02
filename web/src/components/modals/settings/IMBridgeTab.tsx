@@ -197,6 +197,14 @@ export function IMBridgeTab({
   const weixinHasCustomAdvanced = !!String(imWeixinAccountId || "").trim();
   const bridgeCanStart = canStartIMBridge(imPlatform, weixinLoggedIn);
   const usesAutomaticAuthorization = imPlatform === "weixin";
+  const subscriptionGuide = (platform: string) => {
+    const mattermost = platform === "mattermost";
+    return t(mattermost ? "imBridge.mattermostSetupStep4" : "imBridge.setupStep4", {
+      command: mattermost ? "@Bot /subscribe" : "/subscribe",
+      pending: t("imBridge.pendingRequests"),
+      approve: t("imBridge.approve"),
+    });
+  };
   const getBotTokenLabel = () => {
     switch (imPlatform) {
       case "telegram":
@@ -1189,31 +1197,14 @@ export function IMBridgeTab({
                         onClick={async () => {
                           setAuthError("");
                           setPendingError("");
-                          try {
-                            const ok = await copyTextToClipboard("/subscribe");
-                            if (ok) {
-                              setAuthInfo(
-                                t(
-                                  "imBridge.requestCopied",
-                                  "Copied /subscribe. Send it in your IM chat to request a key, then approve it from Pending Requests (or bind by key).",
-                                ),
-                              );
-                            } else {
-                              setAuthInfo(
-                                t(
-                                  "imBridge.requestHint",
-                                  "Step 1: In your IM chat, send /subscribe to request a temporary key. Step 2: the request will appear below in Pending Requests; click Approve (or paste the key in Bind). If foreman is online, you can forward the key and ask foreman to bind it for you.",
-                                ),
-                              );
-                            }
-                          } catch {
-                            setAuthInfo(
-                              t(
-                                "imBridge.requestHint",
-                                "Step 1: In your IM chat, send /subscribe to request a temporary key. Step 2: the request will appear below in Pending Requests; click Approve (or paste the key in Bind). If foreman is online, you can forward the key and ask foreman to bind it for you.",
-                              ),
-                            );
-                          }
+                          const copied = await copyTextToClipboard("/subscribe");
+                          const instructions = t("imBridge.requestHint", {
+                            guide: subscriptionGuide(imStatus.platform || imPlatform),
+                            bind: t("imBridge.bind"),
+                          });
+                          setAuthInfo(
+                            copied ? t("imBridge.requestCopied", { instructions }) : instructions,
+                          );
                         }}
                         className={compactSecondaryButtonClass}
                       >
@@ -1251,10 +1242,11 @@ export function IMBridgeTab({
                     {t("imBridge.chatManagement", "Allow bridge settings commands in chats")}
                   </p>
                   <p className="mt-0.5 text-xs leading-5 text-[var(--color-text-muted)]">
-                    {t(
-                      "imBridge.chatManagementHint",
-                      "Turn this off for public channels. Chats then can't use /verbose, /relay, /pause, /resume or /unsubscribe; change those settings in CCCC.",
-                    )}
+                    <Trans
+                      t={t}
+                      i18nKey="imBridge.chatManagementHint"
+                      components={{ command: <code className="whitespace-nowrap" /> }}
+                    />
                   </p>
                 </div>
                 <SettingsSwitch
@@ -1465,7 +1457,7 @@ export function IMBridgeTab({
                     <li>{t("imBridge.setupStep1")}</li>
                     <li>{t("imBridge.setupStep2")}</li>
                     <li>{t("imBridge.setupStep3")}</li>
-                    <li>{t("imBridge.setupStep4")}</li>
+                    <li>{subscriptionGuide(imPlatform)}</li>
                   </>
                 )}
               </ol>
