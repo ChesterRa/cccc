@@ -3,7 +3,7 @@ use super::operation::{
     Policy::{Read, Write},
 };
 use cccc_contracts::{ActorRole, DaemonRequest, Event};
-use cccc_core::context::{ContextDoc, ContextStore, SyncMode};
+use cccc_core::context::{ContextDoc, ContextStore, ContextSyncResult, SyncMode};
 use cccc_core::ledger;
 use cccc_core::{GroupDoc, HomeLayout, SELF_EVOLUTION_CAPABILITY_ID, actors};
 use serde_json::{Map, Value, json};
@@ -140,6 +140,12 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let review_every =
         (!dry_run && role == Some(ActorRole::Foreman) && operations.iter().any(is_task_operation))
             .then_some(TEAM_REVIEW_EVERY_FINISHED_TASKS);
+    let track_rules = !dry_run
+        && operations.iter().any(|operation| {
+            operation.get("op").and_then(Value::as_str) == Some("coordination.brief.update")
+                && operation.contains_key("constraints")
+        });
+    let mut rules_before = None;
     let mut denied = None;
     let mut finished_sources = std::collections::BTreeSet::new();
     let holder_ids: std::collections::BTreeSet<String> = group
@@ -159,6 +165,9 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 review_every,
             },
             |document, operation| {
+                if track_rules {
+                    rules_before.get_or_insert_with(|| team_constraints(document).cloned());
+                }
                 let name = operation.get("op").and_then(Value::as_str).unwrap_or_default();
                 if name == "task.move"
                     && operation.get("status").and_then(Value::as_str) == Some("done")
@@ -190,6 +199,12 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 OpError::io(error)
             }
         })?;
+    if let Some(before) = rules_before
+        && before.as_ref() != team_constraints(&result.context)
+    {
+        // The rules are already committed even if appending the event fails.
+        super::team_rules::changed(home, &group_id);
+    }
     if !result.dry_run && !result.changes.is_empty() {
         let mut event = Event::new("context.sync", &group_id);
         event.by = by.clone();
@@ -210,6 +225,10 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         "version": result.version,
     });
     if !result.dry_run {
+        let task_revisions = committed_task_revisions(&operations, &result);
+        if !task_revisions.is_empty() {
+            response["task_revisions"] = Value::Object(task_revisions);
+        }
         let followup = finished_sources.into_iter().filter_map(|id| {
             let task = result.context.tasks.iter().find(|task| task.get("id").and_then(Value::as_str) == Some(id.as_str()) && task.get("status").and_then(Value::as_str) == Some("done"))?;
             let source = task.get("source").filter(|source| source.is_object())?;
@@ -225,6 +244,44 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         response["review_reminder"] = Value::String(team_review_reminder(finished));
     }
     object(response)
+}
+
+fn team_constraints(document: &ContextDoc) -> Option<&Value> {
+    document.coordination.get("brief")?.get("constraints")
+}
+
+fn committed_task_revisions(
+    operations: &[Map<String, Value>],
+    result: &ContextSyncResult,
+) -> Map<String, Value> {
+    let targets = operations
+        .iter()
+        .zip(&result.changes)
+        .filter(|(operation, _)| is_task_operation(operation))
+        .filter_map(|(operation, change)| {
+            change
+                .get("task_id")
+                .or_else(|| operation.get("task_id"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    if targets.is_empty() {
+        return Map::new();
+    }
+    result
+        .context
+        .tasks
+        .iter()
+        .filter_map(|task| {
+            let id = task.get("id").and_then(Value::as_str)?;
+            if !targets.contains(id) {
+                return None;
+            }
+            let rev = task.get("rev").and_then(Value::as_u64).unwrap_or(0);
+            Some((id.to_owned(), json!(rev)))
+        })
+        .collect()
 }
 
 fn is_task_operation(operation: &Map<String, Value>) -> bool {

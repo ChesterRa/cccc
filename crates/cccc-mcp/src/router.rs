@@ -155,9 +155,26 @@ async fn call_scoped(
     if name == "cccc_task" {
         prepare_task_arguments(home, &mut arguments)?;
     }
+    let reviewed = name == "cccc_message_send" && arguments.contains_key("reviewed_body");
+    if reviewed {
+        crate::argument_normalization::normalize_message_author(&mut arguments);
+    }
     authorize_tool(home, name, &arguments, via_capability_use)?;
     if name == "cccc_capability_use" {
         return capability_use(home, client, arguments, context).await;
+    }
+    if reviewed {
+        authorize_tool(home, "cccc_file", &arguments, via_capability_use)?;
+        crate::reviewed_body::prepare(home, client, &mut arguments).await?;
+    } else if name == "cccc_message_send"
+        && !arguments.contains_key("text")
+        && arguments.get("question").is_none_or(Value::is_null)
+        && arguments
+            .get("attachments")
+            .and_then(Value::as_array)
+            .is_none_or(|items| items.is_empty())
+    {
+        return Err("invalid_args: Supply text or reviewed_body to send a message.".into());
     }
     let message_operation = is_message_operation(name);
     let message_context = message_operation.then(|| {
@@ -255,6 +272,9 @@ async fn call_scoped(
                 Err(error) => return Err(error.into()),
             };
             let mut result = daemon(client, &op, args).await?;
+            if reviewed {
+                crate::reviewed_body::verify_receipt(&arguments, &result)?;
+            }
             if name == "cccc_actor_avatar" {
                 // The Web editor uses the full Actor. The MCP tool only needs its avatar state.
                 let actor = result.get("actor").unwrap_or(&Value::Null);

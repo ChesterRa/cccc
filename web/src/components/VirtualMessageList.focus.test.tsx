@@ -259,6 +259,22 @@ it("says at the top of a window without a banner that earlier messages are not l
   expect(host.querySelector("[data-context-truncated]")).toBeNull();
 });
 
+it("shows the end of the history and a truncated window as status words, not framed keys", async () => {
+  logHeights(1000);
+  const input = props();
+  await act(async () => root.render(<VirtualMessageList {...input} hasMoreHistory={false} />));
+  const end = host.querySelector<HTMLElement>("[data-history-end]");
+  expect(end?.textContent).toBe("noMoreMessages");
+  expect(end?.hasAttribute("data-status-label")).toBe(true);
+  expect(end?.className).not.toMatch(/glass-panel|rounded-full|shadow/);
+  await act(async () =>
+    root.render(<VirtualMessageList {...input} contextWindow contextTruncated />),
+  );
+  const truncated = host.querySelector<HTMLElement>("[data-context-truncated]");
+  expect(truncated?.hasAttribute("data-status-label")).toBe(true);
+  expect(truncated?.className).not.toMatch(/glass-panel|rounded-full|shadow/);
+});
+
 it("cancels forced bottom follow when keyboard focus enters a message", async () => {
   await act(async () => root.render(<VirtualMessageList {...props()} />));
   mocks.cancel.mockClear();

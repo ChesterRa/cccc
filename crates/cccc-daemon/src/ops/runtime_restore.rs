@@ -39,7 +39,7 @@ pub(crate) fn settle_stranded(home: &HomeLayout) -> Result<(), OpError> {
             .iter()
             .filter(|actor| !actor.external_session_id.is_empty())
         {
-            super::local_sessions::record_instruction_baseline(home, &group, actor);
+            super::local_sessions::record_notice_baselines(home, &group, actor);
         }
         // Web-hosted conversations can outlive the daemon. Establish the new
         // in-memory baseline before IPC becomes available, just as for native

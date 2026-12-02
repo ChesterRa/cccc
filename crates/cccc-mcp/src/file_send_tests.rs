@@ -1,8 +1,9 @@
-//! cccc_file_send with several paths and retry keys, through real daemon IPC.
+//! Scoped files sent through MCP, with the real daemon IPC.
 use cccc_client::DaemonClient;
 use cccc_contracts::{Actor, DaemonRequest};
 use cccc_core::{GroupStore, HomeLayout, actors};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -93,10 +94,14 @@ impl Fixture {
 
     /// The tool called by `worker` with exactly these arguments.
     async fn call(&self, arguments: Value) -> Result<Value, crate::ToolCallError> {
+        self.call_tool("cccc_file_send", arguments).await
+    }
+
+    async fn call_tool(&self, name: &str, arguments: Value) -> Result<Value, crate::ToolCallError> {
         crate::router::call_with_context(
             &self.home,
             &self.client,
-            "cccc_file_send",
+            name,
             arguments.as_object().expect("args").clone(),
             Some(crate::RequestContext {
                 native_binding: None,
@@ -138,6 +143,150 @@ impl Drop for Fixture {
 
 fn shot(root: &Path, name: &str) -> PathBuf {
     root.join(format!("shots/{name}.png"))
+}
+
+fn reviewed_body(path: &str, text: &str, key: &str) -> Value {
+    json!({
+        "to": "user", "mode": "send", "idempotency_key": key,
+        "reviewed_body": {"path": path, "sha256": format!("{:x}", Sha256::digest(text.as_bytes()))},
+    })
+}
+
+#[tokio::test]
+async fn reviewed_text_requires_a_canonical_member_as_author() {
+    let fixture = Fixture::new().await;
+    let text = "Approved text";
+    std::fs::write(fixture.root.join("approved.md"), text).expect("reviewed file");
+    for by in [" worker ", "system", "user"] {
+        let request = reviewed_body("approved.md", text, "author");
+        let mut arguments = request.as_object().expect("arguments").clone();
+        arguments.insert("group_id".into(), json!(fixture.group_id));
+        arguments.insert("by".into(), json!(by));
+        let refused = crate::reviewed_body::prepare(&fixture.home, &fixture.client, &mut arguments)
+            .await
+            .expect_err("a scoped file cannot be sent with this author");
+        assert_eq!(refused.code, "invalid_args", "{by:?}");
+        assert!(refused.message.contains("requires a local Group member"));
+        assert!(!arguments.contains_key("text"));
+    }
+    assert_eq!(fixture.messages(&fixture.group_id), 0);
+}
+
+#[tokio::test]
+async fn reviewed_text_is_recorded_unchanged_and_replays_only_the_same_send() {
+    let fixture = Fixture::new().await;
+    let text = "Approved 日本語\r\nKeep trailing space \n";
+    let path = fixture.root.join("approved.md");
+    std::fs::write(&path, text).expect("reviewed file");
+    let request = reviewed_body("approved.md", text, " reviewed ");
+    let sent = fixture
+        .call_tool("cccc_message_send", request.clone())
+        .await
+        .expect("send reviewed text");
+    let receipt = &sent["structuredContent"];
+    let id = receipt["event"]["id"].as_str().expect("event id");
+    assert_eq!(receipt["mcp_omitted_fields"]["event"], json!(["text"]));
+    let ledger_path = GroupStore::new(fixture.home.clone())
+        .expect("store")
+        .ledger_path(&fixture.group_id)
+        .expect("ledger path");
+    let event = cccc_core::ledger::read_all(&ledger_path)
+        .expect("ledger")
+        .into_iter()
+        .find(|event| event.id == id)
+        .expect("sent event");
+    assert_eq!(event.data["text"], text);
+    assert!(!event.data.contains_key("reviewed_body"));
+    assert!(!event.data.contains_key("path"));
+
+    let replayed = fixture
+        .call_tool("cccc_message_send", request.clone())
+        .await
+        .expect("replay verified message");
+    assert_eq!(replayed["structuredContent"]["event"]["id"], id);
+    assert_eq!(replayed["structuredContent"]["duplicate"], true);
+
+    let missing = fixture
+        .call_tool(
+            "cccc_message_send",
+            json!({"to":"user", "mode":"send", "idempotency_key":"reviewed"}),
+        )
+        .await
+        .expect_err("a key alone cannot replay a message");
+    assert_eq!(missing.code, "invalid_args");
+    assert!(missing.message.contains("Supply text or reviewed_body"));
+
+    let revised = text.trim_end_matches('\n');
+    std::fs::write(&path, revised).expect("change the reviewed file");
+    let mismatch = fixture
+        .call_tool("cccc_message_send", request)
+        .await
+        .expect_err("the approved digest still includes the final newline");
+    assert_eq!(mismatch.code, "reviewed_body_mismatch");
+    let conflict = fixture
+        .call_tool(
+            "cccc_message_send",
+            reviewed_body("approved.md", revised, "reviewed"),
+        )
+        .await
+        .expect_err("a new digest cannot replay the old text");
+    assert_eq!(conflict.code, "idempotency_conflict");
+    assert_eq!(conflict.details["event_id"], id);
+    assert_eq!(fixture.messages(&fixture.group_id), 1);
+}
+
+#[tokio::test]
+async fn reviewed_text_checks_the_path_input_shape_and_actual_recipient() {
+    let fixture = Fixture::new().await;
+    let outside = reviewed_body("../outside.txt", "outside", "outside");
+    assert!(
+        fixture
+            .call_tool("cccc_message_send", outside)
+            .await
+            .is_err()
+    );
+    let mut cross_group = reviewed_body("missing.md", "Reviewed text", "cross-group");
+    cross_group["dst_group_id"] = json!(fixture.group_id);
+    let refused = fixture
+        .call_tool("cccc_message_send", cross_group)
+        .await
+        .expect_err("even the same group id selects the relay route");
+    assert_eq!(refused.code, "invalid_args");
+    assert!(refused.message.contains("new local Send"));
+
+    let mut two_bodies = reviewed_body("missing.md", "Reviewed text", "two-bodies");
+    two_bodies["text"] = json!("Inline text");
+    let refused = fixture
+        .call_tool("cccc_message_send", two_bodies)
+        .await
+        .expect_err("only one body, checked before the file is read");
+    assert_eq!(refused.code, "invalid_args");
+    assert!(refused.message.contains("takes the place of text"));
+    assert_eq!(fixture.messages(&fixture.group_id), 0);
+
+    let text = "Existing different audience";
+    std::fs::write(fixture.root.join("approved.md"), text).expect("reviewed file");
+    let prior = fixture
+        .call_tool(
+            "cccc_message_send",
+            json!({"to":["lead"],"mode":"send","text":text,
+                   "idempotency_key":"peer-first","insight":"Existing message for the peer."}),
+        )
+        .await
+        .expect("ordinary message");
+    let conflict = fixture
+        .call_tool(
+            "cccc_message_send",
+            reviewed_body("approved.md", text, "peer-first"),
+        )
+        .await
+        .expect_err("the same text to another person is a different message");
+    assert_eq!(conflict.code, "idempotency_conflict");
+    assert_eq!(
+        conflict.details["event_id"],
+        prior["structuredContent"]["event"]["id"]
+    );
+    assert_eq!(fixture.messages(&fixture.group_id), 1);
 }
 
 #[tokio::test]

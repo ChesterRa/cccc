@@ -415,7 +415,7 @@ fn attach(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                     .iter()
                     .filter(|actor| actor.external_session_id == receiver.source_id)
                 {
-                    record_instruction_baseline(home, &group, actor);
+                    record_notice_baselines(home, &group, actor);
                 }
             }
         }
@@ -604,7 +604,23 @@ pub(super) fn instruction_session(
     ))
 }
 
-pub(super) fn record_instruction_baseline(home: &HomeLayout, group: &GroupDoc, actor: &Actor) {
+/// The local native registration a team-rules notice is recorded for. Rules
+/// belong to the Group, not to the working directory, so unlike instruction files
+/// the record survives a change of directory within the same registration.
+pub(super) fn rules_session(home: &HomeLayout, actor: &Actor) -> Option<String> {
+    let session = cccc_core::local_sessions::read(home, &actor.external_session_id).ok()?;
+    session
+        .host_alive()
+        .then(|| format!("native:{}:{}", session.source_id, session.revision))
+}
+
+/// Records what a native session starts with, for the notices a later delivery
+/// may carry: the Group's team rules, and the instruction files in its working
+/// directory. The rules are recorded even when the files cannot be read.
+pub(super) fn record_notice_baselines(home: &HomeLayout, group: &GroupDoc, actor: &Actor) {
+    if let Some(session) = rules_session(home, actor) {
+        super::team_rules::record(home, &group.group_id, actor, &session);
+    }
     let Some((session, root)) = instruction_session(home, actor) else {
         return;
     };
@@ -614,13 +630,13 @@ pub(super) fn record_instruction_baseline(home: &HomeLayout, group: &GroupDoc, a
     super::instruction_files::record(home, &group.group_id, actor, &session, snapshot);
 }
 
-fn record_group_instruction_baselines(home: &HomeLayout, group: &GroupDoc) {
+fn record_group_notice_baselines(home: &HomeLayout, group: &GroupDoc) {
     for actor in group
         .actors
         .iter()
         .filter(|actor| !actor.external_session_id.is_empty())
     {
-        record_instruction_baseline(home, group, actor);
+        record_notice_baselines(home, group, actor);
     }
 }
 

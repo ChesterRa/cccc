@@ -504,18 +504,23 @@ mod tests {
                 .cloned()
                 .collect::<Vec<_>>()
         };
+        // The router turns `reviewed_body` into `text` before mapping.
         for (tool, left_out, operation) in [
             (
                 "cccc_message_send",
-                &["dst_instance_id", "dst_group_id"][..],
+                &["dst_instance_id", "dst_group_id", "reviewed_body"][..],
                 MessageWrite::Send,
             ),
             (
                 "cccc_message_send",
-                &["dst_instance_id"][..],
+                &["dst_instance_id", "reviewed_body"][..],
                 MessageWrite::SendCrossGroup,
             ),
-            ("cccc_message_send", &[][..], MessageWrite::ConnectSend),
+            (
+                "cccc_message_send",
+                &["reviewed_body"][..],
+                MessageWrite::ConnectSend,
+            ),
             // `event_id` is the same field as `reply_to`.
             ("cccc_message_reply", &["event_id"][..], MessageWrite::Reply),
             ("cccc_tracked_send", &[][..], MessageWrite::TrackedSend),

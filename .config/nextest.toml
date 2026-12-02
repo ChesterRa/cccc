@@ -70,6 +70,11 @@ not (package(cccc-pair-web) & (
 & not test(/^daemon_self_launch::/)
 '''
 
+# This terminal fixture can wait indefinitely for its child or its output.
+[[profile.ci.overrides]]
+filter = 'package(=cccc) & binary(=tui_lifecycle) & test(=a_small_window_cannot_accept_an_invisible_stop_confirmation)'
+slow-timeout = { period = "30s", terminate-after = 2 }
+
 # Nightly: only the fixtures that launch a real Chrome. They run one at a time
 # so a small runner never cold-launches several browsers at once.
 [profile.chrome]

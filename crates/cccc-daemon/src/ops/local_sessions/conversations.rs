@@ -173,7 +173,7 @@ pub(super) fn create(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                         .any(|a| &a.external_session_id == id && a.enabled)
                 })
             {
-                super::record_group_instruction_baselines(home, &group);
+                super::record_group_notice_baselines(home, &group);
                 return object(
                     json!({"group_id":group.group_id,"group":super::super::group_runtime::group(home, group),"reused":true}),
                 );
@@ -207,7 +207,7 @@ pub(super) fn create(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     );
     match result {
         Ok(group) => {
-            super::record_group_instruction_baselines(home, &group);
+            super::record_group_notice_baselines(home, &group);
             initialize_added_foremen(home, &group, &group.actors);
             object(
                 json!({"group_id":group.group_id,"group":super::super::group_runtime::group(home, group),"reused":false}),
@@ -248,7 +248,7 @@ pub(super) fn join(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         })
         .collect::<Vec<_>>();
     if sources.is_empty() {
-        super::record_group_instruction_baselines(home, &group);
+        super::record_group_notice_baselines(home, &group);
         return object(
             json!({"group_id":group_id,"group":super::super::group_runtime::group(home, group),"reused":true}),
         );
@@ -281,7 +281,7 @@ pub(super) fn join(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         )
         .map_err(OpError::io)?;
     let group = store.load(&group_id).map_err(OpError::io)?;
-    super::record_group_instruction_baselines(home, &group);
+    super::record_group_notice_baselines(home, &group);
     initialize_added_foremen(home, &group, &added);
     object(
         json!({"group_id":group_id,"group":super::super::group_runtime::group(home, group),"reused":false}),

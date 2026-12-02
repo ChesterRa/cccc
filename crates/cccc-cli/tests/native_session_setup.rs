@@ -1578,8 +1578,7 @@ path.write_text(json.dumps(servers))
         assert_eq!(
             send["inputSchema"]["required"]
                 .as_array()
-                .expect("required parameters")
-                .contains(&json!("group_id")),
+                .is_some_and(|required| required.contains(&json!("group_id"))),
             native,
             "native tools retain explicit Group identity instead of active-Group fallback"
         );

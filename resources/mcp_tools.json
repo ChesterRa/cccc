@@ -196,7 +196,23 @@
           "description": "Target Group ID. Alone it sends to another Group on this instance; with dst_instance_id it is the Group on a connected instance. IDs are not interchangeable between instances."
         },
         "text": {
-          "type": "string"
+          "type": "string",
+          "description": "Required for an ordinary message unless reviewed_body is given. Optional context for a structured question."
+        },
+        "reviewed_body": {
+          "type": "object",
+          "description": "For a new local Send to user, use this in place of text to send the scoped UTF-8 file matching the reviewed SHA256.",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{64}$"
+            }
+          },
+          "required": ["path", "sha256"],
+          "additionalProperties": false
         },
         "insight": {
           "type": "string",
@@ -313,10 +329,7 @@
           "type": "string",
           "description": "Exact Connect instance ID from cccc_connect; requires dst_group_id. Omit for local messaging."
         }
-      },
-      "required": [
-        "text"
-      ]
+      }
     },
     "annotations": {
       "readOnlyHint": false,
@@ -2488,7 +2501,7 @@
         "if_task_rev": {
           "type": "integer",
           "minimum": 0,
-          "description": "Optional task revision guard for update, move, restore or delete. Read rev from the task first; a stale value returns task_conflict."
+          "description": "Optional task revision guard for update, move, restore or delete. Use the task's rev or its entry in task_revisions from a successful write. A stale value returns task_conflict."
         },
         "task_id": {
           "type": "string"
@@ -2597,11 +2610,11 @@
         },
         "notes": {
           "type": "string",
-          "description": "Freeform task notes. On update, the text you send replaces all existing notes; to add to them, list the task first and send the combined text with if_task_rev. Keep them compact; use structured sections only when the workflow genuinely needs them."
+          "description": "Freeform task notes. On update, the text you send replaces all existing notes. To add to them, start with the complete notes you read or successfully wrote and send the combined text with their matching if_task_rev. Read the latest notes after a conflict. Keep them compact; use structured sections only when the workflow genuinely needs them."
         },
         "checklist": {
           "type": "array",
-          "description": "On update, this replaces the entire checklist. List the task first, then send the complete updated list, unchanged items included, with if_task_rev.",
+          "description": "On update, this replaces the entire checklist. Start with the complete list you read or successfully wrote and send the updated list, unchanged items included, with its matching if_task_rev. Read the latest checklist after a conflict.",
           "items": {
             "type": "object",
             "properties": {

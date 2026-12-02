@@ -5,7 +5,7 @@ use serde_json::Value;
 mod native_notice;
 mod references;
 mod reply_guidance;
-pub(super) use native_notice::claude_notice;
+pub(super) use native_notice::claude_notice_with_rules;
 #[cfg(test)]
 #[path = "actor_delivery_render/reply_guidance_tests.rs"]
 mod reply_guidance_tests;

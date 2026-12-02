@@ -5147,6 +5147,7 @@ Notes:
 - A daemon-launched runtime process MUST resolve an explicit existing attached scope from the actor default or group active scope. It MUST return `missing_project_root`, `scope_not_attached`, or `invalid_project_root` as applicable and MUST NOT fall back to the daemon working directory. An explicitly external structured executor may omit a local process only when its product capability and documentation say so.
 - Unmanaged native PTY Actors, including Antigravity in its default TUI mode, retain the shared best-effort input-mode wait and automatic submission path. Startup context MUST accompany the first task in one submission; starting an idle Actor MUST NOT submit a model prompt. For an already-onboarded `HOME` (`onboardingComplete: true` before launch), Antigravity delivery does not depend on terminal display text or a per-process Web confirmation; when the Actor's effective `HOME` has not completed first-run onboarding before launch, the conditional `runtime_startup_input` gate above holds automatic input until onboarding completes and the bordered chat input region is visible (or the user releases that Session generation explicitly). Native login/trust setup must be completed before delivery; paste mode alone does not prove that setup is complete. PTY handoff evidence is not a provider receipt. Custom terminal programs retain their separate preamble submission contract.
 - Instruction-file notice. For each Actor it delivers to, the daemon keeps a content digest of every regular file named `AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` or `.claude/CLAUDE.md` in the session's workspace and each directory above it, one record per Actor generation, session and canonical workspace. It records before launch for daemon-launched PTY and headless sessions; when a native session joins a Group; when a Web member's effective workspace changes; at daemon start for registered running sessions; and otherwise at the first delivery. After a recorded file changed, appeared or was removed, the next delivery that has room for it MUST carry one line asking the agent to check the current project instructions. A delivery that carries the message text names the changed paths (relative to the workspace when inside it); the Claude Monitor notice uses a short form, which names a single file with a short path and otherwise only gives the number of changed files. The line MUST NOT include file contents or claim an instruction precedence. A known local transport limit (the Claude Monitor budget, Codex's command-line limit) MUST NOT reject a message because of the line: where it does not fit, the delivery goes without it and the change stays pending. Providers' own input limits are outside this guarantee. A change counts as notified only when the delivery carrying it is accepted at that transport's existing confirmation point (PTY submission, headless, native or Web acceptance, a Dots or Grok claim after its outer state commit); a rejected, ambiguous or unconfirmed delivery leaves it pending, and history reads MUST NOT consume it. Acceptance does not prove the model read the line. A target that is not a regular file counts as absent and is skipped once identified as such, before it is opened. If a candidate regular file cannot be read for another reason, that delivery carries no line and the record does not advance. Records live in daemon memory, so a daemon restart clears them and changes made while the daemon was stopped are not reported. A Web member is tracked per member and workspace; a new provider conversation does not reset its record.
+- Team-rules notice. When a committed `context_sync` changes the coordination brief's `constraints` (compared as values before and after the batch; writing the same list again is no change), the daemon advances that Group's rules generation in memory, before it appends the `context.sync` event, so a failed append does not hide a committed change. For local native sessions it records the generation a session starts with where it records the instruction-file baseline (when the session joins a Group, when its receiver attaches, at daemon start) and otherwise at the first delivery; a change made before that record is not reported. One record is kept per Group and Actor, for one local native registration at a time: a new local registration revision or a recreated Actor starts its own record, while a change of working directory within the same registration keeps it. After a later change, the next delivery to that session that has room for it MUST carry one line saying that the team rules changed and pointing to `cccc_coordination` with `action` `get` and that Group's `group_id`; the line MUST NOT quote the rules. It follows any instruction-file line the delivery already carries. It MUST NOT displace that line, and in a Claude Monitor notice it MUST NOT turn a message that arrives whole into a preview; where it does not fit, the change stays pending. It counts as notified only when the delivery carrying it is accepted, as for the instruction-file line, and acceptance does not prove the model read it. Remote native sessions and other transports do not carry it yet. Generations and records live in daemon memory: a daemon restart clears them, and a change not yet notified before the restart is not reported.
 - For a native Copilot PTY launched directly with `copilot`, CCCC MUST supply a process-scoped `--additional-mcp-config` for its own `cccc` server after any user-provided settings and before the argument separator. The entry MUST carry the launch's CCCC Home, Group and Actor identity without copying other Actor environment values into the command line. This launch path MUST leave the user's Copilot MCP registration and saved launch command unchanged. Copilot CLI 1.0.115 merges different server names and uses the last configuration for a repeated name. Wrapper commands supply their own setup. Explicit `cccc setup --runtime copilot` MAY register a user-level server for sessions started outside CCCC.
 - Antigravity TUI Actor startup and native CLI setup MUST use native `agy mcp add` and verify the effective CCCC MCP configuration before launch. A conflicting project `.agents/mcp_config.json` entry or malformed configuration MUST fail without being overwritten. Global setup MUST preserve unrelated servers and serialize updates across instances. Its `cccc mcp` entry MUST resolve via the owning Actor launcher on PATH and inherit instance/Actor identity rather than pinning it in shared configuration. The complete startup prompt remains attached to the first task; a bounded, cancellable settling interval before the first payload addresses the observed early paste-mode initialization window. Later deliveries MAY include a conditional bootstrap reminder. Neither pacing nor that reminder changes PTY handoff evidence into a provider receipt.
 - Antigravity native PTY launch MUST pass session-only `--settings '{"showFeedbackSurvey":false}'` when the launch executable basename is `agy` (covering both default and persisted commands) and arguments before `--` do not already include `--settings` or `--settings=`, targeting the verified AGY CLI baseline (`1.5.17`) so its periodic rating overlay does not consume terminal input. Startup preparation and `cccc setup --runtime antigravity` MUST NOT create or modify `~/.gemini/antigravity-cli/settings.json`. Because AGY evaluates repeated `--settings` flags last-wins, commands that already pass `--settings` or `--settings=` — as well as non-`agy` wrapper executables — MUST be left unchanged and documented as such. It does not add a UI-text readiness detector, a survey-dismissal keystroke, or automatic replay of accepted input.
@@ -6608,7 +6609,8 @@ receipts, the MCP port MAY project message events by omitting
 only `data.text` or `data.insight` whose complete string exactly equals the
 corresponding field explicitly supplied in this call. A value MUST remain if the
 input is absent or non-string, or if the stored value differs, including when
-the daemon expands or normalizes it. The port
+the daemon expands or normalizes it. For the checked file input below, the
+exact text loaded by the MCP port is the input to this comparison. The port
 MUST list each omitted field in `mcp_omitted_fields`, an object mapping the
 event's result path (for example `event` or `result.source_event`) to an array
 of field names (`text`, `insight`). Only the documented message event locations
@@ -6616,6 +6618,19 @@ are projected; this does not recursively alter errors, task details, questions,
 attachments, receipts or other data. `content` and `structuredContent` MUST
 describe the same projection. This is an MCP response projection only: the
 daemon result, ledger and delivery remain complete and unchanged.
+
+On a new local `cccc_message_send` from a member to `user` in Send mode,
+`reviewed_body: {path, sha256}` can supply the body in place of `text`. It uses
+the caller's existing scoped file-read permission. Remote native gateways
+MUST refuse it before forwarding a request or reading a path. The MCP port
+reads the complete UTF-8 file once, checks its SHA256, then sends those same
+bytes as ordinary `text`. A read or digest failure produces no Send request.
+The port verifies the actual returned event, including on a replay, before it
+reports success or projects out the body. A key that replays a different
+body, recipient or send shape returns `idempotency_conflict` with the known
+event ID. An unexpected first-write receipt returns `reviewed_body_unconfirmed`
+with the event ID when available. The file input and digest stay in the MCP
+port. Send authority and idempotency otherwise use the existing operation.
 
 The MCP file surface separates read permission from message delivery:
 `cccc_file(action="read"|"info"|"blob_path", rel_path=...)` is read-only and
@@ -7715,6 +7730,7 @@ Result:
   dry_run: boolean
   changes: Array<Record<string, unknown>>
   version: string
+  task_revisions?: Record<string, number>
   space_sync?: {
     queued: boolean
     reason?: "not_bound" | "binding_inactive" | "missing_remote_space_id" | "provider_disabled" | "enqueue_failed"
@@ -7731,7 +7747,9 @@ Result:
 Task reads carry `rev`. Existing-task ops may supply `if_task_rev`; a stale
 revision rejects the batch with `task_conflict` and details naming the task,
 expected revision and actual revision. Unrelated context changes leave this
-token usable. `if_version` remains an independent whole-context guard. See
+token usable. Successful writes can return the final `task_revisions` for
+surviving tasks directly targeted by the batch. The field is absent for dry
+runs. `if_version` remains an independent whole-context guard. See
 `CCCC_CONTEXT_OPS_V1.md` for revision, no-op and batch semantics.
 
 #### `task_list`

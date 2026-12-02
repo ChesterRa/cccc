@@ -1641,14 +1641,13 @@ const VirtualMessageListInner = function VirtualMessageListInner({
                     </span>
                   </div>
                 ) : truncatedContext ? (
-                  <div
-                    className="glass-panel rounded-full px-3 py-1.5 text-xs text-[var(--color-text-tertiary)] shadow-sm"
-                    data-context-truncated
-                  >
+                  // End-of-list states are words, not keys: they sit in the space above the
+                  // first row, so they need no frame or fill to stay readable.
+                  <div className="py-1.5 text-xs" data-status-label data-context-truncated>
                     {t("contextTruncated")}
                   </div>
                 ) : (
-                  <div className="glass-panel rounded-full px-3 py-1.5 text-xs text-[var(--color-text-tertiary)] shadow-sm">
+                  <div className="py-1.5 text-xs" data-status-label data-history-end>
                     {t("noMoreMessages", { defaultValue: "No more messages" })}
                   </div>
                 )}

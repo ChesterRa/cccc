@@ -1,8 +1,12 @@
 import { expect, it } from "vite-plus/test";
 import type { Task } from "../../types";
 import {
+  briefDraftMatches,
+  briefToDraft,
   directSubtasks,
   nextChecklistItemId,
+  parseLineList,
+  parseLines,
   priorityLabel,
   subtaskProgressByParent,
   taskStatusLabel,
@@ -78,4 +82,17 @@ it("labels only its own values, not what every object has", () => {
     expect(taskStatusLabel(value, tr)).toBe(value);
   }
   expect(taskStatusLabel("done", tr)).toBe("translated:context.done");
+});
+
+it("keeps a comma inside a team rule when the brief is saved", () => {
+  const brief = {
+    objective: "Ship",
+    constraints: ["Commit only when asked, never push", "说中文，时间用 JST"],
+  };
+  const draft = briefToDraft(brief);
+  expect(parseLines(draft.constraints)).toEqual(brief.constraints);
+  expect(briefDraftMatches(brief, draft)).toBe(true);
+  expect(briefDraftMatches(brief, { ...draft, objective: "Ship 0.4.66" })).toBe(false);
+  // Task ids may still be separated by commas.
+  expect(parseLineList("T1, T2\nT3")).toEqual(["T1", "T2", "T3"]);
 });

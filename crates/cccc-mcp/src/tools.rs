@@ -93,6 +93,18 @@ mod tests {
     }
 
     #[test]
+    fn published_input_schemas_use_plain_root_objects() {
+        for tool in super::catalog() {
+            let schema = &tool["inputSchema"];
+            assert_eq!(schema["type"], "object", "{}", tool["name"]);
+            // Some providers reject a tool catalog with root-level combinators.
+            for keyword in ["oneOf", "anyOf", "allOf"] {
+                assert!(schema.get(keyword).is_none(), "{}: {keyword}", tool["name"]);
+            }
+        }
+    }
+
+    #[test]
     fn tool_permissions_are_explicit_and_file_reads_cannot_advertise_sending() {
         let catalog = super::catalog();
         for tool in &catalog {

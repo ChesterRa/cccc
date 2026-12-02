@@ -454,6 +454,75 @@ fn native_delivery_reoffers_instruction_notice_after_ambiguous_handoff() {
 }
 
 #[test]
+fn native_delivery_tells_once_about_team_rules_changed_after_the_session_joined() {
+    for runtime in [LocalSessionRuntime::Claude, LocalSessionRuntime::Pi] {
+        let fixture = Fixture::with_runtime(runtime);
+        let group = fixture.conversation();
+        let actor = &group.actors[0];
+        let receiver = fixture.attach();
+        let rules = |constraints: Value| {
+            fixture.call(
+                "context_sync",
+                json!({"group_id":group.group_id,"by":"user","ops":[
+                    {"op":"coordination.brief.update","constraints":constraints}
+                ]}),
+            );
+        };
+        let send = |text| {
+            fixture.call(
+                "message_send",
+                json!({"group_id":group.group_id,"by":"user","to":[actor.id],"message_mode":"send","text":text}),
+            )["event"]["id"]
+                .as_str()
+                .expect("event ID")
+                .to_owned()
+        };
+        let deliver = |text, outcome: transport::Outcome, expected: &str| {
+            let id = send(text);
+            let handoff = offered(&fixture.home, &receiver);
+            transport::acknowledge(&fixture.home, &receiver, &handoff.handoff_id, outcome)
+                .expect("handoff acknowledged");
+            fixture.wait_state(&group, &id, expected);
+            handoff.text
+        };
+        let told =
+            |text: &str| text.contains("Team rules changed") || text.contains("TEAM RULES CHANGED");
+
+        // Recorded when the session joined, so the first delivery reports a
+        // change made after that, not only changes after the first delivery.
+        rules(json!(["Rule A"]));
+        let first = deliver(
+            "first",
+            transport::Outcome::Ambiguous("synthetic".into()),
+            "ambiguous",
+        );
+        assert!(told(&first), "{runtime:?}: {first}");
+        let second = deliver("second", transport::Outcome::Accepted, "accepted");
+        assert!(
+            told(&second),
+            "{runtime:?}: offered again after an unconfirmed handoff: {second}"
+        );
+        let third = deliver("third", transport::Outcome::Accepted, "accepted");
+        assert!(!told(&third), "{runtime:?}: {third}");
+
+        // Saving the same list again is not a change.
+        rules(json!(["Rule A"]));
+        let fourth = deliver("fourth", transport::Outcome::Accepted, "accepted");
+        assert!(!told(&fourth), "{runtime:?}: {fourth}");
+        rules(json!(["Rule A", "Rule B"]));
+        let fifth = deliver("fifth", transport::Outcome::Accepted, "accepted");
+        assert!(told(&fifth), "{runtime:?}: {fifth}");
+        // The notice points to the rules of its own Group; it never quotes them.
+        assert!(!fifth.contains("Rule B"), "{runtime:?}: {fifth}");
+        let call = format!(
+            r#"cccc_coordination({{"action":"get","group_id":"{}"}})"#,
+            group.group_id
+        );
+        assert!(fifth.contains(&call), "{runtime:?}: {fifth}");
+    }
+}
+
+#[test]
 fn native_rejection_and_uncertain_delivery_reach_the_original_agent_sender() {
     let fixture = Fixture::new();
     let group = fixture.conversation();

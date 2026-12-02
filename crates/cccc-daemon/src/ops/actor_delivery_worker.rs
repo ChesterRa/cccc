@@ -609,15 +609,21 @@ fn process_external_batch(
             .and_then(|(session, root)| {
                 super::instruction_files::check(&job.home, &group.group_id, actor, &session, &root)
             });
+        let mut rules =
+            super::local_sessions::rules_session(&job.home, actor).and_then(|session| {
+                super::team_rules::check(&job.home, &group.group_id, actor, &session)
+            });
         if actor.runtime == ActorRuntime::Claude {
             let short = instructions
                 .as_ref()
                 .map(super::instruction_files::Pending::short_line);
-            let Some((notice, included)) = super::actor_delivery_render::claude_notice(
+            let rules_short = rules.as_ref().map(super::team_rules::Pending::short_line);
+            let Some(notice) = super::actor_delivery_render::claude_notice_with_rules(
                 &group,
                 actor,
                 &job.event,
                 short.as_deref(),
+                rules_short.as_deref(),
                 &text,
                 first_delivery,
             ) else {
@@ -625,10 +631,13 @@ fn process_external_batch(
                     "Native notification routing context exceeds the Claude Monitor budget".into(),
                 );
             };
-            if !included {
+            if !notice.instructions {
                 instructions = None;
             }
-            text = notice;
+            if !notice.rules {
+                rules = None;
+            }
+            text = notice.text;
         } else if first_delivery {
             text = format!("{preamble}\n\n{text}");
         } else {
@@ -647,6 +656,20 @@ fn process_external_batch(
                 Err(super::local_sessions::PreflightError::Rejected(_))
             ) {
                 instructions = None;
+            } else {
+                text = noticed;
+            }
+        }
+        // Added after the instruction-file line, so it never pushes that line out.
+        if actor.runtime != ActorRuntime::Claude
+            && let Some(pending) = &rules
+        {
+            let noticed = format!("{text}\n\n{}", pending.delivery_line());
+            if matches!(
+                super::local_sessions::preflight(&job.home, actor, &noticed),
+                Err(super::local_sessions::PreflightError::Rejected(_))
+            ) {
+                rules = None;
             } else {
                 text = noticed;
             }
@@ -702,6 +725,9 @@ fn process_external_batch(
                 complete_job(job, Some(DeliveryEvidence::ChannelAccepted));
                 *preamble_session = marker;
                 if let Some(pending) = instructions {
+                    pending.delivered();
+                }
+                if let Some(pending) = rules {
                     pending.delivered();
                 }
             }

@@ -62,6 +62,7 @@ import {
   checklistToSave,
   emptyTaskDraft,
   parseLineList,
+  parseLines,
   isVisibleContextAgent,
   subtaskProgressByParent,
   taskDraftChanged,
@@ -1080,7 +1081,7 @@ export function ContextModal({
       const resp = await updateCoordinationBrief(groupId, {
         objective: briefDraft.objective,
         current_focus: briefDraft.currentFocus,
-        constraints: parseLineList(briefDraft.constraints),
+        constraints: parseLines(briefDraft.constraints),
         project_brief: briefDraft.projectBrief,
         project_brief_stale: briefDraft.projectBriefStale,
       });

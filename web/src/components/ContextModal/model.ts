@@ -239,9 +239,18 @@ export function listToText(items: string[] | null | undefined): string {
   return Array.isArray(items) ? items.join("\n") : "";
 }
 
+/** A list of ids typed one per line or separated by commas, such as `blocked_by`. */
 export function parseLineList(text: string): string[] {
   return text
     .split(/\n|,/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+/** One item per line. Team rules are sentences, so a comma stays part of its rule. */
+export function parseLines(text: string): string[] {
+  return text
+    .split("\n")
     .map((item) => item.trim())
     .filter(Boolean);
 }
@@ -605,7 +614,7 @@ export function briefDraftMatches(
   const currentConstraints = Array.isArray(brief?.constraints)
     ? brief.constraints.map((item) => String(item || "").trim()).filter(Boolean)
     : [];
-  const draftConstraints = parseLineList(draft.constraints);
+  const draftConstraints = parseLines(draft.constraints);
   return (
     String(brief?.objective || "") === draft.objective &&
     String(brief?.current_focus || "") === draft.currentFocus &&

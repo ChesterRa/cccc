@@ -785,7 +785,7 @@ fn start_new_owner(
         };
     };
     if !actor.external_session_id.is_empty() {
-        super::local_sessions::record_instruction_baseline(home, group, actor);
+        super::local_sessions::record_notice_baselines(home, group, actor);
         if !actor.enabled {
             return StartReport {
                 kind: StartKind::Native,

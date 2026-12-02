@@ -200,7 +200,7 @@ fn detail(frame: &mut Frame, app: &App, request: &super::pending::Row, theme: Th
                 .question
                 .as_ref()
                 .and_then(|question| question.option(id))
-                .map(|option| format!("{}. {}", id, option.label))
+                .map(|option| format!("{}. {}", id, option.display_label()))
                 .unwrap_or_else(|| id.clone());
             lines.extend(
                 text::wrap_words(&text::one_line(&label), width.saturating_sub(2))
@@ -292,7 +292,7 @@ fn detail(frame: &mut Frame, app: &App, request: &super::pending::Row, theme: Th
                         format!(
                             " Answer recorded: {}. {}",
                             option.id,
-                            text::one_line(&option.label)
+                            text::one_line(option.display_label())
                         )
                     },
                 )
@@ -326,7 +326,7 @@ fn option_label(option: &QuestionOption, selected: bool, recommended: bool) -> S
         if selected { "x" } else { " " },
         option.id,
         if recommended { "(recommended) " } else { "" },
-        text::one_line(&option.label)
+        text::one_line(option.display_label())
     )
 }
 
@@ -348,7 +348,7 @@ fn question_body(question: &Question, width: usize, include_labels: bool) -> Str
             || text::width(&option_label(option, false, recommended)) > width.saturating_sub(4);
         if truncated || !option.consequence.is_empty() {
             let description = if truncated {
-                let mut description = format!("{}. {}", option.id, option.label);
+                let mut description = format!("{}. {}", option.id, option.display_label());
                 if !option.consequence.is_empty() {
                     description.push_str(" — ");
                     description.push_str(&option.consequence);
@@ -426,9 +426,30 @@ fn row(area: Rect, y: u16, height: u16) -> Rect {
 
 #[cfg(test)]
 mod tests {
-    use super::question_body;
+    use super::{option_label, question_body};
     use cccc_contracts::reply_question::Question;
     use serde_json::json;
+
+    #[test]
+    fn a_label_lettered_by_its_requester_shows_its_letter_once() {
+        let question = Question::from_request(
+            &json!({"v":1, "prompt":"Which?", "options":[
+                {"label":"A. 现在做"}, {"label":"B：以后再说"}
+            ]}),
+            "",
+        )
+        .expect("question");
+        assert_eq!(
+            option_label(&question.options[0], false, false),
+            "[ ] A. 现在做"
+        );
+        assert_eq!(
+            option_label(&question.options[1], true, false),
+            "[x] B. 以后再说"
+        );
+        let body = question_body(&question, 60, true);
+        assert!(body.contains("A. 现在做\nB. 以后再说"), "{body}");
+    }
 
     #[test]
     fn question_body_keeps_reasons_and_only_repeats_truncated_labels() {

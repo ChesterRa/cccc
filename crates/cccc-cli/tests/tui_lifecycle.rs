@@ -677,17 +677,24 @@ fn a_port_option_keeps_the_tui_and_reports_the_actual_port() {
 #[test]
 fn a_small_window_cannot_accept_an_invisible_stop_confirmation() {
     use cccc_contracts::GroupState;
+    eprintln!("Preparing the terminal fixture");
     let fixture = Fixture::new();
     let (store, group) = fixture.group("Small confirmation fixture", GroupState::Active);
+    eprintln!("Starting the terminal and waiting for its first screen");
     let mut terminal = fixture.start(&["--port", "0"], &[]);
     terminal.until("Native sessions");
+    eprintln!("Waiting for the Web host to publish its port");
     fixture.web_port();
+    eprintln!("Opening the Group list");
     terminal.send(b"/groups\r");
     terminal.until_screen(&group.group_id);
+    eprintln!("Opening the stop confirmation");
     terminal.send(b"\x1b[B\x1b[B\r");
     terminal.until_screen("Stop Small confirmation fixture?");
+    eprintln!("Selecting Stop group");
     terminal.send(b"\x1b[B");
     terminal.until_screen("> Stop group");
+    eprintln!("Shrinking the terminal and waiting for the small-screen warning");
     terminal.resize(PtySize {
         rows: 10,
         cols: 45,
@@ -698,8 +705,11 @@ fn a_small_window_cannot_accept_an_invisible_stop_confirmation() {
     terminal.until_screen("Terminal too small");
     // Ctrl-C is the one accepted small-screen key. The PTY delivers it after the hidden
     // Enter and command; shutdown is the acknowledgement that the input queue progressed.
+    eprintln!("Submitting the hidden input and Ctrl-C");
     terminal.send(b"\r/exit\r\x03");
+    eprintln!("Waiting for shutdown and final terminal output");
     terminal.finish();
+    eprintln!("Checking the final output, Group state and released locks");
     let receipt = terminal.text();
     assert!(receipt.contains("CCCC stopped."), "{receipt}");
     assert!(

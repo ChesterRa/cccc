@@ -77,6 +77,41 @@ export function questionDisplayParts(question: StructuredQuestion): string[] {
   return [question.context ?? "", question.prompt];
 }
 
+const isAscii = (char: string) => (char.codePointAt(0) ?? 0) <= 0x7f;
+// Unicode White_Space, as Rust's `trim_start` and `char::is_whitespace` use; `trimStart` and
+// `\s` follow ECMAScript's set (with U+FEFF, without U+0085).
+const trimSpaceStart = (value: string) => value.replace(/^\p{White_Space}+/u, "");
+
+/**
+ * The label for a place that prints the option's id in front of it; the same rule as
+ * `QuestionOption::display_label` in cccc-contracts. Requesters often letter options
+ * themselves ("A. Ship now", "A：现在做", "A 现在做"), which would show the id twice.
+ * Only the option's own id is dropped, and only before a separator or before a space and
+ * a non-ASCII character; after an ASCII separator a space or a non-ASCII character must
+ * follow, so "A.M. slot" stays whole. Another option's letter ("A 之外…") is a reference
+ * and stays, and so does a label that would be left empty. Stored text, answer matching
+ * and places that print the label alone keep it as written.
+ */
+export function optionDisplayLabel(id: string, label: string): string {
+  const start = trimSpaceStart(label);
+  if (!start.startsWith(id)) return label;
+  const rest = start.slice(id.length);
+  const spaced = trimSpaceStart(rest);
+  const [first, second] = Array.from(spaced);
+  let shown: string;
+  if (
+    [".", ":", ")"].includes(first) &&
+    second !== undefined &&
+    (/\p{White_Space}/u.test(second) || !isAscii(second))
+  )
+    shown = spaced.slice(1);
+  else if (["．", "、", "：", "）"].includes(first)) shown = spaced.slice(1);
+  else if (first !== undefined && spaced.length < rest.length && !isAscii(first)) shown = spaced;
+  else return label;
+  shown = trimSpaceStart(shown);
+  return shown || label;
+}
+
 /** The question as a record, without the instruction to answer it. */
 export function recordedQuestionText(
   question: StructuredQuestion,
@@ -84,7 +119,7 @@ export function recordedQuestionText(
 ): string {
   const lines = question.options.map(
     (option) =>
-      `${option.id}. ${option.label}${option.consequence ? ` — ${option.consequence}` : ""}`,
+      `${option.id}. ${optionDisplayLabel(option.id, option.label)}${option.consequence ? ` — ${option.consequence}` : ""}`,
   );
   if (question.recommended)
     lines.push(
@@ -156,7 +191,7 @@ export function localizedAnswerReceipt(
     const suffix = `\n\nNote: ${answer.note}`;
     const label = text.slice(prefix.length, text.length - suffix.length);
     return text.startsWith(prefix) && text.endsWith(suffix) && label && !label.includes("\n")
-      ? `${labels.selected(answer.option_id)}${label}\n\n${labels.note}${answer.note}`
+      ? `${labels.selected(answer.option_id)}${optionDisplayLabel(answer.option_id, label)}\n\n${labels.note}${answer.note}`
       : null;
   }
   if (
@@ -167,7 +202,7 @@ export function localizedAnswerReceipt(
   if (typeof answer.option_id === "string" && answer.option_id && answer.text == null) {
     const prefix = `Selected ${answer.option_id}: `;
     return text.startsWith(prefix) && text.length > prefix.length
-      ? `${labels.selected(answer.option_id)}${text.slice(prefix.length)}`
+      ? `${labels.selected(answer.option_id)}${optionDisplayLabel(answer.option_id, text.slice(prefix.length))}`
       : null;
   }
   if (typeof answer.text === "string" && answer.option_id == null) {

@@ -7,6 +7,7 @@ import zh from "../../i18n/locales/zh/chat.json";
 import {
   localizedAnswerReceipt,
   matchesSubmittedAnswer,
+  optionDisplayLabel,
   parseQuestion,
   pendingReplyView,
   questionDisplayParts,
@@ -239,6 +240,60 @@ describe("pending user reply projection", () => {
       data: { ...reply.data, answer: { v: 2, option_id: "B", note, text: "x" } },
     };
     expect(recordedOption(parsed, "request", "worker", extra)).toBeNull();
+  });
+});
+
+// Labels as requesters wrote them; the contracts test uses the same cases.
+describe("displayed option labels", () => {
+  it.each([
+    ["A", "A. 会话运行中自动送回", "会话运行中自动送回"],
+    ["A", "A：放到标题旁（左上）", "放到标题旁（左上）"],
+    ["A", "A 单独提交，标准库作为下一个里程碑", "单独提交，标准库作为下一个里程碑"],
+    ["B", "B. 交给 waterbang", "交给 waterbang"],
+    ["C", "C、分开做", "分开做"],
+    ["D", "D）这一版不做", "这一版不做"],
+    ["A", "A) Ship now", "Ship now"],
+    ["B", "B: Wait", "Wait"],
+    ["B", "B Files 挪到左栏", "B Files 挪到左栏"],
+    ["B", "A 之外，再加写测试、做图片两格。", "A 之外，再加写测试、做图片两格。"],
+    ["C", "B：所有入口一次改完", "B：所有入口一次改完"],
+    ["A", "A.M. slot", "A.M. slot"],
+    ["A", "A team", "A team"],
+    ["A", "A/B test", "A/B test"],
+    ["A", "Apple", "Apple"],
+    ["A", "A.", "A."],
+    ["A", "A", "A"],
+    ["A", "A\u0085中文", "中文"],
+    ["A", "A\uFEFF中文", "A\uFEFF中文"],
+  ])("shows %s %s as %s", (id, label, expected) => {
+    expect(optionDisplayLabel(id, label)).toBe(expected);
+  });
+
+  it("drops a repeated letter where the client prints it, and matches answers as stored", () => {
+    const lettered = {
+      v: 1,
+      prompt: "Which?",
+      options: [
+        { id: "A", label: "A. 现在做" },
+        { id: "B", label: "B. 以后再说" },
+      ],
+    };
+    const parsed = parseQuestion(lettered);
+    expect(parsed).not.toBeNull();
+    expect(recordedQuestionText(parsed!, "Recommended")).toBe("Which?\n\nA. 现在做\nB. 以后再说");
+    const labels = { selected: (id: string) => `已选 ${id}：`, other: "其他：", note: "补充：" };
+    const text = "Selected A: A. 现在做";
+    expect(localizedAnswerReceipt({ answer: { v: 1, option_id: "A" }, text }, text, labels)).toBe(
+      "已选 A：现在做",
+    );
+    const noted = "Selected B: B. 以后再说\n\nNote: 下周";
+    expect(
+      localizedAnswerReceipt(
+        { answer: { v: 2, option_id: "B", note: "下周" }, text: noted },
+        noted,
+        labels,
+      ),
+    ).toBe("已选 B：以后再说\n\n补充：下周");
   });
 });
 

@@ -20,6 +20,7 @@ import type {
   ReplyQuestion,
   ReplyState,
 } from "../../features/pendingReplies/types";
+import { optionDisplayLabel } from "../../features/pendingReplies/model";
 import { MAX_REPLY_SCALARS } from "../../features/pendingReplies/types";
 import { isComposerSendKeystroke, useComposerSendKey } from "../../stores/composerSendKey";
 
@@ -327,7 +328,7 @@ export function PendingReplyCard({
             />
             <span className="min-w-0 break-words text-sm text-[var(--color-text-primary)]">
               <span className="font-semibold">
-                {String.fromCharCode(65 + index)}. {option.label}
+                {String.fromCharCode(65 + index)}. {optionDisplayLabel(option.id, option.label)}
               </span>
               {recommended && (
                 <span

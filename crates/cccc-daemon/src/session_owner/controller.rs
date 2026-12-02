@@ -2022,12 +2022,17 @@ mod tests {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let client = Arc::new(client::start(home, &id).expect("start fixture owner"));
         client.retire().expect("retire empty owner");
-        let path = Paths::new(home, &id).expect("fixture owner paths").address;
+        let paths = Paths::new(home, &id).expect("fixture owner paths");
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while path.exists() {
+        // The owner removes its address before its guard releases the lock.
+        while paths.address.exists()
+            || cccc_core::fs::try_exclusive_lock(&paths.lock)
+                .expect("check retired fixture owner lock")
+                .is_none()
+        {
             assert!(
                 std::time::Instant::now() < deadline,
-                "fixture owner must exit"
+                "fixture owner must remove its address and release its lock"
             );
             std::thread::sleep(Duration::from_millis(10));
         }

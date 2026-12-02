@@ -37,6 +37,117 @@ fn create_op(extra: Value) -> Value {
 }
 
 #[test]
+fn task_write_receipts_return_each_targets_final_committed_revision() {
+    let (_temp, home, group_id) = seeded();
+    let write = |operations| {
+        sync(&home, &sync_request(&group_id, operations, "user")).expect("context write")
+    };
+    let create = create_op(json!({"client_request_id":"receipt-fixture"}));
+    let created = write(json!([create.clone()]));
+    let task_id = created["changes"][0]["task_id"]
+        .as_str()
+        .expect("created task");
+    assert_eq!(created["task_revisions"], json!({(task_id): 1}));
+
+    let other = write(json!([create_op(json!({"title":"other planned task"}))]));
+    let other_id = other["changes"][0]["task_id"].as_str().expect("other task");
+    let updated = write(json!([
+        {"op":"task.update","task_id":format!(" {task_id} "),"notes":"updated","if_task_rev":1},
+        {"op":"task.move","task_id":task_id,"status":"active","if_task_rev":2},
+    ]));
+    assert_eq!(updated["task_revisions"], json!({(task_id): 3}));
+
+    let mut preview = sync_request(
+        &group_id,
+        json!([{"op":"task.update","task_id":task_id,"notes":"dry run","if_task_rev":3}]),
+        "user",
+    );
+    preview.args.insert("dry_run".into(), json!(true));
+    let dry_run = sync(&home, &preview).expect("dry run");
+    assert!(!dry_run.contains_key("task_revisions"));
+
+    let unchanged = write(json!([
+        {"op":"task.update","task_id":task_id,"notes":"updated","if_task_rev":3},
+        {"op":"task.delete","task_id":other_id,"if_task_rev":1},
+    ]));
+    assert_eq!(unchanged["task_revisions"], json!({(task_id): 3}));
+
+    let replayed = write(json!([create]));
+    assert_eq!(replayed["changes"][0]["replayed"], true);
+    assert_eq!(replayed["task_revisions"], json!({(task_id): 3}));
+
+    let recorded = GroupStore::new(home.clone()).expect("store");
+    let ledger_path = recorded.ledger_path(&group_id).expect("ledger path");
+    let events = cccc_core::ledger::read_all(&ledger_path).expect("ledger");
+    assert!(events.iter().any(|event| event.kind == "context.sync"));
+    assert!(
+        events
+            .iter()
+            .all(|event| !event.data.contains_key("task_revisions"))
+    );
+}
+
+#[test]
+fn rule_notice_tracks_committed_constraints() {
+    let (_temp, home, group_id) = seeded();
+    let update = |rule: &str| json!({"op":"coordination.brief.update","constraints":[rule]});
+    let write = |operations| {
+        sync(&home, &sync_request(&group_id, operations, "user")).expect("context write")
+    };
+    let actor = cccc_contracts::Actor::new("peer-1");
+    let notice = || super::team_rules::check(&home, &group_id, &actor, "session");
+    write(json!([update("Rule A")]));
+    assert!(notice().is_none());
+
+    write(
+        json!([{"op":"coordination.brief.update","objective":"New objective"}, update("Rule A")]),
+    );
+    assert!(notice().is_none());
+    write(json!([update("Rule B"), update("Rule A")]));
+    assert!(notice().is_none(), "only the committed list matters");
+
+    let mut preview = sync_request(&group_id, json!([update("Rule B")]), "user");
+    preview.args.insert("dry_run".into(), json!(true));
+    sync(&home, &preview).expect("dry run");
+    assert!(notice().is_none());
+
+    let rejected = sync_request(
+        &group_id,
+        json!([update("Rule B"), {"op":"unknown"}]),
+        "user",
+    );
+    assert!(sync(&home, &rejected).is_err());
+    assert!(notice().is_none());
+
+    write(json!([update("Rule B")]));
+    notice()
+        .expect("the committed change is pending")
+        .delivered();
+    assert!(notice().is_none());
+
+    let ledger = GroupStore::new(home.clone())
+        .expect("store")
+        .ledger_path(&group_id)
+        .expect("ledger path");
+    std::fs::remove_file(&ledger).expect("remove fixture ledger");
+    std::fs::create_dir(&ledger).expect("block ledger append");
+    let cannot_append = sync_request(&group_id, json!([update("Rule C")]), "user");
+    assert!(sync(&home, &cannot_append).is_err());
+    assert_eq!(
+        ContextStore::new(home.clone())
+            .expect("context store")
+            .load(&group_id)
+            .expect("committed context")
+            .coordination["brief"]["constraints"],
+        json!(["Rule C"])
+    );
+    assert!(
+        notice().is_some(),
+        "the committed rule changed before the append failed"
+    );
+}
+
+#[test]
 fn create_rejects_unknown_assignee_and_lists_valid_ids() {
     let (_temp, home, group_id) = seeded();
     let error = sync(

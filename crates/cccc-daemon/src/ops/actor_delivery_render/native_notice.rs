@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 const MONITOR_LINE_BYTES: usize = 480;
 const PREVIEW_CHARS: usize = 80;
 const ELLIPSIS: &str = "…";
+/// Opens a notice that carries the whole message rather than a preview.
+const WHOLE_MESSAGE: &str = "[CCCC] Message below.";
 
 /// The Monitor notice, and whether it carries `instructions`. An ordinary
 /// message from a member arrives whole as `rendered`. Otherwise a short notice
@@ -53,7 +55,7 @@ pub(crate) fn claude_notice(
     if !preamble_due && arrives_whole(group, event) {
         let line = instructions.map_or_else(String::new, |line| format!("{line}\n"));
         let whole = format!(
-            "[CCCC] Message below. If it ends in ...(truncated), read it in full before acting: cccc_message_history({lookup}). The same read returns the exact text.\n{context}{line}{rendered}"
+            "{WHOLE_MESSAGE} If it ends in ...(truncated), read it in full before acting: cccc_message_history({lookup}). The same read returns the exact text.\n{context}{line}{rendered}"
         );
         if monitor_records::fits_one_notice(&whole) {
             return Some((whole, instructions.is_some()));
@@ -90,6 +92,62 @@ pub(crate) fn claude_notice(
         text.push_str(ELLIPSIS);
     }
     Some((text, included))
+}
+
+fn carries_whole_message(notice: &str) -> bool {
+    notice.starts_with(WHOLE_MESSAGE)
+}
+
+/// A Monitor notice and which of its optional lines it carries.
+pub(crate) struct LinedNotice {
+    pub(crate) text: String,
+    pub(crate) instructions: bool,
+    pub(crate) rules: bool,
+}
+
+/// [`claude_notice`] with an instruction-file line and a team-rules line. The
+/// notice is first built as it would be with the instruction-file line alone.
+/// The rules line rides along only where it fits after whatever that notice
+/// carries, and a message that arrives whole never falls back to a preview for
+/// it. An instruction-file line too long to fit does not hold the rules line
+/// back, even where that line already turned a whole message into a preview:
+/// the rules line alone may then bring the message back whole. A line left out
+/// stays pending.
+pub(crate) fn claude_notice_with_rules(
+    group: &GroupDoc,
+    actor: &Actor,
+    event: &Event,
+    instructions: Option<&str>,
+    rules: Option<&str>,
+    rendered: &str,
+    preamble_due: bool,
+) -> Option<LinedNotice> {
+    let (base, with_instructions) =
+        claude_notice(group, actor, event, instructions, rendered, preamble_due)?;
+    let alone = |text| LinedNotice {
+        text,
+        instructions: with_instructions,
+        rules: false,
+    };
+    let Some(rules) = rules else {
+        return Some(alone(base));
+    };
+    let line = match instructions.filter(|_| with_instructions) {
+        Some(instructions) => format!("{instructions}\n{rules}"),
+        None => rules.to_owned(),
+    };
+    Some(
+        match claude_notice(group, actor, event, Some(&line), rendered, preamble_due) {
+            Some((text, true)) if carries_whole_message(&text) || !carries_whole_message(&base) => {
+                LinedNotice {
+                    text,
+                    instructions: with_instructions,
+                    rules: true,
+                }
+            }
+            _ => alone(base),
+        },
+    )
 }
 
 /// Claude Code tells the model that a Monitor event is not user input, so what
@@ -302,6 +360,115 @@ mod tests {
             claude_notice(&group, &actor, &event, Some(line), RENDERED, false).expect("notice");
         assert!(included);
         assert!(notice.ends_with(&format!("{line}\n{RENDERED}")), "{notice}");
+    }
+
+    const RULES: &str = "[CCCC] Team rules changed; read them with cccc_coordination({\"action\":\"get\",\"group_id\":\"g_test\"}) before acting.";
+
+    #[test]
+    fn a_rules_line_follows_the_instruction_line_when_both_fit() {
+        let (group, actor, event, _temp) =
+            member_message(json!({"text":"hello","message_mode":"send"}));
+        let line = "[CCCC] AGENTS.md changed.";
+        let notice = claude_notice_with_rules(
+            &group,
+            &actor,
+            &event,
+            Some(line),
+            Some(RULES),
+            RENDERED,
+            false,
+        )
+        .expect("notice");
+        assert!(notice.instructions && notice.rules);
+        assert!(
+            notice
+                .text
+                .ends_with(&format!("{line}\n{RULES}\n{RENDERED}")),
+            "{}",
+            notice.text
+        );
+    }
+
+    #[test]
+    fn a_rules_line_never_turns_a_whole_message_into_a_preview() {
+        let (group, actor, event, _temp) =
+            member_message(json!({"text":"hello","message_mode":"send"}));
+        // The longest rendered message that still arrives whole on its own,
+        // grown in words so the size budget, not a long word, is what binds.
+        let mut rendered = String::from(RENDERED);
+        while claude_notice(
+            &group,
+            &actor,
+            &event,
+            None,
+            &format!("{rendered} x"),
+            false,
+        )
+        .is_some_and(|(notice, _)| carries_whole_message(&notice))
+        {
+            rendered.push_str(" x");
+        }
+        let (alone, _) =
+            claude_notice(&group, &actor, &event, None, &rendered, false).expect("notice");
+        assert!(carries_whole_message(&alone), "fixture: {alone}");
+        let notice =
+            claude_notice_with_rules(&group, &actor, &event, None, Some(RULES), &rendered, false)
+                .expect("notice");
+        assert!(!notice.rules, "the rules wait");
+        assert_eq!(notice.text, alone);
+    }
+
+    #[test]
+    fn an_instruction_line_too_long_to_fit_does_not_hold_the_rules_line_back() {
+        let (group, actor, mut event, _temp) =
+            member_message(json!({"text":"hello","message_mode":"send"}));
+        event.by = "user".into();
+        let long = format!("[CCCC] {}", "x".repeat(400));
+        let notice = claude_notice_with_rules(
+            &group,
+            &actor,
+            &event,
+            Some(&long),
+            Some(RULES),
+            "unused",
+            false,
+        )
+        .expect("notice");
+        assert!(!notice.instructions, "the instruction line waits");
+        assert!(notice.rules, "{}", notice.text);
+        assert!(notice.text.contains(RULES) && !notice.text.contains("xxx"));
+    }
+
+    #[test]
+    fn a_rules_line_brings_back_a_whole_message_an_instruction_line_pushed_out() {
+        let (group, actor, event, _temp) =
+            member_message(json!({"text":"hello","message_mode":"send"}));
+        // Too long for the whole notice and for the preview header alike.
+        let long = format!("[CCCC] {}", "x".repeat(2_800));
+        let (base, carried) =
+            claude_notice(&group, &actor, &event, Some(&long), RENDERED, false).expect("notice");
+        assert!(!carried && !carries_whole_message(&base), "fixture: {base}");
+        let notice = claude_notice_with_rules(
+            &group,
+            &actor,
+            &event,
+            Some(&long),
+            Some(RULES),
+            RENDERED,
+            false,
+        )
+        .expect("notice");
+        assert!(!notice.instructions, "the instruction line waits");
+        assert!(
+            notice.rules && carries_whole_message(&notice.text),
+            "{}",
+            notice.text
+        );
+        assert!(
+            notice.text.ends_with(&format!("{RULES}\n{RENDERED}")),
+            "{}",
+            notice.text
+        );
     }
 
     #[test]

@@ -49,6 +49,39 @@ pub struct QuestionOption {
     pub consequence: String,
 }
 
+impl QuestionOption {
+    /// The label for a place that prints the option's id in front of it.
+    /// Requesters often letter options themselves ("A. Ship now", "A：现在做",
+    /// "A 现在做"), which would show the id twice. Only the option's own id is
+    /// dropped, and only before a separator or before a space and a non-ASCII
+    /// character; after an ASCII separator a space or a non-ASCII character must
+    /// follow, so "A.M. slot" stays whole. Another option's letter ("A 之外…")
+    /// is a reference and stays, and so does a label that would be left empty.
+    /// The stored label, the message text and answer receipts keep the original.
+    pub fn display_label(&self) -> &str {
+        let label = self.label.as_str();
+        let Some(rest) = label.trim_start().strip_prefix(self.id.as_str()) else {
+            return label;
+        };
+        let spaced = rest.trim_start();
+        let mut chars = spaced.chars();
+        let shown = match chars.next() {
+            Some(separator @ ('.' | ':' | ')'))
+                if chars
+                    .next()
+                    .is_some_and(|next| next.is_whitespace() || !next.is_ascii()) =>
+            {
+                &spaced[separator.len_utf8()..]
+            }
+            Some(separator @ ('．' | '、' | '：' | '）')) => &spaced[separator.len_utf8()..],
+            Some(next) if spaced.len() < rest.len() && !next.is_ascii() => spaced,
+            _ => return label,
+        }
+        .trim_start();
+        if shown.is_empty() { label } else { shown }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recommendation {
@@ -240,7 +273,7 @@ impl Question {
 
     /// The complete message text for clients that read only text.
     pub fn text(&self) -> String {
-        let mut parts = self.parts();
+        let mut parts = self.parts(false);
         if !self.options.is_empty() {
             let ids = self
                 .options
@@ -257,11 +290,15 @@ impl Question {
 
     /// [`Self::text`] without its closing instruction to reply with an option,
     /// for clients where a reply in the same channel is not recorded as the answer.
+    /// It is only shown, never stored or compared, so options use
+    /// [`QuestionOption::display_label`].
     pub fn text_without_reply_instruction(&self) -> String {
-        self.parts().join("\n\n")
+        self.parts(true).join("\n\n")
     }
 
-    fn parts(&self) -> Vec<String> {
+    /// `display` picks [`QuestionOption::display_label`]; the stored text, which
+    /// [`stored`] compares, always uses the labels as written.
+    fn parts(&self, display: bool) -> Vec<String> {
         let mut parts = Vec::new();
         if !self.context.is_empty() {
             parts.push(self.context.clone());
@@ -272,10 +309,15 @@ impl Question {
                 .options
                 .iter()
                 .map(|option| {
-                    if option.consequence.is_empty() {
-                        format!("{}. {}", option.id, option.label)
+                    let label = if display {
+                        option.display_label()
                     } else {
-                        format!("{}. {} — {}", option.id, option.label, option.consequence)
+                        option.label.as_str()
+                    };
+                    if option.consequence.is_empty() {
+                        format!("{}. {label}", option.id)
+                    } else {
+                        format!("{}. {label} — {}", option.id, option.consequence)
                     }
                 })
                 .collect::<Vec<_>>();
@@ -639,5 +681,77 @@ mod tests {
         }
         let max = json!({"v": 2, "option_id": "A", "note": "é".repeat(MAX_ANSWER_CHARS)});
         Answer::parse(&max).expect("limit counts characters rather than bytes");
+    }
+
+    /// Labels as requesters wrote them; the web model test uses the same cases.
+    #[test]
+    fn a_displayed_label_drops_only_the_options_own_letter() {
+        let shown = |id: &str, label: &str| {
+            QuestionOption {
+                id: id.into(),
+                label: label.into(),
+                consequence: String::new(),
+            }
+            .display_label()
+            .to_owned()
+        };
+        for (id, label, expected) in [
+            ("A", "A. 会话运行中自动送回", "会话运行中自动送回"),
+            ("A", "A：放到标题旁（左上）", "放到标题旁（左上）"),
+            (
+                "A",
+                "A 单独提交，标准库作为下一个里程碑",
+                "单独提交，标准库作为下一个里程碑",
+            ),
+            ("B", "B. 交给 waterbang", "交给 waterbang"),
+            ("C", "C、分开做", "分开做"),
+            ("D", "D）这一版不做", "这一版不做"),
+            ("A", "A) Ship now", "Ship now"),
+            ("B", "B: Wait", "Wait"),
+            ("B", "B Files 挪到左栏", "B Files 挪到左栏"),
+            (
+                "B",
+                "A 之外，再加写测试、做图片两格。",
+                "A 之外，再加写测试、做图片两格。",
+            ),
+            ("C", "B：所有入口一次改完", "B：所有入口一次改完"),
+            ("A", "A.M. slot", "A.M. slot"),
+            ("A", "A team", "A team"),
+            ("A", "A/B test", "A/B test"),
+            ("A", "Apple", "Apple"),
+            ("A", "A.", "A."),
+            ("A", "A", "A"),
+            ("A", "A\u{85}中文", "中文"),
+            ("A", "A\u{feff}中文", "A\u{feff}中文"),
+        ] {
+            assert_eq!(shown(id, label), expected, "{id} {label}");
+        }
+    }
+
+    #[test]
+    fn only_the_shown_text_uses_displayed_labels() {
+        let question = Question::from_request(
+            &json!({"v": 1, "prompt": "Which?", "options": [{"label": "A. 现在做"}, {"label": "B. 以后再说"}]}),
+            "",
+        )
+        .expect("question");
+        assert_eq!(
+            question.text(),
+            "Which?\n\nA. A. 现在做\nB. B. 以后再说\n\nReply with A, B, or your own answer."
+        );
+        assert_eq!(
+            question.text_without_reply_instruction(),
+            "Which?\n\nA. 现在做\nB. 以后再说"
+        );
+        let data = json!({"text": question.text(), "question": question})
+            .as_object()
+            .cloned()
+            .expect("data");
+        assert_eq!(stored(&data), Stored::Valid(question.clone()));
+        let selected = Answer::parse(&json!({"v": 1, "option_id": "A"})).expect("choice");
+        assert_eq!(
+            selected.reply_text(&question).expect("text"),
+            "Selected A: A. 现在做"
+        );
     }
 }
