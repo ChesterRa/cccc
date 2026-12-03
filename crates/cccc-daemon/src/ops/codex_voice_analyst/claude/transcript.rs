@@ -325,6 +325,14 @@ impl TranscriptState {
         for message in messages {
             self.publish(message, None);
         }
+        // Claude Code 2.1.330 ends a turn that an API error stops with this synthetic message
+        // alone; no turn_duration follows. Retries that recover, failed auxiliary requests and
+        // output-limit continuations write no such message, so it settles the turn.
+        if record.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true)
+            && record.pointer("/message/model").and_then(Value::as_str) == Some("<synthetic>")
+        {
+            self.settle("failed", None);
+        }
         Ok(())
     }
 
@@ -942,17 +950,11 @@ mod tests {
                 &json!({
                     "type":"assistant","sessionId":"session-1",
                     "error":"authentication_failed","isApiErrorMessage":true,
-                    "message":{"content":[{"type":"text","text":"Not logged in"}]}
+                    "message":{"model":"<synthetic>","content":[{"type":"text","text":"Not logged in"}]}
                 }),
                 None,
             )
             .expect("provider error");
-        state
-            .ingest(
-                &json!({"type":"system","sessionId":"session-1","subtype":"turn_duration"}),
-                None,
-            )
-            .expect("error terminal");
         let failed = std::iter::from_fn(|| events.try_recv().ok())
             .find(|event| event.message["method"] == "turn/completed")
             .expect("failed turn");
@@ -1027,3 +1029,7 @@ mod interrupt_tests;
 #[cfg(test)]
 #[path = "transcript_autonomous_tests.rs"]
 mod autonomous_tests;
+
+#[cfg(test)]
+#[path = "transcript_api_error_tests.rs"]
+mod api_error_tests;
