@@ -35,7 +35,7 @@ function ReplyEntry({
   store: PendingReplyStoreApi;
   groupId: string;
   event: LedgerEvent;
-  onUseComposer: () => void;
+  onUseComposer?: () => void;
   checking?: boolean;
 }) {
   const { t } = useTranslation("chat");
@@ -103,7 +103,10 @@ function ReplyEntry({
       matchesSubmittedAnswer(attempt.question, attempt.answer, result)
     ) {
       const groups = useGroupStore.getState();
-      groups.appendEvent(result, groupId);
+      // A Group whose conversation this page has not read gets the answer from its first
+      // read: added alone, it would pass for read history and hold that read back.
+      if (groupId === groups.selectedGroupId || groups.chatByGroup[groupId]?.events.length)
+        groups.appendEvent(result, groupId);
       groups.updateObligationStatus(eventId, { reply: result }, groupId);
       store.getState().complete(key, attempt.clientId);
       summary?.refresh();
@@ -245,7 +248,8 @@ export function PendingReplySlot({
   event: LedgerEvent;
   groupId: string;
   readOnly?: boolean;
-  onUseComposer: () => void;
+  /** Absent where the request's Group composer is not on screen. */
+  onUseComposer?: () => void;
   checking?: boolean;
 }) {
   const store = useContext(PendingReplyStoreContext);

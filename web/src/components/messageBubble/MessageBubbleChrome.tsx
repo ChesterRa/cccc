@@ -32,10 +32,12 @@ export function MessageFooter({
   readPreviewOverflow: number;
   displayNameMap: Map<string, string>;
   isDark: boolean;
-  onShowRecipients: () => void;
+  onShowRecipients?: () => void;
   event: LedgerEvent;
 }) {
   const { t } = useTranslation(["chat", "common"]);
+  // Without a way to the recipient list, as in a list of several Groups, the status is text.
+  const statusStatic = readOnly || !onShowRecipients;
 
   const renderRecipientStatus = () => (
     <div className="flex min-w-0 items-center gap-2">
@@ -202,7 +204,7 @@ export function MessageFooter({
           />
         ) : null}
         {undelivered.length > 0 ? (
-          readOnly ? (
+          statusStatic ? (
             <span className={STATUS_LABEL_CLASS} data-status-tone="error" data-delivery-failed>
               <span aria-hidden="true" data-delivery-mark />
               <span className={undeliveredTextClass}>{undeliveredLabel}</span>
@@ -222,7 +224,7 @@ export function MessageFooter({
           )
         ) : null}
         {obligationSummary ? (
-          readOnly ? (
+          statusStatic ? (
             <div
               className={STATUS_LABEL_CLASS}
               data-status-tone={OBLIGATION_TONE[obligationState!]}
@@ -252,7 +254,7 @@ export function MessageFooter({
             </button>
           )
         ) : visibleReadStatusEntries.length > 0 ? (
-          readOnly ? (
+          statusStatic ? (
             <div className={STATUS_LABEL_CLASS} data-status-tone={allRead ? "ok" : "muted"}>
               {renderRecipientStatus()}
             </div>

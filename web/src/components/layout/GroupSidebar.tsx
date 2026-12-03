@@ -16,6 +16,7 @@ import {
   ChevronRightIcon,
   ClockIcon,
   GroupDeleteIcon,
+  InboxIcon,
   PlusIcon,
 } from "../Icons";
 import { GroupSidebarSectionHeader } from "./GroupSidebarSectionHeader";
@@ -29,7 +30,9 @@ import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import {
   getSidebarReorderActivation,
+  groupSidebarButtonClass,
   groupSidebarListClass,
+  groupSidebarRowClass,
   groupSidebarScrollClass,
 } from "./groupSidebarModel";
 import { CodexVoiceSidebarDock } from "../../features/codexVoice/CodexVoiceShellSurfaces";
@@ -70,6 +73,8 @@ export interface GroupSidebarProps {
   onOpenGroupConnections?: (groupId: string) => void;
   /** Open a group's Automation settings from its menu; omitted for read-only viewers. */
   onOpenGroupAutomation?: (groupId: string) => void;
+  /** The entry to the list of requests from every Group; shown where those requests are. */
+  pendingInbox?: { active: boolean; onOpen: () => void };
   /** Launch/pause/stop a group from its menu; omitted for read-only viewers. */
   onControlGroup?: (groupId: string, control: GroupControl) => void;
   /** Delete a group from its menu; the handler owns the confirmation. */
@@ -100,6 +105,7 @@ export function GroupSidebar({
   onOpenGroupAutomation,
   onControlGroup,
   onDeleteGroup,
+  pendingInbox,
 }: GroupSidebarProps) {
   const { t } = useTranslation("layout");
   const pending = useVisiblePendingSummary();
@@ -136,6 +142,9 @@ export function GroupSidebar({
         orderedGroups.map((group) => group.group_id),
       )
     : null;
+  // Where the entry is offered, the total sits on it and nowhere else in the sidebar.
+  const inboxEntry = pending && pendingInbox ? pendingInbox : null;
+  const expandPending = inboxEntry ? null : totalPending;
   const collapsedGroups = useMemo(() => {
     if (!isCollapsed) return workingGroups;
     const selectedArchived = archivedGroups.find(
@@ -452,18 +461,41 @@ export function GroupSidebar({
               className="relative text-[var(--color-text-primary)]"
               onClick={onToggleCollapse}
               label={
-                totalPending
-                  ? `${t("expandSidebar")} · ${pendingIndicatorSummaryLabel(t, totalPending)}`
+                expandPending
+                  ? `${t("expandSidebar")} · ${pendingIndicatorSummaryLabel(t, expandPending)}`
                   : t("expandSidebar")
               }
             >
               <ChevronRightIcon size={18} />
-              {totalPending && (
+              {expandPending && (
                 <span className="absolute -right-1 -top-1">
-                  <PendingIndicatorText indicator={totalPending} />
+                  <PendingIndicatorText indicator={expandPending} />
                 </span>
               )}
             </IconButton>
+            {inboxEntry ? (
+              <IconButton
+                type="button"
+                variant={inboxEntry.active ? "secondary" : "ghost"}
+                size="touch"
+                className="relative text-[var(--color-text-primary)]"
+                aria-current={inboxEntry.active ? "page" : undefined}
+                data-sidebar-pending-inbox="collapsed"
+                onClick={inboxEntry.onOpen}
+                label={
+                  totalPending
+                    ? `${t("pendingInbox")} · ${pendingIndicatorSummaryLabel(t, totalPending)}`
+                    : t("pendingInbox")
+                }
+              >
+                <InboxIcon size={18} />
+                {totalPending && (
+                  <span className="absolute -right-1 -top-1">
+                    <PendingIndicatorText indicator={totalPending} />
+                  </span>
+                )}
+              </IconButton>
+            ) : null}
             {!readOnly && onCreateGroup && (
               <IconButton
                 type="button"
@@ -476,6 +508,42 @@ export function GroupSidebar({
             )}
           </div>
         )}
+
+        {!isCollapsed && inboxEntry ? (
+          <div className="px-2 pt-2">
+            <div
+              data-sidebar-pending-inbox=""
+              className={classNames(
+                groupSidebarRowClass,
+                inboxEntry.active ? "glass-group-item-active" : "glass-group-item",
+              )}
+            >
+              <button
+                type="button"
+                aria-current={inboxEntry.active ? "page" : undefined}
+                className={classNames(groupSidebarButtonClass, "gap-2")}
+                onClick={inboxEntry.onOpen}
+              >
+                <InboxIcon size={16} className="shrink-0 text-[var(--color-text-secondary)]" />
+                <span
+                  className={classNames(
+                    "min-w-0 truncate text-[0.9375rem] leading-[1.3333]",
+                    inboxEntry.active
+                      ? "font-semibold text-[rgb(35,36,37)] dark:text-white"
+                      : "font-normal text-[var(--color-text-primary)]",
+                  )}
+                >
+                  {t("pendingInbox")}
+                </span>
+              </button>
+              {totalPending ? (
+                <div className="flex shrink-0 items-center justify-end pr-1">
+                  <PendingIndicatorText indicator={totalPending} />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         {/* Group list */}
         {!isCollapsed && <GroupSidebarSectionHeader />}

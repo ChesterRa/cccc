@@ -1,0 +1,332 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { PendingSummaryContext } from "./context";
+import { PendingInbox } from "./PendingInbox";
+import { createPendingReplyStore, PendingReplyStoreContext, replyKey } from "./store";
+import type { Summary } from "./usePendingSummary";
+import { useUIStore } from "../../stores/useUIStore";
+import type { GroupMeta, LedgerEvent } from "../../types";
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: { group?: string }) =>
+      options?.group ? `${key}:${options.group}` : key,
+    i18n: { language: "en" },
+  }),
+}));
+const mocks = vi.hoisted(() => ({ page: vi.fn(), statuses: vi.fn() }));
+vi.mock("../../services/api/pendingReplies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../services/api/pendingReplies")>()),
+  fetchPendingReplies: mocks.page,
+}));
+vi.mock("../../services/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../services/api")>()),
+  fetchLedgerStatuses: mocks.statuses,
+}));
+
+type RowState = "open" | "answered" | "withdrawn" | "unknown";
+
+// One request also goes to a member, so its footer has a status to show.
+const ALSO_TO_MEMBER = new Set(["a1"]);
+const request = (id: string, group: string): LedgerEvent => ({
+  id,
+  group_id: group,
+  kind: "chat.message",
+  by: "peer",
+  ts: "2026-12-03T10:00:00Z",
+  data: {
+    to: ALSO_TO_MEMBER.has(id) ? ["user", "worker"] : ["user"],
+    message_mode: "request_reply",
+    text: `Question ${id}`,
+  },
+});
+const obligation = (replied: boolean, cancelled: boolean) => ({
+  reply_requested: true,
+  replied,
+  cancelled,
+  delivery_state: "",
+});
+const status = (state: RowState, id = "") => ({
+  obligation_status: {
+    user: obligation(state === "answered", state === "withdrawn"),
+    ...(ALSO_TO_MEMBER.has(id) ? { worker: obligation(false, false) } : {}),
+  },
+  ...(state === "unknown" ? {} : { user_request: { question: "none", requester: "available" } }),
+});
+const page = (rows: [string, RowState][], group: string, before: string | null = null) => ({
+  ok: true,
+  result: {
+    events: rows.map(([id]) => request(id, group)),
+    statuses: Object.fromEntries(rows.map(([id, state]) => [id, status(state, id)])),
+    has_more: !!before,
+    before,
+    total: rows.length,
+  },
+});
+const groups = (...ids: [string, string][]) =>
+  ids.map(([group_id, title]) => ({ group_id, title }) as GroupMeta);
+
+let host: HTMLDivElement;
+let root: Root;
+let pages: Record<string, unknown>;
+const opened: [string, string][] = [];
+const openedGroups: string[] = [];
+
+async function render(
+  orderedGroups: GroupMeta[],
+  summaries: Record<string, Summary>,
+  options: { archived?: string[]; store?: ReturnType<typeof createPendingReplyStore> } = {},
+) {
+  await act(async () =>
+    root.render(
+      <PendingReplyStoreContext.Provider value={options.store ?? null}>
+        <PendingSummaryContext.Provider value={{ summaries, refresh: () => {} }}>
+          <PendingInbox
+            orderedGroups={orderedGroups}
+            archivedGroupIds={options.archived ?? []}
+            isDark={false}
+            groupLabelById={{}}
+            onOpenSidebar={() => {}}
+            onOpenGroup={(groupId) => openedGroups.push(groupId)}
+            onOpenMessage={(groupId, eventId) => opened.push([groupId, eventId])}
+          />
+        </PendingSummaryContext.Provider>
+      </PendingReplyStoreContext.Provider>,
+    ),
+  );
+}
+
+const sections = () =>
+  [...host.querySelectorAll("[data-pending-inbox-group]")].map((node) =>
+    node.getAttribute("data-pending-inbox-group"),
+  );
+const cards = (group?: string) =>
+  [
+    ...host.querySelectorAll(
+      group
+        ? `[data-pending-inbox-group="${group}"] [data-pending-inbox-card]`
+        : "[data-pending-inbox-card]",
+    ),
+  ].map((node) => node.getAttribute("data-pending-inbox-card"));
+const button = (scope: ParentNode, text: string) =>
+  [...scope.querySelectorAll("button")].find((node) => node.textContent === text);
+// The Group's filtered views offer the same way into the conversation, after the time.
+const showInChat = (scope: ParentNode) => scope.querySelector<HTMLButtonElement>(".lcd-row-jump");
+
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  mocks.page.mockReset();
+  mocks.statuses.mockReset();
+  pages = {};
+  mocks.page.mockImplementation(async (groupId: string) => pages[groupId]);
+  opened.length = 0;
+  openedGroups.length = 0;
+  useUIStore.setState({ showPendingPrompts: true, notice: null });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it("lists open requests by Group, working Groups first, and reads only Groups with a count", async () => {
+  pages = {
+    g_alpha: page(
+      [
+        ["a1", "open"],
+        ["a2", "answered"],
+        ["a3", "unknown"],
+        ["a4", "withdrawn"],
+      ],
+      "g_alpha",
+    ),
+    g_delta: page([["d1", "open"]], "g_delta"),
+    g_eps: page([["e1", "open"]], "g_eps"),
+  };
+  await render(
+    groups(
+      ["g_delta", "Delta"],
+      ["g_alpha", "Alpha"],
+      ["g_beta", "Beta"],
+      ["g_gamma", "Gamma"],
+      ["g_eps", "Epsilon"],
+    ),
+    {
+      g_delta: { state: "fresh", pending: 1, revision: "d" },
+      g_alpha: { state: "fresh", pending: 2, revision: "a" },
+      g_beta: { state: "fresh", pending: 0, revision: "b" },
+      g_gamma: { state: "unknown", pending: null },
+      // A failed refresh keeps the last count; the list keeps the Group.
+      g_eps: { state: "stale", pending: 1, revision: "e" },
+    },
+    { archived: ["g_delta"] },
+  );
+
+  expect(sections()).toEqual(["g_alpha", "g_eps", "g_delta"]);
+  // Confirmed answers and withdrawals leave; a row whose state cannot be confirmed stays.
+  expect(cards("g_alpha")).toEqual(["a1", "a3"]);
+  expect(mocks.page.mock.calls.map(([groupId]) => groupId).sort()).toEqual([
+    "g_alpha",
+    "g_delta",
+    "g_eps",
+  ]);
+  const unknown = [...host.querySelectorAll("[data-pending-inbox-unknown]")];
+  expect(unknown.map((node) => node.getAttribute("data-pending-inbox-unknown"))).toEqual([
+    "g_gamma",
+  ]);
+  expect(unknown[0].textContent).toContain("pendingInboxGroupUnavailable");
+  expect(host.textContent).not.toContain("Beta");
+
+  // Cards come from Groups other than the selected one: no Reply action, no recipient list.
+  const card = host.querySelector('[data-pending-inbox-card="a1"]')!;
+  expect(card.textContent).toContain("Question a1");
+  expect(button(card, "reply")).toBeUndefined();
+  expect(card.querySelector("[data-status-tone]")).not.toBeNull();
+  expect(card.querySelector("button[data-status-tone]")).toBeNull();
+  expect(showInChat(card)?.textContent).toBe("showInConversation");
+  await act(async () => showInChat(card)!.click());
+  expect(opened).toEqual([["g_alpha", "a1"]]);
+  await act(async () => button(host, "Alpha")!.click());
+  expect(openedGroups).toEqual(["g_alpha"]);
+});
+
+it("says once when an answer is confirmed, and hands focus on when the card leaves", async () => {
+  const store = createPendingReplyStore();
+  const list = groups(["g_alpha", "Alpha"]);
+  pages = {
+    g_alpha: page(
+      [
+        ["a1", "open"],
+        ["a2", "open"],
+      ],
+      "g_alpha",
+    ),
+  };
+  await render(list, { g_alpha: { state: "fresh", pending: 2, revision: "r1" } }, { store });
+  const first = host.querySelector<HTMLElement>('[data-pending-inbox-card="a1"]')!;
+  showInChat(first)!.focus();
+  expect(first.contains(document.activeElement)).toBe(true);
+
+  const key = replyKey("g_alpha", "a1");
+  await act(async () => {
+    const attempt = store.getState().begin(key, { v: 1, text: "Yes" }, () => "client-1");
+    store.getState().complete(key, attempt!.clientId);
+  });
+  expect(useUIStore.getState().notice?.message).toBe("pendingInboxAnswered:Alpha");
+
+  pages = {
+    g_alpha: page(
+      [
+        ["a1", "answered"],
+        ["a2", "open"],
+      ],
+      "g_alpha",
+    ),
+  };
+  await render(list, { g_alpha: { state: "fresh", pending: 1, revision: "r2" } }, { store });
+  expect(cards()).toEqual(["a2"]);
+  expect(document.activeElement).toBe(host.querySelector('[data-pending-inbox-card="a2"]'));
+
+  // The last card leaves with its section; focus goes to the heading.
+  await render(list, { g_alpha: { state: "fresh", pending: 0, revision: "r3" } }, { store });
+  expect(cards()).toEqual([]);
+  expect(document.activeElement).toBe(host.querySelector("h1"));
+  expect(host.textContent).toContain("pendingInboxEmpty");
+});
+
+it("hands focus to the card after the one that left, also after cards above it left", async () => {
+  const list = groups(["g_alpha", "Alpha"]);
+  const rows = (closed: string[]): [string, RowState][] =>
+    ["a1", "a2", "a3", "a4", "a5"].map((id) => [id, closed.includes(id) ? "answered" : "open"]);
+  pages = { g_alpha: page(rows([]), "g_alpha") };
+  await render(list, { g_alpha: { state: "fresh", pending: 5, revision: "r1" } });
+  const third = host.querySelector<HTMLElement>('[data-pending-inbox-card="a3"]')!;
+  showInChat(third)!.focus();
+
+  pages = { g_alpha: page(rows(["a1"]), "g_alpha") };
+  await render(list, { g_alpha: { state: "fresh", pending: 4, revision: "r2" } });
+  expect(third.contains(document.activeElement)).toBe(true);
+  pages = { g_alpha: page(rows(["a1", "a3"]), "g_alpha") };
+  await render(list, { g_alpha: { state: "fresh", pending: 3, revision: "r3" } });
+  expect(cards()).toEqual(["a2", "a4", "a5"]);
+  expect(document.activeElement).toBe(host.querySelector('[data-pending-inbox-card="a4"]'));
+});
+
+it("shows a failed read as read-only until a retry succeeds, and drops a refused Group's rows", async () => {
+  const list = groups(["g_alpha", "Alpha"]);
+  const summaries = (revision: string): Record<string, Summary> => ({
+    g_alpha: { state: "fresh", pending: 1, revision },
+  });
+  pages = { g_alpha: page([["a1", "open"]], "g_alpha") };
+  const store = createPendingReplyStore();
+  await render(list, summaries("r1"), { store });
+  const answerable = () =>
+    !!host.querySelector('[data-pending-inbox-card="a1"] [data-pending-reply]');
+  expect(answerable()).toBe(true);
+  // An answer whose fate is unknown offers to send it again, even over a row whose state
+  // could not be confirmed.
+  const key = replyKey("g_alpha", "a1");
+  await act(async () => {
+    const attempt = store.getState().begin(key, { v: 1, text: "Yes" }, () => "client-1");
+    store.getState().fail(key, attempt!.clientId, "sendUncertain", true);
+  });
+  expect(answerable()).toBe(true);
+
+  pages = { g_alpha: { ok: false, error: { code: "network_error" } } };
+  await render(list, summaries("r2"), { store });
+  expect(cards()).toEqual(["a1"]);
+  expect(answerable()).toBe(false);
+  expect(host.textContent).toContain("chat:pendingReply.loadFailed");
+
+  let finish!: (value: unknown) => void;
+  mocks.page.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  await act(async () => button(host, "common:retry")!.click());
+  expect(answerable()).toBe(false);
+  await act(async () => finish(page([["a1", "open"]], "g_alpha")));
+  expect(answerable()).toBe(true);
+
+  pages = { g_alpha: { ok: false, error: { code: "permission_denied" } } };
+  await render(list, summaries("r3"), { store });
+  expect(cards()).toEqual([]);
+  expect(host.textContent).toContain("pendingInboxGroupUnavailable");
+  expect(button(host, "common:retry")).toBeUndefined();
+});
+
+it("shows one line when no Group's count is known, or when the daemon lacks the operation", async () => {
+  const list = groups(["g_alpha", "Alpha"], ["g_beta", "Beta"]);
+  // Only a current zero means nothing is waiting; a zero kept from before a failed refresh does not.
+  await render(list, {
+    g_alpha: { state: "fresh", pending: 0, revision: "a" },
+    g_beta: { state: "stale", pending: 0, revision: "b" },
+  });
+  expect(
+    [...host.querySelectorAll("[data-pending-inbox-unknown]")].map((node) =>
+      node.getAttribute("data-pending-inbox-unknown"),
+    ),
+  ).toEqual(["g_beta"]);
+  expect(host.textContent).not.toContain("pendingInboxEmpty");
+  await render(list, {
+    g_alpha: { state: "fresh", pending: 0, revision: "a" },
+    g_beta: { state: "fresh", pending: 0, revision: "b" },
+  });
+  expect(host.querySelector("[data-pending-inbox-unknown]")).toBeNull();
+  expect(host.textContent).toContain("pendingInboxEmpty");
+
+  await render(list, {
+    g_alpha: { state: "unknown", pending: null },
+    g_beta: { state: "unknown", pending: null },
+  });
+  expect(host.textContent).toContain("pendingInboxUnavailable");
+  expect(host.querySelector("[data-pending-inbox-unknown]")).toBeNull();
+  await render(list, {
+    g_alpha: { state: "unknown", pending: null, daemonUnsupported: true },
+    g_beta: { state: "unknown", pending: null, daemonUnsupported: true },
+  });
+  expect(host.textContent).toContain("chat:pendingReply.daemonUnsupported");
+  expect(mocks.page).not.toHaveBeenCalled();
+});

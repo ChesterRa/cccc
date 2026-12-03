@@ -477,7 +477,7 @@ it("keeps a detached reader's place when the live list becomes virtualized", asy
   expect(log.scrollTop).toBe(460);
 });
 
-it("marks a message whose whole row it shows, not one under the chrome or past the end", async () => {
+it("marks a message whose whole row it shows once the view has its place, not one under the chrome or past the end", async () => {
   const highlightRef: { current: ((eventId: string) => boolean) | null } = { current: null };
   const values = {
     ...props(),
@@ -498,6 +498,14 @@ it("marks a message whose whole row it shows, not one under the chrome or past t
   place("m1", 30, 90);
   place("m2", 120, 380);
   let shown = true;
+  // A view still taking its opening place does not count what it shows yet, so the request
+  // jumps to the message instead of marking a row the opening scroll is about to move.
+  await act(async () => {
+    shown = highlightRef.current!("m2");
+  });
+  expect(shown).toBe(false);
+  expect(marked("m2")).toBe(false);
+  await act(async () => flushFrames());
   await act(async () => {
     shown = highlightRef.current!("m1");
   });

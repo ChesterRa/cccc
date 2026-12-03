@@ -113,6 +113,8 @@ export function useDragDrop({ selectedGroupId }: UseDragDropOptions) {
     const onDragEnter = (e: DragEvent) => {
       if (inWorkspace(e) || !hasFiles(e)) return;
       e.preventDefault();
+      // With no Group shown to take the files, a drop only asks for one: nothing invites it.
+      if (!selectedGroupId) return;
       dragDepthRef.current += 1;
       setDropOverlayOpen(true);
     };

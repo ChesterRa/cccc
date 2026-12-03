@@ -291,10 +291,16 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     },
     [],
   );
+  // The opening place waits a frame on its own: a scroll the list fires itself while opening,
+  // such as the virtualizer applying its initial offset, cancels pending bottom scrolls only.
+  const initialScrollRafRef = useRef<number | null>(null);
   // A message asked for while its whole row is readable is marked where it is: a jump to it
   // would open a new view, and the list would be laid out again under the reader.
   const highlightVisibleMessage = useCallback(
     (eventId: string) => {
+      // Until the view has taken its opening place, what shows is not where the reader will be:
+      // a view opened together with the request would mark the message, then leave it.
+      if (!didInitialScrollRef.current || initialScrollRafRef.current !== null) return false;
       const el = parentRef.current;
       const row = getMessageRowById(eventId);
       if (!el || !row || el.clientHeight <= 0) return false;
@@ -305,7 +311,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       markArrival(eventId);
       return true;
     },
-    [bottomInset, getMessageRowById, markArrival, topInset],
+    [bottomInset, didInitialScrollRef, getMessageRowById, markArrival, topInset],
   );
   useLayoutEffect(() => {
     if (!highlightVisibleMessageRef) return;
@@ -839,9 +845,6 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     },
     [cancelScheduledScroll, scrollRafRef],
   );
-  // The opening place waits a frame on its own: a scroll the list fires itself while opening,
-  // such as the virtualizer applying its initial offset, cancels pending bottom scrolls only.
-  const initialScrollRafRef = useRef<number | null>(null);
   const scheduleInitialScroll = useCallback((fn: () => void) => {
     if (initialScrollRafRef.current != null) {
       window.cancelAnimationFrame(initialScrollRafRef.current);

@@ -34,8 +34,8 @@ interface UseDeepLinkOptions {
   selectedGroupId: string;
   /** Set selected group ID */
   setSelectedGroupId: (gid: string) => void;
-  /** Whether a remote Group is shown in place of the local workspace. */
-  remoteShown?: boolean;
+  /** Whether a remote Group, or the list of requests waiting for the user, replaces the local workspace. */
+  localWorkspaceHidden?: boolean;
   /** Set active tab */
   setActiveTab: (tab: string) => void;
   /** Open chat window for an event */
@@ -62,7 +62,7 @@ export function useDeepLink({
   getGroupsSnapshot,
   selectedGroupId,
   setSelectedGroupId,
-  remoteShown = false,
+  localWorkspaceHidden = false,
   setActiveTab,
   openChatWindow,
   showError,
@@ -84,7 +84,7 @@ export function useDeepLink({
   const [pushTarget, setPushTarget] = useState<PushMessageTarget | null>(null);
   const [urlLookupGroup, setUrlLookupGroup] = useState<string | null>(null);
   const pendingNavigation = useWorkspaceNavigation((state) => state.pending);
-  const remoteShownRef = useRef(remoteShown);
+  const localWorkspaceHiddenRef = useRef(localWorkspaceHidden);
 
   const clearJumpNotice = useCallback(() => {
     if (jumpNoticeRef.current && useUIStore.getState().notice === jumpNoticeRef.current.notice)
@@ -156,20 +156,20 @@ export function useDeepLink({
     setUrlLookupGroup(gid || null);
   }, [startTrace]);
 
-  // Opening a remote Group is a newer choice than a link still waiting for its
-  // Group, so the link must not take the page back later. Runs before the
-  // effect below, which would otherwise leave the remote Group without the
-  // confirmation that protects its unsaved files.
+  // Opening a remote Group, or the list of waiting requests, is a newer choice
+  // than a link still waiting for its Group, so the link must not take the page
+  // back later. Runs before the effect below, which would otherwise leave a
+  // remote Group without the confirmation that protects its unsaved files.
   useEffect(() => {
-    const opened = remoteShown && !remoteShownRef.current;
-    remoteShownRef.current = remoteShown;
+    const opened = localWorkspaceHidden && !localWorkspaceHiddenRef.current;
+    localWorkspaceHiddenRef.current = localWorkspaceHidden;
     if (!opened || !deepLinkRef.current) return;
     // Its Group lookup is retired at once, so a late failure cannot report.
     lookupVersionRef.current += 1;
     deepLinkRef.current = null;
     setUrlLookupGroup(null);
     cancelMessageJumpTrace();
-  }, [remoteShown]);
+  }, [localWorkspaceHidden]);
 
   // Apply deep link after groups are loaded
   useEffect(() => {

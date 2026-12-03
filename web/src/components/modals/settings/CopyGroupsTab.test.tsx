@@ -644,3 +644,33 @@ it("lets the empty file-picker prompt wrap while truncating a chosen filename", 
     await unmount();
   }
 });
+
+it("shows the imported Group the way a click in the Group list does, when given that way", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.clearAllMocks();
+  groupStore.selectedGroupId = "g1";
+  groupStore.refreshGroups.mockResolvedValue(undefined);
+  api.importGroupCopy.mockResolvedValue({ ok: true, result: { group_id: "imported" } });
+  vi.stubGlobal("confirm", () => true);
+  const onSelectGroup = vi.fn();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const button = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (node) => node.textContent === label,
+    );
+  try {
+    await act(async () =>
+      root.render(<CopyGroupsTab isDark={false} groupId="g1" onSelectGroup={onSelectGroup} />),
+    );
+    await choosePackage(host, new File(["zip"], "pack.zip"));
+    await act(async () => button("copyGroups.importButton")!.click());
+    expect(onSelectGroup).toHaveBeenCalledWith("imported");
+    expect(groupStore.setSelectedGroupId).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

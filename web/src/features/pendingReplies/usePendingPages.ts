@@ -16,6 +16,10 @@ type PageState = {
   error: boolean;
   /** The error is the running daemon not having this operation. */
   daemonUnsupported: boolean;
+  /** The Group refused the read: rows already shown are dropped, not kept for context. */
+  accessDenied: boolean;
+  /** Rows kept from before a failed read; only a later head read that succeeds verifies them. */
+  unverified: boolean;
 };
 
 type Visit = {
@@ -37,7 +41,22 @@ function empty(key: string): PageState {
     loading: false,
     error: false,
     daemonUnsupported: false,
+    accessDenied: false,
+    unverified: false,
   };
+}
+
+/** The same refusals the summary treats as no access. */
+const ACCESS_DENIED_CODES = [
+  "auth_required",
+  "unauthorized",
+  "permission_denied",
+  "forbidden",
+  "read_only",
+];
+
+function errorCode(error: { code?: unknown } | undefined): string {
+  return String(error?.code || "").toLowerCase();
 }
 
 /** The server orders by ledger position; timestamps cannot safely order these rows. */
@@ -111,6 +130,13 @@ export function usePendingPages(groupId: string, enabled: boolean) {
   const visitRef = useRef<Visit | null>(null);
   const currentKey = useRef(key);
   currentKey.current = key;
+  const revision = summary?.summaries[groupId]?.revision;
+  const stateKind = summary?.summaries[groupId]?.state;
+  const lastRevision = useRef<string | undefined>(undefined);
+  // The first read of a visit already covers the revision seen when it starts.
+  const mountRevision = useRef<string | undefined>(undefined);
+  mountRevision.current =
+    stateKind === "fresh" && revision ? JSON.stringify([groupId, revision]) : undefined;
   const readRef = useRef<
     (visit: Visit, direction: "head" | "older", reset?: boolean) => Promise<void | false>
   >(async () => {});
@@ -127,9 +153,16 @@ export function usePendingPages(groupId: string, enabled: boolean) {
     }
     if (direction === "older" && (!visit.state.hasMore || !visit.state.before)) return false;
     visit.pending = true;
-    visit.state = { ...visit.state, loading: true, error: false, daemonUnsupported: false };
+    visit.state = {
+      ...visit.state,
+      loading: true,
+      error: false,
+      daemonUnsupported: false,
+      accessDenied: false,
+    };
     setState(visit.state);
     let daemonUnsupported = false;
+    let accessDenied = false;
     try {
       const existingIds = new Set(visit.state.events.map((event) => event.id));
       const result = await fetchPendingReplies(
@@ -145,6 +178,7 @@ export function usePendingPages(groupId: string, enabled: boolean) {
           return;
         }
         daemonUnsupported = result.error.code === "unknown_op";
+        accessDenied = ACCESS_DENIED_CODES.includes(errorCode(result.error));
         throw new Error("read failed");
       }
       const page = result.result;
@@ -167,7 +201,10 @@ export function usePendingPages(groupId: string, enabled: boolean) {
             noCache: true,
           });
           if (!isCurrent()) return;
-          if (!response.ok || !response.result?.statuses) throw new Error("status read failed");
+          if (!response.ok || !response.result?.statuses) {
+            accessDenied = !response.ok && ACCESS_DENIED_CODES.includes(errorCode(response.error));
+            throw new Error("status read failed");
+          }
           statuses = { ...statuses, ...response.result.statuses };
         }
       }
@@ -196,21 +233,28 @@ export function usePendingPages(groupId: string, enabled: boolean) {
         loaded: true,
         loading: false,
         error: false,
+        // A head read rechecks every kept row; an older page only adds rows.
+        unverified: direction === "head" ? false : visit.state.unverified,
       };
       setState(visit.state);
     } catch {
       if (!isCurrent()) return;
-      // Unverified old rows are retained for context, but cannot offer an answer.
+      // Unverified old rows are retained for context, but cannot offer an answer. A refusal
+      // drops them: the reader may no longer see this Group.
       visit.state = {
         ...visit.state,
-        events: visit.state.events.map((event) => ({
-          ...event,
-          _user_request: undefined,
-          _obligation_status: undefined,
-        })),
+        events: accessDenied
+          ? []
+          : visit.state.events.map((event) => ({
+              ...event,
+              _user_request: undefined,
+              _obligation_status: undefined,
+            })),
         loading: false,
         error: true,
         daemonUnsupported,
+        accessDenied,
+        unverified: true,
       };
       setState(visit.state);
     } finally {
@@ -240,6 +284,7 @@ export function usePendingPages(groupId: string, enabled: boolean) {
     };
     visitRef.current = visit;
     setState(visit.state);
+    lastRevision.current = mountRevision.current;
     void readRef.current(visit, "head");
     return () => {
       visit.controller.abort();
@@ -247,9 +292,6 @@ export function usePendingPages(groupId: string, enabled: boolean) {
     };
   }, [active, groupId]);
 
-  const revision = summary?.summaries[groupId]?.revision;
-  const stateKind = summary?.summaries[groupId]?.state;
-  const lastRevision = useRef<string | undefined>(undefined);
   useEffect(() => {
     const visit = visitRef.current;
     if (!visit || visit.groupId !== groupId || stateKind !== "fresh" || !revision) return;

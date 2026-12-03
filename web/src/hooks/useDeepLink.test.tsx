@@ -101,7 +101,7 @@ it.each([
       groupsLoaded: loaded,
       selectedGroupId: remote ? "" : "a",
       setSelectedGroupId: select,
-      remoteShown: remote,
+      localWorkspaceHidden: remote,
       setActiveTab: vi.fn(),
       openChatWindow: message,
       showError: vi.fn(),

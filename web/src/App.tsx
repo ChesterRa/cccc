@@ -287,9 +287,6 @@ export default function App({
     cleanup: cleanupSSE,
   } = useSSE({ activeTabRef, chatAtBottomRef, actorsRef });
 
-  const { dropOverlayOpen, handleAppendComposerFiles, resetDragDrop, WEB_MAX_FILE_MB } =
-    useDragDrop({ selectedGroupId });
-
   const { handleStartGroup, handleGroupControl, handleDeleteGroup } = useGroupActions();
 
   const computedSendGroupId = getEffectiveComposerDestGroupId(
@@ -379,23 +376,32 @@ export default function App({
   const remoteSelected = Boolean(connect.selected);
   // A remote Group replaces the local workspace, so no local Group is shown.
   const shownGroupId = remoteSelected ? "" : selectedGroupId;
+  // The list of waiting requests also replaces it, but the Group behind the list stays loaded
+  // and connected, so returning keeps its view. Links and dropped files still treat that Group
+  // as not shown: a link leaves the list for its Group, a dropped file is not added unseen.
+  const pendingInboxOpen = useUIStore((state) => state.pendingInboxOpen);
+  const localWorkspaceHidden = remoteSelected || pendingInboxOpen;
+  const navigationGroupId = localWorkspaceHidden ? "" : selectedGroupId;
   const { selectLocal } = connect;
   const showLocalGroup = useCallback(
     (groupId: string) => {
       selectLocal();
+      useUIStore.getState().setPendingInboxOpen(false);
       setSelectedGroupId(groupId);
     },
     [selectLocal, setSelectedGroupId],
   );
+  const { dropOverlayOpen, handleAppendComposerFiles, resetDragDrop, WEB_MAX_FILE_MB } =
+    useDragDrop({ selectedGroupId: navigationGroupId });
 
   const { parseUrlDeepLink: parseMessageLink, openMessageWindow } = useDeepLink({
     groups,
     groupsLoaded,
     setGroups,
     getGroupsSnapshot,
-    selectedGroupId: shownGroupId,
+    selectedGroupId: navigationGroupId,
     setSelectedGroupId: showLocalGroup,
-    remoteShown: remoteSelected,
+    localWorkspaceHidden,
     setActiveTab,
     openChatWindow,
     showError,
@@ -532,6 +538,7 @@ export default function App({
           }
           canUseVoice={canManageGroups && !connectEmbedded}
           onOpenVoiceSource={openMessageWindow}
+          onOpenMessage={openMessageWindow}
           orderedGroups={orderedGroups}
           archivedGroupIds={archivedGroupIds}
           selectedGroupId={selectedGroupId}

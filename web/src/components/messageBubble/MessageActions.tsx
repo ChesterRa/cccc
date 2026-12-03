@@ -14,7 +14,8 @@ export interface MessageActionsProps {
   /** A filtered view's way into the whole conversation; first on the bar. */
   onShowInConversation?: (id: string) => void;
   onRelay?: (event: LedgerEvent) => void;
-  onReply: () => void;
+  /** Absent where Reply is not offered, as in a view without this Group's composer. */
+  onReply?: () => void;
   canReply: boolean;
   eventId?: string;
   event: LedgerEvent;
@@ -57,7 +58,8 @@ export function MessageActions(props: MessageActionsProps) {
           run: () => props.onShowInConversation?.(props.eventId!),
         }
       : null;
-  if (props.canReply) primary.push({ key: "reply", label: t("reply"), run: props.onReply });
+  if (props.canReply && props.onReply)
+    primary.push({ key: "reply", label: t("reply"), run: props.onReply });
   if (props.eventId && props.onRelay)
     primary.push({ key: "relay", label: t("relay"), run: () => props.onRelay?.(props.event) });
   if (props.copyableMessageText)

@@ -100,8 +100,10 @@ export interface MessageBubbleProps {
   /** The message before this one is from the same sender. */
   sameSender?: boolean;
   resolvedReplyQuoteText?: string;
-  onReply: () => void;
-  onShowRecipients: () => void;
+  /** Absent where this Group's composer is not on screen: no Reply action, no composer fallback. */
+  onReply?: () => void;
+  /** Absent where the recipient list cannot open: the footer shows its status as text. */
+  onShowRecipients?: () => void;
   onCopyLink?: (eventId: string) => void;
   /** Pin or unpin this message; absent where pins are not offered. */
   onTogglePin?: (eventId: string, pinned: boolean) => void;

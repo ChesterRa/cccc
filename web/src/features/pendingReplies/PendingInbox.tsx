@@ -1,0 +1,325 @@
+import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { MessageBubble } from "../../components/MessageBubble";
+import { MenuIcon } from "../../components/Icons";
+import { IconButton } from "../../components/ui/icon-button";
+import { useUIStore } from "../../stores/useUIStore";
+import type { Actor, GroupMeta, Task } from "../../types";
+import { inboxGroupOrder, inboxReadable, inboxStillOpen, inboxUnknown } from "./inbox";
+import { aggregatePendingIndicator, pendingIndicator } from "./indicator";
+import { PendingIndicatorText } from "./PendingIndicator";
+import { PendingReplyStoreContext, replyKey } from "./store";
+import type { Summary } from "./usePendingSummary";
+import { usePendingPages } from "./usePendingPages";
+import { useVisiblePendingSummary } from "./useVisiblePendingSummary";
+
+// Cards here belong to Groups that are not selected: names come from each message's own
+// snapshot, never from the selected Group's members.
+const NO_ACTORS: Actor[] = [];
+const NO_ACTOR_MAP = new Map<string, Actor>();
+const NO_NAMES = new Map<string, string>();
+const NO_TASKS = new Map<string, Task>();
+
+type Shown = Map<string, string>;
+
+function InboxSection({
+  group,
+  summary,
+  isDark,
+  groupLabelById,
+  shown,
+  onOpenGroup,
+  onOpenMessage,
+}: {
+  group: GroupMeta;
+  summary: Summary | undefined;
+  isDark: boolean;
+  groupLabelById: Record<string, string>;
+  shown: Shown;
+  onOpenGroup: (groupId: string) => void;
+  onOpenMessage: (groupId: string, eventId: string) => void;
+}) {
+  const { t } = useTranslation(["layout", "chat", "common"]);
+  const groupId = String(group.group_id || "").trim();
+  const title = String(group.title || "").trim() || groupId;
+  const pages = usePendingPages(groupId, true);
+  const events = useMemo(
+    () => pages.events.filter((event) => event.id && inboxStillOpen(event)),
+    [pages.events],
+  );
+  // Answers confirmed while a card was on screen get one notice, even once its section is gone.
+  useEffect(() => {
+    for (const event of events) shown.set(replyKey(groupId, event.id!), title);
+  }, [events, groupId, shown, title]);
+  // The same way into the conversation as the Group's own filtered views, here into its Group.
+  const viewInGroup = useCallback(
+    (eventId: string) => onOpenMessage(groupId, eventId),
+    [groupId, onOpenMessage],
+  );
+  const indicator = pendingIndicator(summary);
+  const titleId = `pending-inbox-${groupId}`;
+
+  if (pages.loaded && !pages.error && events.length === 0) return null;
+  return (
+    <section
+      aria-labelledby={titleId}
+      className="flex flex-col gap-3"
+      data-pending-inbox-group={groupId}
+    >
+      <h2 id={titleId} className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+        <button
+          type="button"
+          className="min-h-9 min-w-0 truncate text-left text-[var(--color-text-primary)] hover:underline"
+          onClick={() => onOpenGroup(groupId)}
+        >
+          {title}
+        </button>
+        {indicator ? <PendingIndicatorText indicator={indicator} /> : null}
+      </h2>
+      {pages.error ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]"
+        >
+          <span>
+            {pages.accessDenied
+              ? t("pendingInboxGroupUnavailable")
+              : t(
+                  pages.daemonUnsupported
+                    ? "chat:pendingReply.daemonUnsupported"
+                    : "chat:pendingReply.loadFailed",
+                )}
+          </span>
+          {pages.accessDenied ? null : (
+            <button type="button" className="min-h-9 underline" onClick={pages.refresh}>
+              {t("common:retry")}
+            </button>
+          )}
+        </div>
+      ) : null}
+      {!pages.loaded && pages.loading ? (
+        <div role="status" className="text-xs text-[var(--color-text-tertiary)]">
+          {t("common:loading")}
+        </div>
+      ) : null}
+      {events.length ? (
+        <ul className="flex flex-col gap-4">
+          {events.map((event) => (
+            <li
+              key={event.id}
+              tabIndex={-1}
+              data-pending-inbox-card={event.id}
+              // The band whose hover or focus shows the message's actions (chatMessage.css), not
+              // a row of the conversation, which scripts find by data-message-row="true".
+              data-message-row=""
+              className="outline-none"
+            >
+              <MessageBubble
+                event={event}
+                actorById={NO_ACTOR_MAP}
+                actors={NO_ACTORS}
+                displayNameMap={NO_NAMES}
+                agentState={null}
+                taskById={NO_TASKS}
+                isDark={isDark}
+                // Rows from before a failed read keep their text for context and offer no
+                // answer, also while a retry is on its way.
+                readOnly={pages.unverified}
+                groupId={groupId}
+                groupLabelById={groupLabelById}
+                onViewContext={viewInGroup}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {pages.hasMore && !pages.error ? (
+        <button
+          type="button"
+          className="min-h-9 self-start text-xs underline"
+          disabled={pages.loading}
+          onClick={() => void pages.loadMore()}
+        >
+          {t("pendingInboxShowMore")}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+/** Requests waiting for the user in every Group this page can see, answered in place. */
+export function PendingInbox({
+  orderedGroups,
+  archivedGroupIds,
+  isDark,
+  groupLabelById,
+  onOpenSidebar,
+  onOpenGroup,
+  onOpenMessage,
+}: {
+  orderedGroups: readonly GroupMeta[];
+  archivedGroupIds: readonly string[];
+  isDark: boolean;
+  groupLabelById: Record<string, string>;
+  onOpenSidebar: () => void;
+  onOpenGroup: (groupId: string) => void;
+  onOpenMessage: (groupId: string, eventId: string) => void;
+}) {
+  const { t } = useTranslation(["layout", "chat", "common"]);
+  const summary = useVisiblePendingSummary();
+  const store = useContext(PendingReplyStoreContext);
+  const groups = useMemo(
+    () => inboxGroupOrder(orderedGroups, archivedGroupIds),
+    [orderedGroups, archivedGroupIds],
+  );
+  const shownRef = useRef<Shown>(new Map());
+  const listRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!store) return;
+    return store.subscribe((state, previous) => {
+      for (const [key, title] of shownRef.current) {
+        if (state.entries[key]?.confirmed && !previous.entries[key]?.confirmed)
+          useUIStore
+            .getState()
+            .showNotice({ message: t("pendingInboxAnswered", { group: title }) });
+      }
+    });
+  }, [store, t]);
+
+  // A card that leaves while it holds focus hands it to the next card, or to the heading.
+  useEffect(() => {
+    const root = listRef.current;
+    if (!root) return;
+    let lastIndex: number | null = null;
+    const cards = () => Array.from(root.querySelectorAll<HTMLElement>("[data-pending-inbox-card]"));
+    // Remembers the focused card's position, which cards leaving above it also change.
+    const remember = (target: Element | null) => {
+      const card = target?.closest<HTMLElement>("[data-pending-inbox-card]");
+      lastIndex = card && root.contains(card) ? cards().indexOf(card) : null;
+    };
+    const onFocusIn = (event: FocusEvent) => remember(event.target as Element | null);
+    const observer = new MutationObserver(() => {
+      if (lastIndex === null) return;
+      const active = document.activeElement;
+      if (active && active !== document.body) {
+        remember(active);
+        return;
+      }
+      const list = cards();
+      const index = Math.min(lastIndex, list.length - 1);
+      const next = index >= 0 ? list[index] : undefined;
+      (next ?? headingRef.current)?.focus();
+      lastIndex = next ? index : null;
+    });
+    root.addEventListener("focusin", onFocusIn);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => {
+      root.removeEventListener("focusin", onFocusIn);
+      observer.disconnect();
+    };
+  }, []);
+
+  const openGroup = useCallback((groupId: string) => onOpenGroup(groupId), [onOpenGroup]);
+  const summaries = summary?.summaries ?? {};
+  const total = summary
+    ? aggregatePendingIndicator(
+        summaries,
+        groups.map((group) => group.group_id),
+      )
+    : null;
+  const daemonUnsupported = groups.some((group) => summaries[group.group_id]?.daemonUnsupported);
+  const readable = groups.filter((group) => inboxReadable(summaries[group.group_id]));
+  const unknown = groups.filter((group) => inboxUnknown(summaries[group.group_id]));
+  const allUnknown = groups.length > 0 && unknown.length === groups.length;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-pending-inbox>
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--glass-border-subtle)] px-3">
+        <IconButton
+          type="button"
+          variant="ghost"
+          className="-ml-1 h-[44px] w-[44px] text-[var(--color-text-secondary)] md:hidden"
+          onClick={onOpenSidebar}
+          label={t("openSidebar")}
+        >
+          <MenuIcon size={18} />
+        </IconButton>
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="min-w-0 truncate text-base font-semibold text-[var(--color-text-primary)] outline-none"
+        >
+          {t("pendingInbox")}
+        </h1>
+        {total ? <PendingIndicatorText indicator={total} /> : null}
+      </div>
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        {/* The conversation's column, so cards measure it as they do there: their rules end at
+            its edge and their actions keep its places (lcd.css). */}
+        <div className="chat-reading-width mx-auto flex flex-col gap-6" data-message-column>
+          {daemonUnsupported ? (
+            <p role="status" className="text-sm text-[var(--color-text-secondary)]">
+              {t("chat:pendingReply.daemonUnsupported")}
+            </p>
+          ) : allUnknown ? (
+            <div
+              role="status"
+              className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]"
+            >
+              <span>{t("pendingInboxUnavailable")}</span>
+              <button type="button" className="min-h-9 underline" onClick={summary?.refresh}>
+                {t("common:retry")}
+              </button>
+            </div>
+          ) : (
+            <>
+              {readable.map((group) => (
+                <InboxSection
+                  key={group.group_id}
+                  group={group}
+                  summary={summaries[group.group_id]}
+                  isDark={isDark}
+                  groupLabelById={groupLabelById}
+                  shown={shownRef.current}
+                  onOpenGroup={openGroup}
+                  onOpenMessage={onOpenMessage}
+                />
+              ))}
+              {unknown.map((group) => (
+                <div
+                  key={group.group_id}
+                  role="status"
+                  className="flex min-w-0 items-center gap-2 text-sm text-[var(--color-text-secondary)]"
+                  data-pending-inbox-unknown={group.group_id}
+                >
+                  <button
+                    type="button"
+                    className="min-h-9 min-w-0 truncate text-left font-semibold text-[var(--color-text-primary)] hover:underline"
+                    onClick={() => openGroup(group.group_id)}
+                  >
+                    {String(group.title || "").trim() || group.group_id}
+                  </button>
+                  <span className="shrink-0">{t("pendingInboxGroupUnavailable")}</span>
+                  <button
+                    type="button"
+                    className="min-h-9 shrink-0 underline"
+                    onClick={summary?.refresh}
+                  >
+                    {t("common:retry")}
+                  </button>
+                </div>
+              ))}
+              {readable.length === 0 && unknown.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[var(--color-text-tertiary)]">
+                  {t("pendingInboxEmpty")}
+                </p>
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

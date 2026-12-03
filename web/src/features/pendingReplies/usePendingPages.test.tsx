@@ -206,3 +206,116 @@ it("fills a gap between retained older rows and a newer head in ledger order", a
     host.remove();
   }
 });
+
+it("reads a Group once when it opens with a revision already known", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.page.mockReset();
+  mocks.statuses.mockReset();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let latest!: Result;
+  const update = (value: Result) => (latest = value);
+  mocks.page.mockResolvedValue(page(["r1"], null));
+  try {
+    await act(async () => root.render(<Wrapper group="g" revision="r1" update={update} />));
+    expect(latest.events.map((event) => event.id)).toEqual(["r1"]);
+    expect(mocks.page).toHaveBeenCalledTimes(1);
+    // A later revision is still read.
+    await act(async () => root.render(<Wrapper group="g" revision="r2" update={update} />));
+    expect(mocks.page).toHaveBeenCalledTimes(2);
+  } finally {
+    mocks.page.mockReset();
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("keeps rows from a failed read unverified through a retry, until a head read succeeds", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.page.mockReset();
+  mocks.statuses.mockReset();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let latest!: Result;
+  const update = (value: Result) => (latest = value);
+  mocks.page.mockResolvedValueOnce(page(["r1"], "cursor-1"));
+  try {
+    await act(async () => root.render(<Wrapper group="g" revision="r1" update={update} />));
+    expect(latest.unverified).toBe(false);
+
+    mocks.page.mockResolvedValueOnce({ ok: false, error: { code: "network_error" } });
+    await act(async () => latest.refresh());
+    expect(latest.error).toBe(true);
+    expect(latest.unverified).toBe(true);
+
+    // While the retry is on its way the error is cleared, but the kept rows are not verified.
+    let finish!: (response: unknown) => void;
+    mocks.page.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await act(async () => latest.refresh());
+    expect(latest.loading).toBe(true);
+    expect(latest.error).toBe(false);
+    expect(latest.unverified).toBe(true);
+    await act(async () => finish(page(["r1"], "cursor-1")));
+    expect(latest.unverified).toBe(false);
+    expect(pendingReplyView(latest.events[0])?.state).toBe("pending");
+
+    // An older page adds rows without rechecking the kept ones.
+    mocks.page.mockResolvedValueOnce({ ok: false, error: { code: "network_error" } });
+    await act(async () => latest.refresh());
+    mocks.page.mockResolvedValueOnce(page(["r0"], null));
+    await act(async () => latest.loadMore());
+    expect(latest.events.map((event) => event.id)).toEqual(["r0", "r1"]);
+    expect(latest.error).toBe(false);
+    expect(latest.unverified).toBe(true);
+    mocks.page.mockResolvedValueOnce(page(["r1"], null));
+    mocks.statuses.mockResolvedValueOnce({ ok: true, result: { statuses: { r0: status() } } });
+    await act(async () => latest.refresh());
+    expect(latest.unverified).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("drops the rows on screen when the Group refuses the page or status read", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.page.mockReset();
+  mocks.statuses.mockReset();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let latest!: Result;
+  const update = (value: Result) => (latest = value);
+  mocks.page.mockResolvedValueOnce(page(["r1"], null));
+  try {
+    await act(async () => root.render(<Wrapper group="g" revision="r1" update={update} />));
+    mocks.page.mockResolvedValueOnce({ ok: false, error: { code: "permission_denied" } });
+    await act(async () => latest.refresh());
+    expect(latest.accessDenied).toBe(true);
+    expect(latest.events).toEqual([]);
+
+    mocks.page.mockResolvedValueOnce(page(["r1", "r2"], null));
+    await act(async () => latest.refresh());
+    expect(latest.accessDenied).toBe(false);
+    expect(latest.events.map((event) => event.id)).toEqual(["r1", "r2"]);
+    // The kept row r1 needs a status read, and that read is refused.
+    mocks.page.mockResolvedValueOnce(page(["r2"], null));
+    mocks.statuses.mockResolvedValueOnce({ ok: false, error: { code: "forbidden" } });
+    await act(async () => latest.refresh());
+    expect(latest.accessDenied).toBe(true);
+    expect(latest.events).toEqual([]);
+
+    // Other failures keep the rows for context.
+    mocks.page.mockResolvedValueOnce(page(["r2"], null));
+    await act(async () => latest.refresh());
+    mocks.page.mockResolvedValueOnce({ ok: false, error: { code: "network_error" } });
+    await act(async () => latest.refresh());
+    expect(latest.accessDenied).toBe(false);
+    expect(latest.events.map((event) => event.id)).toEqual(["r2"]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

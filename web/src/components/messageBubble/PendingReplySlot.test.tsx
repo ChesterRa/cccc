@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   append: vi.fn(),
   update: vi.fn(),
   groups: {} as Record<string, { events: LedgerEvent[] }>,
+  selectedGroupId: "g1",
 }));
 vi.mock("../../services/api/pendingReplies", () => ({ answerPendingReply: mocks.answer }));
 vi.mock("../../services/api/context", () => ({ cancelReplyRequest: mocks.cancel }));
@@ -32,7 +33,14 @@ vi.mock("../../stores", () => ({
   useGroupStore: Object.assign(
     (select: (state: { chatByGroup: typeof mocks.groups }) => unknown) =>
       select({ chatByGroup: mocks.groups }),
-    { getState: () => ({ appendEvent: mocks.append, updateObligationStatus: mocks.update }) },
+    {
+      getState: () => ({
+        appendEvent: mocks.append,
+        updateObligationStatus: mocks.update,
+        selectedGroupId: mocks.selectedGroupId,
+        chatByGroup: mocks.groups,
+      }),
+    },
   ),
 }));
 
@@ -181,6 +189,79 @@ it.each([
       expect(mocks.update).toHaveBeenCalledOnce();
       expect(refresh).toHaveBeenCalledOnce();
     } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  },
+);
+
+it.each([
+  { place: "a Group it has read", events: [event], added: true },
+  { place: "a Group it has not opened", events: undefined, added: false },
+  { place: "a Group opened without a read", events: [], added: false },
+])(
+  "adds a confirmed answer to the conversation of $place only if that is read history",
+  async ({ events, added }) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    mocks.answer.mockReset();
+    mocks.append.mockReset();
+    mocks.update.mockReset();
+    mocks.answer.mockImplementationOnce((_group, _source, clientId) =>
+      Promise.resolve({
+        ok: true,
+        result: {
+          event: {
+            id: "response",
+            group_id: "g1",
+            kind: "chat.message",
+            by: "user",
+            data: {
+              client_id: clientId,
+              reply_to: "r1",
+              to: ["peer"],
+              message_mode: "send",
+              answer: { v: 1, option_id: "A" },
+              text: "Selected A: Alpha",
+            },
+          },
+        },
+      }),
+    );
+    // Answered from the list of every Group's requests, while another Group is selected.
+    mocks.selectedGroupId = "other";
+    if (events) mocks.groups.g1 = { events };
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const store = createPendingReplyStore();
+    const refresh = vi.fn();
+    try {
+      await act(async () =>
+        root.render(
+          <PendingSummaryContext.Provider value={{ summaries: {}, refresh }}>
+            <PendingReplyStoreContext.Provider value={store}>
+              <PendingReplySlot event={event} groupId="g1" />
+            </PendingReplyStoreContext.Provider>
+          </PendingSummaryContext.Provider>,
+        ),
+      );
+      await act(async () => host.querySelector<HTMLInputElement>('input[type="radio"]')!.click());
+      await act(async () =>
+        host
+          .querySelector<HTMLFormElement>("form")!
+          .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+      );
+      expect(store.getState().entries[replyKey("g1", "r1")].closed).toBe("answered");
+      expect(mocks.append).toHaveBeenCalledTimes(added ? 1 : 0);
+      expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+        "r1",
+        { reply: expect.objectContaining({ id: "response" }) },
+        "g1",
+      );
+      expect(refresh).toHaveBeenCalledOnce();
+    } finally {
+      mocks.selectedGroupId = "g1";
+      mocks.groups = {};
       await act(async () => root.unmount());
       host.remove();
     }

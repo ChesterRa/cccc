@@ -1089,7 +1089,8 @@ export function AppModals({
       resetCreateGroupForm();
       closeModal("createGroup");
       await refreshGroups();
-      requestWorkspaceNavigation(() => setSelectedGroupId(groupId));
+      // Like a click in the Group list, this also leaves a remote Group or the waiting list.
+      requestWorkspaceNavigation(() => (onSelectGroup ?? setSelectedGroupId)(groupId));
     } finally {
       setBusy("");
     }
@@ -1592,6 +1593,7 @@ export function AppModals({
               groupId={selectedGroupId}
               groupDoc={groupDoc}
               notificationsAllowed={notificationsAllowed === true}
+              onSelectGroup={onSelectGroup}
             />
           </Suspense>
         </ErrorBoundary>

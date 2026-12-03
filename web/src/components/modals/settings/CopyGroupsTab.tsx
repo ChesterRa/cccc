@@ -15,6 +15,8 @@ interface CopyGroupsTabProps {
   isDark: boolean;
   groupId?: string;
   groupTitle?: string;
+  /** Shows the imported Group, as a click in the Group list does. */
+  onSelectGroup?: (groupId: string) => void;
 }
 
 type CopyPreviewResult = {
@@ -35,7 +37,7 @@ function downloadBlobFile(filename: string, blob: Blob) {
   URL.revokeObjectURL(url);
 }
 
-export function CopyGroupsTab({ groupId, groupTitle }: CopyGroupsTabProps) {
+export function CopyGroupsTab({ groupId, groupTitle, onSelectGroup }: CopyGroupsTabProps) {
   const { t } = useTranslation("settings");
   const refreshGroups = useGroupStore((state) => state.refreshGroups);
   const setSelectedGroupId = useGroupStore((state) => state.setSelectedGroupId);
@@ -193,7 +195,7 @@ export function CopyGroupsTab({ groupId, groupTitle }: CopyGroupsTabProps) {
       if (nextGroupId && canNavigate()) {
         requestWorkspaceNavigation(() => {
           if (!canNavigate()) return;
-          setSelectedGroupId(nextGroupId);
+          (onSelectGroup ?? setSelectedGroupId)(nextGroupId);
           void loadGroup(nextGroupId);
         });
       }

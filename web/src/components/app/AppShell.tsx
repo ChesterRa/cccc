@@ -1,7 +1,7 @@
 import { requestWorkspaceNavigation } from "../../stores/workspaceNavigation";
 import { canOpenExistingSessions } from "../../features/connect/existingSessionsAccess";
 import { WorkspaceNavigationDialog } from "../workspace/WorkspaceNavigationDialog";
-import { useCallback, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { AppHeader } from "../layout/AppHeader";
 import { GroupConnectionsControl } from "../../features/connect/GroupConnectionsControl";
@@ -16,6 +16,9 @@ import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoi
 import { useVoiceViewedMessages } from "../../features/codexVoice/useVoiceViewedMessages";
 import { useGroupStore, useUIStore } from "../../stores";
 import { PendingReplyNavigationContext } from "../../features/pendingReplies/context";
+import { PendingInbox } from "../../features/pendingReplies/PendingInbox";
+import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
+import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { ActorTab } from "../../pages/ActorTab";
 import { ChatTab } from "../../pages/chat";
 import type {
@@ -40,6 +43,8 @@ type AppShellProps = {
   remoteWorkspace?: React.ReactNode;
   canUseVoice?: boolean;
   onOpenVoiceSource?: (groupId: string, eventId: string) => void;
+  /** Opens a message in its Group's conversation, as a notification does. */
+  onOpenMessage?: (groupId: string, eventId: string) => void;
   orderedGroups: GroupMeta[];
   archivedGroupIds: string[];
   selectedGroupId: string;
@@ -132,6 +137,7 @@ export function AppShell({
   remoteWorkspace,
   canUseVoice = false,
   onOpenVoiceSource,
+  onOpenMessage,
   orderedGroups,
   archivedGroupIds,
   selectedGroupId,
@@ -224,6 +230,29 @@ export function AppShell({
   const [mobileReadingHidden, setMobileReadingHidden] = useState(false);
   const [mobileReadingOverlay, setMobileReadingOverlay] = useState(false);
   const messagesVisible = useUIStore((state) => groupMessagesVisible(selectedGroupId, state));
+  // The list of every Group's requests takes the workspace's place, like a remote Group, while
+  // the Group behind it stays loaded so that returning to it keeps its view.
+  const pendingInboxOpen = useUIStore((state) => state.pendingInboxOpen);
+  const visiblePending = useVisiblePendingSummary();
+  const inboxShown = pendingInboxOpen && !!visiblePending && !remoteWorkspace && !connectEmbedded;
+  const workspaceReplaced = Boolean(remoteWorkspace) || inboxShown;
+  // Messages arriving behind the list are not seen, so they still count as unread.
+  useChatObscuringView(inboxShown);
+  useEffect(() => {
+    // Ends the visit when the list cannot show: a remote Group, no access, indicators off.
+    if (pendingInboxOpen && !inboxShown) useUIStore.getState().setPendingInboxOpen(false);
+  }, [inboxShown, pendingInboxOpen]);
+  const openPendingInbox = useCallback(() => {
+    requestWorkspaceNavigation(() => {
+      connect?.selectLocal();
+      useUIStore.getState().setPendingInboxOpen(true);
+      onCloseSidebar();
+    });
+  }, [connect, onCloseSidebar]);
+  const openGroupFromInbox = useCallback(
+    (groupId: string) => requestWorkspaceNavigation(() => onSelectGroup(groupId)),
+    [onSelectGroup],
+  );
   const openPendingReplies = useCallback(
     (groupId: string) => {
       requestWorkspaceNavigation(() => {
@@ -247,19 +276,19 @@ export function AppShell({
         openSettingsTarget({ scope: "group", tab: "automation" });
       };
       // Group settings follow the selected Group, so select it first.
-      if (!remoteWorkspace && groupId === selectedGroupId) open();
+      if (!workspaceReplaced && groupId === selectedGroupId) open();
       else
         requestWorkspaceNavigation(() => {
           onSelectGroup(groupId);
           open();
         });
     },
-    [onCloseSidebar, onSelectGroup, openSettingsTarget, remoteWorkspace, selectedGroupId],
+    [onCloseSidebar, onSelectGroup, openSettingsTarget, workspaceReplaced, selectedGroupId],
   );
   useVoiceViewedMessages(
     contentRef,
     selectedGroupId,
-    !webReadOnly && canUseVoice && messagesVisible && !remoteWorkspace,
+    !webReadOnly && canUseVoice && messagesVisible && !workspaceReplaced,
   );
 
   return (
@@ -273,7 +302,7 @@ export function AppShell({
             connect={connect}
             orderedGroups={orderedGroups}
             archivedGroupIds={archivedGroupIds}
-            selectedGroupId={remoteWorkspace ? "" : selectedGroupId}
+            selectedGroupId={workspaceReplaced ? "" : selectedGroupId}
             isOpen={sidebarOpen}
             isCollapsed={sidebarCollapsed}
             sidebarWidth={sidebarWidth}
@@ -281,7 +310,7 @@ export function AppShell({
             readOnly={webReadOnly}
             codexVoice={canUseVoice ? codexVoice : undefined}
             onSelectGroup={(groupId) => {
-              if (!remoteWorkspace && groupId === selectedGroupId) onSelectGroup(groupId);
+              if (!workspaceReplaced && groupId === selectedGroupId) onSelectGroup(groupId);
               else requestWorkspaceNavigation(() => onSelectGroup(groupId));
             }}
             onWarmGroup={onWarmGroup}
@@ -298,6 +327,9 @@ export function AppShell({
               !webReadOnly && canAccessAccount ? setGroupConnections : undefined
             }
             onOpenGroupAutomation={webReadOnly ? undefined : openGroupAutomation}
+            pendingInbox={
+              onOpenMessage ? { active: inboxShown, onOpen: openPendingInbox } : undefined
+            }
           />
         ) : null}
 
@@ -306,128 +338,139 @@ export function AppShell({
           inert={(!connectEmbedded && isSmallScreen && sidebarOpen) || undefined}
           className="absolute inset-0 flex h-full min-h-0 flex-col overflow-hidden md:relative md:inset-auto bg-transparent md:bg-[var(--color-chat-bg)]"
         >
-          {remoteWorkspace || (
-            <>
-              <AppHeader
-                mobileReadingHidden={isSmallScreen && mobileReadingHidden}
-                mobileReadingOverlay={isSmallScreen && mobileReadingOverlay}
-                workControlsRef={setWorkControlsHost}
-                sidePanelControlsRef={setSidePanelControlsHost}
-                theme={theme}
-                textScale={textScale}
-                onThemeChange={onThemeChange}
-                onTextScaleChange={onTextScaleChange}
-                webReadOnly={webReadOnly}
-                selectedGroupId={selectedGroupId}
-                groupDoc={groupDoc}
-                selectedGroupRunning={selectedGroupRunning}
-                selectedGroupRuntimeStatus={selectedGroupRuntimeStatus}
-                sseStatus={sseStatus}
+          {remoteWorkspace ||
+            (inboxShown && onOpenMessage ? (
+              <PendingInbox
+                orderedGroups={orderedGroups}
+                archivedGroupIds={archivedGroupIds}
+                isDark={isDark}
+                groupLabelById={groupLabelById}
                 onOpenSidebar={onOpenSidebar}
-                onOpenGroupEdit={onOpenGroupEdit}
-                onOpenSearch={onOpenSearch}
-                searchOpen={searchOpen}
-                onOpenContext={onOpenContext}
-                onControlGroup={webReadOnly ? undefined : onControlGroup}
-                onOpenSettings={onOpenSettings}
-                canAccessAccount={canAccessAccount}
-                accountLabel={accountLabel}
-                onOpenAccount={onOpenAccount}
-                onOpenMobileMenu={onOpenMobileMenu}
+                onOpenGroup={openGroupFromInbox}
+                onOpenMessage={onOpenMessage}
               />
+            ) : (
+              <>
+                <AppHeader
+                  mobileReadingHidden={isSmallScreen && mobileReadingHidden}
+                  mobileReadingOverlay={isSmallScreen && mobileReadingOverlay}
+                  workControlsRef={setWorkControlsHost}
+                  sidePanelControlsRef={setSidePanelControlsHost}
+                  theme={theme}
+                  textScale={textScale}
+                  onThemeChange={onThemeChange}
+                  onTextScaleChange={onTextScaleChange}
+                  webReadOnly={webReadOnly}
+                  selectedGroupId={selectedGroupId}
+                  groupDoc={groupDoc}
+                  selectedGroupRunning={selectedGroupRunning}
+                  selectedGroupRuntimeStatus={selectedGroupRuntimeStatus}
+                  sseStatus={sseStatus}
+                  onOpenSidebar={onOpenSidebar}
+                  onOpenGroupEdit={onOpenGroupEdit}
+                  onOpenSearch={onOpenSearch}
+                  searchOpen={searchOpen}
+                  onOpenContext={onOpenContext}
+                  onControlGroup={webReadOnly ? undefined : onControlGroup}
+                  onOpenSettings={onOpenSettings}
+                  canAccessAccount={canAccessAccount}
+                  accountLabel={accountLabel}
+                  onOpenAccount={onOpenAccount}
+                  onOpenMobileMenu={onOpenMobileMenu}
+                />
 
-              {!webReadOnly && canUseVoice ? <CodexVoiceMobileDock voice={codexVoice} /> : null}
+                {!webReadOnly && canUseVoice ? <CodexVoiceMobileDock voice={codexVoice} /> : null}
 
-              <div
-                ref={contentRef}
-                className={`relative flex min-h-0 flex-1 flex-col overflow-hidden transition-opacity duration-150 ${
-                  isTransitioning ? "opacity-0" : "opacity-100"
-                }`}
-                onTouchStart={onTouchStart}
-                onTouchEnd={onTouchEnd}
-              >
-                <div className="absolute inset-0 flex min-h-0 flex-col">
-                  <ErrorBoundary>
-                    <ChatTab
-                      onMobileReadingHiddenChange={setMobileReadingHidden}
-                      onMobileReadingOverlayChange={setMobileReadingOverlay}
-                      workControlsHost={workControlsHost}
-                      sidePanelControlsHost={sidePanelControlsHost}
-                      isDark={isDark}
-                      isSmallScreen={isSmallScreen}
-                      readOnly={webReadOnly}
-                      canCreateGroup={!!onCreateGroup}
-                      mobileAppHeaderReserved={!webReadOnly && codexVoice.controller.isEngaged}
-                      selectedGroupId={selectedGroupId}
-                      selectedGroupRunning={selectedGroupRunning}
-                      selectedGroupRuntimeStatus={selectedGroupRuntimeStatus}
-                      selectedGroupActorsHydrating={selectedGroupActorsHydrating}
-                      selectedGroupActorStatusProvisional={selectedGroupActorStatusProvisional}
-                      groupLabelById={groupLabelById}
-                      actors={actors}
-                      runtimeActors={runtimeActors}
-                      renderRuntimeActor={(actorId, view) => {
-                        const actor = runtimeActors.find((item) => item.id === actorId) || null;
-                        return (
-                          <ActorTab
-                            actor={actor}
-                            groupId={selectedGroupId}
-                            agentState={
-                              (groupContext?.agent_states || []).find(
-                                (item) => item.id === actorId,
-                              ) || null
-                            }
-                            termEpoch={getTermEpoch(actorId)}
-                            busy={busy}
-                            isDark={isDark}
-                            isSmallScreen={isSmallScreen}
-                            isVisible={view.isVisible}
-                            compact={view.compact}
-                            onExpand={view.onExpand}
-                            navigation={view.navigation}
-                            onPage={view.onPage}
-                            readOnly={webReadOnly}
-                            actorStatusProvisional={selectedGroupActorStatusProvisional}
-                            onToggleEnabled={(running) =>
-                              actor && onToggleActorEnabled(actor, running)
-                            }
-                            onRelaunch={() => actor && onRelaunchActor(actor)}
-                            onNewSession={() => actor && onNewActorSession(actor)}
-                            onEdit={() => actor && onEditActor(actor)}
-                            onRemove={() => actor && onRemoveActor(actor, activeTab)}
-                            onInbox={() => actor && onOpenActorInbox(actor)}
-                            onStatusChange={onRefreshActors}
-                          />
-                        );
-                      }}
-                      activeRuntimeActorId={activeTab !== "chat" ? activeTab : undefined}
-                      recipientActors={recipientActors}
-                      recipientActorsBusy={recipientActorsBusy}
-                      destGroupScopeLabel={destGroupScopeLabel}
-                      mentionFilter={mentionFilter}
-                      mentionKind={mentionKind}
-                      mentionActorScope={mentionActorScope}
-                      scrollRef={eventContainerRef}
-                      composerRef={composerRef}
-                      fileInputRef={fileInputRef}
-                      chatAtBottomRef={chatAtBottomRef}
-                      appendComposerFiles={appendComposerFiles}
-                      onStartGroup={onStartGroup}
-                      onOpenRuntimeActor={onTabChange}
-                      showMentionMenu={showMentionMenu}
-                      setShowMentionMenu={setShowMentionMenu}
-                      mentionSelectedIndex={mentionSelectedIndex}
-                      setMentionSelectedIndex={setMentionSelectedIndex}
-                      setMentionFilter={setMentionFilter}
-                      setMentionKind={setMentionKind}
-                      setMentionActorScope={setMentionActorScope}
-                      setMentionTargetGroupId={setMentionTargetGroupId}
-                    />
-                  </ErrorBoundary>
+                <div
+                  ref={contentRef}
+                  className={`relative flex min-h-0 flex-1 flex-col overflow-hidden transition-opacity duration-150 ${
+                    isTransitioning ? "opacity-0" : "opacity-100"
+                  }`}
+                  onTouchStart={onTouchStart}
+                  onTouchEnd={onTouchEnd}
+                >
+                  <div className="absolute inset-0 flex min-h-0 flex-col">
+                    <ErrorBoundary>
+                      <ChatTab
+                        onMobileReadingHiddenChange={setMobileReadingHidden}
+                        onMobileReadingOverlayChange={setMobileReadingOverlay}
+                        workControlsHost={workControlsHost}
+                        sidePanelControlsHost={sidePanelControlsHost}
+                        isDark={isDark}
+                        isSmallScreen={isSmallScreen}
+                        readOnly={webReadOnly}
+                        canCreateGroup={!!onCreateGroup}
+                        mobileAppHeaderReserved={!webReadOnly && codexVoice.controller.isEngaged}
+                        selectedGroupId={selectedGroupId}
+                        selectedGroupRunning={selectedGroupRunning}
+                        selectedGroupRuntimeStatus={selectedGroupRuntimeStatus}
+                        selectedGroupActorsHydrating={selectedGroupActorsHydrating}
+                        selectedGroupActorStatusProvisional={selectedGroupActorStatusProvisional}
+                        groupLabelById={groupLabelById}
+                        actors={actors}
+                        runtimeActors={runtimeActors}
+                        renderRuntimeActor={(actorId, view) => {
+                          const actor = runtimeActors.find((item) => item.id === actorId) || null;
+                          return (
+                            <ActorTab
+                              actor={actor}
+                              groupId={selectedGroupId}
+                              agentState={
+                                (groupContext?.agent_states || []).find(
+                                  (item) => item.id === actorId,
+                                ) || null
+                              }
+                              termEpoch={getTermEpoch(actorId)}
+                              busy={busy}
+                              isDark={isDark}
+                              isSmallScreen={isSmallScreen}
+                              isVisible={view.isVisible}
+                              compact={view.compact}
+                              onExpand={view.onExpand}
+                              navigation={view.navigation}
+                              onPage={view.onPage}
+                              readOnly={webReadOnly}
+                              actorStatusProvisional={selectedGroupActorStatusProvisional}
+                              onToggleEnabled={(running) =>
+                                actor && onToggleActorEnabled(actor, running)
+                              }
+                              onRelaunch={() => actor && onRelaunchActor(actor)}
+                              onNewSession={() => actor && onNewActorSession(actor)}
+                              onEdit={() => actor && onEditActor(actor)}
+                              onRemove={() => actor && onRemoveActor(actor, activeTab)}
+                              onInbox={() => actor && onOpenActorInbox(actor)}
+                              onStatusChange={onRefreshActors}
+                            />
+                          );
+                        }}
+                        activeRuntimeActorId={activeTab !== "chat" ? activeTab : undefined}
+                        recipientActors={recipientActors}
+                        recipientActorsBusy={recipientActorsBusy}
+                        destGroupScopeLabel={destGroupScopeLabel}
+                        mentionFilter={mentionFilter}
+                        mentionKind={mentionKind}
+                        mentionActorScope={mentionActorScope}
+                        scrollRef={eventContainerRef}
+                        composerRef={composerRef}
+                        fileInputRef={fileInputRef}
+                        chatAtBottomRef={chatAtBottomRef}
+                        appendComposerFiles={appendComposerFiles}
+                        onStartGroup={onStartGroup}
+                        onOpenRuntimeActor={onTabChange}
+                        showMentionMenu={showMentionMenu}
+                        setShowMentionMenu={setShowMentionMenu}
+                        mentionSelectedIndex={mentionSelectedIndex}
+                        setMentionSelectedIndex={setMentionSelectedIndex}
+                        setMentionFilter={setMentionFilter}
+                        setMentionKind={setMentionKind}
+                        setMentionActorScope={setMentionActorScope}
+                        setMentionTargetGroupId={setMentionTargetGroupId}
+                      />
+                    </ErrorBoundary>
+                  </div>
                 </div>
-              </div>
-            </>
-          )}
+              </>
+            ))}
         </main>
 
         <WorkspaceNavigationDialog />
