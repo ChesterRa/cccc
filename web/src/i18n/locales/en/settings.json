@@ -58,6 +58,7 @@
     "title": "Notifications",
     "description": "With CCCC Web running, get notifications for messages addressed to you even when the page is closed.",
     "enableHint": "Enable notifications separately in each browser or installed app. Message previews may appear on your lock screen. Requests already in Waiting for you stay there without a new notification.",
+    "permissionHint": "Waiting for browser permission. If you don’t see a prompt, look for the notification icon in the address bar or app title bar.",
     "enable": "Enable notifications",
     "finish": "Finish enabling",
     "disable": "Disable notifications",
@@ -78,6 +79,10 @@
     },
     "error": {
       "permission": "Notification permission was not granted. Check this browser or device's notification settings.",
+      "permissionTimeout": "Waiting for notification permission timed out. Check your browser’s notification permissions and try again.",
+      "statusTimeout": "The browser took too long to check notification status. Try again.",
+      "workerTimeout": "The browser took too long to prepare notifications. Try again.",
+      "subscribeTimeout": "The browser took too long to create the notification subscription. Try again.",
       "prepare": "Could not prepare notifications. Check your connection and try again.",
       "subscribe": "Could not complete setup. Check your connection or browser settings and try again.",
       "serverUnavailable": "The notification service is unavailable. Check your connection and try again.",

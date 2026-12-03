@@ -290,6 +290,204 @@ async fn reviewed_text_checks_the_path_input_shape_and_actual_recipient() {
 }
 
 #[tokio::test]
+async fn reviewed_text_replays_only_the_same_send_shape() {
+    let fixture = Fixture::new().await;
+    // The same key, words and recipient on an ordinary Send that also carried
+    // references is another message: its replay must not confirm the file,
+    // also when a reference looks like the one the daemon derives.
+    let install = "/install owner/repo";
+    let look_alike = json!({"kind":"text","title":"slash_command","command":"/install"});
+    for (key, text, reference) in [
+        (
+            "with-refs",
+            "Approved with the same words",
+            json!({"kind":"text","title":"note","text":"An extra reference"}),
+        ),
+        (
+            "look-alike",
+            "Approved with the same words",
+            look_alike.clone(),
+        ),
+        ("install-extra", install, look_alike),
+    ] {
+        let file = format!("{key}.md");
+        std::fs::write(fixture.root.join(&file), text).expect("reviewed file");
+        let prior = fixture
+            .call_tool(
+                "cccc_message_send",
+                json!({"to":"user","mode":"send","text":text,"idempotency_key":key,
+                       "refs":[reference]}),
+            )
+            .await
+            .expect("ordinary message with a reference");
+        let conflict = fixture
+            .call_tool("cccc_message_send", reviewed_body(&file, text, key))
+            .await
+            .expect_err(key);
+        assert_eq!(conflict.code, "idempotency_conflict", "{key}");
+        assert_eq!(
+            conflict.details["event_id"], prior["structuredContent"]["event"]["id"],
+            "{key}"
+        );
+    }
+
+    // The reference the daemon derives from the text itself is the same shape,
+    // on the first write and on its replay.
+    std::fs::write(fixture.root.join("install.md"), install).expect("reviewed file");
+    let request = reviewed_body("install.md", install, "install");
+    let sent = fixture
+        .call_tool("cccc_message_send", request.clone())
+        .await
+        .expect("send with the derived reference");
+    let replayed = fixture
+        .call_tool("cccc_message_send", request)
+        .await
+        .expect("replay with the derived reference");
+    assert_eq!(
+        replayed["structuredContent"]["event"]["id"],
+        sent["structuredContent"]["event"]["id"]
+    );
+    assert_eq!(fixture.messages(&fixture.group_id), 4);
+}
+
+#[tokio::test]
+async fn reviewed_text_refuses_a_file_it_cannot_send_whole() {
+    let fixture = Fixture::new().await;
+    let whole = "complete non-empty UTF-8 text file";
+    for (name, bytes, expected) in [
+        ("large.md", vec![b'a'; 200_001], whole),
+        ("blank.md", b" \n\t".to_vec(), whole),
+        (
+            "image.png",
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec(),
+            whole,
+        ),
+        ("latin1.md", b"caf\xe9".to_vec(), "UTF-8 text"),
+    ] {
+        std::fs::write(fixture.root.join(name), &bytes).expect("file");
+        let request = json!({
+            "to": "user", "mode": "send", "idempotency_key": name,
+            "reviewed_body": {"path": name, "sha256": format!("{:x}", Sha256::digest(&bytes))},
+        });
+        let refused = fixture
+            .call_tool("cccc_message_send", request)
+            .await
+            .expect_err(name);
+        assert!(
+            refused.message.contains(expected),
+            "{name}: {}",
+            refused.message
+        );
+    }
+    assert_eq!(fixture.messages(&fixture.group_id), 0);
+}
+
+#[test]
+fn reviewed_receipt_names_an_unconfirmed_write_and_ignores_daemon_fields() {
+    let arguments = json!({"group_id":"g_files","by":"worker","to":"user","mode":"send",
+                           "text":"Approved","insight":" Checked "});
+    let arguments = arguments.as_object().expect("arguments");
+    let receipt = |data: Value, duplicate: bool| {
+        json!({"event":{"id":"evt_1","kind":"chat.message","group_id":"g_files","by":"worker",
+                        "data":data},"duplicate":duplicate})
+        .as_object()
+        .expect("receipt")
+        .clone()
+    };
+    let base = json!({"text":"Approved","message_mode":"send","to":["user"],"format":"plain",
+                      "insight":"Checked","sender_title":"Worker","im_visibility":"internal"});
+    assert!(crate::reviewed_body::verify_receipt(arguments, &receipt(base.clone(), false)).is_ok());
+
+    for (field, value) in [
+        ("text", json!("Changed")),
+        (
+            "refs",
+            json!([{"kind":"text","title":"note","text":"extra"}]),
+        ),
+        (
+            "refs",
+            json!([{"kind":"text","title":"slash_command","command":"/install"}]),
+        ),
+        ("path", json!("docs")),
+    ] {
+        let mut data = base.clone();
+        data[field] = value;
+        let unconfirmed =
+            crate::reviewed_body::verify_receipt(arguments, &receipt(data.clone(), false))
+                .expect_err(field);
+        assert_eq!(unconfirmed.code, "reviewed_body_unconfirmed", "{field}");
+        assert_eq!(unconfirmed.details["event_id"], "evt_1", "{field}");
+        let conflict =
+            crate::reviewed_body::verify_receipt(arguments, &receipt(data, true)).expect_err(field);
+        assert_eq!(conflict.code, "idempotency_conflict", "{field}");
+    }
+}
+
+#[test]
+fn reviewed_receipt_keeps_the_first_insight_and_only_the_derived_reference() {
+    let receipt = |data: Value, duplicate: bool| {
+        json!({"event":{"id":"evt_1","kind":"chat.message","group_id":"g_files","by":"worker",
+                        "data":data},"duplicate":duplicate})
+        .as_object()
+        .expect("receipt")
+        .clone()
+    };
+    // Only the body is reviewed: a replay keeps the first event's insight,
+    // whether this request changes or omits it.
+    let arguments = json!({"group_id":"g_files","by":"worker","to":"user","mode":"send",
+                           "text":"Approved","insight":"Checked"});
+    let arguments = arguments.as_object().expect("arguments");
+    for insight in [json!("Another judgment"), Value::Null] {
+        let mut data =
+            json!({"text":"Approved","message_mode":"send","to":["user"],"format":"plain"});
+        if !insight.is_null() {
+            data["insight"] = insight;
+        }
+        for duplicate in [false, true] {
+            assert!(
+                crate::reviewed_body::verify_receipt(arguments, &receipt(data.clone(), duplicate))
+                    .is_ok()
+            );
+        }
+    }
+
+    // The reference the text itself derives matches only exactly, and alone.
+    let text = "/install owner/repo";
+    let arguments =
+        json!({"group_id":"g_files","by":"worker","to":"user","mode":"send","text":text});
+    let arguments = arguments.as_object().expect("arguments");
+    let derived = cccc_core::install_command::derived_ref(text).expect("derived reference");
+    let data = |refs: Option<Value>| {
+        let mut data = json!({"text":text,"message_mode":"send","to":["user"],"format":"plain"});
+        if let Some(refs) = refs {
+            data["refs"] = refs;
+        }
+        data
+    };
+    assert!(
+        crate::reviewed_body::verify_receipt(
+            arguments,
+            &receipt(data(Some(json!([derived.clone()]))), true)
+        )
+        .is_ok()
+    );
+    let mut other_target = derived.clone();
+    other_target["target"] = json!("other/repo");
+    for refs in [
+        None,
+        Some(json!([])),
+        Some(json!([derived.clone(), derived.clone()])),
+        Some(json!([other_target])),
+        Some(json!([{"kind":"text","title":"slash_command","command":"/install"}])),
+    ] {
+        let conflict =
+            crate::reviewed_body::verify_receipt(arguments, &receipt(data(refs.clone()), true))
+                .expect_err("another reference set");
+        assert_eq!(conflict.code, "idempotency_conflict", "{refs:?}");
+    }
+}
+
+#[tokio::test]
 async fn file_send_carries_several_files_in_one_message_after_checking_all() {
     let fixture = Fixture::new().await;
     let group = fixture.group_id.clone();

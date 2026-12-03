@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { waitForNotificationPermission } from "../../../features/pushNotifications/permission";
 import {
   bindSubscription,
   boundSubscriptionLevel,
@@ -41,6 +42,8 @@ const bindingErrors: Record<string, string> = {
   push_subscription_not_found: "subscriptionNotFound",
   push_key_mismatch: "keyMismatch",
   push_origin_invalid: "originInvalid",
+  push_status_timeout: "statusTimeout",
+  push_worker_timeout: "workerTimeout",
   permission_denied: "signedOut",
 };
 
@@ -71,9 +74,11 @@ export function NotificationsTab() {
   const [available, setAvailable] = useState<PreparedPush | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showPermissionHint, setShowPermissionHint] = useState(false);
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
   const refreshVersionRef = useRef(0);
+  const permissionWaitRef = useRef<AbortController | null>(null);
   const focusCheckingRef = useRef(false);
   const focusRecheckRef = useRef(false);
 
@@ -86,6 +91,7 @@ export function NotificationsTab() {
   const refresh = useCallback(async (): Promise<{
     matched: boolean;
     level: PushNotificationLevel;
+    checkTimedOut?: boolean;
   }> => {
     const version = ++refreshVersionRef.current;
     const current = () => mountedRef.current && refreshVersionRef.current === version;
@@ -122,14 +128,16 @@ export function NotificationsTab() {
         );
       }
       return { matched: current() && matches, level: nextLevel };
-    } catch {
+    } catch (cause) {
+      const checkTimedOut = cause instanceof Error && cause.message === "push_status_timeout";
       if (current()) {
         setBound(false);
         setLevel("all");
         setAvailable(null);
         setStatus("unknown");
+        if (checkTimedOut) setError("statusTimeout");
       }
-      return { matched: false, level: "all" };
+      return { matched: false, level: "all", checkTimedOut };
     }
   }, []);
 
@@ -169,6 +177,7 @@ export function NotificationsTab() {
     return () => {
       mountedRef.current = false;
       refreshVersionRef.current += 1;
+      permissionWaitRef.current?.abort();
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -177,6 +186,7 @@ export function NotificationsTab() {
   const start = () => {
     if (busyRef.current) return false;
     busyRef.current = true;
+    refreshVersionRef.current += 1;
     setBusy(true);
     setError("");
     return true;
@@ -202,9 +212,26 @@ export function NotificationsTab() {
       finish();
       return;
     }
+    const wait = new AbortController();
+    permissionWaitRef.current = wait;
     void (async () => {
       try {
-        const permissionResult = await permission;
+        const permissionResult = await waitForNotificationPermission(
+          permission,
+          wait.signal,
+          () => setShowPermissionHint(true),
+          () => {
+            if (mountedRef.current && !busyRef.current && Notification.permission !== "default") {
+              void refresh();
+            }
+          },
+        );
+        if (wait.signal.aborted) return;
+        setShowPermissionHint(false);
+        if (permissionResult === "timeout") {
+          setError("permissionTimeout");
+          return;
+        }
         if (permissionResult !== "granted") {
           if (mountedRef.current) {
             if (permissionResult === "denied") setStatus("blocked");
@@ -218,6 +245,7 @@ export function NotificationsTab() {
         const code = cause instanceof Error ? cause.message : "";
         if (mountedRef.current) setError(bindingErrors[code] || "prepare");
       } finally {
+        permissionWaitRef.current = null;
         finish();
       }
     })();
@@ -238,19 +266,23 @@ export function NotificationsTab() {
       try {
         const made = await subscription;
         await bindSubscription(made);
-        const { matched: confirmed } = await refresh();
+        const { matched: confirmed, checkTimedOut } = await refresh();
         if (mountedRef.current) {
           setPrepared(null);
-          if (!confirmed) setError("verify");
+          if (!confirmed && !checkTimedOut) setError("verify");
         }
       } catch (cause) {
+        const code = cause instanceof Error ? cause.message : "";
+        if (code === "push_subscribe_timeout") {
+          if (mountedRef.current) setError("subscribeTimeout");
+          return;
+        }
         // A lost response may mean the server did save it. Check before retrying;
         // never remove an existing browser subscription on an uncertain result.
-        const { matched: confirmed } = await refresh();
+        const { matched: confirmed, checkTimedOut } = await refresh();
         if (mountedRef.current) {
           if (confirmed) setPrepared(null);
-          else {
-            const code = cause instanceof Error ? cause.message : "";
+          else if (!checkTimedOut) {
             setError(bindingErrors[code] || "subscribe");
           }
         }
@@ -324,7 +356,11 @@ export function NotificationsTab() {
     <SettingsPage title={t("notifications.title")} description={t("notifications.description")}>
       <section className="space-y-3 border-t border-[var(--glass-border-subtle)] pt-4">
         <p role="status" className="text-sm text-[var(--color-text-secondary)]">
-          {finishing && !error ? t("notifications.ready") : t(`notifications.status.${status}`)}
+          {showPermissionHint
+            ? t("notifications.permissionHint")
+            : finishing && !error
+              ? t("notifications.ready")
+              : t(`notifications.status.${status}`)}
         </p>
         {error && (
           <p role="alert" className="text-sm text-[var(--color-accent-danger)]">

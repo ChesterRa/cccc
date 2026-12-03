@@ -523,6 +523,63 @@ fn native_delivery_tells_once_about_team_rules_changed_after_the_session_joined(
 }
 
 #[test]
+fn team_rules_record_starts_at_join_and_survives_a_directory_change_of_the_same_registration() {
+    let fixture = Fixture::new();
+    let group = fixture.conversation();
+    let mut source = fixture.source.clone();
+    source.source_id = "codex:rules-fixture".into();
+    source.native_session_id = "rules-fixture".into();
+    source.runtime = LocalSessionRuntime::Codex;
+    source.codex_can_receive = true;
+    native::write(&fixture.home, source.clone()).expect("native source");
+    fixture.call(
+        "local_session_join",
+        json!({"group_id":group.group_id,"source_ids":[source.source_id]}),
+    );
+    let group = GroupStore::new(fixture.home.clone())
+        .expect("store")
+        .load(&group.group_id)
+        .expect("joined Group");
+    let actor = group
+        .actors
+        .iter()
+        .find(|actor| actor.external_session_id == source.source_id)
+        .expect("joined actor")
+        .clone();
+    let pending = || {
+        let session = rules_session(&fixture.home, &actor).expect("live native session");
+        super::super::team_rules::check(&fixture.home, &group.group_id, &actor, &session).is_some()
+    };
+    fixture.call(
+        "context_sync",
+        json!({"group_id":group.group_id,"by":"user","ops":[
+            {"op":"coordination.brief.update","constraints":["Rule A"]}
+        ]}),
+    );
+    // Recorded at the join, so the change is pending before any delivery.
+    assert!(pending());
+
+    // The same registration in another directory keeps its record.
+    let directory = fixture._temp.path().join("moved-workspace");
+    std::fs::create_dir(&directory).expect("moved workspace");
+    source.cwd = directory.to_string_lossy().into_owned();
+    native::write(&fixture.home, source.clone()).expect("same registration, new directory");
+    assert!(
+        pending(),
+        "a directory change keeps the pending rules notice"
+    );
+
+    // A new registration starts its own record from the current rules.
+    source.native_session_id = "rules-fixture-next".into();
+    source.revision = "next-registration".into();
+    native::write(&fixture.home, source).expect("new registration");
+    assert!(
+        !pending(),
+        "a new registration is not told about earlier changes"
+    );
+}
+
+#[test]
 fn native_rejection_and_uncertain_delivery_reach_the_original_agent_sender() {
     let fixture = Fixture::new();
     let group = fixture.conversation();

@@ -31,11 +31,13 @@ const subscription = { endpoint: "https://push.example/sub" } as PushSubscriptio
 const entry = { subscription } as push.BrowserSubscription;
 const prepared = { manager: {} } as push.PreparedPush;
 let bound: push.BrowserSubscription | null;
+const originalPermissions = Object.getOwnPropertyDescriptor(navigator, "permissions");
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
   vi.stubGlobal("Notification", { permission: "default", requestPermission });
+  Object.defineProperty(navigator, "permissions", { configurable: true, value: undefined });
   requestPermission.mockResolvedValue("granted");
   bound = null;
   vi.mocked(push.pushSupported).mockReturnValue(true);
@@ -68,6 +70,9 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  if (originalPermissions) Object.defineProperty(navigator, "permissions", originalPermissions);
+  else Reflect.deleteProperty(navigator, "permissions");
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -97,6 +102,122 @@ it("requires an explicit gesture for permission and another for subscription", a
   expect(status()).toBe("notifications.status.enabled");
   await act(async () => button("notifications.disable").click());
   expect(push.removeSubscription).toHaveBeenCalledExactlyOnceWith(entry);
+  expect(status()).toBe("notifications.status.disabled");
+});
+
+it("continues when permission changes even if the browser never resolves the prompt", async () => {
+  requestPermission.mockReturnValue(new Promise<NotificationPermission>(() => {}));
+  const permission = Object.assign(new EventTarget(), { state: "prompt" as PermissionState });
+  Object.defineProperty(navigator, "permissions", {
+    configurable: true,
+    value: { query: vi.fn().mockResolvedValue(permission) },
+  });
+
+  const enable = button("notifications.enable");
+  await act(async () => enable.click());
+  expect(enable.getAttribute("aria-disabled")).toBe("true");
+  expect(push.preparePush).not.toHaveBeenCalled();
+
+  await act(async () => {
+    permission.state = "granted";
+    permission.dispatchEvent(new Event("change"));
+  });
+  expect(push.preparePush).toHaveBeenCalledOnce();
+  expect(button("notifications.finish")).toBe(enable);
+  expect(enable.hasAttribute("aria-disabled")).toBe(false);
+  expect(push.subscribeFromGesture).not.toHaveBeenCalled();
+});
+
+it("checks the browser permission again on focus when Permissions API is unavailable", async () => {
+  requestPermission.mockReturnValue(new Promise<NotificationPermission>(() => {}));
+  await act(async () => button("notifications.enable").click());
+
+  vi.stubGlobal("Notification", { permission: "denied", requestPermission });
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(status()).toBe("notifications.status.blocked");
+  expect(alert()).toBe("notifications.error.permission");
+  expect(push.preparePush).not.toHaveBeenCalled();
+});
+
+it("gives a hint, ends the wait, and only checks status after a late browser decision", async () => {
+  vi.useFakeTimers();
+  let allow!: (result: NotificationPermission) => void;
+  requestPermission.mockReturnValue(new Promise((resolve) => (allow = resolve)));
+  const enable = button("notifications.enable");
+  await act(async () => enable.click());
+  await act(async () => vi.advanceTimersByTimeAsync(4000));
+  expect(status()).toBe("notifications.permissionHint");
+  expect(enable.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => vi.advanceTimersByTimeAsync(26000));
+  expect(alert()).toBe("notifications.error.permissionTimeout");
+  expect(enable.hasAttribute("aria-disabled")).toBe(false);
+
+  vi.stubGlobal("Notification", { permission: "granted", requestPermission });
+  await act(async () => allow("granted"));
+  expect(push.preparePush).not.toHaveBeenCalled();
+  expect(push.bindSubscription).not.toHaveBeenCalled();
+  expect(button("notifications.enable")).toBe(enable);
+  expect(enable.hasAttribute("aria-disabled")).toBe(false);
+
+  requestPermission.mockResolvedValue("granted");
+  await act(async () => enable.click());
+  expect(push.preparePush).toHaveBeenCalledOnce();
+  expect(button("notifications.finish")).toBe(enable);
+});
+
+it("discards the old permission request when settings is closed and reopened", async () => {
+  vi.useFakeTimers();
+  let allow!: (result: NotificationPermission) => void;
+  requestPermission.mockReturnValue(new Promise((resolve) => (allow = resolve)));
+  await act(async () => button("notifications.enable").click());
+  await act(async () => vi.advanceTimersByTimeAsync(4000));
+  expect(status()).toBe("notifications.permissionHint");
+
+  vi.stubGlobal("Notification", { permission: "denied", requestPermission });
+  await act(async () => {
+    root.unmount();
+    root = createRoot(host);
+    root.render(<NotificationsTab />);
+  });
+  expect(status()).toBe("notifications.status.blocked");
+  vi.mocked(push.readPushConfig).mockClear();
+
+  await act(async () => allow("granted"));
+  await act(async () => vi.advanceTimersByTimeAsync(30000));
+  expect(status()).toBe("notifications.status.blocked");
+  expect(push.readPushConfig).not.toHaveBeenCalled();
+  expect(push.preparePush).not.toHaveBeenCalled();
+});
+
+it("offers retry when browser registration times out after permission was granted", async () => {
+  vi.mocked(push.preparePush).mockRejectedValueOnce(new Error("push_worker_timeout"));
+  const enable = button("notifications.enable");
+  await act(async () => enable.click());
+  expect(alert()).toBe("notifications.error.workerTimeout");
+  expect(enable.hasAttribute("aria-disabled")).toBe(false);
+  await act(async () => enable.click());
+  expect(button("notifications.finish")).toBe(enable);
+});
+
+it("returns control from a subscribe timeout without binding the old attempt", async () => {
+  vi.mocked(push.subscribeFromGesture).mockRejectedValueOnce(new Error("push_subscribe_timeout"));
+  await act(async () => button("notifications.enable").click());
+  const finish = button("notifications.finish");
+  await act(async () => finish.click());
+  expect(alert()).toBe("notifications.error.subscribeTimeout");
+  expect(finish.hasAttribute("aria-disabled")).toBe(false);
+  expect(push.bindSubscription).not.toHaveBeenCalled();
+  await act(async () => finish.click());
+  expect(push.bindSubscription).toHaveBeenCalledExactlyOnceWith(subscription);
+});
+
+it("offers retry when a focused status check times out", async () => {
+  vi.mocked(push.findBrowserSubscription).mockRejectedValueOnce(new Error("push_status_timeout"));
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(alert()).toBe("notifications.error.statusTimeout");
+  const retry = button("notifications.retry");
+  expect(retry.hasAttribute("aria-disabled")).toBe(false);
+  await act(async () => retry.click());
   expect(status()).toBe("notifications.status.disabled");
 });
 

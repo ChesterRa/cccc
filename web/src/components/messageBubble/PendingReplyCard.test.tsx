@@ -80,6 +80,27 @@ it("shows a recommendation without selecting it and submits only the chosen opti
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "option", id: "second" });
 });
 
+it("shows one letter for a prefixed choice and submits its original ID", async () => {
+  const onSubmit = vi.fn();
+  await render({
+    question: {
+      options: [
+        { id: "A", label: "A. Ship it" },
+        { id: "B", label: "B: Wait" },
+      ],
+    },
+    state: "pending",
+    onSubmit,
+  });
+  const [ship, wait] = radios();
+  expect(ship!.closest("label")?.textContent).toBe("A. Ship it");
+  expect(wait!.closest("label")?.textContent).toBe("B. Wait");
+
+  await act(async () => wait!.click());
+  await act(async () => submit().click());
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "option", id: "B" });
+});
+
 it("keeps Other text through row unmount and submits it without trimming", async () => {
   const onSubmit = vi.fn();
   const props = { question, state: "pending" as const, onSubmit };

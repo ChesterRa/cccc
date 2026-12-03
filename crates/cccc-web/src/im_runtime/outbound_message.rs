@@ -115,7 +115,7 @@ mod tests {
             &json!({
                 "v": 1,
                 "prompt": "Release now?",
-                "options": [{"label": "Ship it", "consequence": "Tag now."}, {"label": "Wait"}],
+                "options": [{"label": "A. Ship it", "consequence": "Tag now."}, {"label": "Wait"}],
                 "recommended": {"option_id": "A", "reason": "Tests pass."}
             }),
             "The build finished.",
@@ -126,6 +126,7 @@ mod tests {
     #[test]
     fn a_choice_points_to_the_web_instead_of_asking_for_a_reply_here() {
         let question = choice();
+        assert!(question.text().contains("A. A. Ship it"));
         assert_eq!(
             outbound_text(&question_message(&question, &question.text()), true).as_deref(),
             Some(

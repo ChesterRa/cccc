@@ -247,7 +247,11 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 }
 
 fn team_constraints(document: &ContextDoc) -> Option<&Value> {
-    document.coordination.get("brief")?.get("constraints")
+    document
+        .coordination
+        .get("brief")?
+        .get("constraints")
+        .filter(|constraints| !constraints.as_array().is_some_and(Vec::is_empty))
 }
 
 fn committed_task_revisions(

@@ -102,7 +102,8 @@ Notes:
 - Partial patch: only provided fields are updated. A provided `constraints` replaces the whole list.
 - A committed change to `constraints` is announced to running local native sessions on their next delivery
   that has room for it, as a pointer to the current rules (see "Team-rules notice" in
-  `CCCC_DAEMON_IPC_V1.md`). Writing the same list again announces nothing.
+  `CCCC_DAEMON_IPC_V1.md`). Writing the same list again announces nothing. An absent list and an
+  empty list are equivalent for the notice. Clearing a nonempty list still announces a change.
 - Daemon sets `updated_by` and `updated_at` automatically.
 - `project_brief_stale` is a manual marker that only the foreman or user sets.
   It refers to `project_brief` and defaults to false; false does not show that

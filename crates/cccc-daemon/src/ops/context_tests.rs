@@ -88,6 +88,38 @@ fn task_write_receipts_return_each_targets_final_committed_revision() {
 }
 
 #[test]
+fn rule_notice_distinguishes_an_empty_field_from_clearing_rules() {
+    let (_temp, home, group_id) = seeded();
+    let actor = cccc_contracts::Actor::new("peer-1");
+    let notice = || super::team_rules::check(&home, &group_id, &actor, "session");
+    let write = |constraints: Value| {
+        let request = sync_request(
+            &group_id,
+            json!([{"op":"coordination.brief.update","objective":"A goal","constraints":constraints}]),
+            "user",
+        );
+        sync(&home, &request).expect("save brief");
+    };
+
+    assert!(notice().is_none(), "record the initial empty rules");
+    write(json!([]));
+    let stored = ContextStore::new(home.clone())
+        .expect("context store")
+        .load(&group_id)
+        .expect("committed brief");
+    assert_eq!(stored.coordination["brief"]["constraints"], json!([]));
+    assert!(notice().is_none(), "the rules were empty before the save");
+
+    write(json!(["Rule A"]));
+    notice().expect("new rule produces a notice").delivered();
+    write(json!([]));
+    notice()
+        .expect("clearing a rule produces a notice")
+        .delivered();
+    assert!(notice().is_none());
+}
+
+#[test]
 fn rule_notice_tracks_committed_constraints() {
     let (_temp, home, group_id) = seeded();
     let update = |rule: &str| json!({"op":"coordination.brief.update","constraints":[rule]});

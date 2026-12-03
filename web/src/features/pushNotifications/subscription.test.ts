@@ -69,6 +69,70 @@ afterEach(() => {
 });
 
 describe("notification subscriptions", () => {
+  it.each([
+    [
+      "getRegistration",
+      (pending: Promise<never>) => {
+        vi.mocked(navigator.serviceWorker.getRegistration).mockReturnValueOnce(pending);
+        return findBrowserSubscription();
+      },
+      "push_status_timeout",
+    ],
+    [
+      "getSubscription",
+      (pending: Promise<never>) => {
+        getSubscription.mockReturnValueOnce(pending);
+        return findBrowserSubscription();
+      },
+      "push_status_timeout",
+    ],
+    [
+      "register",
+      (pending: Promise<never>) => {
+        vi.mocked(navigator.serviceWorker.register).mockReturnValueOnce(pending);
+        return preparePush();
+      },
+      "push_worker_timeout",
+    ],
+    [
+      "subscribe",
+      (pending: Promise<never>) => {
+        subscribe.mockReturnValueOnce(pending);
+        return subscribeFromGesture({ manager, publicKey: publicKeyBytes });
+      },
+      "push_subscribe_timeout",
+    ],
+  ] as const)("ends the wait when %s never responds", async (_, begin, errorCode) => {
+    vi.useFakeTimers();
+    try {
+      const rejected = expect(begin(new Promise<never>(() => {}))).rejects.toThrow(errorCode);
+      await vi.advanceTimersByTimeAsync(15000);
+      await rejected;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a timed-out subscribe rejected when the browser returns a late result", async () => {
+    vi.useFakeTimers();
+    try {
+      let browserReply!: (value: PushSubscription) => void;
+      subscribe.mockReturnValueOnce(new Promise((resolve) => (browserReply = resolve)));
+      const setup = { manager, publicKey: publicKeyBytes };
+      const rejected = expect(subscribeFromGesture(setup)).rejects.toThrow(
+        "push_subscribe_timeout",
+      );
+      await vi.advanceTimersByTimeAsync(15000);
+      await rejected;
+      const lateSubscription = { ...subscription, endpoint: "https://push.example/late" };
+      browserReply(lateSubscription);
+      await expect(subscribeFromGesture(setup)).resolves.toBe(subscription);
+      expect(subscribe).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports unsupported when the browser has no Push API", () => {
     vi.stubGlobal("isSecureContext", true);
     vi.stubGlobal("Notification", {});

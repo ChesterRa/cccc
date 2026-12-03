@@ -440,6 +440,71 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_carries_both_lines_in_its_header_when_they_fit() {
+        let (group, actor, mut event, _temp) =
+            member_message(json!({"text":"hello","message_mode":"send"}));
+        event.by = "user".into();
+        let line = "[CCCC] AGENTS.md changed.";
+        let notice = claude_notice_with_rules(
+            &group,
+            &actor,
+            &event,
+            Some(line),
+            Some(RULES),
+            "unused",
+            false,
+        )
+        .expect("notice");
+        assert!(notice.instructions && notice.rules, "{}", notice.text);
+        assert!(!carries_whole_message(&notice.text), "{}", notice.text);
+        assert!(
+            notice.text.ends_with(&format!("{line}\n{RULES}\nhello")),
+            "{}",
+            notice.text
+        );
+    }
+
+    #[test]
+    fn a_rules_line_without_room_in_the_preview_header_waits_behind_the_instruction_line() {
+        let (group, actor, mut event, _temp) =
+            member_message(json!({"text":"hello","message_mode":"send"}));
+        event.by = "user".into();
+        // The shortest instruction line that leaves no room for the rules line.
+        let mut line = String::from("[CCCC] x");
+        while claude_notice(
+            &group,
+            &actor,
+            &event,
+            Some(&format!("{line}\n{RULES}")),
+            "unused",
+            false,
+        )
+        .is_some_and(|(_, carried)| carried)
+        {
+            line.push('x');
+        }
+        let (_, alone) =
+            claude_notice(&group, &actor, &event, Some(&line), "unused", false).expect("notice");
+        assert!(alone, "fixture: the instruction line alone still fits");
+        let notice = claude_notice_with_rules(
+            &group,
+            &actor,
+            &event,
+            Some(&line),
+            Some(RULES),
+            "unused",
+            false,
+        )
+        .expect("notice");
+        assert!(notice.instructions && !notice.rules, "{}", notice.text);
+        assert!(
+            notice.text.contains(&format!("{line}\nhello")) && !notice.text.contains(RULES),
+            "{}",
+            notice.text
+        );
+    }
+
+    #[test]
     fn a_rules_line_brings_back_a_whole_message_an_instruction_line_pushed_out() {
         let (group, actor, event, _temp) =
             member_message(json!({"text":"hello","message_mode":"send"}));

@@ -1,4 +1,5 @@
 use cccc_client::DaemonClient;
+use cccc_contracts::message_args::{self, MessageWrite};
 use cccc_core::HomeLayout;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -103,24 +104,7 @@ pub(crate) fn verify_receipt(
                 .and_then(Value::as_str)
                 .map(str::trim)
         && event["by"].as_str() == arguments.get("by").and_then(Value::as_str)
-        && data.is_some_and(|data| {
-            data.get("text") == arguments.get("text")
-                && data.get("message_mode").and_then(Value::as_str) == Some("send")
-                && addresses_only_user(data.get("to"))
-                && [
-                    "reply_to",
-                    "question",
-                    "answer",
-                    "dst_group_id",
-                    "dst_instance_id",
-                    "src_group_id",
-                    "src_event_id",
-                    "connect_message",
-                    "attachments",
-                ]
-                .iter()
-                .all(|key| !data.contains_key(*key))
-        })
+        && data.is_some_and(|data| same_send_shape(arguments, data))
     {
         return Ok(());
     }
@@ -141,6 +125,50 @@ pub(crate) fn verify_receipt(
             details,
         ))
     }
+}
+
+/// Whether the recorded message is the Send this request makes, also when a key
+/// replays an earlier event. Every field a caller can set on a Send must be one
+/// this request sets, with the value the daemon stores for it, except the
+/// optional insight: a replay keeps the first event's, as only the body is
+/// reviewed. Fields the daemon adds itself are not compared. `refs` must be
+/// exactly what the daemon derives from this text, since a reviewed Send
+/// supplies none.
+fn same_send_shape(arguments: &Map<String, Value>, data: &Map<String, Value>) -> bool {
+    let derived_refs = arguments
+        .get("text")
+        .and_then(Value::as_str)
+        .and_then(cccc_core::install_command::derived_ref)
+        .map(|item| Value::Array(vec![item]));
+    data.get("text").is_some()
+        && data.get("message_mode").is_some()
+        && data.get("to").is_some()
+        && (derived_refs.is_none() || data.contains_key("refs"))
+        && data.iter().all(|(key, value)| {
+            // Connect records of another operation, refused as before.
+            if matches!(key.as_str(), "dst_instance_id" | "connect_message") {
+                return false;
+            }
+            if !message_args::unknown(MessageWrite::Send, [key]).is_empty() {
+                return true; // Added by the daemon, never by a caller.
+            }
+            match key.as_str() {
+                "text" => Some(value) == arguments.get("text"),
+                "message_mode" => value.as_str() == Some("send"),
+                "to" => addresses_only_user(Some(value)),
+                "format" => value.as_str() == Some("plain"),
+                "insight" => true,
+                "client_id" => arguments
+                    .get("idempotency_key")
+                    .is_none_or(|key| key == value),
+                "actor_id" => arguments.get("actor_id").is_none_or(|actor| actor == value),
+                "refs" => match &derived_refs {
+                    Some(expected) => value == expected,
+                    None => value.as_array().is_some_and(Vec::is_empty),
+                },
+                _ => false,
+            }
+        })
 }
 
 fn addresses_only_user(to: Option<&Value>) -> bool {

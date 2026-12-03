@@ -2,6 +2,25 @@ import { apiJson, type ApiResponse } from "../../services/api/base";
 import { isPushWorkerScript, PUSH_WORKER_PATH } from "./navigation";
 
 const scopePath = "/ui/push/";
+const BROWSER_PUSH_TIMEOUT_MS = 15000;
+
+/** Browser push operations cannot be aborted. Take only the result within the wait. */
+async function waitForBrowserPush<T>(
+  operation: Promise<T>,
+  errorCode: "push_status_timeout" | "push_worker_timeout" | "push_subscribe_timeout",
+): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error(errorCode)), BROWSER_PUSH_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 export type PushNotificationLevel = "all" | "requests_only";
 
@@ -52,9 +71,15 @@ export function pushSupported(): boolean {
 }
 
 export async function findBrowserSubscription(): Promise<BrowserSubscription | null> {
-  const registration = await navigator.serviceWorker.getRegistration(scopePath);
+  const registration = await waitForBrowserPush(
+    navigator.serviceWorker.getRegistration(scopePath),
+    "push_status_timeout",
+  );
   if (!registration || !isPushWorkerRegistration(registration)) return null;
-  const subscription = await registration.pushManager.getSubscription();
+  const subscription = await waitForBrowserPush(
+    registration.pushManager.getSubscription(),
+    "push_status_timeout",
+  );
   return subscription ? { subscription, registration } : null;
 }
 
@@ -186,7 +211,10 @@ export async function existingPushSetup(
     return { manager: browser.registration.pushManager, publicKey };
   }
   if ("serviceWorker" in navigator) {
-    const registration = await navigator.serviceWorker.getRegistration(scopePath);
+    const registration = await waitForBrowserPush(
+      navigator.serviceWorker.getRegistration(scopePath),
+      "push_status_timeout",
+    );
     if (registration?.active && isPushWorkerRegistration(registration)) {
       return { manager: registration.pushManager, publicKey };
     }
@@ -222,8 +250,8 @@ async function activeWorker(registration: ServiceWorkerRegistration): Promise<vo
     };
     const timer = window.setTimeout(() => {
       cleanup();
-      reject(new Error("worker_unavailable"));
-    }, 15000);
+      reject(new Error("push_worker_timeout"));
+    }, BROWSER_PUSH_TIMEOUT_MS);
     const cleanup = () => {
       window.clearTimeout(timer);
       worker.removeEventListener("statechange", finish);
@@ -241,9 +269,10 @@ export async function preparePush(): Promise<PreparedPush> {
   if (!response.ok) throw new Error(response.error.code);
   if (typeof response.result?.vapid_public_key !== "string") throw new Error("key_unavailable");
   const publicKey = decodePublicKey(response.result.vapid_public_key);
-  const registration = await navigator.serviceWorker.register(PUSH_WORKER_PATH, {
-    scope: scopePath,
-  });
+  const registration = await waitForBrowserPush(
+    navigator.serviceWorker.register(PUSH_WORKER_PATH, { scope: scopePath }),
+    "push_worker_timeout",
+  );
   await activeWorker(registration);
   if (!isPushWorkerRegistration(registration)) throw new Error("worker_unavailable");
   return { manager: registration.pushManager, publicKey };
@@ -251,10 +280,10 @@ export async function preparePush(): Promise<PreparedPush> {
 
 /** Begin subscribe synchronously inside the click handler, before awaiting anything. */
 export function subscribeFromGesture(prepared: PreparedPush): Promise<PushSubscription> {
-  return prepared.manager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: prepared.publicKey,
-  });
+  return waitForBrowserPush(
+    prepared.manager.subscribe({ userVisibleOnly: true, applicationServerKey: prepared.publicKey }),
+    "push_subscribe_timeout",
+  );
 }
 
 export async function bindSubscription(subscription: PushSubscription): Promise<void> {
@@ -298,7 +327,10 @@ export async function removeSubscription(entry: BrowserSubscription): Promise<vo
     body: JSON.stringify({ endpoint: entry.subscription.endpoint }),
   });
   if (!(await entry.subscription.unsubscribe())) {
-    const remaining = await entry.registration.pushManager.getSubscription();
+    const remaining = await waitForBrowserPush(
+      entry.registration.pushManager.getSubscription(),
+      "push_status_timeout",
+    );
     if (remaining?.endpoint === entry.subscription.endpoint) throw new Error("unsubscribe_failed");
   }
   if (isPushWorkerRegistration(entry.registration) && !(await entry.registration.unregister())) {

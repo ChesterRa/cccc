@@ -1156,14 +1156,16 @@ fn pending_details_mark_recommendations_and_name_a_saved_choice() {
 
     let mut app = pending_app();
     app.handle(press(KeyCode::Enter));
-    app.pending_view
+    let question = app
+        .pending_view
         .detail
         .as_mut()
         .expect("detail")
         .question
         .as_mut()
-        .expect("question")
-        .recommended = Some(Recommendation {
+        .expect("question");
+    question.options[0].label = "A. A choice".into();
+    question.recommended = Some(Recommendation {
         option_id: "A".into(),
         reason: "The shorter path".into(),
     });
@@ -1186,6 +1188,7 @@ fn pending_details_mark_recommendations_and_name_a_saved_choice() {
     let rendered = screen(&app);
     assert!(rendered.contains("Saved draft:"));
     assert!(rendered.contains("A. A choice"));
+    assert!(!rendered.contains("A. A. A choice"));
 }
 
 #[test]
