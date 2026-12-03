@@ -125,6 +125,53 @@ pub fn delivery_id(
     format!("delivery:{actor_id}:{}", &digest[..24])
 }
 
+/// Attribution carried on every `runtime.delivery` event (#245).
+///
+/// `task_id` is the `task_id` of the first `task_ref` on the source
+/// message, or null when the source carries no task reference.
+/// `runtime_kind` is the receiving actor's runtime wire name
+/// (for example `codex`, `claude`, `custom`), or null when the actor
+/// cannot be resolved.
+///
+/// Best-effort only: a delivery record must never be lost because
+/// attribution is unavailable, so every lookup failure yields nulls.
+fn delivery_attribution(
+    store: &GroupStore,
+    group_id: &str,
+    actor_id: &str,
+    source_event_id: &str,
+) -> (Value, Value) {
+    let task_id = store
+        .ledger_path(group_id)
+        .ok()
+        .and_then(|path| ledger::find_event(&path, source_event_id).ok())
+        .flatten()
+        .and_then(|event| {
+            event
+                .data
+                .get("refs")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|item| item.get("kind").and_then(Value::as_str) == Some("task_ref"))
+                .and_then(|item| item.get("task_id").and_then(Value::as_str))
+                .map(str::to_owned)
+        })
+        .map_or(Value::Null, Value::String);
+    let runtime_kind = store
+        .load(group_id)
+        .ok()
+        .and_then(|group| {
+            group
+                .actors
+                .iter()
+                .find(|actor| actor.id == actor_id)
+                .map(|actor| actor.runtime.wire_name().to_owned())
+        })
+        .map_or(Value::Null, Value::String);
+    (task_id, runtime_kind)
+}
+
 pub fn append_state<'a>(
     home: &HomeLayout,
     group_id: &str,
@@ -176,6 +223,9 @@ pub(crate) fn append_state_with_owner<'a>(
     .as_object()
     .cloned()
     .expect("runtime delivery data");
+    let (task_id, runtime_kind) = delivery_attribution(&store, group_id, actor_id, source_event_id);
+    event.data.insert("task_id".into(), task_id);
+    event.data.insert("runtime_kind".into(), runtime_kind);
     if matches!(state, "failed" | "ambiguous")
         && let Some(code) = reason_code
     {
@@ -284,6 +334,10 @@ pub(super) fn record_unsent_service_delivery(
         if let Some(code) = &reason.code {
             event.data.insert("reason_code".into(), json!(code));
         }
+        let (task_id, runtime_kind) =
+            delivery_attribution(&store, &group.group_id, principal, source_event_id);
+        event.data.insert("task_id".into(), task_id);
+        event.data.insert("runtime_kind".into(), runtime_kind);
         ledger::append(&ledger_path, &event)?;
         Ok(true)
     })
@@ -1163,6 +1217,75 @@ mod tests {
             .expect("prepare current")
             .expect("eligible");
         assert!(apply_gap_claim(&home, &group, &actor, &source, "pty", current).expect("claim"));
+    }
+
+    #[test]
+    fn delivery_carries_task_and_runtime_attribution() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("attribution proof", "").expect("group");
+        let mut actor = Actor::new("nn");
+        actor.runtime = cccc_contracts::ActorRuntime::Custom;
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save");
+        let path = store.ledger_path(&group.group_id).expect("ledger");
+        let mut source = Event::new("chat.message", &group.group_id);
+        source.by = "user".into();
+        source.data = json!({
+            "to": ["nn"],
+            "text": "Add a unit test",
+            "message_mode": "send",
+            "refs": [{"kind": "task_ref", "task_id": "T002", "title": "Add hello() unit test file"}],
+        })
+        .as_object()
+        .expect("message data")
+        .clone();
+        ledger::append(&path, &source).expect("append message");
+        let event = append_state(
+            &home,
+            &group.group_id,
+            &actor.id,
+            &actor.created_at,
+            &source.id,
+            "pty",
+            DeliveryOutcome::Accepted(None),
+        )
+        .expect("receipt");
+        assert_eq!(event.data["task_id"], json!("T002"));
+        assert_eq!(event.data["runtime_kind"], json!("custom"));
+    }
+
+    #[test]
+    fn delivery_attribution_is_null_without_a_task_reference() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("attribution null proof", "").expect("group");
+        let actor = Actor::new("builder");
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save");
+        let path = store.ledger_path(&group.group_id).expect("ledger");
+        let mut source = Event::new("chat.message", &group.group_id);
+        source.by = "user".into();
+        source.data = json!({"to": ["builder"], "text": "hello", "message_mode": "send"})
+            .as_object()
+            .expect("message data")
+            .clone();
+        ledger::append(&path, &source).expect("append message");
+        let event = append_state(
+            &home,
+            &group.group_id,
+            &actor.id,
+            &actor.created_at,
+            &source.id,
+            "pty",
+            DeliveryOutcome::Accepted(None),
+        )
+        .expect("receipt");
+        assert_eq!(event.data["task_id"], Value::Null);
+        // Actor::new defaults to the Codex runtime; attribution still names it.
+        assert_eq!(event.data["runtime_kind"], json!("codex"));
     }
 
     #[test]
