@@ -55,8 +55,10 @@ impl QuestionOption {
     /// "A 现在做"), which would show the id twice. Only the option's own id is
     /// dropped, and only before a separator or before a space and a non-ASCII
     /// character; after an ASCII separator a space or a non-ASCII character must
-    /// follow, so "A.M. slot" stays whole. Another option's letter ("A 之外…")
-    /// is a reference and stays, and so does a label that would be left empty.
+    /// follow, so "A.M. slot" stays whole. A dash (— or –) is a separator only
+    /// with a space on each side, so "A—B testing" stays whole. Another option's
+    /// letter ("A 之外…") is a reference and stays, and so does a label that
+    /// would be left empty.
     /// The stored label, the message text and answer receipts keep the original.
     pub fn display_label(&self) -> &str {
         let label = self.label.as_str();
@@ -74,6 +76,12 @@ impl QuestionOption {
                 &spaced[separator.len_utf8()..]
             }
             Some(separator @ ('．' | '、' | '：' | '）')) => &spaced[separator.len_utf8()..],
+            Some(separator @ ('—' | '–'))
+                if spaced.len() < rest.len() && chars.next().is_some_and(char::is_whitespace) =>
+            {
+                &spaced[separator.len_utf8()..]
+            }
+            Some('—' | '–') => return label,
             Some(next) if spaced.len() < rest.len() && !next.is_ascii() => spaced,
             _ => return label,
         }
@@ -715,6 +723,10 @@ mod tests {
                 "A 之外，再加写测试、做图片两格。",
             ),
             ("C", "B：所有入口一次改完", "B：所有入口一次改完"),
+            ("A", "A — Ship now", "Ship now"),
+            ("B", "B – 以后再说", "以后再说"),
+            ("A", "A—B testing", "A—B testing"),
+            ("A", "A —x", "A —x"),
             ("A", "A.M. slot", "A.M. slot"),
             ("A", "A team", "A team"),
             ("A", "A/B test", "A/B test"),

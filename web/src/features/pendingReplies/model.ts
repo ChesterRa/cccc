@@ -88,7 +88,8 @@ const trimSpaceStart = (value: string) => value.replace(/^\p{White_Space}+/u, ""
  * themselves ("A. Ship now", "A：现在做", "A 现在做"), which would show the id twice.
  * Only the option's own id is dropped, and only before a separator or before a space and
  * a non-ASCII character; after an ASCII separator a space or a non-ASCII character must
- * follow, so "A.M. slot" stays whole. Another option's letter ("A 之外…") is a reference
+ * follow, so "A.M. slot" stays whole. A dash (— or –) is a separator only with a space on
+ * each side, so "A—B testing" stays whole. Another option's letter ("A 之外…") is a reference
  * and stays, and so does a label that would be left empty. Stored text, answer matching
  * and places that print the label alone keep it as written.
  */
@@ -106,6 +107,14 @@ export function optionDisplayLabel(id: string, label: string): string {
   )
     shown = spaced.slice(1);
   else if (["．", "、", "：", "）"].includes(first)) shown = spaced.slice(1);
+  else if (
+    ["—", "–"].includes(first) &&
+    spaced.length < rest.length &&
+    second !== undefined &&
+    /\p{White_Space}/u.test(second)
+  )
+    shown = spaced.slice(1);
+  else if (["—", "–"].includes(first)) return label;
   else if (first !== undefined && spaced.length < rest.length && !isAscii(first)) shown = spaced;
   else return label;
   shown = trimSpaceStart(shown);

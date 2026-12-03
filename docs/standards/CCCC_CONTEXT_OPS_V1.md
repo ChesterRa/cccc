@@ -456,8 +456,10 @@ task directly targeted by the batch still exists. It maps each such task ID to
 its revision in this batch's final committed snapshot. This includes created or
 replayed tasks and unchanged targets. Tasks deleted by the batch are omitted.
 The field is absent for dry runs and batches with no surviving task targets.
-Clients can use these values in a subsequent `if_task_rev` guard. The
-`context.sync` event keeps its existing payload.
+Clients can use these values in a subsequent `if_task_rev` guard. A replayed
+create returns the revision of the existing task. Read its current field values
+before merging or appending to them using that revision. The `context.sync`
+event keeps its existing payload.
 
 A Foreman's write that holds a task operation also carries `review_reminder: string`
 once at least 10 top-level tasks have been finished since the last reminder. The

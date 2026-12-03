@@ -400,6 +400,8 @@ fn reviewed_receipt_names_an_unconfirmed_write_and_ignores_daemon_fields() {
 
     for (field, value) in [
         ("text", json!("Changed")),
+        ("format", json!("markdown")),
+        ("suggested_user_message", json!("Continue")),
         (
             "refs",
             json!([{"kind":"text","title":"note","text":"extra"}]),
