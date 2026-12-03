@@ -339,17 +339,10 @@ export default function App({
     ],
   );
 
-  const { parseUrlDeepLink, openMessageWindow } = useDeepLink({
-    groups,
-    groupsLoaded,
-    setGroups,
-    getGroupsSnapshot,
-    selectedGroupId,
-    setSelectedGroupId,
-    setActiveTab,
-    openChatWindow,
-    showError,
-  });
+  // Message links need the Connect selection, which is created after the
+  // access check below; startup routing reaches them through this forwarder.
+  const parseUrlDeepLinkRef = React.useRef<() => void>(() => {});
+  const parseUrlDeepLink = useCallback(() => parseUrlDeepLinkRef.current(), []);
 
   useGlobalEvents({
     refreshGroups,
@@ -384,6 +377,30 @@ export default function App({
   });
   const connect = useConnectWorkbench(!connectEmbedded && !webReadOnly, refreshWebAccessSession);
   const remoteSelected = Boolean(connect.selected);
+  // A remote Group replaces the local workspace, so no local Group is shown.
+  const shownGroupId = remoteSelected ? "" : selectedGroupId;
+  const { selectLocal } = connect;
+  const showLocalGroup = useCallback(
+    (groupId: string) => {
+      selectLocal();
+      setSelectedGroupId(groupId);
+    },
+    [selectLocal, setSelectedGroupId],
+  );
+
+  const { parseUrlDeepLink: parseMessageLink, openMessageWindow } = useDeepLink({
+    groups,
+    groupsLoaded,
+    setGroups,
+    getGroupsSnapshot,
+    selectedGroupId: shownGroupId,
+    setSelectedGroupId: showLocalGroup,
+    remoteShown: remoteSelected,
+    setActiveTab,
+    openChatWindow,
+    showError,
+  });
+  parseUrlDeepLinkRef.current = parseMessageLink;
 
   const { handleTouchStart, handleTouchEnd } = useSwipeNavigation({
     tabs: allTabs,
@@ -413,7 +430,7 @@ export default function App({
   const hasReplyTarget = !!replyTarget;
 
   useAppGroupLifecycle({
-    selectedGroupId: remoteSelected ? "" : selectedGroupId,
+    selectedGroupId: shownGroupId,
     destGroupId,
     sendGroupId,
     hasReplyTarget,
@@ -554,10 +571,7 @@ export default function App({
           chatAtBottomRef={chatAtBottomRef}
           onThemeChange={setTheme}
           onTextScaleChange={setTextScale}
-          onSelectGroup={(groupId) => {
-            connect.selectLocal();
-            setSelectedGroupId(groupId);
-          }}
+          onSelectGroup={showLocalGroup}
           onWarmGroup={(gid) => void warmGroup(gid)}
           onCreateGroup={
             !webReadOnly && canManageGroups
@@ -647,10 +661,7 @@ export default function App({
               composerRef={composerRef}
               onStartReply={startReply}
               onNativeActorCreated={onNativeActorCreated}
-              onSelectGroup={(groupId) => {
-                connect.selectLocal();
-                setSelectedGroupId(groupId);
-              }}
+              onSelectGroup={showLocalGroup}
               onThemeChange={setTheme}
               onTextScaleChange={setTextScale}
               onDeleteGroup={handleDeleteGroup}

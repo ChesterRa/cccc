@@ -86,6 +86,44 @@ it.each(["", "event=message&"])(
   },
 );
 
+it.each([
+  ["while the remote Group is still shown", true],
+  ["after returning to a local Group", false],
+])("drops a link still waiting for its Group once a remote Group opens, %s", async (_, stay) => {
+  window.history.replaceState({}, "", "/?group=b&event=message");
+  const message = vi.fn().mockResolvedValue(undefined);
+  const select = vi.fn();
+  const groups = [{ group_id: "a" }, { group_id: "b" }] as GroupMeta[];
+  let parse!: () => void;
+  function Probe({ loaded = false, remote = false }: { loaded?: boolean; remote?: boolean }) {
+    parse = useDeepLink({
+      groups: loaded ? groups : [],
+      groupsLoaded: loaded,
+      selectedGroupId: remote ? "" : "a",
+      setSelectedGroupId: select,
+      remoteShown: remote,
+      setActiveTab: vi.fn(),
+      openChatWindow: message,
+      showError: vi.fn(),
+    }).parseUrlDeepLink;
+    return null;
+  }
+  root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  await act(async () => parse());
+  // A remote Group opens before the Group list arrives.
+  await act(async () => root.render(<Probe remote />));
+  if (!stay) await act(async () => root.render(<Probe />));
+  await act(async () => root.render(<Probe remote={stay} loaded />));
+  expect(select).not.toHaveBeenCalled();
+  expect(message).not.toHaveBeenCalled();
+  if (stay) {
+    await act(async () => root.render(<Probe loaded />));
+    expect(select).not.toHaveBeenCalled();
+    expect(message).not.toHaveBeenCalled();
+  }
+});
+
 it("keeps a message link until it is applied, then follows manual Group selection", async () => {
   window.history.replaceState(
     { retained: true },
@@ -195,9 +233,11 @@ it("opens a worker notification without discarding unsaved work", async () => {
   setWorkspaceDirty(owner, true);
   useUIStore.getState().setSidebarOpen(true);
   const data = { type: "cccc:push:open", v: 1, group_id: "a", event_id: "message-1" };
+  // The second click is a later one; equal deadlines would make it a stale duplicate.
+  const deadline = Date.now() + 5000;
   let ack!: ReturnType<typeof vi.fn>;
   await act(async () => {
-    ack = pushMessage(container, data);
+    ack = pushMessage(container, data, undefined, deadline);
   });
   expect(ack).toHaveBeenCalledExactlyOnceWith({ handled: true });
   expect(message).not.toHaveBeenCalled();
@@ -209,7 +249,7 @@ it("opens a worker notification without discarding unsaved work", async () => {
   expect(message).not.toHaveBeenCalled();
   expect(useUIStore.getState().sidebarOpen).toBe(true);
 
-  await act(async () => pushMessage(container, data));
+  await act(async () => pushMessage(container, data, undefined, deadline + 1));
   await act(async () => finishWorkspaceNavigation(true));
   expect(message).toHaveBeenCalledExactlyOnceWith("a", "message-1", { mode: "go" });
   expect(useUIStore.getState().sidebarOpen).toBe(false);

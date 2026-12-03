@@ -215,6 +215,7 @@ export function useConnectWorkbench(
       return next;
     });
   }, []);
+  const selectLocal = useCallback(() => setSelected(null), []);
   return {
     groupConnections: enabled ? groupConnections : null,
     accountLabel: enabled ? accountLabel : null,
@@ -238,9 +239,7 @@ export function useConnectWorkbench(
     ownInstance: directory?.instances.find((entry) => entry.instance_id === snapshot?.instance_id),
     select,
     reflectSelection,
-    selectLocal: () => {
-      setSelected(null);
-    },
+    selectLocal,
     remember,
   };
 }
