@@ -179,7 +179,7 @@
   },
   {
     "name": "cccc_message_send",
-    "description": "Start a new visible chat message. Default to mode=mail for agents. Use mode=send only when delayed awareness costs more than interrupting the recipient, and mode=request_reply only when a concrete reply is also required. Mail is agent-only; messages to user must use send or request_reply. One message may address user alone or one/more agents, never both; send separate messages for separate audience domains. Do not send routine noise. Do not use this to answer an existing delivered message/event; use cccc_message_reply with that event_id instead. Choose `to` deliberately; request_reply requires concrete recipients and @all should be rare. When the user's decision or information is needed, add a question so they answer it in place.",
+    "description": "Start a new visible chat message. Default to mode=mail for agents. Use mode=send only when delayed awareness costs more than interrupting the recipient, and mode=request_reply only when a concrete reply is also required. Mail is agent-only; messages to user must use send or request_reply. One message may address user alone or one/more agents, never both; send separate messages for separate audience domains. Do not send routine noise. Do not use this to answer an existing delivered message/event; use cccc_message_reply with that event_id instead. Choose `to` deliberately; request_reply requires concrete recipients and @all should be rare. When the user's decision or information is needed, add a question so they answer it in place. Ask only for what you cannot responsibly supply yourself: the user's authority or judgment (a change of scope, an irreversible or outward action, spending money or credits, a product preference with a real tradeoff, or conflicting instructions) or information only the user has; otherwise decide and report. The result may name recipients that cannot act on it yet (mail_recipient_advisories) or cannot be reached for now (send_recipient_advisories); no list does not mean every recipient will read it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -193,7 +193,7 @@
         },
         "dst_group_id": {
           "type": "string",
-          "description": "Target Group ID. Alone it sends to another Group on this instance; with dst_instance_id it is the Group on a connected instance. IDs are not interchangeable between instances."
+          "description": "Target Group ID: another Group on this instance, or with dst_instance_id a Group on a connected instance. IDs are not interchangeable between instances."
         },
         "text": {
           "type": "string",
@@ -231,7 +231,7 @@
               }
             }
           ],
-          "description": "One audience domain only: user alone, @chet alone for Chet, the user's global assistant (Send or Request reply, not Mail), or one/more agent IDs/selectors. Never mix domains."
+          "description": "One audience domain, never mixed: user alone; @chet alone (Chet, the user's global assistant; Send or Request reply, not Mail); or one or more agent IDs/selectors."
         },
         "mode": {
           "type": "string",
@@ -240,7 +240,7 @@
             "send",
             "request_reply"
           ],
-          "description": "If omitted: send when a recipient is the user, who has no Inbox, or the caller is a native session; otherwise mail. mail stores for agent Inbox without an immediate prompt and cannot target user; a new Mail's result may list named recipients that cannot act on it yet in mail_recipient_advisories, and no list does not mean every recipient will read it; send requests best-effort prompt delivery now, and its result may list named recipients it cannot reach for now in send_recipient_advisories; request_reply uses the same delivery path and creates a reply obligation for concrete recipients. Use mode in MCP calls; message_mode is an IPC field and is rejected here, including when both fields are present."
+          "description": "If omitted: send when a recipient is the user or the caller is a native session, otherwise mail. mail: agent Inboxes, no immediate prompt, never to user. send: best-effort prompt now. request_reply: send plus a reply obligation for concrete recipients. message_mode is the IPC field and is rejected here."
         },
         "idempotency_key": {
           "type": "string",
@@ -254,7 +254,7 @@
         },
         "question": {
           "type": "object",
-          "description": "Ask the user for a decision or information, answered in place. Only with mode=request_reply and to=\"user\" alone, in a new message (not a reply). Ask only for what you cannot responsibly supply yourself: the user's authority or judgment (a change of scope, an irreversible or outward action, spending money or credits, a product preference with a real tradeoff, or conflicting instructions) or information only the user has; otherwise decide and report. For a choice, offer 2-4 mutually exclusive, actionable options, each with its consequence, and recommend one with a reason when you know enough; the user can always answer in their own words instead. Omit options for a value only the user knows (a path, a number, a clarification). Never ask for secrets. text becomes the question's context (at most 4000 characters). Limits count characters. Keep working on what does not depend on the answer, and withdraw a question that is no longer needed with cccc_reply_request_cancel.",
+          "description": "Ask the user for a decision or information, answered in place: only with mode=request_reply, to=\"user\" alone, in a new message; the tool description says when to ask. For a choice, offer 2-4 mutually exclusive, actionable options, each with its consequence, and recommend one with a reason when you know enough; the user can always answer in their own words instead. Omit options for a value only the user knows (a path, a number, a clarification). Never ask for secrets. text is the question's context (at most 4000 characters); limits count characters. Keep working on steps that do not need the answer; withdraw a question no longer needed with cccc_reply_request_cancel.",
           "properties": {
             "v": {
               "type": "integer",
@@ -2474,7 +2474,7 @@
   },
   {
     "name": "cccc_task",
-    "description": "Shared task board the user and teammates see; it survives restarts and context resets: action=list|create|update|move|restore|delete. Use it for user requests and commitments that need multiple steps, coordination or follow-up; keep one task per coherent piece of work, with routine steps in its checklist. Link a task to the backlog entry it works on with source; the entry stays in the file. Lifecycle transitions are canonical via move; update with status auto-applies the matching lifecycle move. list returns planned and active tasks as one summary row each, with counts per status; pass task_id to read one task in full, with its subtasks as summary rows that you read by their own task_id.",
+    "description": "Shared task board the user and teammates see; it survives restarts and context resets: action=list|create|update|move|restore|delete. Use it for user requests and commitments that need multiple steps, coordination or follow-up; keep one task per coherent piece of work, with routine steps in its checklist. Link a task to the backlog entry it works on with source; the entry stays in the file. Lifecycle transitions are canonical via move; update with status auto-applies the matching lifecycle move. list returns planned and active tasks as one summary row each, with counts per status; pass task_id to read one task in full, with its subtasks as summary rows that you read by their own task_id. On update, notes and checklist each replace the whole field: start from the complete value you read or last successfully wrote, send the edited whole with that rev as if_task_rev, and read again after task_conflict.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2523,7 +2523,7 @@
             "handoff",
             "unassigned"
           ],
-          "description": "List only: tasks that are blocked, waiting on the user, handed off, or unassigned."
+          "description": "List only: tasks in this attention state."
         },
         "limit": {
           "type": "integer",
@@ -2551,7 +2551,7 @@
             "standard",
             "optimization"
           ],
-          "description": "Optional durable task type. Use `free` for lightweight work, `standard` for normal closed-loop tasks, or `optimization` for metric-sensitive work."
+          "description": "free: lightweight work; standard: a normal closed-loop task; optimization: metric-sensitive work."
         },
         "status": {
           "type": "string",
@@ -2561,14 +2561,14 @@
             "done",
             "archived"
           ],
-          "description": "Lifecycle status. Required for action=move. If passed with action=update, the wrapper also applies the corresponding lifecycle transition. Use action=update when the same call must also change outcome, notes, checklist, or type. With action=list, lists only tasks in this status."
+          "description": "Lifecycle status; required for action=move, and applied as that move by action=update, so update can combine it with other edits. With action=list, lists only this status."
         },
         "parent_id": {
           "type": "string"
         },
         "client_request_id": {
           "type": "string",
-          "description": "Create only. Your own id for this task. Creating again with the same id and the title you first gave returns the task you already created instead of a second one, so a retry is safe; the same id with another title fails, so give each new task its own id."
+          "description": "Create only: your own id for this task. Creating again with the same id and title returns the task already created, so a retry is safe; the same id with another title fails."
         },
         "parent_ref": {
           "type": "string",
@@ -2576,7 +2576,7 @@
         },
         "assignee": {
           "type": "string",
-          "description": "The actor responsible for the task: a current group member actor_id or \"user\"; anything else is rejected with the valid ids. On create or update, a peer may assign only itself; the foreman or the user may assign anyone. With action=list, lists only this actor's tasks."
+          "description": "The responsible actor: a current member actor_id or \"user\". On create or update a peer may assign only itself; the foreman or the user may assign anyone. With action=list, lists only this actor's tasks."
         },
         "priority": {
           "type": "string"
@@ -2602,19 +2602,19 @@
             "actor",
             "external"
           ],
-          "description": "Set user when the next step needs the user (a decision, a test, or an action only they can take); this marks the task but does not notify the user, so hand over the action in a message. Set external when it waits on something outside the Group, such as a contributor's report, and actor when it waits on another member; these two count the task as blocked. Set it back, usually to none, when the wait ends."
+          "description": "user: the next step needs the user (a decision, a test, or an action only they can take); this does not notify them, so tell them in a message. external (outside the Group) and actor (another member) count as blocked. When the wait ends, usually set none."
         },
         "handoff_to": {
           "type": "string",
-          "description": "Actor the task is handed to: a current group member actor_id or \"user\", same validation as assignee. Besides the foreman and the user, only the assignee or the handoff target may update, move, restore or delete a task; a peer may also claim a planned or active task that has neither by assigning itself."
+          "description": "Actor the task is handed to: a current member actor_id or \"user\". Only the foreman, the user, the assignee or the handoff target may update, move, restore or delete a task; a peer may self-assign a planned or active task with neither an assignee nor a handoff target."
         },
         "notes": {
           "type": "string",
-          "description": "Freeform task notes. On update, the text you send replaces all existing notes. To add to them, start with the complete notes you read or successfully wrote and send the combined text with their matching if_task_rev. Read the latest notes after a conflict. Keep them compact; use structured sections only when the workflow genuinely needs them."
+          "description": "Freeform notes. On update the text replaces all existing notes (see the tool description). Keep them compact."
         },
         "checklist": {
           "type": "array",
-          "description": "On update, this replaces the entire checklist. Start with the complete list you read or successfully wrote and send the updated list, unchanged items included, with its matching if_task_rev. Read the latest checklist after a conflict.",
+          "description": "On update, replaces the entire checklist (see the tool description).",
           "items": {
             "type": "object",
             "properties": {

@@ -174,6 +174,72 @@ async fn secretary_stdio_exposes_only_its_task_tool_and_rejects_target_overrides
     }
 }
 
+#[tokio::test]
+async fn built_in_tool_schemas_fit_codex_budget() {
+    const INPUT_SCHEMA_BUDGET: usize = 4_500;
+
+    let temp = tempfile::tempdir().expect("temporary MCP home");
+    let home = cccc_core::HomeLayout::from_path(temp.path().join("cccc")).expect("MCP home");
+    home.initialize().expect("initialize MCP home");
+    let client = cccc_client::DaemonClient::new(home.clone());
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let ordinary = crate::handle_request(&home, &request).await;
+    let native = crate::native_session::Context::new("codex", None)
+        .expect("native Codex context")
+        .handle(&home, &client, &request)
+        .await;
+    // The ordinary entry point can filter out tools behind optional capabilities.
+    // Those built-in schemas still count against the budget when exposed.
+    let catalog = crate::tools::catalog();
+    let presentations = [
+        ("built-in catalog", catalog.as_slice()),
+        (
+            "ordinary tools/list",
+            ordinary["result"]["tools"]
+                .as_array()
+                .expect("ordinary tool list")
+                .as_slice(),
+        ),
+        (
+            "native tools/list",
+            native["result"]["tools"]
+                .as_array()
+                .expect("native tool list")
+                .as_slice(),
+        ),
+    ];
+
+    let mut oversized = Vec::new();
+    for (presentation, tools) in presentations {
+        assert!(!tools.is_empty(), "{presentation} must expose tools");
+        for tool in tools {
+            let name = tool["name"].as_str().expect("tool name");
+            if !crate::tools::contains(name) {
+                continue;
+            }
+            let schema = tool["inputSchema"]
+                .as_object()
+                .expect("object input schema");
+            let bytes = serde_json::to_vec(schema)
+                .expect("serialize compact input schema")
+                .len();
+            if bytes > INPUT_SCHEMA_BUDGET {
+                oversized.push(format!("{presentation}: {name} ({bytes} bytes)"));
+            }
+        }
+    }
+    assert!(
+        oversized.is_empty(),
+        concat!(
+            "The compact input schema budget for built-in CCCC tools is {} bytes. ",
+            "Codex 0.174.0 removes all parameter descriptions when the normalized schema ",
+            "exceeds 5,000 bytes. External dynamic tools are outside this check.\n{}",
+        ),
+        INPUT_SCHEMA_BUDGET,
+        oversized.join("\n")
+    );
+}
+
 #[test]
 fn paired_catalog_describes_identity_without_changing_management_targets() {
     let mut catalog = crate::tools::catalog();

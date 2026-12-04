@@ -6676,10 +6676,10 @@ the group blob store. This operation is side-effect free and exists so both Web
 implementations use the selected daemon's canonical send and reply
 rules rather than reimplementing message policy in the HTTP port.
 
-Args:
+Args for `send`, `reply` and `send_cross_group`:
 ```ts
 {
-  operation: "send" | "reply" | "send_cross_group" | "answer"
+  operation: "send" | "reply" | "send_cross_group"
   group_id: string
   dst_group_id?: string         // required when operation="send_cross_group"
   text?: string
@@ -6694,6 +6694,21 @@ Args:
   require_peer_insight?: boolean
   has_attachments: boolean      // temporary upload parts exist; no blob refs yet
   // ...and any other argument the named operation accepts
+}
+```
+
+Args for `answer` (the `reply_request_answer` arguments; no `message_mode`):
+```ts
+{
+  operation: "answer"
+  group_id: string
+  source_event_id: string
+  by?: "user"
+  client_id: string
+  answer: { v: 1; option_id: string } | { v: 1; text: string }
+        | { v: 2; option_id: string; note: string }
+  has_attachments: boolean
+  attachments?: { path: string; title: string }[]   // identities the staged files will have
 }
 ```
 
