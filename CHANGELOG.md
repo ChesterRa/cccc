@@ -6,6 +6,126 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.66]
+
+### Added
+
+- The Group list starts with a **Waiting for you** entry showing the total of open requests to the
+  user. It opens, in place of the workspace, the requests from every local Group the page can
+  access, grouped by Group in the sidebar's order with archived Groups last. Each request uses its
+  Group's message card and is answered with the same draft and write; **Show in chat** opens it in
+  its Group's conversation, and the Group heading opens the Group. The Group behind the list stays
+  loaded and its new messages count as unread. A Group's page is read only once the reply-request
+  summary confirms open requests, and read again while the list is open when that Group's summary
+  revision changes; a Group whose count is unknown, or zero after a failed refresh, gets one line
+  with Retry. A refused page or status read drops the rows on screen, and rows kept after a failed
+  read stay read-only until a first-page read succeeds. Links and created or imported Groups leave
+  the list for their Group. The entry follows the option that hides **Waiting for you**
+  indicators; with the sidebar collapsed, the total moves from the expand button to the entry.
+- Web **Sound alerts** in Settings → Notifications, off by default and kept per browser in
+  `localStorage`: an open private Web page plays a short sound for a new message addressed to the
+  user, for all such messages or only reply requests, four short beeps for a request and two
+  otherwise. One page per browser profile and origin holds the Web Lock `cccc-page-sound` and
+  plays. Only that page keeps the global event stream open while hidden, without polling, and it
+  refreshes the sidebar once when shown. The page checks playback before taking the lock. A click,
+  key press, or **Test sound** can retry a blocked attempt. An `auth_required` stream error stops
+  the sounds until the stream opens again. The page remembers up to 50 confirmed playback starts
+  to reduce duplicate sounds on hand-over. Sound alerts are unavailable in exhibit mode and in
+  Connect frames.
+- Global event stream data marks chat messages explicitly addressed to the user with
+  `user: "request" | "message"`, by the reply-request rules; messages from the user and source
+  copies of cross-Group sends carry no mark. When a newly discovered Group's replayed ledger tail
+  holds import markers (`group.create` with `data.imported=true`), replay starts at the last
+  marker, so imported and copied Groups do not replay earlier messages. `CCCC_DAEMON_IPC_V1.md`
+  describes the field.
+- `cccc_message_send` accepts `reviewed_body` (`path` and the reviewer's `sha256`) in place of
+  `text` for a new local Send to the user alone. The MCP port reads the file through the existing
+  `cccc_file` scope, sends it only when its SHA256 matches, and checks the recorded event before it
+  returns: a digest mismatch, a retry key already used for another body, recipient or Send shape,
+  or a receipt that does not confirm the message is reported to the member. An empty author,
+  `user`, `system` and names with surrounding spaces are refused before the file is read. Remote
+  members cannot use it. `text` is optional in the schema; a Send without a question or
+  attachments still needs `text` or `reviewed_body`.
+- When a committed context write changes the coordination brief's `constraints`, the next
+  delivery with room for it to each local native session member carries one line saying the team
+  rules changed and naming the `cccc_coordination` call, with the Group ID, that reads them. The
+  line never quotes the rules, follows any instruction-file line without displacing it, and never
+  turns a Claude Monitor message that arrives whole into a preview. The change stays pending until
+  a delivery carrying it is accepted; saving the same list again, or an empty list where none was
+  set, is no change; after a daemon restart, only later changes are announced.
+  `CCCC_DAEMON_IPC_V1.md` and `CCCC_CONTEXT_OPS_V1.md` describe it.
+- A committed `context_sync` returns `task_revisions` when at least one directly targeted task
+  survives, using the revisions in the resulting snapshot. Dry runs and writes with no surviving
+  task targets omit the field. The `cccc_task` descriptions of `if_task_rev`, `notes` and
+  `checklist` say the next guarded update can use it.
+
+### Changed
+
+- Repeated option prefixes like "A. A. Do it now" display as "A. Do it now", and a letter followed
+  by a spaced dash ("A — Ship now", "B – Later") as "A. Ship now" or "B. Later", in the Web card,
+  the answer receipt, the terminal status panel and IM. A dash counts only with a space on each
+  side, so "A—B testing" stays whole. Stored text and receipt matching are unchanged.
+- A request to show a message that arrives while its conversation is still taking its opening
+  place now opens it with the jump that lands on it, instead of marking it where it first showed.
+- `CCCC_CONTEXT_OPS_V1.md` says a replayed task create returns the existing task's current
+  revision, so a client reads the current fields before a guarded update with it.
+- At the top of a conversation, **No more messages** and "Earlier messages are not loaded in this
+  view." are plain text instead of capsules.
+- Fatal and closed realtime transport frames that carry a code reach a stream's error handler as a
+  message event with `{ok: false, error: {code}}` data; frames without a code still raise a plain
+  error event.
+- Tests: the session-owner fixture now waits for the retired owner to release its lock, and CI
+  gives the TUI lifecycle test a 60-second limit and logs its stages.
+
+### Removed
+
+- The Web's per-Group **Waiting for you** message filter, with its own page reads and the sidebar
+  badge's shortcut into it. The **Waiting for you** list at the top of the Group list shows the
+  same requests, and they stay in the Group's **All** view. A Group stored with that filter opens
+  on **All** and keeps its sender selection. Each Group's badge is now part of its sidebar button
+  and opens the Group. Requests in the open Group can still prompt you to turn on notifications.
+
+### Fixed
+
+- With a Connect remote Group shown, a notification click or a voice message source now leaves
+  the remote Group the way choosing a local Group in the sidebar does, keeping the leave
+  confirmation for unsaved files, and opens the message once its local Group is shown. Before,
+  the remote Group stayed on screen; only the local selection and message window behind it
+  changed.
+  The notice offering to try an unavailable message again now closes when a remote Group is
+  opened, as it does when switching local Groups.
+- With a Connect remote Group shown, the page-wide drop handler no longer adds dropped files to the
+  composer of the local Group behind it. With no Group shown, dragging files shows no drop prompt,
+  and a drop asks you to select a Group.
+- Saving the coordination brief in the Web no longer splits a constraint at an ASCII comma;
+  constraints are split only at line breaks.
+- A Claude member that CCCC runs now settles its turn as failed when Claude Code writes the
+  synthetic API error message that ends a turn (`isApiErrorMessage` on the `<synthetic>` model).
+  Claude Code 2.1.330 writes no `turn_duration` after it, so the member kept showing as working
+  with a stale cancel target, and the next message was merged into the stuck turn and reported
+  failed with the old error. Other error fields still wait for the usual turn-ending event. A
+  member kept running through an update with **Keep agents running** gets the fix after a
+  relaunch.
+- **Enable notifications** no longer waits forever, as seen in an installed Edge app. When the
+  browser leaves the permission request unanswered, the UI shows a hint after 4 seconds and lets
+  the button be used again after 30 seconds; it rechecks permission after a change or when the
+  window regains focus. Service worker registration, subscription and status reads each give up
+  after 15 seconds with their own message.
+- A local native session that moved between workspaces under the same instruction file was told
+  about one change to that file again in each workspace, because each working directory kept its
+  own record and a notice accepted in one did not update the others. The session is now the local
+  registration in every directory. When a delivery
+  carrying the notice is accepted, the daemon also advances that registration's records in its
+  other workspaces, for the reported paths each of them reads, without rereading them.
+  `CCCC_DAEMON_IPC_V1.md` describes it.
+- A retried `tracked_send` (same retry key) whose caller-supplied `refs` already held a `task_ref`
+  returned that earlier task instead of the task the call created. The replay now returns the
+  tracked task's reference, which the daemon appends after any caller-supplied references, as
+  `CCCC_DAEMON_IPC_V1.md` now states.
+- On a question card, moving between options with the keyboard showed no focus mark: the radio's
+  ring is drawn with a mask, which also hid its outline. The focused option's row now carries the
+  outline; choosing with the mouse looks the same as before.
+
 ## [0.4.65]
 
 ### Changed
