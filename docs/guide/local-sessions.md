@@ -159,16 +159,17 @@ What a switch does:
   command, environment, its own private environment variables and any Profile
   link. Deleted private values cannot be recovered; choose **Save as Profile
   first** to keep a custom configuration. A linked Profile itself is not
-  changed. The agent's working directory becomes the session's.
+  changed. A local session's directory becomes the agent's CCCC workspace. A
+  paired session shows its directory on the device and keeps the agent's CCCC
+  workspace on the hub.
 - Switching to a CCCC-managed runtime uses the configuration chosen there.
   **Do not start after switching** leaves the agent stopped, for example to add
   private environment variables before **Start**. Leaving a native session, the
   new runtime starts with a running Group; switching between managed runtimes
   starts it at once, as **Save and restart** does. An agent whose CCCC access
   was paused stays paused.
-- The old native session cannot take the agent back: its CCCC tools report
-  that it was replaced, and its reconnection does not restore the agent. Switch
-  back explicitly to use it again.
+- The old native session loses access to that member. Switch back explicitly
+  if you want it to run the member again.
 - If finishing a switch fails, for example while the disk cannot be written,
   the agent stops receiving and shows **Retry completion**. CCCC also retries
   when the daemon starts. Its messages wait until then; editing, starting,
@@ -186,6 +187,8 @@ What a switch does:
 The CLI offers the same switch: `cccc actor switch <agent> --session <source_id>`,
 `--runtime <runtime> [--command ...] [--no-start]` or `--profile <id>` for a
 global Profile, and `--finish` to retry an unfinished switch.
+On the hub, `cccc sessions node sources` lists connected paired sessions and
+their `source_id` values.
 
 ### Contact another native session
 
@@ -360,6 +363,11 @@ For a first connection, the connector checks the ticket format and the running d
 Omit `--runtime` when the applications you use are already configured. A CLI that does not recognize `--runtime` can run `cccc sessions enable --runtime codex` or `cccc sessions enable --runtime claude` first, followed by `cccc sessions node connect --ticket-stdin`. Current clients pair entirely in the terminal. Previously paired computers reconnect with `cccc sessions node connect` in the same Home.
 
 A new pairing replaces the saved local reconnect route, grant and membership hints only after the hub accepts it and local saving succeeds. Failure or cancellation preserves the current saved reconnect configuration; concurrent changes are not overwritten. A local save failure does not undo a pairing already accepted by the hub.
+
+If reopening a conversation on a paired device gives it a new source, edit
+the existing agent on the hub, select that device session, then choose **Switch
+runtime**. This keeps the same agent, its role and its tasks. If the device's
+access was revoked, pair it again before choosing its current session.
 
 If the terminal reports **Hub confirmation was interrupted**, the hub may already list the device as authorized. The connector retries with the same device identity. When a Group is still listed in the registry but its configuration file is missing, the hub omits that Group from the device’s memberships during pairing and synchronization.
 

@@ -5330,6 +5330,7 @@ type Endpoint = { kind: "native" | "managed"; runtime: string; source_id?: strin
   expected_source_id?: string;        // required when the Actor is native
   target:
     | { kind: "native"; source_id: string; expected_native_session_id: string }
+    | { kind: "device"; source_id: string; expected_source_revision: string }
     | {
         kind: "managed";
         patch?: {                     // only these fields; anything else is invalid_args
@@ -5351,6 +5352,11 @@ Notes:
   receive `permission_denied`. A target field of the wrong type is
   `invalid_args`; it is never read as its default.
 - Switching to the session the Actor already uses is `actor_switch_unsupported`.
+- A `native` target names a source on this host and confirms the native
+  conversation ID from `local_session_list`. A `device` target names a paired
+  source alias and confirms its opaque `source_revision` from
+  `session_node_source_list`. Both endpoints in the result use `kind: "native"`
+  for native owners, including paired devices.
 - A Web Model on either side is switched like any other owner. It has no process
   to stop: its credentials are invalidated and automatic pairing ends. While a
   browser attempt for the Actor is in progress the switch answers
@@ -5361,9 +5367,10 @@ Notes:
   `group_delete` and `group_reset` take the same lock and answer the same way.
 - Refusals change nothing: `actor_switch_conflict` when the expected values or
   the Profile revision no longer match; `local_session_offline`,
-  `local_session_source_changed` (the session shows another conversation),
+  `local_session_source_changed` (the confirmed conversation or device revision changed),
   `local_session_source_in_use` (`details.actor_id` names the member using it)
-  and `local_session_scope_conflict` for native targets; `scope_not_attached`
+  for native targets and `local_session_scope_conflict` for sources on this
+  host; `scope_not_attached`
   for a `default_scope_key` that is neither empty nor attached; for a managed
   target, `invalid_args` for a `runtime_mode` the runtime does not support, and
   `scope_not_attached`, `missing_project_root` or `invalid_project_root` when
@@ -5374,7 +5381,10 @@ Notes:
   registered for it and confirms each stopped, settles its handoffs, then
   commits the new binding and a pending switch record in one Group write. A
   native target is checked again under the native-session lock at the commit.
-  Completion and the start of the new owner follow.
+  For a paired source, the daemon MUST check the alias, grant, source revision,
+  native conversation and runtime under the device state lock through the Group
+  write. It requires a live receive path at that check. Completion and the
+  start of the new owner follow.
 - Handoffs: a delivery whose submission to the old owner had begun, or a claim
   without an outcome, is recorded `ambiguous` and is not delivered again. Work
   never submitted stays deliverable and goes to the new owner. An active turn
@@ -5412,9 +5422,10 @@ Notes:
   claims.
 - Native target: the managed configuration (command, environment, submission,
   mode and Profile link) is discarded. The title follows the session when it
-  is empty or was the previous session's own title. The default scope becomes
-  the session's directory, attached if needed. The Actor's `enabled` state, its
-  CCCC access, is kept.
+  is empty or matches the known title of the previous session. For a source on this host,
+  the default scope becomes the session's directory, attached if needed. For a
+  paired source, the Actor's default scope is preserved and the remote path is
+  display metadata only. The Actor's `enabled` state, its CCCC access, is kept.
 - Managed target: `start: false` leaves the Actor stopped (`enabled: false`;
   the Group stops running when no enabled member remains). With `start: true`,
   a switch from a managed owner acts as save and restart: a stopped Actor is
@@ -5425,10 +5436,12 @@ Notes:
 - The Group keeps switch records in `runtime_switches` (visible through
   `group_show`): `{op_id, actor_id, actor_generation, from, to, at, pending}`.
   Records carry no message ids or content. A record of a native session the
-  Actor left stays while that Actor generation exists: MCP calls from that
-  session return `native_session_replaced` and receiver attach never restores
-  the Actor to it. Switching back to that session removes the record, and
-  removing the Actor removes all of its records.
+  Actor left stays while that Actor generation exists. A local source's
+  MCP calls return `native_session_replaced` and receiver attach never restores
+  the Actor to it. A paired source's calls are rejected by the current member
+  binding check and the next Sync removes the old membership. Switching back
+  to the source removes the record, and removing the Actor removes all of its
+  records.
 - Group copy (`group_copy` export) refuses while a switch is pending or when
   members changed during the copy. Import refuses a package with a pending
   switch. Copies and `group_reset` keep only completed records of native
@@ -5704,7 +5717,7 @@ Ordinary `actor_list` and `actor.activity` projections reflect native receive re
 
 An unreadable per-source access record MUST fence that source and leave other sources usable. Local discovery and resolution of local source IDs MUST NOT consult the device directory. Device state errors MUST NOT block the admission of local sources to an existing Group. A device-directory read reports a `read_session_nodes_state` diagnostic for an unreadable `state/session_nodes/state.json`. Diagnostics MUST exclude state file contents.
 
-`local_session_recovery` (read, human only): `{ group_id: string, actor_id: string, by?: "user" }` returns `{ group_id, actor_id, source_id, recovery: { state: "connected"|"disconnected"|"host_exited"|"session_ended"|"integration_disabled"|"unknown", cwd: string|null, shell: "posix"|"powershell", command: string } }`. Resolve the native source from that Group's Actor binding; arbitrary `source_id`, non-user callers and remote connector bindings MUST be rejected. The private Web exposes administrator-only `GET /api/v1/local_sessions/recovery/{group_id}/{actor_id}`; Exhibit and Group-scoped principals MUST NOT receive this projection. Ordinary Actor listings, Group documents and activity events MUST NOT gain the recovery command or provider configuration directory.
+`local_session_recovery` (read, human only): `{ group_id: string, actor_id: string, by?: "user" }` returns `{ group_id, actor_id, source_id, remote?: true, recovery: { state: "connected"|"disconnected"|"host_exited"|"session_ended"|"integration_disabled"|"device_access_ended"|"unknown", cwd: string|null, shell: "posix"|"powershell", command: string } }`. Resolve the native source from that Group's Actor binding. Arbitrary `source_id`, non-user callers and calls made through a remote connector binding MUST be rejected. The private Web exposes administrator-only `GET /api/v1/local_sessions/recovery/{group_id}/{actor_id}`; Exhibit and Group-scoped principals MUST NOT receive this projection. Ordinary Actor listings, Group documents and activity events MUST NOT gain the recovery command or provider configuration directory.
 
 Recovery status describes the native source independently of Actor access and Group pause/stop. Recorded `integration_disabled` or `session_ended` takes precedence over later host absence; explicit disablement also covers retained ended/dead records and MUST NOT be overwritten by a late End. Otherwise, `host_exited` requires evidence that the captured process fingerprint is gone or replaced; a disconnected receiver, missing metadata or an inconclusive host lookup MUST NOT establish process exit. `session_ended` records a matching lifecycle End, not necessarily exit of a shared app-server. Missing metadata returns `unknown`; unreadable/corrupt metadata remains an explicit read error, not a guessed identity. Directory and recovery reads MUST NOT query provider queues/history, launch/resume processes, create delivery claims or append ledger events.
 
@@ -5712,7 +5725,7 @@ Recovery status describes the native source independently of Actor access and Gr
 
 `checked` means qualification completed; it does not itself mean the channel is connected. Inconclusive qualification returns `unavailable`, retains previous readiness evidence, and still returns a freshly read recovery projection for the captured member. Claude and unavailable lifecycle records return `not_checked` without qualification. After qualification, the operation MUST recheck the Actor's source, generation and runtime before projecting its details; replacement fails with `local_session_changed`. Unreadable recovery metadata remains an error. The Web port MUST reconfirm administrator access after awaiting recovery/refresh and discard mismatched or stale results.
 
-Web recovery uses one explicit **Refresh status** action: Codex performs this POST; Claude performs the passive recovery GET. Initial/visibility and relevant Actor/Group changes perform passive GETs, not periodic polling. Expanding details does not make another request. Online details default to collapsed. Inconclusive qualification displays its result and the validated snapshot without a second GET or automatic qualification retry. Lost access, changed binding and failed reads clear private details. A stale offline pane is not proof that an End/disable has not occurred.
+Web recovery uses one explicit **Refresh status** action. Only a confirmed local Codex source qualifies for this POST. Other sources, including paired Codex, use the passive recovery GET. A POST for a paired source also returns `refresh_status: "not_checked"` without qualification. Initial/visibility and relevant Actor/Group changes perform passive GETs, not periodic polling. Expanding details does not make another request. Online details default to collapsed. Inconclusive qualification displays its result and the validated snapshot without a second GET or automatic qualification retry. Lost access, changed binding and failed reads clear private details. A stale offline pane is not proof that an End/disable has not occurred.
 
 Restored readiness lets the independent delivery owner continue previously
 authorized pending work in every eligible membership of that source. Its bounded
@@ -6474,7 +6487,7 @@ Result:
   mail_advisory?: string         // fixed note, present with mail_recipient_advisories
   send_recipient_advisories?: {  // new Send or request_reply from an agent; see below
     actor_id: string
-    reasons: ("disabled" | "group_paused" | "group_stopped" | "native_host_exited" | "native_session_ended")[]
+    reasons: ("disabled" | "group_paused" | "group_stopped" | "native_host_exited" | "native_session_ended" | "device_access_ended")[]
   }[]
   send_advisory?: string         // fixed note per kind of reason, present with send_recipient_advisories
 }
@@ -6547,11 +6560,18 @@ whose last registration was retired by a matching lifecycle End (the
 same conversation registers again, and the reason does not say whether a
 Codex window shows that conversation. Neither reason changes delivery: the
 message takes the usual delivery path, and `runtime.delivery` reports its
-outcome. They are not reported for other native runtimes or device sources, for
+outcome. These two are not reported for other native runtimes or device sources, for
 a registration retired because its integration was disabled, while the
 integration is disabled or the source's CCCC access is removed, or when the
 registration or the integration or access state is unreadable. An unreadable or
 inconclusive host process check cannot produce `native_host_exited`.
+`device_access_ended` names a member bound to a session on a paired device
+whose grant, as readable persisted device state shows, was revoked, replaced or
+removed (the `device_access_ended` recovery state). It does not change delivery
+either: the message takes the usual delivery path and `runtime.delivery`
+reports its outcome. It does not say whether the device, a newer pairing of it,
+or its session is running, and it is not reported for a temporary disconnect, a
+source that is only unavailable, or unreadable device state.
 `send_advisory` covers only the
 kinds of reason present. An enabled Actor whose process CCCC manages is not
 listed when it is not running, because delivery starts it. A message from the
@@ -10966,7 +10986,9 @@ Takes `{by, enabled: boolean}` and returns `{relay}`. Save a separate switch, of
 
 #### `session_node_source_list`
 
-Takes `{by, include_offline?: boolean}` with `include_offline` defaulting to false and returns `{sources: DeviceSessionSource[]}`. Each row contains `source_id`, `source_kind: "device"`, `runtime`, `node_id`, `node_name`, `title`, display-only `cwd`, and `connected`. The default lists sources with a live device grant and receive path. The optional flag includes known offline sources for current enabled grants. Responses omit native session identifiers, grant credentials, and connector metadata.
+Takes `{by, include_offline?: boolean}` with `include_offline` defaulting to false and returns `{sources: DeviceSessionSource[]}`. Each row contains `source_id`, `source_revision`, `source_kind: "device"`, `runtime`, `node_id`, `node_name`, `title`, display-only `cwd`, and `connected`. The revision is an opaque device lifecycle value for confirming this alias in `actor_runtime_switch`. The default lists sources with a live device grant and receive path, including sources without existing Group membership. The optional flag includes known offline sources for current enabled grants. Responses omit native session identifiers, grant credentials, and connector metadata.
+
+The device MUST publish the source identity, displayed metadata, and revision from the same lifecycle record. A receive-readiness result for a different conversation MUST NOT mark the current one connected.
 
 #### Device management errors and port mapping
 
@@ -10977,7 +10999,7 @@ Device directory and management errors use the normal IPC error envelope. `permi
 - Hub receiver leases MAY represent remote Codex sources; the node uses its own official Codex queue/steer. This MUST NOT change local Codex's existing queue path. `local_session_receiver_next` adds `actor_generation` for trusted bridge fencing and optional `remote_membership` for a node's locally verified original receiver; ordinary local consumers MAY ignore the extra fields. Every handoff constructor MUST provide the actor generation; ordinary hub/local submissions set `remote_membership` to absent, while a node delivery to its original receiver carries the exact locally verified membership. These are additive receiver fields, not authority supplied by an untrusted caller.
 - `local_session_receiver_ack` additionally accepts `state: "unavailable"` **only for remote source aliases**, and only as positive evidence that the remote native adapter did not submit the payload. For the same source, on the same receive connection and for the exact offered handoff, it also settles an offer made under an earlier source revision; the queued event can then be offered again under the current revision with a new `handoff_id` if it is still eligible. Before updating membership or entering native submission, a connector that finds the registered source has changed revision or its owner has exited MUST return unavailable. Timeout/disconnect after offer remains ambiguous, never unavailable.
 - A device delivery updates only the supplied member in the authenticated connector's local snapshot. An authoritative Sync applies the full snapshot, including removals. A stream accepted before that Sync may proceed only if its exact member still appears in the new snapshot. At the device's concurrency limit an excess delivery can receive `unavailable` before native submission. Already admitted streams keep their own results.
-- A remote actor's administrator recovery projection adds `remote: true`, retains the same Group/actor/source shape, and returns an empty local recovery command. Recovery MUST NOT synthesize a local resume command from a remote native ID.
+- A remote Actor's administrator recovery projection adds `remote: true`, keeps the same Group/Actor/source identity, and returns an empty command. Its `cwd` is display metadata. The `device_access_ended` state requires readable persisted authority proving the alias's grant was disabled, replaced, or removed. An unavailable source, temporary disconnect or unreadable grant state does not establish that access ended. Recovery MUST NOT synthesize a local resume command from a remote native ID.
 
 Administrator-only Web routes `GET /api/v1/session_nodes`, `POST /api/v1/session_nodes/invitations`, `POST /api/v1/session_nodes/{node_id}/revoke`, `POST /api/v1/session_nodes/stop`, `PUT /api/v1/session_nodes/relay`, and `GET /api/v1/session_nodes/sources` proxy these operations. They use `Cache-Control: no-store`. A Web restart MUST leave direct device connections active while the same daemon is running. Relayed devices reconnect after the Web relay route is available again. The foreground device connector uses iroh ALPN `cccc/session-node/1` with bounded hello/sync/tool/deliver frames. Authenticated resume uses the saved key. Revocation and re-enrollment create separate grant and source identities. The private broker secret MUST NOT appear in Web management responses, native tool results, network frames, or logs.
 

@@ -1,6 +1,6 @@
 use anyhow::Result;
 use cccc_client::DaemonClient;
-use cccc_core::HomeLayout;
+use cccc_core::{HomeLayout, session_nodes};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -150,7 +150,12 @@ pub async fn run(client: &DaemonClient, home: &HomeLayout, args: ActorArgs) -> R
                 .await?
             } else {
                 let target = if let Some(source_id) = session {
-                    let sources = call(client, "local_session_list", json!({})).await?;
+                    let device = session_nodes::is_remote_source(&source_id);
+                    let sources = if device {
+                        call(client, "session_node_source_list", json!({"by":"user"})).await?
+                    } else {
+                        call(client, "local_session_list", json!({})).await?
+                    };
                     let source = expect_ok(&sources)?["sources"]
                         .as_array()
                         .into_iter()
@@ -160,11 +165,19 @@ pub async fn run(client: &DaemonClient, home: &HomeLayout, args: ActorArgs) -> R
                         .ok_or_else(|| {
                             anyhow::anyhow!("native session is not connected: {source_id}")
                         })?;
-                    json!({
-                        "kind":"native",
-                        "source_id":source_id,
-                        "expected_native_session_id":source["native_session_id"],
-                    })
+                    if device {
+                        json!({
+                            "kind":"device",
+                            "source_id":source_id,
+                            "expected_source_revision":source["source_revision"],
+                        })
+                    } else {
+                        json!({
+                            "kind":"native",
+                            "source_id":source_id,
+                            "expected_native_session_id":source["native_session_id"],
+                        })
+                    }
                 } else if runtime.is_some() || profile.is_some() {
                     let mut patch = Map::new();
                     optional(&mut patch, "runtime", runtime);

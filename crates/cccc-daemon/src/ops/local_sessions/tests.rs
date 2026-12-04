@@ -948,6 +948,151 @@ fn an_agent_sender_is_told_when_a_local_codex_session_has_ended() {
 }
 
 #[test]
+fn an_agent_sender_is_told_when_a_paired_member_lost_its_pairing() {
+    use cccc_contracts::session_node::{SessionNodeEndpoint, SessionNodeSource};
+    use cccc_core::session_nodes;
+
+    let fixture = Fixture::new();
+    let home = &fixture.home;
+    session_nodes::register_endpoint(
+        home,
+        SessionNodeEndpoint {
+            endpoint_id: "fixture-hub".into(),
+            addresses: vec!["127.0.0.1:2345".into()],
+            relay_url: None,
+        },
+        fixture.source.host.clone(),
+        "fixture-gateway",
+    )
+    .expect("gateway");
+    let pair = || {
+        let ticket = session_nodes::create_invite(home).expect("pairing ticket");
+        session_nodes::pair(
+            home,
+            "fixture-gateway",
+            "fixture-device",
+            "Laptop",
+            Some((&ticket.invite_id, &ticket.secret)),
+        )
+        .expect("paired device");
+    };
+    pair();
+    let remote = session_nodes::update_sources(
+        home,
+        "fixture-gateway",
+        "fixture-device",
+        vec![SessionNodeSource {
+            source: fixture.source.source(true),
+            session_revision: "device-revision".into(),
+            alive: true,
+        }],
+    )
+    .expect("advertised source")
+    .remove(0);
+    store::attach(home, &remote.source.source_id, "device-receiver").expect("bridge receiver");
+    let created = fixture.call(
+        "local_session_conversation",
+        json!({"by":"user","source_ids":[remote.source.source_id]}),
+    );
+    let group_id = created["group_id"].as_str().expect("Group ID").to_owned();
+    let groups = GroupStore::new(home.clone()).expect("store");
+    let member = groups.load(&group_id).expect("Group").actors[0].id.clone();
+    for actor_id in ["sender", "idle"] {
+        fixture.call(
+            "actor_add",
+            json!({
+                "group_id":group_id,"actor_id":actor_id,"runtime":"custom",
+                "command":["unused-fixture"],"enabled":false,"by":"user"
+            }),
+        );
+    }
+    let send = |by: &str, to: &[&str]| {
+        fixture.call(
+            "message_send",
+            json!({
+                "group_id":group_id,"by":by,"to":to,"message_mode":"send",
+                "text":"fixture work","insight":"fixture context"
+            }),
+        )
+    };
+    let set_enabled = |enabled: bool| {
+        let mut group = groups.load(&group_id).expect("Group");
+        group
+            .actors
+            .iter_mut()
+            .find(|actor| actor.id == member)
+            .expect("paired member")
+            .enabled = enabled;
+        groups.save(&group).expect("save Group");
+    };
+    let ended = json!([{"actor_id":member,"reasons":["device_access_ended"]}]);
+
+    // A live pairing, then a disconnect of the same grant: nothing to say.
+    assert_eq!(
+        send("sender", &[&member]).get("send_recipient_advisories"),
+        None
+    );
+    session_nodes::set_connected(home, "fixture-gateway", "fixture-device", false)
+        .expect("temporary disconnect");
+    assert_eq!(
+        send("sender", &[&member]).get("send_recipient_advisories"),
+        None
+    );
+
+    // Revoked: the agent sender is told, with this reason's note only.
+    session_nodes::revoke(home, "fixture-device").expect("revoke device");
+    let sent = send("sender", &[&member]);
+    assert_eq!(sent["send_recipient_advisories"], ended);
+    let note = sent["send_advisory"].as_str().expect("note");
+    assert!(note.contains("For device_access_ended:"), "{note}");
+    assert!(note.contains("pair the device again if needed"), "{note}");
+    assert!(!note.contains("disabled"), "{note}");
+    assert!(!note.contains("native_session_ended"), "{note}");
+    assert_eq!(
+        send("user", &[&member]).get("send_recipient_advisories"),
+        None
+    );
+
+    let mixed = send("sender", &[&member, "idle"]);
+    assert_eq!(
+        mixed["send_recipient_advisories"],
+        json!([
+            {"actor_id":member,"reasons":["device_access_ended"]},
+            {"actor_id":"idle","reasons":["disabled"]}
+        ])
+    );
+    let note = mixed["send_advisory"].as_str().expect("note");
+    assert!(
+        note.contains("For disabled, group_paused and group_stopped:"),
+        "{note}"
+    );
+    assert!(note.contains("For device_access_ended:"), "{note}");
+
+    // A blocking reason takes precedence.
+    set_enabled(false);
+    assert_eq!(
+        send("sender", &[&member])["send_recipient_advisories"],
+        json!([{"actor_id":member,"reasons":["disabled"]}])
+    );
+    set_enabled(true);
+
+    // Paired again: the device has a new grant, and the member still names the old one.
+    pair();
+    assert_eq!(
+        send("sender", &[&member])["send_recipient_advisories"],
+        ended
+    );
+
+    // Unreadable device state proves nothing.
+    std::fs::write(home.root().join("state/session_nodes/state.json"), "{")
+        .expect("unreadable device state");
+    assert_eq!(
+        send("sender", &[&member]).get("send_recipient_advisories"),
+        None
+    );
+}
+
+#[test]
 fn an_exited_claude_host_is_left_to_its_receive_lease() {
     let fixture = Fixture::new();
     let group = fixture.conversation();
@@ -2176,7 +2321,8 @@ fn device_directory_keeps_separate_authority_and_requires_a_live_receiver() {
     assert_eq!(
         remote_row,
         json!({
-            "source_id":device_source_id,"source_kind":"device","runtime":"claude",
+            "source_id":device_source_id,"source_revision":"device-revision",
+            "source_kind":"device","runtime":"claude",
             "node_id":"fixture-device","node_name":"Laptop","title":fixture.source.title,
             "cwd":"/only/on/device","connected":true,
         })
@@ -2196,11 +2342,48 @@ fn device_directory_keeps_separate_authority_and_requires_a_live_receiver() {
     let actors = actors["actors"].as_array().expect("actors");
     assert_eq!(actors[0]["external_session_kind"], "local");
     assert_eq!(actors[1]["external_session_kind"], "device");
+    let read_recovery = || {
+        fixture.call(
+            "local_session_recovery",
+            json!({"group_id":created["group_id"],"actor_id":actors[1]["id"],"by":"user"}),
+        )
+    };
+    let recovery = read_recovery();
+    assert_eq!(recovery["source_id"], *device_source_id);
+    assert_eq!(recovery["remote"], true);
+    assert_eq!(recovery["recovery"]["state"], "connected");
+    assert_eq!(recovery["recovery"]["command"], "");
+
+    session_nodes::set_connected(home, "fixture-gateway", "fixture-device", false)
+        .expect("temporary disconnect");
+    assert_eq!(read_recovery()["recovery"]["state"], "disconnected");
+    session_nodes::set_connected(home, "fixture-gateway", "fixture-device", true)
+        .expect("same grant reconnects");
+    session_nodes::update_sources(home, "fixture-gateway", "fixture-device", Vec::new())
+        .expect("the source disappears from the device's exports");
+    assert_eq!(read_recovery()["recovery"]["state"], "disconnected");
+
     session_nodes::revoke(home, "fixture-device").expect("revoke device");
+    assert_eq!(read_recovery()["recovery"]["state"], "device_access_ended");
     assert_eq!(
         fixture.call(list, json!({"by":"user","include_offline":true}))["sources"],
         json!([])
     );
+    let ticket = session_nodes::create_invite(home).expect("new pairing ticket");
+    session_nodes::pair(
+        home,
+        "fixture-gateway",
+        "fixture-device",
+        "Laptop",
+        Some((&ticket.invite_id, &ticket.secret)),
+    )
+    .expect("different grant on the same device");
+    assert_eq!(read_recovery()["recovery"]["state"], "device_access_ended");
+
+    std::fs::write(home.root().join("state/session_nodes/state.json"), "{")
+        .expect("unreadable device authority");
+    assert!(session_nodes::device_access_ended(home, device_source_id).is_err());
+    assert_eq!(read_recovery()["recovery"]["state"], "disconnected");
 }
 
 #[test]

@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
+mod device;
 mod receiver;
 mod web_model;
 
@@ -1078,7 +1079,7 @@ fn a_session_that_changes_before_the_commit_is_not_bound() {
         &group,
         &current,
         &source.source_id,
-        &source.native_session_id,
+        &NativeExpectation::Local(source.native_session_id.clone()),
     )
     .expect("plan");
     let mut moved = source.clone();

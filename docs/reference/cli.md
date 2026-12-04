@@ -134,7 +134,7 @@ cccc runtime list --all # Also include the custom runtime
 
 `cccc sessions enable|disable --runtime codex|claude|pi|opencode` installs or removes the same-user native integration; `/setup` in the terminal interface runs the same enable step for the apps you pick. Use `cccc sessions list` (`--include-offline` also lists registered sources that cannot receive right now), `send --to <source_id> --text <text>`, and `create --sources <ids...>` to collaborate without pairwise invitations.
 
-Use `cccc sessions join --group <group_id> --sources <ids...>` to add sources to an existing Group, or `leave --group <group_id> --from <source_id>` to pause one source's access without stopping its native process. `recovery --group <group_id> --actor <actor_id>` reads local recovery instructions; adding `--refresh` explicitly rechecks Codex's existing receive channel. Neither form starts or resumes the native application or replays messages.
+Use `cccc sessions join --group <group_id> --sources <ids...>` to add sources to an existing Group, or `leave --group <group_id> --from <source_id>` to pause one source's access without stopping its native process. `recovery --group <group_id> --actor <actor_id>` reads recovery status for a member. On a local Codex member, `--refresh` also rechecks its existing receive channel. Neither form starts or resumes the native application or replays messages.
 
 To pair and connect native sessions from another computer through the daemon's encrypted device-session gateway, use `cccc sessions node`:
 
@@ -142,9 +142,12 @@ To pair and connect native sessions from another computer through the daemon's e
 cccc sessions node host                                     # Open the device-session gateway and print one pairing ticket
 cccc sessions node connect --runtime codex --ticket-stdin   # First-time pairing (omit --ticket-stdin to reconnect later)
 cccc sessions node status                                   # Inspect paired devices without exposing keys or secrets
+cccc sessions node sources                                  # List connected paired sessions and their source IDs on the hub
 cccc sessions node stop                                     # Stop the gateway until the next pairing ticket (devices stay enrolled)
 cccc sessions node revoke --node-id <id>                    # Revoke a paired device's hub access
 ```
+
+Use `cccc actor switch <agent> --group <group_id> --session <source_id>` on the hub to select a connected paired session for an existing member. `cccc sessions node sources --include-offline` also lists known sources on currently paired devices that cannot receive.
 
 See [Native sessions](../guide/local-sessions) for requirements, pairing, reload steps and lifecycle semantics.
 

@@ -10,9 +10,10 @@
 //! started, switched or changed until completion succeeds.
 use super::operation::{Operation, Policy::GlobalWrite};
 use cccc_contracts::local_session::LocalSessionSource;
+use cccc_contracts::session_node::RemoteSessionSource;
 use cccc_contracts::{Actor, ActorSubmit, DaemonRequest, Event, GroupState, RuntimeMode, utc_now};
 use cccc_core::runtime_switches::{self, Endpoint, SwitchRecord};
-use cccc_core::{GroupDoc, GroupStore, HomeLayout, Scope, actors, fs, group_scope};
+use cccc_core::{GroupDoc, GroupStore, HomeLayout, Scope, actors, fs, group_scope, session_nodes};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{OpError, OpResult, object, required_arg, store};
@@ -47,7 +48,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
 enum Target {
     Native {
         source_id: String,
-        expected_native_session_id: String,
+        expectation: NativeExpectation,
     },
     Managed {
         patch: Map<String, Value>,
@@ -59,12 +60,22 @@ enum Target {
     },
 }
 
+enum NativeExpectation {
+    Local(String),
+    Device(String),
+}
+
+enum ConfirmedSource {
+    Local(LocalSessionSource),
+    Device(RemoteSessionSource),
+}
+
 /// The member as it will be committed, and what the switch does around it.
 struct Plan {
     actor: Actor,
     attach_scope: Option<Scope>,
     /// The native session as the user confirmed it; checked again at commit.
-    source: Option<LocalSessionSource>,
+    source: Option<ConfirmedSource>,
     /// Completion removes the member's own private-env file: a discarded
     /// managed configuration, a native member's leftover, or a file dormant
     /// behind a Profile the member leaves. The member cannot start before
@@ -120,14 +131,8 @@ fn switch(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let plan = match target {
         Target::Native {
             source_id,
-            expected_native_session_id,
-        } => plan_native(
-            home,
-            &group,
-            &current,
-            &source_id,
-            &expected_native_session_id,
-        )?,
+            expectation,
+        } => plan_native(home, &group, &current, &source_id, &expectation)?,
         Target::Managed {
             patch,
             profile_id,
@@ -212,6 +217,7 @@ fn parse_target(request: &DaemonRequest) -> Result<Target, OpError> {
         ("expected_profile_revision", Value::is_u64),
         ("source_id", Value::is_string),
         ("expected_native_session_id", Value::is_string),
+        ("expected_source_revision", Value::is_string),
         ("profile_id", Value::is_string),
         ("profile_scope", Value::is_string),
         ("profile_owner", Value::is_string),
@@ -241,9 +247,34 @@ fn parse_target(request: &DaemonRequest) -> Result<Target, OpError> {
                     "a native target needs source_id and expected_native_session_id",
                 ));
             }
+            if session_nodes::is_remote_source(&source_id) {
+                return Err(OpError::new(
+                    "invalid_args",
+                    "a paired session must use target.kind device and expected_source_revision",
+                ));
+            }
             Ok(Target::Native {
                 source_id,
-                expected_native_session_id,
+                expectation: NativeExpectation::Local(expected_native_session_id),
+            })
+        }
+        Some("device") => {
+            let source_id = text("source_id");
+            let Some(revision) = target
+                .get("expected_source_revision")
+                .and_then(Value::as_str)
+                .filter(|revision| {
+                    !revision.is_empty() && session_nodes::is_remote_source(&source_id)
+                })
+            else {
+                return Err(OpError::new(
+                    "invalid_args",
+                    "a device target needs a paired source_id and expected_source_revision",
+                ));
+            };
+            Ok(Target::Native {
+                source_id,
+                expectation: NativeExpectation::Device(revision.to_owned()),
             })
         }
         Some("managed") => {
@@ -291,7 +322,7 @@ fn parse_target(request: &DaemonRequest) -> Result<Target, OpError> {
         }
         _ => Err(OpError::new(
             "invalid_args",
-            "target.kind must be native or managed",
+            "target.kind must be native, device or managed",
         )),
     }
 }
@@ -301,18 +332,33 @@ fn plan_native(
     group: &GroupDoc,
     current: &Actor,
     source_id: &str,
-    expected_native_session_id: &str,
+    expectation: &NativeExpectation,
 ) -> Result<Plan, OpError> {
     if current.external_session_id == source_id {
         return Err(unsupported("This member already uses that session."));
     }
-    let source: LocalSessionSource = super::local_sessions::switch_source(home, source_id)?;
-    if source.native_session_id != expected_native_session_id {
-        return Err(OpError::new(
-            "local_session_source_changed",
-            "That session now shows a different conversation. Reload the list and choose again.",
-        ));
-    }
+    let confirmed = match expectation {
+        NativeExpectation::Local(expected_id) => {
+            let source = super::local_sessions::switch_source(home, source_id)?;
+            if &source.native_session_id != expected_id {
+                return Err(OpError::new(
+                    "local_session_source_changed",
+                    "That session now shows a different conversation. Reload the list and choose again.",
+                ));
+            }
+            ConfirmedSource::Local(source)
+        }
+        NativeExpectation::Device(expected_revision) => {
+            let source = super::local_sessions::switch_device_source(home, source_id)?;
+            if &source.session_revision != expected_revision {
+                return Err(OpError::new(
+                    "local_session_source_changed",
+                    "The session on the paired device changed. Reload the list and choose again.",
+                ));
+            }
+            ConfirmedSource::Device(source)
+        }
+    };
     if let Some(other) = group
         .actors
         .iter()
@@ -328,7 +374,13 @@ fn plan_native(
         error.details.insert("actor_id".into(), json!(other.id));
         return Err(error);
     }
-    let scope = super::local_sessions::switch_scope(&source, &group.scopes)?;
+    let (source, attach_scope) = match &confirmed {
+        ConfirmedSource::Local(source) => (
+            source,
+            Some(super::local_sessions::switch_scope(source, &group.scopes)?),
+        ),
+        ConfirmedSource::Device(remote) => (&remote.source, None),
+    };
     let mut actor = current.clone();
     let was_managed = actor.external_session_id.is_empty();
     // A managed configuration is discarded, not kept dormant: a native member
@@ -339,13 +391,15 @@ fn plan_native(
     }
     actor.external_session_id = source.source_id.clone();
     actor.runtime = super::local_sessions::provider(source.runtime);
-    actor.default_scope_key.clone_from(&scope.scope_key);
+    if let Some(scope) = &attach_scope {
+        actor.default_scope_key.clone_from(&scope.scope_key);
+    }
     actor.normalize_runtime_constraints();
     actor.updated_at = utc_now();
     Ok(Plan {
         actor,
-        attach_scope: Some(scope),
-        source: Some(source),
+        attach_scope,
+        source: Some(confirmed),
         clear_private_env: was_managed,
     })
 }
@@ -564,11 +618,7 @@ fn commit(
     plan: &Plan,
     record: &SwitchRecord,
 ) -> std::io::Result<Result<(), OpError>> {
-    // CLI processes do not take the daemon's dispatch permits; native binding
-    // changes also hold the lifecycle file lock they use.
-    fs::with_exclusive_lock(&home.root().join("state/local_sessions.lock"), || {
-        // Registrations change only under this lock: the session must still
-        // show the conversation and directory the user confirmed.
+    let save = || {
         if let Some(confirmed) = &plan.source
             && let Err(error) = still_confirmed(home, confirmed)
         {
@@ -621,12 +671,34 @@ fn commit(
             Ok(())
         })?;
         Ok(Ok(()))
+    };
+    // CLI processes do not take the daemon's dispatch permits; native binding
+    // changes also hold the lifecycle file lock they use. Device grants and
+    // sources use their own lock, held through the Group write.
+    fs::with_exclusive_lock(&home.root().join("state/local_sessions.lock"), || {
+        if matches!(&plan.source, Some(ConfirmedSource::Device(_))) {
+            session_nodes::with_source_update_lock(home, save)
+        } else {
+            save()
+        }
     })
 }
 
-fn still_confirmed(home: &HomeLayout, confirmed: &LocalSessionSource) -> Result<(), OpError> {
-    let source = super::local_sessions::switch_source(home, &confirmed.source_id)?;
-    if source.native_session_id != confirmed.native_session_id || source.cwd != confirmed.cwd {
+fn still_confirmed(home: &HomeLayout, confirmed: &ConfirmedSource) -> Result<(), OpError> {
+    let unchanged = match confirmed {
+        ConfirmedSource::Local(confirmed) => {
+            let source = super::local_sessions::switch_source(home, &confirmed.source_id)?;
+            source.native_session_id == confirmed.native_session_id && source.cwd == confirmed.cwd
+        }
+        ConfirmedSource::Device(confirmed) => {
+            let current =
+                super::local_sessions::switch_device_source(home, &confirmed.source.source_id)?;
+            current.session_revision == confirmed.session_revision
+                && current.source.native_session_id == confirmed.source.native_session_id
+                && current.source.runtime == confirmed.source.runtime
+        }
+    };
+    if !unchanged {
         return Err(OpError::new(
             "local_session_source_changed",
             "That session changed while the switch was in progress. Reload the list and choose again.",
@@ -785,7 +857,10 @@ fn start_new_owner(
         };
     };
     if !actor.external_session_id.is_empty() {
-        super::local_sessions::record_notice_baselines(home, group, actor);
+        let device = session_nodes::is_remote_source(&actor.external_session_id);
+        if !device {
+            super::local_sessions::record_notice_baselines(home, group, actor);
+        }
         if !actor.enabled {
             return StartReport {
                 kind: StartKind::Native,
@@ -793,7 +868,10 @@ fn start_new_owner(
                 access_paused: true,
             };
         }
-        if group.running && !matches!(group.state, GroupState::Paused | GroupState::Stopped) {
+        if !device
+            && group.running
+            && !matches!(group.state, GroupState::Paused | GroupState::Stopped)
+        {
             super::capabilities::apply_native_foreman_startup_baseline(home, group, actor);
         }
         deliver_native(home, group, actor, notice);

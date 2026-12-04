@@ -131,8 +131,8 @@ pub enum ActorAction {
         /// Target Group ID; omit to use the current Group.
         #[arg(long = "group")]
         group_id: Option<String>,
-        /// Connected native session source ID that will run this agent. Its
-        /// application owns the configuration, so managed options do not apply.
+        /// Source ID of a connected session on this computer or a paired device.
+        /// Find it with `cccc sessions list` or `cccc sessions node sources` on the hub.
         #[arg(long, conflicts_with_all = [
             "runtime", "profile", "finish", "runtime_mode", "command", "env", "submit", "scope",
             "no_start",

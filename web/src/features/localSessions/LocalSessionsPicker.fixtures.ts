@@ -21,6 +21,7 @@ export const source: LocalSessionSource = {
 export const second: DeviceSessionSource = {
   source_id: "remote:laptop:grant:second",
   source_kind: "device",
+  source_revision: "device-revision",
   runtime: "claude",
   node_id: "laptop",
   node_name: "laptop",

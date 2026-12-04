@@ -12,7 +12,9 @@
 //! process has exited (CCCC cannot start that session, and the registration
 //! alone can still read as able to receive), or whose last registration ended
 //! with its session, so no delivery is attempted until the conversation
-//! registers again.
+//! registers again. It names a member bound to a session on a paired device
+//! when readable device state shows that pairing's grant was revoked,
+//! replaced or removed; delivery to it takes its usual path.
 
 use cccc_contracts::{Actor, ActorRuntime, Event, GroupState};
 use cccc_core::{GroupDoc, HomeLayout, actors, inbox};
@@ -24,6 +26,7 @@ const SEND_NOTE: &str = "Recipient states as the daemon reported them when this 
 const SEND_BLOCKED_NOTE: &str = " A message from an agent does not enable a disabled Actor or resume a paused or stopped Group, so nothing is being delivered to these recipients for now.";
 const SEND_BLOCKED_MIXED_NOTE: &str = " For disabled, group_paused and group_stopped: a message from an agent does not enable a disabled Actor or resume a paused or stopped Group, so nothing is being delivered to those recipients for now.";
 const SEND_HOST_EXITED_NOTE: &str = " For native_host_exited: the process that hosted that native Codex session has exited, so it cannot receive now. The message was recorded; check its delivery status for the outcome. If Codex's background server was restarted or updated, ask the session's owner to submit a message in the original session, or to resume that conversation in Codex.";
+const SEND_DEVICE_ACCESS_ENDED_NOTE: &str = " For device_access_ended: the pairing for that member's bound session is no longer valid. The message was recorded; check its delivery status for the outcome. To resume delivery to the member, ask the user to pair the device again if needed and select the member's session on that device in Switch runtime.";
 const SEND_SESSION_ENDED_NOTE: &str = " For native_session_ended: CCCC's last receive registration for that native Codex session on this computer has ended. The message was recorded; check its delivery status for the outcome. To have it receive again, ask the session's owner to resume the same conversation in Codex and submit a message in it.";
 
 /// One entry per named recipient in one of those states. Mail to a
@@ -49,11 +52,23 @@ pub(super) fn advisories(home: &HomeLayout, group: &GroupDoc, mail: &Event) -> V
 
 /// The same for a Send from an agent. An enabled Actor that is not running is
 /// left out, because delivery starts it. A blocking reason above takes
-/// precedence over `native_host_exited` and `native_session_ended`.
+/// precedence over `native_host_exited`, `native_session_ended` and
+/// `device_access_ended`.
 pub(super) fn send_advisories(home: &HomeLayout, group: &GroupDoc, message: &Event) -> Vec<Value> {
     use super::local_sessions::{CodexUnreachable, codex_unreachable};
     report(group, message, |actor, reasons| {
-        if reasons.is_empty() && actor.runtime == ActorRuntime::Codex {
+        if !reasons.is_empty() {
+            return;
+        }
+        if cccc_core::session_nodes::is_remote_source(&actor.external_session_id) {
+            // Only readable persisted grant state proves that pairing ended; a
+            // disconnect or an unreadable state file says nothing.
+            if cccc_core::session_nodes::device_access_ended(home, &actor.external_session_id)
+                .unwrap_or(false)
+            {
+                reasons.push("device_access_ended");
+            }
+        } else if actor.runtime == ActorRuntime::Codex {
             match codex_unreachable(home, &actor.external_session_id) {
                 Some(CodexUnreachable::HostExited) => reasons.push("native_host_exited"),
                 Some(CodexUnreachable::SessionEnded) => reasons.push("native_session_ended"),
@@ -65,7 +80,7 @@ pub(super) fn send_advisories(home: &HomeLayout, group: &GroupDoc, message: &Eve
 
 /// The note for these advisories, naming only the kinds of reason present.
 pub(super) fn send_note(advisories: &[Value]) -> String {
-    let (mut exited, mut ended, mut blocked) = (false, false, false);
+    let (mut exited, mut ended, mut device, mut blocked) = (false, false, false, false);
     for reason in advisories
         .iter()
         .filter_map(|entry| entry["reasons"].as_array())
@@ -74,11 +89,12 @@ pub(super) fn send_note(advisories: &[Value]) -> String {
         match reason.as_str() {
             Some("native_host_exited") => exited = true,
             Some("native_session_ended") => ended = true,
+            Some("device_access_ended") => device = true,
             _ => blocked = true,
         }
     }
     let mut note = SEND_NOTE.to_owned();
-    match (blocked, exited || ended) {
+    match (blocked, exited || ended || device) {
         (true, false) => note.push_str(SEND_BLOCKED_NOTE),
         (true, true) => note.push_str(SEND_BLOCKED_MIXED_NOTE),
         _ => {}
@@ -88,6 +104,9 @@ pub(super) fn send_note(advisories: &[Value]) -> String {
     }
     if ended {
         note.push_str(SEND_SESSION_ENDED_NOTE);
+    }
+    if device {
+        note.push_str(SEND_DEVICE_ACCESS_ENDED_NOTE);
     }
     note
 }

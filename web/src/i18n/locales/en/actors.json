@@ -476,6 +476,7 @@
       "states": {
         "connected": "Receive integration connected",
         "disconnected": "Receive integration disconnected",
+        "device_access_ended": "This member's pairing is no longer valid",
         "host_exited": "Native host exited",
         "session_ended": "Native session ended",
         "integration_disabled": "CCCC integration disabled",
@@ -484,6 +485,8 @@
       "hints": {
         "connected": "Use the original application. Reload its CCCC integration if needed.",
         "disconnected": "Check the original application and reload its CCCC integration; the process may still be running.",
+        "deviceDisconnected": "On the paired device, reopen the original conversation and connect it to CCCC. If it appears as a new session, edit this member, select that session, then choose Switch runtime.",
+        "device_access_ended": "If the device is no longer paired, pair it again. Once its conversation is connected, edit this member, select the session on that device, then choose Switch runtime.",
         "disconnectedCodex": "If the session is open in Codex on the shared app-server, refresh its status. If it still cannot receive, send a message there to try reconnecting (this starts a model turn). If closed, check its history and resume it below; enable daemon_auto_start if needed.",
         "hostExitedCodex": "The Codex process CCCC was using is gone. If this session is still open, send a message there to let it reconnect; this starts a model turn. If it is closed, check its history and resume it below.",
         "sessionEndedCodex": "Codex reported this session ended. If it is still open, send a message there to let it reconnect; this starts a model turn. If it is closed, check its history before resuming it below.",
@@ -524,9 +527,10 @@
     "switch": "Switch runtime",
     "source": "Session",
     "chooseSource": "Select a connected session",
-    "sourceHint": "Choose a session started by another application and connected to CCCC.",
+    "sourceHint": "Choose a session connected to CCCC on this computer or a paired device.",
     "sourceEmpty": "No session is available. Connect a session, then refresh.",
     "sourceLoadFailed": "Could not load sessions or members. Refresh and try again.",
+    "reselectDeviceSource": "Refresh sessions and select the session on the paired device again.",
     "sourceInUse": "Used by {{name}}",
     "sourceOffline": "Not connected",
     "refreshSources": "Refresh sessions",

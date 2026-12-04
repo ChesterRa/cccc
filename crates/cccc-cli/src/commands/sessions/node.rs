@@ -37,6 +37,17 @@ pub(super) async fn run(home: &HomeLayout, action: SessionNodeAction) -> Result<
             name,
             runtime,
         } => connect::run(home, ticket_stdin, name, runtime.as_deref()).await,
+        SessionNodeAction::Sources { include_offline } => {
+            let client = DaemonClient::new(home.clone());
+            print(
+                manage(
+                    &client,
+                    "session_node_source_list",
+                    json!({"by":"user","include_offline":include_offline}),
+                )
+                .await?,
+            )
+        }
         SessionNodeAction::Status => {
             let client = DaemonClient::new(home.clone());
             // This computer's own connector stays inspectable without a running daemon.

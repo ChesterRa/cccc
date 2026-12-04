@@ -98,12 +98,22 @@ pub(super) fn update<T>(
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))?;
     }
-    fs::with_exclusive_lock(&root.join("state.lock"), || {
+    with_source_update_lock(home, || {
         let mut state = read(home)?;
         let result = action(&mut state)?;
         fs::write_secret_json(&root.join("state.json"), &state)?;
         Ok(result)
     })
+}
+
+/// Serializes the final check of a device source and its Group binding write
+/// with publication of sources and changes to their grants. The caller takes
+/// any daemon permit first and releases this lock before starting delivery.
+pub fn with_source_update_lock<T>(
+    home: &HomeLayout,
+    commit: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    fs::with_exclusive_lock(&directory(home).join("state.lock"), commit)
 }
 
 pub(super) fn hash(value: &str) -> String {

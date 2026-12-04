@@ -1848,6 +1848,7 @@ export interface LocalSessionSource {
 
 export interface DeviceSessionSource {
   source_id: string;
+  source_revision: string;
   source_kind: "device";
   runtime: LocalSessionSource["runtime"];
   node_id: string;
@@ -1861,6 +1862,7 @@ export interface LocalSessionRecovery {
   group_id: string;
   actor_id: string;
   source_id: string;
+  remote?: true;
   /** Explicit qualification result; recovery data is revalidated independently. */
   refresh_status?: "checked" | "unavailable" | "not_checked";
   recovery: {
@@ -1870,6 +1872,7 @@ export interface LocalSessionRecovery {
       | "host_exited"
       | "session_ended"
       | "integration_disabled"
+      | "device_access_ended"
       | "unknown";
     cwd: string | null;
     shell: "posix" | "powershell";

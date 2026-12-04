@@ -153,17 +153,80 @@ async fn sources(
     ensure!(response.ok, "Local native source directory unavailable");
     let sources: Vec<LocalSessionSource> =
         serde_json::from_value(response.result.get("sources").cloned().unwrap_or_default())?;
-    let mut exported = Vec::new();
-    for source in sources.into_iter().filter(|source| {
-        runtimes.contains(&source.runtime) && !session_nodes::is_remote_source(&source.source_id)
-    }) {
-        if let Ok(session) = local_sessions::read(home, &source.source_id) {
-            exported.push(SessionNodeSource {
-                source,
-                session_revision: session.revision.clone(),
-                alive: session.host_alive(),
-            });
-        }
+    Ok(sources
+        .into_iter()
+        .filter(|source| {
+            runtimes.contains(&source.runtime)
+                && !session_nodes::is_remote_source(&source.source_id)
+        })
+        .filter_map(|listed| {
+            let session = local_sessions::read(home, &listed.source_id).ok()?;
+            export_source(&listed, session)
+        })
+        .collect())
+}
+
+fn export_source(
+    listed: &LocalSessionSource,
+    session: local_sessions::NativeSession,
+) -> Option<SessionNodeSource> {
+    if session.runtime != listed.runtime {
+        return None;
     }
-    Ok(exported)
+    // The lifecycle record supplies both the displayed identity and its
+    // revision. Directory readiness belongs only to the conversation it saw.
+    let connected = listed.connected && listed.native_session_id == session.native_session_id;
+    Some(SessionNodeSource {
+        source: session.source(connected),
+        alive: session.host_alive(),
+        session_revision: session.revision,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use local_sessions::{NativeHost, NativeSession};
+
+    #[test]
+    fn export_source_uses_the_same_record_for_display_and_revision() {
+        let host = NativeHost::capture(std::process::id()).expect("fixture host");
+        let runtime = LocalSessionRuntime::Claude;
+        let mut record = NativeSession {
+            source_id: runtime.source_id(&host.key()),
+            runtime,
+            native_session_id: "conversation-before".into(),
+            host,
+            cwd: "/fixture/before".into(),
+            title: "Before changing conversation".into(),
+            origin: None,
+            revision: "before".into(),
+            context_epoch: 0,
+            codex_home: None,
+            codex_can_receive: false,
+            codex_program: None,
+            claude_config_dir: None,
+            pi_agent_dir: None,
+            opencode_config_dir: None,
+            opencode_server: None,
+            retired: None,
+        };
+        let listed = record.source(true);
+        // The same Claude host starts a different conversation between the
+        // directory read and the read of the lifecycle record.
+        record.native_session_id = "conversation-after".into();
+        record.revision = "after".into();
+        record.title = "After changing conversation".into();
+        record.cwd = "/fixture/after".into();
+
+        let exported = export_source(&listed, record.clone()).expect("current lifecycle record");
+        assert_eq!(exported.source, record.source(false));
+        assert_eq!(exported.session_revision, record.revision);
+        assert!(exported.alive);
+
+        let listed = record.source(true);
+        let exported = export_source(&listed, record).expect("current directory entry");
+        assert_eq!(exported.source, listed);
+        assert_eq!(exported.session_revision, "after");
+    }
 }

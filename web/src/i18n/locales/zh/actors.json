@@ -476,6 +476,7 @@
       "states": {
         "connected": "接收通道已连接",
         "disconnected": "接收通道已断开",
+        "device_access_ended": "此成员所用的配对授权已失效",
         "host_exited": "原生宿主进程已退出",
         "session_ended": "原生会话已结束",
         "integration_disabled": "CCCC 接入已禁用",
@@ -484,6 +485,8 @@
       "hints": {
         "connected": "请使用原应用；需要时重载其 CCCC 集成。",
         "disconnected": "请检查原应用并重载其 CCCC 集成；原进程可能仍在运行。",
+        "deviceDisconnected": "在配对设备上重新打开原对话并连接 CCCC。如果它作为新会话出现，请编辑此成员，选中该会话，再点「切换运行方式」。",
+        "device_access_ended": "如果设备已解除配对，请重新配对。设备上的对话连上 CCCC 后，编辑此成员，选中该设备上的会话，再点「切换运行方式」。",
         "disconnectedCodex": "如果会话还开在连接共享 app-server 的 Codex 中，请先刷新状态；仍收不到时，在该会话发一条消息尝试重连（会启动一次模型回合）。如果已关闭，核对历史后用下方命令恢复；必要时开启 daemon_auto_start。",
         "hostExitedCodex": "CCCC 连接的 Codex 进程已不在。如果原会话仍打开，在该会话发送一条消息以尝试重连（会启动一次模型回合）；如果已关闭，请先核对历史，再用下方命令恢复。",
         "sessionEndedCodex": "Codex 报告会话已结束。如果原会话仍打开，在该会话发送一条消息以尝试重连（会启动一次模型回合）；如果已关闭，请先核对历史，再用下方命令恢复。",
@@ -524,9 +527,10 @@
     "switch": "切换运行方式",
     "source": "会话",
     "chooseSource": "选择已连接的会话",
-    "sourceHint": "选择由其他应用启动并连接到 CCCC 的会话。",
+    "sourceHint": "选择本机或配对设备上已连接到 CCCC 的会话。",
     "sourceEmpty": "没有可选择的会话。请先连接会话，再刷新。",
     "sourceLoadFailed": "无法读取会话或成员，请刷新后重试。",
+    "reselectDeviceSource": "请刷新会话列表，再次选择配对设备上的会话。",
     "sourceInUse": "已被 {{name}} 使用",
     "sourceOffline": "未连接",
     "refreshSources": "刷新会话",

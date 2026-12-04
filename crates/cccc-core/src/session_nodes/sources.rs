@@ -146,6 +146,43 @@ pub fn source(home: &HomeLayout, source_id: &str) -> io::Result<RemoteSessionSou
         .ok_or_else(store::denied)
 }
 
+/// Last known display title, independent of current receive readiness.
+pub fn device_source_title(home: &HomeLayout, source_id: &str) -> Option<String> {
+    store::read(home)
+        .ok()?
+        .sources
+        .get(source_id)
+        .map(|record| record.source.title.clone())
+}
+
+/// A surviving device source can temporarily disappear from the directory.
+/// Only the persisted grant table can show that its old access has ended.
+pub fn device_access_ended(home: &HomeLayout, source_id: &str) -> io::Result<bool> {
+    let Some((node_id, identity)) = source_id
+        .strip_prefix(REMOTE_SOURCE_PREFIX)
+        .and_then(|source| source.split_once(':'))
+    else {
+        return Ok(false);
+    };
+    let Some((grant_id, digest)) = identity.split_once(':') else {
+        return Ok(false);
+    };
+    if node_id.is_empty()
+        || grant_id.is_empty()
+        || digest.len() != 64
+        || !digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Ok(false);
+    }
+    let Some(state) = store::read_file::<store::State>(home, "state.json")? else {
+        return Ok(false);
+    };
+    Ok(state
+        .peers
+        .get(node_id)
+        .is_none_or(|peer| !peer.enabled || peer.grant_id != grant_id))
+}
+
 pub fn binding_valid(home: &HomeLayout, binding: &LocalSessionBinding) -> io::Result<()> {
     let source = source(home, &binding.source_id)?;
     let group = GroupStore::new(home.clone())?.load(&binding.group_id)?;

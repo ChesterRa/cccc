@@ -30,6 +30,7 @@ export type ActorRuntimeActionResult = {
 
 export type ActorRuntimeSwitchTarget =
   | { kind: "native"; source_id: string; expected_native_session_id: string }
+  | { kind: "device"; source_id: string; expected_source_revision: string }
   | {
       kind: "managed";
       patch: {

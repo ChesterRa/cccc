@@ -34,7 +34,13 @@ export function NativeSessionPanel({
       <p role="status" className="font-medium text-[var(--color-text-primary)]">
         {statusText}
       </p>
-      <p>{t(actor.runtime === "codex" ? "nativeSession.codexHint" : "nativeSession.hint")}</p>
+      <p>
+        {t(
+          actor.runtime === "codex" && actor.external_session_kind === "local"
+            ? "nativeSession.codexHint"
+            : "nativeSession.hint",
+        )}
+      </p>
       {isVisible && canAccessRecovery && groupId && actor.external_session_id ? (
         <RecoveryGuidance
           // Private data lives only for this visible, authorized binding.
@@ -61,7 +67,7 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
   const groupRunning = useGroupStore((state) =>
     state.groupDoc?.group_id === groupId ? state.groupDoc.running : undefined,
   );
-  const [recovery, setRecovery] = useState<LocalSessionRecovery["recovery"] | null>(null);
+  const [projection, setProjection] = useState<LocalSessionRecovery | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -116,7 +122,7 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
         ) {
           throw new Error("Recovery binding could not be confirmed");
         }
-        setRecovery(response.result.recovery);
+        setProjection(response.result);
         confirmedRefresh = refresh;
         const connected = response.result.recovery.state === "connected";
         if (!expansionChosen.current) setExpanded(!connected || qualificationUnavailable);
@@ -130,7 +136,7 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
         );
       } catch {
         if (active.current && request === requestSeq.current) {
-          setRecovery(null);
+          setProjection(null);
           setCopyResult(null);
           setRefreshOutcome(refresh ? "failed" : null);
           if (!refresh) setReadFailed(true);
@@ -159,9 +165,18 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
     const success = await copyTextToClipboard(value);
     if (active.current) setCopyResult({ field, value, success });
   };
+  const recovery = projection?.recovery;
+  const device = actor.external_session_kind === "device" || projection?.remote === true;
+  const localCodex =
+    actor.runtime === "codex" &&
+    !device &&
+    (actor.external_session_kind === "local" || projection !== null);
   const shell = recovery ? { posix: "Bash/zsh", powershell: "PowerShell" }[recovery.shell] : "";
-  const codexHint =
-    recovery && actor.runtime === "codex" ? codexRecoveryHints[recovery.state] : undefined;
+  const hint = recovery
+    ? device && recovery.state === "disconnected"
+      ? "deviceDisconnected"
+      : (localCodex && codexRecoveryHints[recovery.state]) || recovery.state
+    : undefined;
   const busy = loading || refreshing;
 
   return (
@@ -187,14 +202,12 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
           variant="outline"
           size="sm"
           disabled={busy}
-          onClick={() => void load(actor.runtime === "codex")}
+          onClick={() => void load(localCodex)}
         >
           {t("nativeSession.recovery.refresh")}
         </Button>
       </div>
-      {actor.runtime === "codex" ? (
-        <p className="text-xs">{t("nativeSession.recovery.refreshHint")}</p>
-      ) : null}
+      {localCodex ? <p className="text-xs">{t("nativeSession.recovery.refreshHint")}</p> : null}
       {readFailed ? <p role="alert">{t("nativeSession.recovery.loadFailed")}</p> : null}
       {refreshing ? <p role="status">{t("nativeSession.recovery.refreshingConnection")}</p> : null}
       {refreshOutcome ? (
@@ -203,104 +216,99 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
             refreshOutcome === "connected"
               ? "nativeSession.recovery.refreshConnected"
               : refreshOutcome === "unavailable"
-                ? actor.runtime === "codex"
+                ? localCodex
                   ? "nativeSession.recovery.refreshUnavailableCodex"
                   : "nativeSession.recovery.refreshUnavailable"
                 : "nativeSession.recovery.refreshFailed",
           )}
         </p>
       ) : null}
-      {recovery &&
-      (!refreshOutcome || (actor.runtime === "codex" && refreshOutcome !== "connected")) ? (
-        <p>{t(`nativeSession.recovery.hints.${codexHint ?? recovery.state}`)}</p>
+      {hint && (!refreshOutcome || (localCodex && refreshOutcome !== "connected")) ? (
+        <p>{t(`nativeSession.recovery.hints.${hint}`)}</p>
       ) : null}
       {actor.enabled === false || groupState === "paused" || groupState === "stopped" ? (
         <p className="text-xs">{t("nativeSession.recovery.admissionHint")}</p>
       ) : null}
-      <details
-        open={expanded}
-        onToggle={(event) => {
-          const open = event.currentTarget.open;
-          if (open === expanded) return;
-          expansionChosen.current = true;
-          setExpanded(open);
-        }}
-      >
-        <summary className="cursor-pointer font-medium text-[var(--color-text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
-          {t("nativeSession.recovery.title")}
-        </summary>
-        <div className="mt-3 min-w-0 space-y-4">
-          {recovery ? (
-            <>
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="font-medium text-[var(--color-text-primary)]">
-                    {t("nativeSession.recovery.cwdLabel")}
-                  </h4>
-                  {recovery.cwd ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void copy("cwd", recovery.cwd!)}
-                    >
-                      {t("nativeSession.recovery.copyDirectory")}
-                    </Button>
-                  ) : null}
-                </div>
+      {!device && recovery ? (
+        <details
+          open={expanded}
+          onToggle={(event) => {
+            const open = event.currentTarget.open;
+            if (open === expanded) return;
+            expansionChosen.current = true;
+            setExpanded(open);
+          }}
+        >
+          <summary className="cursor-pointer font-medium text-[var(--color-text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+            {t("nativeSession.recovery.title")}
+          </summary>
+          <div className="mt-3 min-w-0 space-y-4">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-medium text-[var(--color-text-primary)]">
+                  {t("nativeSession.recovery.cwdLabel")}
+                </h4>
                 {recovery.cwd ? (
-                  <code className="block whitespace-pre-wrap break-all text-xs">
-                    {recovery.cwd}
-                  </code>
-                ) : (
-                  <p>{t("nativeSession.recovery.cwdUnknown")}</p>
-                )}
-                {copyResult?.field === "cwd" && copyResult.value === recovery.cwd ? (
-                  <p role={copyResult.success ? "status" : "alert"} className="text-xs">
-                    {t(copyResult.success ? "common:copied" : "nativeSession.recovery.copyFailed")}
-                  </p>
-                ) : null}
-              </div>
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="font-medium text-[var(--color-text-primary)]">
-                    {t("nativeSession.recovery.commandLabel", { shell })}
-                  </h4>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => void copy("command", recovery.command)}
+                    onClick={() => void copy("cwd", recovery.cwd!)}
                   >
-                    {t("nativeSession.recovery.copyCommand")}
+                    {t("nativeSession.recovery.copyDirectory")}
                   </Button>
-                </div>
-                <p>{t("nativeSession.recovery.runWarning", { shell })}</p>
-                <pre className="min-w-0 whitespace-pre-wrap break-all rounded-md border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] p-3 text-xs leading-relaxed text-[var(--color-text-primary)]">
-                  <code>{recovery.command}</code>
-                </pre>
-                {copyResult?.field === "command" && copyResult.value === recovery.command ? (
-                  <p role={copyResult.success ? "status" : "alert"} className="text-xs">
-                    {t(copyResult.success ? "common:copied" : "nativeSession.recovery.copyFailed")}
-                  </p>
                 ) : null}
               </div>
-              {actor.runtime === "codex" ? (
-                <p>{t("nativeSession.recovery.codexReconnect")}</p>
-              ) : actor.runtime === "claude" ? (
-                <p>{t("nativeSession.recovery.claudeReconnect")}</p>
-              ) : actor.runtime === "pi" ? (
-                <p>{t("nativeSession.recovery.piReconnect")}</p>
-              ) : actor.runtime === "opencode" ? (
-                <p>{t("nativeSession.recovery.opencodeReconnect")}</p>
+              {recovery.cwd ? (
+                <code className="block whitespace-pre-wrap break-all text-xs">{recovery.cwd}</code>
+              ) : (
+                <p>{t("nativeSession.recovery.cwdUnknown")}</p>
+              )}
+              {copyResult?.field === "cwd" && copyResult.value === recovery.cwd ? (
+                <p role={copyResult.success ? "status" : "alert"} className="text-xs">
+                  {t(copyResult.success ? "common:copied" : "nativeSession.recovery.copyFailed")}
+                </p>
               ) : null}
-              <p className="text-xs break-all">
-                {t("nativeSession.recovery.sourceLabel")}: {actor.external_session_id}
-              </p>
-            </>
-          ) : null}
-        </div>
-      </details>
+            </div>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-medium text-[var(--color-text-primary)]">
+                  {t("nativeSession.recovery.commandLabel", { shell })}
+                </h4>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void copy("command", recovery.command)}
+                >
+                  {t("nativeSession.recovery.copyCommand")}
+                </Button>
+              </div>
+              <p>{t("nativeSession.recovery.runWarning", { shell })}</p>
+              <pre className="min-w-0 whitespace-pre-wrap break-all rounded-md border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] p-3 text-xs leading-relaxed text-[var(--color-text-primary)]">
+                <code>{recovery.command}</code>
+              </pre>
+              {copyResult?.field === "command" && copyResult.value === recovery.command ? (
+                <p role={copyResult.success ? "status" : "alert"} className="text-xs">
+                  {t(copyResult.success ? "common:copied" : "nativeSession.recovery.copyFailed")}
+                </p>
+              ) : null}
+            </div>
+            {actor.runtime === "codex" ? (
+              <p>{t("nativeSession.recovery.codexReconnect")}</p>
+            ) : actor.runtime === "claude" ? (
+              <p>{t("nativeSession.recovery.claudeReconnect")}</p>
+            ) : actor.runtime === "pi" ? (
+              <p>{t("nativeSession.recovery.piReconnect")}</p>
+            ) : actor.runtime === "opencode" ? (
+              <p>{t("nativeSession.recovery.opencodeReconnect")}</p>
+            ) : null}
+            <p className="text-xs break-all">
+              {t("nativeSession.recovery.sourceLabel")}: {actor.external_session_id}
+            </p>
+          </div>
+        </details>
+      ) : null}
       <p className="text-xs">{t("nativeSession.recovery.freshnessHint")}</p>
     </section>
   );

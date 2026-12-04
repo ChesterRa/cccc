@@ -70,6 +70,7 @@ pub struct LocalSessionBinding {
 pub enum LocalSessionRecoveryState {
     Connected,
     Disconnected,
+    DeviceAccessEnded,
     HostExited,
     SessionEnded,
     IntegrationDisabled,

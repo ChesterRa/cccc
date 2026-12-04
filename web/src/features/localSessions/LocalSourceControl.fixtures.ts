@@ -11,6 +11,7 @@ export function sourceControlFixture(
   const remote: DeviceSessionSource = {
     source_id: "remote:qa:grant:source",
     source_kind: "device",
+    source_revision: "device-revision",
     runtime: source.runtime,
     node_id: "qa",
     node_name: "QA laptop",

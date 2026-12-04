@@ -2,11 +2,12 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { Actor, ActorProfile, LocalSessionSource } from "../../types";
+import type { Actor, ActorProfile, DeviceSessionSource, LocalSessionSource } from "../../types";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
 
 const mocks = vi.hoisted(() => ({
   fetchLocalSessions: vi.fn(),
+  fetchDeviceSessionSources: vi.fn(),
   fetchActors: vi.fn(),
   switchActorRuntime: vi.fn(),
   selectRuntime: vi.fn(),
@@ -26,6 +27,9 @@ vi.mock("react-i18next", async (original) => ({
 }));
 vi.mock("../../services/api/localSessions", () => ({
   fetchLocalSessions: mocks.fetchLocalSessions,
+}));
+vi.mock("../../services/api/sessionNodes", () => ({
+  fetchDeviceSessionSources: mocks.fetchDeviceSessionSources,
 }));
 vi.mock("../../services/api", () => ({
   fetchActors: mocks.fetchActors,
@@ -94,6 +98,17 @@ const source = (source_id: string, title: string): LocalSessionSource => ({
   cwd: "/fixture",
   connected: true,
 });
+const device: DeviceSessionSource = {
+  source_id: "remote:laptop:grant:source",
+  source_kind: "device",
+  source_revision: "confirmed-revision",
+  node_id: "laptop",
+  node_name: "Laptop",
+  runtime: "claude",
+  title: "Device conversation",
+  cwd: "/only/on/laptop",
+  connected: true,
+};
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -114,6 +129,7 @@ beforeEach(() => {
       actors: [actor, { id: "other", title: "Second", external_session_id: "codex:used" }],
     },
   });
+  mocks.fetchDeviceSessionSources.mockResolvedValue({ ok: true, result: { sources: [] } });
   mocks.refresh.mockResolvedValue(undefined);
   host = document.createElement("div");
   document.body.append(host);
@@ -133,12 +149,13 @@ async function render(
   dirty = false,
   onSaveCurrentProfile?: () => Promise<boolean>,
   onCurrentSourceDirectory?: (directory: string) => void,
+  shownActor = actor,
 ) {
   await act(async () => {
     root.render(
       <RuntimeSwitchControls
         groupId="g"
-        actor={actor}
+        actor={shownActor}
         targetKind="native"
         isDark={false}
         dirty={dirty}
@@ -152,12 +169,12 @@ async function render(
     );
   });
 }
-async function chooseNew() {
+async function chooseNew(sourceId = "codex:new") {
   const select = host.querySelector<HTMLSelectElement>(
     'select[aria-label="runtimeSwitch.source"]',
   )!;
   await act(async () => {
-    select.value = "codex:new";
+    select.value = sourceId;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
@@ -194,6 +211,63 @@ it("disables an occupied source and switches the selected session with confirmed
     },
   });
   expect(mocks.refresh).toHaveBeenCalledWith("g");
+});
+
+it("keeps local targets usable when the device directory fails", async () => {
+  mocks.fetchDeviceSessionSources.mockRejectedValueOnce(new Error("Device directory unavailable"));
+  await render();
+  await chooseNew();
+  expect(host.textContent).toContain("runtimeSwitch.sourceLoadFailed");
+  expect(button("runtimeSwitch.switch").disabled).toBe(false);
+});
+
+it.each([
+  { code: "local_session_source_changed", message: "changed" },
+  {
+    code: "actor_switch_incomplete",
+    message: "changed at commit",
+    details: { cause: "local_session_source_changed", old_owner: "native" },
+  },
+])("submits the confirmed device and resets a stale selection ($code)", async (error) => {
+  mocks.fetchDeviceSessionSources.mockResolvedValue({ ok: true, result: { sources: [device] } });
+  mocks.switchActorRuntime.mockResolvedValue({ ok: false, error });
+  const currentDirectory = vi.fn();
+  await render(false, undefined, currentDirectory);
+  expect(currentDirectory).toHaveBeenCalledWith("/fixture");
+  await chooseNew(device.source_id);
+  await act(async () => button("runtimeSwitch.switch").click());
+  expect(document.body.textContent).toContain("Laptop · claude · Device conversation");
+  expect(document.body.textContent).toContain("workingDirectory: /only/on/laptop");
+
+  mocks.fetchDeviceSessionSources.mockResolvedValue({
+    ok: true,
+    result: { sources: [{ ...device, source_revision: "newer", title: "Different conversation" }] },
+  });
+  await render(false, undefined, currentDirectory, {
+    ...actor,
+    external_session_id: "codex:replaced",
+    generation: "next-generation",
+    updated_at: "2026-01-02T00:00:00Z",
+  });
+  expect(document.body.textContent).toContain("Laptop · claude · Device conversation");
+  await act(async () => button("runtimeSwitch.confirm").click());
+
+  expect(mocks.switchActorRuntime).toHaveBeenCalledWith("g", "old", {
+    expected_actor_generation: "generation-1",
+    expected_actor_updated_at: "2026-01-01T00:00:00Z",
+    expected_source_id: "codex:old",
+    target: {
+      kind: "device",
+      source_id: device.source_id,
+      expected_source_revision: "confirmed-revision",
+    },
+  });
+  expect(host.textContent).toContain("runtimeSwitch.reselectDeviceSource");
+  expect(button("runtimeSwitch.switch").disabled).toBe(true);
+  await act(async () => button("runtimeSwitch.refreshSources").click());
+  expect(button("runtimeSwitch.switch").disabled).toBe(true);
+  await chooseNew(device.source_id);
+  expect(button("runtimeSwitch.switch").disabled).toBe(false);
 });
 
 it("does not open the switch confirmation when existing edits are unsaved", async () => {

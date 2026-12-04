@@ -32,6 +32,12 @@ pub enum SessionNodeAction {
     },
     /// Inspect paired devices without exposing keys or pairing secrets.
     Status,
+    /// List native sources on paired devices from the hub.
+    Sources {
+        /// Also list known sources on paired devices that cannot currently receive.
+        #[arg(long)]
+        include_offline: bool,
+    },
     /// Stop the device-session gateway until the next pairing ticket. Paired devices stay enrolled.
     Stop,
     /// Revoke a device. Existing sessions keep running but lose hub access.

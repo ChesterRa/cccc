@@ -20,11 +20,12 @@ pub use relay::{
     register as register_relay, status as relay_status, unregister as unregister_relay,
 };
 pub use sources::{
-    binding_valid, list_device_sources, list_sources, memberships, source, update_sources,
+    binding_valid, device_access_ended, device_source_title, list_device_sources, list_sources,
+    memberships, source, update_sources,
 };
 pub use store::{
     StateReadError, clear_endpoint, endpoint, gateway_stopped, identity, peers, register_endpoint,
-    relay_enabled, saved_endpoint, set_relay_enabled, stop_gateway,
+    relay_enabled, saved_endpoint, set_relay_enabled, stop_gateway, with_source_update_lock,
 };
 
 use cccc_contracts::local_session::SessionSourceKind;

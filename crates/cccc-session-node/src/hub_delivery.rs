@@ -103,7 +103,7 @@ async fn receiver(
             continue;
         }
         let handoff = &next["handoff"];
-        let outcome = transfer(&hub, &node_id, &connection, &source, handoff).await.unwrap_or(SessionNodeDeliveryOutcome::Ambiguous { reason: "Remote native handoff was offered but its result is unknown; automatic replay is blocked".into() });
+        let outcome = transfer(&hub, &node_id, &connection, &source, handoff).await;
         let (state, reason) = match outcome {
             SessionNodeDeliveryOutcome::Accepted => ("accepted", String::new()),
             SessionNodeDeliveryOutcome::Rejected { reason } => ("failed", reason),
@@ -121,49 +121,99 @@ async fn receiver(
     let _ = daemon(&hub, "local_session_receiver_detach", args).await;
 }
 
+/// Offers one handoff to the device. Everything before the device call runs on
+/// the hub and sends nothing, so its failures are definite; only a failure of
+/// the call itself leaves the outcome unknown.
 async fn transfer(
     hub: &Hub,
     node_id: &str,
     connection: &Connection,
     source: &RemoteSessionSource,
     handoff: &Value,
-) -> Result<SessionNodeDeliveryOutcome> {
-    let group_id = handoff["group_id"]
-        .as_str()
-        .context("Handoff Group missing")?;
-    let source_revision = handoff["source_revision"]
-        .as_str()
-        .context("Handoff source revision missing")?;
-    let membership = session_nodes::memberships(&hub.home, node_id)?
+) -> SessionNodeDeliveryOutcome {
+    match prepare(&hub.home, node_id, source, handoff) {
+        Ok(delivery) => send(connection, delivery).await.unwrap_or_else(|_| {
+            SessionNodeDeliveryOutcome::Ambiguous {
+                reason: "Remote native handoff was offered but its result is unknown; automatic replay is blocked".into(),
+            }
+        }),
+        Err(NotSent::Retry) => SessionNodeDeliveryOutcome::Unavailable,
+        Err(NotSent::Failed(reason)) => SessionNodeDeliveryOutcome::Rejected { reason },
+    }
+}
+
+/// Why a handoff never left the hub. Nothing reached the device in either case.
+enum NotSent {
+    /// The member was paused, switched or added again after the offer, or its
+    /// source is at another revision. The daemon checks the member again before
+    /// any new offer, so trying again cannot repeat without end.
+    Retry,
+    /// Another offer would fail the same way, and every unavailable result
+    /// costs a delivery record, so this one ends as a failure the sender sees.
+    Failed(String),
+}
+
+fn prepare(
+    home: &cccc_core::HomeLayout,
+    node_id: &str,
+    source: &RemoteSessionSource,
+    handoff: &Value,
+) -> std::result::Result<RemoteSessionDelivery, NotSent> {
+    let field = |name: &str, missing: &str| {
+        handoff[name]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| NotSent::Failed(missing.into()))
+    };
+    let group_id = field("group_id", "Handoff Group missing")?;
+    let source_revision = field("source_revision", "Handoff source revision missing")?;
+    let handoff_id = field("handoff_id", "Handoff ID missing")?;
+    let actor_id = field("actor_id", "Handoff Actor missing")?;
+    let actor_generation = field("actor_generation", "Handoff Actor generation missing")?;
+    let body = field("text", "Handoff text missing")?;
+    let event_ids = serde_json::from_value(handoff["event_ids"].clone())
+        .map_err(|_| NotSent::Failed("Handoff event IDs missing".into()))?;
+    // Reading the memberships loads every Group; one that does not read fails
+    // them all until it is repaired, so it is not worth retrying.
+    let membership = session_nodes::memberships(home, node_id)
+        .map_err(|_| {
+            NotSent::Failed(
+                "The hub could not read its Group memberships; nothing was sent to the device"
+                    .into(),
+            )
+        })?
         .into_iter()
         .find(|membership| {
             membership.group_id == group_id
                 && membership.source_id == source.native_source_id
-                && membership.actor_id == handoff["actor_id"].as_str().unwrap_or_default()
-                && membership.actor_generation
-                    == handoff["actor_generation"].as_str().unwrap_or_default()
+                && membership.actor_id == actor_id
+                && membership.actor_generation == actor_generation
                 && membership.enabled
         })
-        .context("Membership changed before native handoff")?;
+        .ok_or(NotSent::Retry)?;
     if membership.source_revision != source_revision {
-        return Ok(SessionNodeDeliveryOutcome::Unavailable);
+        return Err(NotSent::Retry);
     }
-    let hub_id = membership.hub_id.clone();
     let text = format!(
-        "[CCCC remote session · hub_id={hub_id}]\nUse this hub_id and the explicit group_id for CCCC tools. Work in your original native session on this machine; files, commands, credentials and approvals remain here.\n\n{}",
-        handoff["text"].as_str().context("Handoff text missing")?
+        "[CCCC remote session · hub_id={}]\nUse this hub_id and the explicit group_id for CCCC tools. Work in your original native session on this machine; files, commands, credentials and approvals remain here.\n\n{body}",
+        membership.hub_id
     );
-    let delivery = RemoteSessionDelivery {
-        handoff_id: handoff["handoff_id"]
-            .as_str()
-            .context("Handoff ID missing")?
-            .into(),
+    Ok(RemoteSessionDelivery {
+        handoff_id,
         source_id: source.native_source_id.clone(),
-        source_revision: source_revision.into(),
+        source_revision,
         membership,
-        event_ids: serde_json::from_value(handoff["event_ids"].clone())?,
+        event_ids,
         text,
-    };
+    })
+}
+
+/// The device call. Once the request may have been written, an error leaves
+/// the outcome unknown.
+async fn send(
+    connection: &Connection,
+    delivery: RemoteSessionDelivery,
+) -> Result<SessionNodeDeliveryOutcome> {
     let response = protocol::call(
         connection,
         &Request::Deliver {

@@ -33,6 +33,7 @@ const nativeActor: Actor = {
   generation: "generation-original",
   runtime: "codex",
   external_session_id: "codex:native-thread-from-server",
+  external_session_kind: "local",
   enabled: false,
   running: false,
 };
@@ -175,6 +176,47 @@ it.each(["en", "zh", "ja"] as const)(
     expect(host.textContent).toContain(text.hint);
     expect(host.textContent).not.toContain(text.codexHint);
     expect(mocks.load).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["device", undefined] as const)(
+  "checks paired Codex status passively after a failed initial read (kind %s)",
+  async (external_session_kind) => {
+    const actor: Actor = {
+      ...nativeActor,
+      external_session_id: "remote:laptop:grant:source",
+      external_session_kind,
+    };
+    const local = enActors.nativeSession;
+    const deviceResponse = recoveryResponse({ command: "", cwd: "/only/on/laptop" }, actor);
+    mocks.load.mockRejectedValueOnce(new Error("Recovery unavailable"));
+    await render({ actor });
+    expect(host.textContent).not.toContain(local.codexHint);
+    expect(host.textContent).toContain(local.recovery.loadFailed);
+
+    mocks.load.mockResolvedValueOnce({
+      ...deviceResponse,
+      result: { ...deviceResponse.result, remote: true },
+    });
+    await clickButton("Refresh status");
+    expect(host.textContent).toContain(local.recovery.hints.deviceDisconnected);
+    expect(host.textContent).not.toContain(local.recovery.hints.disconnectedCodex);
+    expect(host.textContent).not.toContain("/only/on/laptop");
+    expect(host.querySelector("details")).toBeNull();
+
+    mocks.load.mockResolvedValueOnce({
+      ...deviceResponse,
+      result: {
+        ...deviceResponse.result,
+        remote: true,
+        recovery: { ...deviceResponse.result.recovery, state: "device_access_ended" },
+      },
+    });
+    await clickButton("Refresh status");
+    expect(host.textContent).toContain(local.recovery.states.device_access_ended);
+    expect(host.textContent).toContain(local.recovery.hints.device_access_ended);
+    expect(mocks.load).toHaveBeenCalledTimes(3);
+    expect(mocks.refresh).not.toHaveBeenCalled();
   },
 );
 

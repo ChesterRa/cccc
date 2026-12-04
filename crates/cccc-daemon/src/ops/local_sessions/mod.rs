@@ -145,6 +145,7 @@ fn device_source_list(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .into_iter()
         .map(|remote| DeviceSessionSource {
             source_id: remote.source.source_id,
+            source_revision: remote.session_revision,
             source_kind: SessionSourceKind::Device,
             runtime: remote.source.runtime,
             node_id: remote.node_id,
@@ -209,9 +210,19 @@ fn recovery_for_actor(
     use cccc_core::local_sessions::{self as native, NativeHost, RetireReason};
 
     if cccc_core::session_nodes::is_remote_source(&actor.external_session_id) {
+        let state =
+            if cccc_core::session_nodes::device_access_ended(home, &actor.external_session_id)
+                .unwrap_or(false)
+            {
+                State::DeviceAccessEnded
+            } else if connected(home, &actor.external_session_id) {
+                State::Connected
+            } else {
+                State::Disconnected
+            };
         return object(
             json!({"group_id":required_arg(request,"group_id")?,"actor_id":actor.id,"source_id":actor.external_session_id,"recovery": LocalSessionRecovery {
-            state: if connected(home, &actor.external_session_id) { State::Connected } else { State::Disconnected },
+            state,
             cwd: cccc_core::session_nodes::source(home, &actor.external_session_id).ok().map(|source| source.source.cwd),
             shell: LocalSessionShell::Posix,
             command: String::new(),
@@ -353,7 +364,9 @@ fn refresh(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     use cccc_contracts::local_session::LocalSessionRefreshStatus as Status;
     let (actor, runtime) = recovery_actor(home, request)?;
     let mut status = Status::NotChecked;
-    if runtime == LocalSessionRuntime::Codex {
+    if runtime == LocalSessionRuntime::Codex
+        && !cccc_core::session_nodes::is_remote_source(&actor.external_session_id)
+    {
         match cccc_core::local_sessions::read(home, &actor.external_session_id) {
             Ok(session) if session.runtime == runtime && session.host.alive() => {
                 status = if codex::refresh(home, &session).is_ok() {
@@ -489,6 +502,22 @@ pub(super) fn switch_source(
     conversations::connected_source(home, source_id)
 }
 
+/// The same receive readiness that lets an administrator select a device row.
+pub(super) fn switch_device_source(
+    home: &HomeLayout,
+    source_id: &str,
+) -> Result<cccc_contracts::session_node::RemoteSessionSource, OpError> {
+    store::device_sources(home, false)?
+        .into_iter()
+        .find(|source| source.source.source_id == source_id)
+        .ok_or_else(|| {
+            OpError::new(
+                "local_session_offline",
+                "The selected session on the paired device is no longer available",
+            )
+        })
+}
+
 /// The working directory a switched member takes from its new source.
 pub(super) fn switch_scope(
     source: &cccc_contracts::local_session::LocalSessionSource,
@@ -504,9 +533,7 @@ pub(super) fn provider(runtime: LocalSessionRuntime) -> ActorRuntime {
 /// The title a native source reports for its conversation, if known.
 pub(super) fn source_title(home: &HomeLayout, source_id: &str) -> Option<String> {
     if cccc_core::session_nodes::is_remote_source(source_id) {
-        return cccc_core::session_nodes::source(home, source_id)
-            .ok()
-            .map(|source| source.source.title);
+        return cccc_core::session_nodes::device_source_title(home, source_id);
     }
     cccc_core::local_sessions::read_record(home, source_id)
         .ok()

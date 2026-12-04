@@ -126,6 +126,8 @@ pub struct SessionNodeStatus {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DeviceSessionSource {
     pub source_id: String,
+    /// The advertised lifecycle revision of this source in the current grant.
+    pub source_revision: String,
     pub source_kind: SessionSourceKind,
     pub runtime: LocalSessionRuntime,
     pub node_id: String,

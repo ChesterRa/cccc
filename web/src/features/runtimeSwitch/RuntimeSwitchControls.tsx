@@ -19,8 +19,10 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import * as api from "../../services/api";
-import { nativeSessionOptions } from "../localSessions/remoteSessionPolicy";
+import { isDeviceSessionSource } from "../localSessions/remoteSessionPolicy";
+import type { ApiResponse } from "../../services/api/base";
 import { fetchLocalSessions } from "../../services/api/localSessions";
+import { fetchDeviceSessionSources } from "../../services/api/sessionNodes";
 import { useGroupStore } from "../../stores";
 import {
   isWebModelRuntime,
@@ -28,6 +30,7 @@ import {
   SUPPORTED_RUNTIMES,
   type Actor,
   type ActorProfile,
+  type DeviceSessionSource,
   type GroupDoc,
   type LocalSessionSource,
   type RuntimeInfo,
@@ -86,8 +89,9 @@ export function RuntimeSwitchControls({
   activeScopeKey?: string;
 }) {
   const { t } = useTranslation("actors");
-  const [sources, setSources] = useState<LocalSessionSource[]>([]);
-  const [members, setMembers] = useState<Actor[]>([]);
+  const [localSources, setLocalSources] = useState<LocalSessionSource[]>([]);
+  const [deviceSources, setDeviceSources] = useState<DeviceSessionSource[]>([]);
+  const [members, setMembers] = useState<Actor[] | null>(null);
   const [sourceId, setSourceId] = useState(actor.external_session_id || "");
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -102,6 +106,12 @@ export function RuntimeSwitchControls({
   const [configMode, setConfigMode] = useState<"custom" | "profile">("custom");
   const [profileKey, setProfileKey] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [confirmedSession, setConfirmedSession] = useState<{
+    request: api.ActorRuntimeSwitchRequest;
+    actor: Actor;
+    label: string;
+    directory: string;
+  } | null>(null);
   const [noStart, setNoStart] = useState(false);
   const [busy, setBusy] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
@@ -117,24 +127,32 @@ export function RuntimeSwitchControls({
     let active = true;
     setLoading(true);
     setLoadError(false);
-    void Promise.all([fetchLocalSessions(), api.fetchActors(groupId, false, { noCache: true })])
-      .then(([sessions, actors]) => {
-        if (!active) return;
-        if (!sessions.ok || !actors.ok) {
-          setLoadError(true);
-        } else {
-          const native = nativeSessionOptions(sessions.result.sources, actor.external_session_id);
-          setSources(native.sources);
-          setMembers(actors.result.actors);
-          onCurrentSourceDirectory?.(native.currentDirectory);
-        }
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setLoadError(true);
-        setLoading(false);
-      });
+    setLocalSources([]);
+    setDeviceSources([]);
+    setMembers(null);
+    const load = <T,>(request: Promise<ApiResponse<T>>, accept: (result: T) => void) =>
+      request
+        .then((response) => {
+          if (!active) return;
+          if (response.ok) accept(response.result);
+          else setLoadError(true);
+        })
+        .catch(() => {
+          if (active) setLoadError(true);
+        });
+    void Promise.all([
+      load(fetchLocalSessions(), ({ sources }) => {
+        const local = sources.filter((source) => !isDeviceSessionSource(source));
+        setLocalSources(local);
+        onCurrentSourceDirectory?.(
+          local.find((source) => source.source_id === actor.external_session_id)?.cwd || "",
+        );
+      }),
+      load(fetchDeviceSessionSources(), ({ sources }) => setDeviceSources(sources)),
+      load(api.fetchActors(groupId, false, { noCache: true }), ({ actors }) => setMembers(actors)),
+    ]).then(() => {
+      if (active) setLoading(false);
+    });
     return () => {
       active = false;
     };
@@ -147,19 +165,33 @@ export function RuntimeSwitchControls({
     targetKind,
   ]);
 
-  const selectedSource = sources.find((source) => source.source_id === sourceId);
-  const ownerOf = (source: LocalSessionSource) =>
-    members.find(
+  const choices = [...localSources, ...deviceSources].map((source) => {
+    const owner = members?.find(
       (member) => member.id !== actor.id && member.external_session_id === source.source_id,
     );
-  const selectedOwner = selectedSource ? ownerOf(selectedSource) : undefined;
-  const choices = sources.map((source) => {
-    const owner = ownerOf(source);
+    const device = isDeviceSessionSource(source);
+    const sessionTarget = device
+      ? source.source_revision && {
+          kind: "device" as const,
+          source_id: source.source_id,
+          expected_source_revision: source.source_revision,
+        }
+      : source.native_session_id && {
+          kind: "native" as const,
+          source_id: source.source_id,
+          expected_native_session_id: source.native_session_id,
+        };
     const ownerName =
       owner?.title && owner.title !== owner.id ? `${owner.title} (${owner.id})` : owner?.id;
     return {
       value: source.source_id,
-      label: `${source.runtime} · ${source.title || source.native_session_id}`,
+      label: [
+        device ? source.node_name || source.node_id : "",
+        source.runtime,
+        source.title || (device ? source.source_id : source.native_session_id),
+      ]
+        .filter(Boolean)
+        .join(" · "),
       description: [
         source.cwd,
         owner ? t("runtimeSwitch.sourceInUse", { name: ownerName }) : "",
@@ -167,9 +199,15 @@ export function RuntimeSwitchControls({
       ]
         .filter(Boolean)
         .join(" · "),
-      disabled: Boolean(owner || !source.connected || !source.native_session_id),
+      disabled: Boolean(owner || !source.connected || !sessionTarget),
+      directory: source.cwd,
+      target:
+        members && !owner && source.connected && source.source_id !== actor.external_session_id
+          ? sessionTarget || undefined
+          : undefined,
     };
   });
+  const selectedSource = choices.find((source) => source.value === sourceId);
   const availableProfiles = profiles.filter(
     (profile) => isWebModelRuntime(profile.runtime) === (targetKind === "web"),
   );
@@ -201,17 +239,7 @@ export function RuntimeSwitchControls({
     Boolean(defaultScopeKey && !scopes.some((scope) => scope.scope_key === defaultScopeKey));
   const target =
     targetKind === "native"
-      ? selectedSource &&
-        selectedSource.connected &&
-        !selectedOwner &&
-        selectedSource.native_session_id &&
-        selectedSource.source_id !== actor.external_session_id
-        ? {
-            kind: "native" as const,
-            source_id: selectedSource.source_id,
-            expected_native_session_id: selectedSource.native_session_id,
-          }
-        : undefined
+      ? selectedSource?.target
       : configMode === "profile"
         ? selectedProfile && Number.isInteger(selectedProfile.revision)
           ? {
@@ -250,19 +278,23 @@ export function RuntimeSwitchControls({
             }
           : undefined;
 
+  const request: api.ActorRuntimeSwitchRequest | undefined =
+    target && generation !== undefined && expectedUpdatedAt !== undefined
+      ? {
+          expected_actor_generation: generation,
+          expected_actor_updated_at: expectedUpdatedAt,
+          ...(actor.external_session_id ? { expected_source_id: actor.external_session_id } : {}),
+          target,
+        }
+      : undefined;
   const submit = async () => {
-    if (!target || generation === undefined || expectedUpdatedAt === undefined || busy || blocked)
-      return;
+    const args = targetKind === "native" ? confirmedSession?.request : request;
+    if (!args || busy || blocked) return;
     setBusy(true);
     setError("");
     let setupRuntime = "";
     try {
-      const response = await api.switchActorRuntime(groupId, actor.id, {
-        expected_actor_generation: generation,
-        expected_actor_updated_at: expectedUpdatedAt,
-        ...(actor.external_session_id ? { expected_source_id: actor.external_session_id } : {}),
-        target,
-      });
+      const response = await api.switchActorRuntime(groupId, actor.id, args);
       if (!response.ok) {
         const code = response.error.code;
         const unknown = code === "actor_switch_unknown";
@@ -270,7 +302,23 @@ export function RuntimeSwitchControls({
           setBlocked(true);
           onOutcomeUnknown?.();
         }
-        setError(runtimeSwitchErrorMessage(response.error, (key) => t(key)));
+        const details = response.error.details;
+        const cause =
+          details && typeof details === "object" && "cause" in details ? details.cause : null;
+        const reselect =
+          args.target.kind === "device" &&
+          [code, cause].some(
+            (value) =>
+              value === "local_session_source_changed" || value === "local_session_offline",
+          );
+        if (reselect) {
+          setSourceId("");
+          setDeviceSources([]);
+        }
+        const error = reselect
+          ? { ...response.error, message: t("runtimeSwitch.reselectDeviceSource") }
+          : response.error;
+        setError(runtimeSwitchErrorMessage(error, (key) => t(key)));
       } else {
         setResult(response.result);
         onSwitched?.();
@@ -294,6 +342,7 @@ export function RuntimeSwitchControls({
       }
       setBusy(false);
       setConfirming(false);
+      setConfirmedSession(null);
     }
   };
 
@@ -311,7 +360,7 @@ export function RuntimeSwitchControls({
             placeholder={t("runtimeSwitch.chooseSource")}
             emptyText={t("runtimeSwitch.sourceEmpty")}
             searchable
-            disabled={disabled || busy || loading || blocked || Boolean(result)}
+            disabled={disabled || busy || !members || blocked || Boolean(result)}
             items={choices}
             className="w-full min-h-11 rounded-xl border px-4 py-2.5 text-sm pointer-fine:min-h-9 pointer-fine:py-1.5 glass-input text-[var(--color-text-primary)]"
             contentClassName="[&_[role=option]_.truncate]:whitespace-normal"
@@ -451,23 +500,21 @@ export function RuntimeSwitchControls({
       ) : (
         <Button
           type="button"
-          disabled={
-            disabled ||
-            loading ||
-            busy ||
-            directoryBusy ||
-            scopeUnavailable ||
-            blocked ||
-            !target ||
-            generation === undefined ||
-            expectedUpdatedAt === undefined
-          }
+          disabled={disabled || busy || directoryBusy || scopeUnavailable || blocked || !request}
           onClick={() => {
             setError("");
             setMessage("");
             if (dirty) {
               setError(t("runtimeSwitch.dirty"));
               return;
+            }
+            if (targetKind === "native" && selectedSource && request) {
+              setConfirmedSession({
+                request,
+                actor,
+                label: selectedSource.label,
+                directory: selectedSource.directory,
+              });
             }
             setConfirming(true);
           }}
@@ -479,22 +526,17 @@ export function RuntimeSwitchControls({
         ? createPortal(
             <RuntimeSwitchConfirm
               isDark={isDark}
-              actor={actor}
+              actor={confirmedSession?.actor ?? actor}
               targetLabel={
                 targetKind === "native"
-                  ? [
-                      selectedSource?.runtime,
-                      selectedSource?.title || selectedSource?.native_session_id,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
+                  ? confirmedSession?.label || ""
                   : configMode === "profile"
                     ? selectedProfile?.name?.trim() || selectedProfile?.id || runtime
                     : runtime
               }
               targetDirectory={
                 targetKind === "native"
-                  ? selectedSource?.cwd
+                  ? confirmedSession?.directory
                   : targetKind === "managed"
                     ? scopes.find(
                         (scope) => scope.scope_key === (defaultScopeKey || activeScopeKey),
@@ -510,6 +552,7 @@ export function RuntimeSwitchControls({
               message={message}
               onCancel={() => {
                 setConfirming(false);
+                setConfirmedSession(null);
                 setProfileSaveFailed(false);
                 setMessage("");
               }}
