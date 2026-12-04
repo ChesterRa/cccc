@@ -112,7 +112,7 @@ If idle, stopped or turn_in_progress, exit. If paired_actor_stopped or dots_acto
 {credential_usage}
 END CCCC DOTS HANDLER
 
-3. Verify the task actually saved this handler with {{}} and no literal credential; a chat confirmation is not proof. If saving or subscription fails, report incomplete setup. Do not echo credentials. After successful setup, call cccc_connector_status once with {{}}. If paired=true, enabled=true, subscribed=true and state is not stopped, execute its saved handler once for queued, unclaimed work. If paired=true and access is paused (enabled=false or state=stopped), report "Pairing is complete; CCCC access is paused" and wait for me to resume access in CCCC. Do not pair again or enable access yourself. For any other status, report that status without claiming work. Keep the task until I explicitly disable it."#,
+3. Verify the task actually saved this handler with {{}} and no literal credential; a chat confirmation is not proof. If saving or subscription fails, report incomplete setup. If ChatGPT says the existing task must use the connection that created it, stop and tell me the task's name and, if available, give me its link. Tell me that if its old CCCC connection is no longer in use, I can delete that task in ChatGPT, get setup instructions again in CCCC, and paste them into this same Dot to create one replacement task. Do not echo credentials. After successful setup, call cccc_connector_status once with {{}}. If paired=true, enabled=true, subscribed=true and state is not stopped, execute its saved handler once for queued, unclaimed work. If paired=true and access is paused (enabled=false or state=stopped), report "Pairing is complete; CCCC access is paused" and wait for me to resume access in CCCC. Do not pair again or enable access yourself. For any other status, report that status without claiming work. Keep the task until I explicitly disable it."#,
         handoff = session::NATIVE_EXECUTION_HANDOFF,
         credential_usage = session::CREDENTIAL_ARGUMENT_USAGE,
     )
@@ -529,6 +529,8 @@ mod tests {
         assert!(!handler.contains("synthetic-subscription-credential"));
         assert!(!handler.contains("synthetic-setup-code"));
         assert!(setup.contains("update that task instead of creating another"));
+        assert!(setup.contains("must use the connection that created it, stop and tell me"));
+        assert!(setup.contains("I can delete that task in ChatGPT"));
         assert!(setup.contains("execute its saved handler once"));
         assert!(setup.contains("call cccc_connector_status once"));
         assert!(setup.contains("Pairing is complete; CCCC access is paused"));

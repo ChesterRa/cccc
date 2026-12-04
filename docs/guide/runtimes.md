@@ -641,9 +641,13 @@ then go through that proxy unless `NO_PROXY` covers the host. Through a proxy,
 callbacks may reach only `openai.com` and `chatgpt.com` hosts. Without a proxy
 they connect directly and must resolve to public addresses. The proxy path
 trusts the configured proxy to resolve those hosts; CCCC still verifies the
-original hostname with TLS and rejects redirects. Settings → This instance → Web
-Models → Dots lists recent subscription attempts with their failure reason,
-such as `callback_dns_timeout` or `callback_proxy_failed`.
+original hostname with TLS and rejects redirects. A `non_public_callback` result
+means the callback used a non-public IP address, or its direct DNS lookup returned
+no addresses or at least one non-public address.
+
+Open **Settings → This instance → Web Models → ChatGPT → Connector diagnostics**
+to see recent subscription attempts and their failure reasons, such as
+`callback_dns_timeout` or `callback_proxy_failed`.
 
 In the Web UI, Dots connection setup and connection status require instance
 administrator access. Existing Group permissions still govern messaging and
@@ -683,6 +687,12 @@ agent controls.
    read subscription configuration, event payloads or earlier chat history.
    Confirm that the handler was actually saved. A chat reply or a timed schedule
    is not a completed setup. Grant any plugin permissions ChatGPT requests.
+
+   If ChatGPT says the task must use the connection that created it, check
+   which task and connection it refers to. If that task's old CCCC connection
+   is no longer in use, remove the task in ChatGPT. Once it is gone, use **Get
+   setup instructions** for the same CCCC agent and paste them into the same
+   Dot to save one replacement task.
 5. Return to CCCC. CCCC checks pairing and subscription separately; either can
    still be incomplete. An enabled agent in a running Group can receive queued
    work only after both are complete. If access is paused, use **Resume CCCC
