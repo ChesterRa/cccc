@@ -10636,6 +10636,15 @@ replaced, and be echoed on all its packets. Subscribing again replaces that chan
 producer; unsubscribe only affects the matching ID. Scope and live authority checks
 apply to subscription messages because the socket URL itself contains no Group ID.
 
+The `global` event data contains `v`, `id`, `ts`, `kind` and `group_id` for
+Groups the viewer can access. Chat messages explicitly addressed to the user
+also carry `user`, set to `request` when they ask the user to reply and
+`message` otherwise. Messages from the user and source copies of cross-Group
+sends omit this field. The stream carries metadata only. When a Group is first
+discovered, the stream can replay a bounded ledger tail. If that tail contains
+import markers (`group.create` with `data.imported=true`), replay starts at the
+last marker and includes it.
+
 ## Web Model instance connector and conversation binding
 
 The private Web port owns one shared ChatGPT browser/profile with a persistent independent window/Page target per Actor. Shared login affects every Actor; global settings own login and connector credentials, Actor settings own conversation pairing. No active-tab switching or model-declared Actor identity is allowed. A manually closed Actor window stays paused for that Actor generation only; Actor/Group removal and generation replacement MUST retire its closed-window marker even after its browser session is gone. Old Actor-specific connector stores require explicit reconfiguration, preserve user history and unresolved delivery evidence, and MUST NOT authorize tools or automatic redelivery.

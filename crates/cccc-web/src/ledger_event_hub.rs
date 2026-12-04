@@ -463,12 +463,19 @@ fn poll_global_events(inner: &HubInner, group_id: &str) -> Vec<Event> {
     if let Some(follower) = followers.get_mut(group_id) {
         return follower.poll(&path).unwrap_or_default();
     }
-    // Preserve the first lifecycle events of a newly-created group, but keep
-    // imported groups from flooding every browser with their full history.
+    // Preserve initial lifecycle events for newly discovered groups. Imported
+    // groups enter the live stream at their latest import marker.
     let Ok((follower, _)) = LedgerFollower::at_end(&path) else {
         return Vec::new();
     };
-    let events = cccc_core::ledger::tail(&path, GLOBAL_DISCOVERY_REPLAY_LIMIT).unwrap_or_default();
+    let mut events =
+        cccc_core::ledger::tail(&path, GLOBAL_DISCOVERY_REPLAY_LIMIT).unwrap_or_default();
+    if let Some(marker) = events.iter().rposition(|event| {
+        event.kind == "group.create"
+            && event.data.get("imported").and_then(|value| value.as_bool()) == Some(true)
+    }) {
+        drop(events.drain(..marker));
+    }
     followers.insert(group_id.to_owned(), follower);
     events
 }
@@ -732,7 +739,7 @@ mod tests {
         let group = store.create("late", "").expect("group");
         let path = store.ledger_path(&group.group_id).expect("ledger");
         let created = Event::new("group.create", &group.group_id);
-        let live = Event::new("actor.start", &group.group_id);
+        let live = message_to_user(&group.group_id, "send");
         ledger::append(&path, &created).expect("created");
         ledger::append(&path, &live).expect("live");
 
@@ -743,7 +750,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn newly_discovered_import_replay_is_bounded() {
+    async fn newly_discovered_group_replay_is_bounded() {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
         let store = GroupStore::new(home.clone()).expect("store");
@@ -758,6 +765,70 @@ mod tests {
         assert_eq!(
             poll_global_events(&hub.inner, &group.group_id).len(),
             GLOBAL_DISCOVERY_REPLAY_LIMIT
+        );
+    }
+
+    fn message_to_user(group_id: &str, mode: &str) -> Event {
+        let mut event = Event::new("chat.message", group_id);
+        event.by = "agent".into();
+        event.data.insert("to".into(), serde_json::json!(["user"]));
+        event.data.insert("message_mode".into(), mode.into());
+        event
+    }
+
+    fn import_marker(group_id: &str) -> Event {
+        let mut event = Event::new("group.create", group_id);
+        event.by = "system".into();
+        event.data.insert("imported".into(), true.into());
+        event
+    }
+
+    #[tokio::test]
+    async fn global_discovery_replays_the_import_marker_and_live_messages() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let hub = LedgerEventHub::new(home);
+        let _global = hub.subscribe_global();
+        let group = store.create("import", "").expect("group");
+        let gid = &group.group_id;
+        let path = store.ledger_path(gid).expect("ledger");
+        let old_message = message_to_user(gid, "send");
+        let old_request = message_to_user(gid, "request_reply");
+        let marker = import_marker(gid);
+        let live = message_to_user(gid, "send");
+        for event in [&old_message, &old_request, &marker, &live] {
+            ledger::append(&path, event).expect("append");
+        }
+
+        assert_eq!(poll_global_events(&hub.inner, gid), vec![marker, live]);
+
+        let next = message_to_user(gid, "request_reply");
+        ledger::append(&path, &next).expect("append after discovery");
+        assert_eq!(poll_global_events(&hub.inner, gid), vec![next]);
+    }
+
+    #[tokio::test]
+    async fn global_discovery_uses_the_last_marker_when_a_group_is_copied_again() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let hub = LedgerEventHub::new(home);
+        let _global = hub.subscribe_global();
+        let group = store.create("second import", "").expect("group");
+        let gid = &group.group_id;
+        let path = store.ledger_path(gid).expect("ledger");
+        let earlier_marker = import_marker(gid);
+        let earlier_request = message_to_user(gid, "request_reply");
+        let latest_marker = import_marker(gid);
+        let live = message_to_user(gid, "request_reply");
+        for event in [&earlier_marker, &earlier_request, &latest_marker, &live] {
+            ledger::append(&path, event).expect("append");
+        }
+
+        assert_eq!(
+            poll_global_events(&hub.inner, gid),
+            vec![latest_marker, live]
         );
     }
 

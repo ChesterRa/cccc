@@ -21,6 +21,7 @@ import {
   type PushNotificationLevel,
 } from "../../../features/pushNotifications/subscription";
 import { SettingsPage } from "./SettingsKit";
+import { PageSoundSection } from "./PageSoundSection";
 import { primaryButtonClass, secondaryButtonClass } from "./types";
 
 type Status =
@@ -444,6 +445,7 @@ export function NotificationsTab() {
           </p>
         </fieldset>
       )}
+      <PageSoundSection />
     </SettingsPage>
   );
 }

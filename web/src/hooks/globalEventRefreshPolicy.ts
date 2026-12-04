@@ -43,8 +43,24 @@ export function shouldRefreshCapabilitiesAfterGlobalEventsOpen(
   return true;
 }
 
-export function shouldKeepGlobalEventsConnected(documentHidden: boolean): boolean {
-  return !documentHidden;
+/** A hidden page stays connected only while it plays the page sounds. */
+export function shouldKeepGlobalEventsConnected(
+  documentHidden: boolean,
+  playsPageSound = false,
+): boolean {
+  return !documentHidden || playsPageSound;
+}
+
+/** The code a global stream error carries, such as auth_required, or "" without one. */
+export function globalEventErrorCode(event: Event | undefined): string {
+  const data = (event as { data?: unknown } | undefined)?.data;
+  if (typeof data !== "string") return "";
+  try {
+    const code = (JSON.parse(data) as { error?: { code?: unknown } } | null)?.error?.code;
+    return typeof code === "string" ? code : "";
+  } catch {
+    return "";
+  }
 }
 
 export function getGlobalEventGroupId(ev: unknown): string {

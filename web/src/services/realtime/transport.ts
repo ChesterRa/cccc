@@ -1,5 +1,7 @@
 import type { Channel, EventStreamSource } from "./eventStream";
 
+type TransportError = { ok: false; error: { code: string } };
+
 export class EventStreamTransport {
   private sources = new Map<Channel, EventStreamSource>();
   private socket: WebSocket | null = null;
@@ -161,8 +163,12 @@ export class EventStreamTransport {
       this.armWatchdog(socket);
       try {
         const packet = JSON.parse(String(event.data));
+        const error: TransportError | undefined =
+          typeof packet.code === "string" && packet.code
+            ? { ok: false, error: { code: packet.code } }
+            : undefined;
         if (packet.type === "fatal") {
-          this.fail(socket);
+          this.fail(socket, error);
           return;
         }
         const source = this.sources.get(packet.channel);
@@ -174,7 +180,7 @@ export class EventStreamTransport {
         } else if (packet.type === "event" && typeof packet.message?.event === "string") {
           source.emit(packet.message.event, packet.message.data, packet.message.id || "");
         } else if (packet.type === "closed") {
-          this.retrySource(source);
+          this.retrySource(source, error);
         }
       } catch {
         this.fail(socket);
@@ -187,9 +193,9 @@ export class EventStreamTransport {
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = setTimeout(() => this.fail(socket), 45000);
   }
-  private retrySource(source: EventStreamSource) {
+  private retrySource(source: EventStreamSource, error?: TransportError) {
     source.readyState = 0;
-    source.emit("error");
+    source.emit("error", error);
     if (this.sources.get(source.channel) !== source || this.channelRetries.has(source)) return;
     source.sent = false;
     this.channelRetries.set(source, {
@@ -202,7 +208,7 @@ export class EventStreamTransport {
     this.announceRetry(source);
     source.retryDelay = Math.min(source.retryDelay * 2, 30000);
   }
-  private fail(socket: WebSocket) {
+  private fail(socket: WebSocket, error?: TransportError) {
     if (this.socket !== socket) return;
     this.socket = null;
     this.lastFrameAt = null;
@@ -213,7 +219,7 @@ export class EventStreamTransport {
       if (this.sources.get(source.channel) !== source) continue;
       source.sent = false;
       source.readyState = 0;
-      source.emit("error");
+      source.emit("error", error);
     }
     if (!this.sources.size || this.retry) return;
     this.retryAt = Date.now() + this.delay;

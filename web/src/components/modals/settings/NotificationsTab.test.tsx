@@ -6,6 +6,8 @@ import { NotificationsTab } from "./NotificationsTab";
 import * as push from "../../../features/pushNotifications/subscription";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+// These tests cover system notifications; Sound alerts have their own tests.
+vi.mock("./PageSoundSection", () => ({ PageSoundSection: () => null }));
 vi.mock("../../../features/pushNotifications/subscription", async (importOriginal) => ({
   // The status table itself is pure; the tab is tested through it.
   PUSH_STATUS_EVENT: (await importOriginal<typeof push>()).PUSH_STATUS_EVENT,

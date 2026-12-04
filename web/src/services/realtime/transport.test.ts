@@ -51,6 +51,71 @@ function source(
   transport.add(value);
   return value;
 }
+
+function expectStreamError(event: Event, code?: string) {
+  expect(event.type).toBe("error");
+  if (code === undefined) {
+    expect(event).not.toBeInstanceOf(MessageEvent);
+    return;
+  }
+  expect(event).toBeInstanceOf(MessageEvent);
+  expect(JSON.parse((event as MessageEvent<string>).data)).toEqual({ ok: false, error: { code } });
+}
+
+it.each([undefined, "auth_required"])("relays fatal errors to every channel (%s)", async (code) => {
+  const global = source(1, "global");
+  const ledger = source(2, "ledger", "A");
+  const errors = [global, ledger].map((subscription) => {
+    const error = vi.fn<(event: Event) => void>();
+    subscription.addEventListener("error", error);
+    return error;
+  });
+  await Promise.resolve();
+  const socket = Socket.instances[0];
+  socket.open();
+  socket.message({ type: "fatal", code });
+
+  for (const error of errors) {
+    expect(error).toHaveBeenCalledOnce();
+    expectStreamError(error.mock.calls[0][0], code);
+  }
+  expect(socket.readyState).toBe(3);
+  await vi.advanceTimersByTimeAsync(999);
+  expect(Socket.instances).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(Socket.instances).toHaveLength(2);
+});
+
+it.each([undefined, "auth_required"])(
+  "relays closed errors only to the matching subscription (%s)",
+  async (code) => {
+    const global = source(1, "global");
+    const ledger = source(2, "ledger", "A");
+    const globalError = vi.fn<(event: Event) => void>();
+    const ledgerError = vi.fn();
+    global.addEventListener("error", globalError);
+    ledger.addEventListener("error", ledgerError);
+    await Promise.resolve();
+    const socket = Socket.instances[0];
+    socket.open();
+    socket.message({ type: "closed", channel: "global", id: 3, code });
+    expect(globalError).not.toHaveBeenCalled();
+    socket.message({ type: "closed", channel: "global", id: 1, code });
+
+    expect(globalError).toHaveBeenCalledOnce();
+    expectStreamError(globalError.mock.calls[0][0], code);
+    expect(ledgerError).not.toHaveBeenCalled();
+    expect(socket.readyState).toBe(Socket.OPEN);
+    const globalSubscribes = () =>
+      socket.sent.filter((packet) => packet.type === "subscribe" && packet.channel === "global");
+    await vi.advanceTimersByTimeAsync(999);
+    expect(globalSubscribes()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(globalSubscribes()).toHaveLength(2);
+    expect(Socket.instances).toHaveLength(1);
+  },
+);
+
 it("reconnects the existing subscriptions on demand using their delivered cursor", async () => {
   const ledger = source(1, "ledger", "A");
   await Promise.resolve();

@@ -4,6 +4,7 @@ use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderName};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::get;
+use cccc_core::user_requests;
 use futures_util::{Stream, StreamExt};
 use serde::Serialize;
 use std::collections::{HashSet, VecDeque};
@@ -37,9 +38,18 @@ struct GlobalEvent<'a> {
     ts: &'a str,
     kind: &'a str,
     group_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user: Option<&'static str>,
 }
 
 fn global_sse_event(event: &cccc_contracts::Event) -> StreamEvent {
+    let user = if user_requests::is_request(event) {
+        Some("request")
+    } else if user_requests::targets_user(event) {
+        Some("message")
+    } else {
+        None
+    };
     StreamEvent::new(
         GLOBAL_EVENT_NAME,
         GlobalEvent {
@@ -48,6 +58,7 @@ fn global_sse_event(event: &cccc_contracts::Event) -> StreamEvent {
             ts: &event.ts,
             kind: &event.kind,
             group_id: &event.group_id,
+            user,
         },
     )
     .with_id(event.id.clone())

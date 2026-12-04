@@ -271,6 +271,21 @@ the page reloads.
   - `DELETE /api/v1/push/subscription` takes `{"endpoint": …}` and removes
     the caller's subscription.
 
+### Sound Alerts
+
+An open Web UI page can play a short sound when a new message is addressed to
+the user. It is set per browser in the notification settings, separately from
+notifications, and is off by default. Which messages are addressed to the user
+follows the same rule as notifications; the user chooses all of them or only
+requests waiting for a reply. A request has its own sound. One page per browser
+profile and address plays the sounds, so a message normally sounds once; when
+that page closes, another open page that can already play sound takes over.
+Sounds need HTTPS or a local address, and an open page the browser lets play
+sound. Messages that arrive while no page is connected and able to play are not
+sounded later, and earlier messages of an imported or copied Group do not
+sound. Setup and limits are in the
+[Web UI guide](../guide/web-ui.md#sound-alerts).
+
 ## IM Bridge
 
 ### Streaming Events

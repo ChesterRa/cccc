@@ -53,6 +53,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useConnectWorkbench } from "./features/connect/useConnectWorkbench";
 import { ConnectRemotePanel } from "./features/connect/ConnectRemotePanel";
 import { PendingReplyProvider } from "./features/pendingReplies/PendingReplyProvider";
+import { usePageSoundController } from "./features/pageSound/controller";
 
 // Body already reserves the top safe area. Keep this flow box inside the
 // visual viewport; fixed overlays still use the complete VISUAL_VIEWPORT_BOX.
@@ -372,6 +373,8 @@ export default function App({
     editingActor,
     sseStatus,
   });
+  // The same condition shows the Notifications settings where the page sound is chosen.
+  usePageSoundController(webModeKnown && !webReadOnly && !connectEmbedded);
   const connect = useConnectWorkbench(!connectEmbedded && !webReadOnly, refreshWebAccessSession);
   const remoteSelected = Boolean(connect.selected);
   // A remote Group replaces the local workspace, so no local Group is shown.

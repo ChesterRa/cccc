@@ -1700,6 +1700,33 @@ notifications, allow them in browser or device settings. A saved subscription
 that is not connected to the current account can be removed or enabled again
 from this page.
 
+### Sound alerts
+
+**Sound alerts**, at the end of **Settings → This instance → Notifications**,
+make an open CCCC page play a short sound when a new message is addressed to
+you. They are set in each browser, separately from system notifications, and
+are off by default. They are available in the private Web UI, not exhibit mode.
+Choose **All messages to me** or **Only when a reply is requested**. A message
+waiting for your reply or decision plays four short beeps; any other message
+plays two. **Test sound** plays both in that order, or only the request sound
+with **Only when a reply is requested**.
+
+- The page can stay in the background, but at least one CCCC page must be open.
+  Pages opened from the same address in one browser profile share the setting,
+  and one of them plays the sounds, so a message normally sounds once. When that
+  page closes, another open page that can already play sound takes over.
+- Your browser may block sound until you interact with the page. After a reload
+  or a browser restart, click the page once, or select **Test sound** when the
+  settings ask for it.
+- No sound plays while pages are closed, the connection to CCCC is lost, the
+  computer is asleep, or the browser or system has paused background pages.
+  Messages that arrive meanwhile do not sound later. Check **Waiting for you**
+  for requests that still need your reply, and the Group's chat for other
+  messages.
+- Importing or copying a Group does not sound its earlier messages.
+- Sound alerts need HTTPS or a local address such as localhost, and a browser
+  that supports Web Locks; otherwise the settings say why they are unavailable.
+
 ### Copy Groups
 
 Use **Copy Groups** when you need to duplicate, migrate, or back up a working group.
@@ -2006,8 +2033,9 @@ cannot preserve the public host, configure its exact browser origin in
 
 A token scoped to selected Groups receives global stream
 metadata only for those Groups, and the global stream never carries message
-content. Full event content remains on the per-Group stream and is subject to
-the same scope check. Administrative capability changes require an Admin token.
+content. Metadata for a message addressed to the user includes whether it asks
+for a reply. Full event content remains on the per-Group stream and is subject
+to the same scope check. Administrative capability changes require an Admin token.
 
 Same-origin browser requests carrying `Sec-Fetch-Site: same-origin` satisfy the
 Cookie CSRF check even when a reverse proxy rewrites Host or terminates HTTPS.

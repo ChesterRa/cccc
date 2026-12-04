@@ -16,6 +16,75 @@ fn local_principal() -> Principal {
     }
 }
 
+#[test]
+fn global_event_projects_user_message_and_request_metadata() {
+    use serde_json::json;
+
+    for (kind, sender, recipient, mode, destination, expected) in [
+        (
+            "chat.message",
+            "agent",
+            "user",
+            "send",
+            None,
+            Some("message"),
+        ),
+        (
+            "chat.message",
+            "agent",
+            "@user",
+            "request_reply",
+            None,
+            Some("request"),
+        ),
+        ("chat.message", "user", "user", "send", None, None),
+        (
+            "chat.message",
+            "agent",
+            "worker",
+            "request_reply",
+            None,
+            None,
+        ),
+        (
+            "chat.message",
+            "agent",
+            "user",
+            "request_reply",
+            Some("g_destination"),
+            None,
+        ),
+        ("group.create", "agent", "user", "send", None, None),
+    ] {
+        let mut event = cccc_contracts::Event::new(kind, "g_test");
+        event.by = sender.into();
+        event.data.insert("to".into(), json!([recipient]));
+        event.data.insert("message_mode".into(), json!(mode));
+        event.data.insert("text".into(), json!("example message"));
+        if let Some(destination) = destination {
+            event.data.insert("dst_group_id".into(), json!(destination));
+        }
+
+        let projected = global_sse_event(&event);
+        assert_eq!(projected.event, GLOBAL_EVENT_NAME);
+        assert_eq!(projected.id.as_deref(), Some(event.id.as_str()));
+        let mut data = json!({
+            "v": event.v,
+            "id": event.id,
+            "ts": event.ts,
+            "kind": event.kind,
+            "group_id": event.group_id,
+        });
+        if let Some(expected) = expected {
+            data["user"] = json!(expected);
+        }
+        assert_eq!(
+            projected.data, data,
+            "{kind} by {sender} to {recipient} in {mode}, destination {destination:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_already_open_group_stream_stops_after_its_token_is_removed() {
     let temp = tempfile::tempdir().expect("tempdir");

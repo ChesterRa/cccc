@@ -107,6 +107,18 @@
         "label": "Only when a reply is requested",
         "description": "Only messages waiting for your reply or decision. Ordinary updates and replies don't notify you."
       }
+    },
+    "pageSound": {
+      "label": "Sound alerts",
+      "description": "While a CCCC page is open, even in the background, this browser plays a short sound when a new message is addressed to you. You can set this separately from the notifications above.",
+      "off": "Off",
+      "allDescription": "Plays for every message addressed to you, including ordinary updates and replies. Messages waiting for your reply have their own sound.",
+      "requestsOnlyDescription": "Plays only for messages waiting for your reply or decision.",
+      "test": "Test sound",
+      "limits": "Needs at least one open CCCC page. No sound plays while pages are closed, the computer is asleep, or the browser or system has paused background pages. After a reload or browser restart, you may need to click the page once before it can play sound.",
+      "needsTest": "Select Test sound to check whether sound works on this page.",
+      "insecure": "Sound alerts can't be used at this address. Open CCCC at a local address (such as localhost) or over HTTPS.",
+      "unsupported": "Sound alerts are unavailable in this browser."
     }
   },
   "navigation": {
