@@ -221,6 +221,20 @@ export function localizedAnswerReceipt(
 }
 
 /** A successful response must contain the answer that was actually sent. */
+/**
+ * Whether `reply` carries the files sent with the answer, in order. Compared by count and
+ * size: the stored title is the name the upload kept, which a browser may have escaped.
+ */
+export function matchesSubmittedFiles(files: readonly File[], reply: LedgerEvent): boolean {
+  const stored = record(reply.data)?.attachments;
+  if (files.length === 0) return stored == null || (Array.isArray(stored) && stored.length === 0);
+  return (
+    Array.isArray(stored) &&
+    stored.length === files.length &&
+    stored.every((item, index) => record(item)?.bytes === files[index].size)
+  );
+}
+
 export function matchesSubmittedAnswer(
   question: StructuredQuestion | null,
   answer: PendingReplyAnswer,

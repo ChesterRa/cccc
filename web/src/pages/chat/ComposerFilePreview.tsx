@@ -19,8 +19,9 @@ export function ComposerFilePreview({
   previewUrl?: string;
   /** Opens the picture at full size. */
   onEnlarge?: () => void;
-  onRemove: () => void;
-  removeLabel: string;
+  /** Absent while the files are being sent: they can no longer be taken out. */
+  onRemove?: () => void;
+  removeLabel?: string;
 }) {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [previewPosition, setPreviewPosition] = useState({ left: 12, top: 12 });
@@ -105,22 +106,24 @@ export function ComposerFilePreview({
           </span>
         </>
       )}
-      <button
-        type="button"
-        className={classNames(
-          // Touch keeps its 44px target; the negative margins stop it from inflating the chip.
-          "flex shrink-0 h-6 w-6 items-center justify-center rounded-full",
-          showThumbnail
-            ? "absolute -right-1 -top-1 border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] shadow-sm"
-            : "-my-3",
-          "text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]",
-        )}
-        onClick={onRemove}
-        aria-label={removeLabel}
-        title={removeLabel}
-      >
-        <CloseIcon size={14} />
-      </button>
+      {onRemove && (
+        <button
+          type="button"
+          className={classNames(
+            // Touch keeps its 44px target; the negative margins stop it from inflating the chip.
+            "flex shrink-0 h-6 w-6 items-center justify-center rounded-full",
+            showThumbnail
+              ? "absolute -right-1 -top-1 border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] shadow-sm"
+              : "-my-3",
+            "text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg-hover)] hover:text-[var(--color-text-primary)]",
+          )}
+          onClick={onRemove}
+          aria-label={removeLabel}
+          title={removeLabel}
+        >
+          <CloseIcon size={14} />
+        </button>
+      )}
       {showThumbnail && isPreviewOpen && (
         <BodyPortal>
           <div

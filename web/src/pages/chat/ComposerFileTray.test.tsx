@@ -5,6 +5,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  COMPOSER_DRAFT_MESSAGE_KEY,
+  draftMessageKey,
+  useAttachmentPreviewStore,
+} from "../../stores/useAttachmentPreviewStore";
 import { ComposerFileTray } from "./ComposerFileTray";
 
 describe("ComposerFileTray", () => {
@@ -78,5 +83,98 @@ describe("ComposerFileTray", () => {
     );
     expect(css).not.toContain(".composer-file-tray");
     expect(css).not.toContain("composer-file-drift");
+  });
+
+  it("keeps a picture open while another draft's tray shares the page", async () => {
+    // A question card's tray sits beside the composer's; each keeps its own viewer, so opening
+    // a picture in one neither closes nor replaces it from the other.
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    Object.assign(URL, {
+      createObjectURL: (item: Blob) => `blob:${(item as File).name}`,
+      revokeObjectURL: () => {},
+    });
+    const image = (name: string) => new File(["png"], name, { type: "image/png" });
+    const both = (composer: File[], card: File[]) =>
+      act(async () =>
+        root.render(
+          <>
+            <ComposerFileTray groupId="g1" files={composer} />
+            <ComposerFileTray groupId="g1" files={card} draftKey={draftMessageKey("card")} />
+          </>,
+        ),
+      );
+    const open = (name: string) =>
+      act(async () =>
+        host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!.click(),
+      );
+    try {
+      await both([image("composer.png")], []);
+      await open("composer.png");
+      expect(useAttachmentPreviewStore.getState().viewing).toMatchObject({
+        panelGroupId: "g1",
+        messageKey: COMPOSER_DRAFT_MESSAGE_KEY,
+        index: 0,
+      });
+      await act(async () => useAttachmentPreviewStore.getState().close());
+
+      await both([image("composer.png")], [image("card.png")]);
+      await open("card.png");
+      expect(useAttachmentPreviewStore.getState().viewing).toMatchObject({
+        panelGroupId: "g1",
+        messageKey: draftMessageKey("card"),
+        index: 0,
+      });
+    } finally {
+      Object.assign(URL, { createObjectURL: original.create, revokeObjectURL: original.revoke });
+      useAttachmentPreviewStore.setState({ sets: {}, viewing: null });
+    }
+  });
+
+  it("closes the picture of a tray that leaves the page, and only that one", async () => {
+    // A question card's tray goes when the request is answered elsewhere or withdrawn, and its
+    // pictures' local addresses go with it; the composer's open picture stays.
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    Object.assign(URL, {
+      createObjectURL: (item: Blob) => `blob:${(item as File).name}`,
+      revokeObjectURL: () => {},
+    });
+    const composer = [new File(["png"], "composer.png", { type: "image/png" })];
+    const card = [new File(["png"], "card.png", { type: "image/png" })];
+    const show = (withCard: boolean) =>
+      act(async () =>
+        root.render(
+          <>
+            <ComposerFileTray groupId="g1" files={composer} />
+            {withCard ? (
+              <ComposerFileTray groupId="g1" files={card} draftKey={draftMessageKey("card")} />
+            ) : null}
+          </>,
+        ),
+      );
+    const open = (name: string) =>
+      act(async () =>
+        host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!.click(),
+      );
+    try {
+      await show(true);
+      await open("card.png");
+      expect(useAttachmentPreviewStore.getState().viewing?.messageKey).toBe(
+        draftMessageKey("card"),
+      );
+      await show(false);
+      expect(useAttachmentPreviewStore.getState().viewing).toBeNull();
+
+      await show(true);
+      await open("composer.png");
+      await show(false);
+      expect(useAttachmentPreviewStore.getState().viewing).toMatchObject({
+        panelGroupId: "g1",
+        messageKey: COMPOSER_DRAFT_MESSAGE_KEY,
+        index: 0,
+      });
+    } finally {
+      Object.assign(URL, { createObjectURL: original.create, revokeObjectURL: original.revoke });
+      useAttachmentPreviewStore.setState({ sets: {}, viewing: null });
+    }
   });
 });

@@ -18,7 +18,11 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-type Props = Omit<ComponentProps<typeof PendingReplyCard>, "draft" | "onDraftChange"> & {
+type Props = Omit<
+  ComponentProps<typeof PendingReplyCard>,
+  "draft" | "onDraftChange" | "groupId"
+> & {
+  groupId?: string;
   show?: boolean;
   onEditingChange?: (editorId: string, focused: boolean) => void;
 };
@@ -31,11 +35,13 @@ const question = {
   recommended: { option_id: "first", reason: "It is ready" },
 };
 
-function Harness({ show = true, onEditingChange, ...props }: Props) {
+function Harness({ show = true, onEditingChange, groupId = "g_test", ...props }: Props) {
   const [draft, setDraft] = useState<ReplyDraft>({ selection: null, text: "" });
   return (
     <PendingReplyEditingContext.Provider value={onEditingChange}>
-      {show ? <PendingReplyCard {...props} draft={draft} onDraftChange={setDraft} /> : null}
+      {show ? (
+        <PendingReplyCard {...props} groupId={groupId} draft={draft} onDraftChange={setDraft} />
+      ) : null}
     </PendingReplyEditingContext.Provider>
   );
 }
@@ -77,7 +83,7 @@ it("shows a recommendation without selecting it and submits only the chosen opti
   await act(async () => radios()[1]!.click());
   expect(submit().disabled).toBe(false);
   await act(async () => submit().click());
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "option", id: "second" });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "option", id: "second" }, []);
 });
 
 it("shows one letter for a prefixed choice and submits its original ID", async () => {
@@ -98,7 +104,7 @@ it("shows one letter for a prefixed choice and submits its original ID", async (
 
   await act(async () => wait!.click());
   await act(async () => submit().click());
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "option", id: "B" });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "option", id: "B" }, []);
 });
 
 it("keeps Other text through row unmount and submits it without trimming", async () => {
@@ -112,10 +118,10 @@ it("keeps Other text through row unmount and submits it without trimming", async
   expect(radios()[2]!.checked).toBe(true);
   expect(host.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("  自分の回答\n次の行  ");
   await act(async () => submit().click());
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
-    kind: "other",
-    text: "  自分の回答\n次の行  ",
-  });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+    { kind: "other", text: "  自分の回答\n次の行  " },
+    [],
+  );
 });
 
 it("supports a plain request and refuses a blank answer", async () => {
@@ -131,7 +137,7 @@ it("supports a plain request and refuses a blank answer", async () => {
   expect(submit().disabled).toBe(false);
   await changeText("Reply");
   await act(async () => submit().click());
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "other", text: "Reply" });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "other", text: "Reply" }, []);
 });
 
 it("sends the Other answer with Ctrl+Enter or ⌘+Enter, not while an input method composes", async () => {
@@ -155,7 +161,7 @@ it("sends the Other answer with Ctrl+Enter or ⌘+Enter, not while an input meth
   await press({ ctrlKey: true, keyCode: 229 } as KeyboardEventInit);
   expect(onSubmit).not.toHaveBeenCalled();
   await press({ ctrlKey: true });
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "other", text: "見送り" });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "other", text: "見送り" }, []);
   await press({ metaKey: true });
   expect(onSubmit).toHaveBeenCalledTimes(2);
 });
@@ -198,7 +204,7 @@ it("sends on a bare Enter after a live switch to the enter preference, but not o
     await pressEnterOn({ keyCode: 229 } as KeyboardEventInit);
     expect(onSubmit).not.toHaveBeenCalled();
     await pressEnterOn({});
-    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "other", text: "Reply" });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "other", text: "Reply" }, []);
   } finally {
     setComposerSendKey("mod_enter");
   }
@@ -432,7 +438,7 @@ it("adds an optional note to a chosen option, apart from the words of Other", as
   // A blank note is no note.
   await changeText("   ");
   await act(async () => submit().click());
-  expect(onSubmit).toHaveBeenLastCalledWith({ kind: "option", id: "first" });
+  expect(onSubmit).toHaveBeenLastCalledWith({ kind: "option", id: "first" }, []);
 
   await changeText("  Only after the review  ");
   // Changing the option keeps the note; Other has its own empty box.
@@ -443,11 +449,10 @@ it("adds an optional note to a chosen option, apart from the words of Other", as
   expect(submit().disabled).toBe(true);
   await act(async () => radios()[1]!.click());
   await act(async () => submit().click());
-  expect(onSubmit).toHaveBeenLastCalledWith({
-    kind: "option",
-    id: "second",
-    note: "  Only after the review  ",
-  });
+  expect(onSubmit).toHaveBeenLastCalledWith(
+    { kind: "option", id: "second", note: "  Only after the review  " },
+    [],
+  );
 });
 
 it("holds back a note over the limit, as it does an answer", async () => {
@@ -513,4 +518,105 @@ it("shows requester-removed text only for that cancel reason and offers Close on
     await render({ question, state, onSubmit, onCloseRequest });
     expect(host.querySelector("[data-pending-reply-close-request]")).toBeNull();
   }
+});
+
+const paste = async (target: Element, data: { items?: unknown[]; files?: File[] }) => {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: { items: data.items ?? [], files: data.files ?? [] },
+  });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
+  return event;
+};
+const fileItem = (file: File) => ({ kind: "file", getAsFile: () => file });
+const trayNames = () =>
+  [...host.querySelectorAll("[data-composer-file-tray] [data-composer-file-preview]")].map((item) =>
+    item.querySelector("[title]")?.getAttribute("title"),
+  );
+
+it("attaches pasted files to a note and sends them with the choice, leaving text pastes to the box", async () => {
+  const onSubmit = vi.fn();
+  await render({ question, state: "pending", onSubmit });
+  await act(async () => radios()[0]!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-ask-add-note]")!.click());
+  const box = host.querySelector("textarea")!;
+  const text = await paste(box, { items: [{ kind: "string", getAsFile: () => null }] });
+  expect(text.defaultPrevented).toBe(false);
+  expect(host.querySelector("[data-composer-file-tray]")).toBeNull();
+
+  // Files can share a name, size, type and time and still differ, in one paste or across two:
+  // each one pasted is kept, and a duplicate the user sees can be removed.
+  const plan = new File(["plan"], "plan.txt", { type: "text/plain", lastModified: 1 });
+  const twin = new File(["xyzw"], "plan.txt", { type: "text/plain", lastModified: 1 });
+  const third = new File(["abcd"], "plan.txt", { type: "text/plain", lastModified: 1 });
+  expect((await paste(box, { items: [fileItem(plan), fileItem(twin)] })).defaultPrevented).toBe(
+    true,
+  );
+  await paste(box, { files: [third] });
+  expect(trayNames()).toEqual(["plan.txt", "plan.txt", "plan.txt"]);
+  // Files that go with the answer stay in view, with the note box, when the choice changes.
+  await act(async () => radios()[1]!.click());
+  expect(trayNames()).toEqual(["plan.txt", "plan.txt", "plan.txt"]);
+  expect(host.querySelector("textarea")).not.toBeNull();
+  await act(async () => submit().click());
+  const [, sent] = onSubmit.mock.lastCall!;
+  expect(onSubmit.mock.lastCall![0]).toEqual({ kind: "option", id: "second" });
+  expect(sent).toHaveLength(3);
+  expect((sent as File[]).every((file, at) => file === [plan, twin, third][at])).toBe(true);
+});
+
+it("lets a file be removed before sending, but not while the answer is on its way", async () => {
+  const onSubmit = vi.fn();
+  await render({ state: "pending", onSubmit });
+  await paste(host.querySelector("textarea")!, {
+    items: [fileItem(new File(["a"], "a.txt")), fileItem(new File(["bb"], "b.txt"))],
+  });
+  expect(trayNames()).toEqual(["a.txt", "b.txt"]);
+  const removes = () => [
+    ...host.querySelectorAll<HTMLButtonElement>(
+      '[data-composer-file-tray] button[aria-label="removeAttachment"]',
+    ),
+  ];
+  await act(async () => removes()[0]!.click());
+  expect(trayNames()).toEqual(["b.txt"]);
+  await render({ state: "pending", sending: true, onSubmit });
+  expect(trayNames()).toEqual(["b.txt"]);
+  expect(removes()).toEqual([]);
+});
+
+it("keeps the note box a file held open when that file is removed", async () => {
+  const onSubmit = vi.fn();
+  await render({ question, state: "pending", onSubmit });
+  await act(async () => radios()[2]!.click());
+  await paste(host.querySelector("textarea")!, { items: [fileItem(new File(["a"], "a.txt"))] });
+  // Choosing an option keeps the file, so its note box opens with it.
+  await act(async () => radios()[0]!.click());
+  expect(host.querySelector("[data-ask-add-note]")).toBeNull();
+  await changeText("see the file");
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>(
+        '[data-composer-file-tray] button[aria-label="removeAttachment"]',
+      )!
+      .click(),
+  );
+  expect(trayNames()).toEqual([]);
+  expect(host.querySelector("textarea")?.value).toBe("see the file");
+  await act(async () => submit().click());
+  expect(onSubmit).toHaveBeenLastCalledWith(
+    { kind: "option", id: "first", note: "see the file" },
+    [],
+  );
+});
+
+it("lists the files of a draft kept after someone else closed the request", async () => {
+  const onSubmit = vi.fn();
+  await render({ state: "pending", onSubmit, showRetainedDraft: true });
+  await paste(host.querySelector("textarea")!, { items: [fileItem(new File(["a"], "kept.txt"))] });
+  await render({ state: "withdrawn", onSubmit, showRetainedDraft: true });
+  expect(host.textContent).toContain("pendingReply.retainedDraft");
+  expect(host.textContent).toContain("kept.txt");
+  expect(host.querySelector("[data-composer-file-tray]")).toBeNull();
 });

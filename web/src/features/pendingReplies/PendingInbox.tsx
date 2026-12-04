@@ -1,8 +1,10 @@
 import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageBubble } from "../../components/MessageBubble";
+import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
 import { MenuIcon } from "../../components/Icons";
 import { IconButton } from "../../components/ui/icon-button";
+import { useAttachmentPreviewStore } from "../../stores/useAttachmentPreviewStore";
 import { useUIStore } from "../../stores/useUIStore";
 import type { Actor, GroupMeta, Task } from "../../types";
 import { inboxGroupOrder, inboxReadable, inboxStillOpen, inboxUnknown } from "./inbox";
@@ -21,6 +23,18 @@ const NO_NAMES = new Map<string, string>();
 const NO_TASKS = new Map<string, Task>();
 
 type Shown = Map<string, string>;
+
+/**
+ * No Group's conversation is on screen here, so neither is its attachment viewer: a picture
+ * opened in this list, from whichever Group's card, is shown by this one. The resource panel
+ * belongs to a conversation, so it is not offered.
+ */
+function InboxAttachmentViewer({ isDark }: { isDark: boolean }) {
+  const groupId = useAttachmentPreviewStore((state) => state.viewing?.panelGroupId ?? "");
+  return groupId ? (
+    <AttachmentLightbox groupId={groupId} isDark={isDark} canOpenInPanel={false} />
+  ) : null;
+}
 
 function InboxSection({
   group,
@@ -320,6 +334,7 @@ export function PendingInbox({
           )}
         </div>
       </div>
+      <InboxAttachmentViewer isDark={isDark} />
     </div>
   );
 }

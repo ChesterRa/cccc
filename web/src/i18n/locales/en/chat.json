@@ -107,6 +107,7 @@
     "retrySame": "Retry the same answer",
     "uncertain": "The result is uncertain. Retry the same answer to check; it will not send a different one.",
     "rejected": "The answer could not be accepted. Check the request and try again.",
+    "textOnly": "The member who asked is a session on another computer, which receives text only for now. Remove the files and send again.",
     "idUnavailable": "Cannot create a secure request identifier. Your answer has not been sent.",
     "retainedDraft": "Your preserved draft:",
     "checking": "Checking request status; sending is temporarily unavailable.",

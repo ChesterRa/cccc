@@ -73,7 +73,7 @@ describe("useGlobalEvents capability catch-up", () => {
     expect(refreshCapabilities).toHaveBeenNthCalledWith(3, "g-selected");
   });
 
-  it("does not poll the capability catalog while fallback retries the event stream", async () => {
+  it("does not poll the capability catalog while the group list is polled after stream errors", async () => {
     vi.useFakeTimers();
     try {
       const refreshCapabilities = vi.fn();
@@ -87,7 +87,7 @@ describe("useGlobalEvents capability catch-up", () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
 
-      expect(FakeEventSource.instances.length).toBeGreaterThan(1);
+      expect(FakeEventSource.instances).toHaveLength(1);
       expect(refreshCapabilities).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

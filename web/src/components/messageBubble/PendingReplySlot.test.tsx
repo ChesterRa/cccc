@@ -545,10 +545,17 @@ it.each([
   ["requester_unknown", true],
   ["unsupported_request_source", true],
   ["question_unavailable", true],
+  // A requester on another computer takes text only, but it can be switched back before an
+  // earlier upload reaches the write.
+  ["attachments_unsupported", false],
   ["invalid_args", false],
   ["invalid_answer", false],
   ["permission_denied", false],
   ["idempotency_conflict", false],
+  // Refused before the write, but an earlier upload may still be on its way to it.
+  ["invalid_request", false],
+  ["attachment_too_large", false],
+  ["invalid_attachments", false],
   ["idempotency_unavailable", false],
   ["ledger_unreadable", false],
 ])("resolves an uncertain attempt on %s only when the lookup finished", async (code, resolves) => {
@@ -890,6 +897,135 @@ it("shows generic withdrawn on reply_request_closed race and hides Close on answ
     );
     expect(host.querySelector('[role="status"] p')?.textContent).toBe("pendingReply.withdrawn");
     expect(refresh).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it.each([
+  ["invalid_request", "rejected"],
+  ["attachment_too_large", "rejected"],
+  ["invalid_attachments", "rejected"],
+  // Says what to do: the files cannot go to a session on another computer, the words can.
+  ["attachments_unsupported", "textOnly"],
+])("frees a first attempt refused with %s before anything was written", async (code, error) => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.answer.mockReset();
+  mocks.answer.mockResolvedValueOnce({ ok: false, error: { code } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createPendingReplyStore();
+  try {
+    await act(async () =>
+      root.render(
+        <PendingReplyStoreContext.Provider value={store}>
+          <PendingReplySlot event={event} groupId="g1" onUseComposer={() => {}} />
+        </PendingReplyStoreContext.Provider>,
+      ),
+    );
+    await act(async () => host.querySelector<HTMLInputElement>('input[type="radio"]')!.click());
+    await act(async () =>
+      host
+        .querySelector<HTMLFormElement>("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    const entry = store.getState().entries[replyKey("g1", "r1")];
+    expect(entry.attempt).toBeNull();
+    expect(entry.error).toBe(error);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("sends pasted files with the answer, retries the same upload, and confirms only a receipt holding them", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.answer.mockReset();
+  mocks.append.mockReset();
+  mocks.update.mockReset();
+  const plan = new File(["plan"], "plan.txt", { type: "text/plain" });
+  const receipt = (clientId: string, bytes: number) => ({
+    ok: true,
+    result: {
+      duplicate: true,
+      event: {
+        id: "a1",
+        group_id: "g1",
+        kind: "chat.message",
+        by: "user",
+        data: {
+          client_id: clientId,
+          reply_to: "r1",
+          to: ["peer"],
+          message_mode: "send",
+          answer: { v: 1, option_id: "A" },
+          text: "Selected A: Alpha",
+          attachments: [{ kind: "file", path: "state/blobs/x", title: "plan.txt", bytes }],
+        },
+      },
+    },
+  });
+  mocks.answer
+    .mockResolvedValueOnce({ ok: false, error: { code: "NETWORK_ERROR" } })
+    // The first upload may still land: refusing the retry proves nothing about it.
+    .mockResolvedValueOnce({ ok: false, error: { code: "invalid_attachments" } })
+    .mockImplementationOnce((_group, _source, clientId) => Promise.resolve(receipt(clientId, 99)))
+    .mockImplementationOnce((_group, _source, clientId) => Promise.resolve(receipt(clientId, 4)));
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createPendingReplyStore();
+  const key = replyKey("g1", "r1");
+  store
+    .getState()
+    .setDraft(key, {
+      selection: { kind: "option", id: "A" },
+      text: "",
+      noteOpen: true,
+      files: [plan],
+    });
+  const retry = () =>
+    [...host.querySelectorAll<HTMLButtonElement>('button[type="button"]')].find(
+      (button) => button.textContent === "pendingReply.retrySame",
+    )!;
+  try {
+    await act(async () =>
+      root.render(
+        <PendingReplyStoreContext.Provider value={store}>
+          <PendingReplySlot event={event} groupId="g1" onUseComposer={() => {}} />
+        </PendingReplyStoreContext.Provider>,
+      ),
+    );
+    await act(async () =>
+      host
+        .querySelector<HTMLFormElement>("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(store.getState().entries[key].attempt?.phase).toBe("uncertain");
+    await act(async () => retry().click());
+    expect(store.getState().entries[key].attempt?.phase).toBe("uncertain");
+    // A receipt whose file differs is not this answer.
+    await act(async () => retry().click());
+    expect(store.getState().entries[key].attempt?.phase).toBe("uncertain");
+    expect(mocks.append).not.toHaveBeenCalled();
+    await act(async () => retry().click());
+    expect(store.getState().entries[key]).toMatchObject({
+      closed: "answered",
+      attempt: null,
+      confirmed: true,
+    });
+    expect(store.getState().entries[key].draft.files).toBeUndefined();
+    expect(mocks.append).toHaveBeenCalledOnce();
+    const calls = mocks.answer.mock.calls;
+    expect(calls).toHaveLength(4);
+    expect(new Set(calls.map((call) => call[2])).size).toBe(1);
+    for (const call of calls) {
+      expect(call[3]).toEqual({ v: 1, option_id: "A" });
+      expect(call[4]).toHaveLength(1);
+      expect(call[4][0]).toBe(plan);
+    }
   } finally {
     await act(async () => root.unmount());
     host.remove();

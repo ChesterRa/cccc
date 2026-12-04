@@ -773,7 +773,7 @@ export async function readInbox(groupId: string, actorId: string, limit = 50) {
 /** The server's per-message attachment total; checked first to skip a doomed upload. */
 export const MAX_MESSAGE_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 
-function attachmentLimitError(files: File[]) {
+export function attachmentLimitError(files: readonly File[]) {
   const total = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
   if (total <= MAX_MESSAGE_ATTACHMENT_BYTES) return null;
   return {

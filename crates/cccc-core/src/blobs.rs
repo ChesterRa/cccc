@@ -64,6 +64,13 @@ impl BlobUpload {
         self.bytes
     }
 
+    /// The sha256 of the bytes written so far, the name `finish` would store them under, so a
+    /// caller can check a request before keeping the file.
+    #[must_use]
+    pub fn digest(&self) -> String {
+        format!("{:x}", self.hasher.clone().finalize())
+    }
+
     pub fn finish(self) -> io::Result<BlobInfo> {
         self.file.as_file().sync_all()?;
         let digest = format!("{:x}", self.hasher.finalize());
@@ -285,9 +292,13 @@ mod tests {
         let group = store.create("streamed blob", "").expect("group");
         let mut upload = BlobUpload::new(&home, &group.group_id).expect("upload");
         upload.write_chunk(b"hello ").expect("first chunk");
+        assert_eq!(upload.digest(), format!("{:x}", Sha256::digest(b"hello ")));
         upload.write_chunk(b"world").expect("second chunk");
         assert_eq!(upload.bytes(), 11);
+        let digest = upload.digest();
         let info = upload.finish().expect("finish");
+        // Reading the digest early neither stops the hashing nor changes the stored name.
+        assert_eq!(info.sha256, digest);
         assert_eq!(
             fs::read(resolve(&home, &group.group_id, &info.path).expect("resolve")).expect("read"),
             b"hello world"

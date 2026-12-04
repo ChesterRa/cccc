@@ -1,3 +1,4 @@
+use axum::extract::multipart::MultipartRejection;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
@@ -74,6 +75,10 @@ fn upload_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/groups/{group_id}/send_upload", post(send_upload))
         .route("/api/v1/groups/{group_id}/reply_upload", post(reply_upload))
+        .route(
+            "/api/v1/groups/{group_id}/messages/{source_event_id}/reply-request/answer_upload",
+            post(reply_request_answer_upload),
+        )
         .layer(DefaultBodyLimit::max(
             MAX_LOCAL_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES,
         ))
@@ -424,15 +429,18 @@ fn attachment_too_large() -> ApiError {
     )
 }
 
-async fn upload(
+/// A file part held in the Group's blob directory until the operation is
+/// known to go ahead; dropping it deletes the file. With its name and type.
+type StagedFile = (cccc_core::blobs::BlobUpload, String, String);
+
+/// Read a message upload: stage each file part within the attachment limit and
+/// hand every text part to `on_text`, in the order they arrive.
+async fn stage_files(
     state: &AppState,
-    principal: &Principal,
     group_id: &str,
-    mut multipart: Multipart,
-    is_reply: bool,
-) -> ApiResult {
-    let mut args = serde_json::Map::new();
-    let mut attachments = Vec::new();
+    multipart: &mut Multipart,
+    mut on_text: impl FnMut(String, String) -> Result<(), ApiError>,
+) -> Result<Vec<StagedFile>, ApiError> {
     let mut staged_uploads = Vec::new();
     let mut uploaded_bytes = 0_usize;
     while let Some(field) = multipart
@@ -469,9 +477,51 @@ async fn upload(
                 .text()
                 .await
                 .map_err(|error| ApiError::from_multipart(error, attachment_too_large))?;
-            upload_fields::insert(&mut args, name, value)?;
+            on_text(name, value)?;
         }
     }
+    Ok(staged_uploads)
+}
+
+/// Keep the staged files in the Group's blob store, as message attachments.
+fn keep_files(staged_uploads: Vec<StagedFile>) -> Result<Vec<Value>, ApiError> {
+    staged_uploads
+        .into_iter()
+        .map(|(upload, filename, content_type)| {
+            let blob = upload
+                .finish()
+                .map_err(|error| ApiError::bad(error.to_string()))?;
+            Ok(json!({"kind":"file","path":blob.path,"title":filename,"mime_type":content_type,"bytes":blob.bytes,"sha256":blob.sha256}))
+        })
+        .collect()
+}
+
+/// The earlier result a preflight found under the same `client_id`, if any.
+fn preflight_duplicate(preflight_response: &Value) -> Option<Value> {
+    let preflight = preflight_response
+        .get("result")
+        .and_then(Value::as_object)?;
+    (preflight.get("duplicate").and_then(Value::as_bool) == Some(true)).then(|| {
+        let result = preflight
+            .get("result")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        json!({"ok":true,"result":result})
+    })
+}
+
+async fn upload(
+    state: &AppState,
+    principal: &Principal,
+    group_id: &str,
+    mut multipart: Multipart,
+    is_reply: bool,
+) -> ApiResult {
+    let mut args = serde_json::Map::new();
+    let staged_uploads = stage_files(state, group_id, &mut multipart, |name, value| {
+        upload_fields::insert(&mut args, name, value)
+    })
+    .await?;
     web_authority::prepare_user_message(&mut args, principal)?;
     if is_reply {
         let message_mode = args
@@ -514,26 +564,83 @@ async fn upload(
         Value::Bool(!staged_uploads.is_empty()),
     );
     let Json(preflight_response) = call(state, "message_upload_preflight", preflight_args).await?;
-    let preflight = preflight_response
-        .get("result")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    if preflight.get("duplicate").and_then(Value::as_bool) == Some(true) {
-        let result = preflight
-            .get("result")
-            .cloned()
-            .unwrap_or_else(|| json!({}));
-        return Ok(Json(json!({"ok":true,"result":result})));
+    if let Some(duplicate) = preflight_duplicate(&preflight_response) {
+        return Ok(Json(duplicate));
     }
-    for (upload, filename, content_type) in staged_uploads {
-        let blob = upload
-            .finish()
-            .map_err(|error| ApiError::bad(error.to_string()))?;
-        attachments.push(json!({"kind":"file","path":blob.path,"title":filename,"mime_type":content_type,"bytes":blob.bytes,"sha256":blob.sha256}));
-    }
-    args.insert("attachments".into(), Value::Array(attachments));
+    args.insert(
+        "attachments".into(),
+        Value::Array(keep_files(staged_uploads)?),
+    );
     call(state, operation, args).await
+}
+
+/// An answer to a request with files attached: the same checks and write as
+/// the JSON answer, with the files staged until the daemon's preflight agrees.
+async fn reply_request_answer_upload(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path((group_id, source_event_id)): Path<(String, String)>,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> ApiResult {
+    // A body the extractor refuses still gets a JSON error, which the page can
+    // tell from a response it cannot read.
+    let mut multipart = multipart.map_err(|rejection| ApiError::bad(rejection.body_text()))?;
+    let mut args = serde_json::Map::new();
+    let staged_uploads = stage_files(&state, &group_id, &mut multipart, |name, value| match name
+        .as_str()
+    {
+        "client_id" => {
+            args.insert(name, Value::String(value));
+            Ok(())
+        }
+        "answer" => {
+            let answer = serde_json::from_str::<Value>(&value).map_err(|error| {
+                ApiError::bad_code(
+                    "invalid_answer",
+                    format!("answer must be JSON: {error}"),
+                    json!({}),
+                )
+            })?;
+            args.insert(name, answer);
+            Ok(())
+        }
+        _ => Err(ApiError::bad(format!(
+            "reply-request answer upload accepts client_id, answer and files only, not {name}"
+        ))),
+    })
+    .await?;
+    args.insert("group_id".into(), Value::String(group_id));
+    args.insert("source_event_id".into(), Value::String(source_event_id));
+    args.insert("by".into(), Value::String("user".into()));
+    args.insert(
+        cccc_core::actors::CHET_WEB_ADMISSION_ARG.into(),
+        Value::Bool(principal.is_admin),
+    );
+    let mut preflight_args = args.clone();
+    preflight_args.insert("operation".into(), Value::String("answer".into()));
+    preflight_args.insert(
+        "has_attachments".into(),
+        Value::Bool(!staged_uploads.is_empty()),
+    );
+    if !staged_uploads.is_empty() {
+        // The names the files will be stored under, from the bytes staged so far.
+        let identities = staged_uploads
+            .iter()
+            .map(|(upload, filename, _)| {
+                json!({"path": format!("state/blobs/{}", upload.digest()), "title": filename})
+            })
+            .collect();
+        preflight_args.insert("attachments".into(), Value::Array(identities));
+    }
+    let Json(preflight_response) = call(&state, "message_upload_preflight", preflight_args).await?;
+    if let Some(duplicate) = preflight_duplicate(&preflight_response) {
+        return Ok(Json(duplicate));
+    }
+    let attachments = keep_files(staged_uploads)?;
+    if !attachments.is_empty() {
+        args.insert("attachments".into(), Value::Array(attachments));
+    }
+    call(&state, "reply_request_answer", args).await
 }
 
 async fn daemon_body(
@@ -584,6 +691,10 @@ mod tests {
         let app = Router::new()
             .route("/api/v1/groups/{group_id}/send_upload", post(send_upload))
             .route("/api/v1/groups/{group_id}/reply_upload", post(reply_upload))
+            .route(
+                "/api/v1/groups/{group_id}/messages/{source_event_id}/reply-request/answer_upload",
+                post(reply_request_answer_upload),
+            )
             .layer(DefaultBodyLimit::max(64))
             .layer(Extension(principal))
             .with_state(crate::test_state(home));
@@ -592,7 +703,11 @@ mod tests {
             "--b\r\nContent-Disposition: form-data; name=\"files\"; filename=\"big.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n{}\r\n--b--\r\n",
             "x".repeat(256)
         );
-        for endpoint in ["send_upload", "reply_upload"] {
+        for endpoint in [
+            "send_upload",
+            "reply_upload",
+            "messages/request-1/reply-request/answer_upload",
+        ] {
             let response = app
                 .clone()
                 .oneshot(

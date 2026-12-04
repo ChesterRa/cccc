@@ -17,6 +17,8 @@ export type ReplyDraft = {
   /** A note added to a chosen option, kept apart from "Other" so neither leaks into the other. */
   note?: string;
   noteOpen?: boolean;
+  /** Files pasted into the answer box, sent with the answer in the same reply. */
+  files?: readonly File[];
 };
 
 export type ReplyAnswer =

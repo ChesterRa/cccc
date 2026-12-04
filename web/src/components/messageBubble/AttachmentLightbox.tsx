@@ -5,7 +5,7 @@ import { readFrameProof } from "../../features/connect/protocol";
 import {
   attachmentSequence,
   attachmentSetKey,
-  COMPOSER_DRAFT_MESSAGE_KEY,
+  isDraftMessageKey,
   useAttachmentPreviewStore,
 } from "../../stores/useAttachmentPreviewStore";
 import { resourceKey, useResourcePanelStore } from "../../stores/useResourcePanelStore";
@@ -54,7 +54,7 @@ export function AttachmentLightbox({
   const sequence = attachmentSequence(items, resource.index);
   // A picture still in the composer is a local file: its address ends when it is sent or
   // removed, so it is neither downloaded nor moved into the panel.
-  const draft = resource.messageKey === COMPOSER_DRAFT_MESSAGE_KEY;
+  const draft = isDraftMessageKey(resource.messageKey);
   const links = buildMessageAttachmentLinks({
     groupId: resource.blobGroupId,
     path: resource.blobPath,

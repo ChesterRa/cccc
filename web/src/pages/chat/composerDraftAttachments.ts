@@ -42,6 +42,7 @@ export function composerDraftItems(
   groupId: string,
   files: readonly File[],
   urls: ReadonlyMap<File, string>,
+  messageKey = COMPOSER_DRAFT_MESSAGE_KEY,
 ): AttachmentPreviewItem[] {
   const pictures = files.flatMap((file, sourceIndex) => {
     const url = urls.get(file);
@@ -59,7 +60,7 @@ export function composerDraftItems(
       : [];
   });
   return previewItems(pictures, groupId, (picture) => ({
-    messageKey: COMPOSER_DRAFT_MESSAGE_KEY,
+    messageKey,
     eventId: "",
     index: picture.sourceIndex ?? 0,
     blobGroupId: groupId,
@@ -77,11 +78,14 @@ export function useComposerDraftViewer(
   groupId: string,
   files: readonly File[],
   urls: ReadonlyMap<File, string>,
+  messageKey = COMPOSER_DRAFT_MESSAGE_KEY,
 ) {
-  const items = useMemo(() => composerDraftItems(groupId, files, urls), [files, groupId, urls]);
+  const items = useMemo(
+    () => composerDraftItems(groupId, files, urls, messageKey),
+    [files, groupId, messageKey, urls],
+  );
   const viewingIndex = useAttachmentPreviewStore((state) =>
-    state.viewing?.panelGroupId === groupId &&
-    state.viewing.messageKey === COMPOSER_DRAFT_MESSAGE_KEY
+    state.viewing?.panelGroupId === groupId && state.viewing.messageKey === messageKey
       ? state.viewing.index
       : null,
   );
@@ -89,11 +93,20 @@ export function useComposerDraftViewer(
     if (viewingIndex === null) return;
     const store = useAttachmentPreviewStore.getState();
     if (items.some((item) => item.resource.index === viewingIndex))
-      store.remember(groupId, COMPOSER_DRAFT_MESSAGE_KEY, items);
+      store.remember(groupId, messageKey, items);
     else store.close();
-  }, [groupId, items, viewingIndex]);
+  }, [groupId, items, messageKey, viewingIndex]);
+  // When this draft goes away (a question card closes, its list or conversation is left), the
+  // pictures' local addresses end with it, so a viewer showing one of them closes too.
+  useEffect(
+    () => () => {
+      const { viewing, close } = useAttachmentPreviewStore.getState();
+      if (viewing?.panelGroupId === groupId && viewing.messageKey === messageKey) close();
+    },
+    [groupId, messageKey],
+  );
   return (index: number) => {
     if (!groupId || !items.some((item) => item.resource.index === index)) return;
-    useAttachmentPreviewStore.getState().view(groupId, COMPOSER_DRAFT_MESSAGE_KEY, items, index);
+    useAttachmentPreviewStore.getState().view(groupId, messageKey, items, index);
   };
 }

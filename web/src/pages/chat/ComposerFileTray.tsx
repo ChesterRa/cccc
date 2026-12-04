@@ -11,15 +11,19 @@ export function ComposerFileTray({
   files,
   onRemove,
   removeLabel,
+  draftKey,
 }: {
   /** The Group whose attachment viewer a clicked picture opens in. */
   groupId: string;
   files: readonly File[];
-  onRemove: (index: number) => void;
-  removeLabel: (file: File) => string;
+  /** Absent while the files are being sent. */
+  onRemove?: (index: number) => void;
+  removeLabel?: (file: File) => string;
+  /** A draft other than the composer's names its pictures with its own key (draftMessageKey). */
+  draftKey?: string;
 }) {
   const urls = useComposerFileUrls(files);
-  const enlarge = useComposerDraftViewer(groupId, files, urls);
+  const enlarge = useComposerDraftViewer(groupId, files, urls, draftKey);
   if (files.length === 0) return null;
   return (
     <ul
@@ -33,8 +37,8 @@ export function ComposerFileTray({
             file={file}
             previewUrl={urls.get(file)}
             onEnlarge={() => enlarge(index)}
-            onRemove={() => onRemove(index)}
-            removeLabel={removeLabel(file)}
+            onRemove={onRemove ? () => onRemove(index) : undefined}
+            removeLabel={removeLabel?.(file)}
           />
         </li>
       ))}

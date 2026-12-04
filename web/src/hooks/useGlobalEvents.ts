@@ -1,6 +1,6 @@
 import { openEventStream, type EventStreamSource } from "../services/realtime/eventStream";
 // Global metadata subscription on the shared realtime connection.
-// Falls back to polling after consecutive connection errors.
+// Also polls the group list after consecutive connection errors.
 
 import { useEffect, useRef } from "react";
 import * as api from "../services/api";
@@ -38,7 +38,7 @@ interface UseGlobalEventsOptions {
 
 /**
  * Subscribes to the global events stream to keep sidebar status in sync.
- * Falls back to polling after 3 consecutive SSE errors.
+ * After 3 consecutive errors it also polls the group list, until the subscription opens again.
  * The page that plays the page sounds stays subscribed while hidden; it only plays sounds
  * then, and catches up the sidebar when shown again.
  */
@@ -134,13 +134,6 @@ export function useGlobalEvents({
       fallbackTimer = window.setTimeout(() => {
         fallbackTimer = null;
         refreshGlobalEventsFallback(document.hidden, invalidateAndRefreshGroups);
-        if (!document.hidden) {
-          // While in polling fallback, periodically attempt to restore the subscription.
-          // If reconnect succeeds, onopen() clears fallback polling.
-          if (!es) {
-            connectRealtime();
-          }
-        }
         fallbackDelayMs = Math.min(fallbackDelayMs * 2, 60000);
         scheduleFallbackPoll();
       }, fallbackDelayMs);
@@ -192,12 +185,9 @@ export function useGlobalEvents({
         // it, without polling. Giving up the sounds above may also have closed the stream.
         if (!es || document.hidden) return;
         errorCount++;
-        // After 3 consecutive errors, fallback to polling
-        if (errorCount >= 3 && !fallbackTimer) {
-          es?.close();
-          es = null;
-          scheduleFallbackPoll();
-        }
+        // The realtime transport keeps retrying the subscription with its own backoff. After
+        // 3 consecutive errors, also poll the group list; onopen stops the polling.
+        if (errorCount >= 3) scheduleFallbackPoll();
       };
     }
 

@@ -343,6 +343,224 @@ fn a_choice_with_note_is_recorded_once_and_retries_compare_the_entire_answer() {
 }
 
 #[test]
+fn an_answer_carries_its_files_and_a_replay_compares_them() {
+    let f = Fixture::new();
+    let id = f.ask(choice());
+    let shot = cccc_core::blobs::store(&f.home, &f.group_id, b"screenshot").expect("blob");
+    let other = cccc_core::blobs::store(&f.home, &f.group_id, b"another").expect("blob");
+    let file = |info: &cccc_core::blobs::BlobInfo, title: &str| json!({"kind":"file","path":info.path,"title":title,"mime_type":"image/png","bytes":info.bytes,"sha256":info.sha256});
+    let answer = json!({"v": 2, "option_id": "A", "note": "See the picture."});
+    let args = |client_id: &str, files: Option<Value>| {
+        let mut args =
+            json!({"source_event_id": id, "by": "user", "client_id": client_id, "answer": answer});
+        if let Some(files) = files {
+            args["attachments"] = files;
+        }
+        args
+    };
+    let lines = || {
+        std::fs::read_to_string(f.ledger_path())
+            .expect("ledger")
+            .lines()
+            .count()
+    };
+
+    // A file outside this Group's blob store is refused before anything is written.
+    let before = lines();
+    let missing = format!("state/blobs/{}", "0".repeat(64));
+    assert_eq!(
+        f.fail(
+            "reply_request_answer",
+            args(
+                "missing",
+                Some(json!([{"path": missing, "title": "gone.png"}]))
+            )
+        )
+        .code,
+        "invalid_attachments"
+    );
+    assert_eq!(lines(), before);
+
+    let recorded = f.ok(
+        "reply_request_answer",
+        args("files", Some(json!([file(&shot, "shot.png")]))),
+    );
+    let event = &recorded["event"];
+    assert_eq!(
+        event["data"]["attachments"],
+        json!([file(&shot, "shot.png")])
+    );
+    assert_eq!(event["data"]["answer"], answer);
+    assert_eq!(event["data"]["to"], json!(["lead"]));
+    assert_eq!(f.status(&id)["user_request"]["reply_event_id"], event["id"]);
+
+    // The same files replay the answer; other files, a renamed file or none conflict.
+    let replay = f.ok(
+        "reply_request_answer",
+        args("files", Some(json!([file(&shot, "shot.png")]))),
+    );
+    assert_eq!(replay["event"]["id"], event["id"]);
+    assert_eq!(replay["duplicate"], true);
+    for files in [
+        Some(json!([file(&other, "shot.png")])),
+        Some(json!([file(&shot, "renamed.png")])),
+        Some(json!([file(&shot, "shot.png"), file(&other, "more.png")])),
+        Some(json!([])),
+        None,
+    ] {
+        assert_eq!(
+            f.fail("reply_request_answer", args("files", files.clone()))
+                .code,
+            "idempotency_conflict",
+            "{files:?}"
+        );
+    }
+    // An answer recorded without files is not replayed by one that brings some.
+    let plain = f.ask(choice());
+    f.answer(&plain, "plain", json!({"v": 1, "option_id": "B"}));
+    assert_eq!(
+        f.fail(
+            "reply_request_answer",
+            json!({"source_event_id": plain, "by": "user", "client_id": "plain",
+                   "answer": {"v": 1, "option_id": "B"}, "attachments": [file(&shot, "shot.png")]})
+        )
+        .code,
+        "idempotency_conflict"
+    );
+}
+
+#[test]
+fn a_staged_answer_upload_is_checked_without_writing_or_resolving_files() {
+    let f = Fixture::new();
+    let id = f.ask(choice());
+    let answer = json!({"v": 1, "option_id": "A"});
+    // Identities of staged files: not in the blob store yet, and never looked up.
+    let staged = json!([{"path": format!("state/blobs/{}", "a".repeat(64)), "title": "shot.png"}]);
+    let preflight = |source: &str, client_id: &str, files: &Value| {
+        json!({"operation": "answer", "source_event_id": source, "by": "user", "client_id": client_id,
+               "answer": answer, "has_attachments": true, "attachments": files})
+    };
+    let lines = || {
+        std::fs::read_to_string(f.ledger_path())
+            .expect("ledger")
+            .lines()
+            .count()
+    };
+    let before = lines();
+    assert_eq!(
+        f.ok(
+            "message_upload_preflight",
+            preflight(&id, "upload", &staged)
+        ),
+        json!({"ready": true}).as_object().cloned().expect("ready")
+    );
+    let mut extra = preflight(&id, "upload", &staged);
+    extra["text"] = json!("not an answer argument");
+    assert_eq!(
+        f.fail("message_upload_preflight", extra).code,
+        "invalid_args"
+    );
+    let mut wrong = preflight(&id, "upload", &staged);
+    wrong["answer"] = json!({"v": 1, "option_id": "Z"});
+    assert_eq!(
+        f.fail("message_upload_preflight", wrong).code,
+        "invalid_answer"
+    );
+    assert_eq!(lines(), before, "a preflight writes nothing");
+
+    // Once the answer is written with the stored file, the same identity replays it.
+    let stored = cccc_core::blobs::store(&f.home, &f.group_id, b"screenshot").expect("blob");
+    let written = f.ok(
+        "reply_request_answer",
+        json!({"source_event_id": id, "by": "user", "client_id": "upload", "answer": answer,
+               "attachments": [{"kind":"file","path":stored.path,"title":"shot.png","bytes":stored.bytes,"sha256":stored.sha256}]}),
+    );
+    let identity = json!([{"path": stored.path, "title": "shot.png"}]);
+    let replay = f.ok(
+        "message_upload_preflight",
+        preflight(&id, "upload", &identity),
+    );
+    assert_eq!(replay["ready"], false);
+    assert_eq!(replay["duplicate"], true);
+    assert_eq!(replay["result"]["event"]["id"], written["event"]["id"]);
+    assert_eq!(replay["result"]["duplicate"], true);
+    let after = lines();
+    assert_eq!(
+        f.fail(
+            "message_upload_preflight",
+            preflight(&id, "upload", &staged)
+        )
+        .code,
+        "idempotency_conflict"
+    );
+    assert_eq!(
+        f.fail(
+            "message_upload_preflight",
+            preflight(&id, "another", &staged)
+        )
+        .code,
+        "reply_request_closed"
+    );
+    assert_eq!(lines(), after, "a preflight writes nothing");
+}
+
+#[test]
+fn files_for_a_requester_on_a_paired_device_are_refused_before_anything_is_written() {
+    // A session on a paired device receives text only: an answer with files would close the
+    // request and never reach it. The files are refused; the same answer in words is recorded.
+    let f = Fixture::new();
+    let id = f.ask(choice());
+    GroupStore::new(f.home.clone())
+        .expect("store")
+        .mutate(&f.group_id, |group| {
+            let lead = group
+                .actors
+                .iter_mut()
+                .find(|actor| actor.id == "lead")
+                .expect("lead");
+            lead.external_session_id = format!(
+                "{}device-1:claude",
+                cccc_contracts::session_node::REMOTE_SOURCE_PREFIX
+            );
+            Ok(())
+        })
+        .expect("bind the requester to a paired device");
+    let stored = cccc_core::blobs::store(&f.home, &f.group_id, b"screenshot").expect("blob");
+    let answer = json!({"v": 1, "option_id": "A"});
+    let lines = || {
+        std::fs::read_to_string(f.ledger_path())
+            .expect("ledger")
+            .lines()
+            .count()
+    };
+    let before = lines();
+    // Refused in the upload's preflight, before its staged files are kept, and where it is written.
+    assert_eq!(
+        f.fail(
+            "message_upload_preflight",
+            json!({"operation": "answer", "source_event_id": id, "by": "user", "client_id": "files",
+                   "answer": answer, "has_attachments": true,
+                   "attachments": [{"path": stored.path, "title": "shot.png"}]})
+        )
+        .code,
+        "attachments_unsupported"
+    );
+    assert_eq!(
+        f.fail(
+            "reply_request_answer",
+            json!({"source_event_id": id, "by": "user", "client_id": "files", "answer": answer,
+                   "attachments": [{"kind":"file","path":stored.path,"title":"shot.png","bytes":stored.bytes,"sha256":stored.sha256}]})
+        )
+        .code,
+        "attachments_unsupported"
+    );
+    assert_eq!(lines(), before, "a refused answer writes nothing");
+    let recorded = f.answer(&id, "words", answer.clone());
+    assert_eq!(recorded["event"]["data"]["to"], json!(["lead"]));
+    assert!(recorded["event"]["data"].get("attachments").is_none());
+}
+
+#[test]
 fn chet_answers_once_for_the_current_period_and_followups_stay_in_the_thread() {
     use cccc_core::user_requests::CHET_ANSWER_FOR_FIELD;
     use cccc_core::voice_notifications::{ORIGIN_ARG, register_origin};
@@ -394,6 +612,11 @@ fn chet_answers_once_for_the_current_period_and_followups_stay_in_the_thread() {
     let mut with_question = answer_args(&current, "question");
     with_question["question"] = choice();
     assert_eq!(f.fail("reply", with_question).code, "invalid_question");
+    // Files come only with the user's own answer, even when they are stored.
+    let stored = cccc_core::blobs::store(&f.home, &f.group_id, b"chet file").expect("blob");
+    let mut with_files = answer_args(&current, "files");
+    with_files["attachments"] = json!([{"kind":"file","path":stored.path,"title":"chet.txt"}]);
+    assert_eq!(f.fail("reply", with_files).code, "invalid_args");
     let ordinary = f.ok(
         "reply",
         json!({"reply_to":current,"by":"user",(ORIGIN_ARG):origin,"text":"I'll check."}),

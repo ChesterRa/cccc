@@ -6659,7 +6659,7 @@ rules rather than reimplementing message policy in the HTTP port.
 Args:
 ```ts
 {
-  operation: "send" | "reply" | "send_cross_group"
+  operation: "send" | "reply" | "send_cross_group" | "answer"
   group_id: string
   dst_group_id?: string         // required when operation="send_cross_group"
   text?: string
@@ -6680,7 +6680,7 @@ Args:
 Result:
 ```ts
 { ready: true }
-// or, for send/reply when client_id already identifies an accepted message:
+// or, for send/reply/answer when client_id already identifies an accepted message:
 {
   ready: false
   duplicate: true
@@ -6702,6 +6702,14 @@ or duplicate replay. The eventual operation MUST validate again at the commit
 boundary; preflight is not a reservation.
 For a cross-group duplicate, `result` is the underlying cross-group send or
 reply receipt, including its source and destination ledger events.
+For `operation: "answer"`, the arguments are those of `reply_request_answer`
+plus `has_attachments` and `attachments`, here the identities `{ path, title }`
+the staged files will have (`path` is `state/blobs/<sha256>` of the staged
+bytes); any other argument is refused (`invalid_args`). The operation runs the
+answer's checks up to the write, including the `client_id` replay comparison
+against these identities, and the recipient checks of an ordinary reply; it
+never resolves the identities' paths. A replayed answer returns the duplicate
+result above.
 
 #### `send_files`
 
@@ -7013,6 +7021,7 @@ Args:
   client_id: string            // required; at most 200 characters
   answer: { v: 1; option_id: string } | { v: 1; text: string }
         | { v: 2; option_id: string; note: string }
+  attachments?: unknown[]      // the user's answer only, as the Web's answer upload stores them
 }
 ```
 
@@ -7026,7 +7035,11 @@ its text is generated from it, and `quote_text` quotes the question's
 `prompt`, so the requester sees which question was answered even when a long
 context fills the start of the request's text. A request without one (or whose
 question is unavailable) accepts only `{ text }`, appended as an ordinary reply
-in the user's words without `answer` and quoting the request's text.
+in the user's words without `answer` and quoting the request's text. An answer
+MAY carry `attachments`, files already in this Group's blob store; each `path`
+MUST resolve there (`invalid_attachments`), and the reply stores them as any
+message's `data.attachments`. Chet's unattended answer cannot carry them
+(`invalid_args`).
 
 Under the Group's write permit, in this order:
 - Every stored record of the Group's ledger MUST read as a complete event
@@ -7035,7 +7048,9 @@ Under the Group's write permit, in this order:
   answer or the request's closure.
 - A `client_id` already used by the user returns that earlier result when it
   was this answer: a `send` reply to the same request, addressed to the
-  requester alone, with the same answer (free text and notes compared exactly). It does
+  requester alone, with the same answer (free text and notes compared exactly)
+  and the same attachments (each `path` and `title`, in order; none on both
+  sides is the same). It does
   so even after the request closed or the requester left. Any other message
   under that `client_id`, such as an ordinary reply to someone else or a Mail,
   fails with `idempotency_conflict`. A lookup that cannot complete fails with
@@ -7049,6 +7064,12 @@ Under the Group's write permit, in this order:
   `unsupported_request_source` (`details.reply_route="composer"`) for requests
   relayed from another Group or a Connect instance, which take an ordinary
   `reply`.
+- An answer carrying `attachments` fails with `attachments_unsupported` while
+  the requester is bound to a session on a paired device (a `remote:` source):
+  such a session currently receives text only, so the answer would close the
+  request and never reach it. The same answer without files is accepted.
+  Because the binding can change, this refusal says nothing about an earlier
+  attempt whose result is unknown.
 - An `option_id` MUST name an offered option (`invalid_answer`); on a question
   that cannot be read reliably it fails with `question_unavailable`.
 - The body accepts only the arguments above (`invalid_args`).

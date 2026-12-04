@@ -161,12 +161,26 @@ describe("useGlobalEvents and the page sounds", () => {
     expect(refreshGroups).toHaveBeenCalledOnce();
   });
 
+  it("keeps the stream for the transport to retry after three errors, polling the groups until it opens", async () => {
+    const stream = live()[0];
+    for (let i = 0; i < 3; i += 1) stream.onerror?.(error());
+    expect(live()).toEqual([stream]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(refreshGroups).toHaveBeenCalledOnce();
+    expect(FakeEventSource.instances).toEqual([stream]);
+
+    await act(async () => stream.open());
+    const calls = refreshGroups.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(refreshGroups).toHaveBeenCalledTimes(calls);
+  });
+
   it("does not fall back to polling while hidden, and clears a polling left from the foreground", async () => {
     const first = live()[0];
     first.onerror?.(error());
     first.onerror?.(error());
     first.onerror?.(error());
-    expect(live()).toHaveLength(0);
+    expect(live()).toEqual([first]);
     expect(vi.getTimerCount()).toBe(1);
 
     setLeader(true);

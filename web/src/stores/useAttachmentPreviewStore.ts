@@ -41,6 +41,21 @@ type AttachmentPreviewState = {
  */
 export const COMPOSER_DRAFT_MESSAGE_KEY = "composer-draft";
 
+/**
+ * The key of another draft's waiting pictures, such as a question card's. Each draft on the
+ * page keeps its own, so viewing a picture of one never closes or replaces another's.
+ */
+export function draftMessageKey(owner: string) {
+  return `${COMPOSER_DRAFT_MESSAGE_KEY}:${owner}`;
+}
+
+export function isDraftMessageKey(messageKey: string) {
+  return (
+    messageKey === COMPOSER_DRAFT_MESSAGE_KEY ||
+    messageKey.startsWith(`${COMPOSER_DRAFT_MESSAGE_KEY}:`)
+  );
+}
+
 export function attachmentSetKey(panelGroupId: string, messageKey: string) {
   return `${panelGroupId}\n${messageKey}`;
 }

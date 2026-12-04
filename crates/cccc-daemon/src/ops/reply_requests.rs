@@ -57,18 +57,73 @@ pub(super) fn answer_as_chet(home: &HomeLayout, request: &DaemonRequest) -> OpRe
     record_answer(home, &forwarded, true)
 }
 
+/// An answer request once every check before the write has passed.
+pub(super) enum Prepared {
+    /// The same client_id already recorded this answer.
+    Duplicate(Event),
+    /// The reply that records the answer, and the form the answer takes there.
+    Ready {
+        forwarded: DaemonRequest,
+        in_place: InPlace,
+        service_reply: bool,
+    },
+}
+
+/// Where an answer's checks run: before its write, or in the preflight of the
+/// Web's staged answer upload, whose files are not stored yet.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Write,
+    Preflight,
+}
+
+/// The checks of a staged answer upload (`message_upload_preflight` with
+/// `operation: "answer"`). Its `attachments` are the identities the staged
+/// files will have; they are compared on a replay, never resolved.
+pub(super) fn prepare_upload(
+    home: &HomeLayout,
+    request: &DaemonRequest,
+) -> Result<Prepared, OpError> {
+    prepare_answer(home, request, false, Stage::Preflight)
+}
+
 fn record_answer(home: &HomeLayout, request: &DaemonRequest, via_chet: bool) -> OpResult {
+    match prepare_answer(home, request, via_chet, Stage::Write)? {
+        Prepared::Duplicate(existing) => {
+            object(json!({"event": existing, "message_mode": "send", "duplicate": true}))
+        }
+        Prepared::Ready {
+            forwarded,
+            in_place,
+            service_reply,
+        } => super::messaging::send_answer(home, &forwarded, in_place, service_reply),
+    }
+}
+
+/// Every check an answer passes before it is written, in the order clients
+/// rely on (see the idempotency note below).
+fn prepare_answer(
+    home: &HomeLayout,
+    request: &DaemonRequest,
+    via_chet: bool,
+    stage: Stage,
+) -> Result<Prepared, OpError> {
     super::messaging::reject_chet_provenance(&request.args)?;
     require_user(request)?;
     if let Some(key) = request.args.keys().find(|key| {
-        !(ANSWER_ARGS.contains(&key.as_str())
-            || (via_chet && key.as_str() == voice_notifications::ORIGIN_ARG))
+        let key = key.as_str();
+        // Files come only with the user's own answer; Chet's carries none.
+        !(ANSWER_ARGS.contains(&key)
+            || (via_chet && key == voice_notifications::ORIGIN_ARG)
+            || (!via_chet && key == "attachments")
+            || (stage == Stage::Preflight && matches!(key, "operation" | "has_attachments")))
     }) {
         return Err(OpError::new(
             "invalid_args",
             format!("unexpected argument: {key}"),
         ));
     }
+    let attachments = attachment_identities(request.args.get("attachments"))?;
     let author = if via_chet {
         let author = super::messaging::effective_message_author(home, request, "user")?;
         if author != actors::CHET_SERVICE_PRINCIPAL {
@@ -121,9 +176,9 @@ fn record_answer(home: &HomeLayout, request: &DaemonRequest, via_chet: bool) -> 
                 if (!via_chet
                     || (user_requests::is_chet_answer(&existing)
                         && actors::has_current_chet_provenance(&group, &existing)))
-                    && same_answer(&existing, &state.target, &answer) =>
+                    && same_answer(&existing, &state.target, &answer, &attachments) =>
             {
-                object(json!({"event": existing, "message_mode": "send", "duplicate": true}))
+                Ok(Prepared::Duplicate(existing))
             }
             // The source was read, so the earlier message is another one.
             Ok(_) => Err(OpError::new(
@@ -186,6 +241,18 @@ fn record_answer(home: &HomeLayout, request: &DaemonRequest, via_chet: bool) -> 
         }
     }
     let target = state.target;
+    // A session on a paired device receives text only (local_sessions::preflight_event): its
+    // answer would be recorded, closing the request, and then never reach it.
+    if !attachments.is_empty()
+        && cccc_core::actors::find(&group, &target.by).is_some_and(|actor| {
+            cccc_core::session_nodes::is_remote_source(&actor.external_session_id)
+        })
+    {
+        return Err(OpError::new(
+            "attachments_unsupported",
+            "the Actor that asked is a session on a paired device, which receives text only; answer without files",
+        ));
+    }
     if via_chet
         && !unattended::copies(
             &unattended::load(home).map_err(OpError::io)?,
@@ -250,6 +317,15 @@ fn record_answer(home: &HomeLayout, request: &DaemonRequest, via_chet: bool) -> 
     args.insert("message_mode".into(), json!("send"));
     args.insert("reply_to".into(), json!(target.id));
     args.insert("client_id".into(), json!(client_id));
+    // The written reply stores the files as any message does; the write checks
+    // that each one is in this Group's blob store. A preflight's identities
+    // name files that are not stored yet, so they stay out of its checks.
+    if stage == Stage::Write
+        && !attachments.is_empty()
+        && let Some(files) = request.args.get("attachments")
+    {
+        args.insert("attachments".into(), files.clone());
+    }
     match &stored {
         // The requester sees which question was answered even when a long
         // context fills the start of its text.
@@ -265,18 +341,29 @@ fn record_answer(home: &HomeLayout, request: &DaemonRequest, via_chet: bool) -> 
         op: "reply".into(),
         args,
     };
-    super::messaging::send_answer(home, &forwarded, in_place, service_reply)
+    Ok(Prepared::Ready {
+        forwarded,
+        in_place,
+        service_reply,
+    })
 }
 
 /// Whether `existing` is the reply this answer sends to the Actor that asked,
-/// replying to `request`, in the form `answer` takes there.
+/// replying to `request`, in the form `answer` takes there, with the same
+/// files (`attachments`, in order; none on both sides is the same).
 /// A valid question is answered with a stored `answer`, which only this
 /// operation writes; any other request with the user's words alone.
-fn same_answer(existing: &Event, request: &Event, answer: &Answer) -> bool {
+fn same_answer(
+    existing: &Event,
+    request: &Event,
+    answer: &Answer,
+    attachments: &[(String, String)],
+) -> bool {
     let data = &existing.data;
     if data.get("reply_to").and_then(Value::as_str) != Some(request.id.as_str())
         || data.get("to") != Some(&json!([request.by]))
         || data.get("message_mode").and_then(Value::as_str) != Some("send")
+        || !attachment_identities(data.get("attachments")).is_ok_and(|stored| stored == attachments)
     {
         return false;
     }
@@ -291,6 +378,36 @@ fn same_answer(existing: &Event, request: &Event, answer: &Answer) -> bool {
         }
         _ => false,
     }
+}
+
+/// The `path` and `title` of each attachment, in order: what tells one
+/// answer's files from another's. The staged upload's preflight names the
+/// same pair the write later stores.
+fn attachment_identities(value: Option<&Value>) -> Result<Vec<(String, String)>, OpError> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let items = value
+        .as_array()
+        .ok_or_else(|| OpError::new("invalid_attachments", "attachments must be an array"))?;
+    items
+        .iter()
+        .map(|item| {
+            let path = item
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .ok_or_else(|| {
+                    OpError::new("invalid_attachments", "each attachment needs a path")
+                })?;
+            let title = item
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Ok((path.to_owned(), title.to_owned()))
+        })
+        .collect()
 }
 
 /// A ledger with a damaged record cannot prove which requests are open.

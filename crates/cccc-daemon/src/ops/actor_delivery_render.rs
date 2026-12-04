@@ -401,6 +401,26 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_lists_its_files_like_any_message() {
+        let mut event = Event::new("chat.message", "g_test");
+        event.id = "answer-1".into();
+        event.by = "user".into();
+        event.data = json!({
+            "to":["peer1"], "reply_to":"request-1", "message_mode":"send",
+            "text":"Selected A: Alpha\n\nNote: see the screenshot",
+            "answer":{"v":2,"option_id":"A","note":"see the screenshot"},
+            "attachments":[{"kind":"file","path":"state/blobs/abc","title":"screen.png","bytes":42}]
+        })
+        .as_object()
+        .cloned()
+        .expect("object");
+        let rendered = render_batch(&test_group(), &[event]).expect("render");
+        assert!(rendered.contains("Selected A: Alpha"));
+        assert!(rendered.contains("cccc_file(action=\"read\", group_id=\"g_test\""));
+        assert!(rendered.contains("screen.png (42 bytes) [state/blobs/abc]"));
+    }
+
+    #[test]
     fn direct_delivery_adds_mail_count_without_consuming_mail() {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");

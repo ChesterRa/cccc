@@ -629,11 +629,39 @@ fn message_upload_preflight(home: &HomeLayout, request: &DaemonRequest) -> OpRes
         "send" => preflight_upload_send(home, request),
         "reply" => preflight_upload_reply(home, request),
         "send_cross_group" => cross_group_preflight::upload(home, request),
+        "answer" => preflight_upload_answer(home, request),
         _ => Err(OpError::new(
             "invalid_args",
-            "operation must be send, reply, or send_cross_group",
+            "operation must be send, reply, send_cross_group, or answer",
         )),
     }
+}
+
+/// A staged answer upload: the answer's own checks up to its write, then the
+/// recipient checks an ordinary reply's preflight makes. The staged files are
+/// not stored yet, so the reply is checked without them.
+fn preflight_upload_answer(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let (forwarded, service_reply) = match super::reply_requests::prepare_upload(home, request)? {
+        super::reply_requests::Prepared::Duplicate(event) => return preflight_duplicate(event),
+        super::reply_requests::Prepared::Ready {
+            forwarded,
+            service_reply,
+            ..
+        } => (forwarded, service_reply),
+    };
+    let group = load(home, &forwarded)?;
+    let authority_by = string_arg(&forwarded, "by").unwrap_or_else(|| "user".into());
+    let by = effective_message_author(home, &forwarded, &authority_by)?;
+    let mut data = upload_preflight_data(&forwarded);
+    message_validation::normalize(home, &group, &authority_by, &mut data)?;
+    super::messaging_recipients::normalize_chat_preflight_for_service_reply(
+        &group,
+        &by,
+        &mut data,
+        false,
+        service_reply,
+    )?;
+    object(json!({"ready":true}))
 }
 
 fn preflight_upload_send(home: &HomeLayout, request: &DaemonRequest) -> OpResult {

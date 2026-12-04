@@ -4,6 +4,7 @@ import { useStore } from "zustand";
 import { PendingSummaryContext } from "../../features/pendingReplies/context";
 import {
   matchesSubmittedAnswer,
+  matchesSubmittedFiles,
   pendingReplyView,
   recordedOption,
 } from "../../features/pendingReplies/model";
@@ -70,11 +71,11 @@ function ReplyEntry({
       ? (localOption ?? recordedOption(view.question, eventId, event.by ?? "", loadedReply))
       : null;
 
-  const send = async (answer: PendingReplyAnswer) => {
+  const send = async (answer: PendingReplyAnswer, files: readonly File[]) => {
     const previous = store.getState().entries[key]?.attempt;
     let attempt: ReturnType<ReturnType<PendingReplyStoreApi["getState"]>["begin"]>;
     try {
-      attempt = store.getState().begin(key, answer, newClientId, view.question);
+      attempt = store.getState().begin(key, answer, files, newClientId, view.question);
     } catch {
       store.getState().setError(key, "idUnavailable");
       return;
@@ -85,6 +86,7 @@ function ReplyEntry({
       eventId,
       attempt.clientId,
       attempt.answer,
+      attempt.files,
     ).catch(() => null);
     // The authenticated scope can disappear while the request is in flight.
     if (store.getState().entries[key]?.attempt?.clientId !== attempt.clientId) return;
@@ -100,7 +102,8 @@ function ReplyEntry({
       data.to.length === 1 &&
       data.to[0] === event.by &&
       data.client_id === attempt.clientId &&
-      matchesSubmittedAnswer(attempt.question, attempt.answer, result)
+      matchesSubmittedAnswer(attempt.question, attempt.answer, result) &&
+      matchesSubmittedFiles(attempt.files, result)
     ) {
       const groups = useGroupStore.getState();
       // A Group whose conversation this page has not read gets the answer from its first
@@ -144,8 +147,18 @@ function ReplyEntry({
       "requester_unknown",
       "unsupported_request_source",
       "question_unavailable",
+      // The requester is a session on another computer, which takes text only. It frees a first
+      // attempt; how the requester receives can change back, so it proves nothing about an
+      // earlier uncertain one.
+      "attachments_unsupported",
       "permission_denied",
       "idempotency_conflict",
+      // Refused before anything is written: a malformed or too large upload, or a file the
+      // Group does not hold. These free a first attempt; after an uncertain one an earlier
+      // upload may still be on its way to the write, so they prove nothing about it.
+      "invalid_request",
+      "attachment_too_large",
+      "invalid_attachments",
     ].includes(code);
     const uncertain = previous?.phase === "uncertain" ? !afterLookup : !definite;
     const error = uncertain
@@ -156,18 +169,21 @@ function ReplyEntry({
           ? "unavailable"
           : code === "unsupported_request_source"
             ? "unsupported"
-            : "rejected";
+            : code === "attachments_unsupported"
+              ? "textOnly"
+              : "rejected";
     store.getState().fail(key, attempt.clientId, error, uncertain);
     if (definite) summary?.refresh();
   };
   // A choice without a note stays the original answer, which every daemon accepts.
-  const submit = (answer: ReplyAnswer) =>
+  const submit = (answer: ReplyAnswer, files: readonly File[]) =>
     void send(
       answer.kind === "other"
         ? { v: 1, text: answer.text }
         : answer.note === undefined
           ? { v: 1, option_id: answer.id }
           : { v: 2, option_id: answer.id, note: answer.note },
+      files,
     );
   const closeRequest = async () => {
     const token = store.getState().beginClose(key);
@@ -213,6 +229,7 @@ function ReplyEntry({
     return null;
   return (
     <PendingReplyCard
+      groupId={groupId}
       question={entry.attempt ? entry.attempt.question : view.question}
       state={state}
       draft={entry.draft}
@@ -230,7 +247,7 @@ function ReplyEntry({
       onDraftChange={(draft) => store.getState().setDraft(key, draft)}
       onSubmit={submit}
       onRetry={() => {
-        if (entry.attempt) void send(entry.attempt.answer);
+        if (entry.attempt) void send(entry.attempt.answer, entry.attempt.files);
       }}
       onUseComposer={onUseComposer}
       onCloseRequest={canCloseRequest ? () => void closeRequest() : undefined}

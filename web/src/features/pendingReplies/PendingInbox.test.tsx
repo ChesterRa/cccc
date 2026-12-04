@@ -6,6 +6,8 @@ import { PendingSummaryContext } from "./context";
 import { PendingInbox } from "./PendingInbox";
 import { createPendingReplyStore, PendingReplyStoreContext, replyKey } from "./store";
 import type { Summary } from "./usePendingSummary";
+import { useAttachmentPreviewStore } from "../../stores/useAttachmentPreviewStore";
+import { useGroupStore } from "../../stores";
 import { useUIStore } from "../../stores/useUIStore";
 import type { GroupMeta, LedgerEvent } from "../../types";
 
@@ -214,7 +216,7 @@ it("says once when an answer is confirmed, and hands focus on when the card leav
 
   const key = replyKey("g_alpha", "a1");
   await act(async () => {
-    const attempt = store.getState().begin(key, { v: 1, text: "Yes" }, () => "client-1");
+    const attempt = store.getState().begin(key, { v: 1, text: "Yes" }, [], () => "client-1");
     store.getState().complete(key, attempt!.clientId);
   });
   expect(useUIStore.getState().notice?.message).toBe("pendingInboxAnswered:Alpha");
@@ -272,7 +274,7 @@ it("shows a failed read as read-only until a retry succeeds, and drops a refused
   // could not be confirmed.
   const key = replyKey("g_alpha", "a1");
   await act(async () => {
-    const attempt = store.getState().begin(key, { v: 1, text: "Yes" }, () => "client-1");
+    const attempt = store.getState().begin(key, { v: 1, text: "Yes" }, [], () => "client-1");
     store.getState().fail(key, attempt!.clientId, "sendUncertain", true);
   });
   expect(answerable()).toBe(true);
@@ -329,4 +331,51 @@ it("shows one line when no Group's count is known, or when the daemon lacks the 
   });
   expect(host.textContent).toContain("chat:pendingReply.daemonUnsupported");
   expect(mocks.page).not.toHaveBeenCalled();
+});
+
+it("opens a pasted picture from any Group's card in the list's own viewer", async () => {
+  // The list takes the place of the conversation and its viewer; a card from a Group other than
+  // the one last open still shows its waiting picture at full size.
+  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  Object.assign(URL, {
+    createObjectURL: (item: Blob) => `blob:${(item as File).name}`,
+    revokeObjectURL: () => {},
+  });
+  const selected = useGroupStore.getState().selectedGroupId;
+  useGroupStore.setState({ selectedGroupId: "g_alpha" });
+  try {
+    pages = { g_beta: page([["b1", "open"]], "g_beta") };
+    await render(
+      groups(["g_alpha", "Alpha"], ["g_beta", "Beta"]),
+      {
+        g_alpha: { state: "fresh", pending: 0, revision: "a" },
+        g_beta: { state: "fresh", pending: 1, revision: "b" },
+      },
+      { store: createPendingReplyStore() },
+    );
+    const box = host.querySelector('[data-pending-inbox-card="b1"] textarea')!;
+    const shot = new File(["png"], "shot.png", { type: "image/png" });
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", {
+      value: { items: [{ kind: "file", getAsFile: () => shot }], files: [] },
+    });
+    await act(async () => {
+      box.dispatchEvent(paste);
+    });
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(
+          '[data-pending-inbox-card="b1"] button[aria-label="shot.png"]',
+        )!
+        .click(),
+    );
+    expect(useAttachmentPreviewStore.getState().viewing).toMatchObject({ panelGroupId: "g_beta" });
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute("aria-label")).toBe("documentPreviewDialog");
+    expect(dialog?.querySelector('img[src="blob:shot.png"]')).not.toBeNull();
+  } finally {
+    Object.assign(URL, { createObjectURL: original.create, revokeObjectURL: original.revoke });
+    useAttachmentPreviewStore.setState({ sets: {}, viewing: null });
+    useGroupStore.setState({ selectedGroupId: selected });
+  }
 });

@@ -10,7 +10,12 @@ import {
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
-import { SendIcon } from "../Icons";
+import { AttachmentIcon, SendIcon } from "../Icons";
+import { ComposerFileTray } from "../../pages/chat/ComposerFileTray";
+import { formatAttachmentsTooLargeError, partitionAttachments } from "../../hooks/useDragDrop";
+import { draftMessageKey } from "../../stores/useAttachmentPreviewStore";
+import { useUIStore } from "../../stores/useUIStore";
+import { clipboardFileList } from "../../utils/clipboardFiles";
 import { LcdSpinner } from "../LcdSpinner";
 import { classNames } from "../../utils/classNames";
 import { PendingReplyEditingContext } from "./PendingReplyEditingContext";
@@ -26,6 +31,7 @@ import { isComposerSendKeystroke, useComposerSendKey } from "../../stores/compos
 
 /** A controlled draft survives a virtualized message row being unmounted. */
 export function PendingReplyCard({
+  groupId,
   question,
   state,
   readOnly,
@@ -47,6 +53,8 @@ export function PendingReplyCard({
   onUseComposer,
   onCloseRequest,
 }: {
+  /** The request's Group: pasted pictures open in its attachment viewer. */
+  groupId: string;
   question?: ReplyQuestion | null;
   state: ReplyState;
   readOnly?: boolean;
@@ -64,12 +72,13 @@ export function PendingReplyCard({
   quiet?: boolean;
   draft: ReplyDraft;
   onDraftChange: (draft: ReplyDraft) => void;
-  onSubmit: (answer: ReplyAnswer) => void;
+  onSubmit: (answer: ReplyAnswer, files: readonly File[]) => void;
   onRetry?: () => void;
   onUseComposer?: () => void;
   onCloseRequest?: () => void;
 }) {
   const sendKey = useComposerSendKey();
+  const showError = useUIStore((state) => state.showError);
   const { t } = useTranslation("chat");
   const groupName = useId();
   const textId = useId();
@@ -79,9 +88,10 @@ export function PendingReplyCard({
   const other = options.length === 0 || draft.selection?.kind === "other";
   const locked = !!sending || !!uncertain;
   const selectedId = draft.selection?.kind === "option" ? draft.selection.id : null;
+  const files = draft.files ?? [];
   // A chosen option may carry a note; its box opens on request, so a plain choice stays as
-  // compact as before.
-  const noteOpen = !other && selectedId !== null && !!draft.noteOpen;
+  // compact as before. Pasted files keep it open: files that go with the answer stay in view.
+  const noteOpen = !other && selectedId !== null && (!!draft.noteOpen || files.length > 0);
   const note = draft.note ?? "";
   const editorVisible = !readOnly && state === "pending" && (other || noteOpen) && !locked;
   const releaseEditor = useCallback(() => {
@@ -167,7 +177,7 @@ export function PendingReplyCard({
               )
             : t(`pendingReply.${statusLabel}`)}
         </p>
-        {showRetainedDraft && (draft.text || draft.selection) && (
+        {showRetainedDraft && (draft.text || draft.selection || files.length > 0) && (
           <div className="mt-2 whitespace-pre-wrap break-words text-[var(--color-text-primary)]">
             <span className="font-medium">{t("pendingReply.retainedDraft")}</span>
             {selectedId && (
@@ -182,6 +192,16 @@ export function PendingReplyCard({
               </p>
             )}
             {draft.text && <p>{draft.text}</p>}
+            {files.length > 0 && (
+              <ul className="mt-1 space-y-0.5">
+                {files.map((file, index) => (
+                  <li key={`${file.name}:${index}`} className="flex min-w-0 items-center gap-1">
+                    <AttachmentIcon size={12} className="shrink-0" />
+                    <span className="truncate">{file.name}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
         {state === "unsupported" && onUseComposer && (
@@ -227,7 +247,17 @@ export function PendingReplyCard({
         : { kind: "option", id: selectedId }
       : null;
   const send = () => {
-    if (answer && !locked && !checking) onSubmit(answer);
+    if (answer && !locked && !checking) onSubmit(answer, files);
+  };
+  // The same limit and message as the composer. Every pasted file is kept as its own: two files
+  // can share a name, size and time, and a duplicate the user sees can be removed.
+  const addFiles = (pasted: File[]) => {
+    const { accepted, rejected } = partitionAttachments(
+      pasted,
+      files.reduce((total, file) => total + file.size, 0),
+    );
+    if (rejected.length > 0) showError(formatAttachmentsTooLargeError(rejected));
+    if (accepted.length > 0) onDraftChange({ ...draft, files: [...files, ...accepted] });
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -385,6 +415,13 @@ export function PendingReplyCard({
           other ? { ...draft, text: event.target.value } : { ...draft, note: event.target.value },
         )
       }
+      onPaste={(event) => {
+        // A paste with files attaches them; text alone stays with the box as before.
+        const pasted = clipboardFileList(event.clipboardData);
+        if (pasted.length === 0) return;
+        event.preventDefault();
+        if (!locked) addFiles(pasted);
+      }}
       onKeyDown={(event) => {
         // The same send key as the composer: Ctrl+Enter or ⌘+Enter always sends, and a bare
         // Enter sends when the composer preference says so. While an input method is
@@ -414,6 +451,25 @@ export function PendingReplyCard({
       ) : null}
       {/* The action sits beside "Other" (above) or beside the answer box. */}
       {choices}
+      {(other || noteOpen) && (
+        <ComposerFileTray
+          groupId={groupId}
+          draftKey={draftMessageKey(textId)}
+          files={files}
+          onRemove={
+            locked
+              ? undefined
+              : (index) =>
+                  // The note box the files held open stays open with what was typed in it.
+                  onDraftChange({
+                    ...draft,
+                    files: files.filter((_, at) => at !== index),
+                    noteOpen: !!draft.noteOpen || noteOpen,
+                  })
+          }
+          removeLabel={(file) => t("removeAttachment", { name: file.name })}
+        />
+      )}
       {(other || noteOpen) && (
         <div className="lcd-ask-answer">
           <label htmlFor={textId} className="sr-only">

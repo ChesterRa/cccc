@@ -1,5 +1,6 @@
 import type { LedgerEvent, LedgerEventStatusPayload } from "../../types";
-import { apiJson } from "./base";
+import { apiForm, apiJson, type ApiResponse } from "./base";
+import { attachmentLimitError } from "./context";
 
 export type PendingReplyUnattended = {
   state: "fresh" | "unknown";
@@ -49,15 +50,32 @@ export function fetchPendingReplies(groupId: string, before?: string, init?: Req
   );
 }
 
-export function answerPendingReply(
+/**
+ * Records an answer. Files pasted with it go up in the same request and land in the same
+ * reply; without files the answer is sent as JSON, exactly as before.
+ */
+export async function answerPendingReply(
   groupId: string,
   eventId: string,
   clientId: string,
   answer: PendingReplyAnswer,
+  files: readonly File[] = [],
   init?: RequestInit,
-) {
-  return apiJson<{ event: LedgerEvent; duplicate?: boolean }>(
-    `/api/v1/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(eventId)}/reply-request/answer`,
-    { ...init, method: "POST", body: JSON.stringify({ client_id: clientId, answer }) },
-  );
+): Promise<ApiResponse<{ event: LedgerEvent; duplicate?: boolean }>> {
+  const base = `/api/v1/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(eventId)}/reply-request`;
+  if (files.length === 0) {
+    return apiJson<{ event: LedgerEvent; duplicate?: boolean }>(`${base}/answer`, {
+      ...init,
+      method: "POST",
+      body: JSON.stringify({ client_id: clientId, answer }),
+    });
+  }
+  // The same total as any message; checked first so a doomed upload never starts.
+  const tooLarge = attachmentLimitError(files);
+  if (tooLarge) return tooLarge;
+  const form = new FormData();
+  form.append("client_id", clientId);
+  form.append("answer", JSON.stringify(answer));
+  for (const file of files) form.append("files", file);
+  return apiForm<{ event: LedgerEvent; duplicate?: boolean }>(`${base}/answer_upload`, form, init);
 }

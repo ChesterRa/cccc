@@ -6,6 +6,8 @@ import type { ReplyDraft, StructuredQuestion } from "./types";
 type Attempt = {
   clientId: string;
   answer: PendingReplyAnswer;
+  /** Sent with the answer; a retry sends the same files under the same client id. */
+  files: readonly File[];
   question: StructuredQuestion | null;
   phase: "sending" | "uncertain";
 };
@@ -36,6 +38,7 @@ type PendingReplyStore = {
   begin: (
     key: string,
     answer: PendingReplyAnswer,
+    files: readonly File[],
     newId: () => string,
     question?: StructuredQuestion | null,
   ) => Attempt | null;
@@ -74,15 +77,20 @@ export function createPendingReplyStore(): PendingReplyStoreApi {
         if (current.attempt || current.closed || current.closingToken) return state;
         return { entries: { ...state.entries, [key]: { ...current, error } } };
       }),
-    begin: (key, answer, newId, question) => {
+    begin: (key, answer, files, newId, question) => {
       const current = get().entries[key] ?? EMPTY_REPLY_ENTRY;
       if (current.closed || current.closingToken) return null;
       if (current.attempt?.phase === "sending") return null;
-      if (current.attempt && JSON.stringify(current.attempt.answer) !== JSON.stringify(answer))
+      if (
+        current.attempt &&
+        (JSON.stringify(current.attempt.answer) !== JSON.stringify(answer) ||
+          current.attempt.files.length !== files.length ||
+          current.attempt.files.some((file, index) => file !== files[index]))
+      )
         return null;
       const attempt: Attempt = current.attempt
         ? { ...current.attempt, phase: "sending" }
-        : { clientId: newId(), answer, question: question ?? null, phase: "sending" };
+        : { clientId: newId(), answer, files, question: question ?? null, phase: "sending" };
       set((state) => ({
         entries: { ...state.entries, [key]: { ...current, attempt, error: null } },
       }));
@@ -110,7 +118,15 @@ export function createPendingReplyStore(): PendingReplyStoreApi {
         return {
           entries: {
             ...state.entries,
-            [key]: { ...current, attempt: null, error: null, closed: "answered", confirmed: true },
+            // The answer holds its files now; a pasted picture need not stay in memory.
+            [key]: {
+              ...current,
+              draft: { ...current.draft, files: undefined },
+              attempt: null,
+              error: null,
+              closed: "answered",
+              confirmed: true,
+            },
           },
         };
       }),

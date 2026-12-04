@@ -76,6 +76,7 @@ import { useComposerTextareaAutoResize } from "./useComposerTextareaAutoResize";
 import { mergeVoiceComposerDraftText } from "./voice-secretary/voiceComposerDraftRouting";
 import { useShortTouchViewport } from "../../hooks/useShortTouchViewport";
 import { CHET_SELECTOR } from "../../utils/chetIdentity";
+import { clipboardFiles } from "../../utils/clipboardFiles";
 import { messageModeForRecipients } from "../../stores/composerMessageMode";
 import {
   isComposerSendKeystroke,
@@ -587,44 +588,11 @@ export function ChatComposer({
   // Handle pasted files (clipboard items).
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     exitComposerHistory();
-    const dt = e.clipboardData;
-    if (!dt) return;
-
-    const files: File[] = [];
-    try {
-      const items = Array.from(dt.items || []);
-      for (const it of items) {
-        if (!it || it.kind !== "file") continue;
-        const f = it.getAsFile();
-        if (f) files.push(f);
-      }
-    } catch {
-      // ignore
-    }
-    if (files.length === 0) {
-      try {
-        files.push(...Array.from(dt.files || []));
-      } catch {
-        // ignore
-      }
-    }
-
+    const files = clipboardFiles(e.clipboardData);
     if (files.length === 0) return;
     if (!selectedGroupId) return;
-
-    // De-duplicate within a single paste.
-    const seen = new Set<string>();
-    const unique: File[] = [];
-    for (const f of files) {
-      const key = `${f.name}:${f.size}:${f.type}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      unique.push(f);
-    }
-    if (unique.length === 0) return;
-
     e.preventDefault();
-    appendComposerFiles(unique);
+    appendComposerFiles(files);
   };
 
   // Handle text changes.

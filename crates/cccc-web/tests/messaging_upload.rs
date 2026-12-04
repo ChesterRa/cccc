@@ -489,6 +489,215 @@ fn invalid_cross_group_multipart(
     multipart
 }
 
+#[tokio::test]
+async fn answer_upload_keeps_files_only_for_the_answer_it_writes() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+    let groups = GroupStore::new(home.clone()).expect("groups");
+    let group = groups.create("answer upload", "").expect("group");
+    let blobs_dir = groups
+        .group_dir(&group.group_id)
+        .expect("group directory")
+        .join("state/blobs");
+    let stored = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&blobs_dir)
+            .map(|entries| {
+                entries
+                    .map(|entry| {
+                        entry
+                            .expect("entry")
+                            .file_name()
+                            .to_string_lossy()
+                            .into_owned()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    };
+    let daemon_home = home.clone();
+    let daemon = tokio::spawn(async move { cccc_daemon::run(daemon_home).await });
+    wait_for_address(&home).await;
+    let daemon_call = |op: &str, args: Value| {
+        let home = home.clone();
+        let mut args = args.as_object().cloned().expect("args");
+        args.insert("group_id".into(), json!(group.group_id));
+        let op = op.to_owned();
+        async move {
+            cccc_client::DaemonClient::new(home)
+                .call(&DaemonRequest { v: 1, op, args })
+                .await
+                .expect("daemon call")
+        }
+    };
+    assert!(
+        daemon_call(
+            "actor_add",
+            json!({"actor_id":"lead","runtime":"custom","by":"user"})
+        )
+        .await
+        .ok
+    );
+    let asked = daemon_call(
+        "send",
+        json!({"by":"lead","to":["user"],"message_mode":"request_reply","text":"Which layout?",
+               "question":{"v":1,"prompt":"Which layout?","options":[{"label":"Wide"},{"label":"Narrow"}]}}),
+    )
+    .await;
+    assert!(asked.ok, "{:?}", asked.error);
+    let source = asked.result["event"]["id"]
+        .as_str()
+        .expect("source")
+        .to_owned();
+    let app = auth_support::authenticated_app(home.clone());
+    let url = format!(
+        "/api/v1/groups/{}/messages/{source}/reply-request/answer_upload",
+        group.group_id
+    );
+    let post = |content_type: String, body: Vec<u8>| {
+        let app = app.clone();
+        let url = url.clone();
+        async move {
+            let response = app
+                .oneshot(
+                    Request::post(url)
+                        .header(header::CONTENT_TYPE, content_type)
+                        .body(Body::from(body))
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            let status = response.status();
+            let bytes = response
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes();
+            let json: Value = serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                panic!(
+                    "expected JSON ({status}): {error}; {}",
+                    String::from_utf8_lossy(&bytes)
+                )
+            });
+            (status, json)
+        }
+    };
+    let boundary = "cccc-answer-upload";
+    let form = |fields: &[(&str, &str)], files: &[(&str, &[u8])]| {
+        let mut body = Vec::new();
+        for (name, value) in fields {
+            body.extend_from_slice(
+                format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
+                    .as_bytes(),
+            );
+        }
+        for (filename, bytes) in files {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{filename}\"\r\nContent-Type: image/png\r\n\r\n"
+                )
+                .as_bytes(),
+            );
+            body.extend_from_slice(bytes);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        body
+    };
+    let multipart = format!("multipart/form-data; boundary={boundary}");
+    let answer = r#"{"v":2,"option_id":"A","note":"See the picture."}"#;
+    let before = stored();
+
+    // Refused before the daemon sees it, each with a JSON error and no file kept.
+    let (status, json) = post("multipart/form-data".into(), form(&[], &[])).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{json}");
+    assert_eq!(json["error"]["code"], "invalid_request", "{json}");
+    let (_, json) = post(
+        multipart.clone(),
+        form(
+            &[
+                ("client_id", "upload"),
+                ("answer", answer),
+                ("text", "extra"),
+            ],
+            &[("shot.png", PNG)],
+        ),
+    )
+    .await;
+    assert_eq!(json["error"]["code"], "invalid_request", "{json}");
+    let (_, json) = post(
+        multipart.clone(),
+        form(
+            &[("client_id", "upload"), ("answer", "{not json")],
+            &[("shot.png", PNG)],
+        ),
+    )
+    .await;
+    assert_eq!(json["error"]["code"], "invalid_answer", "{json}");
+    assert_eq!(stored(), before);
+
+    // The answer and its file are one reply.
+    let (status, json) = post(
+        multipart.clone(),
+        form(
+            &[("client_id", "upload"), ("answer", answer)],
+            &[("shot.png", PNG)],
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let event = json["result"]["event"].clone();
+    assert_eq!(event["data"]["reply_to"], json!(source));
+    assert_eq!(event["data"]["answer"]["note"], "See the picture.");
+    let attachment = &event["data"]["attachments"][0];
+    assert_eq!(attachment["title"], "shot.png");
+    assert_eq!(attachment["bytes"], PNG.len());
+    let kept = stored();
+    assert_eq!(kept.len(), before.len() + 1);
+
+    // A replay returns that reply; other files or a closed request keep nothing new.
+    let (_, json) = post(
+        multipart.clone(),
+        form(
+            &[("client_id", "upload"), ("answer", answer)],
+            &[("shot.png", PNG)],
+        ),
+    )
+    .await;
+    assert_eq!(json["result"]["event"]["id"], event["id"], "{json}");
+    assert_eq!(json["result"]["duplicate"], true);
+    let (_, json) = post(
+        multipart.clone(),
+        form(
+            &[("client_id", "upload"), ("answer", answer)],
+            &[("shot.png", &b"other bytes"[..])],
+        ),
+    )
+    .await;
+    assert_eq!(json["error"]["code"], "idempotency_conflict", "{json}");
+    let (_, json) = post(
+        multipart.clone(),
+        form(
+            &[("client_id", "later"), ("answer", answer)],
+            &[("shot.png", &b"other bytes"[..])],
+        ),
+    )
+    .await;
+    assert_eq!(json["error"]["code"], "reply_request_closed", "{json}");
+    assert_eq!(stored(), kept);
+
+    let _ = cccc_client::DaemonClient::new(home)
+        .call(&DaemonRequest {
+            v: 1,
+            op: "shutdown".into(),
+            args: Map::new(),
+        })
+        .await;
+    daemon.await.expect("daemon task").expect("daemon");
+}
+
 async fn wait_for_address(home: &HomeLayout) {
     let path = home.daemon_dir().join("ccccd.addr.json");
     for _ in 0..100 {

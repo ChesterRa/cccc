@@ -10,6 +10,7 @@ import type {
   ReplyTarget,
   VoiceDocumentMessageRef,
 } from "../types";
+import { appendUniqueFiles } from "../utils/clipboardFiles";
 import { voiceDocumentRefMatchesDocument } from "../utils/voiceDocumentRefs";
 import {
   loadComposerMessageModePreference,
@@ -212,16 +213,7 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
 
   appendComposerFiles: (files) =>
     set((state) => {
-      const keyOf = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
-      const seen = new Set(state.composerFiles.map(keyOf));
-      const next = state.composerFiles.slice();
-      for (const f of files) {
-        const k = keyOf(f);
-        if (!seen.has(k)) {
-          seen.add(k);
-          next.push(f);
-        }
-      }
+      const next = appendUniqueFiles(state.composerFiles, files);
       return {
         composerFiles: next,
         retryCandidate: next.length === state.composerFiles.length ? state.retryCandidate : null,
