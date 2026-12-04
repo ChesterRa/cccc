@@ -93,11 +93,9 @@
     "loadFailed": "Couldn't load messages with attachments."
   },
   "filterWaitingForYou": "Waiting for you",
-  "filterWaitingForYouShort": "Waiting",
   "pendingReply": {
     "loadFailed": "Could not refresh waiting replies. Their status is unknown.",
     "daemonUnsupported": "The running CCCC daemon does not support Waiting for you; the versions may differ. Finish current work, then run cccc daemon stop on the CCCC host with the same CCCC_HOME and start CCCC again. Remote users should contact an administrator.",
-    "empty": "No matching requests are waiting for your reply.",
     "choose": "Choose an answer",
     "recommended": "Recommended",
     "reason": "Reason: {{reason}}",

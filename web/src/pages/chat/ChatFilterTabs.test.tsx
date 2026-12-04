@@ -2,69 +2,17 @@
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { pendingFilterIndicator } from "../../features/pendingReplies/indicator";
-import type { Summary } from "../../features/pendingReplies/usePendingSummary";
 import type { ChatFilter } from "../../stores/useUIStore";
 import { ChatFilterTabs } from "./ChatFilterTabs";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-function Fixture({
-  summary,
-  enabled = true,
-  pinned = { count: null },
-}: {
-  summary: Summary | undefined;
-  enabled?: boolean;
-  pinned?: { count: number | null } | null;
-}) {
+function Fixture({ pinned = { count: null } }: { pinned?: { count: number | null } | null }) {
   const [filter, setFilter] = useState<ChatFilter>("all");
   return (
-    <ChatFilterTabs
-      filter={filter}
-      onChange={setFilter}
-      waiting={enabled ? pendingFilterIndicator(summary, filter === "pending_user") : null}
-      pinned={pinned}
-      isSmallScreen={false}
-    />
+    <ChatFilterTabs filter={filter} onChange={setFilter} pinned={pinned} isSmallScreen={false} />
   );
 }
-
-it("shows waiting first when needed and retains the active view after the last answer", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  const render = (summary: Summary | undefined, enabled = true) =>
-    act(async () => root.render(<Fixture summary={summary} enabled={enabled} />));
-  const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button")];
-  try {
-    await render({ state: "fresh", pending: 0 });
-    expect(buttons().map((button) => button.textContent)).toEqual([
-      "filterAll",
-      "filterPinned",
-      "filterAttachments",
-      "filterUser",
-    ]);
-    await render({ state: "fresh", pending: 2 });
-    expect(buttons()[0].textContent).toBe("filterWaitingForYou2");
-    await act(async () => buttons()[0].click());
-    await render({ state: "fresh", pending: 0 });
-    expect(buttons()[0].textContent).toBe("filterWaitingForYou0");
-    expect(buttons()[0].getAttribute("aria-pressed")).toBe("true");
-    await act(async () => buttons()[1].click());
-    expect(buttons()[0].textContent).toBe("filterAll");
-    await render({ state: "stale", pending: 2 });
-    expect(buttons()[0].textContent).toBe("filterWaitingForYou~2");
-    await render(undefined);
-    expect(buttons()[0].textContent).toBe("filterWaitingForYou?");
-    await render(undefined, false);
-    expect(buttons()[0].textContent).toBe("filterAll");
-  } finally {
-    await act(async () => root.unmount());
-    host.remove();
-  }
-});
 
 it("offers Pinned after All with its count, and not where pins are unavailable", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,28 +20,15 @@ it("offers Pinned after All with its count, and not where pins are unavailable",
   document.body.append(host);
   const root = createRoot(host);
   const render = (pinned: { count: number | null } | null) =>
-    act(async () =>
-      root.render(<Fixture summary={{ state: "fresh", pending: 2 }} pinned={pinned} />),
-    );
+    act(async () => root.render(<Fixture pinned={pinned} />));
   const labels = () => [...host.querySelectorAll("button")].map((button) => button.textContent);
   try {
     await render({ count: 3 });
-    expect(labels()).toEqual([
-      "filterWaitingForYou2",
-      "filterAll",
-      "filterPinned3",
-      "filterAttachments",
-      "filterUser",
-    ]);
+    expect(labels()).toEqual(["filterAll", "filterPinned3", "filterAttachments", "filterUser"]);
     await render({ count: 0 });
-    expect(labels()[2]).toBe("filterPinned");
+    expect(labels()[1]).toBe("filterPinned");
     await render(null);
-    expect(labels()).toEqual([
-      "filterWaitingForYou2",
-      "filterAll",
-      "filterAttachments",
-      "filterUser",
-    ]);
+    expect(labels()).toEqual(["filterAll", "filterAttachments", "filterUser"]);
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -106,7 +41,7 @@ it("fades an edge that has more tabs past it", async () => {
   document.body.append(host);
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<Fixture summary={{ state: "fresh", pending: 2 }} />));
+    await act(async () => root.render(<Fixture />));
     const strip = host.firstElementChild as HTMLDivElement;
     expect(strip.dataset.moreAfter).toBeUndefined();
     // A phone shows 200 of the strip's 320 pixels.
@@ -147,7 +82,7 @@ it("brings a tab clear of the fade on keyboard focus, but not on a pointer's pre
     return selector === ":focus-visible" ? keyboard : matches.call(this, selector);
   });
   try {
-    await act(async () => root.render(<Fixture summary={{ state: "fresh", pending: 2 }} />));
+    await act(async () => root.render(<Fixture />));
     const tabs = host.firstElementChild as HTMLDivElement;
     Object.defineProperty(tabs, "clientWidth", { configurable: true, value: 200 });
     tabs.getBoundingClientRect = () => ({ left: 0, right: 200 }) as DOMRect;
@@ -166,38 +101,6 @@ it("brings a tab clear of the fade on keyboard focus, but not on a pointer's pre
     expect(tabs.scrollLeft).toBeGreaterThan(0);
   } finally {
     vi.restoreAllMocks();
-    await act(async () => root.unmount());
-    host.remove();
-  }
-});
-
-it("names Waiting for you briefly on a phone, in full for screen readers", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  const render = (isSmallScreen: boolean) =>
-    act(async () =>
-      root.render(
-        <ChatFilterTabs
-          filter="all"
-          onChange={() => {}}
-          waiting={pendingFilterIndicator({ state: "fresh", pending: 1 }, false)}
-          pinned={null}
-          isSmallScreen={isSmallScreen}
-        />,
-      ),
-    );
-  try {
-    await render(true);
-    const waiting = host.querySelector("button")!;
-    expect(waiting.querySelector('[aria-hidden="true"]')?.textContent).toBe(
-      "filterWaitingForYouShort",
-    );
-    expect(waiting.querySelector(".sr-only")?.textContent).toBe("filterWaitingForYou");
-    await render(false);
-    expect(host.querySelector("button")!.textContent).toBe("filterWaitingForYou1");
-  } finally {
     await act(async () => root.unmount());
     host.remove();
   }

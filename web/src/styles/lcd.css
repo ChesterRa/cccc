@@ -2558,6 +2558,16 @@
   background: var(--lcd-sel-soft);
 }
 
+/* The radio's ring is a mask, which also hides the radio's own focus outline, so the
+   row carries the focus mark, drawn inside its edge like a tab's. */
+:root[data-ui-style="lcd"]
+  [data-pending-reply]
+  fieldset
+  label:has(input[type="radio"]:focus-visible) {
+  outline: 2px solid var(--lcd-ink);
+  outline-offset: -2px;
+}
+
 /* Single choice is a pixel ring, so it never reads as a checkbox; the chosen one
    gets a solid centre. Drawn on a 7-cell grid at 2px a cell, crisp at 1x and 2x. */
 :root[data-ui-style="lcd"] [data-pending-reply] input[type="radio"] {

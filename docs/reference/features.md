@@ -102,12 +102,11 @@ an option or writes their own answer in place, under the message.
   reported like any delivery. A paused or stopped Group records answers
   without delivering them, and answering neither resumes the Group nor
   re-enables a disabled Actor.
-- In the Web UI, while requests to the user are open in a Group, a Waiting
-  for you filter appears first on its messages page with their number and
-  lists all of them; it stays while it is being viewed. The sidebar
-  shows each Group's count, including stopped and archived Groups. A browser
-  can turn the counts and the Waiting for you filter off under Appearance →
-  ‘Waiting for you’ indicators; the requests then read as ordinary messages,
+- In the Web UI, **Waiting for you** at the top of the Group list shows open
+  requests by Group. Answer there or open the request in its conversation.
+  The sidebar shows each Group's count, including stopped and archived Groups.
+  A browser can hide the list entry and counts under Appearance →
+  ‘Waiting for you’ indicators. The requests then read as ordinary messages,
   and only a request that asks a question, or an answer still being sent,
   keeps its answer form.
   In the terminal interface, a Group's page has a Waiting for you row. A count that
@@ -528,7 +527,7 @@ cccc_automation(action=run_now, rule_id=..., expected_version=...)
 ### Views and Layout
 
 - **Messages** and **Terminals** views in the Group header (Terminals shows up to four agents per page with direct keyboard input and explicit single-writer control)
-- **Waiting for you**, **All**, **Pinned**, and **User-related** message tabs
+- **All**, **Pinned**, **Attachments**, and **User-related** message tabs
 - **Chet** global assistant dock below the Group list (with optional Voice and experimental Unattended mode)
 - Mobile responsive layout with touch-friendly menus
 

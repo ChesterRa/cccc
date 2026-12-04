@@ -3,16 +3,14 @@ import type { ChatFilter } from "../../stores/useUIStore";
 import type { ChatMessageData, LedgerEvent } from "../../types";
 
 /** Which optional filter tabs this view offers. */
-export type OfferedChatFilters = { waiting: boolean; pinned: boolean; attachments: boolean };
+export type OfferedChatFilters = { pinned: boolean; attachments: boolean };
 
 /**
  * The filter a Group's messages show under. A stored filter whose tab is not offered shows
- * every message: Waiting for you in a read-only exhibit or while its prompts are off, Pinned
- * in an exhibit or where the daemon keeps no pins, and Attachments in an exhibit, which shows
- * no filter tabs to leave it by.
+ * every message: Pinned in an exhibit or where the daemon keeps no pins, and Attachments in an
+ * exhibit, which shows no filter tabs to leave it by.
  */
 export function shownChatFilter(stored: ChatFilter, offered: OfferedChatFilters): ChatFilter {
-  if (stored === "pending_user" && !offered.waiting) return "all";
   if (stored === "pinned" && !offered.pinned) return "all";
   if (stored === "attachments" && !offered.attachments) return "all";
   return stored;
@@ -25,15 +23,6 @@ export function matchesChatFilters(
 ) {
   if (senders.length > 0 && !senders.includes(event.by ?? "")) return false;
   const data = event.data as ChatMessageData;
-  if (kind === "pending_user") {
-    const obligation = event._obligation_status?.user;
-    return (
-      !!event._user_request &&
-      obligation?.reply_requested === true &&
-      obligation.replied === false &&
-      obligation.cancelled === false
-    );
-  }
   if (kind === "pinned") {
     const groupId = String(event.group_id || "");
     return !!event.id && !!usePinStore.getState().groups[groupId]?.pinned[event.id];

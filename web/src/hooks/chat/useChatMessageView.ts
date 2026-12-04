@@ -24,7 +24,6 @@ import { resolveChatListHistoryState } from "./chatListHistoryState";
 import { resolveInitialChatScroll } from "./chatScrollFocus";
 import { matchesChatFilters } from "./chatMessageFilters";
 import { useChatSenderHistory } from "./useChatSenderHistory";
-import { usePendingPages } from "../../features/pendingReplies/usePendingPages";
 import { collectTaskConversation } from "../../features/taskView/taskConversationModel";
 import { useTaskConversation } from "../../features/taskView/useTaskConversation";
 import { usePinnedMessages } from "../../features/pins/usePinnedMessages";
@@ -68,19 +67,15 @@ export function useChatMessageView(input: {
   // A task's conversation takes the place of the filters while it is open.
   const taskId = inChatWindow ? "" : String(input.taskId || "").trim();
   const task = useTaskConversation(input.selectedGroupId, taskId);
-  const pending = usePendingPages(
-    input.selectedGroupId,
-    input.chatFilter === "pending_user" && !inChatWindow && !taskId,
-  );
   const pinned = usePinnedMessages(
     input.selectedGroupId,
     input.chatFilter === "pinned" && !inChatWindow && !taskId,
   );
   // Attachments lists its own rows, read from the server, in place of the conversation list.
   const attachmentsActive = input.chatFilter === "attachments" && !inChatWindow && !taskId;
-  // Waiting for you, Pinned and Attachments are server projections; they filter by sender
+  // Pinned, Attachments and task conversations are server projections; they filter by sender
   // themselves.
-  const projection = pending.active || pinned.active || task.active || attachmentsActive;
+  const projection = pinned.active || task.active || attachmentsActive;
   const senderHistory = useChatSenderHistory(
     input.selectedGroupId,
     projection ? EMPTY_SENDERS : senders,
@@ -162,8 +157,7 @@ export function useChatMessageView(input: {
       .filter(shouldShowInConversation)
       .map(toVisibleConversationEvent);
   }, [inChatWindow, input.chatWindow, liveChatMessages]);
-  // Pending requests and pins are server projections over the complete ledger, not the
-  // locally loaded tail. Keep closed or unpinned rows until the user leaves the view.
+  // Pins are read over the complete ledger. Keep unpinned rows until the user leaves the view.
   // The task's messages come from the server search over the whole history and from the
   // loaded conversation, so one sent or received while the view is open joins it at once.
   const taskConversation = useMemo(
@@ -172,19 +166,10 @@ export function useChatMessageView(input: {
   );
   const displayedMessages = useMemo(() => {
     if (taskConversation) return taskConversation.events.map(toVisibleConversationEvent);
-    const projected = pending.active ? pending.events : pinned.active ? pinned.events : null;
-    return projected
-      ? projected.filter((event) => !senders.length || senders.includes(event.by ?? ""))
+    return pinned.active
+      ? pinned.events.filter((event) => !senders.length || senders.includes(event.by ?? ""))
       : chatMessages;
-  }, [
-    taskConversation,
-    pending.active,
-    pending.events,
-    pinned.active,
-    pinned.events,
-    senders,
-    chatMessages,
-  ]);
+  }, [taskConversation, pinned.active, pinned.events, senders, chatMessages]);
 
   const hasAnyChatMessages = useMemo(
     () =>
@@ -229,19 +214,11 @@ export function useChatMessageView(input: {
   });
   const effectiveIsLoadingHistory = task.active
     ? task.loading
-    : pending.active
-      ? pending.loading
-      : pinned.active
-        ? pinned.loading
-        : historyState.isLoadingHistory;
+    : pinned.active
+      ? pinned.loading
+      : historyState.isLoadingHistory;
   // All pins arrive in one read.
-  const effectiveHasMoreHistory = task.active
-    ? false
-    : pending.active
-      ? pending.hasMore
-      : pinned.active
-        ? false
-        : historyState.hasMoreHistory;
+  const effectiveHasMoreHistory = !task.active && !pinned.active && historyState.hasMoreHistory;
   const hydratedDoc =
     !!input.groupDoc &&
     input.groupDoc.group_id === input.selectedGroupId &&
@@ -258,24 +235,20 @@ export function useChatMessageView(input: {
         ? !task.loaded && !task.error
           ? "hydrating"
           : "filtered_empty"
-        : pending.active
-          ? !pending.loaded && !pending.error
+        : pinned.active
+          ? !pinned.loaded && !pinned.error
             ? "hydrating"
             : "filtered_empty"
-          : pinned.active
-            ? !pinned.loaded && !pinned.error
-              ? "hydrating"
-              : "filtered_empty"
-            : !input.selectedGroupId
-              ? "business_empty"
-              : historyState.isFilteredEmpty
-                ? "filtered_empty"
-                : effectiveIsLoadingHistory ||
-                    effectiveHasMoreHistory ||
-                    !hydratedDoc ||
-                    (input.needsActors && !settledActors)
-                  ? "hydrating"
-                  : "business_empty";
+          : !input.selectedGroupId
+            ? "business_empty"
+            : historyState.isFilteredEmpty
+              ? "filtered_empty"
+              : effectiveIsLoadingHistory ||
+                  effectiveHasMoreHistory ||
+                  !hydratedDoc ||
+                  (input.needsActors && !settledActors)
+                ? "hydrating"
+                : "business_empty";
 
   const centerEventId = inChatWindow ? input.chatWindow?.centerEventId : undefined;
   return {
@@ -313,18 +286,11 @@ export function useChatMessageView(input: {
     chatEmptyState: emptyState,
     senderHistoryError: senders.length === 0 ? "" : senderHistory.error,
     loadSenderHistory: senderHistory.loadMore,
-    pendingActive: pending.active,
-    // The projection itself read cleanly and holds no rows, whatever the sender filter shows.
-    pendingEmpty: pending.active && pending.loaded && !pending.error && pending.events.length === 0,
     pinnedActive: pinned.active,
     attachmentsActive,
     pinnedError: pinned.active && pinned.error,
     pinnedUnavailable: pinned.active ? pinned.unavailable : EMPTY_IDS,
     retryPinned: pinned.refresh,
-    pendingPageError: pending.active && pending.error,
-    pendingDaemonUnsupported: pending.active && pending.error && pending.daemonUnsupported,
-    loadPendingPage: pending.loadMore,
-    retryPendingPage: pending.refresh,
     taskViewActive: task.active,
     taskViewLoading: task.active && task.loading,
     taskViewError: task.active && task.error,

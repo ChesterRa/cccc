@@ -11,9 +11,6 @@ import { useChatTab } from "./useChatTab";
 import { ChatSenderFilter } from "../pages/chat/ChatSenderFilter";
 import * as composerSendPlan from "./composerSendPlan";
 import { useAppGroupLifecycle } from "./useAppGroupLifecycle";
-import { PendingSummaryContext } from "../features/pendingReplies/context";
-import type { Summary } from "../features/pendingReplies/usePendingSummary";
-import { fetchPendingReplies } from "../services/api/pendingReplies";
 
 vi.mock("../services/api", () => ({
   sendMessage: vi.fn(),
@@ -21,16 +18,12 @@ vi.mock("../services/api", () => ({
   searchChatMessages: vi.fn(),
   fetchMessageWindow: vi.fn(),
 }));
-// The Waiting for you view reads its own pages; tests give them, without the network.
-vi.mock("../services/api/pendingReplies", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../services/api/pendingReplies")>()),
-  fetchPendingReplies: vi.fn(),
-}));
 vi.mock("./useSlashCommandState", () => ({
   useSlashCommandState: () => ({ items: [], loading: false }),
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
 const actors = [
   { id: "leader", title: "Coordinator", runtime: "custom", role: "foreman", enabled: false },
 ] as Actor[];
@@ -78,7 +71,6 @@ function Harness() {
 }
 beforeEach(async () => {
   vi.resetAllMocks();
-  vi.mocked(fetchPendingReplies).mockReturnValue(new Promise<never>(() => {}));
   useComposerStore.setState({ ...useComposerStore.getInitialState() });
   useGroupStore.setState({
     selectedGroupId: "a",
@@ -368,134 +360,4 @@ it("renders the filtered conversation in ledger order despite clock rollback", a
   });
   await act(async () => chat.setChatSenderFilter(["leader"]));
   expect(chat.chatMessages.map((event) => event.id)).toEqual(["2", "3"]);
-});
-
-it("drops a stored Waiting for you filter while those prompts are off", async () => {
-  const summaries = { a: { state: "fresh" as const, pending: 1 } };
-  const withPending = (
-    <PendingSummaryContext.Provider value={{ summaries, refresh: noop }}>
-      <Harness />
-    </PendingSummaryContext.Provider>
-  );
-  await act(async () => useUIStore.getState().setChatFilter("a", "pending_user"));
-  await act(async () => root.render(withPending));
-  expect(chat.chatFilter).toBe("pending_user");
-
-  // Its tab is gone, so the filter must not keep hiding ordinary messages.
-  await act(async () => useUIStore.getState().setShowPendingPrompts(false));
-  expect(chat.chatFilter).toBe("all");
-  expect(getChatSession("a", useUIStore.getState().chatSessions).chatFilter).toBe("pending_user");
-
-  // Nor what the user sends: no notice that the sent message is hidden by the filter.
-  vi.mocked(api.sendMessage).mockResolvedValue({
-    ok: true,
-    result: { event: message("3", "user") },
-  });
-  await act(async () => useComposerStore.getState().setComposerText("hello"));
-  await act(async () => {
-    await chat.sendMessage();
-  });
-  expect(api.sendMessage).toHaveBeenCalledOnce();
-  expect(useUIStore.getState().notice?.message).not.toBe("sentOutsideChatFilter");
-
-  await act(async () => useUIStore.getState().setShowPendingPrompts(true));
-  expect(chat.chatFilter).toBe("pending_user");
-  localStorage.removeItem("cccc-pending-prompts");
-});
-
-const pendingPage = (events: LedgerEvent[]) =>
-  vi
-    .mocked(fetchPendingReplies)
-    .mockResolvedValue({
-      ok: true,
-      result: { events, statuses: {}, total: events.length, has_more: false },
-    });
-
-it("returns to All when Waiting for you opens empty with nothing waiting", async () => {
-  let summaries: Record<string, Summary> = { a: { state: "fresh", pending: 0 } };
-  const render = () =>
-    act(async () =>
-      root.render(
-        <PendingSummaryContext.Provider value={{ summaries, refresh: noop }}>
-          <Harness />
-        </PendingSummaryContext.Provider>,
-      ),
-    );
-  // A page that failed is not an empty one: the view stays with its retry.
-  vi.mocked(fetchPendingReplies).mockResolvedValue({
-    ok: false,
-    error: { code: "unavailable", message: "failed", httpStatus: 503 },
-  });
-  await act(async () => useUIStore.getState().setChatFilter("a", "pending_user"));
-  await render();
-  expect(chat.chatFilter).toBe("pending_user");
-  expect(chat.pendingPageError).toBe(true);
-
-  // A count that is unknown or may be out of date can still hide a request.
-  pendingPage([]);
-  summaries = { a: { state: "stale", pending: 0 } };
-  await render();
-  await act(async () => useGroupStore.getState().setSelectedGroupId("b"));
-  await act(async () => useGroupStore.getState().setSelectedGroupId("a"));
-  expect(chat.chatFilter).toBe("pending_user");
-  expect(chat.pendingPageError).toBe(false);
-  expect(chat.chatMessages).toEqual([]);
-
-  // Known to be zero with nothing to show: the Group returns to All and remembers it.
-  summaries = { a: { state: "fresh", pending: 0 } };
-  await render();
-  expect(chat.chatFilter).toBe("all");
-  expect(getChatSession("a", useUIStore.getState().chatSessions).chatFilter).toBe("all");
-
-  // A request that arrives later shows its count without switching the view.
-  summaries = { a: { state: "fresh", pending: 1 } };
-  await render();
-  expect(chat.chatFilter).toBe("all");
-});
-
-it("keeps the rows a visit shows, and recounts at once after a send from them", async () => {
-  const refresh = vi.fn();
-  let summaries: Record<string, Summary> = { a: { state: "fresh", pending: 1 } };
-  const render = () =>
-    act(async () =>
-      root.render(
-        <PendingSummaryContext.Provider value={{ summaries, refresh }}>
-          <Harness />
-        </PendingSummaryContext.Provider>,
-      ),
-    );
-  pendingPage([message("4", "leader")]);
-  await act(async () => useUIStore.getState().setChatFilter("a", "pending_user"));
-  await render();
-  expect(chat.chatMessages.map((event) => event.id)).toEqual(["4"]);
-
-  vi.mocked(api.sendMessage).mockResolvedValue({
-    ok: true,
-    result: { event: message("5", "user") },
-  });
-  await act(async () => useComposerStore.getState().setComposerText("answer"));
-  await act(async () => {
-    await chat.sendMessage();
-  });
-  expect(refresh).toHaveBeenCalledOnce();
-  const notice = useUIStore.getState().notice;
-  expect(notice?.message).toBe("sentOutsideChatFilter");
-
-  // That was the last request, but the row it answered stays in the visit, with the notice,
-  // also while a sender filter hides it.
-  await act(async () => chat.setChatSenderFilter(["worker"]));
-  expect(chat.chatMessages).toEqual([]);
-  summaries = { a: { state: "fresh", pending: 0 } };
-  await render();
-  expect(chat.chatFilter).toBe("pending_user");
-  await act(async () => chat.setChatSenderFilter([]));
-  expect(chat.chatMessages.map((event) => event.id)).toEqual(["4"]);
-  expect(useUIStore.getState().notice).toBe(notice);
-
-  // Elsewhere the notice still leads back; once All shows the message, it no longer holds.
-  await act(async () => useGroupStore.getState().setSelectedGroupId("b"));
-  expect(useUIStore.getState().notice).toBe(notice);
-  await act(async () => useGroupStore.getState().setSelectedGroupId("a"));
-  await act(async () => chat.setChatFilter("all"));
-  expect(useUIStore.getState().notice).toBeNull();
 });

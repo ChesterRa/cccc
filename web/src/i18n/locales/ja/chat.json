@@ -89,11 +89,9 @@
     "loadFailed": "添付ファイル付きのメッセージを読み込めませんでした。"
   },
   "filterWaitingForYou": "あなたの回答待ち",
-  "filterWaitingForYouShort": "回答待ち",
   "pendingReply": {
     "loadFailed": "回答待ちを更新できません。現在の状態は不明です。",
     "daemonUnsupported": "実行中の CCCC daemon は回答待ちに対応していません。バージョンが異なる可能性があります。作業を終え、CCCC を実行しているマシンで同じ CCCC_HOME を使って cccc daemon stop を実行し、CCCC を再起動してください。リモートユーザーは管理者に連絡してください。",
-    "empty": "条件に一致する回答待ちはありません。",
     "choose": "回答を選択",
     "recommended": "おすすめ",
     "reason": "おすすめの理由：{{reason}}",

@@ -13,7 +13,6 @@ import { sentMessageShowsInTaskView } from "../features/taskView/taskSendVisibil
 import { useTaskViewPrefill } from "../features/taskView/useTaskViewPrefill";
 import { groupMessagesVisible } from "../stores/useUIStore";
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useVisiblePendingSummary } from "../features/pendingReplies/useVisiblePendingSummary";
 import { useTranslation } from "react-i18next";
 import {
   useGroupStore,
@@ -224,19 +223,11 @@ export function useChatTab({
     chatUnreadCount,
     scrollSnapshot,
   } = chatSession;
-  const pendingContext = useVisiblePendingSummary();
-  const showPendingPrompts = useUIStore((state) => state.showPendingPrompts);
-  const waitingTabOffered = !!pendingContext;
-  const waitingSummary = pendingContext?.summaries[selectedGroupId];
-  // Only a fresh zero says nothing waits here; an unknown or stale count may still hide one.
-  const nothingWaiting = waitingSummary?.state === "fresh" && waitingSummary.pending === 0;
-  const refreshPending = pendingContext?.refresh;
   // Pinned is the user's: an exhibit never reads or offers it. ChatTab reads the pins.
   const webReadOnly = useUIStore((state) => state.webReadOnly);
   const pinsUnsupported = usePinStore((state) => !!state.groups[selectedGroupId]?.unsupported);
   const pinnedTabOffered = !webReadOnly && !pinsUnsupported;
   const chatFilter = shownChatFilter(storedChatFilter, {
-    waiting: waitingTabOffered && showPendingPrompts,
     pinned: pinnedTabOffered,
     attachments: !webReadOnly,
   });
@@ -588,12 +579,6 @@ export function useChatTab({
     chatEmptyState,
     senderHistoryError,
     loadSenderHistory,
-    pendingPageError,
-    pendingDaemonUnsupported,
-    loadPendingPage,
-    retryPendingPage,
-    pendingActive,
-    pendingEmpty,
     pinnedActive,
     attachmentsActive,
     pinnedError,
@@ -643,14 +628,6 @@ export function useChatTab({
       ui.dismissNotice();
     }
   }, [chatFilter, chatMessages, selectedGroupId, senders, taskViewActive]);
-  // Waiting for you opens empty once nothing waits, for example on returning to the Group after
-  // answering. A known zero then returns the Group to All and remembers it, so a later request
-  // shows its count without switching. Rows this visit already holds, answered or withdrawn,
-  // keep the view even when a sender filter hides them, together with any unsent answer in
-  // them, and so does a page that failed.
-  useLayoutEffect(() => {
-    if (selectedGroupId && pendingEmpty && nothingWaiting) setChatFilter(selectedGroupId, "all");
-  }, [nothingWaiting, pendingEmpty, selectedGroupId, setChatFilter]);
 
   const shouldFollowCurrentSend = useCallback(
     () =>
@@ -883,7 +860,6 @@ export function useChatTab({
     const ui = useUIStore.getState();
     const session = getChatSession(selectedGroupId, ui.chatSessions);
     const shown = shownChatFilter(session.chatFilter, {
-      waiting: waitingTabOffered && ui.showPendingPrompts,
       pinned: pinnedTabOffered,
       attachments: !webReadOnly,
     });
@@ -918,15 +894,7 @@ export function useChatTab({
       requestId: ++nextLiveJumpIdRef.current,
       filter: inPlace ? shown : "all",
     });
-  }, [
-    chatWindowPending,
-    closeChatWindow,
-    events,
-    pinnedTabOffered,
-    selectedGroupId,
-    waitingTabOffered,
-    webReadOnly,
-  ]);
+  }, [chatWindowPending, closeChatWindow, events, pinnedTabOffered, selectedGroupId, webReadOnly]);
 
   const handleContextReady = useCallback(() => {
     if (!chatWindow || !selectedGroupId || !contextCenterInLive) return;
@@ -951,7 +919,6 @@ export function useChatTab({
       !bucket.hasLoadedTail ||
       getTaskView(selectedGroupId) ||
       shownChatFilter(session.chatFilter, {
-        waiting: waitingTabOffered && ui.showPendingPrompts,
         pinned: pinnedTabOffered,
         attachments: !webReadOnly,
       }) !== "all" ||
@@ -990,7 +957,6 @@ export function useChatTab({
     selectedGroupId,
     pinnedTabOffered,
     webReadOnly,
-    waitingTabOffered,
   ]);
   // A message still on its way owns the next landing; the window on screen stays as it is.
   const onContextReady =
@@ -1120,7 +1086,6 @@ export function useChatTab({
         !bucket.hasLoadedTail ||
         getTaskView(selectedGroupId) ||
         shownChatFilter(session.chatFilter, {
-          waiting: waitingTabOffered && ui.showPendingPrompts,
           pinned: pinnedTabOffered,
           attachments: !webReadOnly,
         }) !== "all" ||
@@ -1165,7 +1130,6 @@ export function useChatTab({
       selectedGroupId,
       pinnedTabOffered,
       webReadOnly,
-      waitingTabOffered,
     ],
   );
   const onReachedContextEnd =
@@ -1518,12 +1482,9 @@ export function useChatTab({
       const ui = useUIStore.getState();
       const currentSession = getChatSession(selectedGroupId, ui.chatSessions);
       const currentFilter = shownChatFilter(currentSession.chatFilter, {
-        waiting: waitingTabOffered && ui.showPendingPrompts,
         pinned: pinnedTabOffered,
         attachments: !webReadOnly,
       });
-      // A reply may have answered the last request, so recount now rather than at the next poll.
-      if (currentFilter === "pending_user") refreshPending?.();
       const taskViewNow = getDisplayedTaskView(selectedGroupId);
       if (
         sourceEvent?.id &&
@@ -1599,8 +1560,6 @@ export function useChatTab({
     chatViewKey,
     pinnedTabOffered,
     webReadOnly,
-    waitingTabOffered,
-    refreshPending,
   ]);
 
   // ============ Return ============
@@ -1617,10 +1576,6 @@ export function useChatTab({
     setChatSenderFilter: updateChatSenderFilter,
     senderHistoryError,
     retrySenderHistory: loadSenderHistory,
-    pendingPageError,
-    pendingDaemonUnsupported,
-    retryPendingPage,
-    pendingActive,
     pinnedActive,
     attachmentsActive,
     // The loaded conversation, from which the Attachments list takes messages as they arrive.
@@ -1651,15 +1606,12 @@ export function useChatTab({
     inChatWindow,
     isLoadingHistory: effectiveIsLoadingHistory,
     hasMoreHistory: effectiveHasMoreHistory,
-    loadMoreHistory: taskViewActive
-      ? undefined
-      : pendingActive
-        ? loadPendingPage
-        : inChatWindow || pinnedActive || attachmentsActive
-          ? undefined
-          : senders.length > 0
-            ? loadSenderHistory
-            : loadCurrentGroupHistory,
+    loadMoreHistory:
+      taskViewActive || inChatWindow || pinnedActive || attachmentsActive
+        ? undefined
+        : senders.length > 0
+          ? loadSenderHistory
+          : loadCurrentGroupHistory,
     chatEmptyState,
 
     // UI state

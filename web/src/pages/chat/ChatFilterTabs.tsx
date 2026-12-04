@@ -1,7 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PendingIndicatorText } from "../../features/pendingReplies/PendingIndicator";
-import type { PendingIndicator } from "../../features/pendingReplies/indicator";
 import type { ChatFilter } from "../../stores/useUIStore";
 import { classNames } from "../../utils/classNames";
 
@@ -12,13 +10,11 @@ const SLACK_PX = 4;
 export function ChatFilterTabs({
   filter,
   onChange,
-  waiting,
   pinned,
   isSmallScreen,
 }: {
   filter: ChatFilter;
   onChange: (filter: ChatFilter) => void;
-  waiting: PendingIndicator | null;
   /** Pinned is offered with its count, which is null until it is known; null hides the tab. */
   pinned: { count: number | null } | null;
   isSmallScreen: boolean;
@@ -31,7 +27,6 @@ export function ChatFilterTabs({
   if (pinned) options.push(["pinned", t("filterPinned")]);
   options.push(["attachments", t("filterAttachments")]);
   options.push(["user", t("filterUser")]);
-  if (waiting) options.unshift(["pending_user", t("filterWaitingForYou")]);
   const shown = options.map(([key]) => key).join(" ");
   // On a narrow screen the tabs scroll sideways without a scrollbar; an edge with more tabs
   // past it fades out, so a tab out of view, such as Pinned, can still be found.
@@ -67,7 +62,7 @@ export function ChatFilterTabs({
     observer.observe(tabs);
     observer.observe(active);
     return () => observer.disconnect();
-  }, [filter, isSmallScreen, waiting?.text]);
+  }, [filter, isSmallScreen, shown]);
   return (
     <div
       ref={tabsRef}
@@ -97,16 +92,7 @@ export function ChatFilterTabs({
           }}
           aria-pressed={filter === key}
         >
-          {key === "pending_user" && isSmallScreen ? (
-            // A phone shows the short name, which leaves room for the tabs after it.
-            <>
-              <span aria-hidden="true">{t("filterWaitingForYouShort")}</span>
-              <span className="sr-only">{label}</span>
-            </>
-          ) : (
-            <span>{label}</span>
-          )}
-          {key === "pending_user" && waiting ? <PendingIndicatorText indicator={waiting} /> : null}
+          <span>{label}</span>
           {key === "pinned" && pinned?.count ? (
             <span className="tabular-nums text-[var(--color-text-secondary)]" data-pinned-count>
               {pinned.count}

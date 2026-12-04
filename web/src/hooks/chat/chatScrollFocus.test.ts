@@ -86,8 +86,8 @@ describe("resolveInitialChatScroll", () => {
   });
 
   it("keeps only the message itself in an exact-only view", () => {
-    expect(open("g:live:pending_user:[]", ["c", "f"], saved, true)).toEqual({});
-    expect(open("g:live:pending_user:[]", ["d", "f"], saved, true)).toEqual({
+    expect(open("g:live:pinned:[]", ["c", "f"], saved, true)).toEqual({});
+    expect(open("g:live:pinned:[]", ["d", "f"], saved, true)).toEqual({
       anchorId: "d",
       anchorOffsetPx: 40,
     });
@@ -122,7 +122,7 @@ describe("resolveInitialChatScroll", () => {
         anchorId: "f",
         anchorOffsetPx: -240,
       });
-      expect(open("g:live:pending_user:[]", ["c", "f"], onScreen, true)).toEqual({
+      expect(open("g:live:pinned:[]", ["c", "f"], onScreen, true)).toEqual({
         anchorId: "f",
         anchorOffsetPx: -240,
       });

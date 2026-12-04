@@ -2721,6 +2721,31 @@ fn tracked_send_creates_links_and_recovers_idempotently() {
         1
     );
 
+    let args_with_reference = json!({
+        "group_id": group_id,
+        "by": "user",
+        "to": ["worker"],
+        "title": "Follow up",
+        "text": "Use the earlier task as background",
+        "refs": [first.result["task_ref"]],
+        "idempotency_key": "tracked-with-reference"
+    });
+    let linked = call(&home, "tracked_send", args_with_reference.clone());
+    assert_ne!(linked.result["task_id"], first.result["task_id"]);
+    assert_eq!(
+        linked.result["event"]["data"]["refs"],
+        json!([first.result["task_ref"], linked.result["task_ref"]])
+    );
+    let linked_replay = call(&home, "tracked_send", args_with_reference);
+    assert_eq!(linked_replay.result["replayed"], true);
+    assert_eq!(linked_replay.result["event_id"], linked.result["event_id"]);
+    assert_eq!(
+        linked_replay.result["event"]["data"]["refs"],
+        linked.result["event"]["data"]["refs"]
+    );
+    assert_eq!(linked_replay.result["task_id"], linked.result["task_id"]);
+    assert_eq!(linked_replay.result["task_ref"], linked.result["task_ref"]);
+
     let without_key = call(
         &home,
         "tracked_send",

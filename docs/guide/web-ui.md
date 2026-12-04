@@ -146,11 +146,10 @@ time. A choice applies with one click or tap and keeps the menu open; arrow keys
 choice's selection. Narrow headers use the overflow sheet with the same choices and access
 rules; message area width is offered only on screens 768px and wider.
 Message identities, recipients, references, timestamps and actions follow the text-size preference.
-**‘Waiting for you’ indicators** under Appearance turns off what marks requests waiting for your
-answer: the sidebar's counts, including the archived Groups' total and the one on the phone's sidebar
-button, and the **Waiting for you** filter inside each Group. Those requests then read as ordinary
-messages: one without a question is answered with the message's **Reply**, and one that asks a
-question still shows it so you can answer in place, without the Waiting for you frame.
+**‘Waiting for you’ indicators** under Appearance hides the **Waiting for you** entry and the
+sidebar counts, including the archived Groups' total and the count on the phone's sidebar button.
+Those requests then read as ordinary messages. Use **Reply** on a request without a question.
+A question keeps its choices so you can answer in place, without the Waiting for you frame.
 An answer already being sent keeps its form until it is confirmed, so it can be retried.
 A question's options can take a note: after you choose one, **+ Add a note (optional)** beside
 **Send answer** opens a box, and the requester receives your choice and your words in one reply.
@@ -401,9 +400,11 @@ When a filtered list has earlier pages, **Load older results** above the message
 page, even if only a few messages are visible or a page has no matches. A short **All** list offers
 the same action when older messages remain.
 
-When **Waiting for you** has loaded no requests and a fresh count confirms that none are waiting,
-the view returns to **All**. Requests answered or withdrawn during the current visit remain listed
-until you leave it. A failed load or an unknown or stale count does not trigger the switch.
+Open **Waiting for you** at the top of the Group list to find requests from the Groups you
+can access on this instance. On a phone, the sidebar button shows the total and opens the Group
+drawer. Each Group's count is part of its button. Select the button to open the Group.
+Answer in the list or choose **Show in chat** for context. Requests and their answers
+also appear in the conversation under **All**.
 
 **Pinned** keeps the messages you need to come back to. Choose **Pin message** in a message's menu
 and a small pin follows its time. The **Pinned** tab shows how many the Group has and lists them in
@@ -464,8 +465,8 @@ return. If you were following the latest messages, the new view follows them too
 or tapped a message that it contains: that message then keeps its height. A list too short to
 scroll always counts as following, so clicking a message there is what carries it over. A view you
 only look at, without scrolling or interacting with its messages, leaves your place unchanged, so
-switching back returns exactly where you were. **Waiting for you** and **Pinned** keep a message
-from your screen only when they list it, and otherwise open at their newest message. Messages that
+switching back returns exactly where you were. **Pinned** keeps a message from your screen only
+when it lists it, and otherwise opens at its newest message. Messages that
 are not loaded, such as older ones a filter has not reached yet, cannot be kept. A place is kept for up to
 30 minutes while the page stays open, not across a reload.
 

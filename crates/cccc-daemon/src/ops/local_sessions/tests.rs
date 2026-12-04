@@ -378,6 +378,40 @@ fn instruction_baseline_is_set_on_receiver_attach_for_the_new_native_revision() 
 }
 
 #[test]
+fn a_native_session_is_told_about_a_shared_instruction_change_once_across_directories() {
+    let fixture = Fixture::new();
+    let group = fixture.conversation();
+    let actor = &group.actors[0];
+    let parent = fixture._temp.path().join("workspaces");
+    let (a, b) = (parent.join("a"), parent.join("b"));
+    std::fs::create_dir_all(&a).expect("workspace a");
+    std::fs::create_dir_all(&b).expect("workspace b");
+    let shared = parent.join("AGENTS.md");
+    std::fs::write(&shared, "first").expect("shared instructions");
+    // The runtime reports a new working directory; the registration stays.
+    let move_to = |dir: &std::path::Path| {
+        let mut source = native::read(&fixture.home, &fixture.source.source_id).expect("source");
+        source.cwd = dir.to_string_lossy().into_owned();
+        native::write(&fixture.home, source).expect("moved session");
+        instruction_session(&fixture.home, actor).expect("live native session")
+    };
+    let check = |(session, root): &(String, std::path::PathBuf)| {
+        super::super::instruction_files::check(&fixture.home, &group.group_id, actor, session, root)
+    };
+    let in_a = move_to(&a);
+    assert!(check(&in_a).is_none(), "a is recorded");
+    let in_b = move_to(&b);
+    assert_eq!(in_a.0, in_b.0, "one session in both directories");
+    assert_ne!(in_a.1, in_b.1, "each directory keeps its own record");
+    assert!(check(&in_b).is_none(), "b is recorded");
+    std::fs::write(&shared, "changed").expect("changed instructions");
+    let in_a = move_to(&a);
+    check(&in_a).expect("a reports the change").delivered();
+    let in_b = move_to(&b);
+    assert!(check(&in_b).is_none(), "b was told through a");
+}
+
+#[test]
 fn native_delivery_reoffers_instruction_notice_after_ambiguous_handoff() {
     for runtime in [LocalSessionRuntime::Claude, LocalSessionRuntime::Pi] {
         let fixture = Fixture::with_runtime(runtime);

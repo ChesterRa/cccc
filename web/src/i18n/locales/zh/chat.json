@@ -93,11 +93,9 @@
     "loadFailed": "无法加载带附件的消息。"
   },
   "filterWaitingForYou": "待你答复",
-  "filterWaitingForYouShort": "待你答复",
   "pendingReply": {
     "loadFailed": "无法刷新待你答复的请求，当前状态未知。",
     "daemonUnsupported": "运行中的 CCCC daemon 不支持待你答复，版本可能不同。请先完成当前工作，在运行 CCCC 的机器上对同一 CCCC_HOME 执行 cccc daemon stop，再启动 CCCC；远程用户请联系管理员。",
-    "empty": "没有符合筛选条件的待答请求。",
     "choose": "选择答复",
     "recommended": "推荐",
     "reason": "推荐理由：{{reason}}",

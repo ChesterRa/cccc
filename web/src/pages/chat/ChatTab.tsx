@@ -29,7 +29,8 @@ import { getReadingTopAnchorOffset } from "../../components/virtualMessageListAn
 import { PendingReplyEditingContext } from "../../components/messageBubble/PendingReplyEditingContext";
 import { LivePendingStatusContext } from "../../features/pendingReplies/liveStatusContext";
 import { MessagePathContext } from "../../components/messageBubble/messagePathContext";
-import { useWaitingFilterIndicator } from "../../features/pendingReplies/useWaitingFilterIndicator";
+import { pendingIndicator } from "../../features/pendingReplies/indicator";
+import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
 import { useLivePendingStatuses } from "../../features/pendingReplies/useLivePendingStatuses";
 import { NotificationPrompt } from "../../features/pushNotifications/NotificationPrompt";
 import { useNotificationPromptOffer } from "../../features/pushNotifications/useNotificationPromptOffer";
@@ -297,10 +298,6 @@ export function ChatTab({
     setChatSenderFilter,
     senderHistoryError,
     retrySenderHistory,
-    pendingPageError,
-    pendingDaemonUnsupported,
-    retryPendingPage,
-    pendingActive,
     pinnedActive,
     attachmentsActive,
     loadedEvents,
@@ -500,17 +497,13 @@ export function ChatTab({
   }, []);
 
   const isHydratingEmptyState = chatMessages.length === 0 && chatEmptyState === "hydrating";
-  // Pending pages already carry authoritative statuses for all retained rows.
-  // Only the ordinary conversation needs a separate status hydration.
   const livePendingStatuses = useLivePendingStatuses(
     selectedGroupId,
     chatMessages,
-    !readOnly && !pendingActive && !attachmentsActive,
+    !readOnly && !attachmentsActive,
   );
   const isBusinessEmptyState = chatMessages.length === 0 && chatEmptyState === "business_empty";
   const isFilteredEmptyState = chatMessages.length === 0 && chatEmptyState === "filtered_empty";
-  // Waiting for you and Pinned are read from the server rather than the loaded conversation.
-  const projectionActive = pendingActive || pinnedActive;
   // The open Group's pins, read when it opens and again when the page becomes visible.
   const groupPins = usePinnedIds(selectedGroupId, pinnedTabOffered);
   const pinnedCount = groupPins?.loaded ? groupPins.ids.length : null;
@@ -1145,10 +1138,10 @@ export function ChatTab({
     ],
   );
 
-  const waitingIndicator = useWaitingFilterIndicator(
-    selectedGroupId,
-    chatFilter === "pending_user",
-  );
+  const pending = useVisiblePendingSummary();
+  const waiting =
+    pending && selectedGroupId ? pendingIndicator(pending.summaries[selectedGroupId]) : null;
+  const hasWaitingReplies = (waiting?.count ?? 0) > 0;
   const hasChatFilter = chatFilter !== "all" || chatSenderFilter.length > 0 || taskView !== null;
   // A window hides the task's conversation it was opened over; its way back returns there.
   const taskUnderWindow = useTaskView(selectedGroupId);
@@ -1161,13 +1154,11 @@ export function ChatTab({
   // A message opened from outside sits in All with its filters in reach, the way back to a
   // filtered view; a context opened from a filtered view keeps its banner instead.
   const peekWindow = chatWindowProps?.mode === "peek" ? chatWindowProps : null;
+  // The notification offer can arrive before history. Keep its focus return target available.
   const showMessageFilters =
     !readOnly &&
     !peekWindow &&
-    (hasAnyChatMessages ||
-      hasChatFilter ||
-      waitingIndicator !== null ||
-      chatWindowProps?.mode === "go");
+    (hasAnyChatMessages || hasChatFilter || hasWaitingReplies || chatWindowProps?.mode === "go");
   const showSetupNotice =
     !readOnly &&
     (needsScope || needsActors || needsNativeResume) &&
@@ -1192,7 +1183,7 @@ export function ChatTab({
       ui.setActiveTab(nativeResumeActorId);
     });
   }, [nativeResumeActorId, selectedGroupId]);
-  const notificationOffer = useNotificationPromptOffer((waitingIndicator?.count ?? 0) > 0);
+  const notificationOffer = useNotificationPromptOffer(hasWaitingReplies);
   const messageFiltersRef = useRef<HTMLDivElement | null>(null);
   const focusActiveFilter = useCallback(() => {
     messageFiltersRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
@@ -1334,7 +1325,6 @@ export function ChatTab({
     !chatCovered &&
     !showSetupNotice &&
     !senderHistoryError &&
-    !pendingPageError &&
     !pinnedError &&
     !(pinnedUnavailable.length > 0 && toggleMessagePin) &&
     // The Attachments list scrolls on its own, under filters kept in place.
@@ -1634,7 +1624,6 @@ export function ChatTab({
                               <ChatFilterTabs
                                 filter={chatFilter}
                                 onChange={setChatFilter}
-                                waiting={waitingIndicator}
                                 pinned={pinnedTabOffered ? { count: pinnedCount } : null}
                                 isSmallScreen={isSmallScreen}
                               />
@@ -1693,27 +1682,6 @@ export function ChatTab({
                               }}
                             >
                               {t("pins.removeUnavailable")}
-                            </button>
-                          </div>
-                        ) : null}
-                        {pendingPageError ? (
-                          <div
-                            role="status"
-                            className="chat-reading-width flex items-center gap-2 pb-2 text-xs text-[var(--color-text-secondary)]"
-                          >
-                            <span>
-                              {t(
-                                pendingDaemonUnsupported
-                                  ? "pendingReply.daemonUnsupported"
-                                  : "pendingReply.loadFailed",
-                              )}
-                            </span>
-                            <button
-                              type="button"
-                              className="min-h-9 underline"
-                              onClick={retryPendingPage}
-                            >
-                              {t("common:retry")}
                             </button>
                           </div>
                         ) : null}
@@ -1781,9 +1749,7 @@ export function ChatTab({
                       </div>
                     ) : (
                       <PendingReplyEditingContext.Provider value={updateInlineReplyFocus}>
-                        <LivePendingStatusContext.Provider
-                          value={pendingActive ? null : livePendingStatuses}
-                        >
+                        <LivePendingStatusContext.Provider value={livePendingStatuses}>
                           <MessagePathContext.Provider value={messagePaths}>
                             <VirtualMessageList
                               messages={chatMessages}
@@ -1798,14 +1764,14 @@ export function ChatTab({
                               viewKey={chatViewKey}
                               topInsetPx={overlayMobileChrome ? MOBILE_READING_CHROME_HEIGHT_PX : 0}
                               bottomInsetPx={memberDockHeight}
-                              followOnViewChangeKey={projectionActive ? undefined : chatViewKey}
+                              followOnViewChangeKey={pinnedActive ? undefined : chatViewKey}
                               initialScrollTargetId={
-                                projectionActive ? undefined : chatInitialScrollTargetId
+                                pinnedActive ? undefined : chatInitialScrollTargetId
                               }
-                              // Waiting for you and Pinned open at their newest message unless given
-                              // a message to keep. A message given no height starts at the reading top.
+                              // Pinned opens at its newest message unless given a message to keep.
+                              // A message given no height starts at the reading top.
                               initialScrollAnchorId={
-                                projectionActive
+                                pinnedActive
                                   ? chatInitialScrollAnchorId || chatMessages.at(-1)?.id
                                   : chatInitialScrollAnchorId
                               }
@@ -1843,11 +1809,7 @@ export function ChatTab({
                               onOpenPresentationRef={openPresentationRef}
                               onOpenTaskRef={openTaskRef}
                               // Keep the pending reply editor's actions in reach on short screens.
-                              showScrollButton={
-                                showScrollButton &&
-                                !(pendingActive && isSmallScreen) &&
-                                inlineReplyEditor === null
-                              }
+                              showScrollButton={showScrollButton && inlineReplyEditor === null}
                               onScrollButtonClick={handleScrollButtonClick}
                               chatUnreadCount={chatUnreadCount}
                               sendScrollRequest={sendScrollRequest}
@@ -1872,17 +1834,9 @@ export function ChatTab({
                                           ? "noGroupSelected"
                                           : "noGroupSelectedNoCreate",
                                     )
-                                  : pendingActive
-                                    ? t(
-                                        pendingDaemonUnsupported
-                                          ? "pendingReply.daemonUnsupported"
-                                          : pendingPageError
-                                            ? "pendingReply.loadFailed"
-                                            : "pendingReply.empty",
-                                      )
-                                    : pinnedActive && pinnedEmpty
-                                      ? t(pinnedEmpty)
-                                      : undefined
+                                  : pinnedActive && pinnedEmpty
+                                    ? t(pinnedEmpty)
+                                    : undefined
                               }
                               onLoadMore={loadMoreHistory}
                             />

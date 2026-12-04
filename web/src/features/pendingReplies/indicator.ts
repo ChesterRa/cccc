@@ -52,20 +52,6 @@ export function pendingIndicatorStatusLabel(t: Translator, indicator: PendingInd
   return t("pendingRepliesUnknown");
 }
 
-export function pendingIndicatorActionLabel(t: Translator, indicator: PendingIndicator): string {
-  if (indicator.daemonUnsupported) return t("openPendingRepliesDaemonUnsupported");
-  const tone = pendingIndicatorTone(indicator);
-  if (tone === "chet") return t("openPendingRepliesWithChet", { value: indicator.text });
-  if (tone === "unknown") {
-    return indicator.state === "stale"
-      ? t("openPendingRepliesStale")
-      : t("openPendingRepliesUnattendedUnknown");
-  }
-  if (indicator.state === "stale") return t("openPendingRepliesStale");
-  if (indicator.state === "fresh") return t("openPendingRepliesCount", { value: indicator.text });
-  return t("openPendingRepliesUnknown");
-}
-
 export function pendingIndicatorSummaryLabel(t: Translator, indicator: PendingIndicator): string {
   const tone = pendingIndicatorTone(indicator);
   if (tone === "chet") {
@@ -224,14 +210,6 @@ export function pendingIndicator(summary: Summary | undefined): PendingIndicator
     tone: "unknown",
     unknownCount: summary.pending,
   };
-}
-
-/** Keep the active filter visible after the last answer until the user leaves it. */
-export function pendingFilterIndicator(
-  summary: Summary | undefined,
-  active: boolean,
-): PendingIndicator | null {
-  return pendingIndicator(summary) ?? (active ? { text: "0", state: "fresh", count: 0 } : null);
 }
 
 export function aggregatePendingIndicator(

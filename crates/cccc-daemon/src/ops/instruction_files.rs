@@ -7,7 +7,10 @@
 //! instructions. A change made before the record is not seen. One record is
 //! kept for each member and workspace it was observed in, in daemon memory, so
 //! a daemon restart clears them and a session is recorded again at its next
-//! delivery. Lines name paths only: no file contents, and no claim about which
+//! delivery. An accepted line also advances the same session's records in its
+//! other workspaces, for the reported paths those workspaces read, so a session
+//! that moves between directories hears about a change to a shared file once.
+//! Lines name paths only: no file contents, and no claim about which
 //! instructions take precedence. Only regular files count: a path that resolves
 //! to a directory or a FIFO has no instruction file, so a file replaced by one
 //! is reported as removed; non-regular targets are skipped before opening.
@@ -71,23 +74,35 @@ impl Snapshot {
         Some(Self { root, files })
     }
 
-    fn changes(&self, now: &Self) -> Vec<String> {
+    /// The changes as shown in a line, and as the state each changed path now
+    /// has: its new digest, or `None` for a removal.
+    fn changes(&self, now: &Self) -> (Vec<String>, Reported) {
         let mut changes = Vec::new();
+        let mut reported = Reported::new();
         for (path, digest) in &now.files {
             match self.files.get(path) {
                 None => changes.push(format!("{} was added", self.show(path))),
                 Some(earlier) if earlier != digest => {
                     changes.push(format!("{} changed", self.show(path)));
                 }
-                Some(_) => {}
+                Some(_) => continue,
             }
+            reported.insert(path.clone(), Some(*digest));
         }
         for path in self.files.keys() {
             if !now.files.contains_key(path) {
                 changes.push(format!("{} was removed", self.show(path)));
+                reported.insert(path.clone(), None);
             }
         }
-        changes
+        (changes, reported)
+    }
+
+    /// Whether a snapshot of this workspace reads `path`.
+    fn reads(&self, path: &Path) -> bool {
+        self.root
+            .ancestors()
+            .any(|dir| FILE_NAMES.iter().any(|name| dir.join(name) == path))
     }
 
     /// Paths inside the workspace are shown relative to it.
@@ -127,6 +142,10 @@ fn absent(error: &std::io::Error) -> bool {
 
 /// Home, Group, member and the workspace's canonical path.
 type Key = (PathBuf, String, String, PathBuf);
+
+/// The paths a line reported, each with the digest it then had, or `None` when
+/// it was removed.
+type Reported = BTreeMap<PathBuf, Option<[u8; 32]>>;
 
 struct Recorded {
     session: String,
@@ -188,13 +207,15 @@ pub(crate) struct Pending {
     session: String,
     now: Snapshot,
     changes: Vec<String>,
+    reported: Reported,
 }
 
 /// The changes in workspace `root` since this session's record there. A session
 /// seen there for the first time is recorded now and reports nothing until a
 /// later change; so is one whose files cannot be read yet. Each workspace keeps
 /// its own record, so a member that moves from one to another and back still
-/// hears about a change made in the first while it was away.
+/// hears about a change made in the first while it was away, unless the same
+/// session was already told about it in another workspace.
 pub(crate) fn check(
     home: &HomeLayout,
     group_id: &str,
@@ -222,12 +243,13 @@ pub(crate) fn check(
     };
     // An unreadable file leaves the record as it is until a later delivery.
     let now = Snapshot::read(&root)?;
-    let changes = recorded.changes(&now);
+    let (changes, reported) = recorded.changes(&now);
     (!changes.is_empty()).then_some(Pending {
         key,
         session,
         now,
         changes,
+        reported,
     })
 }
 
@@ -257,14 +279,35 @@ impl Pending {
 
     /// Call once the delivery carrying a line was accepted; until then the same
     /// changes are offered again. What is kept is the observation this line
-    /// reported, so a change made since is still reported later.
+    /// reported, so a change made since is still reported later. The same
+    /// session's records in other workspaces take the reported state of each
+    /// path they read, without those workspaces being read again; nothing is
+    /// advanced when this workspace's record now belongs to another session.
     pub(crate) fn delivered(self) {
         let mut table = table();
-        if let Some(recorded) = table
-            .get_mut(&self.key)
-            .filter(|recorded| recorded.session == self.session)
-        {
-            recorded.snapshot = self.now;
+        match table.get_mut(&self.key) {
+            Some(recorded) if recorded.session == self.session => recorded.snapshot = self.now,
+            _ => return,
+        }
+        let (home, group_id, actor_id, root) = &self.key;
+        for ((other_home, other_group, other_actor, other_root), other) in table.iter_mut() {
+            if other_home != home
+                || other_group != group_id
+                || other_actor != actor_id
+                || other_root == root
+                || other.session != self.session
+            {
+                continue;
+            }
+            for (path, digest) in &self.reported {
+                if !other.snapshot.reads(path) {
+                    continue;
+                }
+                match digest {
+                    Some(digest) => other.snapshot.files.insert(path.clone(), *digest),
+                    None => other.snapshot.files.remove(path),
+                };
+            }
         }
     }
 }
@@ -480,6 +523,116 @@ mod tests {
         assert!(at(&other).is_some(), "B is still pending");
         in_b_now.delivered();
         assert!(at(&other).is_none());
+    }
+
+    /// A second workspace next to the fixture's: repo/other beside repo/app.
+    fn other_workspace(fx: &Fixture) -> PathBuf {
+        let other = fx.work.parent().expect("parent").join("other");
+        std::fs::create_dir_all(&other).expect("other workspace");
+        std::fs::canonicalize(&other).expect("canonical other")
+    }
+
+    #[test]
+    fn an_accepted_line_advances_the_same_session_in_its_other_workspaces() {
+        let fx = fixture();
+        let other = other_workspace(&fx);
+        let shared = fx.work.parent().expect("parent").join("AGENTS.md");
+        let at = |root: &Path| check(&fx.home, "g1", &fx.actor, "native:s:1", root);
+        std::fs::write(&shared, "v1").expect("write");
+        assert!(at(&fx.work).is_none(), "app first seen at v1");
+        std::fs::write(&shared, "v2").expect("write");
+        assert!(at(&other).is_none(), "other first seen at v2");
+        std::fs::write(&shared, "v3").expect("write");
+        at(&fx.work).expect("app reports v3").delivered();
+        assert!(
+            at(&other).is_none(),
+            "told once, although other's own baseline was older"
+        );
+        // Only the state the line reported is passed on.
+        std::fs::write(&shared, "v4").expect("write");
+        let pending = at(&fx.work).expect("app reports v4");
+        std::fs::write(&shared, "v5").expect("write");
+        pending.delivered();
+        let line = at(&other)
+            .expect("v5 is still new to other")
+            .delivery_line();
+        assert!(line.contains("AGENTS.md changed"), "{line}");
+    }
+
+    #[test]
+    fn only_the_reported_paths_another_workspace_reads_are_advanced() {
+        let fx = fixture();
+        let other = other_workspace(&fx);
+        let shared = fx.work.parent().expect("parent").join("AGENTS.md");
+        let own = fx.work.join("AGENTS.md");
+        std::fs::write(&shared, "a").expect("write");
+        std::fs::write(&own, "a").expect("write");
+        let at = |root: &Path| check(&fx.home, "g1", &fx.actor, "native:s:1", root);
+        assert!(at(&fx.work).is_none());
+        assert!(at(&other).is_none());
+        // Both change while the member works in other.
+        std::fs::write(&shared, "b").expect("write");
+        std::fs::write(&own, "b").expect("write");
+        let in_other = at(&other).expect("other reads the shared file");
+        assert_eq!(in_other.changes, [format!("{} changed", shared.display())]);
+        in_other.delivered();
+        let back = at(&fx.work).expect("app's own file is still new");
+        assert_eq!(back.changes, ["AGENTS.md changed"]);
+        back.delivered();
+        assert!(at(&other).is_none(), "app's own file stays out of other");
+    }
+
+    #[test]
+    fn an_addition_and_a_removal_above_both_workspaces_are_told_once() {
+        let fx = fixture();
+        let other = other_workspace(&fx);
+        let parent = fx.work.parent().expect("parent");
+        let agents = parent.join("AGENTS.md");
+        std::fs::write(&agents, "a").expect("write");
+        let at = |root: &Path| check(&fx.home, "g1", &fx.actor, "native:s:1", root);
+        assert!(at(&fx.work).is_none());
+        assert!(at(&other).is_none());
+        std::fs::remove_file(&agents).expect("remove");
+        std::fs::write(parent.join("CLAUDE.md"), "c").expect("write");
+        let pending = at(&fx.work).expect("app reports both");
+        assert_eq!(pending.changes.len(), 2, "{:?}", pending.changes);
+        pending.delivered();
+        assert!(at(&other).is_none(), "other reports neither");
+    }
+
+    #[test]
+    fn only_records_of_the_same_registration_are_advanced() {
+        let fx = fixture();
+        let other = other_workspace(&fx);
+        let shared = fx.work.parent().expect("parent").join("AGENTS.md");
+        let at = |session: &str, root: &Path| check(&fx.home, "g1", &fx.actor, session, root);
+        std::fs::write(&shared, "a").expect("write");
+        // Other is already recorded by the next registration.
+        assert!(at("native:s:1", &fx.work).is_none());
+        assert!(at("native:s:2", &other).is_none());
+        std::fs::write(&shared, "b").expect("write");
+        at("native:s:1", &fx.work).expect("app").delivered();
+        assert!(
+            at("native:s:2", &other).is_some(),
+            "another registration was not told"
+        );
+    }
+
+    #[test]
+    fn a_line_for_a_replaced_registration_advances_nothing() {
+        let fx = fixture();
+        let other = other_workspace(&fx);
+        let shared = fx.work.parent().expect("parent").join("AGENTS.md");
+        let at = |session: &str, root: &Path| check(&fx.home, "g1", &fx.actor, session, root);
+        std::fs::write(&shared, "a").expect("write");
+        assert!(at("native:s:1", &fx.work).is_none());
+        assert!(at("native:s:1", &other).is_none());
+        std::fs::write(&shared, "b").expect("write");
+        let pending = at("native:s:1", &fx.work).expect("app");
+        // The next registration records app before the old line is accepted.
+        assert!(at("native:s:2", &fx.work).is_none());
+        pending.delivered();
+        assert!(at("native:s:1", &other).is_some(), "other keeps the change");
     }
 
     #[test]

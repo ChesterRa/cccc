@@ -579,8 +579,16 @@ pub(super) fn session_marker(home: &HomeLayout, source_id: &str) -> Option<Strin
         .map(|session| format!("{}:{}", session.revision, session.context_epoch))
 }
 
+/// The local native registration a notice is recorded for: its source and
+/// registration revision.
+fn native_notice_session(session: &cccc_core::local_sessions::NativeSession) -> String {
+    format!("native:{}:{}", session.source_id, session.revision)
+}
+
 /// Native instructions are associated with the working directory reported by
-/// the runtime, not the Group's next-launch workspace selection.
+/// the runtime, not the Group's next-launch workspace selection. The session is
+/// the registration, the same in every directory, so a notice accepted in one
+/// directory also advances its records in the others.
 pub(super) fn instruction_session(
     home: &HomeLayout,
     actor: &Actor,
@@ -593,25 +601,18 @@ pub(super) fn instruction_session(
     if !root.is_dir() {
         return None;
     }
-    Some((
-        format!(
-            "native:{}:{}:{}",
-            session.source_id,
-            session.revision,
-            root.display()
-        ),
-        root,
-    ))
+    Some((native_notice_session(&session), root))
 }
 
 /// The local native registration a team-rules notice is recorded for. Rules
-/// belong to the Group, not to the working directory, so unlike instruction files
-/// the record survives a change of directory within the same registration.
+/// belong to the Group, not to the working directory, so their record does not
+/// depend on the directory; instruction files are still recorded per directory,
+/// under the same session.
 pub(super) fn rules_session(home: &HomeLayout, actor: &Actor) -> Option<String> {
     let session = cccc_core::local_sessions::read(home, &actor.external_session_id).ok()?;
     session
         .host_alive()
-        .then(|| format!("native:{}:{}", session.source_id, session.revision))
+        .then(|| native_notice_session(&session))
 }
 
 /// Records what a native session starts with, for the notices a later delivery

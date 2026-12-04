@@ -1370,3 +1370,41 @@ mod active_turn_elapsed_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod web_instruction_session_tests {
+    use super::*;
+
+    /// A Web session is one per workspace, so a line accepted in one workspace
+    /// does not advance the record in another; native sessions do (see
+    /// instruction_files). Dropping the workspace from the Web session fails this.
+    #[test]
+    fn a_web_session_in_another_workspace_is_told_separately() {
+        let temp = tempfile::tempdir().expect("temp");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let mut roots = Vec::new();
+        for name in ["repo/a", "repo/b"] {
+            let dir = temp.path().join(name);
+            std::fs::create_dir_all(&dir).expect("workspace");
+            roots.push(dir.canonicalize().expect("canonical workspace"));
+        }
+        let shared = temp.path().join("repo/AGENTS.md");
+        std::fs::write(&shared, "1").expect("write");
+        let mut actor = Actor::new("w1");
+        actor.generation = "gen-1".into();
+        let at = |root: &Path| {
+            crate::ops::instruction_files::check(
+                &home,
+                "g1",
+                &actor,
+                &web_instruction_session(root),
+                root,
+            )
+        };
+        assert!(at(&roots[0]).is_none(), "first sight of a");
+        assert!(at(&roots[1]).is_none(), "first sight of b");
+        std::fs::write(&shared, "2").expect("write");
+        at(&roots[1]).expect("b reports the change").delivered();
+        assert!(at(&roots[0]).is_some(), "a still reports it");
+    }
+}

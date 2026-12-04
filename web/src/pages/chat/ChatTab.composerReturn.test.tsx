@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { PresentationMessageRef, VoiceDocumentMessageRef } from "../../types";
 import type { useChatTab } from "../../hooks/useChatTab";
+import { PendingSummaryContext } from "../../features/pendingReplies/context";
+import type { Summary } from "../../features/pendingReplies/usePendingSummary";
 
 const captured = vi.hoisted(() => ({
   onAttachPath: null as ((path: string) => void) | null,
@@ -15,6 +17,7 @@ const captured = vi.hoisted(() => ({
   setQuotedPresentationRef: vi.fn(),
   setQuotedVoiceDocumentRef: vi.fn(),
   setDestGroupId: vi.fn(),
+  notificationOffer: vi.fn(() => ({ visible: false, dismiss: vi.fn() })),
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -120,10 +123,6 @@ function createMockUseChatTabResult(): UseChatTabResult {
     setChatSenderFilter: vi.fn(),
     senderHistoryError: "",
     retrySenderHistory: vi.fn(),
-    pendingPageError: false,
-    pendingDaemonUnsupported: false,
-    retryPendingPage: vi.fn(),
-    pendingActive: false,
     pinnedActive: false,
     attachmentsActive: false,
     loadedEvents: [],
@@ -230,14 +229,11 @@ vi.mock("../../components/workspace/useWorkspaceFiles", () => ({
     changes: { selection: null },
   }),
 }));
-vi.mock("../../features/pendingReplies/useWaitingFilterIndicator", () => ({
-  useWaitingFilterIndicator: () => null,
-}));
 vi.mock("../../features/pendingReplies/useLivePendingStatuses", () => ({
   useLivePendingStatuses: () => ({}),
 }));
 vi.mock("../../features/pushNotifications/useNotificationPromptOffer", () => ({
-  useNotificationPromptOffer: () => ({ visible: false, dismiss: vi.fn() }),
+  useNotificationPromptOffer: captured.notificationOffer,
 }));
 vi.mock("../../features/pins/pinStore", () => ({ usePinnedIds: () => new Set<string>() }));
 vi.mock("../../features/quickReplies/templateStore", () => ({
@@ -271,6 +267,7 @@ describe("ChatTab returns from terminals view when external actions populate the
   let root: Root;
   let composerRef: RefObject<HTMLTextAreaElement | null>;
   let header: HTMLElement;
+  let renderChat: (summaries?: Record<string, Summary>) => Promise<void>;
 
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -281,6 +278,7 @@ describe("ChatTab returns from terminals view when external actions populate the
     captured.setQuotedPresentationRef.mockReset();
     captured.setQuotedVoiceDocumentRef.mockReset();
     captured.setDestGroupId.mockReset();
+    captured.notificationOffer.mockClear();
 
     host = document.createElement("div");
     document.body.append(host);
@@ -319,39 +317,46 @@ describe("ChatTab returns from terminals view when external actions populate the
     useUIStore.getState().setGroupWorkView("g1", "terminals");
     useResourcePanelStore.getState().setOpen("g1", true);
 
-    await act(async () => {
-      root.render(
-        <ChatTab
-          isDark={false}
-          isSmallScreen={false}
-          selectedGroupId="g1"
-          selectedGroupRunning={true}
-          selectedGroupActorsHydrating={false}
-          selectedGroupActorStatusProvisional={false}
-          groupLabelById={{ g1: "Group One" }}
-          actors={[]}
-          runtimeActors={[]}
-          renderRuntimeActor={() => <div />}
-          recipientActors={[]}
-          scrollRef={{ current: null }}
-          composerRef={composerRef}
-          workControlsHost={workControlsHost}
-          fileInputRef={{ current: null }}
-          appendComposerFiles={vi.fn()}
-          onStartGroup={vi.fn()}
-          onOpenRuntimeActor={vi.fn()}
-          showMentionMenu={false}
-          setShowMentionMenu={vi.fn()}
-          mentionSelectedIndex={0}
-          setMentionSelectedIndex={vi.fn()}
-          setMentionFilter={vi.fn()}
-          setMentionKind={vi.fn()}
-          setMentionActorScope={vi.fn()}
-          setMentionTargetGroupId={vi.fn()}
-        />,
-      );
-      await Promise.resolve();
-    });
+    renderChat = async (summaries) => {
+      await act(async () => {
+        root.render(
+          <PendingSummaryContext.Provider
+            value={summaries ? { summaries, refresh: vi.fn() } : null}
+          >
+            <ChatTab
+              isDark={false}
+              isSmallScreen={false}
+              selectedGroupId="g1"
+              selectedGroupRunning={true}
+              selectedGroupActorsHydrating={false}
+              selectedGroupActorStatusProvisional={false}
+              groupLabelById={{ g1: "Group One" }}
+              actors={[]}
+              runtimeActors={[]}
+              renderRuntimeActor={() => <div />}
+              recipientActors={[]}
+              scrollRef={{ current: null }}
+              composerRef={composerRef}
+              workControlsHost={workControlsHost}
+              fileInputRef={{ current: null }}
+              appendComposerFiles={vi.fn()}
+              onStartGroup={vi.fn()}
+              onOpenRuntimeActor={vi.fn()}
+              showMentionMenu={false}
+              setShowMentionMenu={vi.fn()}
+              mentionSelectedIndex={0}
+              setMentionSelectedIndex={vi.fn()}
+              setMentionFilter={vi.fn()}
+              setMentionKind={vi.fn()}
+              setMentionActorScope={vi.fn()}
+              setMentionTargetGroupId={vi.fn()}
+            />
+          </PendingSummaryContext.Provider>,
+        );
+        await Promise.resolve();
+      });
+    };
+    await renderChat();
   });
 
   afterEach(async () => {
@@ -368,6 +373,22 @@ describe("ChatTab returns from terminals view when external actions populate the
       quotedVoiceDocumentRef: null,
     });
     vi.useRealTimers();
+  });
+
+  it("offers notifications from this Group's pending summary even without a pending filter", async () => {
+    const previous = useUIStore.getState().showPendingPrompts;
+    const summaries = { g1: { state: "fresh" as const, pending: 2 } };
+    try {
+      await act(async () => useUIStore.setState({ showPendingPrompts: true }));
+      await renderChat({ g2: summaries.g1 });
+      expect(captured.notificationOffer).toHaveBeenLastCalledWith(false);
+      await renderChat(summaries);
+      expect(captured.notificationOffer).toHaveBeenLastCalledWith(true);
+      await act(async () => useUIStore.setState({ showPendingPrompts: false }));
+      expect(captured.notificationOffer).toHaveBeenLastCalledWith(false);
+    } finally {
+      await act(async () => useUIStore.setState({ showPendingPrompts: previous }));
+    }
   });
 
   it("switches to messages and focuses the composer when attaching a workspace path from terminals view", async () => {

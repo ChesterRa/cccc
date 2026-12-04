@@ -436,13 +436,14 @@ fn append_context_event(
 }
 
 fn replayed(event: Event) -> OpResult {
+    // Tracked send appends its task after any caller-supplied references.
     let task_ref = event
         .data
         .get("refs")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .find(|item| item.get("kind").and_then(Value::as_str) == Some("task_ref"))
+        .rfind(|item| item.get("kind").and_then(Value::as_str) == Some("task_ref"))
         .cloned()
         .unwrap_or(Value::Null);
     object(json!({

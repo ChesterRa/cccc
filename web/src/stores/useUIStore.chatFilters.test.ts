@@ -11,28 +11,30 @@ it("remembers multiple sender identities and message types independently per Gro
   useUIStore.getState().setChatSenderFilter("a", ["peer", "leader"]);
   useUIStore.getState().setChatFilter("a", "pinned");
   useUIStore.getState().setChatSenderFilter("b", ["worker"]);
-  useUIStore.getState().setChatFilter("b", "pending_user");
+  useUIStore.getState().setChatFilter("b", "attachments");
   expect(getChatSession("new", useUIStore.getState().chatSessions).chatSenderFilter).toEqual([]);
   vi.resetModules();
   const reloaded = await import("./useUIStore");
   const sessions = reloaded.useUIStore.getState().chatSessions;
   expect(sessions.a).toMatchObject({ chatSenderFilter: ["leader", "peer"], chatFilter: "pinned" });
-  expect(sessions.b).toMatchObject({ chatSenderFilter: ["worker"], chatFilter: "pending_user" });
+  expect(sessions.b).toMatchObject({ chatSenderFilter: ["worker"], chatFilter: "attachments" });
   expect(sessions.a.scrollSnapshot).toBeNull();
 });
 
-it("opens a Group saved under the retired Mail or Requests filter as All", async () => {
+it("opens a Group saved under a retired filter as All", async () => {
   localStorage.setItem(
     "cccc-chat-sessions",
     JSON.stringify({
       mail: { chatFilter: "mail", chatSenderFilter: ["peer"] },
       requests: { chatFilter: "request_reply" },
+      waiting: { chatFilter: "pending_user", chatSenderFilter: ["worker"] },
     }),
   );
   const { useUIStore } = await import("./useUIStore");
   const sessions = useUIStore.getState().chatSessions;
   expect(sessions.mail).toMatchObject({ chatFilter: "all", chatSenderFilter: ["peer"] });
   expect(sessions.requests.chatFilter).toBe("all");
+  expect(sessions.waiting).toMatchObject({ chatFilter: "all", chatSenderFilter: ["worker"] });
 });
 
 it("retains old person selections and removes obsolete role selectors", async () => {
