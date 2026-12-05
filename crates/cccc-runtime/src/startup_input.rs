@@ -245,7 +245,11 @@ pub(crate) fn ready(runtime: ActorRuntime, rows: &[String]) -> bool {
                 && has("| MCP")
                 && !has("Trust this folder?")
         }
-        ActorRuntime::Copilot => bordered_input(&lines, "❯") && !has("Confirm folder trust"),
+        ActorRuntime::Copilot => {
+            // Copilot 1.0.120 has been observed with either an empty `❯` between rules
+            // or an empty shaded block with a lone `┃`.
+            (bordered_input(&lines, "❯") || block_input(&lines)) && !has("Confirm folder trust")
+        }
         ActorRuntime::Cline => {
             // The empty input's hint follows Cline's act or plan mode.
             (bordered_input(&lines, "❯ What can I do for you?")
@@ -314,6 +318,22 @@ fn bordered_input(lines: &[&str], input: &str) -> bool {
 
 fn horizontal_rule(line: &str) -> bool {
     line.chars().take(8).count() == 8 && line.chars().all(|ch| matches!(ch, '─' | '━'))
+}
+
+/// An empty input drawn as a shaded block: a half-block top edge, a lone "┃" bar and
+/// a half-block bottom edge of the same width, so a partly redrawn frame is not input.
+fn block_input(lines: &[&str]) -> bool {
+    lines.windows(3).any(|region| {
+        let top = block_edge(region[0], '╻', '▄');
+        top.is_some() && region[1] == "┃" && top == block_edge(region[2], '╹', '▀')
+    })
+}
+
+/// The width of an edge made of `corner` followed by at least eight `fill`s.
+fn block_edge(line: &str, corner: char, fill: char) -> Option<usize> {
+    let rest = line.strip_prefix(corner)?;
+    let width = rest.chars().count();
+    (width >= 8 && rest.chars().all(|ch| ch == fill)).then_some(width)
 }
 
 #[cfg(test)]
@@ -483,6 +503,34 @@ mod tests {
     #[test]
     fn hermes_terminal_is_a_viewer_that_holds_no_input() {
         assert!(!required(ActorRuntime::Hermes));
+    }
+
+    #[test]
+    fn copilot_signed_in_block_input_is_ready_only_when_whole_and_empty() {
+        // Copilot 1.0.120 signed in at 120 columns: "╻" and 119 "▄", a lone "┃",
+        // "╹" and 119 "▀" (12-05 screen).
+        let top = format!("╻{}", "▄".repeat(119));
+        let bottom = format!("╹{}", "▀".repeat(119));
+        let ready_screen = format!(
+            " ~/ws  Run on: This computer ctrl+e change environment\n{top}\n┃\n{bottom}\n \
+             ← open sidebar · Interactive · Allow All · / commands · ? help · tab next tab"
+        );
+        assert!(screen(ActorRuntime::Copilot, &ready_screen));
+        assert!(!screen(
+            ActorRuntime::Copilot,
+            &format!("Confirm folder trust\n{ready_screen}")
+        ));
+        assert!(!screen(
+            ActorRuntime::Copilot,
+            &format!("{top}\n┃ hello\n{bottom}")
+        ));
+        assert!(!screen(
+            ActorRuntime::Copilot,
+            &format!("{top}\n┃\n╹{}", "▀".repeat(60))
+        ));
+        assert!(!screen(ActorRuntime::Copilot, &format!("{top}\n┃")));
+        assert!(!screen(ActorRuntime::Cline, &ready_screen));
+        assert!(!screen(ActorRuntime::Custom, &ready_screen));
     }
 
     #[test]

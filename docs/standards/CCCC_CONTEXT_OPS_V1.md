@@ -470,27 +470,6 @@ alone, and `meta.merge` cannot set that key. A dry run returns no reminder and
 records nothing. While `skill:cccc:self-evolution` is blocked, removed, disabled or
 hidden for that Foreman, a due reminder is dropped and the count restarts.
 
-When Group Space is enabled and a curated context change is detected, the daemon MAY also return:
-
-```ts
-space_sync?: {
-  queued: boolean
-  reason?: "not_bound" | "binding_inactive" | "missing_remote_space_id" | "provider_disabled" | "enqueue_failed"
-  deduped?: boolean
-  job_id?: string
-  provider?: "notebooklm"
-  kind?: "context_sync"
-  idempotency_key?: string
-  error?: string
-}
-```
-
-Curated trigger allowlist:
-- `coordination.*`
-- `task.*`
-
-`agent_state.*` updates do not trigger Group Space export.
-
 ## 7. Permission Model
 
 | Role | Allowed ops |

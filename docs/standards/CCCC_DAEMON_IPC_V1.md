@@ -7794,16 +7794,6 @@ Result:
   changes: Array<Record<string, unknown>>
   version: string
   task_revisions?: Record<string, number>
-  space_sync?: {
-    queued: boolean
-    reason?: "not_bound" | "binding_inactive" | "missing_remote_space_id" | "provider_disabled" | "enqueue_failed"
-    deduped?: boolean
-    job_id?: string
-    provider?: "notebooklm"
-    kind?: "context_sync"
-    idempotency_key?: string
-    error?: string
-  }
 }
 ```
 
