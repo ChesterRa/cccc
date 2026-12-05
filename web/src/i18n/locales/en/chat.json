@@ -692,6 +692,7 @@
     "missing_project_root": "This group has no project folder yet. Attach one, then retry.",
     "scope_not_attached": "This member's project folder is no longer attached to the group. Attach it again, then retry.",
     "runtime_confirmation_paused": "The member's terminal closed before it was ready. Choose Launch to try again.",
+    "antigravity_login_required": "Complete Antigravity ACP's separate Google login on the machine running CCCC with cccc setup --runtime antigravity --runtime-mode acp --login, then choose Launch for this member.",
     "qoder_login_required": "Sign in to Qoder on the machine running CCCC with qoder login (or qodercli login if you use that executable), then choose Launch for this member.",
     "vibe_credentials_required": "For the hosted Mistral provider, run vibe-acp --setup on the machine running CCCC or set MISTRAL_API_KEY in Vibe’s environment, then choose Launch for this member.",
     "resume_paused": "Automatic resume is paused for this member. Choose Launch, Relaunch or New session.",

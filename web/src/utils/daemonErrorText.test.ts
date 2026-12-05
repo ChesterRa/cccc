@@ -55,6 +55,15 @@ describe("formatDaemonError", () => {
     expect(runtimeText).toBe(shutdownText.replace("shutdown_in_progress", "runtime_shutting_down"));
   });
 
+  it("keeps Antigravity's login code in front of its guidance, for the copy key", async () => {
+    await i18n.changeLanguage("zh");
+    const guidance =
+      "Complete separate Antigravity ACP login on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again.";
+    expect(formatDaemonError({ code: "antigravity_login_required", message: guidance })).toBe(
+      `antigravity_login_required: ${guidance}`,
+    );
+  });
+
   it.each(["en", "zh", "ja"] as const)(
     "guides Qoder sign-in without provider diagnostics in %s",
     async (lang) => {

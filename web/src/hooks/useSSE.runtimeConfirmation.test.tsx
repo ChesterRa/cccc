@@ -108,6 +108,7 @@ it.each([
   { runtime: "claude", runner: "pty", reason: "interactive_confirmation_ended" },
   { runtime: "qoder", runner: "headless", reason: "qoder_login_required" },
   { runtime: "vibe", runner: "headless", reason: "vibe_credentials_required" },
+  { runtime: "antigravity", runner: "headless", reason: "antigravity_login_required" },
 ] as const)(
   "reads the pause on $reason before the page has seen it",
   async ({ runtime, runner, reason }) => {

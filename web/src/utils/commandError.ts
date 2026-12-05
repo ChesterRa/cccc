@@ -9,21 +9,20 @@ export type CommandError = {
 };
 
 /**
- * The daemon's words when an Antigravity ACP session does not open, for any reason, worded in
- * crates/cccc-daemon/src/ops/codex_voice_analyst/antigravity.rs.
+ * How formatDaemonError leads the daemon's error when Antigravity ACP refuses a session for a
+ * missing login (crates/cccc-daemon/src/ops/codex_voice_analyst.rs). The code decides, not the
+ * guidance's words: another error can quote them, as a failed rollback does after its original.
  */
-const ANTIGRAVITY_ACP_SESSION_FAILED =
-  "Antigravity ACP session initialization failed. " +
-  `Complete separate ACP login with \`${ANTIGRAVITY_ACP_LOGIN}\`.`;
+const ANTIGRAVITY_ACP_LOGIN_REQUIRED = "antigravity_login_required: ";
 
 /**
- * The fix for an error CCCC recognises by the daemon's own words for it. Other errors get no
+ * The fix for an error CCCC recognises by its leading daemon error code. Other errors get no
  * command to copy: an error can give several commands to run in order, and one picked out
  * alone loses that order; an error's text may also not be CCCC's own.
  */
 export function commandInError(message: string): CommandError | null {
   const text = String(message || "");
-  if (text.includes(ANTIGRAVITY_ACP_SESSION_FAILED)) {
+  if (text.startsWith(ANTIGRAVITY_ACP_LOGIN_REQUIRED)) {
     return { command: ANTIGRAVITY_ACP_LOGIN, kind: "antigravity_acp_login" };
   }
   return null;

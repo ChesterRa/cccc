@@ -65,6 +65,8 @@
   "runtimeStartupInputRelease": "対応済み、今すぐ送信",
   "runtimeStartupInputReleaseTitle": "このターミナルへの待機中メッセージの送信を許可します",
   "runtimeStartupInputPaused": "起動が完了していません",
+  "runtimeAntigravityLoginPaused": "Antigravity ACP へのサインインが必要です",
+  "runtimeAntigravityLoginPausedHint": "このエージェントへのメッセージは待機中です。CCCC を実行しているホストで cccc setup --runtime antigravity --runtime-mode acp --login を実行して専用の Google ログインを完了し、「起動」を選んでください。",
   "runtimeQoderLoginPaused": "Qoder へのサインインが必要です",
   "runtimeQoderLoginPausedHint": "このエージェントへのメッセージは待機中です。CCCC を実行しているホストで qoder login（qodercli を直接使う場合は qodercli login）でサインインし、「起動」を選んでください。",
   "runtimeVibeCredentialsPaused": "Mistral Vibe の認証設定が必要です",

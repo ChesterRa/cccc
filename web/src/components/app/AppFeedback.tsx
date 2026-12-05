@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type CommandError, commandInError } from "../../utils/commandError";
-import { copyTextToClipboard } from "../../utils/copy";
+import { commandInError } from "../../utils/commandError";
+import { CommandErrorBody } from "../CommandErrorBody";
 
 type AppNotice = { message: string; actionLabel?: string; onAction?: () => void };
 
@@ -35,46 +34,6 @@ export function FeedbackText({ text }: { text: string }) {
         );
       })}
     </>
-  );
-}
-
-/**
- * An error whose fix is a command: says what to do in plain words, shows the command on its own
- * line with a key that copies it, and keeps the original message one click away.
- */
-function CommandErrorBody({ error, original }: { error: CommandError; original: string }) {
-  const { t } = useTranslation("layout");
-  const [copied, setCopied] = useState<"" | "done" | "failed">("");
-  const copy = async () => {
-    setCopied((await copyTextToClipboard(error.command)) ? "done" : "failed");
-  };
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2" data-command-error={error.kind}>
-      <p className="leading-6">{t("commandError.antigravityAcpLogin")}</p>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 basis-64 rounded-lg bg-[var(--glass-tab-bg)] px-3 py-2 font-mono text-xs break-words text-[var(--color-text-primary)]">
-          {error.command}
-        </code>
-        <button
-          type="button"
-          className="glass-btn shrink-0 px-3 py-2 text-xs text-[var(--color-text-primary)]"
-          onClick={() => void copy()}
-          data-lcd-key
-        >
-          {t(
-            copied === "done"
-              ? "commandError.copied"
-              : copied === "failed"
-                ? "commandError.copyFailed"
-                : "commandError.copy",
-          )}
-        </button>
-      </div>
-      <details className="text-xs text-[var(--color-text-secondary)]">
-        <summary className="cursor-pointer">{t("commandError.details")}</summary>
-        <p className="mt-1 break-words leading-5">{original}</p>
-      </details>
-    </div>
   );
 }
 

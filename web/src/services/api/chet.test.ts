@@ -183,6 +183,7 @@ it("rejects a malformed status rather than guessing live work", async () => {
   });
   for (const code of [
     "hermes_setup_required",
+    "antigravity_login_required",
     "qoder_login_required",
     "vibe_credentials_required",
     "start_timeout",

@@ -11,6 +11,7 @@ const DELIVERY_REASON_CODES = new Set([
   "scope_not_attached",
   "runtime_confirmation_paused",
   // A message retry does not clear a sign-in pause; the member's Launch does.
+  "antigravity_login_required",
   "qoder_login_required",
   "vibe_credentials_required",
   "resume_paused",

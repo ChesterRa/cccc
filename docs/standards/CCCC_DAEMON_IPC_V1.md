@@ -4724,8 +4724,15 @@ Runtime.
 
 Actor rows may also include `runtime_confirmation_paused: boolean`. When true,
 automatic retries are paused after a managed Claude confirmation or Hermes first
-setup ended before connection, a managed Qoder or Vibe member requires credentials,
-or an ordinary primary terminal exited before passing its startup input gate.
+setup ended before connection, a managed Antigravity ACP, Qoder or Vibe member requires
+credentials, or an ordinary primary terminal exited before passing its startup input gate.
+For Antigravity ACP this is the official server's `session/new` or `session/load` refusal
+with code -32000 and message `Authentication required` (`antigravity_login_required`);
+other session failures, such as a saved session that no longer exists, keep their own error.
+As with Qoder, Group start continues with the other members, a delivery that triggered the
+launch remains retryable while later messages wait without launching, and a refusal that also
+blocks restoring a previous running session after an explicit restart or new-session attempt
+keeps its code and adds `details.previous_runtime_stopped: true`.
 The terminal input gate follows the actual Session
 across owner retention. This is a live observation, not Actor configuration or a
 statement that the user declined. Explicit user `actor_start`, `actor_restart`,
@@ -4738,7 +4745,7 @@ daemon, a daemon restart clears it. A session owner keeps it across a daemon
 restart and drops it when the member's session there is retired, for example by
 `actor_stop`. An ACP credential pause is held by the daemon because no managed
 session was established. The daemon may publish `headless.session.exited`
-with reason `qoder_login_required` or `vibe_credentials_required` so clients can refresh Actor status.
+with reason `antigravity_login_required`, `qoder_login_required` or `vibe_credentials_required` so clients can refresh Actor status.
 `runtime_confirmation_pause_reason` is read-only. It contains
 the applicable credential error code, or `null` when there is no specific
 reason. Clients SHOULD use this reason even if the Actor's saved launch

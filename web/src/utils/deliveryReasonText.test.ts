@@ -12,6 +12,7 @@ describe("deliveryReasonText", () => {
       "missing_project_root",
       "scope_not_attached",
       "runtime_confirmation_paused",
+      "antigravity_login_required",
       "qoder_login_required",
       "vibe_credentials_required",
       "resume_paused",

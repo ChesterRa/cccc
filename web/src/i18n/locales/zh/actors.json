@@ -65,6 +65,8 @@
   "runtimeStartupInputRelease": "已处理，现在发送",
   "runtimeStartupInputReleaseTitle": "放行这个终端的待发消息",
   "runtimeStartupInputPaused": "启动未完成",
+  "runtimeAntigravityLoginPaused": "需要先登录 Antigravity ACP",
+  "runtimeAntigravityLoginPausedHint": "发给这个智能体的消息会先等着。请在运行 CCCC 的主机上执行 cccc setup --runtime antigravity --runtime-mode acp --login，完成独立的 Google 登录后点「启动」。",
   "runtimeQoderLoginPaused": "需要先登录 Qoder",
   "runtimeQoderLoginPausedHint": "发给这个智能体的消息会先等着。请在运行 CCCC 的主机上执行 qoder login（直接用 qodercli 的话执行 qodercli login），登录后点「启动」。",
   "runtimeVibeCredentialsPaused": "需要配置 Mistral Vibe 凭据",

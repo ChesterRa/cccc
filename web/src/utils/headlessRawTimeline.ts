@@ -212,7 +212,10 @@ function buildEventEntry(event: HeadlessStreamEvent, order: number): HeadlessRaw
     // is not an exit the user caused. Name it as the member's status does.
     badge = "STATE";
     const reason = normalizeText(data.reason);
-    if (reason === "qoder_login_required") {
+    if (reason === "antigravity_login_required") {
+      title = "Sign in to Antigravity ACP";
+      titleKey = "runtimeAntigravityLoginPaused";
+    } else if (reason === "qoder_login_required") {
       title = "Sign in to Qoder";
       titleKey = "runtimeQoderLoginPaused";
     } else if (reason === "vibe_credentials_required") {

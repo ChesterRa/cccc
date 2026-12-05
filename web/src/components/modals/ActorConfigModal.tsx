@@ -35,6 +35,8 @@ import * as api from "../../services/api";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { formatCapabilityIdInput, parseCapabilityIdInput } from "../../utils/capabilityAutoload";
 import { formatDaemonError } from "../../utils/daemonErrorText";
+import { commandInError } from "../../utils/commandError";
+import { CommandErrorBody } from "../CommandErrorBody";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
 import { formatRuntimeCommand, runtimeCommandHint } from "./runtimeProfileControlsModel";
 import { commandChangesWithMode, initialRuntimeMode } from "../../utils/runtimeModes";
@@ -1283,6 +1285,9 @@ function EditActorConfigModal({
   const [secretMasks, setSecretMasks] = useState<Record<string, string>>({});
   const [secretChanges, setSecretChanges] = useState<ActorSecretChanges>(emptyActorSecretChanges);
   const [secretsError, setSecretsError] = useState("");
+  // A failed save-and-restart can carry an error whose fix is a command, such as the
+  // Antigravity ACP login; it gets the same view as in the app's error toast.
+  const secretsCommandError = secretsError ? commandInError(secretsError) : null;
   const [secretsBusy, setSecretsBusy] = useState(false);
   const [secretsRefreshing, setSecretsRefreshing] = useState(false);
   const [secretEditorOpen, setSecretEditorOpen] = useState(false);
@@ -2237,7 +2242,15 @@ function EditActorConfigModal({
         <>
           {secretsError ? (
             <SettingsNotice tone="error" className="mb-3 break-words">
-              {secretsError}
+              {secretsCommandError ? (
+                <CommandErrorBody
+                  key={secretsError}
+                  error={secretsCommandError}
+                  original={secretsError}
+                />
+              ) : (
+                secretsError
+              )}
             </SettingsNotice>
           ) : null}
 

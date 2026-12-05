@@ -447,11 +447,24 @@ async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume
         .expect("fixture operation");
 
     std::fs::write(temp.path().join("fixture_reject_load"), b"").expect("reject fixture");
-    assert!(
-        AnalystSession::launch_actor(&home, launch("alpha"))
-            .await
-            .is_err()
+    let refused = AnalystSession::launch_actor(&home, launch("alpha"))
+        .await
+        .err()
+        .expect("refused resume");
+    // A saved session that does not load is not a missing login.
+    assert!(AcpAuthenticationRequired::from_io(&refused).is_none());
+    assert!(!refused.to_string().contains("--login"), "{refused}");
+    std::fs::remove_file(temp.path().join("fixture_reject_load")).expect("remove flag");
+    std::fs::write(temp.path().join("fixture_require_login"), b"").expect("login fixture");
+    let refused = AnalystSession::launch_actor(&home, launch("alpha"))
+        .await
+        .err()
+        .expect("login refusal");
+    assert_eq!(
+        AcpAuthenticationRequired::from_io(&refused),
+        Some(AcpAuthenticationRequired::AntigravitySignIn)
     );
+    std::fs::remove_file(temp.path().join("fixture_require_login")).expect("remove flag");
     let requests =
         std::fs::read_to_string(temp.path().join("fixture_requests.jsonl")).expect("requests");
     assert_eq!(
@@ -459,9 +472,26 @@ async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume
         2,
         "failed resume cannot silently create a new conversation"
     );
-    std::fs::remove_file(temp.path().join("fixture_reject_load")).expect("remove flag");
+    // The refusal keeps the saved session: once signed in, the member resumes it.
+    let signed_in = AnalystSession::launch_actor(&home, launch("alpha"))
+        .await
+        .expect("resume after sign-in");
+    assert_eq!(signed_in.thread_id(), id);
+    assert!(signed_in.thread_resumed);
+    signed_in.stop(signed_in.generation()).await.expect("stop");
     crate::ops::runtime_session::antigravity::remove(&home, &group.group_id, "alpha")
         .expect("new session");
+    // Without a saved session the same refusal arrives on session/new.
+    std::fs::write(temp.path().join("fixture_require_login"), b"").expect("login fixture");
+    let refused = AnalystSession::launch_actor(&home, launch("alpha"))
+        .await
+        .err()
+        .expect("login refusal on a new session");
+    assert_eq!(
+        AcpAuthenticationRequired::from_io(&refused),
+        Some(AcpAuthenticationRequired::AntigravitySignIn)
+    );
+    std::fs::remove_file(temp.path().join("fixture_require_login")).expect("remove flag");
     let fresh = AnalystSession::launch_actor(&home, launch("alpha"))
         .await
         .expect("fresh session");

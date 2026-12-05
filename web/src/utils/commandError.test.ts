@@ -2,15 +2,20 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { commandInError } from "./commandError";
 
+// formatDaemonError's text for the daemon's `antigravity_login_required` error.
 const ACP =
-  "io_error: runtime_error: Antigravity ACP session initialization failed. Complete separate ACP login with `cccc setup --runtime antigravity --runtime-mode acp --login`. ACP session/new failed (code -32000): Authentication required";
+  "antigravity_login_required: Complete separate Antigravity ACP login on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again.";
 
 describe("commandInError", () => {
-  it("gives the login command for the Antigravity ACP sign-in failure", () => {
+  it("gives the login command for the Antigravity ACP login refusal", () => {
     expect(commandInError(ACP)).toEqual({
       command: "cccc setup --runtime antigravity --runtime-mode acp --login",
       kind: "antigravity_acp_login",
     });
+    // The code decides, whatever the guidance after it says.
+    expect(commandInError("antigravity_login_required: Sign in first.")?.command).toBe(
+      "cccc setup --runtime antigravity --runtime-mode acp --login",
+    );
   });
 
   it.each([
@@ -26,8 +31,16 @@ describe("commandInError", () => {
       "try `cccc setup --runtime antigravity --runtime-mode acp --login` maybe",
     ],
     [
-      "the login sentence without the daemon's sentence before it",
-      "Complete separate ACP login with `cccc setup --runtime antigravity --runtime-mode acp --login`.",
+      "the retired wording that every session failure used to carry",
+      "Antigravity ACP session initialization failed. Complete separate ACP login with `cccc setup --runtime antigravity --runtime-mode acp --login`.",
+    ],
+    [
+      "another error that quotes the login guidance",
+      `rollback_failed: ${ACP.slice("antigravity_login_required: ".length)}; rollback failed: actor.stop`,
+    ],
+    [
+      "an Antigravity session failure that is not a login refusal",
+      "io_error: ACP session/load failed (code -32002): Session not found in the current GEMINI_HOME",
     ],
   ])("offers no command for %s", (_label, message) => {
     expect(commandInError(message)).toBeNull();

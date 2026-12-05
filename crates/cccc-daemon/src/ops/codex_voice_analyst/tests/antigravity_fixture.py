@@ -43,6 +43,10 @@ for line in sys.stdin:
         continue
     if method == "initialize":
         result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}
+    elif method in ("session/new", "session/load") and (Path.cwd() / "fixture_require_login").exists():
+        # The official server's words for a missing login (1.3.0 and 1.5.2).
+        emit({"id": request["id"], "error": {"code": -32000, "message": "Authentication required"}})
+        continue
     elif method == "session/load" and (Path.cwd() / "fixture_reject_load").exists():
         emit({"id": request["id"], "error": {"code": -32000, "message": "Fixture session unavailable"}})
         continue

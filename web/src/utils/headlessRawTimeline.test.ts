@@ -56,6 +56,11 @@ it("names a session exit by its reason", () => {
     },
     { id: "other", type: "headless.session.exited", data: { reason: "something_new" } },
     { id: "bare", type: "headless.session.exited", data: {} },
+    {
+      id: "antigravity",
+      type: "headless.session.exited",
+      data: { reason: "antigravity_login_required" },
+    },
   ]);
   expect(entries.map((entry) => entry.kind === "event" && entry.titleKey)).toEqual([
     "runtimeQoderLoginPaused",
@@ -63,6 +68,7 @@ it("names a session exit by its reason", () => {
     "runtimeStartupInputPaused",
     "headlessRawSessionExited",
     "headlessRawSessionExited",
+    "runtimeAntigravityLoginPaused",
   ]);
   expect(entries[0]).toMatchObject({
     badge: "STATE",
@@ -72,4 +78,5 @@ it("names a session exit by its reason", () => {
   });
   expect(entries[3]).toMatchObject({ tone: "neutral", detailLines: ["reason: something_new"] });
   expect(entries[4]).toMatchObject({ title: "Session exited", detailLines: [] });
+  expect(entries[5]).toMatchObject({ title: "Sign in to Antigravity ACP", tone: "warning" });
 });

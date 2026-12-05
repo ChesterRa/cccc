@@ -53,7 +53,7 @@
   "disconnected": "接続なし",
   "dismissError": "エラーを閉じる",
   "commandError": {
-    "antigravityAcpLogin": "Antigravity の ACP セッションを開けませんでした。サインインが必要な場合は、CCCC を実行しているコンピューターのターミナルで次のコマンドを実行し、サインインを完了してから、もう一度お試しください。",
+    "antigravityAcpLogin": "Antigravity ACP には専用のサインインが必要です。CCCC を実行しているコンピューターのターミナルで次のコマンドを実行し、サインインを完了してから、もう一度お試しください。",
     "copy": "コマンドをコピー",
     "copied": "コピーしました",
     "copyFailed": "コピーに失敗しました",

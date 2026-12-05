@@ -65,10 +65,6 @@ pub(super) fn options(command: &[String]) -> io::Result<Options> {
     Ok(result)
 }
 
-/// The Web recognises this sentence (web/src/utils/commandError.ts) and offers the login command
-/// with a copy key; reword both together.
-const SESSION_FAILED: &str = "Antigravity ACP session initialization failed. Complete separate ACP login with `cccc setup --runtime antigravity --runtime-mode acp --login`.";
-
 pub(super) async fn initialize(
     protocol: &AcpClient,
     cwd: &Path,
@@ -84,10 +80,9 @@ pub(super) async fn initialize(
     } else {
         "session/new"
     };
-    let result = protocol
-        .request(method, params, HANDSHAKE_TIMEOUT)
-        .await
-        .map_err(|error| io::Error::new(error.kind(), format!("{SESSION_FAILED} {error}")))?;
+    // A login refusal arrives as AcpAuthenticationRequired and must stay typed, so the
+    // member pauses with its own reason; other failures keep their own words.
+    let result = protocol.request(method, params, HANDSHAKE_TIMEOUT).await?;
     let id = if let Some(id) = resume {
         id.to_owned()
     } else {
@@ -140,14 +135,6 @@ pub(super) fn permission_policy(options: &Options) -> acp::PermissionPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn session_failure_keeps_the_sentence_the_web_offers_a_command_for() {
-        // Changing it silently drops the copyable login command in web/src/utils/commandError.ts.
-        assert_eq!(
-            SESSION_FAILED,
-            "Antigravity ACP session initialization failed. Complete separate ACP login with `cccc setup --runtime antigravity --runtime-mode acp --login`."
-        );
-    }
     #[test]
     fn accepts_only_mapped_native_intent() {
         let args = [

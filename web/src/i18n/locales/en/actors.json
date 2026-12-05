@@ -65,6 +65,8 @@
   "runtimeStartupInputRelease": "Done, send now",
   "runtimeStartupInputReleaseTitle": "Release this terminal's waiting messages",
   "runtimeStartupInputPaused": "Startup not finished",
+  "runtimeAntigravityLoginPaused": "Sign in to Antigravity ACP",
+  "runtimeAntigravityLoginPausedHint": "Messages to this agent are waiting. On the machine running CCCC, run cccc setup --runtime antigravity --runtime-mode acp --login to complete its separate Google login, then choose Launch.",
   "runtimeQoderLoginPaused": "Sign in to Qoder",
   "runtimeQoderLoginPausedHint": "Messages to this agent are waiting. On the machine running CCCC, sign in with qoder login (or qodercli login if you use that executable), then choose Launch.",
   "runtimeVibeCredentialsPaused": "Set up Mistral Vibe credentials",

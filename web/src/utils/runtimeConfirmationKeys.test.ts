@@ -8,9 +8,10 @@ it("names Hermes's first setup apart from Claude's confirmation and the startup 
   // A failed launch can roll back the stored runtime even when its current Profile needs Qoder sign-in.
   const qoder = runtimeConfirmationKeys("claude", "qoder_login_required");
   const vibe = runtimeConfirmationKeys("qoder", "vibe_credentials_required");
+  const antigravity = runtimeConfirmationKeys("antigravity", "antigravity_login_required");
   const other = runtimeConfirmationKeys("kiro");
   // These keys are built at run time, so the literal key scan cannot see them.
-  for (const keys of [hermes, claude, qoder, vibe, other])
+  for (const keys of [hermes, claude, qoder, vibe, antigravity, other])
     for (const key of Object.values(keys)) expect(en).toHaveProperty([key]);
   expect(hermes).toMatchObject({ pending: "runtimeSetupPending", paused: "runtimeSetupPaused" });
   expect(claude).toMatchObject({
@@ -27,5 +28,9 @@ it("names Hermes's first setup apart from Claude's confirmation and the startup 
   expect(vibe).toMatchObject({
     paused: "runtimeVibeCredentialsPaused",
     pausedHint: "runtimeVibeCredentialsPausedHint",
+  });
+  expect(antigravity).toMatchObject({
+    paused: "runtimeAntigravityLoginPaused",
+    pausedHint: "runtimeAntigravityLoginPausedHint",
   });
 });

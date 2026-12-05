@@ -8,8 +8,9 @@ import { AppFeedback } from "./AppFeedback";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
+// formatDaemonError's text for the daemon's `antigravity_login_required` error.
 const ACP =
-  "io_error: runtime_error: Antigravity ACP session initialization failed. Complete separate ACP login with `cccc setup --runtime antigravity --runtime-mode acp --login`. ACP session/new failed (code -32000): Authentication required";
+  "antigravity_login_required: Complete separate Antigravity ACP login on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again.";
 const COMMAND = "cccc setup --runtime antigravity --runtime-mode acp --login";
 
 describe("an error that names a command to run", () => {
