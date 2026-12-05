@@ -692,7 +692,7 @@
     "missing_project_root": "这个工作组还没有关联项目文件夹。关联后再重试。",
     "scope_not_attached": "这个成员用的项目文件夹已不再关联到工作组。重新关联后再重试。",
     "runtime_confirmation_paused": "成员的终端在准备好之前就关闭了。点「启动」重试。",
-    "antigravity_login_required": "需要先登录 Antigravity ACP：在运行 CCCC 的主机上执行 cccc setup --runtime antigravity --runtime-mode acp --login 完成独立的 Google 登录，然后点这个成员的「启动」。",
+    "antigravity_login_required": "需要先登录 Antigravity。请在运行 CCCC 的主机上执行 cccc setup --runtime antigravity --runtime-mode acp --login，完成登录后点这个成员的「启动」。",
     "qoder_login_required": "需要先登录 Qoder：在运行 CCCC 的主机上执行 qoder login（直接用 qodercli 的话执行 qodercli login），然后点这个成员的「启动」。",
     "vibe_credentials_required": "使用 Mistral 托管模型时，请在运行 CCCC 的主机上执行 vibe-acp --setup，或在 Vibe 的环境中设置 MISTRAL_API_KEY，然后点这个成员的「启动」。",
     "resume_paused": "这个成员的自动恢复已暂停。点「启动」「重启」或「新会话」。",

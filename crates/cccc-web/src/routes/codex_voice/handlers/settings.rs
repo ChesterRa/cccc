@@ -57,14 +57,9 @@ pub(super) async fn codex_voice_readiness(home: &cccc_core::HomeLayout) -> Value
         .unwrap_or_else(|| {
             runtime_name(retired.map_or(settings.runtime, |retired| retired.runtime()))
         });
-    let analyst_runtime_setup_required = runtime.as_ref().is_some_and(|runtime| {
-        runtime.runtime == cccc_contracts::ActorRuntime::Antigravity
-            && !cccc_daemon::antigravity_acp_setup::installed(home)
-    });
+    // Read only: whether the profile's program is on its PATH. Antigravity ACP runs the
+    // same agy the launch resolves; nothing is started, installed or signed in here.
     let analyst_runtime_available = runtime.as_ref().is_some_and(|runtime| {
-        if runtime.runtime == cccc_contracts::ActorRuntime::Antigravity {
-            return !analyst_runtime_setup_required;
-        }
         let executable = analyst_runtime_executable(runtime);
         let search_path = runtime.environment.get("PATH").map(String::as_str);
         if runtime.runtime == cccc_contracts::ActorRuntime::Qoder && executable == "qoder" {
@@ -91,7 +86,6 @@ pub(super) async fn codex_voice_readiness(home: &cccc_core::HomeLayout) -> Value
         "supported_modes":["assistant", "persona"],
         "analyst_runtime":analyst_runtime,
         "analyst_runtime_available":analyst_runtime_available,
-        "analyst_runtime_setup_required":analyst_runtime_setup_required,
         "realtime_credentials_available":realtime_credentials_available,
     });
     if retired.is_some() {

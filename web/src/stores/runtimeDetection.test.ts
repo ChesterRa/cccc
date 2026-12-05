@@ -7,8 +7,8 @@ vi.mock("../services/api", () => ({ fetchRuntimes: vi.fn() }));
 
 describe("Runtime detection refresh", () => {
   const native: RuntimeInfo = {
-    name: "antigravity",
-    display_name: "Antigravity",
+    name: "vibe",
+    display_name: "Mistral Vibe",
     available: true,
     mode_availability: { default: true, acp: false },
   };

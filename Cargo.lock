@@ -793,7 +793,6 @@ dependencies = [
  "uuid",
  "webpki-roots 1.0.11",
  "win32job",
- "zip",
 ]
 
 [[package]]

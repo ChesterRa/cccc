@@ -65,7 +65,7 @@
     "group_copy_invalid_package": "このファイルはグループコピーパッケージではありません。「グループをエクスポート」でダウンロードした .zip を選んでください（{{code}}）。",
     "actor_browser_busy": "ブラウザーでメッセージを送信中です。完了してから再試行してください（{{code}}）。",
     "actor_switch_pending": "前回の切り替えを先に完了してください。ページを更新して、メンバーの「処理を再試行」を選んでください（{{code}}）。",
-    "antigravity_login_required": "Antigravity ACP へのサインインが必要です。CCCC を実行しているホストで cccc setup --runtime antigravity --runtime-mode acp --login を実行して専用の Google ログインを完了してから、もう一度お試しください。",
+    "antigravity_login_required": "Antigravity へのサインインが必要です。CCCC を実行しているホストで cccc setup --runtime antigravity --runtime-mode acp --login を実行してサインインしてから、もう一度お試しください。",
     "qoder_login_required": "Qoder へのサインインが必要です。CCCC を実行しているホストで qoder login（qodercli を直接使う場合は qodercli login）でサインインしてから、もう一度お試しください。",
     "vibe_credentials_required": "Mistral のホスト型モデルを使う場合は、CCCC を実行しているホストで vibe-acp --setup を実行するか、Vibe の環境に MISTRAL_API_KEY を設定してから、もう一度お試しください。",
     "runtime_retired": "Cursor CLI は廃止されました。Grok Build に統合されたため、CCCC は起動しません。設定で Grok Build などの別のランタイムを選んでください。"

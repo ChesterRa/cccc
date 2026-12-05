@@ -68,9 +68,6 @@ async fn all_structured_adapters_run_fixed_tasks_without_analyst_authority() {
         std::fs::write(&executable, script).expect("provider fixture");
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))
             .expect("mode");
-        if runtime == ActorRuntime::Antigravity {
-            crate::antigravity_acp_setup::install_fixture(&home, script);
-        }
         let events = temp.path().join("events");
         std::fs::create_dir(&events).expect("events");
         let provider = temp.path().join("provider");
@@ -80,11 +77,8 @@ async fn all_structured_adapters_run_fixed_tasks_without_analyst_authority() {
         } else {
             RuntimeMode::Default
         };
-        let command = if runtime == ActorRuntime::Antigravity {
-            vec!["agy".to_owned()]
-        } else {
-            vec![executable.to_string_lossy().into_owned()]
-        };
+        // Antigravity runs its fixture `agy` like any other native ACP program.
+        let command = vec![executable.to_string_lossy().into_owned()];
         let profiles = ProfileStore::new(home.clone()).expect("profiles");
         let profile=profiles.upsert(json!({"name":"Offline structured Secretary","runtime":runtime,"runtime_mode":mode,"command":command}).as_object().expect("profile").clone(),None).expect("profile");
         let environment = json!({"HOME":provider,"CODEX_HOME":provider.join("codex"),"CLAUDE_CONFIG_DIR":provider.join("claude"),"GROK_HOME":provider.join("grok"),"XDG_CONFIG_HOME":provider.join("config"),"XDG_DATA_HOME":provider.join("data"),"FIXTURE_HOME":home.root(),"FIXTURE_EVENTS":events,"SECRETARY_FIXTURE_RUNTIME":serde_json::to_value(runtime).expect("runtime")});

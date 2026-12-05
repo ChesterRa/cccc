@@ -35,7 +35,6 @@ mod launch_native_acp;
 mod launch_opencode;
 mod launch_pi;
 mod launch_secretary;
-pub(crate) use launch_antigravity::login_antigravity;
 pub(crate) mod lifecycle_timing;
 mod native_input;
 mod opencode;
@@ -110,7 +109,7 @@ impl AcpAuthenticationRequired {
             // For this code the Web shows the login command with a copy key
             // (web/src/utils/commandError.ts).
             Self::AntigravitySignIn => {
-                "Complete separate Antigravity ACP login on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again."
+                "Sign in to Antigravity on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again."
             }
             Self::QoderSignIn => {
                 "Sign in to Qoder on the CCCC host with `qoder login` (or `qodercli login` when using that command), then start it again."

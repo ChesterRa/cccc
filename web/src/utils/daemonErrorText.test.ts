@@ -58,7 +58,7 @@ describe("formatDaemonError", () => {
   it("keeps Antigravity's login code in front of its guidance, for the copy key", async () => {
     await i18n.changeLanguage("zh");
     const guidance =
-      "Complete separate Antigravity ACP login on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again.";
+      "Sign in to Antigravity on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again.";
     expect(formatDaemonError({ code: "antigravity_login_required", message: guidance })).toBe(
       `antigravity_login_required: ${guidance}`,
     );

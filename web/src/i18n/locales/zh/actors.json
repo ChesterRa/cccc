@@ -66,7 +66,7 @@
   "runtimeStartupInputReleaseTitle": "放行这个终端的待发消息",
   "runtimeStartupInputPaused": "启动未完成",
   "runtimeAntigravityLoginPaused": "需要先登录 Antigravity ACP",
-  "runtimeAntigravityLoginPausedHint": "发给这个智能体的消息会先等着。请在运行 CCCC 的主机上执行 cccc setup --runtime antigravity --runtime-mode acp --login，完成独立的 Google 登录后点「启动」。",
+  "runtimeAntigravityLoginPausedHint": "发给这个智能体的消息会先等着。请在运行 CCCC 的主机上执行 cccc setup --runtime antigravity --runtime-mode acp --login，完成登录后点「启动」。",
   "runtimeQoderLoginPaused": "需要先登录 Qoder",
   "runtimeQoderLoginPausedHint": "发给这个智能体的消息会先等着。请在运行 CCCC 的主机上执行 qoder login（直接用 qodercli 的话执行 qodercli login），登录后点「启动」。",
   "runtimeVibeCredentialsPaused": "需要配置 Mistral Vibe 凭据",
@@ -406,7 +406,7 @@
     "label": "Antigravity 模式",
     "tui": "TUI · 原生终端",
     "acp": "ACP · 结构化工作区",
-    "hint": "官方 ACP 使用独立的 CCCC 登录，没有终端。默认命令启用 YOLO；未开启权限跳过的自定义命令需要在此批准。忙时输入会排队。请先在终端完成一次 ACP 登录。"
+    "hint": "ACP 使用 CCCC 主机上的 Antigravity CLI（agy），与终端模式共用登录和会话列表。ACP 没有终端。默认命令跳过权限确认，自定义命令未跳过确认时可在这里批准。智能体忙时，消息先排队。需要登录时，请在 CCCC 主机上运行下方命令。"
   },
   "acpControls": {
     "turnFailed": "Chet 的任务失败。",

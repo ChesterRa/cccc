@@ -14,14 +14,16 @@ const ready: CodexVoiceReadiness = {
 
 describe("Voice readiness diagnostics", () => {
   it.each([en, zh, ja])(
-    "gives the exact ACP setup command in each supported language",
+    "names a missing Antigravity CLI like any other missing runtime in each supported language",
     (locale) => {
-      const text = codexVoiceReadinessProblem(
-        (key) => locale[key as keyof typeof locale] as string,
-        { ...ready, analyst_runtime_available: false, analyst_runtime_setup_required: true },
-      );
-      expect(text).toContain("cccc setup --runtime antigravity --runtime-mode acp --login");
-      expect(text).not.toBe(locale.codexVoiceAnalystRuntimeMissing);
+      const t = (key: string, options?: Record<string, unknown>) =>
+        (locale[key as keyof typeof locale] as string).replace(
+          "{{runtime}}",
+          String(options?.runtime),
+        );
+      const text = codexVoiceReadinessProblem(t, { ...ready, analyst_runtime_available: false });
+      expect(text).toBe(t("codexVoiceAnalystRuntimeMissing", { runtime: "antigravity" }));
+      expect(text).toContain("antigravity");
     },
   );
 

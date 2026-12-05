@@ -573,7 +573,8 @@ cccc setup --runtime vibe          # Print the minimum and tested Mistral Vibe v
 cccc setup --runtime kilo          # Report CCCC-owned per-session MCP for Kilo Code CLI
 cccc setup --runtime deepseek      # Install or repair the pinned DeepSeek Harness
 cccc setup --runtime antigravity   # Auto-configure for Antigravity CLI
-cccc setup --runtime antigravity --runtime-mode acp --login  # One-time login for Antigravity ACP mode
+cccc setup --runtime antigravity --runtime-mode acp          # Check for agy on PATH
+cccc setup --runtime antigravity --runtime-mode acp --login  # Run agy's own sign-in (agy acp --login)
 ```
 
 Without `--runtime`, setup changes nothing. For each supported runtime it reports how members

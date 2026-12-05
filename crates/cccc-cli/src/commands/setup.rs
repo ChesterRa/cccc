@@ -101,16 +101,21 @@ pub fn run(home: &HomeLayout, args: SetupArgs) -> Result<()> {
         return Ok(());
     }
     if args.runtime_mode == "acp" {
-        let install = cccc_daemon::antigravity_acp_setup::ensure(home)?;
+        // Antigravity ACP runs the user's own agy. Setup only finds it, or runs agy's
+        // terminal sign-in, the same one interactive agy uses; nothing is installed.
         if args.login {
-            let runtime = tokio::runtime::Runtime::new()?;
-            runtime.block_on(cccc_daemon::antigravity_acp_setup::login(home))?;
+            cccc_daemon::antigravity_acp_setup::login()?;
+        } else {
+            cccc_daemon::antigravity_acp_setup::locate()?;
         }
         println!(
             "{}",
-            serde_json::to_string_pretty(
-                &json!({"runtime":"antigravity","runtime_mode":"acp","status":if args.login {"authenticated"} else {"installed"},"version":cccc_daemon::antigravity_acp_setup::VERSION,"provider_home":install.provider_home,"login_command":"cccc setup --runtime antigravity --runtime-mode acp --login"})
-            )?
+            serde_json::to_string_pretty(&json!({
+                "runtime":"antigravity", "runtime_mode":"acp", "mode":"managed_session",
+                "status":if args.login {"authenticated"} else {"ready"}, "managed":true,
+                "mcp":"injected_per_session",
+                "login_command":cccc_daemon::antigravity_acp_setup::LOGIN_COMMAND
+            }))?
         );
         return Ok(());
     }

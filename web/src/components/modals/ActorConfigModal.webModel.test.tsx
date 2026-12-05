@@ -200,6 +200,9 @@ describe("Web Model effective Actor configuration", () => {
     };
     await act(async () => root.render(<ActorConfigModal {...p} />));
     expect(host.textContent).toContain("antigravityMode.hint");
+    expect([...host.querySelectorAll("code")].map((entry) => entry.textContent)).toContain(
+      "cccc setup --runtime antigravity --runtime-mode acp --login",
+    );
     expect(button("common:done")).toBeDefined();
     await act(async () => button("stage-env-draft").click());
     await act(async () => button("common:save").click());

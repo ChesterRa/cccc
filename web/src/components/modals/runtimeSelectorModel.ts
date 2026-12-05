@@ -48,7 +48,7 @@ export function runtimeSelectorItems({
             : RUNTIME_INFO[runtime]?.label || runtime,
         description,
         group: missing ? notDetectedGroup : undefined,
-        disabled: !allowUndetected && runtime !== "antigravity" && missing,
+        disabled: !allowUndetected && missing,
       };
     })
     .sort(

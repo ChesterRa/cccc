@@ -10,7 +10,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 
 // formatDaemonError's text for the daemon's `antigravity_login_required` error.
 const ACP =
-  "antigravity_login_required: Complete separate Antigravity ACP login on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again.";
+  "antigravity_login_required: Sign in to Antigravity on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again.";
 const COMMAND = "cccc setup --runtime antigravity --runtime-mode acp --login";
 
 describe("an error that names a command to run", () => {

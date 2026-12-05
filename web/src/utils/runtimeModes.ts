@@ -10,12 +10,12 @@ export function initialRuntimeMode(runtime: string): RuntimeMode {
 }
 
 /**
- * The daemon checks these two modes separately: Antigravity's ACP adapter is installed by
- * CCCC, and Mistral Vibe's ACP mode is its own program, vibe-acp. Every other ACP runtime
- * reports one result for both modes, so a second state would repeat the first.
+ * The daemon checks these two modes separately only for Mistral Vibe, whose ACP mode is its
+ * own program, vibe-acp. Every other ACP runtime, Antigravity included, runs one program in
+ * both modes and reports one result, so a second state would repeat the first.
  */
 export function detectsModesSeparately(runtime: string): boolean {
-  return runtime === "antigravity" || runtime === "vibe";
+  return runtime === "vibe";
 }
 
 const SETUP_HINT_KEYS: Readonly<Record<string, string>> = {

@@ -4,7 +4,7 @@ import { commandInError } from "./commandError";
 
 // formatDaemonError's text for the daemon's `antigravity_login_required` error.
 const ACP =
-  "antigravity_login_required: Complete separate Antigravity ACP login on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again.";
+  "antigravity_login_required: Sign in to Antigravity on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again.";
 
 describe("commandInError", () => {
   it("gives the login command for the Antigravity ACP login refusal", () => {

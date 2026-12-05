@@ -41,7 +41,7 @@ vi.mock("./ActorSecretManager", () => ({
 import { ActorConfigModal, type EditActorConfigProps } from "./ActorConfigModal";
 
 // What the daemon's refusal reads like once formatDaemonError has kept its code.
-const LOGIN_REFUSAL = `antigravity_login_required: Complete separate Antigravity ACP login on the CCCC host with \`${ANTIGRAVITY_ACP_LOGIN}\`, then start it again.`;
+const LOGIN_REFUSAL = `antigravity_login_required: Sign in to Antigravity on the CCCC host with \`${ANTIGRAVITY_ACP_LOGIN}\`, then start it again.`;
 
 describe("Save and restart errors in the Agent editor", () => {
   const host = document.createElement("div");

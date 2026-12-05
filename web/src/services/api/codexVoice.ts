@@ -112,7 +112,6 @@ export type CodexVoiceReadiness = {
   supported_modes: VoiceCallMode[];
   analyst_runtime: string;
   analyst_runtime_available: boolean;
-  analyst_runtime_setup_required?: boolean;
   /** Chet's saved Runtime or Profile uses a retired runtime and will not start. */
   runtime_retired?: true;
   realtime_credentials_available: boolean;

@@ -9,17 +9,43 @@ use cccc_core::access_tokens::AccessTokenStore;
 use serde_json::json;
 use tower::ServiceExt;
 
+#[cfg(unix)]
 #[tokio::test]
-async fn antigravity_voice_readiness_reports_setup_without_creating_runtime_state() {
-    for linked_profile in [false, true] {
+async fn antigravity_voice_readiness_finds_agy_without_starting_it_or_creating_state() {
+    use std::os::unix::fs::PermissionsExt;
+    for (linked_profile, agy_present) in
+        [(false, false), (false, true), (true, false), (true, true)]
+    {
         let temp = tempfile::tempdir().expect("temp");
-        let home = HomeLayout::from_path(temp.path()).expect("home");
+        let home = HomeLayout::from_path(temp.path().join("cccc")).expect("home");
         home.initialize().expect("initialize");
+        // Only this directory is on the profile's PATH, so a real agy is never found.
+        let bin = temp.path().join("bin");
+        std::fs::create_dir_all(&bin).expect("fixture PATH");
+        let agy = bin.join("agy");
+        if agy_present {
+            std::fs::write(
+                &agy,
+                b"#!/bin/sh\nprintf invoked > \"$0.invoked\"\nexit 99\n",
+            )
+            .expect("agy fixture");
+            std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o700))
+                .expect("executable fixture");
+        }
+        cccc_core::codex_voice_settings::replace_private_environment(
+            &home,
+            &std::collections::BTreeMap::from([(
+                "PATH".into(),
+                bin.to_string_lossy().into_owned(),
+            )]),
+        )
+        .expect("isolated PATH");
         let settings = if linked_profile {
             cccc_core::profiles::ProfileStore::new(home.clone())
                 .expect("profiles")
                 .upsert(
-                    json!({"id":"agy-acp","runtime":"antigravity","runtime_mode":"acp","command":["agy"]})
+                    json!({"id":"agy-acp","runtime":"antigravity","runtime_mode":"acp","command":["agy"],
+                        "env":{"PATH":bin.to_string_lossy()}})
                         .as_object().expect("profile").clone(),
                     None,
                 )
@@ -65,15 +91,20 @@ async fn antigravity_voice_readiness_reports_setup_without_creating_runtime_stat
             );
             assert_eq!(
                 body["result"]["readiness"]["analyst_runtime_available"],
-                false
+                agy_present
             );
-            assert_eq!(
-                body["result"]["readiness"]["analyst_runtime_setup_required"],
-                true
+            assert!(
+                body["result"]["readiness"]
+                    .get("analyst_runtime_setup_required")
+                    .is_none()
             );
             assert!(body["result"]["analyst"].is_null());
             assert!(body["result"]["call"].is_null());
         }
+        assert!(
+            !agy.with_extension("invoked").exists(),
+            "readiness GET must not run agy"
+        );
         assert!(!home.root().join("runtimes/antigravity-acp").exists());
         assert!(!home.root().join("state/antigravity-acp").exists());
     }
@@ -169,10 +200,6 @@ async fn optional_acp_voice_readiness_uses_the_selected_cli_for_empty_commands()
                     body["result"]["readiness"]["analyst_runtime_available"],
                     selected_cli_available,
                     "{name}: availability must use the selected Runtime, not Codex"
-                );
-                assert_eq!(
-                    body["result"]["readiness"]["analyst_runtime_setup_required"],
-                    false
                 );
                 assert!(body["result"]["analyst"].is_null());
                 assert!(body["result"]["call"].is_null());

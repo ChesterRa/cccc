@@ -941,12 +941,7 @@ export function useAppModalActorActions(args: {
     if (!newActorUseDefaultCommand && !newActorCommand.trim()) return false;
     if (newActorRuntime === "custom" && (newActorUseDefaultCommand || !newActorCommand.trim()))
       return false;
-    if (
-      !available &&
-      newActorRuntime !== "antigravity" &&
-      (newActorUseDefaultCommand || !newActorCommand.trim())
-    )
-      return false;
+    if (!available && (newActorUseDefaultCommand || !newActorCommand.trim())) return false;
     return true;
   })();
 
@@ -964,11 +959,7 @@ export function useAppModalActorActions(args: {
     if (newActorRuntime === "custom" && (newActorUseDefaultCommand || !newActorCommand.trim())) {
       return t("customRuntimeRequiresCommand");
     }
-    if (
-      !available &&
-      newActorRuntime !== "antigravity" &&
-      (newActorUseDefaultCommand || !newActorCommand.trim())
-    ) {
+    if (!available && (newActorUseDefaultCommand || !newActorCommand.trim())) {
       const key = runtimeDetectionKey(newActorRuntime, rtInfo, runtimeDetectionStatus);
       return key === "missing"
         ? t("runtimeDetection.missingRuntime", {

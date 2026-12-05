@@ -100,14 +100,13 @@ async fn ready(
         None => json!({"web":"ready"}),
     })
 }
-async fn runtimes(State(state): State<AppState>) -> ApiResult {
-    let result = tokio::task::spawn_blocking(move || {
+async fn runtimes() -> ApiResult {
+    let result = tokio::task::spawn_blocking(|| {
         runtime_catalog_value(
             cccc_runtime::detect_runtimes()
                 .into_iter()
                 .map(|runtime| json!(runtime))
                 .collect(),
-            cccc_daemon::antigravity_acp_setup::installed(&state.home),
         )
     })
     .await
@@ -120,7 +119,7 @@ async fn runtimes(State(state): State<AppState>) -> ApiResult {
     Ok(success(result))
 }
 
-fn runtime_catalog_value(runtimes: Vec<Value>, acp_installed: bool) -> Value {
+fn runtime_catalog_value(runtimes: Vec<Value>) -> Value {
     let available = runtimes
         .iter()
         .filter(|runtime| runtime["available"] == true)
@@ -129,10 +128,9 @@ fn runtime_catalog_value(runtimes: Vec<Value>, acp_installed: bool) -> Value {
     let runtimes = runtimes
         .into_iter()
         .map(|mut value| {
-            if value["name"] == "antigravity" {
-                value["mode_availability"] =
-                    json!({"default":value["available"],"acp":acp_installed});
-            } else if value.get("mode_availability").is_none()
+            // A native ACP mode runs the same program; a runtime with a separate ACP
+            // program (Vibe) reports its own record, which is kept.
+            if value.get("mode_availability").is_none()
                 && serde_json::from_value::<ActorRuntime>(value["name"].clone())
                     .is_ok_and(ActorRuntime::supports_acp_mode)
             {
@@ -226,27 +224,23 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn antigravity_catalog_keeps_native_and_acp_detection_independent() {
+    fn antigravity_acp_follows_the_agy_program_like_other_native_acp_runtimes() {
         for native in [false, true] {
-            for acp in [false, true] {
-                let result = runtime_catalog_value(
-                    vec![json!({"name":"antigravity","available":native})],
-                    acp,
-                );
-                assert_eq!(result["runtimes"][0]["available"], native);
-                assert_eq!(
-                    result["runtimes"][0]["mode_availability"],
-                    json!({"default":native,"acp":acp})
-                );
-                assert_eq!(
-                    result["available"],
-                    if native {
-                        json!(["antigravity"])
-                    } else {
-                        json!([])
-                    }
-                );
-            }
+            let result =
+                runtime_catalog_value(vec![json!({"name":"antigravity","available":native})]);
+            assert_eq!(result["runtimes"][0]["available"], native);
+            assert_eq!(
+                result["runtimes"][0]["mode_availability"],
+                json!({"default":native,"acp":native})
+            );
+            assert_eq!(
+                result["available"],
+                if native {
+                    json!(["antigravity"])
+                } else {
+                    json!([])
+                }
+            );
         }
     }
 
@@ -256,20 +250,17 @@ mod tests {
             json!({"name":"codex","available":true,"recommended_command":"codex","path":"/fixture/codex"}),
             json!({"name":"custom","available":true}),
         ];
-        let result = runtime_catalog_value(records.clone(), true);
+        let result = runtime_catalog_value(records.clone());
         assert_eq!(result["runtimes"], json!(records));
         assert_eq!(result["available"], json!(["codex", "custom"]));
     }
 
     #[test]
     fn catalog_exposes_two_modes_for_qoder_and_preserves_vibes_separate_probes() {
-        let result = runtime_catalog_value(
-            vec![
-                json!({"name":"qoder","available":true}),
-                json!({"name":"vibe","available":true,"mode_availability":{"default":false,"acp":true}}),
-            ],
-            false,
-        );
+        let result = runtime_catalog_value(vec![
+            json!({"name":"qoder","available":true}),
+            json!({"name":"vibe","available":true,"mode_availability":{"default":false,"acp":true}}),
+        ]);
         assert_eq!(
             result["runtimes"][0]["mode_availability"],
             json!({"default":true,"acp":true})
@@ -318,7 +309,7 @@ mod tests {
                 .iter()
                 .find(|item| item["name"] == "antigravity")
                 .expect("Antigravity");
-            assert_eq!(info["mode_availability"]["acp"], false);
+            assert_eq!(info["mode_availability"]["acp"], info["available"]);
             assert_eq!(info["mode_availability"]["default"], info["available"]);
         }
         assert!(!home.root().join("runtimes/antigravity-acp").exists());

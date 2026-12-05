@@ -13,8 +13,8 @@ describe("Runtime detection API", () => {
       available: [],
       runtimes: [
         {
-          name: "antigravity",
-          display_name: "Antigravity",
+          name: "vibe",
+          display_name: "Mistral Vibe",
           available: false,
           mode_availability: { default: false, acp: true },
         },

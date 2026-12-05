@@ -6,6 +6,14 @@ import sys
 import uuid
 from pathlib import Path
 
+args = sys.argv[1:]
+with (Path.cwd() / "fixture_args.jsonl").open("a", encoding="utf-8") as record:
+    record.write(json.dumps(args) + "\n")
+# CCCC runs agy's own ACP in agy's default data directory, one worker per session.
+launch_ok = args[:2] == ["acp", "--process-per-session"] and set(args[2:]) <= {
+    "--dangerously-skip-permissions"
+}
+
 session_id = ""
 active = None
 pending_permission = None
@@ -42,21 +50,39 @@ for line in sys.stdin:
             finish()
         continue
     if method == "initialize":
+        if not launch_ok:
+            emit({"id": request["id"], "error": {
+                "code": -32603, "message": "Unexpected fixture arguments",
+            }})
+            continue
+        environment = Path.cwd() / "fixture_environment.json"
+        if environment.is_file():
+            expected = json.loads(environment.read_text(encoding="utf-8"))
+            changed = [name for name, value in expected.items() if os.environ.get(name) != value]
+            if changed:
+                emit({"id": request["id"], "error": {
+                    "code": -32603, "message": "Unexpected fixture environment: " + ", ".join(changed),
+                }})
+                continue
         result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}
     elif method in ("session/new", "session/load") and (Path.cwd() / "fixture_require_login").exists():
-        # The official server's words for a missing login (1.3.0 and 1.5.2).
+        # agy uses these words to report a missing login.
         emit({"id": request["id"], "error": {"code": -32000, "message": "Authentication required"}})
         continue
     elif method == "session/load" and (Path.cwd() / "fixture_reject_load").exists():
-        emit({"id": request["id"], "error": {"code": -32000, "message": "Fixture session unavailable"}})
+        emit({"id": request["id"], "error": {"code": -32002, "message": "Fixture session unavailable"}})
         continue
     elif method in ("session/new", "session/load"):
         session_id = params.get("sessionId") or str(uuid.uuid4())
         result = {"sessionId": session_id}
-        Path(os.environ["GEMINI_HOME"]).mkdir(parents=True, exist_ok=True)
-    elif method == "session/set_config_option" and params["value"] == "unavailable":
-        emit({"id": request["id"], "error": {"code": -32602, "message": "Unavailable model"}})
-        continue
+    elif method == "session/set_config_option":
+        if params["configId"] == "model" and (Path.cwd() / "fixture_reject_model").exists():
+            emit({"id": request["id"], "error": {"code": -32602, "message": "Unavailable model"}})
+            continue
+        if params["configId"] == "mode" and params["value"] == "yolo":
+            emit({"id": request["id"], "error": {"code": -32602, "message": "Unknown mode: yolo"}})
+            continue
+        result = {}
     elif method == "session/prompt":
         if active is not None:
             emit({"id": request["id"], "error": {"code": -32000, "message": "Concurrent prompt"}})

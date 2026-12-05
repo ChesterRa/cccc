@@ -66,7 +66,7 @@
   "runtimeStartupInputReleaseTitle": "このターミナルへの待機中メッセージの送信を許可します",
   "runtimeStartupInputPaused": "起動が完了していません",
   "runtimeAntigravityLoginPaused": "Antigravity ACP へのサインインが必要です",
-  "runtimeAntigravityLoginPausedHint": "このエージェントへのメッセージは待機中です。CCCC を実行しているホストで cccc setup --runtime antigravity --runtime-mode acp --login を実行して専用の Google ログインを完了し、「起動」を選んでください。",
+  "runtimeAntigravityLoginPausedHint": "このエージェントへのメッセージは待機中です。CCCC を実行しているホストで cccc setup --runtime antigravity --runtime-mode acp --login を実行してサインインし、「起動」を選んでください。",
   "runtimeQoderLoginPaused": "Qoder へのサインインが必要です",
   "runtimeQoderLoginPausedHint": "このエージェントへのメッセージは待機中です。CCCC を実行しているホストで qoder login（qodercli を直接使う場合は qodercli login）でサインインし、「起動」を選んでください。",
   "runtimeVibeCredentialsPaused": "Mistral Vibe の認証設定が必要です",
@@ -406,7 +406,7 @@
     "label": "Antigravity モード",
     "tui": "TUI · ネイティブ端末",
     "acp": "ACP · 構造化ワークスペース",
-    "hint": "公式 ACP は CCCC 専用ログインを使い、端末はありません。既定のコマンドは YOLO を有効にします。権限確認を省略しないカスタムコマンドでは、ここで承認が必要です。実行中の入力は待機します。最初に端末で ACP にログインしてください。"
+    "hint": "ACP は CCCC の実行ホストにある Antigravity CLI（agy）を使います。サインインと会話一覧は端末モードと共通です。ACP に端末はありません。既定のコマンドは権限確認を省略します。確認が必要なカスタムコマンドはここで承認できます。実行中の入力は待機します。サインインが必要な場合は、そのホストで下のコマンドを実行してください。"
   },
   "acpControls": {
     "turnFailed": "Chet のタスクが失敗しました。",

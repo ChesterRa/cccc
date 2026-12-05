@@ -1,6 +1,7 @@
 //! ACP receipts are separate from the native TUI receipt. Switching surfaces never erases history.
 use super::*;
-use std::collections::BTreeMap;
+
+const CLI_SOURCE: &str = "agy-acp";
 
 pub(super) fn receipt_path(
     home: &HomeLayout,
@@ -15,8 +16,13 @@ pub(super) fn receipt_path(
         .join(base.file_name().expect("receipt name")))
 }
 
-fn identity(cwd: &Path, command: &[String], env: &BTreeMap<String, String>) -> Value {
-    json!({"workspace_path":workspace_path(cwd),"command_fingerprint":command_fingerprint(command),"provider_home":env.get("GEMINI_HOME"),"version":crate::antigravity_acp_setup::VERSION})
+fn identity(cwd: &Path, command: &[String], data_dir: &Path) -> Value {
+    json!({
+        "workspace_path": workspace_path(cwd),
+        "command_fingerprint": command_fingerprint(command),
+        "provider_home": data_dir.to_string_lossy(),
+        "version": CLI_SOURCE,
+    })
 }
 
 pub(crate) fn prepare(
@@ -25,7 +31,7 @@ pub(crate) fn prepare(
     actor: &str,
     cwd: &Path,
     command: &[String],
-    env: &BTreeMap<String, String>,
+    data_dir: &Path,
 ) -> std::io::Result<Option<String>> {
     if !resume_enabled() {
         return Ok(None);
@@ -35,7 +41,11 @@ pub(crate) fn prepare(
         return Ok(None);
     }
     let value: Value = cccc_core::fs::read_json(&path)?;
-    if value["v"] != 1 || value["identity"] != identity(cwd, command, env) {
+    // A receipt applies only to the same workspace, command and agy data directory.
+    // Builds that kept Antigravity's conversations in CCCC_HOME, including the
+    // standalone ACP server releases, recorded another directory or source, so those
+    // members start a new conversation.
+    if value["v"] != 1 || value["identity"] != identity(cwd, command, data_dir) {
         return Ok(None);
     }
     let id = value["provider_session_id"]
@@ -55,7 +65,7 @@ pub(crate) fn record(
     actor: &str,
     cwd: &Path,
     command: &[String],
-    env: &BTreeMap<String, String>,
+    data_dir: &Path,
     session: (&str, bool),
 ) -> std::io::Result<()> {
     if !resume_enabled() {
@@ -64,7 +74,13 @@ pub(crate) fn record(
     let (id, resumed) = session;
     replaced::write_recorded(
         &receipt_path(home, group, actor)?,
-        json!({"v":1,"identity":identity(cwd,command,env),"provider_session_id":id,"resumed":resumed,"updated_at":utc_now()}),
+        json!({
+            "v": 1,
+            "identity": identity(cwd, command, data_dir),
+            "provider_session_id": id,
+            "resumed": resumed,
+            "updated_at": utc_now(),
+        }),
     )
 }
 

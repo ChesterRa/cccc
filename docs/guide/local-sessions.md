@@ -166,7 +166,7 @@ What a switch does:
   **Do not start after switching** leaves the agent stopped, for example to add
   private environment variables before **Start**. Leaving a native session, the
   new runtime starts with a running Group; switching between managed runtimes
-  starts it at once, as **Save and restart** does. An agent whose CCCC access
+  starts it at once, as **Save & Restart** does. An agent whose CCCC access
   was paused stays paused.
 - The old native session loses access to that member. Switch back explicitly
   if you want it to run the member again.

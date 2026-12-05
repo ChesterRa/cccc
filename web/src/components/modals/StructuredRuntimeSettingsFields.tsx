@@ -12,6 +12,7 @@ import { inputClass } from "./settings/types";
 import { SettingsCard, SettingsNotice, SettingsRow } from "./settings/SettingsKit";
 import { isRetiredRuntime, RUNTIME_INFO, type ActorProfile } from "../../types";
 import { runtimeSetupHintKey } from "../../utils/runtimeModes";
+import { ANTIGRAVITY_ACP_LOGIN } from "../../utils/commandError";
 import {
   structuredVoiceRuntimes,
   structuredVoiceRuntimeLabel,
@@ -125,9 +126,7 @@ export function StructuredRuntimeSettingsFields({
                 <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
                   {tActors("antigravityMode.hint")}
                   <br />
-                  <code className="break-all">
-                    cccc setup --runtime antigravity --runtime-mode acp --login
-                  </code>
+                  <code className="break-all">{ANTIGRAVITY_ACP_LOGIN}</code>
                 </p>
               )}
             </div>

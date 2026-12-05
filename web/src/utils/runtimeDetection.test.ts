@@ -4,21 +4,21 @@ import { isBrowserWebModelRuntime, isWebModelRuntime, type RuntimeInfo } from ".
 
 describe("host Runtime detection", () => {
   const info: RuntimeInfo = {
-    name: "antigravity",
-    display_name: "Antigravity",
+    name: "vibe",
+    display_name: "Mistral Vibe",
     available: false,
     mode_availability: { default: false, acp: true },
   };
-  it("distinguishes ACP installation from native CLI detection", () => {
-    expect(runtimeDetectionKey("antigravity", info, "ready", "acp")).toBe("detected");
-    expect(runtimeDetectionKey("antigravity", info, "ready", "default")).toBe("missing");
+  it("distinguishes vibe-acp from native vibe detection", () => {
+    expect(runtimeDetectionKey("vibe", info, "ready", "acp")).toBe("detected");
+    expect(runtimeDetectionKey("vibe", info, "ready", "default")).toBe("missing");
     const nativeOnly = {
       ...info,
       available: true,
       mode_availability: { default: true, acp: false },
     };
-    expect(runtimeDetectionKey("antigravity", nativeOnly, "ready", "acp")).toBe("missing");
-    expect(runtimeDetectionKey("antigravity", nativeOnly, "ready")).toBe("detected");
+    expect(runtimeDetectionKey("vibe", nativeOnly, "ready", "acp")).toBe("missing");
+    expect(runtimeDetectionKey("vibe", nativeOnly, "ready")).toBe("detected");
   });
   it("does not call incomplete, loading or failed detection a missing installation", () => {
     for (const status of ["idle", "loading"] as const)
@@ -26,9 +26,9 @@ describe("host Runtime detection", () => {
     expect(runtimeDetectionKey("codex", undefined, "error")).toBe("failed");
     expect(runtimeDetectionKey("codex", undefined, "ready")).toBe("unknown");
     expect(
-      runtimeDetectionKey("antigravity", { ...info, mode_availability: undefined }, "ready", "acp"),
+      runtimeDetectionKey("vibe", { ...info, mode_availability: undefined }, "ready", "acp"),
     ).toBe("unknown");
-    expect(runtimeDetectionKey("antigravity", info, "error", "acp")).toBe("failed");
+    expect(runtimeDetectionKey("vibe", info, "error", "acp")).toBe("failed");
   });
   it.each(["kimi", "auggie", "kiro", "hermes", "droid"])(
     "uses the selected %s ACP availability",

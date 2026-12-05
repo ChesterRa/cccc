@@ -46,7 +46,6 @@ unicode-width.workspace = true
 url.workspace = true
 webpki-roots.workspace = true
 uuid.workspace = true
-zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 socket2 = "0.6"

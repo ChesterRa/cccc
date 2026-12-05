@@ -452,7 +452,7 @@ fn rejects_a_profile_until_its_runtime_has_a_voice_adapter() {
 }
 
 #[test]
-fn antigravity_profiles_admit_only_acp_and_use_the_managed_provider_home() {
+fn antigravity_profiles_admit_only_acp_and_add_no_data_directory() {
     let temp = tempfile::tempdir().expect("fixture");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     let profiles = ProfileStore::new(home.clone()).expect("profiles");
@@ -482,12 +482,9 @@ fn antigravity_profiles_admit_only_acp_and_use_the_managed_provider_home() {
     let resolved = resolve(&home, &settings, &BTreeMap::new()).expect("ACP Analyst");
     assert_eq!(resolved.runtime_mode, cccc_contracts::RuntimeMode::Acp);
     assert_eq!(resolved.command, ["agy", "--model=fixture"]);
-    assert_eq!(
-        resolved.environment["GEMINI_HOME"],
-        home.root()
-            .join("state/antigravity-acp/home/.gemini")
-            .to_string_lossy()
-    );
+    // agy uses its default data directory, shared with the user's own agy; CCCC adds no
+    // directory of its own to the environment.
+    assert!(!resolved.environment.contains_key("GEMINI_HOME"));
     assert!(
         !home.root().join("state/antigravity-acp").exists(),
         "settings reads never install or log in"

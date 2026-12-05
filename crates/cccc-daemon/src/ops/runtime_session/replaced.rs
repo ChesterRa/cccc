@@ -29,7 +29,7 @@ const COMPARED: [(&str, &str); 8] = [
     ("identity_fingerprint", "launch_identity"),
     ("launch_fingerprint", "launch_identity"),
     ("provider_home", "launch_identity"),
-    // Antigravity's ACP distribution, not a format of the receipt.
+    // The Antigravity ACP launch source uses this key in v1 receipts.
     ("version", "launch_identity"),
 ];
 
@@ -788,14 +788,14 @@ mod tests {
     #[test]
     fn an_antigravity_provider_home_or_distribution_change_is_a_launch_identity_change() {
         let fixture = Fixture::new();
-        for (provider_home, id) in [("/gemini/a", FIRST), ("/gemini/b", SECOND)] {
+        for (data_dir, id) in [("/gemini/a", FIRST), ("/gemini/b", SECOND)] {
             receipts::antigravity::record(
                 &fixture.home,
                 &fixture.group,
                 "peer",
                 &fixture.cwd,
                 &["antigravity".to_owned()],
-                &BTreeMap::from([("GEMINI_HOME".to_owned(), provider_home.to_owned())]),
+                Path::new(data_dir),
                 (id, false),
             )
             .expect("record Antigravity session");
@@ -804,7 +804,7 @@ mod tests {
             .expect("Antigravity receipt path");
         assert_eq!(stored(&path)[KEY]["reasons"], json!(["launch_identity"]));
 
-        // The identity also names the ACP distribution CCCC installed.
+        // The identity also records the ACP launch source.
         let mut older = stored(&path);
         older["identity"]["version"] = json!("0.0.1");
         older["provider_session_id"] = json!(FIRST);
@@ -816,10 +816,74 @@ mod tests {
             "peer",
             &fixture.cwd,
             &["antigravity".to_owned()],
-            &BTreeMap::from([("GEMINI_HOME".to_owned(), "/gemini/b".to_owned())]),
+            Path::new("/gemini/b"),
             (SECOND, false),
         )
         .expect("record after a distribution upgrade");
         assert_eq!(stored(&path)[KEY]["reasons"], json!(["launch_identity"]));
+    }
+
+    #[test]
+    fn an_antigravity_receipt_resumes_only_the_same_agy_launch() {
+        let fixture = Fixture::new();
+        let command = ["agy".to_owned()];
+        let data_dir = Path::new("/home/user/.gemini");
+        receipts::antigravity::record(
+            &fixture.home,
+            &fixture.group,
+            "peer",
+            &fixture.cwd,
+            &command,
+            data_dir,
+            (FIRST, false),
+        )
+        .expect("record Antigravity session");
+        let prepare = |cwd: &Path, command: &[String], data_dir: &Path| {
+            receipts::antigravity::prepare(
+                &fixture.home,
+                &fixture.group,
+                "peer",
+                cwd,
+                command,
+                data_dir,
+            )
+            .expect("prepare Antigravity session")
+        };
+        assert_eq!(
+            prepare(&fixture.cwd, &command, data_dir).as_deref(),
+            Some(FIRST)
+        );
+
+        let elsewhere = fixture.cwd.join("elsewhere");
+        std::fs::create_dir(&elsewhere).expect("other workspace");
+        assert_eq!(prepare(&elsewhere, &command, data_dir), None);
+        assert_eq!(
+            prepare(
+                &fixture.cwd,
+                &["agy".to_owned(), "--model=new".to_owned()],
+                data_dir
+            ),
+            None
+        );
+        // Earlier builds kept the conversations in CCCC's own agy directory.
+        assert_eq!(
+            prepare(
+                &fixture.cwd,
+                &command,
+                Path::new("/cccc/state/antigravity-acp/home/.gemini")
+            ),
+            None
+        );
+
+        // Receipts of the standalone ACP server releases start a new conversation.
+        let path = receipts::antigravity::receipt_path(&fixture.home, &fixture.group, "peer")
+            .expect("Antigravity receipt path");
+        for source in ["1.3.0", "1.5.2"] {
+            let mut receipt = stored(&path);
+            receipt["identity"]["version"] = json!(source);
+            receipt[KEY] = Value::Null;
+            cccc_core::fs::write_json(&path, &receipt).expect("receipt of an earlier server");
+            assert_eq!(prepare(&fixture.cwd, &command, data_dir), None);
+        }
     }
 }

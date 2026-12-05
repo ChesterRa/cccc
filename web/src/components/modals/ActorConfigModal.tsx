@@ -1763,7 +1763,7 @@ function EditActorConfigModal({
     !effectiveLinked &&
     editMode === "custom" &&
     !isWebModelRuntime(runtime) &&
-    (runtime === "custom" || (!available && !(runtime === "antigravity" && runtimeMode === "acp")));
+    (runtime === "custom" || !available);
   const selectAdvancedTab = (id: string) => {
     const next = id as AdvancedTabId;
     setAdvancedTab(next);

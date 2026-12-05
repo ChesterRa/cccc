@@ -53,7 +53,7 @@
   "disconnected": "已断开",
   "dismissError": "关闭错误提示",
   "commandError": {
-    "antigravityAcpLogin": "Antigravity ACP 需要单独登录。请在运行 CCCC 的那台电脑的终端里运行下面的命令，完成登录后重试。",
+    "antigravityAcpLogin": "需要先登录 Antigravity。请在运行 CCCC 的主机终端里运行下面的命令，完成登录后重试。",
     "copy": "复制命令",
     "copied": "已复制",
     "copyFailed": "复制失败",

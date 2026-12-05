@@ -38,7 +38,8 @@ async function renderConsole(analyst: CodexVoiceAnalystInfo) {
       />,
     ),
   );
-  await vi.waitFor(() => expect(host.querySelector("strong")).not.toBeNull());
+  // The Markdown renderer loads lazily; under a parallel test run it can take over a second.
+  await vi.waitFor(() => expect(host.querySelector("strong")).not.toBeNull(), { timeout: 5000 });
   return { host, root };
 }
 

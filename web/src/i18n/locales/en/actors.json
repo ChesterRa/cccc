@@ -66,7 +66,7 @@
   "runtimeStartupInputReleaseTitle": "Release this terminal's waiting messages",
   "runtimeStartupInputPaused": "Startup not finished",
   "runtimeAntigravityLoginPaused": "Sign in to Antigravity ACP",
-  "runtimeAntigravityLoginPausedHint": "Messages to this agent are waiting. On the machine running CCCC, run cccc setup --runtime antigravity --runtime-mode acp --login to complete its separate Google login, then choose Launch.",
+  "runtimeAntigravityLoginPausedHint": "Messages to this agent are waiting. Run cccc setup --runtime antigravity --runtime-mode acp --login on the machine running CCCC, then choose Launch.",
   "runtimeQoderLoginPaused": "Sign in to Qoder",
   "runtimeQoderLoginPausedHint": "Messages to this agent are waiting. On the machine running CCCC, sign in with qoder login (or qodercli login if you use that executable), then choose Launch.",
   "runtimeVibeCredentialsPaused": "Set up Mistral Vibe credentials",
@@ -406,7 +406,7 @@
     "label": "Antigravity mode",
     "tui": "TUI · native terminal",
     "acp": "ACP · structured workspace",
-    "hint": "Official ACP uses a separate CCCC login and has no terminal. The default command enables YOLO; custom commands without the permission override require approval here. Busy input is queued. Complete ACP login once in a terminal."
+    "hint": "ACP uses the Antigravity CLI (agy) on the CCCC host. It shares the agy sign-in and conversation list with terminal mode. ACP has no terminal. The default command skips permission prompts. Custom commands without the permission override may ask for approval here. Messages wait while the agent is busy. If agy needs a sign-in, run the command below on the CCCC host."
   },
   "acpControls": {
     "turnFailed": "Chet's task failed.",

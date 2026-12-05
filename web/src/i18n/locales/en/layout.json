@@ -53,7 +53,7 @@
   "disconnected": "Disconnected",
   "dismissError": "Dismiss error",
   "commandError": {
-    "antigravityAcpLogin": "Antigravity ACP needs its separate sign-in. Run this command in a terminal on the computer that runs CCCC, complete the sign-in, then try again.",
+    "antigravityAcpLogin": "Antigravity needs a sign-in. Run this command in a terminal on the computer that runs CCCC, complete the sign-in, then try again.",
     "copy": "Copy command",
     "copied": "Copied",
     "copyFailed": "Copy failed",

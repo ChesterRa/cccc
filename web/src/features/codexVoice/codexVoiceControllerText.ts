@@ -60,9 +60,7 @@ export function codexVoiceAnalystReadinessProblem(
 ): string {
   if (readiness?.runtime_retired) return t("common:daemonErrors.runtime_retired");
   if (!readiness || readiness.analyst_runtime_available) return "";
-  return readiness.analyst_runtime_setup_required
-    ? t("codexVoiceAntigravityAcpSetupRequired")
-    : t("codexVoiceAnalystRuntimeMissing", { runtime: readiness.analyst_runtime });
+  return t("codexVoiceAnalystRuntimeMissing", { runtime: readiness.analyst_runtime });
 }
 
 export function codexVoiceCallReadinessProblem(

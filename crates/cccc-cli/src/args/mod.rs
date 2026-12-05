@@ -53,7 +53,7 @@ pub struct SetupArgs {
     /// Runtime adapter mode: default or acp.
     #[arg(long,default_value="default",value_parser=["default","acp"])]
     pub runtime_mode: String,
-    /// Complete the separate official Antigravity ACP login in this terminal.
+    /// Run Antigravity's own terminal sign-in (agy acp --login), the one interactive agy also uses.
     #[arg(long)]
     pub login: bool,
 }

@@ -629,9 +629,12 @@ cccc setup --runtime opencode
 cccc setup --runtime pi           # Report CCCC-owned RPC session MCP
 cccc setup --runtime kilo         # Report CCCC-owned per-session MCP
 cccc setup --runtime antigravity
-cccc setup --runtime antigravity --runtime-mode acp --login
+cccc setup --runtime antigravity --runtime-mode acp
 cccc setup --runtime custom
 ```
+
+Antigravity ACP setup checks for the installed `agy` program on the CCCC host. If agy requires
+sign-in, run `cccc setup --runtime antigravity --runtime-mode acp --login` on that host.
 
 Without `--runtime`, `cccc setup` writes nothing and prints how CCCC-managed members get the `cccc` MCP server (`per_launch`, `user_config_entry`, or `manual`) alongside what `--runtime <name>` would write. Claude Code, Codex, Copilot, OpenCode, Kilo, Pi, Hermes, and DeepSeek members receive CCCC's MCP server per launch; `--runtime codex` and `--runtime copilot` only register a user entry for sessions you start yourself.
 

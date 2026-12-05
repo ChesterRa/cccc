@@ -692,7 +692,7 @@
     "missing_project_root": "このグループにはまだプロジェクトフォルダが関連付けられていません。関連付けてから再試行してください。",
     "scope_not_attached": "このメンバーのプロジェクトフォルダはグループに関連付けられていません。もう一度関連付けてから再試行してください。",
     "runtime_confirmation_paused": "メンバーのターミナルが準備完了前に閉じました。「起動」で再試行してください。",
-    "antigravity_login_required": "Antigravity ACP へのサインインが必要です。CCCC を実行しているホストで cccc setup --runtime antigravity --runtime-mode acp --login を実行して専用の Google ログインを完了してから、このメンバーの「起動」を選んでください。",
+    "antigravity_login_required": "Antigravity へのサインインが必要です。CCCC を実行しているホストで cccc setup --runtime antigravity --runtime-mode acp --login を実行してサインインし、このメンバーの「起動」を選んでください。",
     "qoder_login_required": "Qoder へのサインインが必要です。CCCC を実行しているホストで qoder login（qodercli を直接使う場合は qodercli login）を実行してから、このメンバーの「起動」を選んでください。",
     "vibe_credentials_required": "Mistral のホスト型モデルを使う場合は、CCCC を実行しているホストで vibe-acp --setup を実行するか、Vibe の環境に MISTRAL_API_KEY を設定してから、このメンバーの「起動」を選んでください。",
     "resume_paused": "このメンバーの自動再開は一時停止中です。「起動」「再起動」または「新しいセッション」を選んでください。",

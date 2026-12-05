@@ -485,13 +485,16 @@ because its runtime, command, model, workspace, launch settings or launch
 environment no longer match what was saved. For managed Claude and Pi agents,
 and for ACP agents other than Antigravity, the launch environment includes a
 `PATH` built from the agent's own `PATH` setting or, without one, from the
-`PATH` the daemon was started with, with CCCC's directory placed first. Starting
-the daemon from a different shell can therefore be enough. That start succeeds,
-so nothing is shown as failed; CCCC records that the saved conversation was not
-resumed. The agent's page then shows a small information mark after its status;
-hovering over it or selecting it gives the time of that record and the compared
-settings that had changed. For the agents named above, a changed launch `PATH`
-and a changed CCCC program location are named separately from the other launch
+`PATH` the daemon was started with, with CCCC's directory placed first. When both
+launch records include the detailed fingerprint, a change only to `PATH` can
+still resume the same conversation. A change to `PATH` can start a new
+conversation when the saved record lacks that detail. When a replacement starts
+successfully, the agent shows its usual status. CCCC records that the launch
+opened a new conversation in place of the saved one and shows a small
+information mark after the agent's status. Hover over the mark or select it to
+see when the replacement happened and which settings changed. For the agents
+named above, a changed launch `PATH` and a changed CCCC program location are
+named separately from the other launch
 settings, once both the saved record and the new one were written by a version
 that keeps that detail. `cccc actor list` reports
 `runtime_session_replaced_at` and `runtime_session_replaced_reasons`. CCCC also
@@ -513,7 +516,7 @@ conversation arguments remain the user's responsibility.
 
 ## Native TUI or official ACP
 
-Copilot, Devin, Kimi Code, Auggie, Kiro and Droid keep their native **TUI** as the default; Hermes's default opens its TUI on the agent's ACP session (see [Kiro, Hermes and Droid details](#kiro-hermes-and-droid-details)). [Qoder CLI](#qoder-cli) and [Mistral Vibe](#mistral-vibe) also offer both modes. Choose **ACP** in agent or Runtime Profile settings, or pass `--runtime-mode acp` to the agent CLI, for a CCCC-managed structured workspace with no native terminal. This is distinct from the existing same-session terminal integration for Codex, Claude, OpenCode, Grok and Kilo. A changed mode/command applies on next start, or immediately with **Save and restart**.
+Copilot, Devin, Kimi Code, Auggie, Kiro and Droid keep their native **TUI** as the default; Hermes's default opens its TUI on the agent's ACP session (see [Kiro, Hermes and Droid details](#kiro-hermes-and-droid-details)). [Antigravity](#antigravity-tui-or-official-acp), [Qoder CLI](#qoder-cli) and [Mistral Vibe](#mistral-vibe) also offer both modes. Choose **ACP** in agent or Runtime Profile settings, or pass `--runtime-mode acp` to the agent CLI, for a CCCC-managed structured workspace with no native terminal. This is distinct from the existing same-session terminal integration for Codex, Claude, OpenCode, Grok and Kilo. A changed mode/command applies on next start, or immediately with **Save & Restart**.
 
 Saving without restarting keeps messages flowing through the current session: a native terminal remains native, and a running ACP session remains ACP. **Start** is idempotent while that session runs; use **Restart** to apply the saved mode.
 
@@ -587,18 +590,28 @@ CCCC registers its MCP tools with a session-only extension and rejects a conflic
 
 ## Antigravity: TUI or official ACP
 
-The existing native TUI remains the default. Choose **ACP** in agent or Runtime Profile settings for a structured workspace without a terminal. See [runtime modes](#native-tui-or-official-acp) for how the execution surface is chosen. Saving a mode/model change applies on the next start. Use **Save and restart** to apply it immediately. A running session keeps its actual mode until restarted. Updating a command or repeating the same Runtime without specifying a mode preserves its ACP selection.
+The existing native TUI remains the default. Choose **ACP** in agent or Runtime Profile settings for a structured workspace without a terminal. See [runtime modes](#native-tui-or-official-acp) for how the execution surface is chosen. Saving a mode/model change applies on the next start. Use **Save & Restart** to apply it immediately. A running session keeps its actual mode until restarted. Updating a command or repeating the same Runtime without specifying a mode preserves its ACP selection.
 
-Install and log in to the official adapter once:
+ACP mode runs the Antigravity CLI you installed. Install `agy` on the computer that runs CCCC and put it on the `PATH` the agent uses. Setup checks that your terminal's `PATH` finds it, without starting it:
 
 ```sh
-cccc setup --runtime antigravity --runtime-mode acp --login
+cccc setup --runtime antigravity --runtime-mode acp
 cccc actor add helper --runtime antigravity --runtime-mode acp
 ```
 
-CCCC downloads official ACP **1.3.0** from Google, verifies its pinned platform checksum, and stores it under `CCCC_HOME/runtimes/antigravity-acp/`. It is not bundled or redistributed. Login is separate from native AGY: credentials and ACP history live in `CCCC_HOME/state/antigravity-acp/home/`. The command opens the official OAuth flow only when `--login` is explicitly requested; an ordinary agent launch does not initiate login. CCCC injects the appropriate MCP Group/agent identity into each session. Agents share login, not session IDs or routing.
+Terminal and ACP sessions use the same Antigravity sign-in and conversation store for the same effective home on the CCCC host. CCCC starts `agy acp --process-per-session`, so each active ACP session adds an agy worker process. With agy 1.5.25, the CCCC tools supplied for a session take precedence over a global or project MCP entry named `cccc`, such as the one Antigravity TUI setup adds. agy can also load your personal rules and other configured MCP servers. CCCC gives each agent its own session ID and the appropriate CCCC tool scope. Commands run by the agent use your normal HOME and XDG settings. CCCC puts its own directory first on `PATH` and sets `CCCC_CLI` for its MCP tools.
 
-Supported command intent is `agy [--model MODEL] [--dangerously-skip-permissions]`. Wrappers, TUI subcommands, prompt tails and other flags fail explicitly. An explicit model is applied after both session creation and resume. The default agent and Chet command is `agy --dangerously-skip-permissions`: CCCC sets official ACP's YOLO mode on both new and resumed sessions, and automatically selects **Allow once** if the provider still requests permission. The empty saved Voice command means use this default. Explicit custom commands and linked Profiles keep their configured policy; `agy` without the override selects interactive approval. No native terminal fallback is created.
+An ordinary agent start uses your existing agy sign-in. When agy asks you to sign in, the agent pauses and shows this command. Run it in a terminal on the CCCC host with the same effective home as the agent. It runs `agy acp --login` using the terminal's `PATH`, prints a Google sign-in link and asks for the code:
+
+```sh
+cccc setup --runtime antigravity --runtime-mode acp --login
+```
+
+In the same workspace, `agy -c` or `/resume` may open a CCCC agent's conversation from either mode. Let the agent stop before writing to that conversation in another terminal. In Antigravity CLI 1.5.25, when two terminals have the same conversation open and both add turns, reopening it may omit turns from one of them.
+
+The earlier separate ACP store holds its conversations in `CCCC_HOME/state/antigravity-acp/home/`. That directory may also contain an older build's sign-in files. An agent or Chet switching from that store starts a fresh conversation in agy's default store. Once you have retired the older builds and their running agents, you can remove the downloaded server in `CCCC_HOME/runtimes/antigravity-acp/` and delete the old store if you no longer need its history.
+
+Supported command intent is `agy [--model MODEL] [--dangerously-skip-permissions]`. Wrappers, TUI subcommands, prompt tails and other flags fail explicitly. An explicit model is applied after both session creation and resume. The default agent and Chet command is `agy --dangerously-skip-permissions`: CCCC starts `agy acp` with that flag and automatically selects **Allow once** if agy still requests permission. An empty saved Chet command selects this default. Explicit custom commands and linked Profiles keep their configured policy; `agy` without the override selects interactive approval. No native terminal fallback is created.
 
 In interactive mode, an operation waiting for permission pauses the current task and later queued inputs. Open the agent or Chet pane and choose **Allow once** or **Deny**; its structured view updates independently of native terminal readiness, including during a voice call.
 
@@ -606,7 +619,7 @@ Official ACP cannot accept simultaneous prompts in one session. Agent messages u
 
 Stop/start resumes the validated ACP session; **New session** retires its receipt and starts fresh without erasing provider history. ACP and TUI receipts are separate, so switching modes does not destroy the other mode's history. For a linked Profile, New session selects the receipt using the Profile's current Runtime and mode. A failed resume is explicit; use New session rather than silently replacing the conversation.
 
-Chet accepts Antigravity only in ACP mode, using the same adapter, login, permission flow and visible queue. Native-TUI Antigravity Profiles are excluded from that selector. Realtime Voice credentials remain independent. Linux x86_64 integration is exercised locally; native Windows/macOS behavior still requires validation despite verified distribution hashes.
+Chet accepts Antigravity only in ACP mode, using agy's existing sign-in and the same permission flow and visible queue. The Voice secretary uses agy's sign-in too. CCCC supplies only the secretary's task tools to each of its sessions. agy may also load personal MCP servers. Realtime Voice uses its own provider credentials. The integration was exercised with Antigravity CLI 1.5.25 on Linux x86-64 (WSL).
 
 
 ## Grok Bot Web Model
@@ -939,7 +952,7 @@ custom wrapper scripts) are also left unchanged, so native surveys may still
 appear unless suppressed by the wrapper or user settings. CCCC does not
 recognize or dismiss surveys by matching UI text.
 
-Antigravity uses native `agy mcp add cccc cccc mcp` before agent startup and in
+CCCC runs `agy mcp add cccc cccc mcp` before starting a TUI agent and during
 `cccc setup --runtime antigravity`. It requires an AGY CLI version supporting
 `mcp add` and `--settings` (verified with 1.5.17). CCCC verifies the enabled
 entry after setup, serializes updates between instances, and preserves unrelated

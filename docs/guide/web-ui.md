@@ -1024,13 +1024,13 @@ Profile's command and private environment from the shared profile store;
 the agent-only submit field does not alter the Voice host. Historical Profiles with a string command are accepted
 and normalized to the canonical argument array when next saved.
 
-Antigravity is supported only in official ACP mode and shares the agent adapter and separate
-CCCC-managed Google login. It shows structured progress, results, queued input and one-time
-permission requests instead of a terminal. An existing Antigravity TUI Profile is not eligible.
-Run `cccc setup --runtime antigravity --runtime-mode acp --login` once before using it.
-The Voice console gives this command when the ACP component is not installed;
-native `agy` availability and its login do not satisfy this prerequisite. Reading status does not
-download the component or start authentication. An explicit
+To use Antigravity with Chet, install the Antigravity CLI (`agy`) on the CCCC host and
+choose ACP. When using a saved Runtime Profile, choose an Antigravity ACP Profile.
+Chet has its own conversation in agy's default store and uses the Antigravity sign-in
+from your agy terminal on that host.
+It shows structured progress, results, queued input and one-time permission requests.
+The Voice console checks whether the CLI is available. When agy requires sign-in, run
+`cccc setup --runtime antigravity --runtime-mode acp --login` on the CCCC host, then retry. An explicit
 `--model` is reapplied on resume; `--dangerously-skip-permissions` selects unrestricted operation,
 otherwise permissions require Allow once / Deny. ACP serializes additional inputs in a visible
 queue of up to 32; cancellation clears current and queued inputs, except Group messages
@@ -1246,10 +1246,9 @@ installed Runtime, set its agent ID and review the configuration before adding i
 The Runtime selector reports detection on the machine running CCCC, rather than
 the browser device. Use **Check again** after installing a Runtime; a failed check
 is shown separately from a Runtime that was not detected. Detection does not
-confirm provider login or successful task execution. Antigravity reports its native
-TUI CLI and separately installed official ACP component independently. Web Models
-need no local CLI. Runtime Profiles can still be saved for a different host even
-when their Runtime is not detected on this one.
+confirm provider login or successful task execution. Both Antigravity modes use the
+same detected `agy` program. Web Models need no local CLI. Runtime Profiles can still be
+saved for a different host even when their Runtime is not detected on this one.
 Open an existing Agent to inspect its Runtime and use its available lifecycle
 actions. The Group status button controls the whole Group's enabled Agents and
 message delivery; pausing delivery does not stop work already in progress.

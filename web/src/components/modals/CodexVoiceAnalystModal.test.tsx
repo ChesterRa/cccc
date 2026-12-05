@@ -207,7 +207,7 @@ describe("CodexVoiceAnalystModal", () => {
     expect(html).toMatch(/>codexVoiceStop(?:<\/span>)?<\/button>/);
   });
 
-  it("shows ACP setup guidance for first use instead of a missing native runtime", () => {
+  it("names a missing Antigravity CLI with the shared missing-runtime text", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
         chet={chetConversationStub()}
@@ -219,18 +219,16 @@ describe("CodexVoiceAnalystModal", () => {
             supported_modes: ["assistant", "persona"],
             analyst_runtime: "antigravity",
             analyst_runtime_available: false,
-            analyst_runtime_setup_required: true,
             realtime_credentials_available: true,
           },
         })}
         onClose={vi.fn()}
       />,
     );
-    expect(html).toContain("codexVoiceAntigravityAcpSetupRequired");
-    expect(html).not.toContain("codexVoiceAnalystRuntimeMissing");
+    expect(html).toContain("codexVoiceAnalystRuntimeMissing");
   });
 
-  it("shows the setup instruction once after a blocked start", () => {
+  it("shows the missing-runtime text once after a blocked start", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
         chet={chetConversationStub()}
@@ -239,19 +237,18 @@ describe("CodexVoiceAnalystModal", () => {
         isSmallScreen
         controller={controller({
           phase: "failed",
-          error: "codexVoiceAntigravityAcpSetupRequired",
+          error: "codexVoiceAnalystRuntimeMissing",
           readiness: {
             supported_modes: ["assistant", "persona"],
             analyst_runtime: "antigravity",
             analyst_runtime_available: false,
-            analyst_runtime_setup_required: true,
             realtime_credentials_available: true,
           },
         })}
         onClose={vi.fn()}
       />,
     );
-    expect(html.match(/codexVoiceAntigravityAcpSetupRequired/g)).toHaveLength(1);
+    expect(html.match(/codexVoiceAnalystRuntimeMissing/g)).toHaveLength(1);
     expect(html).toContain('role="alert"');
   });
 

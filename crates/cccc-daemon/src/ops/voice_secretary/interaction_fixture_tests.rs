@@ -46,18 +46,12 @@ async fn normalized_interactions_settle_tasks_and_release_the_shared_lane() {
         std::fs::write(&executable, script).expect("provider fixture");
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))
             .expect("mode");
-        if runtime == ActorRuntime::Antigravity {
-            crate::antigravity_acp_setup::install_fixture(&home, script);
-        }
         let events = temp.path().join("events");
         let provider = temp.path().join("provider");
         std::fs::create_dir(&events).expect("events");
         std::fs::create_dir(&provider).expect("provider");
-        let mut command = if runtime == ActorRuntime::Antigravity {
-            vec!["agy".to_owned()]
-        } else {
-            vec![executable.to_string_lossy().into_owned()]
-        };
+        // Antigravity runs its fixture `agy` like any other native ACP program.
+        let mut command = vec![executable.to_string_lossy().into_owned()];
         if marker == "INTERACTION_DENIED" {
             command.push("--allow-all".into());
         }

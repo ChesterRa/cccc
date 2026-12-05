@@ -230,7 +230,7 @@ pub fn resolve(
 ) -> io::Result<ResolvedAgentRuntime> {
     let settings = normalize(settings.clone())?;
     configured_runtime(home, &settings)?.require_active()?;
-    let mut resolved = if settings.uses_profile() {
+    let resolved = if settings.uses_profile() {
         let profile = ProfileStore::new(home.clone())?
             .runtime_ref(
                 &settings.profile_id,
@@ -272,15 +272,6 @@ pub fn resolve(
                 resolved.runtime
             ),
         ));
-    }
-    if resolved.runtime == ActorRuntime::Antigravity {
-        resolved.environment.insert(
-            "GEMINI_HOME".into(),
-            home.root()
-                .join("state/antigravity-acp/home/.gemini")
-                .to_string_lossy()
-                .into_owned(),
-        );
     }
     validation::validate_private_environment(&resolved.environment)?;
     Ok(resolved)

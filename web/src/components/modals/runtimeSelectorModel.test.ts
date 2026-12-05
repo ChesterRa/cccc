@@ -60,7 +60,11 @@ describe("runtimeSelectorItems", () => {
     const both = { default: true, acp: false };
     const list = items([
       { name: "vibe", available: true, mode_availability: both } as RuntimeInfo,
-      { name: "antigravity", available: true, mode_availability: both } as RuntimeInfo,
+      {
+        name: "antigravity",
+        available: true,
+        mode_availability: { default: true, acp: true },
+      } as RuntimeInfo,
       {
         name: "qoder",
         available: true,
@@ -74,10 +78,22 @@ describe("runtimeSelectorItems", () => {
     ]);
     const description = (value: string) => list.find((item) => item.value === value)?.description;
     expect(description("vibe")).toBe("TUI: detected · ACP: missing");
-    expect(description("antigravity")).toBe("TUI: detected · ACP: missing");
+    expect(description("antigravity")).toBeUndefined();
     expect(description("qoder")).toBeUndefined();
     expect(description("kimi")).toBeUndefined();
     expect(list.find((item) => item.value === "qoder")?.label).toBe("Qoder CLI");
     expect(list.find((item) => item.value === "vibe")?.label).toBe("Mistral Vibe");
+  });
+
+  it("does not offer a missing Antigravity, whose ACP mode also runs agy", () => {
+    const antigravity = items([
+      {
+        name: "antigravity",
+        available: false,
+        mode_availability: { default: false, acp: false },
+      } as RuntimeInfo,
+    ]).find((item) => item.value === "antigravity");
+    expect(antigravity?.group).toBe("notDetected");
+    expect(antigravity?.disabled).toBe(true);
   });
 });

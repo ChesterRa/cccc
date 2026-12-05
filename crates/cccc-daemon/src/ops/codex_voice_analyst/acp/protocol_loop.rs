@@ -1138,7 +1138,7 @@ fn rpc_error(
     if matches!(method, "session/new" | "session/load") && code == Some(-32000) {
         use super::super::AcpAuthenticationRequired;
         match (runtime, reported_message) {
-            // The official ACP servers 1.3.0 (pinned) and 1.5.2 both word it this way.
+            // `agy acp` 1.5.25 words it this way, also when a session worker serves it.
             ("antigravity", "Authentication required") => {
                 return AcpAuthenticationRequired::AntigravitySignIn.into_io();
             }
@@ -1228,7 +1228,7 @@ mod tests {
             assert!(!error.to_string().contains("-32000"));
         }
         // The same words from another runtime, on a prompt or with another code, and the
-        // missing-session refusal 1.3.0 and 1.5.2 give, are not this one.
+        // missing-session refusal (-32002), are not this one.
         for (runtime, method, refusal) in [
             ("qoder", "session/new", captured.clone()),
             ("antigravity", "session/prompt", captured.clone()),
