@@ -1424,6 +1424,7 @@
     "keepAgents": "Keep agents running",
     "restartAgents": "Restart agents",
     "keepUnavailable": "Agents cannot keep running this time:",
+    "viewMember": "View member",
     "keepReasonFor": "{{name}}: {{reason}}",
     "keepReason": {
       "keep_not_supported": "Agents cannot be kept running through this restart yet.",
@@ -1437,7 +1438,7 @@
       "mcp_contract_mismatch": "The CCCC tools the agent is using do not work with the rebuilt program.",
       "preflight_timeout": "Checking the agents took too long. Try again shortly.",
       "runtime_not_covered": "This agent's current launch method cannot be kept running through a restart yet; choose Restart agents.",
-      "remote_resource_unconfirmed": "Saved remote connections or their unfinished work cannot be confirmed. Check their current state before trying again."
+      "remote_resource_unconfirmed": "CCCC could not verify the saved connections or unfinished work for Dots or Grok members. Check their connection and work status before trying again."
     },
     "preparingLocal": "Checking the program. CCCC keeps running during the check.",
     "restartingLocal": "Restarting CCCC {{version}}. The result appears here when CCCC is back.",

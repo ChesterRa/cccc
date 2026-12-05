@@ -108,6 +108,7 @@ interface SettingsModalProps {
   notificationsAllowed?: boolean;
   /** Shows a local Group in the workspace, as a click in the Group list does. */
   onSelectGroup?: (groupId: string) => void;
+  onOpenMember?: (groupId: string, actorId: string) => void;
 }
 
 export function SettingsTabFallback() {
@@ -132,6 +133,7 @@ export function SettingsModal({
   groupDoc,
   notificationsAllowed = false,
   onSelectGroup,
+  onOpenMember,
 }: SettingsModalProps) {
   const { t } = useTranslation("settings");
   const [voiceSection, setVoiceSection] = useState<"secretary" | "realtime">("secretary");
@@ -978,6 +980,12 @@ export function SettingsModal({
                     isActive={scope === "global" && activeTab === "update"}
                     releaseCheckRequest={releaseCheckRequest}
                     onReleaseCheckConsumed={consumeReleaseCheck}
+                    onOpenMember={
+                      onOpenMember &&
+                      ((groupId, actorId) => {
+                        if (settingsBeforeLeave.current()) onOpenMember(groupId, actorId);
+                      })
+                    }
                   />
                 )}
 

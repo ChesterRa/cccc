@@ -60,10 +60,12 @@ export function UpdateTab({
   isActive = true,
   releaseCheckRequest = 0,
   onReleaseCheckConsumed,
+  onOpenMember,
 }: {
   isActive?: boolean;
   releaseCheckRequest?: number;
   onReleaseCheckConsumed?: () => void;
+  onOpenMember?: (groupId: string, actorId: string) => void;
 }) {
   const { t, i18n } = useTranslation("settings");
   const [status, setStatus] = useState<UpdateStatus | null>(null);
@@ -369,6 +371,7 @@ export function UpdateTab({
               phase={localPhase}
               onCancel={() => setPhase({ kind: "idle" })}
               onStart={(target, mode) => void runUpdate(target, mode)}
+              onOpenMember={onOpenMember}
             />
           </div>
         ) : null}
@@ -566,12 +569,14 @@ function LocalAction({
   phase,
   onCancel,
   onStart,
+  onOpenMember,
 }: {
   local: Extract<LocalBuild, { state: "current" | "rebuilt" }>;
   language: string;
   phase: Phase;
   onCancel: () => void;
   onStart: (target: UpdateTarget, mode: UpdateMode) => void;
+  onOpenMember?: (groupId: string, actorId: string) => void;
 }) {
   const { t } = useTranslation("settings");
   switch (phase.kind) {
@@ -612,7 +617,7 @@ function LocalAction({
                   })
                 : t("update.confirmCurrent", { version: local.version })}
             </span>
-            {allowed ? null : <KeepRefusals refusals={refusals} />}
+            {allowed ? null : <KeepRefusals refusals={refusals} onOpenMember={onOpenMember} />}
           </span>
         </SettingsNotice>
       );
@@ -638,16 +643,34 @@ function LocalAction({
 
 /** Why agents cannot keep running this time. A code this page knows reads in the page's
  *  language; any other shows CCCC's own sentence. */
-function KeepRefusals({ refusals }: { refusals: KeepRefusal[] }) {
+function KeepRefusals({
+  refusals,
+  onOpenMember,
+}: {
+  refusals: KeepRefusal[];
+  onOpenMember?: (groupId: string, actorId: string) => void;
+}) {
   const { t } = useTranslation("settings");
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
       <span>{t("update.keepUnavailable")}</span>
-      {refusals.map((refusal, index) => (
-        <span key={`${refusal.code}-${refusal.actor_id ?? ""}-${index}`} className="break-words">
-          {keepReason(refusal, t)}
-        </span>
-      ))}
+      {refusals.map((refusal, index) => {
+        const { group_id: groupId, actor_id: actorId } = refusal;
+        return (
+          <span key={`${refusal.code}-${actorId ?? ""}-${index}`} className="break-words">
+            {keepReason(refusal, t)}
+            {groupId && actorId && onOpenMember ? (
+              <button
+                type="button"
+                className="ms-2 inline-flex items-center whitespace-nowrap text-[13px] text-[var(--color-accent-primary)] underline-offset-2 hover:underline"
+                onClick={() => onOpenMember(groupId, actorId)}
+              >
+                {t("update.viewMember")}
+              </button>
+            ) : null}
+          </span>
+        );
+      })}
     </span>
   );
 }

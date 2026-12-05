@@ -487,7 +487,8 @@ it("restarts into a rebuilt program after one choice, keeping agents when allowe
   expect(text()).toContain('update.last.restarted {"from":"0.4.58","to":"0.4.58","reason":"—"}');
 });
 
-it("greys out keeping agents with the reasons, and restarts them on request", async () => {
+it("shows why agents cannot keep running and opens the named member on request", async () => {
+  const openMember = vi.fn();
   vi.mocked(api.checkForUpdate).mockResolvedValue({
     ok: true,
     result: {
@@ -507,7 +508,7 @@ it("greys out keeping agents with the reasons, and restarts them on request", as
             group_id: "g_1",
             actor_id: "lead",
             owner_id: null,
-            display_name: "Lead",
+            display_name: "Build / Lead",
             message: "fixture sentence the page does not show",
           },
           {
@@ -537,7 +538,7 @@ it("greys out keeping agents with the reasons, and restarts them on request", as
     error: { code: "local_not_supported", message: "not yet" },
   });
   vi.mocked(api.fetchUpdateStatus).mockResolvedValue(status({}, true));
-  await render();
+  await act(async () => root.render(<UpdateTab onOpenMember={openMember} />));
   await click("update.restart");
   expect(button("update.keepAgents")?.disabled).toBe(true);
   expect(text()).toContain("update.keepUnavailable");
@@ -545,7 +546,7 @@ it("greys out keeping agents with the reasons, and restarts them on request", as
   expect(text()).toContain("CCCC cannot confirm Peer's tools.");
   // A known one is worded here, led by the member's name when it names one.
   expect(text()).toContain(
-    'update.keepReasonFor {"name":"Lead","reason":"update.keepReason.mcp_not_observed"}',
+    'update.keepReasonFor {"name":"Build / Lead","reason":"update.keepReason.mcp_not_observed"}',
   );
   expect(text()).toContain("update.keepReason.owner_unreachable");
   // Without a display name, the member is named by its ID.
@@ -554,6 +555,14 @@ it("greys out keeping agents with the reasons, and restarts them on request", as
   );
   expect(text()).not.toContain('"reason":"update.keepReason.owner_unreachable"');
   expect(text()).not.toContain("fixture sentence the page does not show");
+  const memberButtons = [...host.querySelectorAll("button")].filter(
+    (element) => element.textContent === "update.viewMember",
+  );
+  expect(memberButtons).toHaveLength(3);
+  await act(async () => memberButtons[1].click());
+  expect(openMember).toHaveBeenCalledExactlyOnceWith("g_1", "lead");
+  expect(api.startUpdate).not.toHaveBeenCalled();
+
   await click("update.restartAgents");
   expect(api.startUpdate).toHaveBeenCalledWith(
     { source: "local", version: "0.4.58", token: "fixture-token", source_id: "b".repeat(64) },

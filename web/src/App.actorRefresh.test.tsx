@@ -17,8 +17,13 @@ import {
   loadGroupInFlight,
   refreshActorsInFlight,
   refreshActorsQueued,
+  saveGroupView,
 } from "./stores/groupStoreCore";
-import { useWorkspaceNavigation } from "./stores/workspaceNavigation";
+import {
+  finishWorkspaceNavigation,
+  setWorkspaceDirty,
+  useWorkspaceNavigation,
+} from "./stores/workspaceNavigation";
 import { clearAuthToken } from "./services/api/base";
 import i18n, { i18nReady } from "./i18n";
 import enActors from "./i18n/locales/en/actors.json";
@@ -75,6 +80,13 @@ vi.mock("./components/layout/AppHeader", () => ({
   AppHeader: ({ onThemeChange }: { onThemeChange: (theme: "light") => void }) => (
     <button onClick={() => onThemeChange("light")}>Light theme</button>
   ),
+}));
+vi.mock("./components/SettingsModal", () => ({
+  SettingsModal: ({
+    onOpenMember,
+  }: {
+    onOpenMember?: (groupId: string, actorId: string) => void;
+  }) => <button onClick={() => onOpenMember?.(GROUP_B, "worker")}>View blocked member</button>,
 }));
 vi.mock("./pages/chat", () => ({
   ChatTab: ({
@@ -422,3 +434,61 @@ it("refreshes the newly selected Group, not the old closure, and ignores its lat
   expect(actorRequests(GROUP_A)).toHaveLength(0);
   expect(actorRequests(GROUP_B)).toHaveLength(4);
 });
+
+it.each(["available", "removed", "left"] as const)(
+  "opens a restart blocker only after the destination member list loads (%s)",
+  async (result) => {
+    await openApp("managed");
+    await import("./components/AppModals");
+    await act(async () => useModalStore.getState().openModal("settings"));
+    await advance(100);
+
+    const workspace = Symbol();
+    await act(async () => setWorkspaceDirty(workspace, true));
+    await click("View blocked member");
+    expect(useWorkspaceNavigation.getState().pending).not.toBeNull();
+    expect(useGroupStore.getState().selectedGroupId).toBe(GROUP_A);
+    expect(useModalStore.getState().modals.settings).toBe(true);
+    await act(async () => {
+      finishWorkspaceNavigation(false);
+      setWorkspaceDirty(workspace, false);
+    });
+
+    // Both Groups have the same member ID. Hold Beta's fresh member list so
+    // choosing the destination cannot open Alpha's member or a cached target.
+    saveGroupView(GROUP_B, { groupDoc: groupFixture(GROUP_B), actors: actorsByGroup[GROUP_B] });
+    let release!: (actors: Actor[]) => void;
+    nextActorRead = {
+      groupId: GROUP_B,
+      result: new Promise((resolve) => {
+        release = resolve;
+      }),
+    };
+    releasePendingReads.push(() => release(actorsByGroup[GROUP_B]));
+    await click("View blocked member");
+    expect(useGroupStore.getState().selectedGroupId).toBe(GROUP_B);
+    expect(useGroupStore.getState().selectedGroupActorsHydrating).toBe(true);
+    expect(useGroupStore.getState().actors[0]?.id).toBe("worker");
+    expect(useUIStore.getState().activeTab).toBe("chat");
+    expect(useModalStore.getState().modals.settings).toBe(false);
+
+    if (result === "left") await click("Alpha Group");
+    if (result === "removed") actorsByGroup[GROUP_B] = [];
+    await act(async () => release(actorsByGroup[GROUP_B]));
+    await advance(500);
+
+    if (result === "available") {
+      expect(visibleActor().getAttribute("aria-label")).toBe(`${GROUP_B}/worker`);
+      expect(visibleActor().textContent).toContain("Beta worker");
+    } else {
+      expect(useGroupStore.getState().selectedGroupId).toBe(result === "left" ? GROUP_A : GROUP_B);
+      expect(useUIStore.getState().activeTab).toBe("chat");
+    }
+    if (result === "left") {
+      await click("Beta Group");
+      await advance(500);
+      expect(useGroupStore.getState().selectedGroupId).toBe(GROUP_B);
+      expect(useUIStore.getState().activeTab).toBe("chat");
+    }
+  },
+);

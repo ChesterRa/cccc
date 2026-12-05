@@ -200,6 +200,42 @@ fn activity(group: &GroupDoc, actor: &Actor, connectors: &[Value]) -> Result<boo
         .as_ref()
             != Some(binding)
     {
+        // A Grok route saved before webhook delivery (v0.4.45) has no
+        // transport. Webhook delivery and claims require one and retry needs
+        // a configured Routine, so with no Routine state an idle member gets
+        // no work through this route, and a restart rebinds no route.
+        let legacy_grok = actor.runtime == ActorRuntime::GrokWebModel
+            && !active_turn
+            && binding["transport"].is_null()
+            && binding["generation"] == generation
+            && text(&binding["revision"]).is_some()
+            && web_model_connectors::binding_for_actor(
+                connector,
+                &group.group_id,
+                &actor.id,
+                &generation,
+            )
+            .as_ref()
+                == Some(binding)
+            && connectors
+                .iter()
+                .filter(|connector| {
+                    connector["revoked"] != true && connector["provider"].as_str() == provider
+                })
+                .all(|connector| {
+                    let states = &connector["grok_webhooks"];
+                    states.is_null()
+                        || (states.is_object()
+                            && web_model_connectors::grok_webhook::state(
+                                connector,
+                                &group.group_id,
+                                &actor.id,
+                            )
+                            .is_null())
+                });
+        if legacy_grok {
+            return Ok(false);
+        }
         return Err(
             "The saved remote route does not match this member's current identity; inspect its connection before retrying.",
         );

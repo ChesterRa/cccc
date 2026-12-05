@@ -1421,6 +1421,7 @@
     "keepAgents": "保留智能体",
     "restartAgents": "重启智能体",
     "keepUnavailable": "这次不能保留智能体：",
+    "viewMember": "查看成员",
     "keepReasonFor": "{{name}}：{{reason}}",
     "keepReason": {
       "keep_not_supported": "这次重启还不能保留智能体。",
@@ -1434,7 +1435,7 @@
       "mcp_contract_mismatch": "智能体正在用的 CCCC 工具和新构建不兼容。",
       "preflight_timeout": "检查智能体状态超时，请稍后再试。",
       "runtime_not_covered": "这个智能体当前的启动方式还不支持在重启时保留；请选「重启智能体」。",
-      "remote_resource_unconfirmed": "无法确认已保存的远程连接或其未完成的工作。请先查看它们的当前状态再重试。"
+      "remote_resource_unconfirmed": "CCCC 无法确认 Dots 或 Grok 成员的已保存连接或未完成工作。请查看连接和工作状态后再试。"
     },
     "preparingLocal": "正在检查程序。在此期间 CCCC 照常运行。",
     "restartingLocal": "正在重启 CCCC {{version}}。CCCC 回来后在这里显示结果。",

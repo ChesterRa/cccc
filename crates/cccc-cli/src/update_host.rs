@@ -2251,31 +2251,46 @@ impl Titles {
             .filter(|title| !title.is_empty())
     }
 
+    /// The Group's current title, when it has one.
+    fn group_title(&mut self, group_id: &str) -> Option<String> {
+        self.group(group_id)
+            .map(|group| group.title.trim().to_owned())
+            .filter(|title| !title.is_empty())
+    }
+
+    fn group(&mut self, group_id: &str) -> Option<&cccc_core::GroupDoc> {
+        let store = self.store.as_ref();
+        self.groups
+            .entry(group_id.to_owned())
+            .or_insert_with(|| store.and_then(|store| store.load(group_id).ok()))
+            .as_ref()
+    }
+
     fn member(
         &mut self,
         group_id: &str,
         actor_id: &str,
         created_at: Option<&str>,
     ) -> Option<&cccc_contracts::Actor> {
-        let store = self.store.as_ref();
-        self.groups
-            .entry(group_id.to_owned())
-            .or_insert_with(|| store.and_then(|store| store.load(group_id).ok()))
-            .as_ref()?
-            .actors
-            .iter()
-            .find(|actor| {
-                actor.id == actor_id && created_at.is_none_or(|created| actor.created_at == created)
-            })
+        self.group(group_id)?.actors.iter().find(|actor| {
+            actor.id == actor_id && created_at.is_none_or(|created| actor.created_at == created)
+        })
     }
 }
 
-/// Name each agent a refusal is about by its current title.
+/// Name each agent a refusal is about as "Group / agent" by current titles,
+/// or by ID where there is none: agents in different Groups often share a name.
 pub(crate) fn name_refusals(home: &HomeLayout, decision: &mut KeepDecision) {
     let mut titles = Titles::new(home);
     for refusal in &mut decision.refusals {
         if let (Some(group_id), Some(actor_id)) = (&refusal.group_id, &refusal.actor_id) {
-            refusal.display_name = titles.title(group_id, actor_id, None);
+            let group = titles
+                .group_title(group_id)
+                .unwrap_or_else(|| group_id.clone());
+            let agent = titles
+                .title(group_id, actor_id, None)
+                .unwrap_or_else(|| actor_id.clone());
+            refusal.display_name = Some(format!("{group} / {agent}"));
         }
     }
 }

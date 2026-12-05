@@ -41,6 +41,7 @@ import {
   useObservabilityStore,
 } from "./stores";
 import { useChatOutboxStore } from "./stores/chatOutboxStore";
+import { requestWorkspaceNavigation } from "./stores/workspaceNavigation";
 import type { LedgerEvent } from "./types";
 import type { ComposerMentionKind } from "./pages/chat/chatMentionSuggestions";
 import { shouldMountAppModals } from "./utils/appLazyMount";
@@ -394,6 +395,20 @@ export default function App({
     },
     [selectLocal, setSelectedGroupId],
   );
+  const [pendingMember, setPendingMember] = React.useState<{
+    groupId: string;
+    actorId: string;
+  } | null>(null);
+  const openLocalMember = useCallback(
+    (groupId: string, actorId: string) => {
+      requestWorkspaceNavigation(() => {
+        useModalStore.getState().closeModal("settings");
+        showLocalGroup(groupId);
+        setPendingMember({ groupId, actorId });
+      });
+    },
+    [showLocalGroup],
+  );
   const { dropOverlayOpen, handleAppendComposerFiles, resetDragDrop, WEB_MAX_FILE_MB } =
     useDragDrop({ selectedGroupId: navigationGroupId });
 
@@ -452,6 +467,30 @@ export default function App({
     connectStream,
     cleanupSSE,
   });
+
+  // The Group change resets the active tab. Wait for that Group's member list
+  // before opening a member, since IDs can repeat in different Groups.
+  useEffect(() => {
+    if (!pendingMember) return;
+    const inTargetGroup = navigationGroupId === pendingMember.groupId;
+    if (inTargetGroup && selectedGroupActorsHydrating) return;
+    setPendingMember(null);
+    if (
+      inTargetGroup &&
+      !selectedGroupActorStatusProvisional &&
+      visibleRuntimeActors.some((actor) => actor.id === pendingMember.actorId)
+    ) {
+      const ui = useUIStore.getState();
+      ui.setChatMobileSurface(pendingMember.groupId, "messages");
+      ui.setActiveTab(pendingMember.actorId);
+    }
+  }, [
+    navigationGroupId,
+    pendingMember,
+    selectedGroupActorStatusProvisional,
+    selectedGroupActorsHydrating,
+    visibleRuntimeActors,
+  ]);
 
   const codexVoice = useCodexVoiceShell(!webReadOnly && canManageGroups && !connectEmbedded);
   const releaseUpdate = useReleaseNotice(
@@ -672,6 +711,7 @@ export default function App({
               onStartReply={startReply}
               onNativeActorCreated={onNativeActorCreated}
               onSelectGroup={showLocalGroup}
+              onOpenMember={openLocalMember}
               onThemeChange={setTheme}
               onTextScaleChange={setTextScale}
               onDeleteGroup={handleDeleteGroup}

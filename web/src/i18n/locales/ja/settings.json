@@ -1424,6 +1424,7 @@
     "keepAgents": "エージェントを維持",
     "restartAgents": "エージェントを再起動",
     "keepUnavailable": "今回はエージェントを維持できません：",
+    "viewMember": "メンバーを表示",
     "keepReasonFor": "{{name}}：{{reason}}",
     "keepReason": {
       "keep_not_supported": "今回の再起動ではエージェントをまだ維持できません。",
@@ -1437,7 +1438,7 @@
       "mcp_contract_mismatch": "エージェントが使用中の CCCC ツールが新しいビルドと互換性がありません。",
       "preflight_timeout": "エージェントの確認がタイムアウトしました。しばらくしてから再試行してください。",
       "runtime_not_covered": "このエージェントの現在の起動方法は、再起動中の維持にまだ対応していません。「エージェントを再起動」を選んでください。",
-      "remote_resource_unconfirmed": "保存済みのリモート接続またはその未完了の作業を確認できません。現在の状態を確認してから再試行してください。"
+      "remote_resource_unconfirmed": "Dots または Grok のメンバーについて、保存済みの接続や未完了の作業を確認できませんでした。接続と作業の状態を確認してから再試行してください。"
     },
     "preparingLocal": "プログラムを確認しています。その間も CCCC は動き続けます。",
     "restartingLocal": "CCCC {{version}} を再起動しています。再接続後にここに結果が表示されます。",

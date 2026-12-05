@@ -705,7 +705,14 @@ a synthetic session owner. The preservation check reads the published connector
 and Group documents without taking the connector write lock or creating files.
 An idle or unconfigured member with no unfinished work is an empty resource set;
 an unreadable, conflicting or identity-mismatched saved route is refused with
-`remote_resource_unconfirmed`, rather than a suggestion to await startup.
+`remote_resource_unconfirmed`, rather than a suggestion to await startup. One
+mismatch is exempt: a Grok route saved before webhook delivery has no
+`transport`. When it is the member's only route, stored under the member's key
+with its current generation and a `revision`, the member has no unfinished
+canonical turn, and every non-revoked Grok connector has a Routine map that is
+absent or an object without a state for the member, the member is an empty
+resource set. Webhook delivery and claims require the webhook transport, and
+retry requires a configured Routine.
 
 For `preserve_agents`, an active canonical/private execution or a current
 nonterminal wake is reported in `unconfirmed`, with `generation: null` and no

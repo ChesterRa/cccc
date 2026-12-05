@@ -89,6 +89,7 @@ interface AppModalsProps {
   canManageGroups: boolean;
   accountLabel?: string | null;
   onSelectGroup?: (groupId: string) => void;
+  onOpenMember?: (groupId: string, actorId: string) => void;
   onNativeActorCreated?: (
     visit: import("../hooks/useAppTabState").CreatedNativeActorNavigation,
   ) => void;
@@ -146,6 +147,7 @@ export function AppModals({
   canManageGroups,
   accountLabel,
   onSelectGroup,
+  onOpenMember,
 }: AppModalsProps) {
   const { t } = useTranslation(["actors", "chat", "modals"]);
   // Stores
@@ -1594,6 +1596,7 @@ export function AppModals({
               groupDoc={groupDoc}
               notificationsAllowed={notificationsAllowed === true}
               onSelectGroup={onSelectGroup}
+              onOpenMember={onOpenMember}
             />
           </Suspense>
         </ErrorBoundary>

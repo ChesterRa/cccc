@@ -44,6 +44,56 @@ fn installer_failures_report_the_last_reason() {
 }
 
 #[test]
+fn keep_refusals_name_the_group_and_agent_by_title_or_id() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let groups = cccc_core::GroupStore::new(home.clone()).expect("groups");
+    let mut group = groups.create("Release checks", "").expect("group");
+    let mut titled = cccc_contracts::Actor::new("reviewer-1");
+    titled.title = "Reviewer".into();
+    group.actors.push(titled);
+    group.actors.push(cccc_contracts::Actor::new("worker-2"));
+    groups.save(&group).expect("save");
+    let about = |group_id: Option<&str>, actor_id: Option<&str>| KeepRefusal {
+        code: "remote_resource_unconfirmed".into(),
+        group_id: group_id.map(Into::into),
+        actor_id: actor_id.map(Into::into),
+        owner_id: None,
+        display_name: None,
+        message: "why".into(),
+    };
+    let mut decision = KeepDecision {
+        allowed: false,
+        refusals: vec![
+            about(Some(&group.group_id), Some("reviewer-1")),
+            about(Some(&group.group_id), Some("worker-2")),
+            about(Some("g_removed"), Some("worker-3")),
+            about(None, None),
+        ],
+    };
+    name_refusals(&home, &mut decision);
+    let names = decision
+        .refusals
+        .iter()
+        .map(|refusal| refusal.display_name.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        vec![
+            Some("Release checks / Reviewer".to_owned()),
+            Some("Release checks / worker-2".to_owned()),
+            Some("g_removed / worker-3".to_owned()),
+            None,
+        ]
+    );
+    assert_eq!(
+        refusal_text(&decision.refusals[0]),
+        "Release checks / Reviewer: why"
+    );
+    assert_eq!(refusal_text(&decision.refusals[3]), "why");
+}
+
+#[test]
 fn only_release_versions_are_accepted() {
     assert_eq!(
         release_version(" 0.4.59 ").expect("trimmed release"),

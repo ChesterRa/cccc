@@ -102,6 +102,72 @@ impl Fixture {
             .expect("Grok work");
         }
     }
+
+    fn store_path(&self) -> std::path::PathBuf {
+        self.home.root().join("web_model_connectors.yaml")
+    }
+
+    /// Edit the saved connector document directly, as an older release could
+    /// have left it.
+    fn edit_store(&self, change: impl FnOnce(&mut Value, &str)) {
+        let path = self.store_path();
+        let mut root: Value = cccc_core::fs::read_yaml(&path).expect("saved connections");
+        change(&mut root, &self.connector);
+        cccc_core::fs::write_secret_yaml(&path, &root).expect("saved connections");
+    }
+
+    fn edit_connector(&self, change: impl FnOnce(&mut Value)) {
+        self.edit_store(|root, id| {
+            let connector = root["connectors"]
+                .as_object_mut()
+                .expect("connectors")
+                .values_mut()
+                .find(|connector| connector["connector_id"] == id)
+                .expect("fixture connector");
+            change(connector);
+        });
+    }
+
+    fn strip_routes(&self, field: &str) {
+        self.edit_connector(|connector| {
+            for route in connector["bindings"]
+                .as_object_mut()
+                .expect("routes")
+                .values_mut()
+            {
+                route.as_object_mut().expect("route").remove(field);
+            }
+        });
+    }
+
+    /// The route as bind_grok saved it before webhook delivery (v0.4.45): no
+    /// transport, and no Routine state for any member.
+    fn make_legacy_grok(&self) {
+        self.strip_routes("transport");
+        self.edit_connector(|connector| {
+            connector
+                .as_object_mut()
+                .expect("connector")
+                .remove("grok_webhooks");
+        });
+    }
+
+    fn unfinished_turn(&self) {
+        GroupStore::new(self.home.clone())
+            .expect("store")
+            .mutate(&self.group.group_id, |group| {
+                group.extra.insert(
+                    "runtime_states".into(),
+                    json!({"worker":{"active_turn_id":"original-turn"}}),
+                );
+                Ok(())
+            })
+            .expect("canonical accepted work");
+    }
+}
+
+fn member_key(fixture: &Fixture) -> String {
+    json!([fixture.group.group_id, "worker"]).to_string()
 }
 
 #[test]
@@ -239,4 +305,119 @@ fn stale_routes_and_unreadable_connector_documents_refuse_without_mutation() {
         std::fs::read_to_string(path).expect("unchanged corruption"),
         "invalid: ["
     );
+}
+
+#[test]
+fn an_idle_grok_member_with_a_route_from_before_webhooks_has_nothing_to_keep() {
+    // Delivery and claims need the webhook transport, and with no Routine
+    // state nothing can create or retry this member's work during the stop.
+    for other_routines in [
+        None,
+        Some(json!({"[\"other-group\",\"other\"]":{"epoch":"other"}})),
+    ] {
+        let fixture = Fixture::new(ActorRuntime::GrokWebModel);
+        fixture.make_legacy_grok();
+        if let Some(routines) = other_routines.clone() {
+            fixture.edit_connector(|connector| connector["grok_webhooks"] = routines);
+        }
+        let before = std::fs::read(fixture.store_path()).expect("state");
+        let snapshot = fixture.snapshot();
+        assert!(
+            snapshot.refusals.is_empty() && snapshot.active.is_empty(),
+            "{other_routines:?}: {:?}",
+            snapshot.refusals
+        );
+        assert_eq!(snapshot.covered.len(), 1);
+        assert!(before == std::fs::read(fixture.store_path()).expect("unchanged state"));
+    }
+}
+
+#[test]
+fn other_stale_routes_still_refuse_even_when_idle() {
+    // Each of these can still receive work after the final check, or cannot
+    // show that it will not, and the stop could not confirm that work.
+    for case in [
+        "unfinished turn",
+        "configured Routine",
+        "failed wake",
+        "Routine in another connector",
+        "unreadable Routine map",
+        "route without revision",
+        "replaced member",
+        "second route",
+        "Dots route without transport",
+    ] {
+        let runtime = if case.starts_with("Dots") {
+            ActorRuntime::ChatgptDots
+        } else {
+            ActorRuntime::GrokWebModel
+        };
+        let fixture = Fixture::new(runtime);
+        match case {
+            "configured Routine" | "Dots route without transport" => {
+                fixture.strip_routes("transport");
+            }
+            "failed wake" => {
+                fixture.work(|private| {
+                    private["wake"] = json!({"event_id":"old-wake","state":"failed"});
+                });
+                fixture.strip_routes("transport");
+            }
+            _ => fixture.make_legacy_grok(),
+        }
+        match case {
+            "unfinished turn" => fixture.unfinished_turn(),
+            "Routine in another connector" => {
+                let key = member_key(&fixture);
+                fixture.edit_store(|root, id| {
+                    let connectors = root["connectors"].as_object_mut().expect("connectors");
+                    let mut other = connectors
+                        .values()
+                        .find(|connector| connector["connector_id"] == id)
+                        .expect("fixture connector")
+                        .clone();
+                    other["connector_id"] = json!("other-grok-connector");
+                    other["bindings"] = json!({});
+                    other["grok_webhooks"] = json!({ key: {"epoch":"other-epoch"} });
+                    connectors.insert("other-grok-connector".into(), other);
+                });
+            }
+            "unreadable Routine map" => {
+                fixture
+                    .edit_connector(|connector| connector["grok_webhooks"] = json!("unreadable"));
+            }
+            "route without revision" => fixture.strip_routes("revision"),
+            "replaced member" => GroupStore::new(fixture.home.clone())
+                .expect("store")
+                .mutate(&fixture.group.group_id, |group| {
+                    group.actors[0].generation = "replacement-generation".into();
+                    Ok(())
+                })
+                .map(|_| ())
+                .expect("replace actor"),
+            "second route" => fixture.edit_connector(|connector| {
+                let routes = connector["bindings"].as_object_mut().expect("routes");
+                let route = routes.values().next().expect("route").clone();
+                routes.insert("conflicting-route".into(), route);
+            }),
+            _ => {}
+        }
+        let before = std::fs::read(fixture.store_path()).expect("state");
+        let snapshot = fixture.snapshot();
+        assert_eq!(snapshot.refusals.len(), 1, "{case}");
+        assert_eq!(
+            snapshot.refusals[0].code, "remote_resource_unconfirmed",
+            "{case}"
+        );
+        assert_eq!(
+            snapshot.refusals[0].actor_id.as_deref(),
+            Some("worker"),
+            "{case}"
+        );
+        assert!(snapshot.active.is_empty(), "{case}");
+        assert!(
+            before == std::fs::read(fixture.store_path()).expect("unchanged"),
+            "{case}"
+        );
+    }
 }
