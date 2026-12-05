@@ -8,6 +8,7 @@ import { useGroupStore, useUIStore } from "../../stores";
 
 const mocks = vi.hoisted(() => ({
   fetchLocalSessions: vi.fn(),
+  fetchDeviceSessionSources: vi.fn(),
   fetchActors: vi.fn(),
   fetchSecrets: vi.fn(),
   uploadAvatar: vi.fn(),
@@ -22,6 +23,9 @@ vi.mock("react-i18next", async (original) => ({
 }));
 vi.mock("../../services/api/localSessions", () => ({
   fetchLocalSessions: mocks.fetchLocalSessions,
+}));
+vi.mock("../../services/api/sessionNodes", () => ({
+  fetchDeviceSessionSources: mocks.fetchDeviceSessionSources,
 }));
 vi.mock("../../services/api", async (original) => ({
   ...(await original<typeof import("../../services/api")>()),
@@ -116,6 +120,7 @@ beforeEach(() => {
     result: { sources: [source("codex:old"), source("codex:new")] },
   });
   mocks.fetchActors.mockResolvedValue({ ok: true, result: { actors: [actor] } });
+  mocks.fetchDeviceSessionSources.mockResolvedValue({ ok: true, result: { sources: [] } });
   mocks.fetchSecrets.mockResolvedValue({ ok: true, result: { keys: [] } });
   mocks.refresh.mockResolvedValue(undefined);
   mocks.openWebSetup.mockReturnValue("opened");
