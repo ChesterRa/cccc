@@ -402,7 +402,9 @@ export default function App({
   const openLocalMember = useCallback(
     (groupId: string, actorId: string) => {
       requestWorkspaceNavigation(() => {
-        useModalStore.getState().closeModal("settings");
+        const modals = useModalStore.getState();
+        modals.closeModal("settings");
+        modals.setRecipientsModal(null);
         showLocalGroup(groupId);
         setPendingMember({ groupId, actorId });
       });

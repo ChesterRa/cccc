@@ -442,7 +442,7 @@ impl UpdateContext {
         let executable =
             std::env::current_exe().context("could not resolve the CCCC executable")?;
         Ok(
-            match crate::commands::update::standalone_install_dir(&executable) {
+            match crate::commands::update::standalone_install_dir(&executable, None) {
                 Ok(install_dir) => Self::for_installation(home, install_dir),
                 Err(_) => Self {
                     home: home.clone(),

@@ -43,6 +43,7 @@ import {
 } from "../stores";
 import { getRecipientActorIdsForEvent } from "../hooks/useSSE";
 import * as api from "../services/api";
+import { fetchLocalSessionRecovery } from "../services/api/localSessions";
 import {
   LedgerEvent,
   LedgerEventStatusPayload,
@@ -867,11 +868,62 @@ export function AppModals({
       const targetGroupId = String(selectedGroupId || "").trim();
       const eventId = String(messageMeta?.sourceEventId || "").trim();
       if (!targetGroupId || !eventId || !actorId) return;
+      const recipient =
+        canManageGroups && !readOnly && !forceAmbiguous && onOpenMember
+          ? actors.find((actor) => actor.id === actorId)
+          : undefined;
+      const sourceId =
+        recipient?.external_session_kind === "device" ? recipient.external_session_id : undefined;
+      const generation = recipient && actorGenerationIdentity(recipient);
       cancelMessageStatusRefresh();
       setMessageActionBusy(`deliver:${actorId}`);
       try {
         const resp = await api.deliverMessage(targetGroupId, eventId, [actorId], forceAmbiguous);
         if (!resp.ok) {
+          if (
+            resp.error?.code === "delivery_in_progress" &&
+            sourceId &&
+            generation &&
+            onOpenMember
+          ) {
+            const stillBound = () => {
+              const state = useGroupStore.getState();
+              if (
+                state.selectedGroupId !== targetGroupId ||
+                state.selectedGroupActorStatusProvisional
+              ) {
+                return false;
+              }
+              const current = state.actors.find((actor) => actor.id === actorId);
+              return (
+                current?.external_session_id === sourceId &&
+                actorGenerationIdentity(current) === generation
+              );
+            };
+            const actionIsCurrent = () =>
+              useModalStore.getState().recipientsEventId === eventId && stillBound();
+            if (actionIsCurrent()) {
+              const status = await fetchLocalSessionRecovery(targetGroupId, actorId);
+              if (
+                status.ok &&
+                status.result.group_id === targetGroupId &&
+                status.result.actor_id === actorId &&
+                status.result.source_id === sourceId &&
+                status.result.remote === true &&
+                status.result.recovery.state === "device_access_ended" &&
+                actionIsCurrent()
+              ) {
+                showNotice({
+                  message: t("nativeSession.recovery.states.device_access_ended"),
+                  actionLabel: t("settings:update.viewMember"),
+                  onAction: () => {
+                    if (stillBound()) onOpenMember(targetGroupId, actorId);
+                  },
+                });
+                return;
+              }
+            }
+          }
           if (useGroupStore.getState().selectedGroupId === targetGroupId) {
             showError(formatDaemonError(resp.error));
           }
@@ -888,11 +940,17 @@ export function AppModals({
       }
     },
     [
+      actors,
+      canManageGroups,
       cancelMessageStatusRefresh,
       messageMeta?.sourceEventId,
+      onOpenMember,
+      readOnly,
       refreshMessageStatus,
       selectedGroupId,
       showError,
+      showNotice,
+      t,
     ],
   );
 

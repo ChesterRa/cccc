@@ -54,7 +54,7 @@ pub async fn run(args: UpdateArgs) -> Result<()> {
         .await;
     }
 
-    let install_dir = standalone_install_dir(&executable)?;
+    let install_dir = standalone_install_dir(&executable, args.channel)?;
     let version = latest_channel_version(channel).await?;
     if !should_install(crate::PRODUCT_VERSION, &version, args.channel)? {
         println!(
@@ -310,12 +310,27 @@ fn installation_owner(executable: &Path) -> Result<InstallationOwner> {
     }
 }
 
-pub(crate) fn standalone_install_dir(executable: &Path) -> Result<PathBuf> {
+/// What `cccc update` says about a pip-owned executable: the same "stop CCCC
+/// first" as the check, the Web and the terminal panel, and the check for this
+/// channel to name the exact pip command, rather than a command guessed before
+/// the release lookup.
+fn pip_refusal(channel: ReleaseChannelArg) -> String {
+    format!(
+        "this CCCC executable is managed by pip; stop CCCC first, then run `cccc update --check --channel {}` for the exact pip command to run in the Python environment that installed it",
+        channel_name(channel)
+    )
+}
+
+/// The standalone installation a release replaces. Any other owner is refused;
+/// a pip refusal names the check for the requested channel, or for the
+/// installed release family when none was requested.
+pub(crate) fn standalone_install_dir(
+    executable: &Path,
+    requested_channel: Option<ReleaseChannelArg>,
+) -> Result<PathBuf> {
     match installation_owner(executable)? {
         InstallationOwner::Standalone => {}
-        InstallationOwner::Pip => bail!(
-            "this CCCC executable is managed by pip; update it with python -m pip install --upgrade \"cccc-pair>=0.4.36\""
-        ),
+        InstallationOwner::Pip => bail!("{}", pip_refusal(effective_channel(requested_channel))),
         InstallationOwner::Unrecognized => bail!(
             "this Rust executable is managed by another installation or has an unrecognized owner; update it through that installer"
         ),
@@ -408,7 +423,7 @@ mod tests {
             .path()
             .join(if cfg!(windows) { "cccc.exe" } else { "cccc" });
         std::fs::write(&executable, b"binary").expect("binary");
-        let missing = standalone_install_dir(&executable).expect_err("missing marker");
+        let missing = standalone_install_dir(&executable, None).expect_err("missing marker");
         assert!(
             missing
                 .to_string()
@@ -416,7 +431,7 @@ mod tests {
         );
 
         std::fs::write(temp.path().join(INSTALL_MARKER), b"foreign-v1\n").expect("foreign marker");
-        assert!(standalone_install_dir(&executable).is_err());
+        assert!(standalone_install_dir(&executable, None).is_err());
 
         std::fs::write(
             temp.path().join(INSTALL_MARKER),
@@ -424,14 +439,39 @@ mod tests {
         )
         .expect("marker");
         assert_eq!(
-            standalone_install_dir(&executable).expect("standalone install"),
+            standalone_install_dir(&executable, None).expect("standalone install"),
             temp.path()
         );
 
         std::fs::write(temp.path().join(INSTALL_MARKER), b"pip-v1\n").expect("pip marker");
-        let pip_owned = standalone_install_dir(&executable)
+        let pip_owned = standalone_install_dir(&executable, Some(ReleaseChannelArg::Rc))
             .expect_err("pip ownership must override a stale standalone marker");
         assert!(pip_owned.to_string().contains("managed by pip"));
+        // The refusal follows the channel `cccc update` was asked for.
+        assert!(
+            pip_owned
+                .to_string()
+                .contains("cccc update --check --channel rc"),
+            "{pip_owned}"
+        );
+    }
+
+    #[test]
+    fn pip_refusal_says_stop_first_and_names_the_check_for_its_channel() {
+        for (channel, name) in [
+            (ReleaseChannelArg::Stable, "stable"),
+            (ReleaseChannelArg::Rc, "rc"),
+        ] {
+            let text = pip_refusal(channel);
+            assert!(text.contains("managed by pip"), "{text}");
+            assert!(text.contains("stop CCCC first"), "{text}");
+            assert!(
+                text.contains(&format!("cccc update --check --channel {name}")),
+                "{text}"
+            );
+            // Only the check knows the release; no pip command is guessed here.
+            assert!(!text.contains("pip install"), "{text}");
+        }
     }
 
     #[test]

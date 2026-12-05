@@ -2,14 +2,22 @@
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { Actor, GroupDoc, LedgerEvent, LedgerEventStatusPayload } from "../types";
+import type {
+  Actor,
+  GroupDoc,
+  LedgerEvent,
+  LedgerEventStatusPayload,
+  LocalSessionRecovery,
+} from "../types";
 import type { RecipientsModalProps } from "./modals/RecipientsModal";
 
 const mocks = vi.hoisted(() => ({
   fetchLedgerStatuses: vi.fn(),
+  fetchLocalSessionRecovery: vi.fn(),
   deliverMessage: vi.fn(),
   cancelReplyRequest: vi.fn(),
   recipientsProps: vi.fn(),
+  openMember: vi.fn(),
   t: (key: string) => key,
 }));
 
@@ -23,6 +31,9 @@ vi.mock("../services/api", () => ({
   fetchLedgerStatuses: (...args: unknown[]) => mocks.fetchLedgerStatuses(...args),
   deliverMessage: (...args: unknown[]) => mocks.deliverMessage(...args),
   cancelReplyRequest: (...args: unknown[]) => mocks.cancelReplyRequest(...args),
+}));
+vi.mock("../services/api/localSessions", () => ({
+  fetchLocalSessionRecovery: mocks.fetchLocalSessionRecovery,
 }));
 vi.mock("./modals/ActorConfigModal", () => ({ ActorConfigModal: () => null }));
 vi.mock("./layout/MobileMenuSheet", () => ({ MobileMenuSheet: () => null }));
@@ -87,7 +98,7 @@ function statusResponse(status: LedgerEventStatusPayload) {
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
-async function renderModals() {
+async function renderModals(canManageGroups = true) {
   await act(async () =>
     root.render(
       <AppModals
@@ -103,7 +114,8 @@ async function renderModals() {
         onTextScaleChange={vi.fn()}
         onDeleteGroup={vi.fn()}
         fetchContext={vi.fn()}
-        canManageGroups
+        onOpenMember={mocks.openMember}
+        canManageGroups={canManageGroups}
       />,
     ),
   );
@@ -119,6 +131,7 @@ describe("AppModals RecipientsModal status refresh", () => {
   beforeEach(async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     vi.clearAllMocks();
+    mocks.fetchLocalSessionRecovery.mockReset();
     mocks.fetchLedgerStatuses.mockResolvedValue({ ok: true, result: { statuses: {} } });
     mocks.deliverMessage.mockResolvedValue({ ok: true, result: {} });
     mocks.cancelReplyRequest.mockResolvedValue({ ok: true, result: {} });
@@ -133,6 +146,7 @@ describe("AppModals RecipientsModal status refresh", () => {
       groupDoc: { group_id: "g_a", state: "paused" } as GroupDoc,
       groups: [{ group_id: "g_a", state: "paused" }],
       actors: [workerActor({ enabled: false })],
+      selectedGroupActorStatusProvisional: false,
       runtimes: [],
       chatByGroup: {},
     });
@@ -147,6 +161,109 @@ describe("AppModals RecipientsModal status refresh", () => {
     host.remove();
     useModalStore.setState({ recipientsEventId: null });
     useUIStore.getState().dismissError();
+    useUIStore.getState().dismissNotice();
+  });
+
+  const device = workerActor({
+    enabled: true,
+    generation: "worker-generation",
+    external_session_id: "remote:fixture-device-session",
+    external_session_kind: "device",
+  });
+  const deliveryInProgress = {
+    ok: false,
+    error: { code: "delivery_in_progress", message: "message is already queued for actor: worker" },
+  };
+
+  function deviceRecovery(state: LocalSessionRecovery["recovery"]["state"]) {
+    return {
+      ok: true,
+      result: {
+        group_id: "g_a",
+        actor_id: device.id,
+        source_id: device.external_session_id,
+        remote: true,
+        recovery: { state, cwd: null, shell: "posix", command: "" },
+      },
+    };
+  }
+
+  async function openDeviceRecipients() {
+    await act(async () => {
+      useGroupStore.setState({ actors: [device] });
+      useGroupStore.getState().setEvents([sendEvent()], "g_a");
+      useModalStore.getState().setRecipientsModal("evt-send-1");
+    });
+    expect(mocks.fetchLocalSessionRecovery).not.toHaveBeenCalled();
+    mocks.deliverMessage.mockResolvedValueOnce(deliveryInProgress);
+  }
+
+  it("offers the existing member recovery action after a queued send to a revoked device grant", async () => {
+    await openDeviceRecipients();
+    mocks.fetchLocalSessionRecovery.mockResolvedValueOnce(deviceRecovery("device_access_ended"));
+
+    await act(async () => latestRecipientsProps().onDeliver(device.id, false));
+
+    expect(mocks.deliverMessage).toHaveBeenCalledExactlyOnceWith(
+      "g_a",
+      "evt-send-1",
+      [device.id],
+      false,
+    );
+    expect(mocks.fetchLocalSessionRecovery).toHaveBeenCalledExactlyOnceWith("g_a", device.id);
+    expect(useUIStore.getState().errorMsg).toBe("");
+    const notice = useUIStore.getState().notice;
+    expect(notice).toMatchObject({
+      message: "nativeSession.recovery.states.device_access_ended",
+      actionLabel: "settings:update.viewMember",
+    });
+    expect(mocks.openMember).not.toHaveBeenCalled();
+    notice?.onAction?.();
+    expect(mocks.openMember).toHaveBeenCalledExactlyOnceWith("g_a", device.id);
+
+    await act(async () => {
+      useGroupStore.setState({ actors: [{ ...device, generation: "replacement-generation" }] });
+      notice?.onAction?.();
+    });
+    expect(mocks.openMember).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["temporary disconnect", deviceRecovery("disconnected"), true, false],
+    ["recovery unavailable", { ok: false, error: { code: "NETWORK_ERROR" } }, true, false],
+    ["non-admin sender", deviceRecovery("device_access_ended"), false, false],
+    ["explicit uncertain retry", deviceRecovery("device_access_ended"), true, true],
+  ] as const)("keeps the delivery error for %s", async (_name, status, admin, force) => {
+    await renderModals(admin);
+    await openDeviceRecipients();
+    mocks.fetchLocalSessionRecovery.mockResolvedValueOnce(status);
+
+    await act(async () => latestRecipientsProps().onDeliver(device.id, force));
+
+    expect(mocks.fetchLocalSessionRecovery).toHaveBeenCalledTimes(admin && !force ? 1 : 0);
+    expect(useUIStore.getState().notice).toBeNull();
+    expect(useUIStore.getState().errorMsg).toContain("delivery_in_progress");
+  });
+
+  it("discards a recovery result after the recipient has switched to another source", async () => {
+    await openDeviceRecipients();
+    const recovery = deferred<ReturnType<typeof deviceRecovery>>();
+    mocks.fetchLocalSessionRecovery.mockReturnValueOnce(recovery.promise);
+    await act(async () => latestRecipientsProps().onDeliver(device.id, false));
+    expect(mocks.fetchLocalSessionRecovery).toHaveBeenCalledTimes(1);
+    expect(useUIStore.getState().notice).toBeNull();
+
+    await act(async () => {
+      useGroupStore.setState({
+        actors: [{ ...device, external_session_id: "remote:replacement" }],
+      });
+      recovery.resolve(deviceRecovery("device_access_ended"));
+      await recovery.promise;
+    });
+
+    expect(useUIStore.getState().notice).toBeNull();
+    expect(mocks.openMember).not.toHaveBeenCalled();
+    expect(useUIStore.getState().errorMsg).toContain("delivery_in_progress");
   });
 
   it("refreshes single-event ledger_statuses on open for SSE send messages and on group resume", async () => {

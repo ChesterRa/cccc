@@ -68,7 +68,7 @@ async fn check_queries_metadata_for_every_owner_without_changing_the_installatio
             1 + usize::from(marker.is_some())
         );
         assert_eq!(
-            standalone_install_dir(&executable).is_ok(),
+            standalone_install_dir(&executable, None).is_ok(),
             marker == Some("standalone-v1")
         );
     }
