@@ -6,6 +6,100 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.67]
+
+### Added
+
+- Question cards take pasted pictures and files in the note box of a chosen option, the Other box,
+  or the answer box of a request without options, shown in the composer's tray with thumbnail,
+  name, remove and the full-size picture viewer. An answer with files uses the multipart route
+  `.../reply-request/answer_upload`: the daemon runs `message_upload_preflight` with
+  `operation: "answer"`, including the `client_id` replay comparison, before the staged files are
+  kept, and the reply stores them as `data.attachments`. `reply_request_answer` takes optional
+  `attachments` that must resolve in the Group's blob store (`invalid_attachments`); a replay
+  matches only the same files, by `path` and `title` in order. Chet's unattended answer cannot
+  carry files. An answer without files is unchanged. `CCCC_DAEMON_IPC_V1.md` gives the answer
+  preflight its own argument block.
+- An answer with files to a requester bound to a session on a paired device fails with
+  `attachments_unsupported` before the answer is recorded; the card keeps the draft and the same
+  answer without files is accepted. If the requester switches to a device after preflight but
+  before the answer is written, a file already kept by the upload can be left without a reply
+  referencing it.
+- `actor_runtime_switch` accepts `target: {kind: "device", source_id, expected_source_revision}`,
+  and `session_node_source_list` rows carry `source_revision`. Web **Switch runtime** and
+  `cccc actor switch --session` select a connected session on a paired device for an existing
+  member, which keeps its ID, generation, role, tasks, history, access state and default scope;
+  the device directory is display metadata. The daemon checks alias, grant, revision, native
+  conversation and runtime again under the device state lock through the Group write and requires
+  a live receive path. Work confirmed unsubmitted stays eligible for the new session; accepted
+  and uncertain deliveries are not replayed. A member whose title came from its previous device
+  session takes the new session's title, also while that device is offline, as long as the hub
+  keeps the previous session's last record.
+- `cccc sessions node sources` lists connected paired sessions and their source IDs on the hub;
+  `--include-offline` adds known sources on currently paired devices that cannot receive.
+- Recovery state `device_access_ended` in `local_session_recovery`, only when readable persisted
+  grant state shows the member's pairing was revoked, replaced or removed; a disconnect, an
+  unavailable source or unreadable state stays `disconnected`. A new named Send or
+  `request_reply` from an agent in the Group to such a member lists it in
+  `send_recipient_advisories` with reason `device_access_ended`.
+- A test holds the compact input schema of every built-in MCP tool to 4,500 bytes in the catalog
+  and in both `tools/list` paths, ordinary and native session.
+
+### Changed
+
+- The recovery panel of a member on a paired device shows the steps on the device and how to
+  select the session again, with no local command, and refreshes with a read only. A recovery
+  POST for a paired source returns `refresh_status: "not_checked"`.
+- The hub classifies failures before a device call: a member paused, switched or re-created after
+  the offer is reported unavailable and offered again only when it still passes the daemon's
+  delivery checks; memberships that cannot be read and an incomplete handoff fail with a reason
+  the sender sees. These were recorded as uncertain before, blocking a later offer. Errors from
+  the device call still leave the outcome unknown.
+- The `cccc_task` description says that sending `notes` or `checklist` on update replaces that
+  whole field and that a caller should pass the matching `if_task_rev`; the `cccc_message_send`
+  description, ordinary and native, carries when to ask the user a question and the recipient
+  advisories a result may carry. Thirteen parameter descriptions are shorter; shared descriptions
+  are unchanged.
+- The local sessions guide explains how direct-only devices recover after the hub's LAN address
+  changes.
+- The Dots setup instructions cover ChatGPT refusing to update an existing event task because
+  another connection created it: the Dot is asked to stop, name the task (with its link when
+  available) and tell the user that, if its old CCCC connection is no longer in use, they can delete
+  it in ChatGPT, get setup instructions again and paste them into the same Dot. The approval
+  sentence, the saved handler and claim behaviour are unchanged; the runtimes guide adds the same
+  recovery.
+- Keep refusals about one member name it as `Group title / member title`, with the ID where a
+  title is missing, in the Web, the terminal interface and update errors. The Web restart
+  confirmation adds **View member**, which closes Settings, selects that Group and opens the
+  member once the Group's member list has loaded. The `remote_resource_unconfirmed` text names
+  Dots and Grok members.
+
+### Fixed
+
+- In a Codex 0.174.0 native session, `cccc_task` and `cccc_message_send` showed no parameter
+  descriptions: hub_id and the required group_id put their normalized input schemas at 5,224 and
+  5,006 bytes, over the 5,000 bytes at which Codex removes every description. They now normalize
+  to 4,292 and 4,265 bytes and keep all 20 and 17.
+- The Web no longer closes its global event subscription after three consecutive stream errors;
+  the realtime transport keeps retrying with its own backoff while the Group list is polled, so
+  the global stream is ready when its connection reopens.
+- A device publishes a session's identity, title and revision from the same lifecycle record and
+  does not mark a session connected from a directory read that saw another conversation; a
+  confirmed title could otherwise bind the other conversation.
+- A question card and the composer each have their own picture viewer, so they no longer close
+  each other's picture; the waiting list has its own, and a card closed elsewhere closes its
+  picture.
+- The restart preservation check refused every member whenever a Grok member still had a route
+  saved before webhook delivery, which has no `transport`, even when the member had no
+  unfinished work; a restart rebinds no route. Such a route is now an empty resource set when it
+  is the member's only route, stored under its key with its current generation and a `revision`,
+  the member has no unfinished canonical turn, and no non-revoked Grok connector has a Routine
+  state for the member or a Routine map that is not an object. Webhook delivery and claims
+  require the webhook transport, and retry requires a configured Routine. Other conflicting or
+  mismatched routes are still refused with `remote_resource_unconfirmed` even when the member is
+  idle, because work could reach the member after the final check. `CCCC_DAEMON_IPC_V1.md`
+  states the rule.
+
 ## [0.4.66]
 
 ### Added
