@@ -6,6 +6,107 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.68]
+
+### Added
+
+- Dots connector diagnostics give each callback check its own code, never the address:
+  `callback_ip_literal_non_public` (the callback URL host is a non-public IP literal),
+  `callback_lookup_empty` (the direct lookup returned no addresses), `callback_lookup_benchmark`
+  (every refused address is in 198.18.0.0/15, a range some proxy fake-IP modes use) and
+  `callback_lookup_non_public`. ChatGPT MCP errors and wake receipts keep `non_public_callback`.
+  The runtimes guide lists the four codes.
+- `antigravity_login_required`, a pause reason and error code for an Antigravity ACP member whose
+  `agy acp` refuses `session/new` or `session/load` for a missing login, alongside
+  `qoder_login_required` and `vibe_credentials_required`. See Fixed for the behaviour.
+
+### Changed
+
+- Antigravity ACP members, Chet and the voice secretary run the Antigravity CLI's own `agy acp`,
+  like the other ACP runtimes, instead of the official standalone ACP server 1.3.0 that CCCC
+  downloaded into `CCCC_HOME/runtimes/antigravity-acp/`. CCCC starts the Profile's `agy` as
+  `agy acp --process-per-session`, adding `--dangerously-skip-permissions` when the command has
+  it, in agy's default data directory, so they share the sign-in, conversation store, settings and
+  personal MCP servers and rules with the user's own agy and with Antigravity TUI members under
+  the same effective home. The launch keeps the environment's HOME, USERPROFILE, XDG and
+  GEMINI_HOME values, so the agent's commands see the user's Git identity and tools.
+  `--process-per-session` serves each session from its own agy worker, one more agy process per
+  active session (about 80 MiB in one Linux sample); with agy 1.5.25 a session then uses the
+  `cccc` MCP server CCCC supplies even when the user's or the workspace's agy configuration has an
+  entry of that name, such as the one Antigravity TUI setup registers. The model and mode CCCC
+  sets for a session do not change the user's agy defaults. The program is resolved on the
+  Profile's PATH before CCCC puts its own directory first. After each new or loaded session CCCC
+  sets the ACP mode to `default`, since agy rejects `yolo`. Each `session/new` and `session/load`
+  carries `_meta.antigravity.eagerMcpServers: ["cccc"]`, and agy offers CCCC's tools directly;
+  1.3.0 offered them only through its bridge tool. CCCC no longer downloads, verifies or extracts
+  a server and no longer uses `CCCC_HOME/state/antigravity-acp/` or
+  `CCCC_HOME/runtimes/antigravity-acp/`, which it leaves for the user to delete.
+- An Antigravity ACP member receipt resumes only when it was written by `agy acp` (`agy-acp`) and
+  its format, workspace, command fingerprint and agy data directory still match. Receipts from
+  v0.4.67's standalone server, and from any build that kept the conversations in `CCCC_HOME`,
+  start a new conversation; a failed load, or a failure to reapply options after it, keeps the
+  receipt and reports agy's error. Chet's resolved Antigravity environment no longer adds
+  `GEMINI_HOME`, which agy ignores, so a Chet conversation saved by an earlier version starts a
+  new session with the existing `analyst_configuration_started_new_session` notice.
+- `cccc setup --runtime antigravity --runtime-mode acp` checks that `agy` is on PATH without
+  starting it. With `--login` it runs agy's own terminal sign-in, `agy acp --login`, which caches
+  the credentials interactive `agy` also uses, with agy's output on stderr so the command's stdout
+  stays one JSON document.
+- Voice readiness and the runtime catalog treat Antigravity ACP like the other ACP runtimes:
+  `analyst_runtime_available` and both `mode_availability` values follow whether `agy` is found,
+  and `calls/active` no longer returns `analyst_runtime_setup_required`. The Web no longer lets an
+  undetected Antigravity be added with the default command and shows one detection state for both
+  modes. Without agy, the Voice console shows the same missing-program text as for the other
+  runtimes. The member settings hint and the sign-in refusal texts in English, Chinese and Japanese
+  give the sign-in command instead of an install command, and neither they, the daemon's
+  `antigravity_login_required` guidance nor the CLI help describe it as a separate sign-in for
+  CCCC. The runtimes and Web guides, the CLI and feature references and the daemon IPC standard
+  describe the new entry.
+- The runtimes guide notes that in either mode an Antigravity member's conversation is in the
+  user's Antigravity CLI conversation store, so `agy -c` or `/resume` in the same workspace may
+  open it, and that with Antigravity CLI 1.5.25, when two terminals add turns to the same
+  conversation, reopening it may omit turns from one of them.
+- When an administrator's **Deliver now** for a paired-device member returns
+  `delivery_in_progress`, the Web reads that member's recovery state once. If the Group, member,
+  device source and generation still match and the device grant has ended, it shows "This
+  member's pairing is no longer valid" with **View member** instead of the "already being
+  delivered" error. Other recovery states, a failed read, a non-administrator or an explicit
+  uncertain retry keep the original error. Opening a member from the Web also closes the
+  recipient status dialog.
+- `cccc update` on a pip installation gives the same stop-first guidance as `cccc update
+  --check`, the Web and the terminal interface, and `cccc update --check --channel <channel>`
+  prints the exact pip command when an update or channel switch is available. It used to print
+  one fixed stable pip command, also for an rc request.
+- `cccc status` labels the Group cell as the saved running flag (`saved: running` /
+  `saved: stopped`) and member cells as `enabled` / `disabled`. While the daemon is running it
+  points to `cccc actor list --group <group_id>` for the members running now.
+- The context and daemon IPC standards no longer describe a `space_sync` field on `context_sync`
+  results, which current results do not include. `group_space_sync` is unchanged.
+- Web tests fail when a test makes a fetch request it did not mock, even when the application
+  catches the error; the setup records only the method and path. The context-jump test gained its
+  missing mock.
+
+### Fixed
+
+- Antigravity ACP put its separate-login instruction in front of every failed `session/new` or
+  `session/load`, so a saved session that no longer loads, or a timeout, read as a login problem.
+  Only agy's refusal for a missing login (code -32000 with the message "Authentication
+  required") now becomes `antigravity_login_required`: the member is paused like a
+  Qoder member without a login (queued messages wait, a message retry does not relaunch it and an
+  explicit start retries), and Group start leaves it paused and continues with the others instead
+  of failing and stopping the members it had already started. Chet reports the refusal as its
+  start problem. Other failures keep their own errors, and a failed resume keeps its receipt.
+- The member settings dialog showed the raw English error when **Save & Restart** met that
+  refusal. It now shows the same command view with a Copy button as the error toast; the button
+  depends on the error code, so another error that quotes the guidance (a failed rollback, for
+  one) no longer offers it.
+- Copilot 1.0.120 can draw its empty chat input as a shaded block with a lone `┃` bar instead of an
+  empty `❯` between rules. CCCC recognized only the second, so such a member stayed at "waiting
+  for the terminal" after the folder-trust prompt and its queued messages waited for a manual
+  release. The readiness rule now accepts both and still holds input while the trust prompt is on
+  screen.
+- `cccc status` showed a member that exited right after starting as `[on]`; see the labels above.
+
 ## [0.4.67]
 
 ### Added
