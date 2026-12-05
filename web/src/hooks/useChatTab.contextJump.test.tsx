@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import * as api from "../services/api";
 import { useGroupStore, useUIStore } from "../stores";
 import {
   CHAT_SCROLL_SNAPSHOT_COORDINATE_VERSION,
@@ -300,6 +301,10 @@ it("switches to All when the filtered view cannot show the message", async () =>
   expect(chat.chatFilter).toBe("all");
   expect(chat.chatInitialScrollAnchorId).toBe("2");
 
+  vi.spyOn(api, "searchChatMessages").mockResolvedValueOnce({
+    ok: true,
+    result: { events: [], has_more: false, count: 0 },
+  });
   await act(async () => useUIStore.getState().setChatSenderFilter("a", ["someone-else"]));
   await awaitMessage("3", { requestId: 8 });
   expect(useUIStore.getState().chatSessions.a.chatSenderFilter).toEqual([]);

@@ -21,6 +21,7 @@ export default defineConfig({
   // global even without a storage file, which shadows the browser environment.
   test: {
     execArgv: Object.hasOwn(globalThis, "localStorage") ? ["--no-experimental-webstorage"] : [],
+    setupFiles: ["./src/testSetup.ts"],
   },
   plugins: [
     react(),

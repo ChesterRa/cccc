@@ -9,6 +9,24 @@ use url::Url;
 
 const MAX_RESPONSE: usize = 16 * 1024;
 
+// Which address check refused a callback. Admin diagnostics keep these;
+// ChatGPT and wake receipts get the shared code from `shared_reason`.
+const IP_LITERAL_NON_PUBLIC: &str = "callback_ip_literal_non_public";
+const LOOKUP_EMPTY: &str = "callback_lookup_empty";
+const LOOKUP_BENCHMARK: &str = "callback_lookup_benchmark";
+const LOOKUP_NON_PUBLIC: &str = "callback_lookup_non_public";
+
+/// The reason given outside the admin diagnostics: one code for every
+/// refused callback address, as before the diagnostics named the check.
+pub(super) fn shared_reason(reason: &'static str) -> &'static str {
+    match reason {
+        IP_LITERAL_NON_PUBLIC | LOOKUP_EMPTY | LOOKUP_BENCHMARK | LOOKUP_NON_PUBLIC => {
+            "non_public_callback"
+        }
+        other => other,
+    }
+}
+
 pub(super) fn key(secret: &str) -> Result<Vec<u8>, &'static str> {
     let value = secret
         .strip_prefix("whsec_")
@@ -38,10 +56,10 @@ pub(super) fn url(value: &str) -> Result<Url, &'static str> {
     }
     match result.host() {
         Some(url::Host::Ipv4(ip)) if !public_address(IpAddr::V4(ip)) => {
-            return Err("non_public_callback");
+            return Err(IP_LITERAL_NON_PUBLIC);
         }
         Some(url::Host::Ipv6(ip)) if !public_address(IpAddr::V6(ip)) => {
-            return Err("non_public_callback");
+            return Err(IP_LITERAL_NON_PUBLIC);
         }
         _ => {}
     }
@@ -88,6 +106,34 @@ pub(super) fn public_address(ip: IpAddr) -> bool {
                 && segments[0] != 0x2002
                 && !(segments[0] == 0x3fff && segments[1] & 0xf000 == 0)
         }
+    }
+}
+
+/// Why a direct lookup cannot carry a callback: no address, or a non-public
+/// one. When every refused address is in the benchmark range 198.18.0.0/15,
+/// which some proxy fake-IP modes hand out, the reason says so; it never
+/// names the address.
+fn lookup_rejection(addresses: impl IntoIterator<Item = IpAddr>) -> Option<&'static str> {
+    let mut found = false;
+    let mut refused = false;
+    let mut benchmark = true;
+    for ip in addresses {
+        found = true;
+        if public_address(ip) {
+            continue;
+        }
+        refused = true;
+        benchmark &=
+            matches!(ip.to_canonical(), IpAddr::V4(v4) if v4_prefix(v4, [198, 18, 0, 0], 15));
+    }
+    if !found {
+        Some(LOOKUP_EMPTY)
+    } else if !refused {
+        None
+    } else if benchmark {
+        Some(LOOKUP_BENCHMARK)
+    } else {
+        Some(LOOKUP_NON_PUBLIC)
     }
 }
 
@@ -260,8 +306,8 @@ async fn post_with(
         .map_err(|_| "callback_dns_timeout")?
         .map_err(|_| "callback_dns_failed")?
         .collect();
-        if addresses.is_empty() || addresses.iter().any(|a| !public_address(a.ip())) {
-            return Err("non_public_callback");
+        if let Some(reason) = lookup_rejection(addresses.iter().map(SocketAddr::ip)) {
+            return Err(reason);
         }
         // Pin this connection to the addresses just checked. No inherited proxy.
         let client = builder
@@ -342,6 +388,50 @@ mod tests {
             assert!(url(value).is_err());
         }
         assert!(url("https://example.com/callback?id=synthetic").is_ok());
+        for value in [
+            "https://127.0.0.1/",
+            "https://[::1]/",
+            "https://[::ffff:10.0.0.1]/",
+        ] {
+            assert_eq!(url(value), Err(IP_LITERAL_NON_PUBLIC), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_refused_lookup_names_its_check_but_not_its_address() {
+        let ips = |list: &[&str]| -> Vec<IpAddr> {
+            list.iter().map(|ip| ip.parse().expect("IP")).collect()
+        };
+        for (list, expected) in [
+            (&[][..], Some(LOOKUP_EMPTY)),
+            (&["8.8.8.8", "2606:4700:4700::1111"][..], None),
+            (&["198.20.0.1"][..], None),
+            (&["198.18.0.1"][..], Some(LOOKUP_BENCHMARK)),
+            (
+                &["198.19.255.255", "::ffff:198.18.0.5"][..],
+                Some(LOOKUP_BENCHMARK),
+            ),
+            // Public answers beside the benchmark range keep the benchmark code.
+            (&["198.18.0.1", "8.8.8.8"][..], Some(LOOKUP_BENCHMARK)),
+            (&["198.18.0.1", "10.0.0.1"][..], Some(LOOKUP_NON_PUBLIC)),
+            (&["10.0.0.1", "8.8.8.8"][..], Some(LOOKUP_NON_PUBLIC)),
+            (&["fd00::1"][..], Some(LOOKUP_NON_PUBLIC)),
+            (&["::1"][..], Some(LOOKUP_NON_PUBLIC)),
+        ] {
+            assert_eq!(lookup_rejection(ips(list)), expected, "{list:?}");
+        }
+        for reason in [
+            IP_LITERAL_NON_PUBLIC,
+            LOOKUP_EMPTY,
+            LOOKUP_BENCHMARK,
+            LOOKUP_NON_PUBLIC,
+        ] {
+            assert_eq!(shared_reason(reason), "non_public_callback");
+        }
+        assert_eq!(
+            shared_reason("callback_dns_timeout"),
+            "callback_dns_timeout"
+        );
     }
 
     #[test]
@@ -511,7 +601,7 @@ mod tests {
             &proxy,
         )
         .await;
-        assert_eq!(private, Err("non_public_callback"));
+        assert_eq!(private, Err(IP_LITERAL_NON_PUBLIC));
     }
 
     #[tokio::test]

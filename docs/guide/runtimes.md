@@ -643,7 +643,12 @@ they connect directly and must resolve to public addresses. The proxy path
 trusts the configured proxy to resolve those hosts; CCCC still verifies the
 original hostname with TLS and rejects redirects. A `non_public_callback` result
 means the callback used a non-public IP address, or its direct DNS lookup returned
-no addresses or at least one non-public address.
+no addresses or at least one non-public address. Connector diagnostics name
+which, without the address: `callback_ip_literal_non_public` (the callback URL
+host is a non-public IP literal), `callback_lookup_empty` (the lookup returned
+no addresses), `callback_lookup_benchmark` (every refused address is in
+198.18.0.0/15, a range some proxy fake-IP modes use) or
+`callback_lookup_non_public` (another non-public address).
 
 Open **Settings → This instance → Web Models → ChatGPT → Connector diagnostics**
 to see recent subscription attempts and their failure reasons, such as

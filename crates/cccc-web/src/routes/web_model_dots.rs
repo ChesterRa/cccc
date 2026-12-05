@@ -229,7 +229,7 @@ impl SubscriptionError {
             Self::Invalid(message) => protocol::failure(request, -32602, message),
             Self::Callback(reason) => {
                 let mut error = protocol::failure(request, -32015, "Callback verification failed");
-                error["error"]["data"] = json!({"reason":reason});
+                error["error"]["data"] = json!({"reason":callback::shared_reason(reason)});
                 error
             }
         }
@@ -476,13 +476,24 @@ async fn deliver(delivery: &Value) -> Result<u16, &'static str> {
         body,
         false,
     )
-    .await?;
+    .await
+    .map_err(callback::shared_reason)?;
     Ok(status)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_wake_to_a_refused_address_keeps_the_shared_reason() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let secret = format!("whsec_{}", STANDARD.encode([3_u8; 32]));
+        let delivery = json!({"subscription_id":"sub_fixture","signing_secret":secret,
+            "event_id":"evt_fixture","event":{"type":"fixture"},
+            "callback_url":"https://10.0.0.1/hook"});
+        assert_eq!(deliver(&delivery).await, Err("non_public_callback"));
+    }
 
     #[test]
     fn subscription_wire_result_uses_protocol_identity_and_granted_expiration() {
