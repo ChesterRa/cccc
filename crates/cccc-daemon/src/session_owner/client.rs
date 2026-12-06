@@ -300,6 +300,72 @@ impl Client {
         }
     }
 
+    /// True when `error` is a peer-gone failure and the owner proved a clean
+    /// signal-driven retirement: it removed its own address record (done only
+    /// after every member and browser was confirmed stopped) and its process
+    /// released the instance lock. An owner that died with work outstanding
+    /// keeps its record, so that case stays an error.
+    pub(super) fn retired_after_signal(&self, error: &io::Error) -> bool {
+        use io::ErrorKind::*;
+        // An owner already stopping on its own signal refuses an overlapping
+        // StopAll; give its teardown as long as a stop is allowed to take.
+        let stopping = error
+            .get_ref()
+            .and_then(|value| value.downcast_ref::<Failure>())
+            .is_some_and(|failure| failure.code == "already_stopping");
+        let gone = matches!(
+            error.kind(),
+            BrokenPipe
+                | ConnectionReset
+                | ConnectionAborted
+                | UnexpectedEof
+                | NotConnected
+                | ConnectionRefused
+                | NotFound
+        );
+        if !gone && !stopping {
+            return false;
+        }
+        let Some(directory) = self.address.socket.parent() else {
+            return false;
+        };
+        // The owner closes its socket before its guard removes the record and
+        // releases the lock, so wait for teardown to finish.
+        let patience = if stopping { 60 } else { 2 };
+        let deadline = Instant::now() + Duration::from_secs(patience);
+        loop {
+            let recorded = directory.join("address.json").exists();
+            match cccc_core::fs::try_exclusive_lock(&directory.join("owner.lock")) {
+                Ok(Some(_held)) => {
+                    // Holding the lock, also require the durable ledger of
+                    // owned process groups to be empty: a record removed by
+                    // anyone else cannot hide a surviving child.
+                    return !recorded
+                        && ::cccc_runtime::process_recovery::list_locked_ledger(
+                            &directory.join("owned-process-groups.json"),
+                        )
+                        .is_ok_and(|ledger| {
+                            ledger.records.is_empty() && ledger.diagnostics.is_empty()
+                        });
+                }
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50))
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn disconnected(address: Address) -> Self {
+        Self {
+            address,
+            identified_source: false,
+            same_source: false,
+            control: Mutex::new(None),
+        }
+    }
+
     pub(super) fn retire(&self) -> io::Result<()> {
         match self.change(Mutation::Retire)? {
             Response::Retired => Ok(()),
@@ -871,6 +937,63 @@ fn with_owner(address: &Address, error: io::Error) -> io::Error {
 
 fn invalid_response() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid session owner response")
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod signal_retirement_tests {
+    use super::*;
+
+    fn client_in(directory: &std::path::Path) -> Client {
+        Client::disconnected(Address {
+            owner_id: "fixture".into(),
+            instance: "fixture".into(),
+            contract: CONTRACT,
+            pid: std::process::id(),
+            socket: directory.join("control.sock"),
+        })
+    }
+
+    #[test]
+    fn a_peer_closed_stop_counts_only_after_the_owner_retired_itself() {
+        let temp = tempfile::tempdir().expect("isolated owner directory");
+        let client = client_in(temp.path());
+        let closed = io::Error::from(io::ErrorKind::BrokenPipe);
+        let ledger = temp.path().join("owned-process-groups.json");
+        std::fs::write(&ledger, b"[]").expect("write empty ledger");
+
+        // Retired on its own signal: no address record, instance lock free.
+        assert!(client.retired_after_signal(&closed));
+
+        // An owner already stopping on its own signal refuses an overlapping StopAll.
+        assert!(
+            client.retired_after_signal(&failure(Failure::new("already_stopping", "stopping")))
+        );
+        assert!(!client.retired_after_signal(&failure(Failure::new("stale_epoch", "fenced"))));
+
+        // A genuine failure kind is never reinterpreted.
+        assert!(!client.retired_after_signal(&io::Error::from(io::ErrorKind::PermissionDenied)));
+        assert!(!client.retired_after_signal(&io::Error::from(io::ErrorKind::TimedOut)));
+
+        // An owner that kept its address record still owns unconfirmed work.
+        std::fs::write(temp.path().join("address.json"), b"{}").expect("write record");
+        assert!(!client.retired_after_signal(&closed));
+        std::fs::remove_file(temp.path().join("address.json")).expect("remove record");
+
+        // A surviving owned process group is unconfirmed work, whatever the record says.
+        cccc_core::fs::write_json(
+            &ledger,
+            &serde_json::json!({"version":2,"records":[{"type":"launch_intent","evidence":{"id":uuid::Uuid::new_v4(),"created_at":1,"origin":null}}]}),
+        )
+        .expect("write recovery fixture");
+        assert!(!client.retired_after_signal(&closed));
+        std::fs::write(&ledger, b"[]").expect("restore empty ledger");
+
+        // A live owner still holds its instance lock.
+        let _held = cccc_core::fs::try_exclusive_lock(&temp.path().join("owner.lock"))
+            .expect("take lock")
+            .expect("lock is free");
+        assert!(!client.retired_after_signal(&closed));
+    }
 }
 
 #[cfg(test)]
