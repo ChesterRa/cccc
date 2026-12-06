@@ -351,13 +351,12 @@ impl Client {
                     return matches!(
                         std::fs::symlink_metadata(&address),
                         Err(error) if error.kind() == NotFound
+                    ) && ::cccc_runtime::process_recovery::list_locked_ledger(
+                        &directory.join("owned-process-groups.json"),
                     )
-                        && ::cccc_runtime::process_recovery::list_locked_ledger(
-                            &directory.join("owned-process-groups.json"),
-                        )
-                        .is_ok_and(|ledger| {
-                            ledger.records.is_empty() && ledger.diagnostics.is_empty()
-                        });
+                    .is_ok_and(|ledger| {
+                        ledger.records.is_empty() && ledger.diagnostics.is_empty()
+                    });
                 }
                 Ok(None) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(50))
