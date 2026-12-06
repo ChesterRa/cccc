@@ -311,25 +311,43 @@ fn deliver_prepared_with_timeout(
     };
     // The deadline is a silence window: provider progress below moves it.
     let mut turn_deadline = Instant::now() + turn_timeout;
+    let attempt_id = format!("{session_id}:{request_id}");
+    let turn_id = format!("deepseek:{}:{attempt_id}", event.id);
+    let stream_id = format!("{turn_id}:message");
     macro_rules! fail {
-        ($terminal_seen:expr) => {{
-            fail_sent_request(
-                &holder,
-                &mut supervisor,
-                &session_id,
-                request_id,
-                $terminal_seen,
+        () => {{
+            fail_sent_request(&holder, &mut supervisor, &session_id, request_id, false);
+            let _ = super::turn_state::append(
+                home,
+                group,
+                actor,
+                "headless.turn.failed",
+                Map::from_iter([
+                    ("event_id".into(), json!(event.id)),
+                    ("turn_id".into(), json!(turn_id)),
+                    ("session_id".into(), json!(session_id)),
+                    ("request_id".into(), json!(request_id)),
+                    ("status".into(), json!("failed")),
+                    (
+                        "error".into(),
+                        json!({
+                            "code": "delivery_incomplete",
+                            "message": "DeepSeek ACP turn ended without a terminal frame"
+                        }),
+                    ),
+                ]),
+                Some(&format!(
+                    "deepseek.turn:headless.turn.failed:{}:{attempt_id}",
+                    event.id
+                )),
             );
             return TurnDelivery::Incomplete;
         }};
     }
-    let attempt_id = format!("{session_id}:{request_id}");
-    let turn_id = format!("deepseek:{}:{attempt_id}", event.id);
-    let stream_id = format!("{turn_id}:message");
-    if crate::ops::local_headless::append_event_with_dedupe(
+    if super::turn_state::append(
         home,
-        &group.group_id,
-        &actor.id,
+        group,
+        actor,
         "headless.turn.started",
         Map::from_iter([
             ("event_id".into(), json!(event.id)),
@@ -342,7 +360,7 @@ fn deliver_prepared_with_timeout(
     )
     .is_err()
     {
-        fail!(false);
+        fail!();
     }
     let mut update_ordinal = 0_u64;
     let mut message_text = String::new();
@@ -370,7 +388,7 @@ fn deliver_prepared_with_timeout(
     }
     loop {
         if cancelled.load(Ordering::Acquire) || cancellation_requested(&group.group_id, &actor.id) {
-            fail!(false);
+            fail!();
         }
         let remaining = turn_deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -382,7 +400,7 @@ fn deliver_prepared_with_timeout(
                 if cancelled.load(Ordering::Acquire)
                     || cancellation_requested(&group.group_id, &actor.id)
                 {
-                    fail!(false);
+                    fail!();
                 }
                 if Instant::now() >= turn_deadline {
                     timeout!();
@@ -390,15 +408,15 @@ fn deliver_prepared_with_timeout(
                 continue;
             }
             Err(_) => {
-                fail!(false);
+                fail!();
             }
         };
         if frame.get("method") == Some(&Value::String("session/update".into())) {
             let Some(params) = frame.get("params") else {
-                fail!(false);
+                fail!();
             };
             if cccc_runtime::deepseek_acp::validate_session_update(&frame, &session_id).is_err() {
-                fail!(false);
+                fail!();
             }
             let update = &params["update"];
             let ordinal = update_ordinal;
@@ -450,26 +468,26 @@ fn deliver_prepared_with_timeout(
             )
             .is_err()
             {
-                fail!(false);
+                fail!();
             }
             turn_deadline = Instant::now() + turn_timeout;
             continue;
         }
         if frame.get("method") == Some(&Value::String("session/request_permission".into())) {
             let Some(params) = frame.get("params").and_then(Value::as_object) else {
-                fail!(false);
+                fail!();
             };
             let Ok(permission_id) =
                 cccc_runtime::deepseek_acp::permission_request_id(&frame, &session_id)
             else {
-                fail!(false);
+                fail!();
             };
             let options = params.get("options").cloned().unwrap_or(Value::Null);
             if supervisor
                 .respond_permission(permission_id, &options, false)
                 .is_err()
             {
-                fail!(false);
+                fail!();
             }
             if crate::ops::local_headless::append_event(
                 home,
@@ -484,7 +502,7 @@ fn deliver_prepared_with_timeout(
             )
             .is_err()
             {
-                fail!(false);
+                fail!();
             }
             turn_deadline = Instant::now() + turn_timeout;
             continue;

@@ -6,10 +6,10 @@ use cccc_runtime::deepseek_supervisor::DeepSeekSupervisor;
 use serde_json::{Map, json};
 
 fn append_timeout_terminal(projection: &TurnProjection<'_>) -> std::io::Result<()> {
-    crate::ops::local_headless::append_event_with_dedupe(
+    super::turn_state::append(
         projection.home,
-        &projection.group.group_id,
-        &projection.actor.id,
+        projection.group,
+        projection.actor,
         "headless.turn.failed",
         Map::from_iter([
             ("event_id".into(), json!(projection.event.id)),

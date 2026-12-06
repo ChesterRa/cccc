@@ -253,10 +253,10 @@ pub(super) fn persist_terminal(
     } else {
         format!("deepseek.turn:{kind}:{}", projection.event.id)
     };
-    if crate::ops::local_headless::append_event_with_dedupe(
+    if super::turn_state::append(
         projection.home,
-        &projection.group.group_id,
-        &projection.actor.id,
+        projection.group,
+        projection.actor,
         kind,
         data,
         Some(&dedupe_key),

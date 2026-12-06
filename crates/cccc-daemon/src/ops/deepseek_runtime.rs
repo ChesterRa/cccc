@@ -5,6 +5,7 @@ mod launch_command;
 mod lifecycle;
 mod recovery;
 mod turn_failure;
+mod turn_state;
 mod turn_timeout;
 
 pub(crate) use delivery::TurnDelivery;
@@ -14,6 +15,8 @@ pub(crate) use delivery::deliver_marked;
 pub(crate) use delivery::deliver_prepared;
 pub use lifecycle::apply;
 pub(crate) use lifecycle::check_replacement;
+#[cfg(test)]
+pub(in crate::ops) use turn_state::append as append_turn_event;
 
 use cccc_contracts::Actor;
 use cccc_core::{GroupDoc, HomeLayout};
