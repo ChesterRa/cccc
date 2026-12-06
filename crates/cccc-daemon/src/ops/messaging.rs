@@ -66,7 +66,6 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
             accept_arguments(request, MessageWrite::SystemNotify)?;
             send(home, request, "system.notify")
         }),
-        "event_append" => Operation::new(Write, append_raw),
         "ledger_tail" => Operation::new(Read, super::messaging_query::tail),
         "ledger_search" => Operation::new(Read, super::messaging_query::search),
         "ledger_window" => Operation::new(Read, super::messaging_query::window),
@@ -1425,39 +1424,6 @@ fn default_reply_recipients(group: &GroupDoc, by: &str, target: &Event) -> Vec<S
 fn follows_chet_answer(group: &GroupDoc, by: &str, target: &Event) -> bool {
     cccc_core::user_requests::is_chet_answer(target)
         && (by == "user" || cccc_core::actors::find(group, by).is_some())
-}
-
-fn append_raw(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    let raw = request
-        .args
-        .get("event")
-        .ok_or_else(|| OpError::new("invalid_args", "event is required"))?;
-    let event: Event = serde_json::from_value(raw.clone()).map_err(OpError::invalid)?;
-    reject_chet_provenance(&event.data)?;
-    if event.by == cccc_core::actors::CHET_SERVICE_PRINCIPAL {
-        return Err(OpError::new(
-            "invalid_args",
-            "Chet events are authored by the host",
-        ));
-    }
-    if event.kind == "chat.message"
-        && recipient_tokens(&event.data)
-            .iter()
-            .any(|recipient| recipient == cccc_core::actors::CHET_SERVICE_PRINCIPAL)
-    {
-        return Err(OpError::new(
-            "invalid_args",
-            "Messages to Chet must use send or reply",
-        ));
-    }
-    let path = store(home)?
-        .ledger_path(&event.group_id)
-        .map_err(OpError::io)?;
-    if !path.exists() {
-        return Err(OpError::new("group_not_found", "group not found"));
-    }
-    cccc_core::ledger::append(&path, &event).map_err(OpError::io)?;
-    object(json!({"event": event}))
 }
 
 /// The scope `message_validation` verified for a message, if any.

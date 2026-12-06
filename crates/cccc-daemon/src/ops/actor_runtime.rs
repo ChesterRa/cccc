@@ -220,7 +220,8 @@ pub(super) fn apply_resolved(
     if let Some(reason) = super::local_headless::authentication_pause(&group.group_id, actor)
         .map_err(OpError::io)?
         .filter(|reason| {
-            reason.runtime() == actor.runtime && actor.runtime.is_headless_acp(actor.runtime_mode)
+            // Grok Build's managed session is not an ACP mode, and pauses too.
+            reason.runtime() == actor.runtime && super::local_headless::uses_managed_session(actor)
         })
     {
         return Err(OpError::new(reason.code(), reason.guidance()));

@@ -68,6 +68,11 @@
     "antigravity_login_required": "Antigravity へのサインインが必要です。CCCC を実行しているホストで cccc setup --runtime antigravity --runtime-mode acp --login を実行してサインインしてから、もう一度お試しください。",
     "qoder_login_required": "Qoder へのサインインが必要です。CCCC を実行しているホストで qoder login（qodercli を直接使う場合は qodercli login）でサインインしてから、もう一度お試しください。",
     "vibe_credentials_required": "Mistral のホスト型モデルを使う場合は、CCCC を実行しているホストで vibe-acp --setup を実行するか、Vibe の環境に MISTRAL_API_KEY を設定してから、もう一度お試しください。",
+    "copilot_login_required": "GitHub Copilot へのサインインが必要です。CCCC を実行しているホストで copilot login を実行してサインインしてから、もう一度お試しください。",
+    "kimi_login_required": "Kimi Code へのサインインが必要です。CCCC を実行しているホストで kimi login を実行してサインインしてから、もう一度お試しください。",
+    "kiro_login_required": "Kiro へのサインインが必要です。CCCC を実行しているホストで kiro-cli login を実行するか、Kiro の環境に KIRO_API_KEY を設定してから、もう一度お試しください。",
+    "droid_login_required": "Droid の認証が必要です。CCCC を実行しているホストで Droid の環境に有効な FACTORY_API_KEY を設定してから、もう一度お試しください。",
+    "grok_login_required": "Grok へのサインインが必要です。CCCC を実行しているホストで grok login を実行してサインインしてから、もう一度お試しください。",
     "runtime_retired": "Cursor CLI は廃止されました。Grok Build に統合されたため、CCCC は起動しません。設定で Grok Build などの別のランタイムを選んでください。"
   }
 }

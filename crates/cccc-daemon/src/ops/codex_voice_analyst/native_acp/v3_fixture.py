@@ -43,6 +43,17 @@ home.mkdir(parents=True, exist_ok=True)
 saved = home / "v3_sessions.json"
 sessions = json.loads(saved.read_text()) if saved.exists() else {}
 vendor = Path(sys.argv[0]).name
+# What each signed-out CLI answers to session/new and session/load, word for word.
+NEEDS_LOGIN = {
+    "qoder": "Authentication required: Authentication is required.",
+    "vibe-acp": "Missing API key for mistral provider.",
+    "copilot": "Authentication required",
+    "kimi": "Authentication required",
+    "kiro-cli": "Authentication required. Not logged in. Set the KIRO_API_KEY environment variable"
+                " or run `kiro-cli login` first. Then reconnect to start the Kiro agent.",
+    "droid": "Authentication required: Click the \"Login\" button to authenticate,"
+             " or set a FACTORY_API_KEY environment variable.",
+}
 sid = ""
 active = None
 active_text = ""
@@ -76,7 +87,7 @@ def finish(reason="end_turn"):
 
 
 def session_result(new=False):
-    model = "model-" + {"kiro-cli": "kiro", "hermes": "hermes", "droid": "droid", "kimi": "kimi", "qoder": "qoder", "vibe-acp": "vibe"}[vendor]
+    model = "model-" + {"kiro-cli": "kiro", "hermes": "hermes", "droid": "droid", "kimi": "kimi", "qoder": "qoder", "vibe-acp": "vibe", "copilot": "copilot"}[vendor]
     mode_ids = ["fixture-agent", "default", "auto-high"]
     if vendor == "kimi":
         mode_ids = ["yolo", "auto", "plan"]
@@ -146,12 +157,8 @@ for line in sys.stdin:
             result = {"sessions": [{"sessionId": key, "cwd": str(root / "wrong") if (root / "v3_list_wrong_cwd").exists() else cwd}
                                    for key, cwd in sessions.items()]}
     elif (method in ("session/new", "session/load")
-          and vendor == "qoder" and (root / "v3_qoder_needs_login").exists()):
-        emit(id=request["id"], error={"code": -32000, "message": "Authentication required: Authentication is required."})
-        continue
-    elif (method in ("session/new", "session/load")
-          and vendor == "vibe-acp" and (root / "v3_vibe_needs_credentials").exists()):
-        emit(id=request["id"], error={"code": -32000, "message": "Missing API key for mistral provider."})
+          and vendor in NEEDS_LOGIN and (root / "v3_needs_login").exists()):
+        emit(id=request["id"], error={"code": -32000, "message": NEEDS_LOGIN[vendor]})
         continue
     elif method == "session/new":
         if setup_needed:

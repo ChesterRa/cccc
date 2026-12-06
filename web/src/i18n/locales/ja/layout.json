@@ -53,7 +53,7 @@
   "disconnected": "接続なし",
   "dismissError": "エラーを閉じる",
   "commandError": {
-    "antigravityAcpLogin": "Antigravity へのサインインが必要です。CCCC を実行しているコンピューターのターミナルで次のコマンドを実行し、サインインを完了してから、もう一度お試しください。",
+    "runtimeLogin": "{{runtime}} へのサインインが必要です。CCCC を実行しているホストで、CCCC と同じ OS ユーザーでターミナルを開き、次のコマンドを実行してください。サインイン後にもう一度お試しください。",
     "copy": "コマンドをコピー",
     "copied": "コピーしました",
     "copyFailed": "コピーに失敗しました",

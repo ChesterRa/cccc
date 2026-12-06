@@ -81,7 +81,7 @@ fn startup_pause_reason(
     let effective = actor_profile_runtime::resolve(home, actor)?;
     if let Some(reason) = authentication
         && effective.runtime == reason.runtime()
-        && effective.runtime.is_headless_acp(effective.runtime_mode)
+        && local_headless::uses_managed_session(&effective)
         && !local_headless::running(group_id, &actor.id)
     {
         return Ok(Some(reason.code()));

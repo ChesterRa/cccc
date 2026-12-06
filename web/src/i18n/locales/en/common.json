@@ -68,6 +68,11 @@
     "antigravity_login_required": "Sign in to Antigravity on the machine running CCCC with cccc setup --runtime antigravity --runtime-mode acp --login, then try again.",
     "qoder_login_required": "Sign in to Qoder on the machine running CCCC with qoder login (or qodercli login if you use that executable), then try again.",
     "vibe_credentials_required": "For the hosted Mistral provider, run vibe-acp --setup on the machine running CCCC or set MISTRAL_API_KEY in Vibe’s environment. Then try again.",
+    "copilot_login_required": "Sign in to GitHub Copilot on the machine running CCCC with copilot login, then try again.",
+    "kimi_login_required": "Sign in to Kimi Code on the machine running CCCC with kimi login, then try again.",
+    "kiro_login_required": "Sign in to Kiro on the machine running CCCC with kiro-cli login (or set KIRO_API_KEY in Kiro’s environment), then try again.",
+    "droid_login_required": "Set a valid FACTORY_API_KEY in Droid’s environment on the machine running CCCC, then try again.",
+    "grok_login_required": "Sign in to Grok on the machine running CCCC with grok login, then try again.",
     "runtime_retired": "Cursor CLI has been retired: it merged into Grok Build, and CCCC no longer starts it. Choose another runtime, such as Grok Build, in Settings."
   }
 }

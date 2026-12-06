@@ -72,6 +72,107 @@ for line in sys.stdin:
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn grok_sign_in_refusal_of_a_new_session_is_typed_and_cleans_up_its_processes() {
+    use super::super::AcpAuthenticationRequired;
+
+    // The leader really listens on its socket and the ACP client waits for it, so the
+    // cleanup checks below look at a socket and processes that existed.
+    let temp = socket_fixture::tempdir();
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    home.initialize().expect("initialize");
+    let executable = temp.path().join("grok");
+    std::fs::write(
+        &executable,
+        r#"#!/usr/bin/env python3
+import json, os, signal, socket, sys, time
+from pathlib import Path
+path = sys.argv[sys.argv.index('--leader-socket') + 1]
+if 'leader' in sys.argv:
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(path)
+    server.listen(1)
+    # Published whole, so the client below never acts before this evidence exists.
+    (Path.cwd()/'leader.json.tmp').write_text(json.dumps({'pid': os.getpid(), 'socket': path}))
+    os.replace(Path.cwd()/'leader.json.tmp', Path.cwd()/'leader.json')
+    while True: signal.pause()
+while not (Path.cwd()/'leader.json').exists():
+    time.sleep(0.01)
+for line in sys.stdin:
+    r = json.loads(line)
+    if r['method'] == 'initialize':
+        reply = {'result': {'protocolVersion': 1, 'agentCapabilities': {'loadSession': True}}}
+    else:
+        (Path.cwd()/'acp.json').write_text(json.dumps({'pid': os.getpid(), 'refused': r['method']}))
+        # Grok Build 2.0.13, signed out, answers session setup this way.
+        reply = {'error': {'code': -32000, 'message': 'Authentication required',
+                           'data': 'no auth method id provided'}}
+    print(json.dumps({'jsonrpc': '2.0', 'id': r['id'], **reply}), flush=True)
+"#,
+    )
+    .expect("fixture");
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).expect("mode");
+    for (resume, expected, method) in [
+        (
+            None,
+            Some(AcpAuthenticationRequired::GrokSignIn),
+            "session/new",
+        ),
+        // A refused load stays with Grok's resume handling.
+        (Some(FAKE_SESSION_ID), None, "session/load"),
+    ] {
+        for evidence in ["leader.json", "acp.json"] {
+            let _ = std::fs::remove_file(temp.path().join(evidence));
+        }
+        let prepared = grok::prepare(
+            &home,
+            &[executable.to_string_lossy().into_owned()],
+            &BTreeMap::new(),
+            "sign-in-refused",
+        )
+        .expect("prepare");
+        let Err(error) = grok::launch(
+            prepared,
+            temp.path(),
+            &BTreeMap::new(),
+            &[],
+            "sign-in-refused",
+            SessionPurpose::Actor,
+            resume,
+        )
+        .await
+        else {
+            panic!("a refused session setup must not launch");
+        };
+        assert_eq!(
+            AcpAuthenticationRequired::from_io(&error),
+            expected,
+            "{resume:?}"
+        );
+        if expected.is_some() {
+            assert!(error.to_string().contains("grok login"), "{error}");
+        }
+        let read = |name: &str| -> Value {
+            serde_json::from_str(
+                &std::fs::read_to_string(temp.path().join(name)).expect("fixture evidence"),
+            )
+            .expect("evidence JSON")
+        };
+        let leader = read("leader.json");
+        let acp = read("acp.json");
+        assert_eq!(acp["refused"], method);
+        assert!(!Path::new(leader["socket"].as_str().expect("socket path")).exists());
+        for pid in [&leader["pid"], &acp["pid"]] {
+            let pid = i32::try_from(pid.as_i64().expect("pid")).expect("pid range");
+            assert_eq!(
+                nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None),
+                Err(nix::errno::Errno::ESRCH),
+                "{pid} still running"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn grok_launch_applies_explicit_model_and_effort_after_new_and_resume() {
     let temp = socket_fixture::tempdir();
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");

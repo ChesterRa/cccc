@@ -2437,13 +2437,8 @@ async fn qoder_login_refusal_during_reset_keeps_the_receipt_and_reopens_admissio
     ) {
         return;
     }
-    check_authentication_refusal_during_reset(
-        ActorRuntime::Qoder,
-        "qoder",
-        "v3_qoder_needs_login",
-        "qoder_login_required",
-    )
-    .await;
+    check_authentication_refusal_during_reset(ActorRuntime::Qoder, "qoder", "qoder_login_required")
+        .await;
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -2456,16 +2451,69 @@ async fn vibe_credential_refusal_during_reset_keeps_the_receipt_and_reopens_admi
     check_authentication_refusal_during_reset(
         ActorRuntime::Vibe,
         "vibe-acp",
-        "v3_vibe_needs_credentials",
         "vibe_credentials_required",
     )
     .await;
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn copilot_login_refusal_during_reset_keeps_the_receipt_and_reopens_admission() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::copilot_login_refusal_during_reset_keeps_the_receipt_and_reopens_admission",
+    ) {
+        return;
+    }
+    check_authentication_refusal_during_reset(
+        ActorRuntime::Copilot,
+        "copilot",
+        "copilot_login_required",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn kimi_login_refusal_during_reset_keeps_the_receipt_and_reopens_admission() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::kimi_login_refusal_during_reset_keeps_the_receipt_and_reopens_admission",
+    ) {
+        return;
+    }
+    check_authentication_refusal_during_reset(ActorRuntime::Kimi, "kimi", "kimi_login_required")
+        .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn kiro_login_refusal_during_reset_keeps_the_receipt_and_reopens_admission() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::kiro_login_refusal_during_reset_keeps_the_receipt_and_reopens_admission",
+    ) {
+        return;
+    }
+    check_authentication_refusal_during_reset(
+        ActorRuntime::Kiro,
+        "kiro-cli",
+        "kiro_login_required",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn droid_authentication_refusal_during_reset_keeps_the_receipt_and_reopens_admission() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::droid_authentication_refusal_during_reset_keeps_the_receipt_and_reopens_admission",
+    ) {
+        return;
+    }
+    check_authentication_refusal_during_reset(ActorRuntime::Droid, "droid", "droid_login_required")
+        .await;
+}
+
+/// Makes the ACP fixture refuse session setup as its signed-out CLI does.
+const NEEDS_LOGIN: &str = "v3_needs_login";
+
 async fn check_authentication_refusal_during_reset(
     runtime: ActorRuntime,
     executable: &str,
-    marker: &str,
     expected_code: &str,
 ) {
     let source =
@@ -2511,7 +2559,7 @@ async fn check_authentication_refusal_during_reset(
     persistence::persist_analyst(&home, &previous, true).expect("materialized fixture receipt");
     let state_path = home.daemon_dir().join(persistence::TEST_ANALYST_STATE_FILE);
     let saved = std::fs::read(&state_path).expect("saved ACP receipt");
-    let login = previous.workdir.join(marker);
+    let login = previous.workdir.join(NEEDS_LOGIN);
     std::fs::write(&login, "").expect("require credentials for the next start");
 
     let failure = sessions
@@ -2592,8 +2640,7 @@ async fn vibe_settings_and_rollback_refusals_keep_the_original_receipt_and_error
     persistence::persist_analyst(&home, &previous, true).expect("persist old owner");
     let path = home.daemon_dir().join(persistence::TEST_ANALYST_STATE_FILE);
     let before = std::fs::read(&path).expect("prior receipt");
-    std::fs::write(previous.workdir.join("v3_vibe_needs_credentials"), "")
-        .expect("require credentials");
+    std::fs::write(previous.workdir.join(NEEDS_LOGIN), "").expect("require credentials");
     let failure = sessions
         .apply_analyst_settings(
             &home,

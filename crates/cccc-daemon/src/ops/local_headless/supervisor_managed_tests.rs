@@ -157,6 +157,8 @@ mod structured_admission {
     use std::time::{Duration, Instant};
 
     const SECRET: &str = "synthetic-admission-credential";
+    /// Makes the ACP fixture refuse session setup as its signed-out CLI does.
+    const NEEDS_LOGIN: &str = "v3_needs_login";
 
     struct Fixture {
         temp: tempfile::TempDir,
@@ -215,6 +217,8 @@ mod structured_admission {
                 ActorRuntime::Kimi => "kimi",
                 ActorRuntime::Qoder => "qoder",
                 ActorRuntime::Vibe => "vibe-acp",
+                ActorRuntime::Copilot => "copilot",
+                ActorRuntime::Droid => "droid",
                 _ => "kiro-cli",
             });
             std::fs::write(
@@ -491,7 +495,6 @@ mod structured_admission {
     fn qoder_login_refusal_pauses_delivery_until_the_user_retries() {
         check_authentication_pause_and_retry(
             ActorRuntime::Qoder,
-            "v3_qoder_needs_login",
             "qoder_login_required",
             "qoder login",
         );
@@ -501,19 +504,186 @@ mod structured_admission {
     fn vibe_credential_refusal_pauses_delivery_until_the_user_retries() {
         check_authentication_pause_and_retry(
             ActorRuntime::Vibe,
-            "v3_vibe_needs_credentials",
             "vibe_credentials_required",
             "vibe-acp --setup",
         );
     }
 
-    fn check_authentication_pause_and_retry(
-        runtime: ActorRuntime,
-        marker: &str,
-        code: &str,
-        instruction: &str,
-    ) {
-        let (mut fixture, mut actor) = Fixture::unstarted(runtime, RuntimeMode::Acp, &[marker]);
+    #[test]
+    fn copilot_login_refusal_pauses_delivery_until_the_user_retries() {
+        check_authentication_pause_and_retry(
+            ActorRuntime::Copilot,
+            "copilot_login_required",
+            "copilot login",
+        );
+    }
+
+    #[test]
+    fn kimi_login_refusal_pauses_delivery_until_the_user_retries() {
+        check_authentication_pause_and_retry(
+            ActorRuntime::Kimi,
+            "kimi_login_required",
+            "kimi login",
+        );
+    }
+
+    #[test]
+    fn kiro_login_refusal_pauses_delivery_until_the_user_retries() {
+        check_authentication_pause_and_retry(
+            ActorRuntime::Kiro,
+            "kiro_login_required",
+            "kiro-cli login",
+        );
+    }
+
+    #[test]
+    fn droid_authentication_refusal_pauses_delivery_until_the_user_retries() {
+        check_authentication_pause_and_retry(
+            ActorRuntime::Droid,
+            "droid_login_required",
+            "FACTORY_API_KEY",
+        );
+    }
+
+    fn pty_member() -> Actor {
+        let mut other = Actor::new("other");
+        other.runtime = ActorRuntime::Custom;
+        other.runner = cccc_contracts::RunnerKind::Pty;
+        other.command = vec!["/bin/sleep".into(), "60".into()];
+        other
+    }
+
+    fn running(fixture: &Fixture, actor_id: &str) -> bool {
+        cccc_runtime::status(&fixture.group.group_id, actor_id).is_ok_and(|status| status.running)
+    }
+
+    #[test]
+    fn group_start_skips_a_member_that_needs_a_sign_in_and_starts_the_next() {
+        let (mut fixture, _) =
+            Fixture::unstarted(ActorRuntime::Copilot, RuntimeMode::Acp, &[NEEDS_LOGIN]);
+        // The signed-out member comes first, so only a skip lets the next one start.
+        fixture.group.actors.push(pty_member());
+        GroupStore::new(fixture.home.clone())
+            .expect("store")
+            .save(&fixture.group)
+            .expect("add a terminal member after it");
+
+        let started = fixture.request("group_start", json!({"by":"user"}));
+        assert!(started.ok, "{:?}", started.error);
+        assert!(running(&fixture, "other"), "the next member must start");
+        let listed = fixture.request("actor_list", json!({})).result;
+        let worker = listed["actors"]
+            .as_array()
+            .expect("actors")
+            .iter()
+            .find(|row| row["id"] == "worker")
+            .expect("signed-out member");
+        assert_eq!(
+            worker["runtime_confirmation_pause_reason"],
+            "copilot_login_required"
+        );
+        assert!(!local_headless::running(&fixture.group.group_id, "worker"));
+        let stopped = fixture.request("group_stop", json!({"by":"user"}));
+        assert!(stopped.ok, "{:?}", stopped.error);
+    }
+
+    #[test]
+    fn a_grok_sign_in_pause_shows_on_the_member_and_holds_new_messages() {
+        // Grok Build members run a managed session without an ACP mode. The refusal
+        // itself is covered in grok_session; this records the pause it leaves.
+        let (fixture, actor) = Fixture::unstarted(ActorRuntime::Grok, RuntimeMode::Default, &[]);
+        local_headless::pause_authentication(
+            &fixture.home,
+            &fixture.group.group_id,
+            &actor,
+            crate::ops::codex_voice_analyst::AcpAuthenticationRequired::GrokSignIn,
+        )
+        .expect("record the pause a refused new session leaves");
+
+        let listed = fixture.request("actor_list", json!({}));
+        assert!(listed.ok, "{:?}", listed.error);
+        assert_eq!(listed.result["actors"][0]["id"], "worker");
+        assert_eq!(
+            listed.result["actors"][0]["runtime_confirmation_paused"],
+            true
+        );
+        assert_eq!(
+            listed.result["actors"][0]["runtime_confirmation_pause_reason"],
+            "grok_login_required"
+        );
+        let held = fixture.send_expecting_queue("PENDING_DURING_GROK_SIGN_IN", 0);
+        assert_eq!(fixture.outcome(&held), None);
+        let refused = crate::ops::actor_runtime::apply(
+            &fixture.home,
+            &fixture.group,
+            &actor.id,
+            "actor.start",
+        )
+        .expect_err("automatic start stays paused");
+        assert_eq!(refused.code, "grok_login_required");
+        assert!(refused.message.contains("`grok login`"), "{refused:?}");
+        assert!(!running(&fixture, "worker"));
+    }
+
+    #[test]
+    fn group_start_reports_another_failure_and_stops_the_members_it_started() {
+        let (mut fixture, _) = Fixture::unstarted(ActorRuntime::Copilot, RuntimeMode::Acp, &[]);
+        std::fs::write(
+            fixture.temp.path().join("v3_rpc_rejection.json"),
+            json!({"method":"session/new","error":{"code":-32603,"message":"workspace unavailable"}})
+                .to_string(),
+        )
+        .expect("ordinary session failure");
+        // The terminal member starts first and must be stopped again.
+        fixture.group.actors.insert(0, pty_member());
+        GroupStore::new(fixture.home.clone())
+            .expect("store")
+            .save(&fixture.group)
+            .expect("add a terminal member before it");
+
+        // Prove the terminal member was running when the failing member started, so the
+        // check below sees a stop, not a member that never started.
+        let (sent, received) = std::sync::mpsc::channel();
+        let group_id = fixture.group.group_id.clone();
+        crate::ops::actor_runtime::start_interleaving::after_running_check(
+            &fixture.group.group_id,
+            "worker",
+            move || {
+                let _ = sent.send(
+                    cccc_runtime::status(&group_id, "other").is_ok_and(|status| status.running),
+                );
+            },
+        );
+
+        let started = fixture.request("group_start", json!({"by":"user"}));
+        let error = started.error.expect("an ordinary failure fails the start");
+        assert!(error.message.contains("workspace unavailable"), "{error:?}");
+        assert_eq!(
+            received.try_recv(),
+            Ok(true),
+            "the terminal member started before the failing one"
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while running(&fixture, "other") {
+            assert!(
+                Instant::now() < deadline,
+                "the started member was not stopped"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let listed = fixture.request("actor_list", json!({})).result;
+        let worker = listed["actors"]
+            .as_array()
+            .expect("actors")
+            .iter()
+            .find(|row| row["id"] == "worker")
+            .expect("failed member");
+        assert_ne!(worker["runtime_confirmation_paused"], true);
+    }
+
+    fn check_authentication_pause_and_retry(runtime: ActorRuntime, code: &str, instruction: &str) {
+        let (mut fixture, mut actor) =
+            Fixture::unstarted(runtime, RuntimeMode::Acp, &[NEEDS_LOGIN]);
         // An omitted command is resolved by the supervisor on every start.
         // Keep the provider on the actor's private PATH so this exercises that path.
         actor.command.clear();
@@ -539,6 +709,8 @@ mod structured_admission {
             .rfind(|row| row.kind == "runtime.delivery" && row.data["source_event_id"] == event.id)
             .expect("login refusal written to the ledger");
         assert_eq!(failure.data["retryable"], true);
+        // The sender's status names the sign-in by this code.
+        assert_eq!(failure.data["reason_code"], code);
         assert!(!events.iter().any(|row| row.kind == "system.notify"));
         let paused = fixture.request("actor_list", json!({}));
         assert!(paused.ok, "{:?}", paused.error);
@@ -588,7 +760,8 @@ mod structured_admission {
 
         // The fixture can now accept a session. The normal explicit Start path
         // redispatches both pending messages to that session once.
-        std::fs::remove_file(fixture.temp.path().join(marker)).expect("admit the fixture session");
+        std::fs::remove_file(fixture.temp.path().join(NEEDS_LOGIN))
+            .expect("admit the fixture session");
         let started = fixture.request("actor_start", json!({"actor_id":actor.id,"by":"user"}));
         assert!(started.ok, "{:?}", started.error);
         assert_eq!(
@@ -608,7 +781,12 @@ mod structured_admission {
             .iter()
             .rfind(|req| req["method"] == "session/new")
             .expect("session establishment");
-        assert_eq!(setup["params"]["mcpServers"][0]["name"], "cccc");
+        if runtime == ActorRuntime::Copilot {
+            // Copilot takes CCCC's MCP server on its command line instead.
+            assert_eq!(setup["params"]["mcpServers"], json!([]));
+        } else {
+            assert_eq!(setup["params"]["mcpServers"][0]["name"], "cccc");
+        }
         assert_eq!(
             requests
                 .iter()
@@ -655,11 +833,8 @@ mod structured_admission {
     #[test]
     fn qoder_login_pause_reports_the_effective_profile_after_start_rollback() {
         use cccc_core::profiles::ProfileStore;
-        let (fixture, actor) = Fixture::unstarted(
-            ActorRuntime::Qoder,
-            RuntimeMode::Acp,
-            &["v3_qoder_needs_login"],
-        );
+        let (fixture, actor) =
+            Fixture::unstarted(ActorRuntime::Qoder, RuntimeMode::Acp, &[NEEDS_LOGIN]);
         let profile = ProfileStore::new(fixture.home.clone())
             .expect("profiles")
             .upsert(
@@ -711,8 +886,7 @@ mod structured_admission {
             };
             let before = receipt();
             assert_eq!(before["attempted"], true);
-            std::fs::write(fixture.temp.path().join("v3_qoder_needs_login"), "")
-                .expect("require sign-in");
+            std::fs::write(fixture.temp.path().join(NEEDS_LOGIN), "").expect("require sign-in");
             let response = fixture.request(op, json!({"actor_id":"worker","by":"user"}));
             let error = response.error.expect("sign-in refusal");
             assert_eq!(error.code, "qoder_login_required", "{op}");
@@ -729,11 +903,8 @@ mod structured_admission {
 
     #[test]
     fn switching_out_of_acp_does_not_keep_the_preview_authentication_pause() {
-        let (fixture, actor) = Fixture::unstarted(
-            ActorRuntime::Vibe,
-            RuntimeMode::Acp,
-            &["v3_vibe_needs_credentials"],
-        );
+        let (fixture, actor) =
+            Fixture::unstarted(ActorRuntime::Vibe, RuntimeMode::Acp, &[NEEDS_LOGIN]);
         let refused = fixture.request("actor_start", json!({"actor_id":actor.id,"by":"user"}));
         assert_eq!(
             refused.error.expect("credential refusal").code,

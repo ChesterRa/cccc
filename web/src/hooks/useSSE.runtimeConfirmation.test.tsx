@@ -109,6 +109,12 @@ it.each([
   { runtime: "qoder", runner: "headless", reason: "qoder_login_required" },
   { runtime: "vibe", runner: "headless", reason: "vibe_credentials_required" },
   { runtime: "antigravity", runner: "headless", reason: "antigravity_login_required" },
+  { runtime: "copilot", runner: "headless", reason: "copilot_login_required" },
+  { runtime: "kimi", runner: "headless", reason: "kimi_login_required" },
+  { runtime: "kiro", runner: "headless", reason: "kiro_login_required" },
+  { runtime: "droid", runner: "headless", reason: "droid_login_required" },
+  // Grok Build members keep their terminal; the pause comes from the managed session.
+  { runtime: "grok", runner: "pty", reason: "grok_login_required" },
 ] as const)(
   "reads the pause on $reason before the page has seen it",
   async ({ runtime, runner, reason }) => {

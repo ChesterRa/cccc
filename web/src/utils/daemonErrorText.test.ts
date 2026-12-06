@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import i18n, { i18nReady } from "../i18n";
+import { commandInError } from "./commandError";
 import { formatDaemonError } from "./daemonErrorText";
 
 const MAPPED_CODES = [
@@ -62,6 +63,23 @@ describe("formatDaemonError", () => {
     expect(formatDaemonError({ code: "antigravity_login_required", message: guidance })).toBe(
       `antigravity_login_required: ${guidance}`,
     );
+  });
+
+  it.each([
+    ["antigravity_login_required", "cccc setup --runtime antigravity --runtime-mode acp --login"],
+    ["copilot_login_required", "copilot login"],
+    ["kimi_login_required", "kimi login"],
+    ["kiro_login_required", "kiro-cli login"],
+    ["grok_login_required", "grok login"],
+    ["droid_login_required", null],
+    ["qoder_login_required", null],
+    ["vibe_credentials_required", null],
+  ] as const)("gives %s a copy key only when one command signs it in", async (code, command) => {
+    await i18n.changeLanguage("ja");
+    const text = formatDaemonError({ code, message: "Sign in on the CCCC host." });
+    expect(commandInError(text)?.command ?? null).toBe(command);
+    // The others are localized here instead, with no provider words.
+    if (command === null) expect(text).not.toContain("Sign in on the CCCC host.");
   });
 
   it.each(["en", "zh", "ja"] as const)(

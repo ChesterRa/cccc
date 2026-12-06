@@ -348,6 +348,14 @@ different saved/default selection despite the launch arguments. Rejected
 selections fail startup; CCCC does not silently choose another model. Unspecified
 selections remain owned by Grok and its saved session.
 
+If Grok Build refuses a new session because it is not signed in, the agent
+pauses with the step `grok login` on the CCCC host, and the other agents still
+start. CCCC stops the leader and ACP process it started for that attempt; a
+CCCC test fixture covers that cleanup. Grok Build 2.0.13 refused `session/new`
+this way with no credentials and no network on Linux x86-64. A failed load of
+a matching saved member session still reports **Resume failed**, as described
+below.
+
 New Grok sessions for managed members, Chet, and Voice Secretary on Windows use
 the ordinary drive spelling when it identifies the same directory. Grok uses
 that spelling to find the session when the terminal opens. Managed members and
@@ -396,6 +404,9 @@ because it starts. Its settings use `KILO_*` rather than `OPENCODE_*`, including
 submit one message after changing the native TUI model, or set
 `--model provider/model` in the launch command. Existing terminal-only receipts
 are not adopted; subsequent managed stop/start preserves the new session.
+With no credentials and no network, Kilo 7.8.40 still opened a session, so that
+start produced no sign-in refusal to pause on; what its first task does then
+was not checked. Sign in with `kilo auth login` before starting a Kilo agent.
 
 When a Kilo terminal opens or reopens, CCCC waits for its empty chat input before
 sending the first queued message. If it stays queued, open the member's terminal,
@@ -531,6 +542,8 @@ cccc actor add droid-worker --runtime droid --runtime-mode acp
 ```
 
 Install the current official CLI and log in with its native command (for example `copilot login` or `devin auth login`). CCCC does not copy credentials or change global MCP files, apart from removing the Hermes `cccc` entry earlier CCCC versions saved (see below). Each agent gets a separate provider session and explicit CCCC MCP identity. Copilot uses process-local MCP configuration; Devin, Kimi Code, Auggie, Kiro, Hermes and Droid accept session-injected MCP. The adapter disables Copilot and Auggie executable auto-updaters inside managed launches. Read-only installation detection does not certify login or successful tasks.
+
+If Copilot, Kimi Code, Kiro or Droid refuses to open a session because it is not signed in, that agent pauses instead of failing the Group start: the other agents start, and messages for it wait. Its status names the fix on the CCCC host: `copilot login`, `kimi login` or `kiro-cli login` (Kiro also accepts `KIRO_API_KEY` in its environment), or a valid `FACTORY_API_KEY` in Droid's environment. Start the agent again after signing in. When you start or restart one of these agents yourself and it fails this way, the error shows the sign-in command with a copy button; for Droid it shows the step as text. Chet shows the step in its start error. A Voice Secretary task fails before any prompt is sent, and its diagnostic gives the step. These refusals were checked with no credentials and no network on Linux x86-64 with Copilot 1.0.121, Kimi Code 2.9.0, Kiro 3.8.2 and Droid 1.28.0; completing a sign-in was not part of the check. In the same kind of check, Devin 3000.16.16 and Auggie 1.2.3 still opened a session, so that start produced no sign-in refusal to pause on; what their first task does then was not checked.
 
 The same ACP adapters are available in **Chet** and **Voice Secretary** settings. Only ACP Profiles for these Runtimes are eligible; a native TUI Profile is not a Chet adapter. Realtime Voice credentials remain independent. Chet input is serialized and its queue, progress, pending decisions and cancel action remain visible.
 

@@ -358,6 +358,10 @@ for line in sys.stdin:
     if method == "initialize":
         result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}
     elif method == "session/new":
+        if os.environ.get("SECRETARY_FIXTURE_NEEDS_LOGIN"):
+            # Copilot 1.0.121, signed out, refuses session setup this way.
+            emit({"id": request["id"], "error": {"code": -32000, "message": "Authentication required"}})
+            continue
         servers = params.get("mcpServers", [])
         if servers:
             env = {item["name"]: item["value"] for item in servers[0]["env"]}

@@ -22,10 +22,12 @@ const DAEMON_ERROR_KEY_BY_CODE: Record<string, string> = {
   group_copy_invalid_package: "common:daemonErrors.group_copy_invalid_package",
   actor_browser_busy: "common:daemonErrors.actor_browser_busy",
   actor_switch_pending: "common:daemonErrors.actor_switch_pending",
-  // antigravity_login_required stays unmapped, so the text keeps its leading code, which
-  // utils/commandError.ts turns into localized guidance with a copy key for the login command.
+  // Sign-in codes with a login command in utils/commandError.ts (Antigravity, Copilot, Kimi,
+  // Kiro, Grok) stay unmapped, so the text keeps its leading code, which that file turns into
+  // localized guidance with a copy key for the command.
   qoder_login_required: "common:daemonErrors.qoder_login_required",
   vibe_credentials_required: "common:daemonErrors.vibe_credentials_required",
+  droid_login_required: "common:daemonErrors.droid_login_required",
   runtime_retired: "common:daemonErrors.runtime_retired",
 };
 

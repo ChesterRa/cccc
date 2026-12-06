@@ -110,8 +110,8 @@ describe("Save and restart errors in the Agent editor", () => {
 
   it("shows a login refusal with the same command and copy key as the error toast", async () => {
     await failRestart(LOGIN_REFUSAL);
-    const view = host.querySelector('[data-command-error="antigravity_acp_login"]');
-    expect(view?.textContent).toContain("commandError.antigravityAcpLogin");
+    const view = host.querySelector('[data-command-error="antigravity_login_required"]');
+    expect(view?.textContent).toContain("commandError.runtimeLogin");
     expect(view?.querySelector("code")?.textContent).toBe(ANTIGRAVITY_ACP_LOGIN);
     expect(view?.querySelector("button")?.textContent).toBe("commandError.copy");
     expect(view?.querySelector("details")?.textContent).toContain(LOGIN_REFUSAL);

@@ -1132,10 +1132,13 @@ fn a_question_that_no_longer_matches_its_text_is_answered_only_in_words() {
     let f = Fixture::new();
     let id = f.ask(choice());
     let event = f.ok("ledger_tail", json!({"kind": "chat", "limit": 1}))["events"][0].clone();
-    let mut copy = event.clone();
-    copy["id"] = json!("imported-request");
-    copy["data"]["text"] = json!("An edited text that offers different choices");
-    f.ok("event_append", json!({"event": copy}));
+    let mut copy: Event = serde_json::from_value(event).expect("original question event");
+    copy.id = "imported-request".into();
+    copy.data.insert(
+        "text".into(),
+        json!("An edited text that offers different choices"),
+    );
+    ledger::append(&f.ledger_path(), &copy).expect("append imported question");
     assert_eq!(f.status(&id)["user_request"]["question"], "valid");
     assert_eq!(
         f.status("imported-request")["user_request"]["question"],

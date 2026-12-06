@@ -1,4 +1,8 @@
 import { apiJson, type ApiResponse } from "./base";
+import {
+  type AcpAuthenticationCode,
+  isAcpAuthenticationCode,
+} from "../../utils/runtimeConfirmationKeys";
 
 /** A label captured with an input. It is not an authorization or a workspace path. */
 export type ChetGroupContext = { group_id: string; group_title: string; scope_key: string | null };
@@ -89,7 +93,7 @@ export type ChetRecord =
 export type ChetStartProblem =
   | { code: "claude_workspace_untrusted"; workspace: string }
   | { code: "hermes_setup_required" }
-  | { code: "antigravity_login_required" | "qoder_login_required" | "vibe_credentials_required" }
+  | { code: AcpAuthenticationCode }
   | { code: "start_timeout" }
   | { code: "runtime_retired" }
   | { code: "start_failed" };
@@ -97,6 +101,7 @@ export type ChetStartProblem =
 function startProblem(value: unknown): ChetStartProblem | null | undefined {
   if (value === undefined || value === null) return null;
   if (!isObject(value) || !isString(value.code)) return undefined;
+  if (isAcpAuthenticationCode(value.code)) return { code: value.code };
   switch (value.code) {
     case "claude_workspace_untrusted":
       return isString(value.workspace)
@@ -104,10 +109,6 @@ function startProblem(value: unknown): ChetStartProblem | null | undefined {
         : { code: "start_failed" };
     case "hermes_setup_required":
       return { code: "hermes_setup_required" };
-    case "antigravity_login_required":
-    case "qoder_login_required":
-    case "vibe_credentials_required":
-      return { code: value.code };
     case "start_timeout":
       return { code: "start_timeout" };
     case "runtime_retired":

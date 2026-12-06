@@ -1,6 +1,6 @@
 // Included by the crate-level integration test harness.
 use cccc_contracts::{DaemonRequest, DaemonResponse, Event};
-use cccc_core::HomeLayout;
+use cccc_core::{GroupStore, HomeLayout, ledger};
 use serde_json::{Map, Value, json};
 
 #[test]
@@ -125,7 +125,7 @@ fn sender_union_uses_one_history_cursor_and_filters_before_limiting() {
         event.id = format!("message-{index}");
         event.by = ["lead", "other", "peer"][index % 3].into();
         event.data.insert("text".into(), json!("matching text"));
-        call(&home, "event_append", json!({"event":event}));
+        append_event(&home, &event);
         append(&home, group_id, "actor.activity", &format!("noise-{index}"));
     }
     let query = json!({"group_id":group_id,"kind":"chat","by_any":["lead","peer"],"limit":3});
@@ -180,11 +180,11 @@ fn attachment_filter_keeps_chat_messages_with_attachments_across_pages() {
                 event.data.insert("attachments".into(), json!("report.pdf"));
             }
         }
-        call(&home, "event_append", json!({"event":event}));
+        append_event(&home, &event);
         let mut notice = Event::new("system.notify", group_id);
         notice.id = format!("notice-{index}");
         notice.data.insert("attachments".into(), file.clone());
-        call(&home, "event_append", json!({"event":notice}));
+        append_event(&home, &notice);
     }
     let query = json!({"group_id":group_id,"kind":"all","has_attachments":true,"limit":2});
     let latest = call(&home, "ledger_search", query.clone());
@@ -558,7 +558,15 @@ fn append(home: &HomeLayout, group_id: &str, kind: &str, id: &str) {
     event.id = id.into();
     event.by = "user".into();
     event.data.insert("text".into(), json!(id));
-    call(home, "event_append", json!({"event":event}));
+    append_event(home, &event);
+}
+
+fn append_event(home: &HomeLayout, event: &Event) {
+    let path = GroupStore::new(home.clone())
+        .expect("group store")
+        .ledger_path(&event.group_id)
+        .expect("ledger path");
+    ledger::append(&path, event).expect("append fixture event");
 }
 
 fn ids(response: &DaemonResponse) -> Vec<&str> {
@@ -632,7 +640,7 @@ fn recorded_ledger_recipient_and_time_filters_compose_with_pagination() {
             .expect("recorded events");
     for event in &mut events {
         event.group_id = group_id.into();
-        call(&home, "event_append", json!({"event":event}));
+        append_event(&home, event);
     }
     let selected = events
         .iter()
@@ -753,7 +761,7 @@ fn ledger_search_filters_exact_task_membership_before_paging() {
         event.id = id.into();
         event.by = case["by"].as_str().unwrap_or("user").into();
         event.data = case["data"].as_object().expect("message data").clone();
-        call(&home, "event_append", json!({"event":event}));
+        append_event(&home, &event);
         if case["matches"].as_bool().expect("whether it matches") {
             expected.push(id);
         }
@@ -854,7 +862,7 @@ fn ledger_search_keywords_match_only_what_a_reader_sees() {
         event.id = id.into();
         event.by = "user".into();
         event.data = data.as_object().expect("data").clone();
-        call(&home, "event_append", json!({"event":event}));
+        append_event(&home, &event);
     }
     let search = |q: &str| -> Vec<String> {
         let response = call(&home, "ledger_search", json!({"group_id":group_id,"q":q}));

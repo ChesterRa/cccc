@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/button";
 import type { ChetStartProblem } from "../../services/api/chet";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
+import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import { ChetComposer } from "./ChetComposer";
 import { ChetTimeline } from "./ChetTimelineView";
 import { unsavedLiveTurns } from "./chetTimeline";
@@ -73,14 +74,12 @@ export function ChetConversationPane({
   );
   const startNotice = (problem: ChetStartProblem | null | undefined): string => {
     if (!problem) return "";
+    if (isAcpAuthenticationCode(problem.code)) return t(`common:daemonErrors.${problem.code}`);
     switch (problem.code) {
       case "claude_workspace_untrusted":
         return t("chet.startUntrusted", { workspace: problem.workspace });
       case "hermes_setup_required":
         return t("chet.startHermesSetup");
-      case "antigravity_login_required":
-      case "qoder_login_required":
-      case "vibe_credentials_required":
       case "runtime_retired":
         return t(`common:daemonErrors.${problem.code}`);
       case "start_timeout":

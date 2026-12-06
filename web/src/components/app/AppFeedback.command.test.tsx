@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { useUIStore } from "../../stores/useUIStore";
 import { AppFeedback } from "./AppFeedback";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) =>
+      options ? `${key} ${JSON.stringify(options)}` : key,
+  }),
+}));
 
 // formatDaemonError's text for the daemon's `antigravity_login_required` error.
 const ACP =
@@ -56,9 +61,9 @@ describe("an error that names a command to run", () => {
     await render(ACP);
 
     expect(alert().querySelector("[data-command-error]")?.getAttribute("data-command-error")).toBe(
-      "antigravity_acp_login",
+      "antigravity_login_required",
     );
-    expect(alert().textContent).toContain("commandError.antigravityAcpLogin");
+    expect(alert().textContent).toContain('commandError.runtimeLogin {"runtime":"Antigravity"}');
     expect(alert().querySelector("code")?.textContent).toBe(COMMAND);
 
     await act(async () => copyKey().click());

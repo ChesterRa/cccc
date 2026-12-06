@@ -335,6 +335,119 @@ async fn all_structured_adapters_run_fixed_tasks_without_analyst_authority() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sign_in_refusal_fails_the_task_with_the_steps_before_any_prompt() {
+    const CHILD: &str = "CCCC_SECRETARY_SIGN_IN_FIXTURE";
+    if std::env::var_os(CHILD).is_none() {
+        let temp = tempfile::tempdir().expect("launcher");
+        let launcher = temp.path().join("cccc");
+        std::fs::write(&launcher, "#!/bin/sh\nexit 0\n").expect("launcher");
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700)).expect("mode");
+        let output = std::process::Command::new(std::env::current_exe().expect("test"))
+            .args(["--exact", "ops::voice_secretary::tests::structured_fixture_tests::a_sign_in_refusal_fails_the_task_with_the_steps_before_any_prompt", "--nocapture"])
+            .env(CHILD, "1").env("CCCC_LAUNCHER_PATH", &launcher)
+            .output().expect("isolated fixture");
+        // A renamed or moved test must not pass by running nothing.
+        assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let temp = tempfile::Builder::new()
+        .prefix("cccc-s-login-")
+        .tempdir_in("/tmp")
+        .expect("fixture");
+    let home = HomeLayout::from_path(temp.path().join("cccc")).expect("home");
+    home.initialize().expect("init");
+    let executable = temp.path().join("copilot");
+    std::fs::write(&executable, include_str!("structured_fixture.py")).expect("provider fixture");
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).expect("mode");
+    let events = temp.path().join("events");
+    std::fs::create_dir(&events).expect("events");
+    let provider = temp.path().join("provider");
+    std::fs::create_dir(&provider).expect("provider");
+    let profiles = ProfileStore::new(home.clone()).expect("profiles");
+    let profile = profiles
+        .upsert(
+            json!({"name":"Signed-out Copilot","runtime":ActorRuntime::Copilot,"runtime_mode":RuntimeMode::Acp,"command":[executable.to_string_lossy()]})
+                .as_object()
+                .expect("profile")
+                .clone(),
+            None,
+        )
+        .expect("profile");
+    // The diagnostic redacts every value set here, so none may be a word of the guidance;
+    // the fixture takes its runtime from its file name.
+    let environment = json!({"HOME":provider,"XDG_CONFIG_HOME":provider.join("config"),"XDG_DATA_HOME":provider.join("data"),"FIXTURE_HOME":home.root(),"FIXTURE_EVENTS":events,"SECRETARY_FIXTURE_NEEDS_LOGIN":"signed-out"});
+    profiles
+        .update_secrets(
+            profile["id"].as_str().expect("id"),
+            environment.as_object().expect("env"),
+            &[],
+            false,
+        )
+        .expect("isolated environment");
+    let group = GroupStore::new(home.clone())
+        .expect("groups")
+        .create("A", "")
+        .expect("A")
+        .group_id;
+    request(
+        &home,
+        "voice_secretary_settings_update",
+        json!({"settings":{"profile_id":profile["id"]}}),
+    )
+    .expect("configure");
+    let daemon = tokio::spawn(crate::server::run(home.clone()));
+    wait_until(|| crate::DaemonPaths::new(home.clone()).address.exists()).await;
+    let client = DaemonClient::new(home.clone());
+    let reply = client
+        .call(&DaemonRequest {
+            v: 1,
+            op: "assistant_voice_document_instruction".into(),
+            args: json!({"group_id":group,"instruction":"Signed-out question","document_path":"","input_append_id":"signed-out"})
+                .as_object()
+                .expect("args")
+                .clone(),
+        })
+        .await
+        .expect("source");
+    assert!(reply.ok, "source rejected");
+    let id = reply.result["secretary_task_id"].as_str().expect("task");
+    let jobs = SecretaryTaskStore::new(home.clone());
+    wait_until(|| {
+        jobs.load(id)
+            .is_ok_and(|t| t.phase == SecretaryTaskPhase::Failed && t.cleanup_confirmed)
+    })
+    .await;
+    let task = jobs.load(id).expect("task");
+    assert!(
+        task.diagnostic.contains("`copilot login`"),
+        "{}",
+        task.diagnostic
+    );
+    let trace = std::fs::read_to_string(events.join("startup-trace.jsonl")).expect("trace");
+    assert!(trace.contains("\"acp:session/new\""), "{trace}");
+    assert!(!trace.contains("session/prompt"), "{trace}");
+    client
+        .call(&DaemonRequest {
+            v: 1,
+            op: "shutdown".into(),
+            args: serde_json::Map::new(),
+        })
+        .await
+        .expect("shutdown");
+    tokio::time::timeout(Duration::from_secs(10), daemon)
+        .await
+        .expect("bounded shutdown")
+        .expect("daemon task")
+        .expect("daemon");
+}
+
 pub(super) async fn wait_until(mut condition: impl FnMut() -> bool) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     while !condition() {

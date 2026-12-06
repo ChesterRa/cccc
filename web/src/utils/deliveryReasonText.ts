@@ -1,3 +1,5 @@
+import { isAcpAuthenticationCode } from "./runtimeConfirmationKeys";
+
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** The daemon's reason when a Group request to Chet expired before reaching Chet. */
@@ -10,10 +12,6 @@ const DELIVERY_REASON_CODES = new Set([
   "missing_project_root",
   "scope_not_attached",
   "runtime_confirmation_paused",
-  // A message retry does not clear a sign-in pause; the member's Launch does.
-  "antigravity_login_required",
-  "qoder_login_required",
-  "vibe_credentials_required",
   "resume_paused",
   "credential_rejected",
   "credential_unavailable",
@@ -34,6 +32,9 @@ export function deliveryReasonText(t: Translate, code: string | undefined, state
   const key = String(code || "").trim();
   if (key === CHET_WAIT_EXPIRED_REASON) return t("chat:chetRequestNotSent");
   if (DAEMON_ERROR_CODES.has(key)) return t(`common:daemonErrors.${key}`, { code: key });
-  if (DELIVERY_REASON_CODES.has(key)) return t(`chat:deliveryReasons.${key}`);
+  // A message retry does not clear a sign-in pause; the member's Launch does.
+  if (DELIVERY_REASON_CODES.has(key) || isAcpAuthenticationCode(key)) {
+    return t(`chat:deliveryReasons.${key}`);
+  }
   return state === "ambiguous" ? t("chat:deliveryReasons.unknownAmbiguous") : "";
 }

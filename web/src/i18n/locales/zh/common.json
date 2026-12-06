@@ -68,6 +68,11 @@
     "antigravity_login_required": "需要先登录 Antigravity。请在运行 CCCC 的主机上执行 cccc setup --runtime antigravity --runtime-mode acp --login，完成登录后重试。",
     "qoder_login_required": "需要先登录 Qoder。请在运行 CCCC 的主机上执行 qoder login（直接用 qodercli 的话执行 qodercli login），登录后重试。",
     "vibe_credentials_required": "使用 Mistral 托管模型时，请在运行 CCCC 的主机上执行 vibe-acp --setup，或在 Vibe 的环境中设置 MISTRAL_API_KEY，然后重试。",
+    "copilot_login_required": "需要先登录 GitHub Copilot。请在运行 CCCC 的主机上执行 copilot login，完成登录后重试。",
+    "kimi_login_required": "需要先登录 Kimi Code。请在运行 CCCC 的主机上执行 kimi login，完成登录后重试。",
+    "kiro_login_required": "需要先登录 Kiro。请在运行 CCCC 的主机上执行 kiro-cli login（或在 Kiro 的环境中设置 KIRO_API_KEY），完成后重试。",
+    "droid_login_required": "Droid 需要认证。请在运行 CCCC 的主机上为 Droid 的运行环境设置有效的 FACTORY_API_KEY，然后重试。",
+    "grok_login_required": "需要先登录 Grok。请在运行 CCCC 的主机上执行 grok login，完成登录后重试。",
     "runtime_retired": "Cursor CLI 已退役：它已并入 Grok Build，CCCC 不再启动它。请在设置里换一个运行时，比如 Grok Build。"
   }
 }

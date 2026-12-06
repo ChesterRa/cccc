@@ -402,9 +402,8 @@ fn chet_provenance_is_host_owned_across_message_ports() {
         .as_object_mut()
         .expect("object")
         .insert(marker.into(), json!("forged"));
-    let before = ledger::read_all(&groups.ledger_path(&group.group_id).expect("path"))
-        .expect("ledger")
-        .len();
+    let path = groups.ledger_path(&group.group_id).expect("ledger path");
+    let before = std::fs::read(&path).expect("ledger");
     for op in [
         "send",
         "reply",
@@ -467,28 +466,11 @@ fn chet_provenance_is_host_owned_across_message_ports() {
         "{}",
         error.message
     );
-    let mut raw = cccc_contracts::Event::new("chat.message", &group.group_id);
-    raw.by = "worker".into();
-    raw.data.insert(marker.into(), json!("forged"));
-    assert!(!call_unchecked(&home, "event_append", json!({"event":raw})).ok);
-    raw.data.remove(marker);
-    raw.by = cccc_core::actors::CHET_SERVICE_PRINCIPAL.into();
-    assert!(!call_unchecked(&home, "event_append", json!({"event":raw})).ok);
-    raw.by = "worker".into();
-    raw.data.insert(
-        "to".into(),
-        json!([cccc_core::actors::CHET_SERVICE_PRINCIPAL]),
-    );
-    raw.data.insert("message_mode".into(), json!("send"));
-    raw.data
-        .insert("text".into(), json!("not a normalized Chet message"));
-    let direct = call_unchecked(&home, "event_append", json!({"event":raw}));
-    assert!(!direct.ok, "raw appends must not bypass Chet admission");
-    assert_eq!(direct.error.expect("error").code, "invalid_args");
-    let after = ledger::read_all(&groups.ledger_path(&group.group_id).expect("path"))
-        .expect("ledger")
-        .len();
-    assert_eq!(after, before, "rejected attempts append no events");
+    let direct = call_unchecked(&home, "event_append", json!({"group_id": group.group_id}));
+    assert!(!direct.ok, "the daemon must reject raw append requests");
+    assert_eq!(direct.error.expect("unknown operation").code, "unknown_op");
+    let after = std::fs::read(&path).expect("ledger");
+    assert_eq!(after, before, "rejected attempts must preserve the ledger");
 }
 
 fn message_write(op: &str) -> Option<cccc_contracts::message_args::MessageWrite> {

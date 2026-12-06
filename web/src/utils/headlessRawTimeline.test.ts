@@ -61,6 +61,11 @@ it("names a session exit by its reason", () => {
       type: "headless.session.exited",
       data: { reason: "antigravity_login_required" },
     },
+    { id: "copilot", type: "headless.session.exited", data: { reason: "copilot_login_required" } },
+    { id: "kimi", type: "headless.session.exited", data: { reason: "kimi_login_required" } },
+    { id: "kiro", type: "headless.session.exited", data: { reason: "kiro_login_required" } },
+    { id: "droid", type: "headless.session.exited", data: { reason: "droid_login_required" } },
+    { id: "grok", type: "headless.session.exited", data: { reason: "grok_login_required" } },
   ]);
   expect(entries.map((entry) => entry.kind === "event" && entry.titleKey)).toEqual([
     "runtimeQoderLoginPaused",
@@ -69,6 +74,18 @@ it("names a session exit by its reason", () => {
     "headlessRawSessionExited",
     "headlessRawSessionExited",
     "runtimeAntigravityLoginPaused",
+    "runtimeCopilotLoginPaused",
+    "runtimeKimiLoginPaused",
+    "runtimeKiroLoginPaused",
+    "runtimeDroidLoginPaused",
+    "runtimeGrokLoginPaused",
+  ]);
+  expect(entries.slice(6).map((entry) => entry.kind === "event" && entry.title)).toEqual([
+    "Sign in to GitHub Copilot",
+    "Sign in to Kimi Code",
+    "Sign in to Kiro",
+    "Set up Droid authentication",
+    "Sign in to Grok",
   ]);
   expect(entries[0]).toMatchObject({
     badge: "STATE",

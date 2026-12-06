@@ -10,7 +10,8 @@ describe("commandInError", () => {
   it("gives the login command for the Antigravity ACP login refusal", () => {
     expect(commandInError(ACP)).toEqual({
       command: "cccc setup --runtime antigravity --runtime-mode acp --login",
-      kind: "antigravity_acp_login",
+      runtime: "Antigravity",
+      kind: "antigravity_login_required",
     });
     // The code decides, whatever the guidance after it says.
     expect(commandInError("antigravity_login_required: Sign in first.")?.command).toBe(
@@ -19,7 +20,21 @@ describe("commandInError", () => {
   });
 
   it.each([
+    ["copilot_login_required", "GitHub Copilot", "copilot login"],
+    ["kimi_login_required", "Kimi Code", "kimi login"],
+    ["kiro_login_required", "Kiro", "kiro-cli login"],
+    ["grok_login_required", "Grok", "grok login"],
+  ] as const)("gives the sign-in command for %s", (kind, runtime, command) => {
+    expect(commandInError(`${kind}: Sign in first.`)).toEqual({ command, runtime, kind });
+  });
+
+  it.each([
     ["an error with nothing quoted", "daemon unavailable"],
+    // These sign-ins have no single command, so the daemon's own guidance stands.
+    ["Droid's missing key", "droid_login_required: Set a valid `FACTORY_API_KEY`."],
+    ["Qoder's sign-in", "qoder_login_required: Sign in with `qoder login`."],
+    ["Vibe's credentials", "vibe_credentials_required: Run `vibe-acp --setup`."],
+    ["a sign-in code quoted after another error", "rollback_failed: copilot_login_required: x"],
     ["another quoted CCCC command", "Run `cccc setup --runtime deepseek` first."],
     [
       "an error that names several commands in order",

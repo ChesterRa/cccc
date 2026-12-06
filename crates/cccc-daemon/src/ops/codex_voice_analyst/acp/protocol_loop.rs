@@ -1148,6 +1148,25 @@ fn rpc_error(
             ("vibe", "Missing API key for mistral provider.") => {
                 return AcpAuthenticationRequired::VibeCredentials.into_io();
             }
+            // Copilot CLI and Kimi Code, signed out, refuse both methods this way.
+            ("copilot", "Authentication required") => {
+                return AcpAuthenticationRequired::CopilotSignIn.into_io();
+            }
+            ("kimi", "Authentication required") => {
+                return AcpAuthenticationRequired::KimiSignIn.into_io();
+            }
+            // Kiro and Droid append their own sign-in advice to the same opening.
+            ("kiro", message) if message.starts_with("Authentication required.") => {
+                return AcpAuthenticationRequired::KiroSignIn.into_io();
+            }
+            ("droid", message) if message.starts_with("Authentication required:") => {
+                return AcpAuthenticationRequired::DroidSignIn.into_io();
+            }
+            // Grok Build answers a new session this way when signed out. A load is
+            // left to its own resume handling.
+            ("grok", "Authentication required") if method == "session/new" => {
+                return AcpAuthenticationRequired::GrokSignIn.into_io();
+            }
             _ => {}
         }
     }
@@ -1348,6 +1367,95 @@ mod tests {
             rpc_error("vibe", "session/new", &busy, &private).kind(),
             ErrorKind::WouldBlock
         );
+    }
+
+    #[test]
+    fn maps_each_captured_sign_in_refusal_only_for_its_own_runtime_and_session_setup() {
+        use crate::ops::codex_voice_analyst::AcpAuthenticationRequired as Auth;
+        use cccc_contracts::ActorRuntime;
+
+        // The refusals as each signed-out CLI words them.
+        let kiro = "Authentication required. Not logged in. Set the KIRO_API_KEY environment variable or run `kiro-cli login` first. Then reconnect to start the Kiro agent.";
+        let droid = "Authentication required: Click the \"Login\" button to authenticate, or set a FACTORY_API_KEY environment variable.";
+        let both = &["session/new", "session/load"][..];
+        let cases = [
+            (
+                "copilot",
+                "Authentication required",
+                Auth::CopilotSignIn,
+                ActorRuntime::Copilot,
+                "copilot login",
+                both,
+            ),
+            (
+                "kimi",
+                "Authentication required",
+                Auth::KimiSignIn,
+                ActorRuntime::Kimi,
+                "kimi login",
+                both,
+            ),
+            (
+                "kiro",
+                kiro,
+                Auth::KiroSignIn,
+                ActorRuntime::Kiro,
+                "kiro-cli login",
+                both,
+            ),
+            (
+                "droid",
+                droid,
+                Auth::DroidSignIn,
+                ActorRuntime::Droid,
+                "FACTORY_API_KEY",
+                both,
+            ),
+            (
+                "grok",
+                "Authentication required",
+                Auth::GrokSignIn,
+                ActorRuntime::Grok,
+                "grok login",
+                &["session/new"][..],
+            ),
+        ];
+        let private = PrivateValues::DiagnosticsOnly(Vec::new());
+        for (runtime, message, reason, actor_runtime, step, methods) in cases {
+            assert_eq!(reason.runtime(), actor_runtime);
+            assert_eq!(Auth::from_code(reason.code()), Some(reason));
+            let refusal = json!({"code": -32000, "message": message});
+            for method in methods {
+                let error = rpc_error(runtime, method, &refusal, &private);
+                assert_eq!(Auth::from_io(&error), Some(reason), "{runtime} {method}");
+                assert!(error.to_string().contains(step), "{runtime} {method}");
+                assert!(!error.to_string().contains("-32000"), "{runtime} {method}");
+            }
+            // The same words on a prompt or with another code, and a missing session,
+            // are not a sign-in refusal.
+            for (method, other) in [
+                ("session/prompt", refusal.clone()),
+                ("session/new", json!({"code": -32603, "message": message})),
+                (
+                    "session/load",
+                    json!({"code": -32002, "message": "Session not found"}),
+                ),
+            ] {
+                let error = rpc_error(runtime, method, &other, &private);
+                assert!(Auth::from_io(&error).is_none(), "{runtime} {method}");
+            }
+            // Runtimes that admit a session without a sign-in keep the provider's words.
+            for other in ["devin", "auggie", "cursor", "hermes"] {
+                let error = rpc_error(other, "session/new", &refusal, &private);
+                assert!(
+                    Auth::from_io(&error).is_none(),
+                    "{other} with {runtime}'s words"
+                );
+            }
+        }
+        // Grok Build's load refusal is left to its resume handling.
+        let grok = json!({"code": -32000, "message": "Authentication required", "data": "no auth method id provided"});
+        assert!(Auth::from_io(&rpc_error("grok", "session/load", &grok, &private)).is_none());
     }
     use std::collections::HashMap;
     use std::io;

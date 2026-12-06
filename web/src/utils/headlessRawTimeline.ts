@@ -1,4 +1,5 @@
 import type { HeadlessStreamEvent } from "../types";
+import { loginPause } from "./runtimeConfirmationKeys";
 
 export type HeadlessRawTraceEntry =
   | {
@@ -212,15 +213,10 @@ function buildEventEntry(event: HeadlessStreamEvent, order: number): HeadlessRaw
     // is not an exit the user caused. Name it as the member's status does.
     badge = "STATE";
     const reason = normalizeText(data.reason);
-    if (reason === "antigravity_login_required") {
-      title = "Sign in to Antigravity ACP";
-      titleKey = "runtimeAntigravityLoginPaused";
-    } else if (reason === "qoder_login_required") {
-      title = "Sign in to Qoder";
-      titleKey = "runtimeQoderLoginPaused";
-    } else if (reason === "vibe_credentials_required") {
-      title = "Set up Mistral Vibe credentials";
-      titleKey = "runtimeVibeCredentialsPaused";
+    const signIn = loginPause(reason);
+    if (signIn) {
+      title = signIn.english;
+      titleKey = signIn.key;
     } else if (reason === "interactive_confirmation_ended") {
       title = "Startup not finished";
       titleKey = "runtimeStartupInputPaused";
