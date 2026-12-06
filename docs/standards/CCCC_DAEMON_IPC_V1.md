@@ -10368,6 +10368,7 @@ Args:
     pending_conversation_url?: string
     auto_bind_new_chat?: boolean
     resolved_pending_new_chat?: boolean
+    submission_evidence?: string  // ambiguous and failed only; see below
   }
 }
 ```
@@ -10378,6 +10379,12 @@ Result:
 ```
 
 Each call appends an ordinary `web_model.browser_delivery.<state>` event.
+For `ambiguous` and `failed`, the event's `error` holds `detail`, the readable
+reason, and `submission_evidence` holds the browser's machine-readable evidence
+code, such as `composer_occupied` for a batch held back because a different
+draft occupied the composer, trimmed and cut to 128 characters; an empty value
+is omitted. For the other states, `detail` is itself the evidence and is stored
+as `submission_evidence`; a separate `submission_evidence` argument is ignored.
 `submitted` and `bound` MUST settle every referenced runtime claim as
 `runtime.delivery=accepted`; `ambiguous` and `failed` settle it with the matching
 terminal outcome. `failed` means nothing was handed to the conversation: it

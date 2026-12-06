@@ -1058,6 +1058,15 @@ fn parse_browser_delivery(request: &DaemonRequest) -> Result<Option<Value>, OpEr
             normalized[field] = value.clone();
         }
     }
+    if matches!(state, "ambiguous" | "failed")
+        && let Some(evidence) = raw
+            .get("submission_evidence")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    {
+        normalized["submission_evidence"] = Value::String(evidence.chars().take(128).collect());
+    }
     Ok(Some(normalized))
 }
 

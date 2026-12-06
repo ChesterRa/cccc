@@ -14,7 +14,8 @@ use crate::browser_surface::{
 
 use super::web_model_browser::key;
 use super::web_model_delivery_completion::{
-    args, call as daemon_call, complete_args, reconcile, record_delivery, try_record_delivery,
+    COMPOSER_OCCUPIED_DETAIL, args, call as daemon_call, complete_args, reconcile, record_delivery,
+    try_record_delivery,
 };
 use super::web_model_delivery_state::{record_connector, target as load_target, update_target};
 
@@ -605,7 +606,7 @@ async fn deliver_once(
         }
         Ok(PromptSubmissionOutcome::Ambiguous(browser)) => {
             let message = if browser["submission_evidence"] == "composer_occupied" {
-                "The conversation has a different unsent draft; CCCC preserved it without sending this batch. Check the browser and resume delivery explicitly; this batch will not be replayed automatically."
+                COMPOSER_OCCUPIED_DETAIL
             } else {
                 "browser submission was attempted but could not be verified; delivery is paused until you check the conversation and resume explicitly. This message will not be redelivered automatically"
             };
@@ -866,6 +867,7 @@ async fn complete_ambiguous_attempt(
         attempt.event_ids.clone(),
         attempt.delivery_id,
     );
+    let submission_evidence = browser["submission_evidence"].as_str();
     record_delivery(
         state,
         group_id,
@@ -875,7 +877,7 @@ async fn complete_ambiguous_attempt(
         attempt.delivery_id,
         "ambiguous",
         message,
-        json!({}),
+        json!({"submission_evidence":submission_evidence}),
     )
     .await;
     let completion = daemon_call(state, "runtime_complete_turn", complete).await;
@@ -913,7 +915,7 @@ async fn complete_ambiguous_attempt(
         actor_id,
         turn_id = attempt.turn_id,
         completion_recorded = completion.is_ok(),
-        evidence = browser["submission_evidence"].as_str().unwrap_or("unknown"),
+        evidence = submission_evidence.unwrap_or("unknown"),
         composer_chars = browser["observed"]["composer_chars"].as_u64(),
         composer_exact = browser["observed"]["composer_exact"].as_bool(),
         "Web-model browser submission could not be verified; the attempted message will not be redelivered automatically"

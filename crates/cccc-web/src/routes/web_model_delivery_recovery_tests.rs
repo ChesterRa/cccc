@@ -363,6 +363,58 @@ async fn settled_browser_turns_are_reviewed_without_resubmitting_their_drafts() 
         "the completed batch must not be submitted again"
     );
 
+    // The browser recorded an occupied composer before the daemon could settle
+    // the turn. A later observation must carry the same browser evidence.
+    let fourth = message("recover the occupied composer observation");
+    let wait = call(
+        "runtime_wait_next_turn",
+        json!({"transport":"web_model_browser"}),
+    )
+    .await;
+    let turn = &wait["turn"];
+    assert_eq!(turn["event_ids"], json!([fourth.id]));
+    let turn_id = turn["turn_id"].as_str().expect("turn id");
+    let delivery_id = browser_delivery_id("browser-test", turn_id);
+    update_target(
+        &state,
+        &group.group_id,
+        "browser-test",
+        json!({
+            "last_delivery_status":"submission_ambiguous_completion_pending",
+            "last_delivery_turn_id":turn_id,
+            "last_delivery_event_ids":turn["event_ids"],
+            "last_delivery_id":delivery_id,
+            "last_delivery_reconcile_attempts":0,
+            "last_submission_evidence":{"submission_evidence":"composer_occupied"},
+            "last_error":"fixture completion unavailable"
+        }),
+    )
+    .expect("restore a pending observation");
+    assert!(matches!(
+        deliver_pending(&state, &group.group_id, "browser-test")
+            .await
+            .expect("reconcile the observation"),
+        DeliveryOutcome::Ambiguous
+    ));
+    let observed = ledger::read_all(&ledger_path)
+        .expect("ledger")
+        .into_iter()
+        .find(|event| {
+            event.kind == "web_model.browser_delivery.ambiguous"
+                && event.data["delivery_id"] == delivery_id
+        })
+        .expect("replayed observation");
+    assert_eq!(observed.data["submission_evidence"], "composer_occupied");
+    assert_eq!(observed.data["error"], COMPOSER_OCCUPIED_DETAIL);
+    assert_eq!(
+        page.evaluate("window.attempts")
+            .await
+            .expect("attempts")
+            .into_value::<u32>()
+            .expect("number"),
+        1
+    );
+
     surfaces.close(&session_key).await.expect("close browser");
     let _ = shutdown.send(());
     server.abort();
@@ -848,6 +900,19 @@ async fn contended_worker_recovers_manual_send_and_only_delivers_later_work() {
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).expect("event"))
         .collect::<Vec<_>>();
+    let observation = events
+        .iter()
+        .find(|event| {
+            event["kind"] == "web_model.browser_delivery.ambiguous"
+                && event["data"]["delivery_id"] == ambiguous["last_delivery_id"]
+        })
+        .expect("ambiguous browser delivery recorded");
+    let evidence = ambiguous["last_submission_evidence"]["submission_evidence"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .expect("browser evidence");
+    assert_eq!(observation["data"]["submission_evidence"], evidence);
+    assert_eq!(observation["data"]["error"], ambiguous["last_error"]);
     assert!(events.iter().any(|e| e["kind"] == "runtime.delivery"
         && e["data"]["source_event_id"] == first.id
         && e["data"]["state"] == "accepted"));

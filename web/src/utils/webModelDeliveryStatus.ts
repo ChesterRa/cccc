@@ -19,7 +19,10 @@ export type WebModelDeliveryStatus = {
   actorId: string;
   deliveryId: string;
   updatedAt: string;
+  /** Readable reason for the status tooltip. */
   detail: string;
+  /** Machine-readable browser evidence, such as `composer_occupied`, when the record has it. */
+  evidence?: string;
 };
 
 export const WEB_MODEL_DELIVERY_APP_PERMISSION_HINT_MAX_AGE_MS = 30 * 60 * 1000;
@@ -50,6 +53,12 @@ export function webModelDeliveryStatusIsFreshForAppPermissionHint(
   return ageMs >= 0 && ageMs <= Math.max(0, Number(maxAgeMs));
 }
 
+/** CCCC held this batch back because a different draft occupied the composer, so the
+ *  conversation never received it and nothing in it can be waiting for app access. */
+function heldBackByDraft(status: WebModelDeliveryStatus): boolean {
+  return status.state === "ambiguous" && status.evidence === "composer_occupied";
+}
+
 export function latestWebModelDeliveryStatusNeedingAppPermissionHint(
   statuses: Record<string, WebModelDeliveryStatus> | undefined,
   dismissed = false,
@@ -58,10 +67,22 @@ export function latestWebModelDeliveryStatusNeedingAppPermissionHint(
   if (dismissed || !statuses) return null;
   const nowMs = options?.nowMs ?? Date.now();
   const maxAgeMs = options?.maxAgeMs ?? WEB_MODEL_DELIVERY_APP_PERMISSION_HINT_MAX_AGE_MS;
+  const all = Object.values(statuses).filter((status) =>
+    webModelDeliveryStatusIsFreshForAppPermissionHint(status, nowMs, maxAgeMs),
+  );
+  // While an Actor's latest delivery is held back by a draft, an earlier batch of the same Actor
+  // must not bring the permission notice back: the draft is what blocks it.
+  const latestByActor = new Map<string, WebModelDeliveryStatus>();
+  for (const status of all) {
+    const current = latestByActor.get(status.actorId);
+    if (!current || String(status.updatedAt || "") >= String(current.updatedAt || "")) {
+      latestByActor.set(status.actorId, status);
+    }
+  }
   let latest: WebModelDeliveryStatus | null = null;
-  for (const status of Object.values(statuses)) {
+  for (const status of all) {
+    if (heldBackByDraft(latestByActor.get(status.actorId) ?? status)) continue;
     if (!webModelDeliveryNeedsAppPermissionHint(status)) continue;
-    if (!webModelDeliveryStatusIsFreshForAppPermissionHint(status, nowMs, maxAgeMs)) continue;
     if (!latest || String(status.updatedAt || "") >= String(latest.updatedAt || "")) {
       latest = status;
     }
@@ -102,15 +123,20 @@ function eventIds(data: Record<string, unknown>): string[] {
   return triggerId ? [triggerId] : [];
 }
 
-function browserDetail(data: Record<string, unknown>): string {
+function browserEvidence(data: Record<string, unknown>): string {
   const browser =
     data.browser && typeof data.browser === "object"
       ? (data.browser as Record<string, unknown>)
       : {};
-  const evidence = String(browser.submission_evidence || data.submission_evidence || "").trim();
-  if (evidence) return evidence;
+  return String(browser.submission_evidence || data.submission_evidence || "").trim();
+}
+
+/** Ambiguous and failed records show their recorded reason first; the others keep their evidence
+ *  first, as before. */
+function browserDetail(state: WebModelDeliveryState, data: Record<string, unknown>): string {
   const error = String(data.error || data.commit_error || "").trim();
-  return error;
+  const evidence = browserEvidence(data);
+  return state === "ambiguous" || state === "failed" ? error || evidence : evidence || error;
 }
 
 function statusFromMessageEvent(event: LedgerEvent): WebModelDeliveryStatus | null {
@@ -151,7 +177,8 @@ export function buildWebModelDeliveryStatusByEventId(
       actorId: String(data.actor_id || "").trim(),
       deliveryId: String(data.delivery_id || "").trim(),
       updatedAt: String(event.ts || "").trim(),
-      detail: browserDetail(data),
+      detail: browserDetail(state, data),
+      evidence: browserEvidence(data),
     };
     for (const id of ids) {
       statuses[id] = status;

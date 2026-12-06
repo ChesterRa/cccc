@@ -84,6 +84,58 @@ fn browser_observations_do_not_overwrite_runtime_delivery_or_create_mail_state()
     assert_eq!(unread.result["messages"], json!([]));
 }
 
+#[test]
+fn browser_delivery_preserves_failure_detail_alongside_submission_evidence() {
+    let cases = [
+        (
+            "ambiguous",
+            "Another draft was in the composer",
+            "  composer_occupied  ",
+            Some("composer_occupied"),
+        ),
+        (
+            "failed",
+            "The conversation was unavailable",
+            "bound_conversation_unavailable",
+            Some("bound_conversation_unavailable"),
+        ),
+        ("submitted", "message_echo", "unused", Some("message_echo")),
+        ("ambiguous", "The submit could not be verified", " ", None),
+    ];
+
+    for (state, detail, evidence, expected_evidence) in cases {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let group_id = setup(&home);
+        let turn = next_turn(&home, &group_id);
+        let recorded = call(
+            &home,
+            "web_model_browser_delivery_record",
+            json!({
+                "group_id":group_id,
+                "actor_id":"web1",
+                "by":"web1",
+                "turn_id":turn["turn_id"],
+                "event_ids":turn["event_ids"],
+                "delivery_id":"evidence-fixture",
+                "browser_delivery":{
+                    "state":state,
+                    "detail":detail,
+                    "submission_evidence":evidence
+                }
+            }),
+        );
+        let event = &recorded.result["event"];
+        assert_eq!(event["kind"], format!("web_model.browser_delivery.{state}"));
+        let data = &event["data"];
+        assert_eq!(data["submission_evidence"].as_str(), expected_evidence);
+        assert_eq!(
+            data["error"].as_str(),
+            (state != "submitted").then_some(detail)
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn precommit_ledger_failure_does_not_create_a_completion_receipt() {

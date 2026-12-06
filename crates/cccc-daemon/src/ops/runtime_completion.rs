@@ -158,6 +158,7 @@ pub(super) fn append_browser_delivery(
         "pending_conversation_url",
         "auto_bind_new_chat",
         "resolved_pending_new_chat",
+        "submission_evidence",
     ] {
         if let Some(value) = browser_delivery.get(field) {
             event.data.insert(field.into(), value.clone());

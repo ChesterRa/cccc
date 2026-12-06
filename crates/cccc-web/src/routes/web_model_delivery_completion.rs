@@ -7,6 +7,7 @@ use crate::api::ApiError;
 use super::web_model_delivery_state::{record_connector, update_target};
 
 const MAX_RECONCILE_ATTEMPTS: u64 = 3;
+pub(super) const COMPOSER_OCCUPIED_DETAIL: &str = "The conversation has a different unsent draft; CCCC preserved it without sending this batch. Check the browser and resume delivery explicitly; this batch will not be replayed automatically.";
 
 pub(super) async fn call(
     state: &AppState,
@@ -58,10 +59,13 @@ pub(super) async fn reconcile(
     }
     let submission_ambiguous =
         target["last_delivery_status"] == "submission_ambiguous_completion_pending";
-    let final_error = if submission_ambiguous {
-        "browser submission was attempted but could not be verified; this message will not be redelivered automatically"
-    } else {
-        ""
+    let submission_evidence = target["last_submission_evidence"]["submission_evidence"].as_str();
+    let final_error = match (submission_ambiguous, submission_evidence) {
+        (true, Some("composer_occupied")) => COMPOSER_OCCUPIED_DETAIL,
+        (true, _) => {
+            "browser submission was attempted but could not be verified; this message will not be redelivered automatically"
+        }
+        (false, _) => "",
     };
     let request = complete_args(
         group_id,
@@ -90,7 +94,8 @@ pub(super) async fn reconcile(
         final_error,
         json!({
             "target_url":target["url"],
-            "auto_bind_new_chat":pending_new_chat_bind
+            "auto_bind_new_chat":pending_new_chat_bind,
+            "submission_evidence":submission_evidence
         }),
     )
     .await;
@@ -246,6 +251,9 @@ pub(super) async fn try_record_delivery(
             if let Some(value) = source.get(field) {
                 target.insert(field.into(), value.clone());
             }
+        }
+        if let Some(evidence) = source.get("submission_evidence").and_then(Value::as_str) {
+            target.insert("submission_evidence".into(), json!(evidence));
         }
     }
     let request = json!({
