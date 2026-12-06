@@ -2428,6 +2428,7 @@ mod tests {
     #[test]
     fn stop_counts_an_owner_that_retired_itself_and_keeps_a_surviving_record_an_error() {
         let temp = tempfile::tempdir().expect("isolated owner directory");
+        std::fs::File::create(temp.path().join("owner.lock")).expect("create original owner lock");
         let client = Arc::new(Client::disconnected(super::super::transport::Address {
             owner_id: "fixture".into(),
             instance: "fixture".into(),
