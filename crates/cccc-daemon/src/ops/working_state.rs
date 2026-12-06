@@ -180,6 +180,18 @@ fn runtime_actor_snapshot(
     fields(home, actor, group_id, running, runner_effective)
 }
 
+fn deepseek_turn_failure_reason(runtime: &Value) -> String {
+    let error = &runtime["last_turn_error"];
+    let reason = error
+        .as_str()
+        .or_else(|| error.get("message").and_then(Value::as_str))
+        .or_else(|| error.get("code").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("headless_turn_failed");
+    reason.chars().take(400).collect()
+}
+
 pub(super) fn fields(
     home: &HomeLayout,
     actor: &Actor,
@@ -257,6 +269,52 @@ pub(super) fn fields(
             Err(_) => (
                 "waiting".to_owned(),
                 "dots_state_unavailable".to_owned(),
+                None,
+                None,
+            ),
+        }
+    } else if actor.runtime == ActorRuntime::Deepseek {
+        // The supervisor writes this small record on its own turn events, so
+        // the projection never takes the turn lock or scans the event journal.
+        match super::runtime_state::actor_state(home, group_id, &actor.id) {
+            Ok(runtime) if !runtime.is_null() => {
+                let updated_at = runtime["updated_at"]
+                    .as_str()
+                    .filter(|value| !value.is_empty());
+                let last_turn_end = runtime["last_turn_end"]
+                    .as_str()
+                    .filter(|value| !value.is_empty());
+                let (state, reason) = match runtime["status"].as_str() {
+                    Some("working") => ("working", "headless_turn_active".to_owned()),
+                    Some("idle") if last_turn_end.is_some() || updated_at.is_some() => (
+                        "idle",
+                        if runtime["last_turn_error"].is_null() {
+                            "headless_turn_idle".to_owned()
+                        } else {
+                            deepseek_turn_failure_reason(&runtime)
+                        },
+                    ),
+                    _ => ("unknown", "headless_running_state_unknown".to_owned()),
+                };
+                let timestamp = match state {
+                    "working" => updated_at,
+                    "idle" => last_turn_end.or(updated_at),
+                    _ => None,
+                }
+                .map(str::to_owned);
+                let active_task_id = if state == "working" {
+                    runtime["task_id"]
+                        .as_str()
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned)
+                } else {
+                    None
+                };
+                (state.to_owned(), reason, timestamp, active_task_id)
+            }
+            _ => (
+                "unknown".to_owned(),
+                "headless_running_state_unknown".to_owned(),
                 None,
                 None,
             ),

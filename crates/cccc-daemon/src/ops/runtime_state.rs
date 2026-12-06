@@ -1174,6 +1174,71 @@ fn set_runtime_status(
     })
 }
 
+/// Record a native headless turn without taking the runner's turn lock. The
+/// turn end is written only when a terminal event settles the turn, so a later
+/// start or idle write cannot move it.
+pub(super) fn record_headless_turn(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor_id: &str,
+    status: &str,
+    turn_id: &str,
+    event_id: &str,
+    error: Option<&Value>,
+) -> Result<(), OpError> {
+    let now = utc_now();
+    let ended = status == "idle" && !event_id.is_empty();
+    update_actor_state(home, &group.group_id, actor_id, |state| {
+        ensure_state(state, group, actor_id);
+        let working = status == "working";
+        state["status"] = json!(status);
+        state["active_turn_id"] = json!(if working { turn_id } else { "" });
+        state["latest_event_id"] = json!(event_id);
+        state["active_event_ids"] = if working {
+            json!([event_id])
+        } else {
+            json!([])
+        };
+        state["task_id"] = Value::Null;
+        state["updated_at"] = json!(now);
+        state["last_turn_error"] = error.cloned().unwrap_or(Value::Null);
+        if ended {
+            state["last_turn_end"] = json!(now);
+        }
+        Ok(())
+    })
+}
+
+/// A daemon restart ends any turn the previous daemon owned. DeepSeek writes
+/// its state before the terminal event, so a restart can leave `working`
+/// persisted with no owner left to finish it.
+pub(super) fn reset_deepseek_turn_on_restart(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor_id: &str,
+) -> Result<(), OpError> {
+    let state = actor_state(home, &group.group_id, actor_id)?;
+    if state["status"] != "working" {
+        return Ok(());
+    }
+    let now = utc_now();
+    update_actor_state(home, &group.group_id, actor_id, |state| {
+        ensure_state(state, group, actor_id);
+        state["status"] = json!("idle");
+        state["active_turn_id"] = json!("");
+        state["latest_event_id"] = json!("");
+        state["active_event_ids"] = json!([]);
+        state["task_id"] = Value::Null;
+        state["updated_at"] = json!(now);
+        state["last_turn_end"] = json!(now);
+        state["last_turn_error"] = json!({
+            "code": "daemon_restart",
+            "message": "DeepSeek turn ended when the daemon restarted"
+        });
+        Ok(())
+    })
+}
+
 /// Whether the stored state already holds what an idle poll would write.
 fn idle_state_recorded(state: &Value) -> bool {
     state["status"] == "waiting"

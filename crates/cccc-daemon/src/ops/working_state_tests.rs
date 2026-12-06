@@ -2,8 +2,8 @@ use super::working_state::fields;
 use cccc_contracts::{
     Actor, ActorRuntime, DaemonRequest, RunnerKind, RuntimeMode, RuntimeStateSource,
 };
-use cccc_core::{GroupStore, HomeLayout};
-use serde_json::Map;
+use cccc_core::{GroupDoc, GroupStore, HomeLayout};
+use serde_json::{Map, Value, json};
 
 #[test]
 fn stopped_actor_listing_uses_the_configured_surface_without_starting_work() {
@@ -111,12 +111,179 @@ fn pending_managed_session_and_structured_runtime_have_distinct_states() {
     assert!(state["pty_quiet_seconds"].is_null());
 }
 
+fn deepseek_turn_fixture() -> (tempfile::TempDir, HomeLayout, GroupDoc, Actor) {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path()).expect("home");
+    home.initialize().expect("initialize");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("DeepSeek turns", "").expect("group");
+    let mut actor = Actor::new("deepseek-actor");
+    actor.runtime = ActorRuntime::Deepseek;
+    group.actors.push(actor.clone());
+    store.save(&group).expect("save group");
+    (temp, home, group, actor)
+}
+
+fn append_deepseek_turn(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    kind: &str,
+    data: Value,
+) {
+    let turn_id = data["turn_id"].as_str().unwrap_or_default();
+    super::deepseek_runtime::append_turn_event(
+        home,
+        group,
+        actor,
+        kind,
+        data.as_object().cloned().expect("event data"),
+        Some(&format!("test:{kind}:{turn_id}")),
+    )
+    .expect("append turn event");
+}
+
+fn turn_started(turn_id: &str) -> Value {
+    json!({
+        "event_id": "event-1",
+        "turn_id": turn_id,
+        "session_id": "session-1",
+        "request_id": 1,
+        "status": "started"
+    })
+}
+
+#[test]
+fn deepseek_without_turn_events_reports_unknown() {
+    let (_temp, home, group, actor) = deepseek_turn_fixture();
+
+    let state = fields(&home, &actor, &group.group_id, true, "headless");
+    assert_eq!(state["effective_working_state"], "unknown");
+    assert_eq!(
+        state["effective_working_reason"],
+        "headless_running_state_unknown"
+    );
+    assert!(state["effective_working_updated_at"].is_null());
+    assert!(state["effective_active_task_id"].is_null());
+}
+
+#[test]
+fn deepseek_turn_started_reports_working() {
+    let (_temp, home, group, actor) = deepseek_turn_fixture();
+    append_deepseek_turn(
+        &home,
+        &group,
+        &actor,
+        "headless.turn.started",
+        turn_started("turn-1"),
+    );
+
+    let state = fields(&home, &actor, &group.group_id, true, "headless");
+    assert_eq!(state["effective_working_state"], "working");
+    assert_eq!(state["effective_working_reason"], "headless_turn_active");
+    assert!(state["effective_working_updated_at"].is_string());
+    assert!(state["effective_active_task_id"].is_null());
+}
+
+#[test]
+fn deepseek_turn_completed_reports_idle() {
+    let (_temp, home, group, actor) = deepseek_turn_fixture();
+    append_deepseek_turn(
+        &home,
+        &group,
+        &actor,
+        "headless.turn.started",
+        turn_started("turn-1"),
+    );
+    append_deepseek_turn(
+        &home,
+        &group,
+        &actor,
+        "headless.turn.completed",
+        json!({
+            "event_id": "event-1",
+            "turn_id": "turn-1",
+            "session_id": "session-1",
+            "request_id": 1,
+            "result": {"stopReason": "end_turn"},
+            "error": null,
+            "status": "completed"
+        }),
+    );
+
+    let state = fields(&home, &actor, &group.group_id, true, "headless");
+    let record = super::runtime_state::actor_state(&home, &group.group_id, &actor.id)
+        .expect("runtime record");
+    assert_eq!(state["effective_working_state"], "idle");
+    assert_eq!(state["effective_working_reason"], "headless_turn_idle");
+    assert_eq!(
+        state["effective_working_updated_at"],
+        record["last_turn_end"]
+    );
+    assert!(record["last_turn_end"].is_string());
+    assert!(record["last_turn_error"].is_null());
+    assert!(state["effective_active_task_id"].is_null());
+}
+
+#[test]
+fn deepseek_turn_failed_reports_idle_with_error() {
+    let (_temp, home, group, actor) = deepseek_turn_fixture();
+    append_deepseek_turn(
+        &home,
+        &group,
+        &actor,
+        "headless.turn.started",
+        turn_started("turn-1"),
+    );
+    append_deepseek_turn(
+        &home,
+        &group,
+        &actor,
+        "headless.turn.failed",
+        json!({
+            "event_id": "event-1",
+            "turn_id": "turn-1",
+            "session_id": "session-1",
+            "request_id": 1,
+            "result": null,
+            "error": {"code": "provider_error", "message": "provider refused"},
+            "status": "failed"
+        }),
+    );
+
+    let state = fields(&home, &actor, &group.group_id, true, "headless");
+    let record = super::runtime_state::actor_state(&home, &group.group_id, &actor.id)
+        .expect("runtime record");
+    assert_eq!(state["effective_working_state"], "idle");
+    assert_eq!(state["effective_working_reason"], "provider refused");
+    assert_eq!(
+        state["effective_working_updated_at"],
+        record["last_turn_end"]
+    );
+    assert_eq!(record["last_turn_error"]["message"], "provider refused");
+    assert!(state["effective_active_task_id"].is_null());
+}
+
+#[test]
+fn deepseek_statuses_without_a_turn_event_report_unknown() {
+    for status in ["waiting", "stopped"] {
+        let (_temp, home, group, actor) = deepseek_turn_fixture();
+        super::runtime_state::record_headless_turn(&home, &group, &actor.id, status, "", "", None)
+            .expect("runtime status");
+        let state = fields(&home, &actor, &group.group_id, true, "headless");
+        assert_eq!(state["effective_working_state"], "unknown");
+        assert_eq!(
+            state["effective_working_reason"],
+            "headless_running_state_unknown"
+        );
+    }
+}
+
 /// Terminal output is an observation for display. It never decides the working
 /// state, because output does not establish whether a process is working.
 #[cfg(unix)]
 mod terminal_output {
     use super::*;
-    use serde_json::Value;
     use std::path::Path;
     use std::time::{Duration, Instant};
 

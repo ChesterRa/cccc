@@ -359,6 +359,62 @@ done"#;
 
 #[cfg(unix)]
 #[test]
+fn incomplete_turn_records_a_terminal_failure_and_clears_working() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("deepseek incomplete", "").expect("group");
+    let script = r#"while IFS= read -r line; do
+if printf '%s' "$line" | grep -q '"method":"initialize"'; then
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
+elif printf '%s' "$line" | grep -q '"method":"session/new"'; then
+  printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
+elif printf '%s' "$line" | grep -q '"method":"session/cancel"'; then
+  rid=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}\n' "${rid:-3}"
+else
+  printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"wrong-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"bad"}}}}'
+fi
+done"#;
+    let mut actor = Actor::new("deepseek");
+    actor.runtime = ActorRuntime::Deepseek;
+    actor.command = vec!["sh".into(), "-c".into(), script.into()];
+    group.actors.push(actor.clone());
+    store.save(&group).expect("save");
+    start(&home, &group, &actor, temp.path()).expect("start");
+    let mut event = Event::new("chat.message", &group.group_id);
+    event.by = "user".into();
+    event.data = serde_json::json!({"to":["deepseek"],"text":"hello"})
+        .as_object()
+        .cloned()
+        .expect("event data");
+    assert!(!deliver(
+        &home,
+        &group,
+        &actor,
+        &event,
+        &AtomicBool::new(false),
+    ));
+
+    let events = std::fs::read_to_string(
+        store
+            .state_dir(&group.group_id)
+            .expect("state")
+            .join("headless/events.jsonl"),
+    )
+    .expect("headless events");
+    assert!(events.contains("headless.turn.failed"));
+    assert!(events.contains("delivery_incomplete"));
+    let runtime = crate::ops::runtime_state::actor_state(&home, &group.group_id, &actor.id)
+        .expect("runtime record");
+    assert_eq!(runtime["status"], "idle");
+    assert_eq!(runtime["active_turn_id"], "");
+    assert_eq!(runtime["last_turn_error"]["code"], "delivery_incomplete");
+    stop(&group.group_id, &actor.id);
+}
+
+#[cfg(unix)]
+#[test]
 fn credential_failure_is_structured_secret_free_and_stops_runtime() {
     for (message, code, expected) in [
         (

@@ -37,6 +37,22 @@ pub(crate) fn settle_stranded(home: &HomeLayout) -> Result<(), OpError> {
         for actor in group
             .actors
             .iter()
+            .filter(|actor| actor.runtime == cccc_contracts::ActorRuntime::Deepseek)
+        {
+            if let Err(error) =
+                super::runtime_state::reset_deepseek_turn_on_restart(home, &group, &actor.id)
+            {
+                tracing::warn!(
+                    group_id = %meta.group_id,
+                    actor_id = %actor.id,
+                    message = %error.message,
+                    "failed to reset a DeepSeek turn left working by the previous daemon"
+                );
+            }
+        }
+        for actor in group
+            .actors
+            .iter()
             .filter(|actor| !actor.external_session_id.is_empty())
         {
             super::local_sessions::record_notice_baselines(home, &group, actor);
@@ -311,6 +327,25 @@ mod tests {
             &root,
         );
         assert!(notice.is_some_and(|notice| notice.delivery_line().contains("AGENTS.md changed")));
+    }
+
+    #[test]
+    fn startup_resets_a_deepseek_turn_left_working_by_the_previous_daemon() {
+        let (_temp, home, _store, group) = restore_fixture(ActorRuntime::Deepseek);
+        let actor = &group.actors[0];
+        crate::ops::runtime_state::record_headless_turn(
+            &home, &group, &actor.id, "working", "turn-1", "event-1", None,
+        )
+        .expect("persist working turn");
+
+        super::settle_stranded(&home).expect("startup sweep");
+
+        let state = crate::ops::runtime_state::actor_state(&home, &group.group_id, &actor.id)
+            .expect("runtime record");
+        assert_eq!(state["status"], "idle");
+        assert_eq!(state["active_turn_id"], "");
+        assert_eq!(state["last_turn_error"]["code"], "daemon_restart");
+        assert!(state["last_turn_end"].is_string());
     }
 
     #[test]
