@@ -47,14 +47,7 @@ pub(crate) fn decode(raw: &str) -> Result<QueryResult> {
                         }
                     };
                     if value.is_null() {
-                        let status = frame.get(5).cloned().unwrap_or(Value::Null);
-                        failure = Some(if status.to_string().contains("UserDisplayableError") {
-                            Error::RateLimited(status.to_string())
-                        } else if let Some(code) = rejected_status(&status) {
-                            status_error(CHAT_RPC, code)
-                        } else {
-                            Error::Refused(format!("server rejected chat; status={status}"))
-                        });
+                        failure = Some(chat_rejection(frame.get(5).unwrap_or(&Value::Null)));
                         return;
                     }
                     parseable += 1;
@@ -100,6 +93,34 @@ pub(crate) fn decode(raw: &str) -> Result<QueryResult> {
             answer: String::new(),
             references: Vec::new(),
         }))
+}
+
+fn chat_rejection(status: &Value) -> Error {
+    let displayable_error = status.get(2).and_then(Value::as_array).and_then(|entries| {
+        entries.iter().find(|entry| {
+            entry
+                .get(0)
+                .and_then(Value::as_str)
+                .is_some_and(|name| name.contains("UserDisplayableError"))
+        })
+    });
+    if let Some(entry) = displayable_error {
+        // NotebookLM Web sometimes sends status 8 for a displayable refusal
+        // unrelated to quota. Fields 12 and 13 carry quota presence.
+        let details = entry.get(1);
+        if [11, 12].into_iter().any(|index| {
+            details
+                .and_then(|value| value.get(index))
+                .is_some_and(|field| !field.is_null())
+        }) {
+            return Error::RateLimited("chat quota is exhausted".into());
+        }
+        return Error::Refused("the chat service declined the question".into());
+    }
+    if let Some(code) = rejected_status(status) {
+        return status_error(CHAT_RPC, code);
+    }
+    Error::Refused(format!("server rejected chat; status={status}"))
 }
 
 struct Candidate {
@@ -306,23 +327,39 @@ mod tests {
     }
 
     #[test]
-    fn rejections_keep_their_rate_limit_class() {
-        let displayable = [json!([[
-            "wrb.fr",
-            null,
-            null,
-            null,
-            null,
-            [
-                8,
+    fn displayable_chat_errors_distinguish_quota_from_other_refusals() {
+        for marker in [None, Some(11), Some(12)] {
+            let mut details = vec![Value::Null; 13];
+            if let Some(index) = marker {
+                details[index] = json!([]);
+            }
+            let partial = answer("Partial answer.", false);
+            let refusal = json!([
+                "wrb.fr",
                 null,
-                [["type.googleapis.com/google.internal.labs.tailwind.UserDisplayableError"]]
-            ]
-        ]])];
-        assert!(matches!(
-            decode(&body(&displayable)),
-            Err(Error::RateLimited(_))
-        ));
+                null,
+                null,
+                null,
+                [
+                    8,
+                    null,
+                    [[
+                        "type.googleapis.com/google.internal.labs.tailwind.UserDisplayableError",
+                        details
+                    ]]
+                ]
+            ]);
+            let result = decode(&body(&[json!([partial[0], refusal])]));
+            if marker.is_some() {
+                assert!(matches!(result, Err(Error::RateLimited(_))), "{result:?}");
+            } else {
+                assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn rejections_keep_their_rate_limit_class() {
         let text_null = [json!([["wrb.fr", null, "null", null, null, [8]]])];
         assert!(matches!(
             decode(&body(&text_null)),

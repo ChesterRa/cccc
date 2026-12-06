@@ -2208,14 +2208,15 @@
               "items": {
                 "type": "string"
               }
+            },
+            "language": {
+              "type": "string",
+              "description": "Preferred output language for artifact generation. Quizzes and flashcards use the provider default when omitted."
             }
           },
           "required": []
         },
         "source": {
-          "type": "string"
-        },
-        "language": {
           "type": "string"
         },
         "source_id": {

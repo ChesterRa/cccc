@@ -50,7 +50,7 @@ impl Client {
         &self,
         notebook_id: &str,
         kind: &str,
-        language: &str,
+        language: Option<&str>,
         instructions: Option<&str>,
         requested_source_ids: Option<&[String]>,
     ) -> Result<ArtifactGeneration> {
@@ -261,10 +261,14 @@ fn generation_params(
     notebook_id: &str,
     source_ids: &[String],
     kind: &str,
-    language: &str,
+    requested_language: Option<&str>,
     instructions: Option<&str>,
 ) -> Result<Value> {
     let kind = normalize_kind(kind)?;
+    let language = requested_language.unwrap_or("en");
+    let quiz_language = requested_language
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     let triple = source_ids
         .iter()
         .map(|id| json!([[id]]))
@@ -346,7 +350,16 @@ fn generation_params(
             null,
             [
                 null,
-                [2, null, instructions, null, null, null, null, [2, 2]]
+                [
+                    2,
+                    null,
+                    instructions,
+                    quiz_language,
+                    null,
+                    null,
+                    null,
+                    [2, 2]
+                ]
             ]
         ]),
         "flashcards" => json!([
@@ -359,7 +372,10 @@ fn generation_params(
             null,
             null,
             null,
-            [null, [1, null, instructions, null, null, null, [2, 2]]]
+            [
+                null,
+                [1, null, instructions, quiz_language, null, null, [2, 2]]
+            ]
         ]),
         "mind_map" => json!([
             null,
@@ -641,10 +657,35 @@ mod tests {
 
     #[test]
     fn generation_payload_uses_python_source_id_nesting() {
-        let value = generation_params("notebook", &["source-a".into()], "audio", "en", None)
+        let value = generation_params("notebook", &["source-a".into()], "audio", None, None)
             .expect("payload");
         assert_eq!(value[2][3], json!([[["source-a"]]]));
         assert_eq!(value[2][6][1][3], json!([["source-a"]]));
+        assert_eq!(value[2][6][1][4], "en");
+    }
+
+    #[test]
+    fn quiz_family_only_sends_an_explicit_output_language() {
+        for (kind, variant) in [("quiz", 2), ("flashcards", 1)] {
+            let sources = ["source-a".into()];
+            let default = generation_params("notebook", &sources, kind, None, Some("prompt"))
+                .expect("default payload");
+            let translated =
+                generation_params("notebook", &sources, kind, Some("ja"), Some("prompt"))
+                    .expect("translated payload");
+            let expected = match kind {
+                "quiz" => json!([variant, null, "prompt", "ja", null, null, null, [2, 2]]),
+                _ => json!([variant, null, "prompt", "ja", null, null, [2, 2]]),
+            };
+            assert_eq!(translated[2][9][1], expected);
+            let mut implicit = translated;
+            implicit[2][9][1][3] = Value::Null;
+            assert_eq!(default, implicit);
+            let blank_language =
+                generation_params("notebook", &sources, kind, Some("  "), Some("prompt"))
+                    .expect("blank language payload");
+            assert_eq!(default, blank_language);
+        }
     }
 
     #[test]

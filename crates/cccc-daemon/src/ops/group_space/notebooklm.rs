@@ -130,7 +130,7 @@ pub(super) fn generate_artifact(
     home: &HomeLayout,
     notebook_id: &str,
     kind: &str,
-    language: &str,
+    language: Option<&str>,
     instructions: Option<&str>,
     source_ids: Option<&[String]>,
 ) -> Result<ArtifactGeneration, OpError> {

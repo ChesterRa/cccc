@@ -79,7 +79,13 @@ impl ToolCallError {
         }
     }
 
-    fn from_daemon(error: cccc_contracts::DaemonError) -> Self {
+    fn from_daemon(mut error: cccc_contracts::DaemonError) -> Self {
+        if error.code == "space_provider_outcome_unresolved" && error.details.contains_key("job_id")
+        {
+            error.message.push_str(
+                " After verification, call cccc_space with action=jobs, sub_action=cancel, and the Group, lane and job ID above.",
+            );
+        }
         Self::new(error.code, error.message, error.details)
     }
 

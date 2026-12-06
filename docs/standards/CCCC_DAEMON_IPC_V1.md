@@ -9787,7 +9787,7 @@ Args:
   lane: "work" | "memory"
   action?: "list" | "generate" | "download"
   kind?: "audio" | "video" | "report" | "study_guide" | "quiz" | "flashcards" | "infographic" | "slide_deck" | "data_table" | "mind_map"
-  options?: Record<string, unknown> // for action=generate
+  options?: Record<string, unknown> // for action=generate; language selects output language
   wait?: boolean // action=generate only; default false
   save_to_space?: boolean // generate/download local-save behavior; default false
   output_path?: string // optional local path override
@@ -9810,6 +9810,9 @@ return after remote generation starts with `saved_to_space=false`; the caller
 can later list or download the artifact. It MUST NOT claim that a local file was
 saved. `wait=true` plus `save_to_space=true` performs the wait and local save
 before returning or reports a provider timeout/failure.
+
+Quiz and flashcard generation include `options.language` when supplied.
+NotebookLM chooses their output language when the option is omitted.
 
 When `save_to_space=true`, the implementation MUST validate the local
 destination and kind/format download capability before creating the remote

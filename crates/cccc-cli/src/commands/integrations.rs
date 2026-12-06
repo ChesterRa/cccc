@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use cccc_client::DaemonClient;
+use cccc_client::{ClientError, DaemonClient};
 use cccc_core::HomeLayout;
 use cccc_core::access_tokens::AccessTokenStore;
 use reqwest::Method;
@@ -356,7 +356,51 @@ pub async fn space(
             json!({"provider":provider,"by":by}),
         ),
     };
-    print(call(client, op, value).await?)
+    let can_start_ingest =
+        op == "group_space_ingest" || (op == "group_space_jobs" && value["action"] == "retry");
+    let group_id = space_command_id(&value["group_id"], "g_").map(str::to_owned);
+    let mut response = call(client, op, value).await.map_err(|error| {
+        if can_start_ingest
+            && let Some(group_id) = &group_id
+            && matches!(
+                error.downcast_ref::<ClientError>(),
+                Some(ClientError::OutcomeUnknown { .. })
+            )
+        {
+            error.context(format!(
+                "Give the original request time to finish, then check `cccc space jobs list --group {group_id} --lane work` before submitting again"
+            ))
+        } else {
+            error
+        }
+    })?;
+    if let Some(error) = response.error.as_mut()
+        && error.code == "space_provider_outcome_unresolved"
+        && let Some(group_id) = group_id
+        && let Some(job_id) = error
+            .details
+            .get("job_id")
+            .and_then(|id| space_command_id(id, "spj_"))
+        && let Some(lane @ ("work" | "memory")) = error
+            .details
+            .get("job")
+            .and_then(|job| job.get("lane"))
+            .and_then(Value::as_str)
+    {
+        error.message.push_str(&format!(
+            " Use `cccc space jobs cancel --group {group_id} --lane {lane} {job_id}` to end tracking after verification."
+        ));
+    }
+    print(response)
+}
+
+fn space_command_id<'a>(value: &'a Value, prefix: &str) -> Option<&'a str> {
+    value.as_str().filter(|id| {
+        id.starts_with(prefix)
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    })
 }
 
 fn space_auth_request(action: &SpaceAuthAction) -> Result<(Method, String, Value)> {

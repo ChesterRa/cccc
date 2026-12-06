@@ -125,23 +125,30 @@ Homes upgraded from Python 0.4.35 may still contain these legacy status files:
 - `<scope_root>/space/.sync/remote-sources/*.json`
 - `<scope_root>/space/artifacts/notebooklm/...`
 
-The native Rust adapter follows the `notebooklm-py` v0.8.1 protocol baseline for
-the current personal-app host, source requests, artifact status values, and
-audio output format. How it classifies refused requests and exhausted chat
-quota, which streamed chunk it takes as the chat answer, and how it maps
-artifact status, source types and notebook roles follow `notebooklm-py`
-v0.8.6-8-g9e611cd5 (2026-11-03). It supports attached-scope local files, pasted
-text, Web URL, YouTube, and Google Drive Docs/Slides/Sheets ingestion.
+The native Rust adapter follows the `notebooklm-py` v0.8.1 Web protocol
+baseline for the personal-app host, source requests, and audio output format.
+RPC refusal handling, streamed answer selection, artifact status, source types,
+and notebook roles follow `v0.8.6-8-g9e611cd5` (2026-11-03). Chat quota
+classification, explicit output language for quizzes and flashcards, and the
+frontend build label follow v0.8.7. The adapter supports attached-scope local
+files, pasted text, Web URLs, YouTube, and Google Drive Docs/Slides/Sheets.
 
 Each explicit ingest is recorded before the provider write. A normal request
 makes one provider attempt and settles the job; failed jobs are retried only by
-an explicit `space jobs retry`, not by a hidden background loop. A job left
-`running` after a process interruption or an ambiguous provider response
-represents an uncertain provider result. Repeating the same ingest is deduped
-to that durable job, and direct retry is blocked until the user inspects and
-reconciles the remote notebook or cancels the job. Retrying a terminal old job
-is also refused if the Group's current work binding no longer matches the
-notebook saved on that job.
+an explicit `space jobs retry`. A job left `running` after a process
+interruption or an ambiguous provider response represents an uncertain provider
+result. While the job is `running`, CCCC reuses it for the same request and
+blocks direct retries.
+Use the original notebook ID in the message or job details to verify the
+result. A matching source from a follow-up listing is a candidate to check.
+If the caller itself times out, give the original request time to finish,
+then check `cccc space jobs list --lane work` for the Group. Once you
+have confirmed the remote result, use
+`cccc space jobs cancel --lane work <job_id>` to end local tracking. If the
+intended source is already in NotebookLM, you can use it there. If you confirm
+the source was never created, you can cancel the job and then run
+`cccc space jobs retry --lane work <job_id>`. A retry also checks that the
+Group still has the notebook on the job bound to its work lane.
 
 Automatic work- and memory-lane mirroring is retired in 0.4.36. Rust reads the
 same canonical metadata so existing status survives an upgrade, but it never

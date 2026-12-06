@@ -110,8 +110,7 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let options = request.args.get("options").and_then(Value::as_object);
     let language = options
         .and_then(|options| options.get("language"))
-        .and_then(Value::as_str)
-        .unwrap_or("en");
+        .and_then(Value::as_str);
     let instructions = options
         .and_then(|options| options.get("instructions"))
         .and_then(Value::as_str);

@@ -19,7 +19,7 @@ pub(super) fn ingest(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         Some(Value::Object(payload)) => payload.clone(),
         Some(_) => return Err(OpError::new("invalid_args", "payload must be an object")),
     };
-    let input = resolve_ingest_input(home, &group_id, ingest_input(&kind, &payload)?)?;
+    let input = ingest_input(&kind, &payload)?;
     let existing = load(home, &group_id)?;
     let remote_space_id = binding_id(&existing, &lane)?;
     let payload_bytes = serde_json::to_vec(&payload).map_err(OpError::invalid)?;
@@ -41,6 +41,7 @@ pub(super) fn ingest(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             json!({"group_id":group_id,"job_id":job["job_id"],"accepted":!completed,"completed":completed,"deduped":true,"job":job,"queue_summary":summary(&existing),"provider_mode":"active","degraded":false}),
         );
     }
+    let input = resolve_ingest_input(home, &group_id, input)?;
     let (job, deduped) = begin_ingest_job(
         home,
         &group_id,
@@ -64,12 +65,7 @@ pub(super) fn ingest(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let job_id = job["job_id"].as_str().unwrap_or_default().to_owned();
     let remote_source = match ingest_remote_source(home, &remote_space_id, &input) {
         Ok(source) => source,
-        Err(mut error) => {
-            let failed = settle_ingest_failure(home, &group_id, &job_id, &error)?;
-            error.details.insert("job_id".into(), json!(job_id));
-            error.details.insert("job".into(), failed);
-            return Err(error);
-        }
+        Err(error) => return Err(settle_ingest_failure(home, &group_id, &job_id, error)?),
     };
     let source_type = input.source_type();
     let ingest_result = json!({"provider":"notebooklm","remote_space_id":remote_space_id,"accepted":true,"kind":kind,"source_mode":source_type,"source_type":source_type,"source_id":remote_source.id,"title":remote_source.title});
@@ -189,14 +185,20 @@ fn settle_ingest_failure(
     home: &HomeLayout,
     group_id: &str,
     job_id: &str,
-    error: &OpError,
-) -> Result<Value, OpError> {
-    update(home, group_id, |value| {
+    mut error: OpError,
+) -> Result<OpError, OpError> {
+    let job = update(home, group_id, |value| {
         let item = array_mut(root(value), "jobs")
             .iter_mut()
             .find(|item| item["job_id"] == job_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "job not found"))?;
         item["state"] = json!(if error.code == "space_provider_outcome_unresolved" {
+            let notebook_id = item["remote_space_id"].as_str().unwrap_or_default();
+            let lane = item["lane"].as_str().unwrap_or("work");
+            error.message = format!(
+                "{}. Check NotebookLM notebook {notebook_id:?} for Group {group_id}, {lane} lane, job {job_id}. After verifying the remote result, cancel the job to end local tracking.",
+                error.message.trim_end_matches('.')
+            );
             "running"
         } else {
             "failed"
@@ -206,7 +208,10 @@ fn settle_ingest_failure(
         item["updated_at"] = json!(utc_now());
         item["last_error"] = json!({"code":error.code,"message":error.message});
         Ok(item.clone())
-    })
+    })?;
+    error.details.insert("job_id".into(), json!(job_id));
+    error.details.insert("job".into(), job);
+    Ok(error)
 }
 
 pub(super) fn query(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
@@ -410,6 +415,7 @@ fn retry_job(home: &HomeLayout, group_id: &str, provider_name: &str, id: &str) -
             .find(|item| item["job_id"] == id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "job not found"))?;
         item["state"] = json!("running");
+        item["remote_space_id"] = json!(remote_space_id);
         item["attempt"] = json!(item["attempt"].as_u64().unwrap_or(0) + 1);
         item["result"] = json!({});
         item["next_run_at"] = Value::Null;
@@ -419,12 +425,7 @@ fn retry_job(home: &HomeLayout, group_id: &str, provider_name: &str, id: &str) -
     })?;
     let remote_source = match ingest_remote_source(home, &remote_space_id, &input) {
         Ok(source) => source,
-        Err(mut error) => {
-            let failed = settle_ingest_failure(home, group_id, id, &error)?;
-            error.details.insert("job_id".into(), json!(id));
-            error.details.insert("job".into(), failed);
-            return Err(error);
-        }
+        Err(error) => return Err(settle_ingest_failure(home, group_id, id, error)?),
     };
     let source_type = input.source_type();
     let ingest_result = json!({
@@ -982,15 +983,23 @@ mod tests {
             &home,
             &group.group_id,
             running["job_id"].as_str().expect("job id"),
-            &OpError::new(
+            OpError::new(
                 "space_provider_outcome_unresolved",
                 "provider may have created the source",
             ),
         )
         .expect("record unresolved job");
-        assert_eq!(unresolved["state"], "running");
+        assert!(unresolved.message.contains("notebook-fixture"));
+        assert!(unresolved.message.contains("work lane"));
+        assert!(
+            unresolved
+                .message
+                .contains(running["job_id"].as_str().expect("job id"))
+        );
+        let unresolved_job = &unresolved.details["job"];
+        assert_eq!(unresolved_job["state"], "running");
         assert_eq!(
-            unresolved["last_error"]["code"],
+            unresolved_job["last_error"]["code"],
             "space_provider_outcome_unresolved"
         );
 
@@ -1023,9 +1032,10 @@ mod tests {
             &home,
             &group.group_id,
             running["job_id"].as_str().expect("job id"),
-            &OpError::new("space_provider_timeout", "provider timed out"),
+            OpError::new("space_provider_timeout", "provider timed out"),
         )
         .expect("settle failed job");
+        let failed = &failed.details["job"];
         assert_eq!(failed["state"], "failed");
         assert_eq!(failed["last_error"]["code"], "space_provider_timeout");
 
@@ -1063,6 +1073,80 @@ mod tests {
         .expect("settle successful job");
         assert_eq!(succeeded["state"], "succeeded");
         assert_eq!(succeeded["result"]["source_id"], "source-fixture");
+    }
+
+    #[test]
+    fn ingest_reuses_the_pending_job_after_its_local_file_is_removed() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("group store");
+        let mut group = store.create("ingest recovery", "").expect("group");
+        group.scopes.push(cccc_core::Scope {
+            scope_key: "s_fixture".into(),
+            url: temp.path().to_string_lossy().into_owned(),
+            label: "fixture".into(),
+            git_remote: String::new(),
+        });
+        group.active_scope_key = "s_fixture".into();
+        store.save(&group).expect("save scope");
+        update(&home, &group.group_id, |value| {
+            value["bindings"]["work"]["remote_space_id"] = json!("notebook-original");
+            value["bindings"]["work"]["status"] = json!("bound");
+            Ok(())
+        })
+        .expect("bind fixture");
+        let file = temp.path().join("notes.md");
+        std::fs::write(&file, "fixture").expect("source file");
+        let payload = json!({"source_type":"file","file_path":"notes.md"});
+        let (job, _) = begin_ingest_job(
+            &home,
+            &group.group_id,
+            "notebooklm",
+            "work",
+            "notebook-original",
+            "resource_ingest",
+            payload.as_object().expect("file payload"),
+            "sha256:fixture",
+            1,
+            "fixture-request",
+        )
+        .expect("create job");
+        let job_id = job["job_id"].as_str().expect("job id");
+        settle_ingest_failure(
+            &home,
+            &group.group_id,
+            job_id,
+            OpError::new(
+                "space_provider_outcome_unresolved",
+                "possible source ID source-fixture needs verification",
+            ),
+        )
+        .expect("record uncertain result");
+        std::fs::remove_file(file).expect("remove source file");
+
+        let mut request = DaemonRequest {
+            v: 1,
+            op: "group_space_ingest".into(),
+            args: json!({
+                "group_id": group.group_id,
+                "lane": "work",
+                "kind": "resource_ingest",
+                "payload": payload,
+                "idempotency_key": "fixture-request"
+            })
+            .as_object()
+            .expect("request args")
+            .clone(),
+        };
+        let response = ingest(&home, &request).expect("dedupe original request");
+        assert_eq!(response["job_id"], job_id);
+        assert_eq!(response["deduped"], true);
+        assert_eq!(response["job"]["attempt"], 1);
+        assert_eq!(response["job"]["state"], "running");
+
+        request.args.insert("lane".into(), json!("memory"));
+        let error = ingest(&home, &request).expect_err("memory lane rejects ingest");
+        assert_eq!(error.code, "invalid_args");
     }
 
     #[test]

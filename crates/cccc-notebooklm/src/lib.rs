@@ -19,6 +19,7 @@ pub enum UrlSourceKind {
     YouTube,
 }
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -30,9 +31,9 @@ use serde_json::{Value, json};
 use auth::AuthState;
 
 // Wire baseline: notebooklm-py v0.8.1 (tag commit 01c419a0474e0191b88e94c572d605b4899a9c2b).
-// Refusal and chat-quota classification, chat answer selection, and the artifact
-// status, source type and notebook role mappings follow notebooklm-py
-// v0.8.6-8-g9e611cd5 (2026-11-03).
+// RPC refusal handling, chat answer selection and provider mappings follow
+// v0.8.6-8-g9e611cd5. Chat quota markers, explicit quiz and flashcard
+// language, and the frontend build label follow v0.8.7.
 pub(crate) const BASE_URL: &str = "https://notebook.google.com";
 const BASE_HOST: &str = "notebook.google.com";
 const LEGACY_BASE_HOST: &str = "notebooklm.google.com";
@@ -41,7 +42,7 @@ const MAX_AUTH_REDIRECTS: usize = 8;
 pub(crate) const BATCHEXECUTE_URL: &str =
     "https://notebook.google.com/_/LabsTailwindUi/data/batchexecute";
 const QUERY_URL: &str = "https://notebook.google.com/_/LabsTailwindUi/data/google.internal.labs.tailwind.orchestration.v1.LabsTailwindOrchestrationService/GenerateFreeFormStreamed";
-pub(crate) const DEFAULT_BL: &str = "boq_labs-tailwind-frontend_20260802.02_p0";
+pub(crate) const DEFAULT_BL: &str = "boq_labs-tailwind-frontend_20261116.14_p0";
 
 pub struct Client {
     http: HttpClient,
@@ -157,13 +158,9 @@ impl Client {
             notebook_id,
             template_block()
         ]);
-        match self.rpc(rpc::ADD_SOURCE, params, &format!("/notebook/{notebook_id}")) {
-            Ok(value) => Source::parse_unknown(&value),
-            Err(error) if !error.may_have_committed() => Err(error),
-            Err(error) => Err(Error::Unresolved(format!(
-                "text source create may have committed but cannot be identified safely: {error}; inspect the NotebookLM source list before retrying"
-            ))),
-        }
+        self.rpc(rpc::ADD_SOURCE, params, &format!("/notebook/{notebook_id}"))
+            .and_then(parse_created_source)
+            .map_err(source_create_error)
     }
 
     pub fn add_url_source(
@@ -174,7 +171,7 @@ impl Client {
     ) -> Result<Source> {
         let normalized_url = validated_source_url(url)?;
         let params = url_source_params(notebook_id, url)?;
-        let source = self.add_source_with_recovery(
+        let source = self.add_source_with_baseline(
             notebook_id,
             |source| {
                 source
@@ -212,7 +209,7 @@ impl Client {
             ));
         }
         let params = drive_source_params(notebook_id, file_id, title, mime_type);
-        let source = self.add_source_with_recovery(
+        let source = self.add_source_with_baseline(
             notebook_id,
             |source| source.drive_document_id.as_deref() == Some(file_id),
             || self.rpc(rpc::ADD_SOURCE, params, &format!("/notebook/{notebook_id}")),
@@ -341,13 +338,13 @@ impl Client {
         )
     }
 
-    fn add_source_with_recovery(
+    fn add_source_with_baseline(
         &self,
         notebook_id: &str,
         matches: impl Fn(&Source) -> bool,
         create: impl FnOnce() -> Result<Value>,
     ) -> Result<Source> {
-        create_with_recovery(|| self.list_sources(notebook_id), matches, create)
+        create_source_with_baseline(|| self.list_sources(notebook_id), matches, create)
     }
 
     fn honor_requested_title(
@@ -544,61 +541,73 @@ fn refresh_source_params(source_id: &str) -> Value {
     json!([null, [source_id], [2]])
 }
 
-/// Creates a source and, when the response is ambiguous, identifies it as the
-/// one new matching source that appeared since the pre-create baseline.
-fn create_with_recovery(
+fn parse_created_source(value: Value) -> Result<Source> {
+    let source = Source::parse_unknown(&value)?;
+    if source.id.trim().is_empty() {
+        return Err(Error::drift("source create response", "source ID is blank"));
+    }
+    Ok(source)
+}
+
+fn source_create_error(error: Error) -> Error {
+    if error.may_have_committed() && !matches!(error, Error::Unresolved(_)) {
+        return Error::Unresolved(format!("the new source needs verification: {error}"));
+    }
+    error
+}
+
+/// Checks the create response against the list read before the write.
+fn create_source_with_baseline(
     list_sources: impl Fn() -> Result<Vec<Source>>,
     matches: impl Fn(&Source) -> bool,
     create: impl FnOnce() -> Result<Value>,
 ) -> Result<Source> {
-    let baseline = list_sources()
+    let baseline: Option<HashSet<String>> = list_sources()
         .ok()
         .map(|sources| sources.into_iter().map(|source| source.id).collect());
-    let created = create();
-    if let Ok(value) = &created
-        && let Ok(source) = Source::parse_unknown(value)
-        && baseline
-            .as_ref()
-            .is_none_or(|ids: &std::collections::HashSet<String>| !ids.contains(&source.id))
-    {
-        return Ok(source);
-    }
-    if let Err(error) = &created
-        && !error.may_have_committed()
-    {
-        return created.and_then(|value| Source::parse_unknown(&value));
-    }
-    let Some(baseline) = baseline else {
-        return Err(Error::Unresolved(
-            "source create may have committed, but the pre-create baseline was unavailable; inspect the NotebookLM source list before retrying".into(),
-        ));
-    };
-    let candidates = list_sources()
-        .map_err(|error| {
-            Error::Unresolved(format!(
-                "source create may have committed, but the recovery probe failed: {error}; inspect the NotebookLM source list before retrying"
-            ))
-        })?
-        .into_iter()
-        .filter(|source| !baseline.contains(&source.id) && matches(source))
-        .collect::<Vec<_>>();
-    match candidates.as_slice() {
-        [source] => Ok(source.clone()),
-        [] => {
-            let source = created.and_then(|value| Source::parse_unknown(&value))?;
-            if baseline.contains(&source.id) {
+    create()
+        .and_then(parse_created_source)
+        .map_err(source_create_error)
+        .and_then(|source| {
+            if baseline
+                .as_ref()
+                .is_some_and(|ids| ids.contains(&source.id))
+            {
                 return Err(Error::Unresolved(format!(
-                    "source create answered with existing source {} and no new matching source appeared; inspect the NotebookLM source list before retrying",
+                    "source create returned an existing source ID {}",
                     source.id
                 )));
             }
             Ok(source)
+        })
+        .map_err(|error| with_source_candidate(error, baseline.as_ref(), list_sources, matches))
+}
+
+fn with_source_candidate(
+    error: Error,
+    baseline: Option<&HashSet<String>>,
+    list_sources: impl FnOnce() -> Result<Vec<Source>>,
+    matches: impl Fn(&Source) -> bool,
+) -> Error {
+    let Error::Unresolved(message) = error else {
+        return error;
+    };
+    if let Some(baseline) = baseline
+        && let Ok(sources) = list_sources()
+    {
+        let mut candidates = sources.into_iter().filter(|source| {
+            !source.id.trim().is_empty() && !baseline.contains(&source.id) && matches(source)
+        });
+        if let Some(candidate) = candidates.next()
+            && candidates.next().is_none()
+        {
+            return Error::Unresolved(format!(
+                "{message}; possible source ID {} needs verification",
+                candidate.id
+            ));
         }
-        _ => Err(Error::Unresolved(format!(
-            "source create may have committed ambiguously: recovery found {} new matching sources; inspect the NotebookLM source list before retrying",
-            candidates.len()
-        ))),
     }
+    Error::Unresolved(message)
 }
 
 #[cfg(test)]
@@ -635,10 +644,10 @@ mod tests {
     }
 
     #[test]
-    fn create_recovery_never_adopts_existing_or_rejected_sources() {
+    fn source_create_requires_a_confirmed_id() {
         let recover = |before: Vec<Source>, after: Vec<Source>, result: Result<Value>| {
             let listings = std::cell::RefCell::new(vec![after, before]);
-            create_with_recovery(
+            create_source_with_baseline(
                 || Ok(listings.borrow_mut().pop().unwrap_or_default()),
                 |source| source.url.as_deref() == Some("https://example.test/article"),
                 || result,
@@ -659,14 +668,33 @@ mod tests {
             ),
             Err(Error::Refused(_))
         ));
-        // A genuinely unclear outcome still recovers the single new match.
-        let recovered = recover(
-            old(),
-            vec![web_source("source_old"), web_source("source_new")],
+        // A matching new source helps the caller inspect a missing receipt.
+        assert!(matches!(
+            recover(
+                old(),
+                vec![web_source("source_old"), web_source("source_new")],
+                Err(Error::Timeout("slow".into())),
+            ),
+            Err(Error::Unresolved(message)) if message.contains("possible source ID source_new")
+        ));
+        for outcome in [
             Err(Error::Timeout("slow".into())),
-        )
-        .expect("recovered");
-        assert_eq!(recovered.id, "source_new");
+            Ok(json!([])),
+            Ok(created("  ")),
+        ] {
+            assert!(matches!(
+                recover(old(), old(), outcome),
+                Err(Error::Unresolved(_))
+            ));
+        }
+        assert!(matches!(
+            recover(
+                old(),
+                vec![web_source("source_a"), web_source("source_b")],
+                Err(Error::Timeout("slow".into())),
+            ),
+            Err(Error::Unresolved(message)) if !message.contains("possible source ID")
+        ));
         assert_eq!(
             recover(old(), old(), Ok(created("source_123")))
                 .expect("new id")
@@ -676,7 +704,7 @@ mod tests {
         // An HTTP 400 is a rejection: the baseline listing is the only one.
         let listings = std::cell::Cell::new(0);
         let bad_request = Error::Transport(crate::error::test_support::http_status_error(400));
-        let rejected = create_with_recovery(
+        let rejected = create_source_with_baseline(
             || {
                 listings.set(listings.get() + 1);
                 Ok(vec![web_source("source_old"), web_source("source_new")])
@@ -688,7 +716,7 @@ mod tests {
         assert_eq!(listings.get(), 1);
         // So is a permission error frame.
         listings.set(0);
-        let denied = create_with_recovery(
+        let denied = create_source_with_baseline(
             || {
                 listings.set(listings.get() + 1);
                 Ok(vec![web_source("source_old"), web_source("source_new")])
@@ -704,6 +732,12 @@ mod tests {
         );
         assert!(matches!(denied, Err(Error::Authentication)));
         assert_eq!(listings.get(), 1);
+    }
+
+    #[test]
+    fn pasted_text_with_an_unreadable_create_response_needs_verification() {
+        let outcome = parse_created_source(json!([])).map_err(source_create_error);
+        assert!(matches!(outcome, Err(Error::Unresolved(_))));
     }
 
     #[test]
@@ -741,7 +775,7 @@ mod tests {
         assert_eq!(LEGACY_BASE_HOST, "notebooklm.google.com");
         assert!(BATCHEXECUTE_URL.starts_with(BASE_URL));
         assert!(QUERY_URL.starts_with(BASE_URL));
-        assert_eq!(DEFAULT_BL, "boq_labs-tailwind-frontend_20260802.02_p0");
+        assert_eq!(DEFAULT_BL, "boq_labs-tailwind-frontend_20261116.14_p0");
     }
 
     #[test]

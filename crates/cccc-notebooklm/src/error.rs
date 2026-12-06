@@ -15,7 +15,7 @@ pub enum Error {
     #[error("NotebookLM operation has an unresolved remote outcome: {0}")]
     Unresolved(String),
     #[error("NotebookLM transport failed: {0}")]
-    Transport(#[from] reqwest::Error),
+    Transport(#[source] reqwest::Error),
     #[error("NotebookLM RPC {rpc_id} failed: {message}")]
     Rpc { rpc_id: String, message: String },
     #[error("NotebookLM response schema changed at {context}: {message}")]
@@ -26,6 +26,13 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        // Provider URLs can carry a session ID or an upload token.
+        Self::Transport(error.without_url())
+    }
+}
 
 impl Error {
     pub(crate) fn drift(context: &'static str, message: impl Into<String>) -> Self {
@@ -110,6 +117,20 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::http_status_error;
     use super::*;
+
+    #[test]
+    fn transport_errors_keep_the_status_and_hide_provider_urls() {
+        let url = reqwest::Url::parse(
+            "https://notebook.google.com/_/fixture?f.sid=fixture&upload_id=fixture",
+        )
+        .expect("fixture URL");
+        let error = Error::from(http_status_error(503).with_url(url));
+        let message = error.to_string();
+        assert!(message.contains("503"), "{message}");
+        assert!(!message.contains("f.sid"), "{message}");
+        assert!(!message.contains("upload_id"), "{message}");
+        assert!(error.may_have_committed());
+    }
 
     #[test]
     fn http_client_errors_are_rejections_but_server_errors_are_not() {

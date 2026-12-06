@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -7,7 +8,10 @@ use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, COOKIE, ORIGIN, REFERER};
 use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
-use crate::{BASE_HOST, BASE_URL, Client, LEGACY_BASE_HOST, Source, rpc};
+use crate::{
+    BASE_HOST, BASE_URL, Client, LEGACY_BASE_HOST, Source, rpc, source_create_error,
+    with_source_candidate,
+};
 
 const UPLOAD_PATH: &str = "/upload/_/";
 const MAX_UPLOAD_BYTES: u64 = 200 * 1024 * 1024;
@@ -57,7 +61,7 @@ pub(crate) fn add_file(
         sources
             .into_iter()
             .map(|source| source.id)
-            .collect::<std::collections::HashSet<_>>()
+            .collect::<HashSet<_>>()
     });
     let source_id = register_file(client, notebook_id, filename, baseline.as_ref())?;
     let upload_url = start_upload(
@@ -67,12 +71,10 @@ pub(crate) fn add_file(
         metadata.len(),
         &source_id,
         &content_type,
-    )?;
-    finalize_upload(client, &upload_url, &path, metadata.len()).map_err(|error| {
-        Error::Unresolved(format!(
-            "file source {source_id} was registered, but byte upload did not complete: {error}; retrying the whole add may duplicate the source"
-        ))
-    })?;
+    )
+    .map_err(|error| incomplete_upload(&source_id, "starting the upload", error))?;
+    finalize_upload(client, &upload_url, &path, metadata.len())
+        .map_err(|error| incomplete_upload(&source_id, "sending or finalizing the bytes", error))?;
 
     let desired_title = title.map(str::trim).filter(|value| !value.is_empty());
     let title = if let Some(desired_title) = desired_title
@@ -99,7 +101,7 @@ fn register_file(
     client: &Client,
     notebook_id: &str,
     filename: &str,
-    baseline: Option<&std::collections::HashSet<String>>,
+    baseline: Option<&HashSet<String>>,
 ) -> Result<String> {
     let result = client.rpc(
         rpc::ADD_SOURCE_FILE,
@@ -111,63 +113,42 @@ fn register_file(
     })
 }
 
-/// Settles a file registration. An explicit rejection fails at once; an
-/// ambiguous outcome is identified as the one new source with this filename.
+/// Only the registration response can identify the source that receives bytes.
 fn settle_registration(
     result: Result<Value>,
     filename: &str,
-    baseline: Option<&std::collections::HashSet<String>>,
+    baseline: Option<&HashSet<String>>,
     list_sources: impl FnOnce() -> Result<Vec<Source>>,
 ) -> Result<String> {
-    let result = match result {
-        Err(error) if !error.may_have_committed() => return Err(error),
-        result => result,
-    };
-    if let Ok(value) = &result
-        && let Some(source_id) = extract_source_id(value, filename)
-        && baseline.is_none_or(|ids| !ids.contains(&source_id))
-    {
-        return Ok(source_id);
-    }
-    let Some(baseline) = baseline else {
-        return Err(Error::Unresolved(format!(
-            "file source {filename:?} may have registered, but the pre-create baseline was unavailable; inspect the source list before retrying"
-        )));
-    };
-    let candidates = list_sources()
-        .map_err(|error| {
-            Error::Unresolved(format!(
-                "file source {filename:?} may have registered, but the recovery probe failed: {error}"
-            ))
-        })?
-        .into_iter()
-        .filter(|source| {
-            !baseline.contains(&source.id) && source.title.as_deref() == Some(filename)
+    result
+        .and_then(|value| {
+            extract_source_id(&value, filename).ok_or_else(|| {
+                Error::drift(
+                    "file source registration",
+                    "response did not contain a trustworthy source ID",
+                )
+            })
         })
-        .collect::<Vec<_>>();
-    match candidates.as_slice() {
-        [source] => Ok(source.id.clone()),
-        [] => {
-            let source_id = result.and_then(|value| {
-                extract_source_id(&value, filename).ok_or_else(|| {
-                    Error::drift(
-                        "file source registration",
-                        "response did not contain a trustworthy source id",
-                    )
-                })
-            })?;
-            if baseline.contains(&source_id) {
+        .map_err(source_create_error)
+        .and_then(|source_id| {
+            if baseline.is_some_and(|ids| ids.contains(&source_id)) {
                 return Err(Error::Unresolved(format!(
-                    "file source {filename:?} registration answered with existing source {source_id} and no new matching source appeared; inspect the source list before retrying"
+                    "file registration returned an existing source ID {source_id}"
                 )));
             }
             Ok(source_id)
-        }
-        _ => Err(Error::Unresolved(format!(
-            "file source {filename:?} registration is ambiguous: {} new matching sources exist",
-            candidates.len()
-        ))),
-    }
+        })
+        .map_err(|error| {
+            with_source_candidate(error, baseline, list_sources, |source| {
+                source.title.as_deref() == Some(filename)
+            })
+        })
+}
+
+fn incomplete_upload(source_id: &str, stage: &str, error: Error) -> Error {
+    Error::Unresolved(format!(
+        "file source {source_id} was registered; {stage} failed: {error}"
+    ))
 }
 
 fn start_upload(
@@ -591,8 +572,8 @@ mod tests {
     }
 
     #[test]
-    fn registration_recovery_never_adopts_existing_or_rejected_sources() {
-        let baseline = std::collections::HashSet::from(["source_old".to_owned()]);
+    fn registration_requires_a_confirmed_id_before_uploading_bytes() {
+        let baseline = HashSet::from(["source_old".to_owned()]);
         let settle = |result: Result<Value>, visible: Vec<Source>| {
             settle_registration(result, "notes.md", Some(&baseline), || Ok(visible))
         };
@@ -609,15 +590,19 @@ mod tests {
             ),
             Err(Error::RateLimited(_))
         ));
-        // A genuinely unclear outcome still recovers the single new match.
-        assert_eq!(
+        assert!(matches!(
             settle(
                 Err(Error::Timeout("slow".into())),
                 vec![listed("source_old"), listed("source_new")]
-            )
-            .expect("recovered"),
-            "source_new"
-        );
+            ),
+            Err(Error::Unresolved(message)) if message.contains("possible source ID source_new")
+        ));
+        for outcome in [Err(Error::Timeout("slow".into())), Ok(json!([]))] {
+            assert!(matches!(
+                settle(outcome, Vec::new()),
+                Err(Error::Unresolved(_))
+            ));
+        }
         assert_eq!(
             settle(Ok(json!([["source_123"]])), Vec::new()).expect("trusted id"),
             "source_123"
@@ -650,5 +635,23 @@ mod tests {
             }),
             Err(Error::Transport(_))
         ));
+    }
+
+    #[test]
+    fn an_upload_failure_after_registration_keeps_the_id_and_hides_the_session_url() {
+        for stage in ["starting the upload", "sending or finalizing the bytes"] {
+            let session_url =
+                reqwest::Url::parse("https://notebook.google.com/upload/_/?upload_id=fixture")
+                    .expect("fixture URL");
+            let error = crate::error::test_support::http_status_error(403).with_url(session_url);
+            let error = incomplete_upload("source_123", stage, Error::from(error));
+            let Error::Unresolved(message) = error else {
+                panic!("an incomplete upload must retain the registration: {error}");
+            };
+            assert!(message.contains("source_123"), "{message}");
+            assert!(message.contains(stage), "{message}");
+            assert!(message.contains("403"), "{message}");
+            assert!(!message.contains("upload_id"), "{message}");
+        }
     }
 }
