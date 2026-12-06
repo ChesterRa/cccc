@@ -134,6 +134,16 @@ pub(super) fn launch_managed(
     );
     env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
     env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
+    let base_command = provider_cli::base_command(actor);
+    // The configured command and the environment given to the adapter still
+    // identify the receipt. Resolve only the actual program before MCP setup.
+    let preferred_executable = if super::super::actor_runtime::uses_acp_launch(actor) {
+        base_command.first().and_then(|program| {
+            cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, cwd)
+        })
+    } else {
+        None
+    };
     super::super::codex_mcp::configure_actor_cli(&mut env);
     let private_values = managed_private_values(actor, &env);
     let config = super::super::codex_voice_analyst::ActorLaunchConfig {
@@ -147,15 +157,20 @@ pub(super) fn launch_managed(
         command: if actor.runtime == ActorRuntime::Kimi {
             actor.command.clone()
         } else {
-            provider_cli::base_command(actor)
+            base_command
         },
         environment: env,
     };
     let launch_home = home.clone();
     let app = run_managed_launch(
         async move {
-            AnalystSession::launch_actor_with_diagnostics(&launch_home, config, &private_values)
-                .await
+            AnalystSession::launch_actor_with_diagnostics(
+                &launch_home,
+                config,
+                &private_values,
+                preferred_executable.as_deref(),
+            )
+            .await
         }
         .instrument(tracing::info_span!(
             "actor_runtime_start", group_id = %group.group_id, actor_id = %actor.id

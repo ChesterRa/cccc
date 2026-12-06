@@ -54,9 +54,10 @@ cccc actor add assistant --runtime claude
 工作组成员列表中第一个非内部智能体是“foreman”（领班，负责协调工作）。
 停用它不会自动把其他成员提升为领班。
 
-CCCC 启动这个 Claude Code 会话时会自动注入 CCCC MCP 配置，本例不需要单独执行
-`cccc setup`。其他 Runtime 可能需要额外设置，详见
-[受支持的 Runtime](../runtimes) 和 [`cccc setup`](/reference/cli#cccc-setup)。
+CCCC 每次启动智能体时都会自动配置 CCCC MCP，所以本例和
+[受支持的 Runtime](../runtimes) 里列出的其他 CLI Runtime 都不需要单独执行
+`cccc setup`。例外是 DeepSeek Harness：首次启动前要执行一次
+`cccc setup --runtime deepseek` 来安装。
 
 ## 第 4 步：启动智能体 {#第-4-步-启动-agent}
 

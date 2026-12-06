@@ -437,8 +437,14 @@ fn v3_native_command_intent_preserves_permissions_and_owns_transport() {
     assert_eq!(hermes.command, ["hermes", "acp"]);
     assert!(hermes.unrestricted);
     assert_eq!(
-        hermes_viewer(&hermes, "session-1"),
-        ["hermes", "--tui", "--yolo", "--resume", "session-1"]
+        hermes_viewer(&hermes, "/member/bin/hermes", "session-1"),
+        [
+            "/member/bin/hermes",
+            "--tui",
+            "--yolo",
+            "--resume",
+            "session-1"
+        ]
     );
     // Both clients must open the session in its own Hermes profile.
     for command in [
@@ -454,9 +460,9 @@ fn v3_native_command_intent_preserves_permissions_and_owns_transport() {
         assert_eq!(profiled.command, ["hermes", "--profile", "work", "acp"]);
         assert!(!profiled.unrestricted);
         assert_eq!(
-            hermes_viewer(&profiled, "session-1"),
+            hermes_viewer(&profiled, "/member/bin/hermes", "session-1"),
             [
-                "hermes",
+                "/member/bin/hermes",
                 "--profile",
                 "work",
                 "--tui",

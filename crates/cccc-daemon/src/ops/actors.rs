@@ -17,7 +17,6 @@ use crate::ops::{
     actor_delivery, actor_profile_runtime, actor_runtime, actor_secrets, runtime_session,
 };
 
-const WEB_MODEL_TARGETS_KEY: &str = "web_model_browser_targets";
 const WEB_MODEL_DELIVERY_PREFERENCES_KEY: &str = "web_model_delivery_preferences";
 const RUNTIME_STATES_KEY: &str = "runtime_states";
 
@@ -900,11 +899,7 @@ fn restart_after_failed_remove(
 }
 
 fn web_model_target<'a>(group: &'a GroupDoc, actor_id: &str) -> Option<&'a Value> {
-    group
-        .extra
-        .get(WEB_MODEL_TARGETS_KEY)
-        .and_then(Value::as_object)
-        .and_then(|targets| targets.get(actor_id))
+    cccc_core::actors::web_model_browser_target(group, actor_id)
 }
 
 fn web_model_delivery_preference<'a>(group: &'a GroupDoc, actor_id: &str) -> Option<&'a Value> {

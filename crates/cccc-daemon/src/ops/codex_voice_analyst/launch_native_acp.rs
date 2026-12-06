@@ -14,6 +14,7 @@ impl AnalystSession {
         viewer: bool,
     ) -> io::Result<Self> {
         let options = native_acp::options(runtime, &command)?;
+        let mut launch_command = options.command.clone();
         cccc_runtime::inherit_acp_login_environment(runtime, &mut env);
         let admission = nonempty_environment_values(&env);
         let private_values = match &actor {
@@ -23,6 +24,17 @@ impl AnalystSession {
             },
             None => acp::PrivateValues::DiagnosticsAndAdmission(admission),
         };
+        let preferred = actor
+            .as_ref()
+            .and_then(|actor| actor.preferred_executable.map(Path::to_path_buf))
+            .or_else(|| {
+                cccc_runtime::resolve_launch_executable(
+                    runtime,
+                    &launch_command[0],
+                    &env,
+                    &binding.root,
+                )
+            });
         let actor = actor.map(|actor| actor.ids);
         if runtime == ActorRuntime::Auggie {
             env.insert("AUGMENT_DISABLE_AUTO_UPDATE".into(), "1".into());
@@ -57,6 +69,18 @@ impl AnalystSession {
                 "CCCC executable is unavailable for ACP MCP binding",
             )
         })?;
+        // Use the same selected program for ancillary calls and the ACP spawn.
+        // This also resolves Windows shims before handing them to Command.
+        if let Some(executable) = preferred.or_else(|| {
+            cccc_runtime::resolve_launch_executable(
+                runtime,
+                &launch_command[0],
+                &env,
+                &binding.root,
+            )
+        }) {
+            launch_command[0] = executable.to_string_lossy().into_owned();
+        }
         let (group, actor_id, profile) =
             actor.map_or(("", "user", Some("full")), |(g, a)| (g, a, None));
         let mut mcp = acp_mcp_server(
@@ -83,23 +107,13 @@ impl AnalystSession {
             resume
         };
         let generation = uuid::Uuid::new_v4().simple().to_string();
-        let mut launch_command = options.command.clone();
-        if runtime == ActorRuntime::Qoder {
-            if launch_command[0] == "qoder"
-                && let Some(program) =
-                    cccc_runtime::qoder_executable(env.get("PATH").map(String::as_str))
-            {
-                launch_command[0] = program.to_string_lossy().into_owned();
-            }
-            if purpose == SessionPurpose::VoiceSecretary {
-                // Per-session task tools are the only MCP servers for this worker.
-                launch_command.push("--strict-mcp-config".into());
-            }
+        if runtime == ActorRuntime::Qoder && purpose == SessionPurpose::VoiceSecretary {
+            // Per-session task tools are the only MCP servers for this worker.
+            launch_command.push("--strict-mcp-config".into());
         }
         if runtime == ActorRuntime::Copilot {
             if purpose == SessionPurpose::VoiceSecretary {
-                let executable = cccc_runtime::resolve_command_executable(&launch_command, &env);
-                let mut catalog = cccc_runtime::background_tokio_command(&executable[0]);
+                let mut catalog = cccc_runtime::background_tokio_command(&launch_command[0]);
                 catalog
                     .args(["--no-auto-update", "mcp", "list", "--json"])
                     .current_dir(&binding.root)
@@ -137,10 +151,6 @@ impl AnalystSession {
             // identity, no provider credentials and no global config writes.
             launch_command.extend(super::super::runtime_mcp::copilot_mcp_args(&cccc, env));
         }
-        // Resolve npm .cmd/.bat shims using the same PATH/PATHEXT rules as
-        // runtime detection. std::process::Command handles batch-file quoting;
-        // the portable-pty cmd wrapper is not appropriate for this stdio path.
-        let launch_command = cccc_runtime::resolve_command_executable(&launch_command, &env);
         let (process, stdin, stdout) =
             process::spawn_piped_quiet(&launch_command, &binding.root, &env).map_err(|error| {
                 if runtime == ActorRuntime::Vibe && error.kind() == io::ErrorKind::NotFound {
@@ -190,7 +200,8 @@ impl AnalystSession {
             Err(error) => {
                 protocol.close().await;
                 process.stop()?;
-                let error = native_acp::setup_required(error, &launch_command, &env);
+                let error =
+                    native_acp::setup_required(error, &launch_command, &options.command[0], &env);
                 if native_acp::hermes_setup(&error).is_some()
                     || AcpAuthenticationRequired::from_io(&error).is_some()
                 {
@@ -232,7 +243,8 @@ impl AnalystSession {
             };
             protocol.set_prompt_receipt(receipt);
         }
-        let native_tui_command = viewer.then(|| native_acp::hermes_viewer(&options, &id));
+        let native_tui_command =
+            viewer.then(|| native_acp::hermes_viewer(&options, &launch_command[0], &id));
         Ok(Self {
             #[cfg(test)]
             binding,

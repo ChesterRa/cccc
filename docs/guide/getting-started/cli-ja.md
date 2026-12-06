@@ -58,10 +58,10 @@ cccc actor add assistant --runtime claude
 グループのメンバー一覧で最初の内部用ではないエージェントが「foreman」（調整役）です。
 そのエージェントを無効にしても、別のメンバーが自動的に foreman になることはありません。
 
-この Claude Code セッションでは、CCCC が起動時に CCCC MCP 連携を設定するため、
-別途 `cccc setup` を実行する必要はありません。他のランタイムでは設定が必要な場合があります。
-詳しくは[対応ランタイム](../runtimes)と
-[`cccc setup`](/reference/cli#cccc-setup)を参照してください。
+CCCC はエージェントを起動するたびに CCCC MCP 連携を設定するため、この例でも
+[対応ランタイム](../runtimes)に載っている他の CLI ランタイムでも、別途 `cccc setup`
+を実行する必要はありません。例外は DeepSeek Harness で、初回起動の前に
+`cccc setup --runtime deepseek` を一度実行してインストールします。
 
 ## ステップ 4: エージェントを起動
 

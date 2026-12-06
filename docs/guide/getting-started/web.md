@@ -25,20 +25,18 @@ The pencil beside the name edits the Group's name and description.
 
 ## 3. Add an Agent
 
+For a CLI Runtime other than DeepSeek Harness, first install its CLI on the
+machine running CCCC and complete its own sign-in or provider setup if required.
+
 For the first Agent, choose **Add Agent** in the middle of the new Group; for later
 ones, use the **+** in the Agent bar near the composer. Choose an installed Runtime
 (for example, Claude Code or Codex), set an agent ID and review the configuration.
 Add the Agent when ready. The first Group coordinator has the **foreman** role;
 additional Agents can work as peers.
 
-Complete the Runtime's own sign-in/setup if needed. To check its CCCC integration:
-
-```bash
-cccc setup --runtime claude
-```
-
-Use the corresponding Runtime name for other CLIs. Managed Claude Code, Codex,
-Grok Build and OpenCode sessions receive their scoped CCCC MCP entry at startup.
+For CLI Runtimes, CCCC sets up the Agent's CCCC MCP tools each time it starts the
+Agent, so no separate setup command is needed. DeepSeek Harness is the exception:
+run `cccc setup --runtime deepseek` once before its first start.
 
 ## 4. Start and communicate
 
@@ -91,9 +89,9 @@ remaining Agents. Return to **Messages** to read replies or continue the discuss
 **The page does not load:** check `cccc daemon status` and the terminal running
 CCCC. To use another Web port, run `CCCC_WEB_PORT=9000 cccc`.
 
-**An Agent does not start:** open its Runtime inspector, read the reported error,
-check that the CLI is installed and signed in, and run
-`cccc setup --runtime <name>` if the integration needs attention.
+**An Agent does not start:** open its Runtime inspector and read the reported
+error. Check that the CLI is installed and signed in on the CCCC host
+(`cccc doctor` shows which Runtime CLIs it finds), then start the Agent again.
 
 **The project is not listed:** create a Group or run `cccc attach .` in its
 project directory. Paths refer to the CCCC host, not the device displaying the

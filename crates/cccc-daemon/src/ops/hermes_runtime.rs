@@ -64,7 +64,15 @@ pub(super) fn prepare_member_start(
         command.to_vec()
     };
     let named = crate::ops::codex_voice_analyst::hermes_profile(&command).map_err(OpError::io)?;
-    let hermes = find_executable_in_env(&command[0], env, cwd).ok_or_else(cli_missing)?;
+    let resolve = |env: &BTreeMap<String, String>| {
+        cccc_runtime::resolve_launch_executable(ActorRuntime::Hermes, &command[0], env, cwd)
+    };
+    let preferred = resolve(env);
+    let mut env = env.clone();
+    crate::ops::codex_mcp::configure_actor_cli(&mut env);
+    let hermes = preferred
+        .or_else(|| resolve(&env))
+        .ok_or_else(cli_missing)?;
     let values = env
         .iter()
         .map(|(key, value)| (key.as_str(), value.clone()))
@@ -310,19 +318,6 @@ fn cli_missing() -> OpError {
         "hermes_cli_missing",
         "Hermes CLI is not installed or not in PATH",
     )
-}
-
-fn find_executable_in_env(
-    name: &str,
-    env: &BTreeMap<String, String>,
-    cwd: &Path,
-) -> Option<PathBuf> {
-    let inherited_path = std::env::var_os("PATH");
-    let search_path = env
-        .get("PATH")
-        .map(std::ffi::OsStr::new)
-        .or(inherited_path.as_deref());
-    cccc_core::runtime_mcp::find_program_in(name, search_path, cwd)
 }
 
 fn status(home: &HomeLayout) -> OpResult {

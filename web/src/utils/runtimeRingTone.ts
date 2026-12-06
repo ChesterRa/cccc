@@ -2,6 +2,7 @@ import type { Actor } from "../types";
 import { hasManagedRuntimeOutput } from "./headlessRuntimeSupport";
 import { getTerminalProgramReport } from "./terminalProgramStatus";
 import { UNOBSERVABLE_WORKING_STATE } from "./terminalWorkingState";
+import { webModelDeliveryAttention } from "./webModelDeliveryStatus";
 
 export type RuntimeRingTone = "stopped" | "idle" | "active" | "attention";
 
@@ -27,6 +28,7 @@ export function getRuntimeRingTone(
   if (item.actor.runtime_confirmation_required) return "attention";
   if (startupWaiting) return "attention";
   if (item.actor.runtime_confirmation_paused === true) return "attention";
+  if (webModelDeliveryAttention(item.actor, isRunning)) return "attention";
   const actorState = String(workingState || "")
     .trim()
     .toLowerCase();

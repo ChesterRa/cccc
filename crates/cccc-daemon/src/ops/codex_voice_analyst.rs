@@ -3,7 +3,7 @@ use cccc_core::HomeLayout;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
@@ -238,6 +238,7 @@ pub(crate) struct ActorLaunchConfig {
 struct AcpActorLaunch<'a> {
     ids: (&'a str, &'a str),
     diagnostic_values: &'a [String],
+    preferred_executable: Option<&'a Path>,
 }
 
 fn nonempty_environment_values(environment: &BTreeMap<String, String>) -> Vec<String> {

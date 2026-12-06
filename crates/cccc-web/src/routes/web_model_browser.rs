@@ -15,7 +15,7 @@ use crate::browser_surface::{
     conversation_target_matches, is_chatgpt_url, normalized_chatgpt_conversation_url,
 };
 
-pub(super) const TARGETS_KEY: &str = "web_model_browser_targets";
+pub(super) const TARGETS_KEY: &str = cccc_core::actors::WEB_MODEL_BROWSER_TARGETS_KEY;
 const DELIVERY_PREFERENCES_KEY: &str = "web_model_delivery_preferences";
 
 #[derive(Debug, Deserialize)]
@@ -470,20 +470,8 @@ async fn payload(state: &AppState, group_id: &str, actor_id: &str, inspect: bool
         .or_else(|| submission["observed"]["url"].as_str())
         .unwrap_or("");
     let last_error = target["last_error"].as_str().unwrap_or("");
-    let delivery_state = match internal_delivery_status {
-        "pending_new_chat_bind" => "pending_bind",
-        "submitting" | "deferred" | "legacy_recovery_submitting" => "submitting",
-        "submission_ambiguous"
-        | "submission_ambiguous_completion_pending"
-        | "completion_ambiguous"
-        | "legacy_submission_unverified"
-        | "ambiguous" => "ambiguous",
-        "draft_blocked" => "blocked",
-        "failed" | "completion_conflict" => "failed",
-        "submitted" => "submitted",
-        "bound" => "bound",
-        _ => "idle",
-    };
+    let delivery_state =
+        cccc_core::actors::web_model_browser_delivery_state(internal_delivery_status);
     let (target_state, target_label, target_reason) = if invalid_target {
         (
             "invalid",

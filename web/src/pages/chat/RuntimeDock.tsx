@@ -27,6 +27,7 @@ import {
   terminalProgramStatusLabelKey,
 } from "../../utils/terminalProgramStatus";
 import { UNOBSERVABLE_WORKING_STATE } from "../../utils/terminalWorkingState";
+import { webModelDeliveryAttention } from "../../utils/webModelDeliveryStatus";
 import type { LiveWorkCard } from "./liveWorkCards";
 import { RuntimeDockTicker } from "./RuntimeDockTicker";
 import { RuntimeDockAvatar } from "./RuntimeDockAvatar";
@@ -286,6 +287,8 @@ function RuntimeDockActorButtonView({
     }
     if (item.actor.runtime_confirmation_paused === true)
       return t(`actors:${confirmationKeys.paused}`);
+    const deliveryAttention = webModelDeliveryAttention(item.actor, isRunning);
+    if (deliveryAttention) return t(`chat:webModelDelivery.activity.${deliveryAttention}`);
     if (nativeStatusKey) {
       return t(nativeStatusKey.includes(":") ? nativeStatusKey : `actors:${nativeStatusKey}`);
     }

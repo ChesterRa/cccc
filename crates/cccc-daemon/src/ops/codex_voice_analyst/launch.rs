@@ -175,13 +175,14 @@ impl AnalystSession {
         config: ActorLaunchConfig,
     ) -> io::Result<Self> {
         let diagnostic_values = nonempty_environment_values(&config.environment);
-        Self::launch_actor_with_diagnostics(home, config, &diagnostic_values).await
+        Self::launch_actor_with_diagnostics(home, config, &diagnostic_values, None).await
     }
 
     pub(crate) async fn launch_actor_with_diagnostics(
         home: &HomeLayout,
         config: ActorLaunchConfig,
         diagnostic_values: &[String],
+        preferred_executable: Option<&Path>,
     ) -> io::Result<Self> {
         let binding = bind_workspace(&config.workdir)?;
         config
@@ -191,6 +192,7 @@ impl AnalystSession {
         let acp_actor = AcpActorLaunch {
             ids: (&config.group_id, &config.actor_id),
             diagnostic_values,
+            preferred_executable,
         };
         if config.runtime == ActorRuntime::Antigravity && config.runtime_mode == RuntimeMode::Acp {
             return Self::launch_antigravity(

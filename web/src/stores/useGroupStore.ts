@@ -697,6 +697,11 @@ export const useGroupStore = create<GroupState>((set, get) => ({
             u,
             "runtime_session_last_resume_error",
           );
+          // Reported for every running ChatGPT Web Model member; null clears it.
+          const hasWebModelDeliveryAttention = Object.prototype.hasOwnProperty.call(
+            u,
+            "web_model_delivery_attention",
+          );
           const previousReport = a.terminal_program_status;
           const incomingReport = u.terminal_program_status;
           // Only a list can confirm a different PTY or a still-running PTY without reports.
@@ -728,6 +733,9 @@ export const useGroupStore = create<GroupState>((set, get) => ({
             (hasRuntimeSessionLastResumeError &&
               (a.runtime_session_last_resume_error ?? null) !==
                 (u.runtime_session_last_resume_error ?? null)) ||
+            (hasWebModelDeliveryAttention &&
+              (a.web_model_delivery_attention ?? null) !==
+                (u.web_model_delivery_attention ?? null)) ||
             a.runtime_observation_error !== u.runtime_observation_error
           ) {
             changed = true;
@@ -752,6 +760,9 @@ export const useGroupStore = create<GroupState>((set, get) => ({
                 : {}),
               ...(hasRuntimeSessionLastResumeError
                 ? { runtime_session_last_resume_error: u.runtime_session_last_resume_error ?? null }
+                : {}),
+              ...(hasWebModelDeliveryAttention
+                ? { web_model_delivery_attention: u.web_model_delivery_attention ?? null }
                 : {}),
               web_model_queued_count:
                 isBrowserWebModelRuntime(a.runtime) &&

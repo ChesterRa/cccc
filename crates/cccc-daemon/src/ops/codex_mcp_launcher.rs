@@ -3,25 +3,23 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn configure_actor_cli(env: &mut BTreeMap<String, String>) -> Option<PathBuf> {
-    if crate::session_owner::is_owner()
-        && let Some(executable) = env
-            .get("CCCC_CLI")
-            .map(PathBuf::from)
-            .filter(|path| valid_public_launcher(path))
-    {
-        // New launches use the current controller's explicit tool path even
-        // while this owner still runs an older compatible build.
-        configure_actor_cli_path(env, &executable);
-        return Some(executable);
-    }
-    let executable = resolve_cccc_executable()?;
-    configure_actor_cli_path(env, &executable);
+    let executable = set_actor_cli(env)?;
+    prepend_executable_dir(env, &executable);
     Some(executable)
 }
 
-pub(super) fn configure_actor_cli_path(env: &mut BTreeMap<String, String>, executable: &Path) {
-    prepend_executable_dir(env, executable);
+pub(crate) fn set_actor_cli(env: &mut BTreeMap<String, String>) -> Option<PathBuf> {
+    // The owner uses the current controller's explicit tool path when present.
+    let executable = if crate::session_owner::is_owner() {
+        env.get("CCCC_CLI")
+            .map(PathBuf::from)
+            .filter(|path| valid_public_launcher(path))
+            .or_else(resolve_cccc_executable)
+    } else {
+        resolve_cccc_executable()
+    }?;
     env.insert("CCCC_CLI".into(), executable.to_string_lossy().into_owned());
+    Some(executable)
 }
 
 pub(crate) fn resolve_cccc_executable() -> Option<PathBuf> {

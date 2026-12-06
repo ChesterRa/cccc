@@ -1,5 +1,5 @@
 use super::windows::{runs_cmd_in_prefixed_directory, wrap_resolved_command};
-use super::{prepare_pty_command_for, resolve_executable};
+use super::{prepare_pty_command_for, resolve_executable, resolve_in_environment};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -16,7 +16,8 @@ fn windows_resolution_skips_extensionless_shim_and_follows_pathext_order() {
             "claude",
             Some(&temp.path().display().to_string()),
             true,
-            Some(".CMD;.EXE")
+            Some(".CMD;.EXE"),
+            None,
         ),
         Some(temp.path().join("claude.cmd"))
     );
@@ -26,7 +27,8 @@ fn windows_resolution_skips_extensionless_shim_and_follows_pathext_order() {
             "claude",
             Some(&temp.path().display().to_string()),
             true,
-            Some(".CMD;.EXE")
+            Some(".CMD;.EXE"),
+            None,
         ),
         Some(temp.path().join("claude.exe"))
     );
@@ -42,9 +44,32 @@ fn windows_resolution_does_not_restore_extensions_excluded_by_pathext() {
             "tool",
             Some(&temp.path().display().to_string()),
             true,
-            Some(".CMD")
+            Some(".CMD"),
+            None,
         ),
         None
+    );
+}
+
+#[test]
+fn launch_lookup_uses_relative_windows_path_and_pathext_from_the_member() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let workspace = temp.path().join("workspace");
+    let bin = workspace.join("bin");
+    fs::create_dir_all(&bin).expect("member PATH directory");
+    fs::write(bin.join("actor.exe"), "wrong extension").expect("exe fixture");
+    fs::write(bin.join("actor.cmd"), "@echo off").expect("cmd fixture");
+    fs::write(temp.path().join("actor.exe"), "wrong directory").expect("host executable");
+    let env = BTreeMap::from([
+        ("PATH".into(), temp.path().display().to_string()),
+        ("Path".into(), "bin".into()),
+        ("PATHEXT".into(), ".EXE".into()),
+        ("pathext".into(), ".CMD".into()),
+    ]);
+
+    assert_eq!(
+        resolve_in_environment("actor", &env, true, Some(&workspace)),
+        Some(bin.join("actor.cmd"))
     );
 }
 

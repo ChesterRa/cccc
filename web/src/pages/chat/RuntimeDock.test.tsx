@@ -207,6 +207,30 @@ it("names a closed confirmation only when the daemon reports the pause", async (
   expect(host.querySelector('button[data-tone="attention"]')).not.toBeNull();
 });
 
+it("shows a running Web Model member whose delivery waits for the user", async () => {
+  const webModel = {
+    runtime: "web_model",
+    runner: "headless" as const,
+    runtime_state_source: undefined,
+    effective_working_state: "idle",
+  };
+  for (const state of ["ambiguous", "blocked", "failed"] as const) {
+    await render({ ...webModel, web_model_delivery_attention: state });
+    expect(host.textContent).toContain(`chat:webModelDelivery.activity.${state}`);
+    expect(host.querySelector('button[data-tone="attention"]')).not.toBeNull();
+  }
+  // Cleared, stopped, or another runtime carrying the field: no delivery state.
+  for (const overrides of [
+    { ...webModel, web_model_delivery_attention: null },
+    { ...webModel, running: false, web_model_delivery_attention: "ambiguous" as const },
+    { runtime: "chatgpt_dots", web_model_delivery_attention: "ambiguous" as const },
+  ]) {
+    await render(overrides);
+    expect(host.textContent).not.toContain("chat:webModelDelivery.activity");
+    expect(host.querySelector('button[data-tone="attention"]')).toBeNull();
+  }
+});
+
 it("moves the ring only while work is in progress", async () => {
   for (const state of ["working", "idle", "stuck", "stopped", "working"] as const) {
     await render({ effective_working_state: state, running: state !== "stopped" });

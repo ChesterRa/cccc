@@ -439,7 +439,13 @@ export type Actor = {
   web_model_queued_after_event_id?: string;
   web_model_queued_latest_event_id?: string;
   web_model_queued_latest_ts?: string;
+  /** A ChatGPT Web Model member's browser delivery waits for the user: a batch may be unsent
+   *  (`ambiguous`), an unsent draft holds the queue (`blocked`) or delivery failed. `null`
+   *  clears an earlier value; absent when the update does not report it. */
+  web_model_delivery_attention?: WebModelDeliveryAttention | null;
 };
+
+export type WebModelDeliveryAttention = "ambiguous" | "blocked" | "failed";
 
 export type ActorProfile = {
   id: string;

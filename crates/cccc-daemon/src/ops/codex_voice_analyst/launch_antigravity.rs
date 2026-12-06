@@ -15,7 +15,6 @@ impl AnalystSession {
             || nonempty_environment_values(&env),
             |actor| actor.diagnostic_values.to_vec(),
         );
-        let actor = actor.map(|actor| actor.ids);
         // Empty is the persisted use-default sentinel; options() has checked the program.
         let program = command.first().cloned().unwrap_or_else(|| {
             cccc_runtime::default_command(ActorRuntime::Antigravity)
@@ -23,12 +22,22 @@ impl AnalystSession {
                 .next()
                 .unwrap_or_else(|| "agy".into())
         });
-        let command_line = crate::antigravity_acp_setup::launch(&program, options.unrestricted);
+        let mut launch_command =
+            crate::antigravity_acp_setup::launch(&program, options.unrestricted);
         let data_dir = crate::antigravity_acp_setup::data_dir(&binding.root, &env);
-        // Resolved on the profile's PATH, as the readiness check does, before CCCC's directory
-        // is put first: the agy the profile finds keeps precedence. A bare `agy` found only in
-        // CCCC's directory still starts there although readiness reports it missing.
-        let launch_command = cccc_runtime::resolve_command_executable(&command_line, &env);
+        let resolve = |env: &BTreeMap<String, String>| {
+            cccc_runtime::resolve_launch_executable(
+                ActorRuntime::Antigravity,
+                &program,
+                env,
+                &binding.root,
+            )
+        };
+        let preferred = actor
+            .as_ref()
+            .and_then(|actor| actor.preferred_executable.map(Path::to_path_buf))
+            .or_else(|| resolve(&env));
+        let actor = actor.map(|actor| actor.ids);
         let cccc = super::super::codex_mcp::configure_actor_cli(&mut env);
         #[cfg(test)]
         let cccc = cccc.or_else(|| env.remove("AGY_FIXTURE_CLI").map(std::path::PathBuf::from));
@@ -38,6 +47,9 @@ impl AnalystSession {
                 "CCCC executable is unavailable for Antigravity MCP binding",
             )
         })?;
+        if let Some(executable) = preferred.or_else(|| resolve(&env)) {
+            launch_command[0] = executable.to_string_lossy().into_owned();
+        }
         let (group_id, actor_id, profile) = actor
             .map_or(("", "user", Some("full")), |(group, actor)| {
                 (group, actor, None)

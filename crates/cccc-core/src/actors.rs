@@ -10,7 +10,8 @@ const RESERVED: &[&str] = &[
 ];
 const WEB_MODEL_DELIVERY_PREFERENCES_KEY: &str = "web_model_delivery_preferences";
 const RUNTIME_STATES_KEY: &str = "runtime_states";
-const WEB_MODEL_BROWSER_TARGETS_KEY: &str = "web_model_browser_targets";
+/// Group extra key holding each ChatGPT Web Model member's browser target.
+pub const WEB_MODEL_BROWSER_TARGETS_KEY: &str = "web_model_browser_targets";
 
 /// Existing recipient selector used when a cross-group caller omits `to`.
 pub const CROSS_GROUP_FOREMAN_RECIPIENT: &str = "@foreman";
@@ -346,6 +347,43 @@ pub fn retire_web_model_browser_target(
         .as_object_mut()
         .ok_or_else(|| io::Error::other("web_model_browser_targets must be an object"))?;
     Ok(targets.remove(actor_id))
+}
+
+/// The browser target saved for one ChatGPT Web Model member, as stored.
+#[must_use]
+pub fn web_model_browser_target<'a>(group: &'a GroupDoc, actor_id: &str) -> Option<&'a Value> {
+    group
+        .extra
+        .get(WEB_MODEL_BROWSER_TARGETS_KEY)
+        .and_then(Value::as_object)
+        .and_then(|targets| targets.get(actor_id))
+}
+
+/// A saved browser target belongs to the member's current conversation binding
+/// unless both the binding revision and the conversation URL changed after it
+/// was written; a target from an earlier binding says nothing about this one.
+#[must_use]
+pub fn web_model_target_matches_binding(target: &Value, binding: &Value) -> bool {
+    target["binding_revision"] == binding["revision"] || target["url"] == binding["url"]
+}
+
+/// The delivery state shown for a browser target's internal delivery status.
+#[must_use]
+pub fn web_model_browser_delivery_state(internal_status: &str) -> &'static str {
+    match internal_status {
+        "pending_new_chat_bind" => "pending_bind",
+        "submitting" | "deferred" | "legacy_recovery_submitting" => "submitting",
+        "submission_ambiguous"
+        | "submission_ambiguous_completion_pending"
+        | "completion_ambiguous"
+        | "legacy_submission_unverified"
+        | "ambiguous" => "ambiguous",
+        "draft_blocked" => "blocked",
+        "failed" | "completion_conflict" => "failed",
+        "submitted" => "submitted",
+        "bound" => "bound",
+        _ => "idle",
+    }
 }
 
 pub fn resolve_recipients(group: &GroupDoc, tokens: &[String]) -> io::Result<Vec<String>> {

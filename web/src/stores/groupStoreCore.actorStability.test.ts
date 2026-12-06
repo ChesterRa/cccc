@@ -53,6 +53,32 @@ describe("actor refresh stability", () => {
     expect(reuseEqualActors(refreshed, previous)).toBe(previous);
   });
 
+  it("keeps a delivery state that changed while the member list was being read", () => {
+    const member = (attention: Actor["web_model_delivery_attention"]): Actor => ({
+      id: "chatgpt",
+      role: "peer",
+      runtime: "web_model",
+      running: true,
+      created_at: "2026-12-06T04:00:00Z",
+      web_model_delivery_attention: attention,
+    });
+    const atReadStart = [member("ambiguous")];
+    // actor.activity cleared it during the read; the list still says ambiguous.
+    const current = [member(null)];
+    const staleList = [member("ambiguous")];
+    expect(reuseEqualActors(staleList, current, atReadStart)).toBe(current);
+    // Unchanged during the read: the list is the newer observation.
+    expect(
+      reuseEqualActors([member("blocked")], atReadStart, atReadStart)[0]
+        .web_model_delivery_attention,
+    ).toBe("blocked");
+    // A recreated member does not inherit the earlier member's state.
+    const recreated = [{ ...member("failed"), created_at: "2026-12-06T05:00:00Z" }];
+    expect(reuseEqualActors(recreated, current, atReadStart)[0].web_model_delivery_attention).toBe(
+      "failed",
+    );
+  });
+
   it("preserves array identity when readonly refresh only reuses existing unread counts", () => {
     const previous: Actor[] = [
       {

@@ -52,14 +52,13 @@ impl std::error::Error for SetupAdvertised {}
 pub(crate) struct HermesSetup {
     pub(crate) command: Vec<String>,
     pub(crate) environment: BTreeMap<String, String>,
+    configured_program: String,
     detail: String,
 }
 
 impl fmt::Debug for HermesSetup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HermesSetup")
-            .field("command", &self.command)
-            .finish_non_exhaustive()
+        f.debug_struct("HermesSetup").finish_non_exhaustive()
     }
 }
 
@@ -67,9 +66,10 @@ impl fmt::Display for HermesSetup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "Hermes has no provider set up for this profile yet ({}). Run `{}` in a terminal to set it up, then start the agent again.",
+            "Hermes has no provider set up for this profile yet ({}). Run `{} {}` in a terminal with the same runtime environment, then start the agent again.",
             self.detail,
-            self.command.join(" ")
+            self.configured_program,
+            self.command[1..].join(" ")
         )
     }
 }
@@ -81,6 +81,7 @@ impl std::error::Error for HermesSetup {}
 pub(super) fn setup_required(
     error: io::Error,
     command: &[String],
+    configured_program: &str,
     environment: &BTreeMap<String, String>,
 ) -> io::Error {
     let Some(advertised) = error
@@ -94,6 +95,7 @@ pub(super) fn setup_required(
     let setup = HermesSetup {
         command,
         environment: environment.clone(),
+        configured_program: configured_program.to_owned(),
         detail: advertised.detail.clone(),
     };
     io::Error::new(error.kind(), setup)
@@ -106,8 +108,8 @@ pub(crate) fn hermes_setup(error: &io::Error) -> Option<&HermesSetup> {
 /// Hermes's own terminal attached to the member's ACP session. It shows and
 /// accepts turns in that session; the only input CCCC writes to it is the
 /// Ctrl+C of a stop.
-pub(super) fn hermes_viewer(options: &Options, session_id: &str) -> Vec<String> {
-    let mut command = vec![options.command[0].clone()];
+pub(super) fn hermes_viewer(options: &Options, executable: &str, session_id: &str) -> Vec<String> {
+    let mut command = vec![executable.to_owned()];
     if let Some(profile) = &options.profile {
         command.extend(["--profile".into(), profile.clone()]);
     }
@@ -830,18 +832,28 @@ mod tests {
         let refused = io::Error::other(SetupAdvertised {
             detail: "storage_unavailable".into(),
         });
-        let environment = BTreeMap::from([("HERMES_HOME".to_owned(), "/profile".to_owned())]);
-        let command = ["hermes".to_owned(), "acp".to_owned()];
-        let error = setup_required(refused, &command, &environment);
+        let environment = BTreeMap::from([
+            ("HERMES_HOME".to_owned(), "/profile".to_owned()),
+            ("PATH".to_owned(), "/fixture/bin".to_owned()),
+        ]);
+        let command = ["/fixture/bin/hermes".to_owned(), "acp".to_owned()];
+        let error = setup_required(refused, &command, "hermes", &environment);
         let setup = hermes_setup(&error).expect("setup to run");
-        assert_eq!(setup.command, ["hermes", "acp", "--setup"]);
+        assert_eq!(setup.command, ["/fixture/bin/hermes", "acp", "--setup"]);
         assert_eq!(setup.environment, environment);
         assert!(!format!("{setup:?}").contains("/profile"));
+        assert!(!format!("{setup:?}").contains("/fixture/bin"));
+        assert!(!error.to_string().contains("/fixture/bin"));
         assert!(
             error.to_string().contains("`hermes acp --setup`"),
             "{error}"
         );
-        let other = setup_required(io::Error::other("unrelated"), &command, &environment);
+        let other = setup_required(
+            io::Error::other("unrelated"),
+            &command,
+            "hermes",
+            &environment,
+        );
         assert!(hermes_setup(&other).is_none());
     }
 

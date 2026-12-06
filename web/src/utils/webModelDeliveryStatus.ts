@@ -1,4 +1,10 @@
-import type { LedgerEvent, WebModelDeliveryStatusPayload } from "../types";
+import {
+  isBrowserWebModelRuntime,
+  type Actor,
+  type LedgerEvent,
+  type WebModelDeliveryAttention,
+  type WebModelDeliveryStatusPayload,
+} from "../types";
 
 export type WebModelDeliveryState =
   | "submitting"
@@ -159,4 +165,16 @@ export function buildWebModelDeliveryStatusByEventId(
     }
   }
   return statuses;
+}
+
+/** What a running ChatGPT Web Model member's browser delivery needs from the user, if anything:
+ *  the same state its runtime panel shows. The Agent bar tile, its label and the Agent tab read
+ *  this one rule. */
+export function webModelDeliveryAttention(
+  actor: Actor,
+  isRunning: boolean,
+): WebModelDeliveryAttention | null {
+  if (!isRunning || !isBrowserWebModelRuntime(actor.runtime)) return null;
+  const value = actor.web_model_delivery_attention;
+  return value === "ambiguous" || value === "blocked" || value === "failed" ? value : null;
 }

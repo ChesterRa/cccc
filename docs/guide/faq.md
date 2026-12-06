@@ -260,10 +260,9 @@ cccc actor add my-agent --runtime custom --command "my-custom-cli"
 
 ### Agent won't start?
 
-1. Check the terminal tab for error messages
-2. Verify MCP is configured: `cccc setup --runtime <name>`
-3. Ensure the CLI is installed and in PATH
-4. Try: `cccc actor restart <actor_id>`
+1. Open the agent's Runtime inspector in the Web and read the reported error
+2. Ensure the CLI is installed on the CCCC host, in PATH and signed in (`cccc doctor` shows which runtime CLIs it finds)
+3. Try: `cccc actor restart <actor_id>`
 
 ## Messaging
 
@@ -387,9 +386,12 @@ cccc web --port 9000
 ### MCP not working
 
 ```bash
-cccc setup --runtime <name>  # Re-run setup
-cccc doctor                  # Check configuration
+cccc actor restart <actor_id>  # Each start sets up CCCC's MCP connection again
+cccc doctor                    # Check the installation and which runtime CLIs it finds
 ```
+
+Restarting sets up MCP again for the built-in CLI runtimes. A `custom` command
+needs the configuration that `cccc setup --runtime custom` prints.
 
 ### Web UI not loading
 

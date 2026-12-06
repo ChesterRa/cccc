@@ -4768,6 +4768,19 @@ considered when evaluating the observation; reads do not start work. The `actor`
 returned by `actor_update`, `actor_start`, `actor_stop`, `actor_restart` and
 `actor_new_session` carries the same projection.
 
+Rows for a ChatGPT Web Model (`web_model`) Actor include
+`web_model_delivery_attention: "ambiguous" | "blocked" | "failed" | null`, what its
+browser delivery waits for from the user: a batch may be unsent in the
+conversation and delivery is paused until the user checks it (`ambiguous`), an
+unsent draft in the conversation holds the queue (`blocked`), or delivery failed
+(`failed`). It is the delivery state the Web Model runtime panel shows for the
+browser target, counted only when that target was written for the Actor's current
+conversation binding (its binding revision or URL still matches); without a
+binding it is `null`. It is a read-only projection: it MUST NOT change delivery,
+retries or the effective working state, and reads MUST NOT start work. Running
+Actors' `actor.activity` snapshots carry the same field, so a change of this value
+alone publishes an ordinary activity event.
+
 Each row's `effective_scope` is the `group_show.effective_scope` projection
 evaluated for that row's Actor rather than the caller, with the same shape and
 `{}` when unavailable. For a running managed owner, `path` is its immutable
@@ -4817,7 +4830,9 @@ keeps the current report while the program continues running.
 If only the terminal reports changed, `actor.activity.data` includes
 `terminal_program_only: true`. Clients MUST apply only the terminal report
 projection from such an event. Ordinary activity changes keep their existing
-working-state projection.
+working-state projection. A changed `web_model_delivery_attention` makes the
+event ordinary; in an ordinary event, `null` clears an earlier value and an
+absent field leaves it unchanged.
 
 This field is for displaying the program's own report. It includes no program
 text, task IDs, or progress. It MUST NOT change the effective working state,
@@ -5059,6 +5074,14 @@ Notes:
 - Optional official ACP Actors have no native TUI. The daemon retains ordinary ledger delivery in FIFO order while a prompt is active, admits it on live same-session provider activity or the prompt response, and projects normalized progress/completion through the existing headless journal. Replay or foreign-session events MUST NOT admit work. Permission requests are interactive unless the effective command selects unrestricted policy; user controls MUST bind the exact session generation and pending request, and grant at most one operation. Cancel/stop MUST retire pending permissions. Provider end_turn means a completed protocol turn, not proof that the task succeeded. An ACP prompt whose admission cannot be confirmed MUST settle its existing runtime.delivery claim as ambiguous and leave the automatic retry lane, including after session or daemon replacement. This MUST NOT be reported as accepted or downgraded to a retryable failure during worker shutdown. A failed prompt submission before confirmed admission MUST also expose a bounded, private-value-redacted diagnostic in the existing Actor control execution record, including numeric JSON-RPC code when available. It MUST NOT fabricate provider admission or a completed turn, expose arbitrary provider error data, or report user cancellation as provider rejection. An admitted failed turn MUST project headless.turn.failed with its normalized provider error, so existing journal/SSE consumers can distinguish incomplete work.
 - With session resume enabled, an Antigravity ACP Actor MUST attempt to load the original provider session ID from a receipt written by `agy acp` (`agy-acp`) when the receipt format, workspace, command fingerprint and effective Gemini data directory still match. Switching from an earlier CCCC-specific data directory to agy's default store selects a new session. A successful load records `agy-acp` against that ID. A failed load, or a failure to reapply session options after it, preserves the receipt and reports the provider's failure.
 - For linked actors (`profile_id` set), `actor_start` and `actor_restart` first resolve profile runtime config and profile secrets.
+- For a directly launched terminal, a member in optional native ACP mode, or a
+  Hermes member with a terminal viewer, CCCC looks for a bare program on the
+  member's effective `PATH` first. Relative search entries are resolved from the
+  member's working directory. If that search finds no program, the launch can
+  also find it beside CCCC. An explicit relative command names a file relative
+  to the member's working directory. CCCC prepares the child's MCP environment
+  separately.
+  Setup commands that invoke the same native CLI use the selected executable.
 - Saving Runtime configuration does not itself replace a running session. `actor_start` remains idempotent while a registered session is running. An unrelated failed native resume receipt MUST NOT turn Start into Restart or alter a healthy managed or native surface. Resume retry MUST match the resolved Runtime and receipt transport, and apply only when stopped or explicitly restarting; a registered Claude workspace-trust recovery is the explicit pending-start exception. A surviving attached terminal MUST NOT make a disconnected managed registration count as running; Start MUST retry its cleanup and report any failure before launching a replacement. Stop/restart MUST retire registered ownership by Group/Actor identity independently of the saved Runtime; restart MUST NOT start a second backend after a reported cleanup failure. Lifecycle status MUST follow registered sessions until explicit restart applies the saved configuration.
 - Message delivery and its transport record MUST also follow the registered running surface. Saving ACP mode on a live native PTY MUST preserve native delivery until explicit restart or the next start; a live managed session continues managed delivery after saving native mode. A registered Claude workspace-trust prompt MUST remain pending recovery rather than becoming a native task-input surface, including after a saved Runtime edit.
 - A running surface keeps the Runtime and submit settings it launched with until a launch replaces it; saved values apply from that launch. A delivery records its outcome on the transport that claimed it, even if the owner changes first. When the claiming PTY is gone and the saved configuration pulls, work it never wrote returns as `unsubmitted` on that transport for the next pull, and work it may have written is recorded `ambiguous`.

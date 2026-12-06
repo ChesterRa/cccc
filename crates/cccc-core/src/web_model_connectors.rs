@@ -333,6 +333,25 @@ pub fn binding_for_actor(
         .cloned()
 }
 
+/// A Web Model member's connector and its current conversation binding: the
+/// first connector for the member's provider, bound to this Group, member and
+/// generation.
+pub fn actor_binding<'a>(
+    connectors: &'a [Value],
+    group_id: &str,
+    actor: &cccc_contracts::Actor,
+) -> Option<(&'a Value, Value)> {
+    let provider = actor.runtime.web_model_provider()?;
+    let connector = connectors.iter().find(|c| c["provider"] == provider)?;
+    let binding = binding_for_actor(
+        connector,
+        group_id,
+        &actor.id,
+        &crate::actors::generation_identity(actor),
+    )?;
+    Some((connector, binding))
+}
+
 pub fn binding_for_session(connector: &Value, key: &str) -> Option<Value> {
     if connector["revoked"] == true {
         return None;

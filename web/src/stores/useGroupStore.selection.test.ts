@@ -112,6 +112,34 @@ describe("group selection", () => {
     expect(groupDoc?.running).toBeUndefined();
   });
 
+  it("follows a Web Model member's delivery attention until a report clears it", () => {
+    const base = {
+      id: "chatgpt",
+      running: true,
+      effective_working_state: "idle",
+      effective_working_updated_at: "2026-12-06T05:00:00Z",
+    };
+    useGroupStore.setState({
+      actors: [{ id: "chatgpt", role: "peer", runtime: "web_model", running: true }],
+    });
+    const store = useGroupStore.getState();
+    const attention = () => useGroupStore.getState().actors[0].web_model_delivery_attention;
+
+    store.updateActorActivity([{ ...base, web_model_delivery_attention: "ambiguous" }], "g_active");
+    expect(attention()).toBe("ambiguous");
+
+    // A terminal-only event carries no delivery state and must leave it alone.
+    store.updateActorActivity([{ id: "chatgpt" }], "g_active", true);
+    expect(attention()).toBe("ambiguous");
+
+    // An update that does not report the field keeps it as well.
+    store.updateActorActivity([{ ...base, idle_seconds: 5 }], "g_active");
+    expect(attention()).toBe("ambiguous");
+
+    store.updateActorActivity([{ ...base, web_model_delivery_attention: null }], "g_active");
+    expect(attention()).toBeNull();
+  });
+
   it("ignores actor activity delivered by the previous group after selection changes", () => {
     useGroupStore
       .getState()

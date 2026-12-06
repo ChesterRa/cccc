@@ -57,10 +57,10 @@ cccc actor add assistant --runtime claude
 The first non-internal agent in the Group's member list is the "foreman"
 (coordinator). Disabling that agent does not automatically promote another.
 
-CCCC injects the CCCC MCP integration when it starts this Claude Code session;
-no separate `cccc setup` step is needed for this example. Other runtimes may
-require setup. See [Supported Runtimes](../runtimes) and
-[`cccc setup`](/reference/cli#cccc-setup) for their integration requirements.
+CCCC sets up its MCP integration each time it starts an agent, so no separate
+`cccc setup` step is needed, for Claude Code or the other CLI runtimes listed in
+[Supported Runtimes](../runtimes). DeepSeek Harness is the exception: install it
+once with `cccc setup --runtime deepseek`.
 
 ## Step 4: Start the Agent
 

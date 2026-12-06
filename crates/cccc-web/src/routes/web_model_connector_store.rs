@@ -42,17 +42,9 @@ pub(super) fn for_actor(state: &AppState, group_id: &str, actor_id: &str) -> Opt
         .load(group_id)
         .ok()?;
     let actor = group.actors.iter().find(|actor| actor.id == actor_id)?;
-    let provider = actor.runtime.web_model_provider()?;
-    let connector = load(state)
-        .ok()?
-        .into_iter()
-        .find(|c| c["provider"] == provider)?;
-    let mut binding = web_model_connectors::binding_for_actor(
-        &connector,
-        group_id,
-        actor_id,
-        &cccc_core::actors::generation_identity(actor),
-    )?;
+    let connectors = load(state).ok()?;
+    let (connector, mut binding) =
+        web_model_connectors::actor_binding(&connectors, group_id, actor)?;
     binding["connector_id"] = connector["connector_id"].clone();
     binding["provider"] = connector["provider"].clone();
     Some(binding)

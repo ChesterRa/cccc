@@ -16,7 +16,7 @@ pub(super) fn target(state: &AppState, group_id: &str, actor_id: &str) -> Result
         .cloned()
         .unwrap_or_else(|| json!({}));
     if let Some(binding) = web_model_connector_store::for_actor(state, group_id, actor_id) {
-        if target["binding_revision"] != binding["revision"] && target["url"] != binding["url"] {
+        if !cccc_core::actors::web_model_target_matches_binding(&target, &binding) {
             target = json!({});
         }
         target["binding_revision"] = binding["revision"].clone();

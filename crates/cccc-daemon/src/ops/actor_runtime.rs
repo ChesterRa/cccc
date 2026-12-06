@@ -2,7 +2,7 @@ use crate::session_owner::runtime as cccc_runtime;
 use cccc_contracts::{Actor, ActorRuntime, RetiredRuntime, RunnerKind};
 use cccc_core::{GroupDoc, GroupStore, HomeLayout};
 use cccc_runtime::{LaunchSpec, SessionStatus};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::dispatch::OpError;
 use crate::ops::actor_profile_runtime;
@@ -11,6 +11,8 @@ mod attributed_reap;
 mod confirmation;
 mod environment;
 mod owner;
+#[cfg(all(test, unix))]
+mod path_selection_tests;
 mod persistence;
 mod reconcile;
 pub(crate) mod terminal_history;
@@ -261,10 +263,21 @@ fn external_lifecycle(kind: &str) -> Result<Option<SessionStatus>, OpError> {
     Ok(None)
 }
 
+pub(super) fn uses_acp_launch(actor: &Actor) -> bool {
+    actor.runtime.is_headless_acp(actor.runtime_mode) || actor.runtime == ActorRuntime::Hermes
+}
+
 fn start_local_headless(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<(), OpError> {
     let mut actor = environment::resolve_launch_actor(home, group, actor)?;
     let cwd = working_directory(group, &actor)?;
     let mut env = environment::launch_env(home, group, &actor);
+    if uses_acp_launch(&actor) {
+        // The owner still needs the current controller's CCCC executable.
+        // Keep the original provider search path until it selects the program.
+        super::codex_mcp::set_actor_cli(&mut env);
+    } else {
+        super::codex_mcp::configure_actor_cli(&mut env);
+    }
     if super::local_headless::uses_managed_provider_cli(&actor) {
         super::runtime_mcp::prepare(home, actor.runtime, &actor.command, &cwd, &mut env)?;
     }
@@ -341,6 +354,24 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
     };
     let cwd = working_directory(group, &actor)?;
     let mut env = environment::launch_env(home, group, &actor);
+    let preferred = command.first().and_then(|program| {
+        cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, &cwd)
+    });
+    super::codex_mcp::configure_actor_cli(&mut env);
+    if let Some(program) = command.first_mut() {
+        let executable = preferred.or_else(|| {
+            cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, &cwd)
+        });
+        if let Some(executable) = executable {
+            *program = executable.to_string_lossy().into_owned();
+        } else {
+            let path = Path::new(program);
+            if path.is_relative() && path.components().count() > 1 {
+                // Keep portable-pty from searching PATH again for a missing relative file.
+                *program = cwd.join(path).to_string_lossy().into_owned();
+            }
+        }
+    }
     super::runtime_mcp::prepare(home, actor.runtime, &command, &cwd, &mut env)?;
     super::runtime_mcp::inject_pty_arguments(actor.runtime, &mut command, &mut env)?;
     // Only the PTY registry reads these host-owned attribution fields. Managed
@@ -358,7 +389,6 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
     );
     let _start_permit = crate::runtime_start_gate::permit(home)
         .map_err(|message| OpError::new("runtime_shutting_down", message))?;
-    let command = cccc_runtime::resolve_command_executable(&command, &env);
     let history =
         terminal_history::config(home, &group.group_id, &actor.id).map_err(OpError::io)?;
     // Read before the launch: a change made while the runtime starts is then

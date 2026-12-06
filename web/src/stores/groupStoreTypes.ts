@@ -128,6 +128,7 @@ export interface GroupState {
       runtime_session_resume_eligible?: boolean | null;
       runtime_session_last_resume_error?: string | null;
       runtime_observation_error?: string;
+      web_model_delivery_attention?: Actor["web_model_delivery_attention"];
     }>,
     groupId: string,
     terminalProgramOnly?: boolean,

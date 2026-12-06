@@ -514,6 +514,33 @@ function mergeTerminalReports(
   });
 }
 
+// The daemon publishes a member's delivery state only when it changes. A list read that was
+// in flight when actor.activity changed it may carry the earlier value; keep the newer one.
+function mergeWebModelDeliveryAttention(
+  nextActors: Actor[],
+  previousActors: Actor[],
+  actorsAtReadStart: Actor[],
+): Actor[] {
+  const byId = new Map(previousActors.map((actor) => [actor.id, actor]));
+  const atReadStart = new Map(actorsAtReadStart.map((actor) => [actor.id, actor]));
+  return nextActors.map((actor) => {
+    const previous = byId.get(actor.id);
+    const started = atReadStart.get(actor.id);
+    if (
+      !previous ||
+      !started ||
+      previous.created_at !== actor.created_at ||
+      previous.generation !== actor.generation
+    )
+      return actor;
+    const current = previous.web_model_delivery_attention ?? null;
+    if (current === (started.web_model_delivery_attention ?? null)) return actor;
+    return (actor.web_model_delivery_attention ?? null) === current
+      ? actor
+      : { ...actor, web_model_delivery_attention: current };
+  });
+}
+
 export function reuseEqualActors(
   nextActors: Actor[],
   previousActors: Actor[],
@@ -523,9 +550,12 @@ export function reuseEqualActors(
   const reportsPresent =
     nextActors.some((actor) => actor.terminal_program_status) ||
     (actorsAtReadStart && previousActors.some((actor) => actor.terminal_program_status));
-  const merged = reportsPresent
+  const withReports = reportsPresent
     ? mergeTerminalReports(nextActors, previousActors, actorsAtReadStart)
     : nextActors;
+  const merged = actorsAtReadStart
+    ? mergeWebModelDeliveryAttention(withReports, previousActors, actorsAtReadStart)
+    : withReports;
   if (merged.length !== previousActors.length) return merged;
   for (let index = 0; index < merged.length; index += 1) {
     if (!actorShallowEqual(merged[index], previousActors[index])) return merged;
