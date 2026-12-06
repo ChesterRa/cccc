@@ -189,13 +189,14 @@ impl AnalystSession {
             return Ok(session);
         }
         let prepared = launch_command::prepare(&config.command, &config.environment)?;
-        let executable = super::super::codex_mcp::configure_actor_cli(&mut config.environment)
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "CCCC executable is unavailable for secretary MCP",
-                )
-            })?;
+        let executable =
+            super::super::codex_mcp::configure_actor_cli(home, &mut config.environment)?
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "CCCC executable is unavailable for secretary MCP",
+                    )
+                })?;
         // Never put the grant in argv/config overrides, diagnostic text or a provider-visible file.
         let profile = format!("{PERMISSION_PROFILE}-{}", uuid::Uuid::new_v4().simple());
         config

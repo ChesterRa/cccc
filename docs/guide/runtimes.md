@@ -485,13 +485,30 @@ a fallback. When this selects a different program path than the one recorded
 in a Codex conversation, the agent starts a new conversation and reports that
 its saved conversation was not resumed.
 
+On Linux, the agent's own `PATH` starts with a directory under
+`CCCC_HOME/daemon/path-entry` that holds only `cccc`, so `cccc` in the agent
+runs the CCCC that started it, and `PATH` lookups for other tools follow the
+agent's original entries. CCCC does not add its installation directory: with
+CCCC installed by pip into a virtual environment, by pipx or by uv tool, the
+agent's `python` and `pip` come from its `PATH`, or are not found. A helper
+that exists only beside CCCC is found by name only if the agent's `PATH` lists
+that directory; CCCC itself still looks there for the agent's Runtime and the
+registration commands it runs. The directory must be writable and on a file
+system that supports symbolic links. If CCCC cannot prepare it, the start fails
+with an error that names `CCCC_HOME/daemon/path-entry`. For a start CCCC makes
+on its own, such as after a restart, the reason is in the daemon log
+(`CCCC_HOME/daemon/ccccd.log`), and **Start** shows it again. Agents that are
+already running are not affected. On macOS and Windows, CCCC still places its
+own directory first.
+
 A managed agent can also start a new conversation although one was saved,
 because its runtime, command, model, workspace, launch settings or launch
 environment no longer match what was saved. For managed Claude and Pi agents,
 and for ACP agents other than Antigravity, the launch environment includes a
 `PATH` built from the agent's own `PATH` setting or, without one, from the
-`PATH` the daemon was started with, with CCCC's directory placed first. When both
-launch records include the detailed fingerprint, a change only to `PATH` can
+`PATH` the daemon was started with, with CCCC's entry directory (on macOS and
+Windows, its installation directory) placed first. When both launch records
+include the detailed fingerprint, a change only to `PATH` can
 still resume the same conversation. A change to `PATH` can start a new
 conversation when the saved record lacks that detail. When a replacement starts
 successfully, the agent shows its usual status. CCCC records that the launch

@@ -5084,12 +5084,35 @@ Notes:
   Setup commands that invoke the same native CLI use the selected executable.
 - A managed launch for Claude Code, Codex, OpenCode, Kilo, Grok Build or Pi
   searches the member's effective `PATH` for a bare program from its working
-  directory before adding CCCC's directory. The latter also supplies a program
-  when the first search misses. Each adapter applies its usual explicit-path
-  and executable checks.
+  directory first. When that search misses, CCCC looks beside the selected
+  `cccc`. Each adapter applies its usual explicit-path and executable checks.
   The launch uses its selected executable for provider setup and any attached
   terminal. A managed Codex receipt matches the actual app-server command, so
   changing the selected executable's path is a command change for resume.
+- On Linux, the child's `PATH` starts with
+  `<CCCC_HOME>/daemon/path-entry/<key>/`, where `<key>` is the first 16
+  hexadecimal digits of the SHA-256 of the selected public `cccc` launcher's
+  absolute path. That directory holds only `cccc`, a symbolic link to the
+  launcher as the selection spells it, so it must be writable and on a file
+  system that supports symbolic links. The rest of the member's effective
+  `PATH` follows unchanged; CCCC does not add its installation directory.
+  `CCCC_CLI` and the MCP command CCCC passes to a Runtime for its session keep
+  the selected launcher. A persistent entry that names a bare `cccc`, such as
+  the one Antigravity's terminal mode registers, resolves through the child's
+  `PATH` to the dedicated entry. CCCC reuses a link that already names the
+  launcher and creates a missing one atomically. A link with another target, a
+  regular file in its place, or a failure to create the directory or link or
+  to compose the child's `PATH` fails that launch with an error that names
+  `CCCC_HOME/daemon/path-entry`. Processes already running, attached external
+  sessions, browser Web Model members and the daemon itself are not affected.
+  A lookup against the child's `PATH` uses that order. When a bare program that
+  CCCC itself launches is missing from the member's `PATH` (the member's
+  Runtime, or a setup or MCP registration command), CCCC looks for it beside
+  the selected `cccc` and uses that absolute path for that call only. A
+  standalone Chet or Voice Secretary launch does the same, except on Codex,
+  where a bare `codex` command is looked up on its launch `PATH`, as before.
+  The beside lookup is only for commands CCCC launches. On macOS and Windows,
+  CCCC places the selected `cccc`'s directory first in the child's `PATH`.
 - Saving Runtime configuration does not itself replace a running session. `actor_start` remains idempotent while a registered session is running. An unrelated failed native resume receipt MUST NOT turn Start into Restart or alter a healthy managed or native surface. Resume retry MUST match the resolved Runtime and receipt transport, and apply only when stopped or explicitly restarting; a registered Claude workspace-trust recovery is the explicit pending-start exception. A surviving attached terminal MUST NOT make a disconnected managed registration count as running; Start MUST retry its cleanup and report any failure before launching a replacement. Stop/restart MUST retire registered ownership by Group/Actor identity independently of the saved Runtime; restart MUST NOT start a second backend after a reported cleanup failure. Lifecycle status MUST follow registered sessions until explicit restart applies the saved configuration.
 - Message delivery and its transport record MUST also follow the registered running surface. Saving ACP mode on a live native PTY MUST preserve native delivery until explicit restart or the next start; a live managed session continues managed delivery after saving native mode. A registered Claude workspace-trust prompt MUST remain pending recovery rather than becoming a native task-input surface, including after a saved Runtime edit.
 - A running surface keeps the Runtime and submit settings it launched with until a launch replaces it; saved values apply from that launch. A delivery records its outcome on the transport that claimed it, even if the owner changes first. When the claiming PTY is gone and the saved configuration pulls, work it never wrote returns as `unsubmitted` on that transport for the next pull, and work it may have written is recorded `ambiguous`.
@@ -8151,7 +8174,7 @@ origin. Every value of the member's explicit launch environment counts,
 whether it comes from public or private settings or a linked Profile. Only the
 fields the launch overwrites (`CCCC_HOME`, `CCCC_GROUP_ID`, `CCCC_ACTOR_ID` and
 `CCCC_CLI`) are exempt. An explicit `PATH` is protected both as configured and
-as passed to the provider after CCCC adds its executable directory.
+as passed to the provider after CCCC prepends its PATH entry.
 Inherited values count under credential names or when they carry authorization
 headers or URLs with user information. This includes a proxy address with user
 information and an implicit HTTP scheme under `HTTP_PROXY`, `HTTPS_PROXY` or

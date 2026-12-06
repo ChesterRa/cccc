@@ -30,12 +30,21 @@ impl AnalystSession {
             &env,
         );
         let actor = actor.map(|actor| actor.ids);
-        let cccc = super::super::codex_mcp::configure_actor_cli(&mut env).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "CCCC executable is unavailable for Grok MCP binding",
+        let cccc =
+            super::super::codex_mcp::configure_actor_cli(home, &mut env)?.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "CCCC executable is unavailable for Grok MCP binding",
+                )
+            })?;
+        let preferred = preferred.or_else(|| {
+            super::launch_command::fallback_dedicated_executable(
+                ActorRuntime::Grok,
+                &command,
+                &env,
+                &cccc,
             )
-        })?;
+        });
         env.insert(
             "CCCC_HOME".into(),
             home.root().to_string_lossy().into_owned(),

@@ -348,10 +348,16 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
     let preferred = command.first().and_then(|program| {
         cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, &cwd)
     });
-    super::codex_mcp::configure_actor_cli(&mut env);
+    let cccc = super::codex_mcp::configure_actor_cli(home, &mut env).map_err(OpError::io)?;
     if let Some(program) = command.first_mut() {
         let executable = preferred.or_else(|| {
-            cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, &cwd)
+            super::codex_mcp::resolve_launch_fallback(
+                actor.runtime,
+                program,
+                &env,
+                &cwd,
+                cccc.as_deref(),
+            )
         });
         if let Some(executable) = executable {
             *program = executable.to_string_lossy().into_owned();

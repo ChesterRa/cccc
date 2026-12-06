@@ -1,18 +1,120 @@
+use cccc_contracts::ActorRuntime;
+use cccc_core::HomeLayout;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
+use std::io;
 use std::path::{Path, PathBuf};
 
-pub(crate) fn configure_actor_cli(env: &mut BTreeMap<String, String>) -> Option<PathBuf> {
-    configure_actor_cli_with_process_path(env, true)
+pub(crate) fn configure_actor_cli(
+    home: &HomeLayout,
+    env: &mut BTreeMap<String, String>,
+) -> io::Result<Option<PathBuf>> {
+    configure_actor_cli_with_process_path(home, env, true)
 }
 
 pub(crate) fn configure_actor_cli_with_process_path(
+    home: &HomeLayout,
     env: &mut BTreeMap<String, String>,
     inherit_process_path: bool,
+) -> io::Result<Option<PathBuf>> {
+    let Some(executable) = set_actor_cli(env) else {
+        return Ok(None);
+    };
+    configure_actor_path(home, env, &executable, inherit_process_path)?;
+    Ok(Some(executable))
+}
+
+pub(super) fn configure_actor_path(
+    home: &HomeLayout,
+    env: &mut BTreeMap<String, String>,
+    executable: &Path,
+    inherit_process_path: bool,
+) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let directory = linux_path_entry(home, executable).map_err(path_entry_error)?;
+        prepend_directory(env, &directory, inherit_process_path).map_err(|error| {
+            path_entry_error(io::Error::new(io::ErrorKind::InvalidInput, error))
+        })?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = home;
+        if let Some(directory) = executable.parent() {
+            let _ = prepend_directory(env, directory, inherit_process_path);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn path_entry_error(error: io::Error) -> io::Error {
+    io::Error::new(
+        error.kind(),
+        format!("cannot prepare the CCCC PATH entry under CCCC_HOME/daemon/path-entry: {error}"),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn linux_path_entry(home: &HomeLayout, executable: &Path) -> io::Result<PathBuf> {
+    use sha2::{Digest, Sha256};
+    use std::fs;
+    use std::os::unix::fs::{DirBuilderExt, symlink};
+
+    let key = format!(
+        "{:x}",
+        Sha256::digest(executable.as_os_str().as_encoded_bytes())
+    );
+    let directory = home.daemon_dir().join("path-entry").join(&key[..16]);
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&directory)?;
+    let link = directory.join(executable_name());
+    match symlink(executable, &link) {
+        Ok(()) => Ok(directory),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            if fs::read_link(&link).is_ok_and(|target| target == executable) {
+                Ok(directory)
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "the CCCC PATH entry is not a link to the selected cccc",
+                ))
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn resolve_beside_cccc(
+    runtime: ActorRuntime,
+    program: &str,
+    executable: &Path,
 ) -> Option<PathBuf> {
-    let executable = set_actor_cli(env)?;
-    prepend_executable_dir(env, &executable, inherit_process_path);
-    Some(executable)
+    #[cfg(target_os = "linux")]
+    {
+        cccc_runtime::resolve_launch_executable_in_directory(runtime, program, executable.parent()?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (runtime, program, executable);
+        None
+    }
+}
+
+pub(crate) fn resolve_launch_fallback(
+    runtime: ActorRuntime,
+    program: &str,
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+    executable: Option<&Path>,
+) -> Option<PathBuf> {
+    if cfg!(target_os = "linux") {
+        resolve_beside_cccc(runtime, program, executable?)
+    } else {
+        cccc_runtime::resolve_launch_executable(runtime, program, env, cwd)
+    }
 }
 
 pub(crate) fn set_actor_cli(env: &mut BTreeMap<String, String>) -> Option<PathBuf> {
@@ -64,14 +166,11 @@ pub(super) fn valid_public_launcher(path: &Path) -> bool {
     path.is_absolute() && path.is_file() && executable_stem(path) == "cccc"
 }
 
-pub(super) fn prepend_executable_dir(
+fn prepend_directory(
     env: &mut BTreeMap<String, String>,
-    executable: &Path,
+    directory: &Path,
     inherit_process_path: bool,
-) {
-    let Some(directory) = executable.parent() else {
-        return;
-    };
+) -> Result<(), std::env::JoinPathsError> {
     let inherited = env.get("PATH").map(std::ffi::OsString::from).or_else(|| {
         if inherit_process_path {
             std::env::var_os("PATH")
@@ -87,9 +186,9 @@ pub(super) fn prepend_executable_dir(
         .filter(|path| path != directory)
         .collect::<Vec<_>>();
     paths.insert(0, directory.to_path_buf());
-    if let Ok(value) = std::env::join_paths(paths) {
-        env.insert("PATH".into(), value.to_string_lossy().into_owned());
-    }
+    let value = std::env::join_paths(paths)?;
+    env.insert("PATH".into(), value.to_string_lossy().into_owned());
+    Ok(())
 }
 
 const fn executable_name() -> &'static str {

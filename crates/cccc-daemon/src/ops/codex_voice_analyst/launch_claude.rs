@@ -22,13 +22,21 @@ impl AnalystSession {
         );
         let actor = actor.map(|actor| actor.ids);
         let generation = uuid::Uuid::new_v4().simple().to_string();
-        let cccc =
-            super::super::codex_mcp::configure_actor_cli(&mut environment).ok_or_else(|| {
+        let cccc = super::super::codex_mcp::configure_actor_cli(home, &mut environment)?
+            .ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
                     "CCCC executable is unavailable for Claude MCP binding",
                 )
             })?;
+        let preferred = preferred.or_else(|| {
+            super::launch_command::fallback_dedicated_executable(
+                ActorRuntime::Claude,
+                &command,
+                &environment,
+                &cccc,
+            )
+        });
         environment.insert(
             "CCCC_HOME".into(),
             home.root().to_string_lossy().into_owned(),

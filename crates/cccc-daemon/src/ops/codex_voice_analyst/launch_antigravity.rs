@@ -38,7 +38,7 @@ impl AnalystSession {
             .and_then(|actor| actor.preferred_executable.map(Path::to_path_buf))
             .or_else(|| resolve(&env));
         let actor = actor.map(|actor| actor.ids);
-        let cccc = super::super::codex_mcp::configure_actor_cli(&mut env);
+        let cccc = super::super::codex_mcp::configure_actor_cli(home, &mut env)?;
         #[cfg(test)]
         let cccc = cccc.or_else(|| env.remove("AGY_FIXTURE_CLI").map(std::path::PathBuf::from));
         let cccc = cccc.ok_or_else(|| {
@@ -47,7 +47,15 @@ impl AnalystSession {
                 "CCCC executable is unavailable for Antigravity MCP binding",
             )
         })?;
-        if let Some(executable) = preferred.or_else(|| resolve(&env)) {
+        if let Some(executable) = preferred.or_else(|| {
+            super::super::codex_mcp::resolve_launch_fallback(
+                ActorRuntime::Antigravity,
+                &program,
+                &env,
+                &binding.root,
+                Some(&cccc),
+            )
+        }) {
             launch_command[0] = executable.to_string_lossy().into_owned();
         }
         let (group_id, actor_id, profile) = actor

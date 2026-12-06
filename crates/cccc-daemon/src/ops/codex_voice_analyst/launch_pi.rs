@@ -40,7 +40,7 @@ impl AnalystSession {
             &identity_command,
             &environment,
         )?;
-        let cccc = super::super::codex_mcp::configure_actor_cli(&mut environment);
+        let cccc = super::super::codex_mcp::configure_actor_cli(home, &mut environment)?;
         #[cfg(test)]
         let cccc = cccc.or_else(|| environment.remove("PI_FIXTURE_CLI").map(PathBuf::from));
         let cccc = cccc.ok_or_else(|| {
@@ -49,6 +49,14 @@ impl AnalystSession {
                 "CCCC executable is unavailable for Pi MCP binding",
             )
         })?;
+        let preferred = preferred.or_else(|| {
+            super::launch_command::fallback_dedicated_executable(
+                ActorRuntime::Pi,
+                &identity_command,
+                &environment,
+                &cccc,
+            )
+        });
         let (group, actor_id, profile) =
             actor.map_or(("", "user", Some("full")), |(g, a)| (g, a, None));
         let mut mcp = acp_mcp_server(

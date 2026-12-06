@@ -51,6 +51,30 @@ fn windows_resolution_does_not_restore_extensions_excluded_by_pathext() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn installation_lookup_accepts_the_qoder_alias_for_a_bare_command() {
+    use cccc_contracts::ActorRuntime;
+    use std::os::unix::fs::PermissionsExt;
+
+    let install = tempfile::tempdir().expect("installation");
+    let alias = install.path().join("qodercli");
+    fs::write(&alias, "#!/bin/sh").expect("Qoder alias");
+    fs::set_permissions(&alias, fs::Permissions::from_mode(0o700)).expect("executable alias");
+    assert_eq!(
+        super::resolve_launch_executable_in_directory(ActorRuntime::Qoder, "qoder", install.path()),
+        Some(alias)
+    );
+    assert!(
+        super::resolve_launch_executable_in_directory(
+            ActorRuntime::Qoder,
+            "./qodercli",
+            install.path(),
+        )
+        .is_none()
+    );
+}
+
 #[test]
 fn launch_lookup_uses_relative_windows_path_and_pathext_from_the_member() {
     let temp = tempfile::tempdir().expect("tempdir");

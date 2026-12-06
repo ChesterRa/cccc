@@ -82,6 +82,117 @@ async fn event(rx: &mut broadcast::Receiver<AnalystEvent>, method: &str) -> Valu
     .expect("event deadline")
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chet_and_secretary_can_start_pi_beside_cccc_without_exporting_its_directory() {
+    const FIXTURE_ROOT: &str = "CCCC_TEST_PI_BESIDE_ROOT";
+    let Some(root) = std::env::var_os(FIXTURE_ROOT).map(std::path::PathBuf::from) else {
+        let temp = tempfile::tempdir().expect("isolated launcher fixture");
+        let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "ops::codex_voice_analyst::pi_rpc::tests::chet_and_secretary_can_start_pi_beside_cccc_without_exporting_its_directory",
+            ])
+            .env_clear()
+            .env("HOME", temp.path().join("provider"))
+            .env("CODEX_HOME", temp.path().join("codex"))
+            .env("CCCC_HOME", temp.path().join("ambient-cccc"))
+            .env(FIXTURE_ROOT, temp.path())
+            .env("CCCC_LAUNCHER_PATH", temp.path().join("install/cccc"))
+            .output()
+            .expect("isolated test process");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("running 1 test"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    };
+    let installation = root.join("install");
+    let project = root.join("project");
+    let member_path = root.join("member-bin");
+    for dir in [&installation, &project, &member_path] {
+        std::fs::create_dir(dir).expect("create fixture directory");
+    }
+    let pi = executable(&installation);
+    let launcher = installation.join("cccc");
+    std::fs::write(&launcher, "#!/bin/sh\nexit 0\n").expect("CCCC fixture executable");
+    std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700))
+        .expect("executable launcher");
+    std::os::unix::fs::symlink("/usr/bin/python3", member_path.join("python3"))
+        .expect("provide interpreter on the member PATH");
+    let home = HomeLayout::from_path(root.join("cccc")).expect("fixture home");
+    home.initialize().expect("initialize");
+    let workspace =
+        cccc_core::voice_secretary::SecretaryTaskStore::new(home.clone()).runtime_workspace();
+    std::fs::create_dir_all(&workspace).expect("Secretary workspace");
+    let mut env = environment(&root);
+    env.remove("CCCC_HOME");
+    env.remove("PI_FIXTURE_CLI");
+    env.insert("PATH".into(), member_path.to_string_lossy().into_owned());
+    let config = LaunchConfig {
+        workdir: project,
+        runtime: ActorRuntime::Pi,
+        runtime_mode: RuntimeMode::Default,
+        command: vec!["pi".into()],
+        environment: env,
+        resume_thread_id: None,
+        grok_resume_workspace_path: None,
+    };
+    let (_tx, cancel) = tokio::sync::watch::channel(false);
+    for secretary in [false, true] {
+        let session = if secretary {
+            AnalystSession::launch_secretary(
+                &home,
+                LaunchConfig {
+                    workdir: workspace.clone(),
+                    ..config.clone()
+                },
+                cancel.clone(),
+                "synthetic-fixture-grant",
+            )
+            .await
+        } else {
+            AnalystSession::launch(&home, config.clone()).await
+        }
+        .expect("launch adjacent Pi fixture");
+        assert!(session.process_running());
+        let process = format!("/proc/{}", session.process_id().expect("Pi fixture PID"));
+        let arguments = std::fs::read(format!("{process}/cmdline")).expect("Pi fixture arguments");
+        assert!(
+            arguments
+                .split(|byte| *byte == 0)
+                .any(|arg| arg == pi.as_bytes())
+        );
+        let environment =
+            std::fs::read(format!("{process}/environ")).expect("Pi fixture environment");
+        let path = environment
+            .split(|byte| *byte == 0)
+            .find_map(|entry| entry.strip_prefix(b"PATH="))
+            .expect("Pi fixture PATH");
+        let path = std::str::from_utf8(path).expect("UTF-8 fixture PATH");
+        let paths = std::env::split_paths(path).collect::<Vec<_>>();
+        assert_eq!(&paths[1..], std::slice::from_ref(&member_path));
+        assert_eq!(
+            std::fs::read_link(paths[0].join("cccc")).expect("private entry"),
+            launcher
+        );
+        let mcp = home
+            .daemon_dir()
+            .join("pi-managed")
+            .join(session.generation())
+            .join("cccc.mjs");
+        let mcp = std::fs::read_to_string(mcp).expect("generated Pi MCP config");
+        let expected_home = serde_json::to_string(home.root()).expect("serialize CCCC home");
+        assert!(mcp.contains(&format!("\"CCCC_HOME\":{expected_home}")));
+        session
+            .stop(session.generation())
+            .await
+            .expect("stop fixture");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pi_accepted_handled_queued_and_provider_failure_do_not_fake_success() {
     let f = Fixture::new();

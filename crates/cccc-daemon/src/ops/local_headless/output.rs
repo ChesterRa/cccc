@@ -99,8 +99,7 @@ fn tool_activity(
 }
 
 /// Fields the launch overwrites: CCCC's location and identity, and its CLI.
-/// PATH is not one of them: the launch only prepends the CLI's directory to a
-/// value the member may have set privately.
+/// The CCCC entry precedes the member's private PATH value.
 const WRITTEN_AT_LAUNCH: [&str; 4] = ["CCCC_HOME", "CCCC_GROUP_ID", "CCCC_ACTOR_ID", "CCCC_CLI"];
 
 /// Private values for managed diagnostics and the activity journal. Every

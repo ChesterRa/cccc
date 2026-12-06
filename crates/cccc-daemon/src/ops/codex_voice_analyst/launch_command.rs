@@ -88,24 +88,50 @@ pub(super) fn preferred_dedicated_executable(
     if let Some(actor) = actor {
         return actor.preferred_executable.map(Path::to_path_buf);
     }
+    let program = dedicated_program(runtime, command)?;
+    // Voice readiness uses the existing process lookup. Only pin an absolute
+    // hit here so a relative result keeps the adapter's regular fallback.
+    find_dedicated_program(runtime, program, environment).filter(|path| path.is_absolute())
+}
+
+pub(super) fn fallback_dedicated_executable(
+    runtime: ActorRuntime,
+    command: &[String],
+    environment: &BTreeMap<String, String>,
+    cccc: &Path,
+) -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let program = dedicated_program(runtime, command)?;
+    // A relative PATH hit stays with the adapter's regular lookup.
+    if find_dedicated_program(runtime, program, environment).is_some() {
+        return None;
+    }
+    super::super::codex_mcp::resolve_beside_cccc(runtime, program, cccc)
+}
+
+fn dedicated_program(runtime: ActorRuntime, command: &[String]) -> Option<&str> {
     let program = command
         .first()
         .map_or(runtime.wire_name(), String::as_str)
         .trim();
-    if !is_bare_runtime_program(program) {
-        return None;
-    }
-    // Voice readiness uses the existing process lookup. Only pin an absolute
-    // hit here so a relative result keeps the adapter's regular fallback.
-    let path = if runtime == ActorRuntime::Pi {
+    is_bare_runtime_program(program).then_some(program)
+}
+
+fn find_dedicated_program(
+    runtime: ActorRuntime,
+    program: &str,
+    environment: &BTreeMap<String, String>,
+) -> Option<PathBuf> {
+    if runtime == ActorRuntime::Pi {
         cccc_runtime::resolve_executable_in_environment(program, environment)
     } else {
         cccc_runtime::resolve_executable_in_path(
             program,
             environment.get("PATH").map(String::as_str),
         )
-    };
-    path.filter(|path| path.is_absolute())
+    }
 }
 
 pub(in crate::ops) fn is_bare_runtime_program(value: &str) -> bool {

@@ -126,6 +126,7 @@ fn ensure_antigravity(
             cwd,
             env,
             SETUP_TIMEOUT,
+            executable,
         )
         .map_err(|error| io::Error::other(error.message))
     })
@@ -327,7 +328,7 @@ fn ensure_persistent(
             .map_err(|error| OpError::new("runtime_mcp_setup_failed", error.to_string()));
     }
     let expected = cccc_core::runtime_mcp::expected_command(executable);
-    let report = inspect(runtime, launch_program, cwd, env, &expected)?;
+    let report = inspect(runtime, launch_program, cwd, env, &expected, executable)?;
     if report.state == State::Ready {
         return Ok(());
     }
@@ -356,6 +357,7 @@ fn ensure_persistent(
             cwd,
             env,
             SETUP_TIMEOUT,
+            executable,
         )?;
     }
     let mut command =
@@ -376,8 +378,9 @@ fn ensure_persistent(
         cwd,
         env,
         SETUP_TIMEOUT,
+        executable,
     )?;
-    let verified = inspect(runtime, launch_program, cwd, env, &expected)?;
+    let verified = inspect(runtime, launch_program, cwd, env, &expected, executable)?;
     if verified.state != State::Ready {
         return Err(OpError::new(
             "runtime_mcp_verification_failed",
@@ -405,11 +408,16 @@ fn inspect(
     cwd: &Path,
     env: &BTreeMap<String, String>,
     expected: &[String],
+    executable: &Path,
 ) -> Result<Report, OpError> {
     match runtime {
-        ActorRuntime::Devin => {
-            inspect_devin(setup_program("devin", launch_program), cwd, env, expected)
-        }
+        ActorRuntime::Devin => inspect_devin(
+            setup_program("devin", launch_program),
+            cwd,
+            env,
+            expected,
+            executable,
+        ),
         _ => Ok(state::json_state(runtime, cwd, env, expected)),
     }
 }
@@ -419,12 +427,19 @@ fn inspect_devin(
     cwd: &Path,
     env: &BTreeMap<String, String>,
     expected: &[String],
+    executable: &Path,
 ) -> Result<Report, OpError> {
-    let inspected = inspect_devin_cli(&[program, "mcp", "get", "cccc"], cwd, env, expected)?;
+    let inspected = inspect_devin_cli(
+        &[program, "mcp", "get", "cccc"],
+        cwd,
+        env,
+        expected,
+        executable,
+    )?;
     if inspected.state == State::Ready {
         return Ok(inspected);
     }
-    let listed = inspect_devin_cli(&[program, "mcp", "list"], cwd, env, expected)?;
+    let listed = inspect_devin_cli(&[program, "mcp", "list"], cwd, env, expected, executable)?;
     if listed.state == State::Ready {
         Ok(listed)
     } else {
@@ -437,13 +452,14 @@ fn inspect_devin_cli(
     cwd: &Path,
     env: &BTreeMap<String, String>,
     expected: &[String],
+    executable: &Path,
 ) -> Result<Report, OpError> {
     let command = command
         .iter()
         .map(|part| (*part).to_owned())
         .collect::<Vec<_>>();
     let runtime = ActorRuntime::Devin;
-    match process::run(&command, cwd, env, CHECK_TIMEOUT) {
+    match process::run(&command, cwd, env, CHECK_TIMEOUT, executable) {
         Ok(output) if output.code == 0 => Ok(state::devin_cli_state(&output.stdout, expected)),
         Ok(_) => Ok(Report::new(State::Missing)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Err(OpError::new(
@@ -470,8 +486,9 @@ fn run_checked(
     cwd: &Path,
     env: &BTreeMap<String, String>,
     timeout: Duration,
+    executable: &Path,
 ) -> Result<(), OpError> {
-    let output = process::run(command, cwd, env, timeout).map_err(|error| {
+    let output = process::run(command, cwd, env, timeout, executable).map_err(|error| {
         OpError::new(
             "runtime_mcp_setup_failed",
             format!(

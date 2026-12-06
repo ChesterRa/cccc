@@ -69,9 +69,17 @@ pub(super) fn prepare_member_start(
     };
     let preferred = resolve(env);
     let mut env = env.clone();
-    crate::ops::codex_mcp::configure_actor_cli(&mut env);
+    let cccc = crate::ops::codex_mcp::configure_actor_cli(home, &mut env).map_err(OpError::io)?;
     let hermes = preferred
-        .or_else(|| resolve(&env))
+        .or_else(|| {
+            crate::ops::codex_mcp::resolve_launch_fallback(
+                ActorRuntime::Hermes,
+                &command[0],
+                &env,
+                cwd,
+                cccc.as_deref(),
+            )
+        })
         .ok_or_else(cli_missing)?;
     let values = env
         .iter()

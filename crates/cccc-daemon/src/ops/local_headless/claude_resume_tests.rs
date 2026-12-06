@@ -139,7 +139,8 @@ impl Fixture {
             .expect("isolated private provider environment");
         let mut environment = actor.env.clone();
         environment.extend(private);
-        super::super::codex_mcp::configure_actor_cli(&mut environment);
+        super::super::codex_mcp::configure_actor_cli(&home, &mut environment)
+            .expect("CCCC PATH entry");
         environment.insert(
             "CCCC_HOME".into(),
             home.root().to_string_lossy().into_owned(),

@@ -1,7 +1,8 @@
+use cccc_contracts::ActorRuntime;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug)]
@@ -16,6 +17,7 @@ pub(super) fn run(
     cwd: &Path,
     env: &BTreeMap<String, String>,
     timeout: Duration,
+    cccc: &Path,
 ) -> io::Result<Output> {
     let (program, args) = command
         .split_first()
@@ -25,7 +27,11 @@ pub(super) fn run(
         .get("PATH")
         .map(OsStr::new)
         .or(inherited_path.as_deref());
-    let program = cccc_core::runtime_mcp::resolve_program_in(program, search_path, cwd);
+    let program = cccc_core::runtime_mcp::find_program_in(program, search_path, cwd)
+        .or_else(|| {
+            super::super::codex_mcp::resolve_beside_cccc(ActorRuntime::Custom, program, cccc)
+        })
+        .unwrap_or_else(|| PathBuf::from(program));
     let mut process = cccc_runtime::background_command(program);
     process.args(args).current_dir(cwd).envs(env);
     let output = cccc_runtime::capture_command_blocking(&mut process, None, timeout, 2_000_000)?;
@@ -59,6 +65,7 @@ mod tests {
             temp.path(),
             &BTreeMap::new(),
             Duration::from_secs(3),
+            &temp.path().join("cccc"),
         )
         .expect_err("oversized output");
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -77,6 +84,7 @@ mod tests {
             temp.path(),
             &BTreeMap::new(),
             Duration::from_millis(100),
+            &temp.path().join("cccc"),
         )
         .expect("parent completes");
         assert_eq!(output.stdout, "parent");
@@ -105,11 +113,42 @@ mod tests {
             temp.path(),
             &env,
             super::super::CHECK_TIMEOUT,
+            &temp.path().join("cccc"),
         )
         .expect("run fixture");
 
         assert_eq!(output.code, 0);
         assert_eq!(output.stdout, "child-cwd");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn adjacent_mcp_command_leaves_the_child_path_intact() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let project = temp.path().join("project");
+        let installation = temp.path().join("install");
+        for directory in [&project, &installation] {
+            std::fs::create_dir(directory).expect("fixture directory");
+        }
+        let program = installation.join("devin");
+        std::fs::write(&program, b"#!/bin/sh\nprintf '%s' \"$PATH\"\n").expect("fixture");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700))
+            .expect("executable fixture");
+        let path = project.to_string_lossy().into_owned();
+        let env = BTreeMap::from([("PATH".into(), path.clone())]);
+
+        let output = run(
+            &["devin".into(), "mcp".into(), "list".into()],
+            &project,
+            &env,
+            super::super::CHECK_TIMEOUT,
+            &installation.join("cccc"),
+        )
+        .expect("run adjacent MCP command");
+        assert_eq!(output.code, 0);
+        assert_eq!(output.stdout, path);
     }
 
     #[test]
@@ -129,6 +168,7 @@ mod tests {
             temp.path(),
             &env,
             Duration::from_millis(50),
+            &temp.path().join("cccc"),
         )
         .expect_err("timeout");
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);

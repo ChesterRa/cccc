@@ -144,12 +144,20 @@ pub(super) fn launch_managed(
             cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, cwd)
         });
     let cccc = super::super::codex_mcp::configure_actor_cli_with_process_path(
+        home,
         &mut env,
         inherit_process_path,
-    );
+    )?;
     let preferred_executable = match (preferred_executable, managed_program) {
         (None, Some(program)) => Some(
             cccc.and_then(|cccc| {
+                if cfg!(target_os = "linux") {
+                    return super::super::codex_mcp::resolve_beside_cccc(
+                        actor.runtime,
+                        program,
+                        &cccc,
+                    );
+                }
                 let beside = cccc.parent()?.join(program);
                 cccc_runtime::resolve_launch_executable(actor.runtime, beside.to_str()?, &env, cwd)
             })

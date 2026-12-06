@@ -18,12 +18,16 @@ impl AnalystSession {
             super::launch_command::preferred_dedicated_executable(actor, runtime, &command, &env);
         let actor = actor.map(|actor| actor.ids);
         let generation = uuid::Uuid::new_v4().simple().to_string();
-        let cccc = super::super::codex_mcp::configure_actor_cli(&mut env).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "CCCC executable is unavailable for OpenCode/Kilo MCP binding",
-            )
-        })?;
+        let cccc =
+            super::super::codex_mcp::configure_actor_cli(home, &mut env)?.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "CCCC executable is unavailable for OpenCode/Kilo MCP binding",
+                )
+            })?;
+        let preferred = preferred.or_else(|| {
+            super::launch_command::fallback_dedicated_executable(runtime, &command, &env, &cccc)
+        });
         env.insert(
             "CCCC_HOME".into(),
             home.root().to_string_lossy().into_owned(),

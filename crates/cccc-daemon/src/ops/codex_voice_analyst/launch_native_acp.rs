@@ -60,7 +60,7 @@ impl AnalystSession {
                     &env,
                 )
             });
-        let cccc = super::super::codex_mcp::configure_actor_cli(&mut env);
+        let cccc = super::super::codex_mcp::configure_actor_cli(home, &mut env)?;
         #[cfg(test)]
         let cccc = cccc.or_else(|| env.remove("ACP_FIXTURE_CLI").map(PathBuf::from));
         let cccc = cccc.ok_or_else(|| {
@@ -72,11 +72,12 @@ impl AnalystSession {
         // Use the same selected program for ancillary calls and the ACP spawn.
         // This also resolves Windows shims before handing them to Command.
         if let Some(executable) = preferred.or_else(|| {
-            cccc_runtime::resolve_launch_executable(
+            super::super::codex_mcp::resolve_launch_fallback(
                 runtime,
                 &launch_command[0],
                 &env,
                 &binding.root,
+                Some(&cccc),
             )
         }) {
             launch_command[0] = executable.to_string_lossy().into_owned();

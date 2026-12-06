@@ -72,7 +72,39 @@ pub fn resolve_launch_executable(
     env: &BTreeMap<String, String>,
     cwd: &Path,
 ) -> Option<PathBuf> {
-    let resolve = |program| resolve_in_environment(program, env, cfg!(windows), Some(cwd));
+    resolve_program_name(runtime, program, |name| {
+        resolve_in_environment(name, env, cfg!(windows), Some(cwd))
+    })
+}
+
+/// Look for a bare launch command in one installation directory.
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn resolve_launch_executable_in_directory(
+    runtime: ActorRuntime,
+    program: &str,
+    directory: &Path,
+) -> Option<PathBuf> {
+    if !directory.is_absolute()
+        || program.contains('/')
+        || !matches!(
+            Path::new(program).components().next(),
+            Some(Component::Normal(_))
+        )
+    {
+        return None;
+    }
+    resolve_program_name(runtime, program, |name| {
+        let path = directory.join(name);
+        is_executable_file_for(&path, false, None).then_some(path)
+    })
+}
+
+fn resolve_program_name(
+    runtime: ActorRuntime,
+    program: &str,
+    mut resolve: impl FnMut(&str) -> Option<PathBuf>,
+) -> Option<PathBuf> {
     resolve(program).or_else(|| {
         if runtime == ActorRuntime::Qoder && program == "qoder" {
             resolve("qodercli")

@@ -77,12 +77,12 @@ fn workspace_binding_requires_an_existing_directory() {
 }
 
 #[test]
-fn codex_uses_the_selected_program_for_app_server_and_terminal() {
+fn codex_pins_the_selected_program_instead_of_searching_the_child_path() {
     let temp = tempfile::tempdir().expect("program directories");
     let first = temp.path().join("member");
-    let beside = temp.path().join("cccc-bin");
+    let competing = temp.path().join("competing");
     let name = if cfg!(windows) { "codex.exe" } else { "codex" };
-    for directory in [&first, &beside] {
+    for directory in [&first, &competing] {
         std::fs::create_dir(directory).expect("program directory");
         let program = directory.join(name);
         std::fs::write(&program, "fixture").expect("program");
@@ -102,14 +102,17 @@ fn codex_uses_the_selected_program_for_app_server_and_terminal() {
     )
     .expect("program on member PATH");
     assert_eq!(preferred, first.join(name));
-    let child_path = std::env::join_paths([&beside, &first]).expect("child PATH");
+    let child_path = std::env::join_paths([&competing]).expect("child PATH");
     let child_env = BTreeMap::from([("PATH".into(), child_path.to_string_lossy().into_owned())]);
     let prepared =
         launch_command::prepare_codex(&[], &child_env, Some(&preferred)).expect("command");
     assert_eq!(prepared.app_server[0], preferred.to_string_lossy());
     assert_eq!(prepared.remote_tui_prefix[0], preferred.to_string_lossy());
-    let fallback = launch_command::prepare_codex(&[], &child_env, None).expect("adjacent program");
-    assert_eq!(fallback.app_server[0], beside.join(name).to_string_lossy());
+    let from_path = launch_command::prepare_codex(&[], &child_env, None).expect("program on PATH");
+    assert_eq!(
+        from_path.app_server[0],
+        competing.join(name).to_string_lossy()
+    );
 }
 
 #[test]

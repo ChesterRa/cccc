@@ -91,8 +91,11 @@ impl AnalystSession {
                 let mut env = config.environment;
                 let prepared = super::launch_command::prepare(&config.command, &env)?;
                 let mut command = prepared.app_server;
-                if !super::super::codex_mcp::configure_global_user_mcp(home, &mut command, &mut env)
-                {
+                if !super::super::codex_mcp::configure_global_user_mcp(
+                    home,
+                    &mut command,
+                    &mut env,
+                )? {
                     return Err(io::Error::new(
                         io::ErrorKind::NotFound,
                         "CCCC executable is unavailable for Voice Analyst MCP binding",
@@ -311,7 +314,7 @@ impl AnalystSession {
             &config.actor_id,
             &mut command,
             &mut env,
-        ) {
+        )? {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 "CCCC executable is unavailable for Codex Actor MCP binding",
