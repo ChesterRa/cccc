@@ -268,7 +268,8 @@ class InstalledWheelSmoke:
         result = self.cccc("update", check=False)
         if result.returncode == 0:
             raise RuntimeError("pip-owned CCCC unexpectedly accepted standalone self-update")
-        if 'python -m pip install --upgrade "cccc-pair>=0.4.36"' not in result.stdout:
+        # The refusal names the check that prints the exact pip command for the channel.
+        if "managed by pip" not in result.stdout or "`cccc update --check --channel " not in result.stdout:
             raise RuntimeError(f"self-update refusal omitted the pip ownership remedy:\n{result.stdout}")
 
     def verify_installed_binary(self) -> None:
