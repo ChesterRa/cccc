@@ -47,6 +47,7 @@ for line in sys.stdin:
         &[executable.to_string_lossy().into_owned()],
         &BTreeMap::new(),
         "resume-rejected",
+        None,
     )
     .expect("prepare");
     let result = grok::launch(
@@ -128,6 +129,7 @@ for line in sys.stdin:
             &[executable.to_string_lossy().into_owned()],
             &BTreeMap::new(),
             "sign-in-refused",
+            None,
         )
         .expect("prepare");
         let Err(error) = grok::launch(
@@ -970,7 +972,7 @@ async fn launch(
     resume: Option<&str>,
     generation: &str,
 ) -> io::Result<grok::LaunchedGrok> {
-    let prepared = grok::prepare(home, command, environment, generation)?;
+    let prepared = grok::prepare(home, command, environment, generation, None)?;
     grok::launch(
         prepared,
         workspace,

@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 
 #[path = "codex_mcp_launcher.rs"]
 mod launcher;
-pub(crate) use launcher::{configure_actor_cli, resolve_cccc_executable, set_actor_cli};
+pub(crate) use launcher::{
+    configure_actor_cli, configure_actor_cli_with_process_path, resolve_cccc_executable,
+    set_actor_cli,
+};
 #[path = "codex_mcp_overrides.rs"]
 mod overrides;
 use overrides::{append_global_user_mcp_overrides, append_mcp_overrides};

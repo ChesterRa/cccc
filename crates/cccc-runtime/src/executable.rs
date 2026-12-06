@@ -2,7 +2,7 @@ mod windows;
 
 use cccc_contracts::ActorRuntime;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub fn resolve_executable_in_path(command: &str, path_override: Option<&str>) -> Option<PathBuf> {
     resolve_executable(
@@ -52,6 +52,15 @@ pub fn resolve_command_executable(
     env: &BTreeMap<String, String>,
 ) -> Vec<String> {
     resolve_command_executable_for(command, env, cfg!(windows))
+}
+
+/// Locate a program using the launch environment and the current directory.
+#[must_use]
+pub fn resolve_executable_in_environment(
+    program: &str,
+    env: &BTreeMap<String, String>,
+) -> Option<PathBuf> {
+    resolve_in_environment(program, env, cfg!(windows), None)
 }
 
 /// Locate the provider executable using the launch's PATH and working directory.
@@ -130,12 +139,26 @@ fn resolve_executable(
     }
     let find = |candidate: &Path| {
         let path = match cwd {
-            Some(cwd) => cwd.join(candidate),
-            None => candidate.to_path_buf(),
+            Some(cwd) if candidate.is_relative() => cwd.join(candidate).components().collect(),
+            _ => candidate.to_path_buf(),
         };
-        windows::executable_candidates(&path, windows, pathext)
+        let found = windows::executable_candidates(&path, windows, pathext)
             .into_iter()
-            .find(|path| is_executable_file_for(path, windows, pathext))
+            .find(|path| is_executable_file_for(path, windows, pathext))?;
+        if cwd.is_some()
+            && candidate.is_relative()
+            && candidate
+                .components()
+                .any(|part| part == Component::ParentDir)
+            && let Some(directory) = found.parent()
+            && let Some(name) = found.file_name()
+            && let Ok(directory) = directory.canonicalize()
+        {
+            // Give a relative search entry the same spelling as its absolute
+            // directory, while preserving the executable's own name.
+            return Some(crate::compatible_path(&directory).join(name));
+        }
+        Some(found)
     };
     let candidate = Path::new(command);
     if candidate.components().count() > 1 {

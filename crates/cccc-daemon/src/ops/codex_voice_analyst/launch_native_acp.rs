@@ -10,7 +10,7 @@ impl AnalystSession {
         mut env: BTreeMap<String, String>,
         resume: Option<String>,
         purpose: SessionPurpose,
-        actor: Option<AcpActorLaunch<'_>>,
+        actor: Option<ManagedActorLaunch<'_>>,
         viewer: bool,
     ) -> io::Result<Self> {
         let options = native_acp::options(runtime, &command)?;

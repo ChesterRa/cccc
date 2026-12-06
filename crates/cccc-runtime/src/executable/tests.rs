@@ -60,7 +60,7 @@ fn launch_lookup_uses_relative_windows_path_and_pathext_from_the_member() {
     fs::write(bin.join("actor.exe"), "wrong extension").expect("exe fixture");
     fs::write(bin.join("actor.cmd"), "@echo off").expect("cmd fixture");
     fs::write(temp.path().join("actor.exe"), "wrong directory").expect("host executable");
-    let env = BTreeMap::from([
+    let mut env = BTreeMap::from([
         ("PATH".into(), temp.path().display().to_string()),
         ("Path".into(), "bin".into()),
         ("PATHEXT".into(), ".EXE".into()),
@@ -70,6 +70,12 @@ fn launch_lookup_uses_relative_windows_path_and_pathext_from_the_member() {
     assert_eq!(
         resolve_in_environment("actor", &env, true, Some(&workspace)),
         Some(bin.join("actor.cmd"))
+    );
+    env.insert("Path".into(), "../workspace/bin".into());
+    let absolute_bin = bin.canonicalize().expect("absolute installation path");
+    assert_eq!(
+        resolve_in_environment("actor", &env, true, Some(&workspace)),
+        Some(crate::compatible_path(&absolute_bin).join("actor.cmd"))
     );
 }
 

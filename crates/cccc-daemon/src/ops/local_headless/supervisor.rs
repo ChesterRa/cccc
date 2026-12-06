@@ -1,5 +1,5 @@
 use super::super::codex_voice_analyst::{
-    AnalystSession, lifecycle_timing, sanitize_multiline_diagnostic,
+    AnalystSession, is_bare_runtime_program, lifecycle_timing, sanitize_multiline_diagnostic,
 };
 use super::{
     BatchSubmission, HeadlessStatus, Session, managed_reader, poisoned, provider_cli,
@@ -120,14 +120,8 @@ pub(super) fn launch_managed(
     cwd: &std::path::Path,
 ) -> io::Result<AnalystSession> {
     let instruction_snapshot = super::super::instruction_files::Snapshot::read(cwd);
-    let mut env = actor.env.clone();
-    if actor.runtime != ActorRuntime::Claude
-        && let Some(mut inherited) =
-            crate::session_owner::launch_environment(&group.group_id, &actor.id)
-    {
-        inherited.extend(env);
-        env = inherited;
-    }
+    let inherited = crate::session_owner::launch_environment(&group.group_id, &actor.id);
+    let (mut env, inherit_process_path) = managed_launch_environment(actor, inherited);
     env.insert(
         "CCCC_HOME".into(),
         home.root().to_string_lossy().into_owned(),
@@ -135,16 +129,39 @@ pub(super) fn launch_managed(
     env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
     env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
     let base_command = provider_cli::base_command(actor);
+    let uses_acp = super::super::actor_runtime::uses_acp_launch(actor);
+    let program = base_command.first().map(String::as_str);
+    let managed_program = program
+        .map(str::trim)
+        .filter(|program| !uses_acp && is_bare_runtime_program(program));
     // The configured command and the environment given to the adapter still
     // identify the receipt. Resolve only the actual program before MCP setup.
-    let preferred_executable = if super::super::actor_runtime::uses_acp_launch(actor) {
-        base_command.first().and_then(|program| {
+    let lookup_program = if uses_acp { program } else { managed_program };
+    let preferred_executable = lookup_program
+        // An absent PATH in a captured controller environment is intentional.
+        .filter(|_| inherit_process_path || env.contains_key("PATH"))
+        .and_then(|program| {
             cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, cwd)
-        })
-    } else {
-        None
+        });
+    let cccc = super::super::codex_mcp::configure_actor_cli_with_process_path(
+        &mut env,
+        inherit_process_path,
+    );
+    let preferred_executable = match (preferred_executable, managed_program) {
+        (None, Some(program)) => Some(
+            cccc.and_then(|cccc| {
+                let beside = cccc.parent()?.join(program);
+                cccc_runtime::resolve_launch_executable(actor.runtime, beside.to_str()?, &env, cwd)
+            })
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("runtime executable is not installed or not in PATH: {program}"),
+                )
+            })?,
+        ),
+        (preferred, _) => preferred,
     };
-    super::super::codex_mcp::configure_actor_cli(&mut env);
     let private_values = managed_private_values(actor, &env);
     let config = super::super::codex_voice_analyst::ActorLaunchConfig {
         workdir: cwd.to_path_buf(),
@@ -186,6 +203,52 @@ pub(super) fn launch_managed(
         );
     }
     Ok(app)
+}
+
+fn managed_launch_environment(
+    actor: &Actor,
+    inherited: Option<BTreeMap<String, String>>,
+) -> (BTreeMap<String, String>, bool) {
+    let Some(mut inherited) = inherited else {
+        return (actor.env.clone(), true);
+    };
+    if actor.runtime == ActorRuntime::Claude {
+        // Agent View merges the rest through its own environment allowlist.
+        let mut env = actor.env.clone();
+        if let Some(path) = inherited.remove("PATH") {
+            env.entry("PATH".into()).or_insert(path);
+        }
+        (env, false)
+    } else {
+        inherited.extend(actor.env.clone());
+        (inherited, false)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn claude_uses_the_captured_path_without_importing_other_host_values() {
+    let mut actor = Actor::new("claude");
+    actor.runtime = ActorRuntime::Claude;
+    let inherited = BTreeMap::from([
+        ("PATH".into(), "controller-path".into()),
+        ("OTHER".into(), "host-only".into()),
+    ]);
+    let (env, inherit_process_path) = managed_launch_environment(&actor, Some(inherited.clone()));
+    assert_eq!(
+        env,
+        BTreeMap::from([("PATH".into(), "controller-path".into())])
+    );
+    assert!(!inherit_process_path);
+    actor.env.insert("PATH".into(), "member-path".into());
+    let (env, inherit_process_path) = managed_launch_environment(&actor, Some(inherited));
+    assert_eq!(env, actor.env);
+    assert!(!inherit_process_path);
+    actor.env.clear();
+    let (env, inherit_process_path) = managed_launch_environment(&actor, Some(BTreeMap::new()));
+    assert!(env.is_empty());
+    assert!(!inherit_process_path);
+    assert!(managed_launch_environment(&actor, None).1);
 }
 
 fn managed_private_values(actor: &Actor, environment: &BTreeMap<String, String>) -> Vec<String> {

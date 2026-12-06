@@ -16,12 +16,18 @@ impl AnalystSession {
         mut env: BTreeMap<String, String>,
         requested_resume: Option<GrokResume<'_>>,
         purpose: SessionPurpose,
-        actor: Option<AcpActorLaunch<'_>>,
+        actor: Option<ManagedActorLaunch<'_>>,
     ) -> io::Result<Self> {
         let generation = uuid::Uuid::new_v4().simple().to_string();
         let private_values = actor.as_ref().map_or_else(
             || nonempty_environment_values(&env),
             |actor| actor.diagnostic_values.to_vec(),
+        );
+        let preferred = super::launch_command::preferred_dedicated_executable(
+            actor,
+            ActorRuntime::Grok,
+            &command,
+            &env,
         );
         let actor = actor.map(|actor| actor.ids);
         let cccc = super::super::codex_mcp::configure_actor_cli(&mut env).ok_or_else(|| {
@@ -45,7 +51,7 @@ impl AnalystSession {
             env.insert("CCCC_MCP_TOOL_PROFILE".into(), profile.into());
         }
         let session_command = command.clone();
-        let prepared = grok::prepare(home, &command, &env, &generation)?;
+        let prepared = grok::prepare(home, &command, &env, &generation, preferred.as_deref())?;
         cccc_core::runtime_mcp::ensure_grok(&binding.root, &env, &cccc, &prepared.executable)?;
         let resume_attempt = if let Some((group_id, actor_id)) = actor {
             super::super::runtime_session::prepare_grok_managed_session(

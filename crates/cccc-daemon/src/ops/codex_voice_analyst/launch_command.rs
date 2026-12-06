@@ -1,4 +1,4 @@
-use super::required_value;
+use super::{ActorRuntime, ManagedActorLaunch, required_value};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,13 +14,21 @@ pub(super) fn prepare(
     configured: &[String],
     environment: &BTreeMap<String, String>,
 ) -> io::Result<PreparedLaunch> {
+    prepare_codex(configured, environment, None)
+}
+
+pub(super) fn prepare_codex(
+    configured: &[String],
+    environment: &BTreeMap<String, String>,
+    executable: Option<&Path>,
+) -> io::Result<PreparedLaunch> {
     let default_command = ["codex".to_owned()];
     let configured = if configured.is_empty() {
         &default_command[..]
     } else {
         configured
     };
-    let executable = resolve_runtime_executable(&configured[0], environment)?;
+    let executable = resolve_runtime_executable(&configured[0], environment, executable)?;
     let (arguments, has_web_search) = codex_global_arguments(&configured[1..])?;
     let model = model_from_arguments(&arguments);
     // Operators manage updates. Keep the startup menu from consuming delivered
@@ -71,18 +79,57 @@ pub(super) fn model_from_arguments(arguments: &[String]) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn resolve_runtime_executable(
-    value: &str,
+pub(super) fn preferred_dedicated_executable(
+    actor: Option<ManagedActorLaunch<'_>>,
+    runtime: ActorRuntime,
+    command: &[String],
     environment: &BTreeMap<String, String>,
-) -> io::Result<PathBuf> {
-    let value = required_value(value, "runtime executable")?;
-    let explicit = Path::new(value).is_absolute()
+) -> Option<PathBuf> {
+    if let Some(actor) = actor {
+        return actor.preferred_executable.map(Path::to_path_buf);
+    }
+    let program = command
+        .first()
+        .map_or(runtime.wire_name(), String::as_str)
+        .trim();
+    if !is_bare_runtime_program(program) {
+        return None;
+    }
+    // Voice readiness uses the existing process lookup. Only pin an absolute
+    // hit here so a relative result keeps the adapter's regular fallback.
+    let path = if runtime == ActorRuntime::Pi {
+        cccc_runtime::resolve_executable_in_environment(program, environment)
+    } else {
+        cccc_runtime::resolve_executable_in_path(
+            program,
+            environment.get("PATH").map(String::as_str),
+        )
+    };
+    path.filter(|path| path.is_absolute())
+}
+
+pub(in crate::ops) fn is_bare_runtime_program(value: &str) -> bool {
+    Path::new(value).components().count() == 1 && !explicit_program(value)
+}
+
+fn explicit_program(value: &str) -> bool {
+    Path::new(value).is_absolute()
         || value == "~"
         || value.starts_with("~/")
         || value.starts_with("~\\")
         || value.contains('/')
-        || value.contains('\\');
-    let path = if explicit {
+        || value.contains('\\')
+}
+
+pub(super) fn resolve_runtime_executable(
+    value: &str,
+    environment: &BTreeMap<String, String>,
+    preferred: Option<&Path>,
+) -> io::Result<PathBuf> {
+    let value = required_value(value, "runtime executable")?;
+    let path = if let Some(preferred) = preferred {
+        preferred.to_path_buf()
+    } else if explicit_program(value) {
         cccc_core::path_input::expand_user_path(value)?
     } else {
         cccc_runtime::resolve_executable_in_path(value, environment.get("PATH").map(String::as_str))
@@ -94,9 +141,14 @@ pub(super) fn resolve_runtime_executable(
             })?
     };
     if !path.is_file() {
+        let display = if preferred.is_some() {
+            value.into()
+        } else {
+            path.display().to_string()
+        };
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            format!("runtime executable does not exist: {}", path.display()),
+            format!("runtime executable does not exist: {display}"),
         ));
     }
     Ok(path)

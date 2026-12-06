@@ -189,7 +189,7 @@ impl AnalystSession {
             .runtime_mode
             .validate(config.runtime)
             .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-        let acp_actor = AcpActorLaunch {
+        let actor = ManagedActorLaunch {
             ids: (&config.group_id, &config.actor_id),
             diagnostic_values,
             preferred_executable,
@@ -202,7 +202,7 @@ impl AnalystSession {
                 config.environment,
                 None,
                 SessionPurpose::Actor,
-                Some(acp_actor),
+                Some(actor),
             )
             .await;
         }
@@ -219,7 +219,7 @@ impl AnalystSession {
                 config.environment,
                 None,
                 SessionPurpose::Actor,
-                Some(acp_actor),
+                Some(actor),
                 hermes_viewer,
             )
             .await;
@@ -232,7 +232,7 @@ impl AnalystSession {
                 config.environment,
                 None,
                 SessionPurpose::Actor,
-                Some((&config.group_id, &config.actor_id)),
+                Some(actor),
             )
             .await;
         }
@@ -244,7 +244,7 @@ impl AnalystSession {
                 config.environment,
                 None,
                 SessionPurpose::Actor,
-                Some((&config.group_id, &config.actor_id)),
+                Some(actor),
             )
             .await;
         }
@@ -256,7 +256,7 @@ impl AnalystSession {
                 config.environment,
                 None,
                 SessionPurpose::Actor,
-                Some(acp_actor),
+                Some(actor),
             )
             .await;
         }
@@ -272,7 +272,7 @@ impl AnalystSession {
                 config.environment,
                 None,
                 SessionPurpose::Actor,
-                Some((&config.group_id, &config.actor_id)),
+                Some(actor),
             )
             .await;
         }
@@ -286,7 +286,11 @@ impl AnalystSession {
             ));
         }
         let mut env = config.environment;
-        let prepared = super::launch_command::prepare(&config.command, &env)?;
+        let prepared = super::launch_command::prepare_codex(
+            &config.command,
+            &env,
+            actor.preferred_executable,
+        )?;
         let session_command = prepared.app_server.clone();
         let identity_environment = env.clone();
         let resume_attempt = lifecycle_timing::run_sync("codex.resume_lookup", || {

@@ -114,7 +114,7 @@ fn public_launcher_override_requires_an_absolute_cccc_file() {
 #[test]
 fn prepends_binary_directory_without_duplicate() {
     let mut env = BTreeMap::from([("PATH".into(), "/usr/bin:/tmp/bin".into())]);
-    prepend_executable_dir(&mut env, Path::new("/tmp/bin/cccc"));
+    prepend_executable_dir(&mut env, Path::new("/tmp/bin/cccc"), true);
     let paths = std::env::split_paths(env.get("PATH").expect("path")).collect::<Vec<_>>();
     assert_eq!(
         paths.first().map(std::path::PathBuf::as_path),
@@ -126,6 +126,17 @@ fn prepends_binary_directory_without_duplicate() {
             .filter(|path| *path == Path::new("/tmp/bin"))
             .count(),
         1
+    );
+}
+
+#[test]
+fn an_owner_without_a_controller_path_only_adds_the_cccc_directory() {
+    let dir = tempfile::tempdir().expect("CCCC installation directory");
+    let mut env = BTreeMap::new();
+    prepend_executable_dir(&mut env, &dir.path().join("cccc"), false);
+    assert_eq!(
+        std::env::split_paths(&env["PATH"]).collect::<Vec<_>>(),
+        [dir.path().to_owned()]
     );
 }
 

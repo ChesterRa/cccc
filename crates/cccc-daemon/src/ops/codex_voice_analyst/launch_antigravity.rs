@@ -8,7 +8,7 @@ impl AnalystSession {
         mut env: BTreeMap<String, String>,
         resume: Option<String>,
         purpose: SessionPurpose,
-        actor: Option<AcpActorLaunch<'_>>,
+        actor: Option<ManagedActorLaunch<'_>>,
     ) -> io::Result<Self> {
         let options = antigravity::options(&command)?;
         let private_values = actor.as_ref().map_or_else(

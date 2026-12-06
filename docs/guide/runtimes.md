@@ -478,6 +478,13 @@ decision; CCCC waits for the managed session before delivering tasks.
 
 For Codex, Grok, OpenCode and Kilo, a failed attempt to restore a matching saved conversation also shows **Resume failed** and retains the original identity, history and pending messages. Correct the provider configuration and use **Start** or **Restart** to retry; **New session** intentionally starts fresh. Profile summaries distinguish native TUI, ACP and Pi RPC so a saved execution mode is visible before launch.
 
+When starting a managed Claude Code, Codex, OpenCode, Kilo, Grok Build or Pi
+agent, CCCC looks for a bare program on the agent's `PATH` first. Relative
+entries start from the agent's working directory. The directory beside CCCC is
+a fallback. When this selects a different program path than the one recorded
+in a Codex conversation, the agent starts a new conversation and reports that
+its saved conversation was not resumed.
+
 A managed agent can also start a new conversation although one was saved,
 because its runtime, command, model, workspace, launch settings or launch
 environment no longer match what was saved. For managed Claude and Pi agents,

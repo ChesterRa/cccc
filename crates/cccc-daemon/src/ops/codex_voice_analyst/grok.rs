@@ -42,6 +42,7 @@ pub(super) fn prepare(
     configured: &[String],
     environment: &BTreeMap<String, String>,
     generation: &str,
+    preferred: Option<&Path>,
 ) -> io::Result<PreparedGrok> {
     let default_command = ["grok".to_owned()];
     let configured = if configured.is_empty() {
@@ -49,7 +50,8 @@ pub(super) fn prepare(
     } else {
         configured
     };
-    let executable = launch_command::resolve_runtime_executable(&configured[0], environment)?;
+    let executable =
+        launch_command::resolve_runtime_executable(&configured[0], environment, preferred)?;
     let filename = executable
         .file_name()
         .and_then(|value| value.to_str())

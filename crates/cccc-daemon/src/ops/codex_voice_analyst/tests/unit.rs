@@ -77,6 +77,42 @@ fn workspace_binding_requires_an_existing_directory() {
 }
 
 #[test]
+fn codex_uses_the_selected_program_for_app_server_and_terminal() {
+    let temp = tempfile::tempdir().expect("program directories");
+    let first = temp.path().join("member");
+    let beside = temp.path().join("cccc-bin");
+    let name = if cfg!(windows) { "codex.exe" } else { "codex" };
+    for directory in [&first, &beside] {
+        std::fs::create_dir(directory).expect("program directory");
+        let program = directory.join(name);
+        std::fs::write(&program, "fixture").expect("program");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o700))
+                .expect("executable fixture");
+        }
+    }
+    let original = BTreeMap::from([("PATH".into(), first.to_string_lossy().into_owned())]);
+    let preferred = cccc_runtime::resolve_launch_executable(
+        ActorRuntime::Codex,
+        "codex",
+        &original,
+        temp.path(),
+    )
+    .expect("program on member PATH");
+    assert_eq!(preferred, first.join(name));
+    let child_path = std::env::join_paths([&beside, &first]).expect("child PATH");
+    let child_env = BTreeMap::from([("PATH".into(), child_path.to_string_lossy().into_owned())]);
+    let prepared =
+        launch_command::prepare_codex(&[], &child_env, Some(&preferred)).expect("command");
+    assert_eq!(prepared.app_server[0], preferred.to_string_lossy());
+    assert_eq!(prepared.remote_tui_prefix[0], preferred.to_string_lossy());
+    let fallback = launch_command::prepare_codex(&[], &child_env, None).expect("adjacent program");
+    assert_eq!(fallback.app_server[0], beside.join(name).to_string_lossy());
+}
+
+#[test]
 fn default_launch_keeps_permission_overrides_on_app_server_only() {
     let executable = std::env::current_exe().expect("test executable");
     let prepared = launch_command::prepare(

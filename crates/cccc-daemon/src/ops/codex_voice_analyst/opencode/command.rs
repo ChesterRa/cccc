@@ -33,10 +33,7 @@ pub(super) fn launch_prefix(
         if !script.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                format!(
-                    "Kilo npm entrypoint is missing: {}. Reinstall @kilocode/cli or configure a direct kilo.exe path.",
-                    script.display()
-                ),
+                "Kilo npm entrypoint is missing (@kilocode/cli/bin/kilo). Reinstall @kilocode/cli or configure a direct kilo.exe path.",
             ));
         }
         // Match npm's node selection, but bypass cmd.exe. The official JS

@@ -51,6 +51,7 @@ fn socket_fixture_works_with_a_long_system_temp_directory() {
         &[executable.to_string_lossy().into_owned()],
         &BTreeMap::new(),
         "generation-voice-busy-race",
+        None,
     )
     .expect("prepare Grok despite long system TMPDIR");
     let socket = prepared

@@ -49,6 +49,7 @@ pub(super) fn prepare(
     configured: &[String],
     environment: &BTreeMap<String, String>,
     runtime: super::ActorRuntime,
+    preferred: Option<&Path>,
 ) -> io::Result<PreparedOpenCode> {
     let name = if runtime == super::ActorRuntime::Kilo {
         "kilo"
@@ -61,7 +62,8 @@ pub(super) fn prepare(
     } else {
         configured
     };
-    let executable = launch_command::resolve_runtime_executable(&configured[0], environment)?;
+    let executable =
+        launch_command::resolve_runtime_executable(&configured[0], environment, preferred)?;
     let launch_prefix = command::launch_prefix(&executable, name, environment)?;
     let parsed = command::parse_arguments(&configured[1..])?;
     Ok(PreparedOpenCode {

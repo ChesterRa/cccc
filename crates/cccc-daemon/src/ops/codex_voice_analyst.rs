@@ -30,6 +30,7 @@ pub(crate) use native_acp::{
 mod launch_claude;
 mod launch_codex;
 mod launch_command;
+pub(super) use launch_command::is_bare_runtime_program;
 mod launch_grok;
 mod launch_native_acp;
 mod launch_opencode;
@@ -235,7 +236,8 @@ pub(crate) struct ActorLaunchConfig {
     pub(crate) environment: BTreeMap<String, String>,
 }
 
-struct AcpActorLaunch<'a> {
+#[derive(Clone, Copy)]
+struct ManagedActorLaunch<'a> {
     ids: (&'a str, &'a str),
     diagnostic_values: &'a [String],
     preferred_executable: Option<&'a Path>,

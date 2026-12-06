@@ -271,13 +271,9 @@ fn start_local_headless(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> R
     let mut actor = environment::resolve_launch_actor(home, group, actor)?;
     let cwd = working_directory(group, &actor)?;
     let mut env = environment::launch_env(home, group, &actor);
-    if uses_acp_launch(&actor) {
-        // The owner still needs the current controller's CCCC executable.
-        // Keep the original provider search path until it selects the program.
-        super::codex_mcp::set_actor_cli(&mut env);
-    } else {
-        super::codex_mcp::configure_actor_cli(&mut env);
-    }
+    // Keep the provider search path intact until the managed launcher selects
+    // a program. The owner still needs the current controller's CCCC executable.
+    super::codex_mcp::set_actor_cli(&mut env);
     if super::local_headless::uses_managed_provider_cli(&actor) {
         super::runtime_mcp::prepare(home, actor.runtime, &actor.command, &cwd, &mut env)?;
     }
@@ -285,11 +281,6 @@ fn start_local_headless(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> R
         // Only this launch's copy names the profile; the saved command stays.
         actor.command =
             super::hermes_runtime::prepare_member_start(home, &actor.command, &cwd, &env)?;
-    }
-    // The managed launcher adds the CLI directory to its child's PATH. Keep an
-    // explicit member or Profile PATH intact in the snapshot used for redaction.
-    if let Some(path) = actor.env.remove("PATH") {
-        env.insert("PATH".into(), path);
     }
     actor.env = env;
     let _start_permit = crate::runtime_start_gate::permit(home)

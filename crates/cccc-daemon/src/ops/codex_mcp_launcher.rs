@@ -3,8 +3,15 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn configure_actor_cli(env: &mut BTreeMap<String, String>) -> Option<PathBuf> {
+    configure_actor_cli_with_process_path(env, true)
+}
+
+pub(crate) fn configure_actor_cli_with_process_path(
+    env: &mut BTreeMap<String, String>,
+    inherit_process_path: bool,
+) -> Option<PathBuf> {
     let executable = set_actor_cli(env)?;
-    prepend_executable_dir(env, &executable);
+    prepend_executable_dir(env, &executable, inherit_process_path);
     Some(executable)
 }
 
@@ -57,14 +64,21 @@ pub(super) fn valid_public_launcher(path: &Path) -> bool {
     path.is_absolute() && path.is_file() && executable_stem(path) == "cccc"
 }
 
-pub(super) fn prepend_executable_dir(env: &mut BTreeMap<String, String>, executable: &Path) {
+pub(super) fn prepend_executable_dir(
+    env: &mut BTreeMap<String, String>,
+    executable: &Path,
+    inherit_process_path: bool,
+) {
     let Some(directory) = executable.parent() else {
         return;
     };
-    let inherited = env
-        .get("PATH")
-        .map(std::ffi::OsString::from)
-        .or_else(|| std::env::var_os("PATH"));
+    let inherited = env.get("PATH").map(std::ffi::OsString::from).or_else(|| {
+        if inherit_process_path {
+            std::env::var_os("PATH")
+        } else {
+            None
+        }
+    });
     let mut paths = inherited
         .as_deref()
         .map(std::env::split_paths)

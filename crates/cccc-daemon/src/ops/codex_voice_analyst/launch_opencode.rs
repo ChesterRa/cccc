@@ -12,8 +12,11 @@ impl AnalystSession {
         mut env: BTreeMap<String, String>,
         requested_session_id: Option<String>,
         purpose: SessionPurpose,
-        actor: Option<(&str, &str)>,
+        actor: Option<ManagedActorLaunch<'_>>,
     ) -> io::Result<Self> {
+        let preferred =
+            super::launch_command::preferred_dedicated_executable(actor, runtime, &command, &env);
+        let actor = actor.map(|actor| actor.ids);
         let generation = uuid::Uuid::new_v4().simple().to_string();
         let cccc = super::super::codex_mcp::configure_actor_cli(&mut env).ok_or_else(|| {
             io::Error::new(
@@ -38,7 +41,7 @@ impl AnalystSession {
         let mut mcp_server = acp_mcp_server(home, &cccc, group_id, actor_id, tool_profile);
         add_voice_mcp_origin(&mut mcp_server, &env, purpose);
         let session_command = command.clone();
-        let prepared = opencode::prepare(&command, &env, runtime)?;
+        let prepared = opencode::prepare(&command, &env, runtime, preferred.as_deref())?;
         let resume_attempt = if let Some((group_id, actor_id)) = actor {
             super::super::runtime_session::prepare_opencode_managed_session(
                 runtime,

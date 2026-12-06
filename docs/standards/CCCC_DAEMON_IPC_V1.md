@@ -5082,6 +5082,14 @@ Notes:
   to the member's working directory. CCCC prepares the child's MCP environment
   separately.
   Setup commands that invoke the same native CLI use the selected executable.
+- A managed launch for Claude Code, Codex, OpenCode, Kilo, Grok Build or Pi
+  searches the member's effective `PATH` for a bare program from its working
+  directory before adding CCCC's directory. The latter also supplies a program
+  when the first search misses. Each adapter applies its usual explicit-path
+  and executable checks.
+  The launch uses its selected executable for provider setup and any attached
+  terminal. A managed Codex receipt matches the actual app-server command, so
+  changing the selected executable's path is a command change for resume.
 - Saving Runtime configuration does not itself replace a running session. `actor_start` remains idempotent while a registered session is running. An unrelated failed native resume receipt MUST NOT turn Start into Restart or alter a healthy managed or native surface. Resume retry MUST match the resolved Runtime and receipt transport, and apply only when stopped or explicitly restarting; a registered Claude workspace-trust recovery is the explicit pending-start exception. A surviving attached terminal MUST NOT make a disconnected managed registration count as running; Start MUST retry its cleanup and report any failure before launching a replacement. Stop/restart MUST retire registered ownership by Group/Actor identity independently of the saved Runtime; restart MUST NOT start a second backend after a reported cleanup failure. Lifecycle status MUST follow registered sessions until explicit restart applies the saved configuration.
 - Message delivery and its transport record MUST also follow the registered running surface. Saving ACP mode on a live native PTY MUST preserve native delivery until explicit restart or the next start; a live managed session continues managed delivery after saving native mode. A registered Claude workspace-trust prompt MUST remain pending recovery rather than becoming a native task-input surface, including after a saved Runtime edit.
 - A running surface keeps the Runtime and submit settings it launched with until a launch replaces it; saved values apply from that launch. A delivery records its outcome on the transport that claimed it, even if the owner changes first. When the claiming PTY is gone and the saved configuration pulls, work it never wrote returns as `unsubmitted` on that transport for the next pull, and work it may have written is recorded `ambiguous`.
