@@ -306,6 +306,14 @@ impl Client {
     /// released the instance lock. An owner that died with work outstanding
     /// keeps its record, so that case stays an error.
     pub(super) fn retired_after_signal(&self, error: &io::Error) -> bool {
+        self.retired_after_signal_with_lock(error, cccc_core::fs::try_exclusive_lock)
+    }
+
+    fn retired_after_signal_with_lock(
+        &self,
+        error: &io::Error,
+        mut try_lock: impl FnMut(&std::path::Path) -> io::Result<Option<std::fs::File>>,
+    ) -> bool {
         use io::ErrorKind::*;
         // An owner already stopping on its own signal refuses an overlapping
         // StopAll; give its teardown as long as a stop is allowed to take.
@@ -333,14 +341,17 @@ impl Client {
         // releases the lock, so wait for teardown to finish.
         let patience = if stopping { 60 } else { 2 };
         let deadline = Instant::now() + Duration::from_secs(patience);
+        let address = directory.join("address.json");
+        let lock = directory.join("owner.lock");
         loop {
-            let recorded = directory.join("address.json").exists();
-            match cccc_core::fs::try_exclusive_lock(&directory.join("owner.lock")) {
+            match try_lock(&lock) {
                 Ok(Some(_held)) => {
-                    // Holding the lock, also require the durable ledger of
-                    // owned process groups to be empty: a record removed by
-                    // anyone else cannot hide a surviving child.
-                    return !recorded
+                    // The address and ledger must describe the same locked
+                    // state. An unreadable record is not proof of retirement.
+                    return matches!(
+                        std::fs::symlink_metadata(&address),
+                        Err(error) if error.kind() == NotFound
+                    )
                         && ::cccc_runtime::process_recovery::list_locked_ledger(
                             &directory.join("owned-process-groups.json"),
                         )
@@ -951,6 +962,37 @@ mod signal_retirement_tests {
             pid: std::process::id(),
             socket: directory.join("control.sock"),
         })
+    }
+
+    #[test]
+    fn stop_classifies_the_address_after_taking_the_owner_lock() {
+        let temp = tempfile::tempdir().expect("isolated owner directory");
+        let client = client_in(temp.path());
+        let closed = io::Error::from(io::ErrorKind::BrokenPipe);
+        let address = temp.path().join("address.json");
+        let lock = temp.path().join("owner.lock");
+        std::fs::write(temp.path().join("owned-process-groups.json"), b"[]")
+            .expect("write empty ledger");
+
+        for owner_departed in [true, false] {
+            let mut owner = cccc_core::fs::try_exclusive_lock(&lock).expect("owner lock");
+            assert!(owner.is_some());
+            if owner_departed {
+                std::fs::write(&address, b"{}").expect("old address");
+            } else {
+                assert!(!address.exists());
+            }
+            let retired = client.retired_after_signal_with_lock(&closed, |path| {
+                if owner_departed {
+                    std::fs::remove_file(&address).expect("owner removed address");
+                } else {
+                    std::fs::write(&address, b"{}").expect("replacement published address");
+                }
+                drop(owner.take().expect("release owner lock once"));
+                cccc_core::fs::try_exclusive_lock(path)
+            });
+            assert_eq!(retired, owner_departed);
+        }
     }
 
     #[test]
