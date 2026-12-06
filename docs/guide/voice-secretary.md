@@ -515,7 +515,8 @@ recordings over 30 seconds, or recordings stopped while the single native
 inference worker is occupied, complete stop promptly, retain the durable live
 transcript, and defer final speaker-labeled transcription to the queued
 speaker-analysis stage. Final ASR paths that cannot
-defer reuse one offline recognizer across bounded 30-second inference ranges.
+defer reuse one offline recognizer across inference ranges of at most 30
+seconds. CCCC prefers to cut at a nearby pause before reaching that limit.
 HTTP uploads keep their fail-fast busy response. The 100 MiB value is a per-recording abuse and
 resource limit (about 55 minutes of PCM16), not a preallocated memory requirement.
 Each WebSocket recording must also hold the daemon recording lease.
@@ -545,8 +546,8 @@ the final pipeline releases them. The complete WebSocket session is capped at
 their independent 100 MiB limit. Browser-side backpressure keeps a bounded PCM
 tail and sends it before the stop frame; if audio must be dropped, capture stops
 with an explicit error instead of silently shifting transcript timestamps.
-Final result metadata reports each 30-second inference range in timeline order
-and retains its owning 25-minute `recording_segment_index`.
+Final result metadata reports the actual bounds of each inference range in
+timeline order and retains its owning 25-minute `recording_segment_index`.
 
 The linked Rust speech runtime and an installed live streaming model are
 separate readiness conditions: the microphone control is service-ready only

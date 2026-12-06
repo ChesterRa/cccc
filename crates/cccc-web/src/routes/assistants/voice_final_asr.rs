@@ -1,3 +1,6 @@
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 use std::time::Duration;
 
 use cccc_core::HomeLayout;
@@ -7,6 +10,11 @@ use tokio::sync::OwnedSemaphorePermit;
 use super::{voice_asr, voice_inference, voice_segmented_recording::RecordingSegment};
 
 const INFERENCE_CHUNK_DURATION_MS: u64 = 30_000;
+const PCM16_SAMPLE_RATE: i32 = 16_000;
+const PAUSE_LOOKBACK_MS: u64 = 5_000;
+const ENERGY_FRAME_MS: u64 = 20;
+const PAUSE_FRAMES: usize = 15;
+const PAUSE_MARGIN_FRAMES: usize = 3;
 // The caller (WS stop / disconnect handling) stops renewing the recording lease while it
 // awaits this transcription, and the lease TTL defaults to 30s (cccc-core
 // voice_recording_lease). Waiting longer than the TTL would let another client claim the
@@ -136,12 +144,15 @@ fn transcribe_recordings(
     let mut output = Vec::new();
     let mut index = 1;
     for recording in recordings {
-        let ranges = inference_ranges(recording.end_ms.saturating_sub(recording.start_ms));
+        let ranges = inference_ranges(
+            &recording.path,
+            recording.end_ms.saturating_sub(recording.start_ms),
+        );
         match voice_asr::transcribe_pcm16_ranges_partial(
             home,
             model_id,
             &recording.path,
-            16_000,
+            PCM16_SAMPLE_RATE,
             language,
             &ranges,
         ) {
@@ -180,23 +191,89 @@ fn transcribe_recordings(
     output
 }
 
-fn inference_ranges(duration_ms: u64) -> Vec<(i64, i64)> {
+fn inference_ranges(path: &Path, duration_ms: u64) -> Vec<(i64, i64)> {
+    // Scanning is optional. The recognizer still reads the audio and reports its own failures.
+    let mut audio = if duration_ms > INFERENCE_CHUNK_DURATION_MS {
+        File::open(path).ok()
+    } else {
+        None
+    };
     let mut ranges = Vec::new();
     let mut start_ms = 0;
     while start_ms < duration_ms {
-        let end_ms = start_ms
+        let limit_ms = start_ms
             .saturating_add(INFERENCE_CHUNK_DURATION_MS)
             .min(duration_ms);
+        let end_ms = if limit_ms < duration_ms {
+            audio
+                .as_mut()
+                .and_then(|file| pause_before_limit(file, limit_ms, duration_ms))
+                .unwrap_or(limit_ms)
+        } else {
+            limit_ms
+        };
         ranges.push((start_ms as i64, end_ms as i64));
         start_ms = end_ms;
     }
     ranges
 }
 
+fn pause_before_limit(file: &mut File, limit_ms: u64, duration_ms: u64) -> Option<u64> {
+    let window_start_ms = limit_ms - PAUSE_LOOKBACK_MS;
+    let following_frames = ((duration_ms - limit_ms) / ENERGY_FRAME_MS)
+        .min((PAUSE_FRAMES - PAUSE_MARGIN_FRAMES) as u64) as usize;
+    let limit_frame = (PAUSE_LOOKBACK_MS / ENERGY_FRAME_MS) as usize;
+    let frame_bytes = pcm16_bytes(ENERGY_FRAME_MS as i64);
+    let mut pcm = vec![0; (limit_frame + following_frames) * frame_bytes];
+    file.seek(SeekFrom::Start(pcm16_bytes(window_start_ms as i64) as u64))
+        .ok()?;
+    file.read_exact(&mut pcm).ok()?;
+    let energy = pcm
+        .chunks_exact(frame_bytes)
+        .map(|frame| {
+            let sum = frame
+                .chunks_exact(2)
+                .map(|pair| {
+                    let sample = i64::from(i16::from_le_bytes([pair[0], pair[1]]));
+                    (sample * sample) as u64
+                })
+                .sum::<u64>();
+            sum / (frame_bytes / 2) as u64
+        })
+        .collect::<Vec<_>>();
+    earlier_pause_offset_ms(&energy, limit_frame).map(|offset_ms| window_start_ms + offset_ms)
+}
+
+fn earlier_pause_offset_ms(energy: &[u64], limit_frame: usize) -> Option<u64> {
+    // Use two consecutive frames to keep a brief spike from setting the speech level.
+    let speech_energy = energy
+        .windows(2)
+        .map(|frames| frames[0].min(frames[1]))
+        .max()?;
+    // The RMS ceiling is a tenth of the speech level, with a small floor for near silence.
+    let quiet_ceiling = (speech_energy / 100).max(64 * 64);
+    let is_quiet = |frames: &[u64]| frames.iter().all(|&value| value < quiet_ceiling);
+    if energy
+        .windows(PAUSE_FRAMES)
+        .enumerate()
+        .any(|(start, frames)| {
+            start + PAUSE_MARGIN_FRAMES <= limit_frame
+                && limit_frame + PAUSE_MARGIN_FRAMES <= start + PAUSE_FRAMES
+                && is_quiet(frames)
+        })
+    {
+        return None;
+    }
+    energy[..limit_frame]
+        .windows(PAUSE_FRAMES)
+        .rposition(is_quiet)
+        .map(|start| (start as u64 * ENERGY_FRAME_MS) + (PAUSE_FRAMES as u64 * ENERGY_FRAME_MS / 2))
+}
+
 fn pcm16_bytes(duration_ms: i64) -> usize {
     usize::try_from(duration_ms.max(0))
         .unwrap_or(usize::MAX)
-        .saturating_mul(16_000 * 2)
+        .saturating_mul(PCM16_SAMPLE_RATE as usize * 2)
         / 1_000
 }
 
@@ -365,12 +442,67 @@ mod tests {
 
     #[test]
     fn long_recordings_are_split_into_short_inference_ranges() {
+        let unreadable_pcm = tempfile::NamedTempFile::new().expect("empty recording");
         assert_eq!(INFERENCE_CHUNK_DURATION_MS, 30_000);
         assert_eq!(
-            inference_ranges(75_000),
+            inference_ranges(unreadable_pcm.path(), 75_000),
             vec![(0, 30_000), (30_000, 60_000), (60_000, 75_000)]
         );
-        assert!(inference_ranges(0).is_empty());
+        assert_eq!(
+            inference_ranges(unreadable_pcm.path(), 5_000),
+            vec![(0, 5_000)]
+        );
+        assert!(inference_ranges(unreadable_pcm.path(), 0).is_empty());
         assert_eq!(pcm16_bytes(30_000), 960_000);
+    }
+
+    const SPEECH_ENERGY: u64 = 12_000 * 12_000;
+
+    #[test]
+    fn keeps_the_limit_when_it_is_already_in_a_pause() {
+        let mut energy = [SPEECH_ENERGY; 262];
+        energy[210..225].fill(0);
+        energy[247..262].fill(0);
+        assert_eq!(earlier_pause_offset_ms(&energy, 250), None);
+    }
+
+    #[test]
+    fn moves_the_cut_to_the_center_of_the_latest_quiet_window() {
+        let mut energy = [SPEECH_ENERGY; 258];
+        energy[200..215].fill(800 * 800);
+        energy[220..237].fill(800 * 800);
+        assert_eq!(earlier_pause_offset_ms(&energy, 250), Some(4_590));
+    }
+
+    #[test]
+    fn a_short_low_energy_consonant_does_not_move_the_cut() {
+        let mut energy = [SPEECH_ENERGY; 258];
+        energy[230..236].fill(500 * 500);
+        assert_eq!(earlier_pause_offset_ms(&energy, 250), None);
+    }
+
+    #[test]
+    fn continuous_background_noise_is_not_a_pause() {
+        let mut energy: [u64; 258] = std::array::from_fn(|i| {
+            let rms = 500 + (i % 13) as u64 * 4;
+            rms * rms
+        });
+        assert_eq!(earlier_pause_offset_ms(&energy, 250), None);
+        energy[249] = SPEECH_ENERGY;
+        assert_eq!(earlier_pause_offset_ms(&energy, 250), None);
+    }
+
+    #[test]
+    fn moved_cuts_keep_consecutive_ranges_and_cover_the_recording() {
+        let recording = tempfile::NamedTempFile::new().expect("recording");
+        let speech = 12_000_i16.to_le_bytes();
+        let mut pcm = speech.repeat(pcm16_bytes(75_000) / 2);
+        pcm[pcm16_bytes(29_200)..pcm16_bytes(29_600)].fill(0);
+        pcm[pcm16_bytes(58_210)..pcm16_bytes(58_610)].fill(0);
+        std::fs::write(recording.path(), pcm).expect("write PCM");
+        assert_eq!(
+            inference_ranges(recording.path(), 75_000),
+            vec![(0, 29_450), (29_450, 58_460), (58_460, 75_000)]
+        );
     }
 }
