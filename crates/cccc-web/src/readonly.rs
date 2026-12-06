@@ -73,7 +73,10 @@ pub async fn guard(State(state): State<AppState>, request: Request, next: Next) 
 fn is_read_only_safe(method: &Method, path: &str) -> bool {
     match *method {
         Method::GET | Method::HEAD => {
-            !is_mutating_get(path) && !is_user_obligation_get(path) && !is_backlog_path(path)
+            !is_mutating_get(path)
+                && !is_user_obligation_get(path)
+                && !is_backlog_path(path)
+                && path != "/api/v1/host-status"
         }
         Method::OPTIONS => true,
         _ => false,
@@ -161,6 +164,13 @@ mod tests {
         assert_eq!(WebMode::from_values("normal", "0"), WebMode::Normal);
         assert_eq!(WebMode::Normal.as_str(), "normal");
         assert_eq!(WebMode::Exhibit.as_str(), "exhibit");
+    }
+
+    #[test]
+    fn exhibits_refuse_host_status_reads() {
+        for method in [Method::GET, Method::HEAD] {
+            assert!(!is_read_only_safe(&method, "/api/v1/host-status"));
+        }
     }
 
     #[test]

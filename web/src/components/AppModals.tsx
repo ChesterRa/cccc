@@ -88,6 +88,8 @@ interface AppModalsProps {
   onDeleteGroup: (groupId: string) => Promise<void>;
   fetchContext: ContextModalFetch;
   canManageGroups: boolean;
+  /** This viewer may read the CCCC host: a confirmed administrator of the private Web. */
+  hostStatusAllowed?: boolean;
   accountLabel?: string | null;
   onSelectGroup?: (groupId: string) => void;
   onOpenMember?: (groupId: string, actorId: string) => void;
@@ -146,6 +148,7 @@ export function AppModals({
   onNativeActorCreated,
   fetchContext,
   canManageGroups,
+  hostStatusAllowed = false,
   accountLabel,
   onSelectGroup,
   onOpenMember,
@@ -1485,6 +1488,7 @@ export function AppModals({
         }}
         onOpenSettings={() => openModal("settings")}
         canAccessAccount={canManageGroups}
+        hostStatusAllowed={hostStatusAllowed}
         accountLabel={accountLabel}
         onOpenAccount={() => openSettingsTarget({ scope: "global", tab: "account" })}
         onOpenGroupEdit={

@@ -13,13 +13,27 @@ import {
   type LcdWidth,
 } from "../../utils/uiStyle";
 import { SegmentedChoice, type SegmentedOption } from "../ui/segmented-choice";
+import {
+  setStatusBarItem,
+  STATUS_BAR_ITEMS,
+  useStatusBarPrefs,
+  type StatusBarItem,
+} from "../../features/hostStatus/statusBarPrefs";
 import { ChevronDownIcon } from "../Icons";
+
+const STATUS_BAR_ITEM_LABEL: Record<StatusBarItem, string> = {
+  memory: "statusBarMemory",
+  cpu: "statusBarCpu",
+  disk: "statusBarDisk",
+};
 
 export interface AppearancePreferencesProps {
   theme: Theme;
   textScale: TextScale;
   onThemeChange: (theme: Theme) => void;
   onTextScaleChange: (scale: TextScale) => void;
+  /** Offers the status bar readings: only to a viewer who can read the CCCC host. */
+  statusBarChoices?: boolean;
 }
 
 /** One preference as a labelled segmented choice: every option visible, one tap applies it. */
@@ -67,11 +81,14 @@ export function AppearancePreferences({
   textScale,
   onThemeChange,
   onTextScaleChange,
+  statusBarChoices = false,
 }: AppearancePreferencesProps) {
   const { t, i18n } = useTranslation(["layout", "common"]);
   const uiStyle = useUiStylePrefs();
   const systemReducedMotion = useSystemReducedMotion();
   const showPendingPrompts = useUIStore((state) => state.showPendingPrompts);
+  const statusBar = useStatusBarPrefs();
+  const statusBarLabelId = useId();
   const setShowPendingPrompts = useUIStore((state) => state.setShowPendingPrompts);
   // Theme and language stay in view; the choices people set once and leave fold behind
   // one key after them, so opening it moves nothing above, and every opening of the menu
@@ -180,6 +197,40 @@ export function AppearancePreferences({
             { value: "off", label: t("pendingPromptsOff") },
           ]}
         />
+        {/* Each key shows or hides one reading; the reading order stays fixed. */}
+        {statusBarChoices ? (
+          <div className="flex flex-col gap-1.5 px-2 pt-1 pb-2">
+            <span id={statusBarLabelId} className="text-[13px] text-[var(--color-text-secondary)]">
+              {t("statusBarLabel")}
+            </span>
+            <div
+              role="group"
+              aria-labelledby={statusBarLabelId}
+              data-statusbar-items
+              className="grid rounded-[10px] bg-[var(--glass-tab-bg)] p-[3px]"
+              style={{ gridTemplateColumns: `repeat(${STATUS_BAR_ITEMS.length}, minmax(0, 1fr))` }}
+            >
+              {STATUS_BAR_ITEMS.map((item) => {
+                const shown = statusBar.items.includes(item);
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={shown}
+                    onClick={() => setStatusBarItem(item, !shown)}
+                    className={`h-[30px] min-w-0 truncate rounded-lg px-3 text-[13px] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-text-secondary)] pointer-fine:h-8 pointer-coarse:h-10 ${
+                      shown
+                        ? "bg-[var(--color-bg-primary)] font-semibold text-[var(--color-text-primary)]"
+                        : "text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
+                    }`}
+                  >
+                    {t(STATUS_BAR_ITEM_LABEL[item])}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
         <AppearanceChoice<TextScale>
           name="textScale"
           label={t("textSizeLabel")}

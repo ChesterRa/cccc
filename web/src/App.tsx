@@ -495,6 +495,9 @@ export default function App({
   ]);
 
   const codexVoice = useCodexVoiceShell(!webReadOnly && canManageGroups && !connectEmbedded);
+  // Whole-host figures are for a confirmed administrator of this private Web. Settings access
+  // alone is not enough: a remote Web that still awaits its first administrator grants it.
+  const hostStatusAllowed = webModeKnown && !webReadOnly && isWebAdmin === true && !connectEmbedded;
   const releaseUpdate = useReleaseNotice(
     webModeKnown && !webReadOnly && isWebAdmin === true,
     sseStatus,
@@ -666,6 +669,7 @@ export default function App({
           onStartGroup={handleStartGroup}
           onOpenSettings={() => openModal("settings")}
           canAccessAccount={canManageGroups}
+          hostStatusAllowed={hostStatusAllowed}
           accountLabel={connectEmbedded ? embeddedAccountLabel : connect.accountLabel}
           onOpenAccount={() => openSettingsTarget({ scope: "global", tab: "account" })}
           onOpenMobileMenu={() => openModal("mobileMenu")}
@@ -719,6 +723,7 @@ export default function App({
               onDeleteGroup={handleDeleteGroup}
               fetchContext={fetchContext}
               canManageGroups={canManageGroups}
+              hostStatusAllowed={hostStatusAllowed}
               accountLabel={connectEmbedded ? embeddedAccountLabel : connect.accountLabel}
             />
           </Suspense>

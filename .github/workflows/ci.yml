@@ -147,6 +147,9 @@ jobs:
       - name: Check Windows process policy
         run: cargo clippy --workspace --locked -- -D unfulfilled_lint_expectations
 
+      - name: Verify native host resource readings on Windows
+        run: cargo test --package cccc-host-stats --locked
+
       - name: Verify Windows system proxy routing for device relays
         timeout-minutes: 10
         shell: pwsh
@@ -251,6 +254,8 @@ jobs:
           path: web/dist
       - uses: dtolnay/rust-toolchain@1.91.0
       - uses: Swatinem/rust-cache@v2
+      - name: Verify native host resource readings on macOS
+        run: cargo test --package cccc-host-stats --locked
       - name: Verify foreground terminal lifecycle on macOS
         run: >-
           cargo test --package cccc --test tui_lifecycle --locked

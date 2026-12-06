@@ -10,6 +10,7 @@ members = [
   "crates/cccc-mcp",
   "crates/cccc-notebooklm",
   "crates/cccc-web",
+  "crates/cccc-host-stats",
   "crates/cccc-linux-memory",
   "crates/cccc-system-proxy",
   "crates/cccc-session-node",

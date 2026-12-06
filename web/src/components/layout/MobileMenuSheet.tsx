@@ -40,6 +40,8 @@ export interface MobileMenuSheetProps {
   resources?: { open: number; onOpen: () => void };
   onOpenSettings: () => void;
   canAccessAccount: boolean;
+  /** This viewer may read the CCCC host: a confirmed administrator of the private Web. */
+  hostStatusAllowed?: boolean;
   accountLabel?: string | null;
   onOpenAccount: () => void;
   onOpenGroupEdit?: () => void;
@@ -61,6 +63,7 @@ export function MobileMenuSheet({
   resources,
   onOpenSettings,
   canAccessAccount,
+  hostStatusAllowed = false,
   accountLabel,
   onOpenAccount,
   onOpenGroupEdit,
@@ -266,6 +269,7 @@ export function MobileMenuSheet({
               textScale={textScale}
               onThemeChange={onThemeChange}
               onTextScaleChange={onTextScaleChange}
+              statusBarChoices={hostStatusAllowed}
             />
           </section>
         </div>

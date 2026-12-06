@@ -9,6 +9,7 @@ pub mod connect_message;
 pub mod deepseek;
 pub mod direct;
 pub mod event;
+pub mod host_status;
 pub mod ipc;
 pub mod local_session;
 pub mod message;

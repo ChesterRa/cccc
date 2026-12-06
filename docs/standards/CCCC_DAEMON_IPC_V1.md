@@ -998,6 +998,76 @@ Other errors leave the expiry to be retried with the same arguments.
 
 ### 8.2 Observability (Global)
 
+#### `host_status`
+
+Read an in-memory snapshot of the operating system visible to the daemon.
+
+Args: none. A nonempty args object returns `invalid_args`.
+
+Result:
+```ts
+{
+  sampled_at: string; // UTC ISO 8601
+  platform: "linux" | "macos" | "windows" | "unsupported";
+  environment: "host" | "wsl";
+  memory: {
+    total_bytes: number;
+    available_bytes: number;
+    basis: "linux_mem_available" | "macos_free_inactive" | "windows_available_physical";
+  } | null;
+  swap: { total_bytes: number; used_bytes: number } | null;
+  disk: { total_bytes: number; available_bytes: number } | null;
+  cgroup: {
+    limit_bytes: number;
+    usage_bytes: number;
+    inactive_file_bytes: number;
+    headroom_estimate_bytes: number;
+    scope: "daemon" | "ancestor";
+  } | null;
+  cpu: {
+    logical_count: number | null;
+    busy_percent: number | null;
+    window_ms: number | null;
+  };
+  load: { one: number; five: number; fifteen: number } | null;
+}
+```
+
+- `host` describes the daemon's OS view. In WSL the reading describes the Linux
+  view, and `environment` is `wsl`. CPU and OS memory readings have this scope.
+  On Linux, available memory uses `MemAvailable`. macOS reports free plus
+  inactive pages as an estimate. Windows reports available physical memory
+  from `GlobalMemoryStatusEx`.
+- Disk space is for the file system containing this daemon's `CCCC_HOME`.
+  Unix reports the space available to an unprivileged process. Windows
+  reports total capacity and available space as seen by the calling
+  account, including any quota. In WSL this is the Linux view of the file
+  system. Zero available bytes is a valid reading. When the file system's
+  space cannot be read, only the disk field is null.
+- The Linux cgroup reading describes the finite cgroup v2 limit that gives the
+  lowest estimated remaining memory among the daemon's visible cgroup and
+  ancestors. All fields describe that one level. The estimate subtracts the
+  nonnegative usage after deducting `inactive_file` from the limit, with a
+  floor of zero. The estimate covers visible levels and varies with reclaim.
+  A null cgroup means no finite limit could be verified. CPU time is sampled
+  at the OS level.
+- CPU busy percent is the share of non-idle time between two counter readings.
+  `window_ms` is their elapsed interval. On a cache miss, the daemon can use
+  the previous CPU observation if it is available and at most 30 seconds
+  old when sampling starts. Otherwise it takes a short pair about 250 ms
+  apart. A missing or invalid counter delta gives null for both percentage
+  and window. Load averages are in OS load units over
+  one, five and fifteen minutes. Windows supplies neither a load average nor
+  swap usage through this operation.
+- Readers of the same daemon data directory share a recent snapshot for up
+  to two seconds and can use `sampled_at` to know its freshness. Collection
+  happens on demand, without an idle timer, configuration changes or ledger
+  writes.
+- The local daemon transport uses the trust boundary in §7.1.
+  `GET /api/v1/host-status` exposes the usual response envelope to a private
+  Web administrator. Exhibit mode and non-administrators are denied. This
+  reading is instance-wide and carries no Group or member identity.
+
 #### `observability_get`
 
 Args: none

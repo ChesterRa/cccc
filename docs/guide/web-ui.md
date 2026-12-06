@@ -50,6 +50,16 @@ Groups stay on one line with a faded name. Each row ends with its pending-reply 
 only when present, and its **⋮** menu; menus are visible on touchscreens.
 A Group's connection count is in its **⋮** menu, on the **Group connections** entry.
 
+At the bottom of the sidebar, below the Voice dock, a private Web administrator sees the
+CCCC host's readings, one per row: available memory, CPU use, and available space on the
+file system that holds the CCCC data directory (not every disk on the computer). Click them
+for the details the platform reports, such as total memory, a cgroup memory limit with the
+estimated room under it, 1-minute load, logical CPUs, swap, total disk space and the read
+time. Under WSL the readings are what Linux sees. They refresh about every 10 seconds while
+the page is visible; on a phone, only while the sidebar drawer is open. Choose the rows under
+**More appearance settings** → **Status bar**. A collapsed sidebar hides them, and exhibit
+mode and guests never see them.
+
 The composer uses one send control with an adjacent mode arrow. The primary action
 shows the selected mode; its tooltip includes the active send shortcut, and its menu
 also lets each browser choose between `Ctrl+Enter` / `Cmd+Enter` (default) and `Enter`

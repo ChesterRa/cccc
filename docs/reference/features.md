@@ -544,6 +544,7 @@ cccc_automation(action=run_now, rule_id=..., expected_version=...)
 - **Messages** and **Terminals** views in the Group header (Terminals shows up to four agents per page with direct keyboard input and explicit single-writer control)
 - **All**, **Pinned**, **Attachments**, and **User-related** message tabs
 - **Chet** global assistant dock below the Group list (with optional Voice and experimental Unattended mode)
+- **CCCC host** readings at the bottom of the sidebar for private Web administrators: available memory, CPU use and available space on the CCCC data directory's file system, with details one click away and rows chosen under **More appearance settings**
 - Mobile responsive layout with touch-friendly menus
 
 ### Main Features

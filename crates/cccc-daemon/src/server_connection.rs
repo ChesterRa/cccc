@@ -100,6 +100,9 @@ pub(crate) async fn response(
     shutdown: &watch::Sender<bool>,
     dispatch_locks: &DispatchLocks,
 ) -> DaemonResponse {
+    if request.op == "host_status" {
+        return crate::dispatch::response(dispatch_locks.host_status.get(home, &request).await);
+    }
     if crate::ops::capabilities::staged::handles(&request) {
         return crate::dispatch::response(
             crate::ops::capabilities::staged::run(home, &request, dispatch_locks).await,
@@ -145,6 +148,84 @@ mod tests {
     use std::time::Duration;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::sync::watch;
+
+    #[tokio::test]
+    async fn host_status_shares_one_sample_outside_global_dispatch_locks() {
+        let temp = tempfile::tempdir().expect("temporary home");
+        let home = HomeLayout::from_path(temp.path()).expect("home");
+        let request = |op: &str| cccc_contracts::DaemonRequest {
+            v: 1,
+            op: op.into(),
+            args: Default::default(),
+        };
+        let (shutdown, _) = watch::channel(false);
+        let locks = DispatchLocks::default();
+        let mut wrong = request("host_status");
+        wrong
+            .args
+            .insert("group_id".into(), json!("not-a-group-operation"));
+        let wrong = super::response(&home, wrong, &shutdown, &locks).await;
+        assert_eq!(wrong.error.expect("invalid arguments").code, "invalid_args");
+
+        let _global_write = locks.acquire_for(&home, &request("shutdown")).await;
+        let (first, second) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                super::response(&home, request("host_status"), &shutdown, &locks),
+                super::response(&home, request("host_status"), &shutdown, &locks),
+            )
+        })
+        .await
+        .expect("host samples never acquire the global lock");
+        assert!(first.ok && second.ok);
+        assert_eq!(first.result, second.result);
+        let status: cccc_contracts::host_status::HostStatus =
+            serde_json::from_value(Value::Object(first.result)).expect("host status shape");
+        assert!(!status.sampled_at.is_empty());
+        assert_eq!(
+            status.cpu.busy_percent.is_some(),
+            status.cpu.window_ms.is_some(),
+        );
+
+        #[cfg(target_os = "linux")]
+        {
+            tokio::time::sleep(Duration::from_millis(2100)).await;
+            let next = tokio::time::timeout(
+                Duration::from_secs(5),
+                super::response(&home, request("host_status"), &shutdown, &locks),
+            )
+            .await
+            .expect("repeat the read outside the global lock");
+            assert!(next.ok);
+            assert_ne!(next.result["sampled_at"], status.sampled_at);
+            let window = next.result["cpu"]["window_ms"]
+                .as_u64()
+                .expect("CPU window");
+            assert!(
+                window >= 2000,
+                "should reuse the previous CPU observation: {window} ms"
+            );
+        }
+
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        {
+            assert!(
+                status.disk.is_some(),
+                "report disk space for the existing Home"
+            );
+            let missing = temp.path().join("missing-home");
+            let other = HomeLayout::from_path(missing.clone()).expect("other Home");
+            let reply = tokio::time::timeout(
+                Duration::from_secs(5),
+                super::response(&other, request("host_status"), &shutdown, &locks),
+            )
+            .await
+            .expect("read with another Home");
+            assert!(reply.ok);
+            assert_eq!(reply.result["disk"], Value::Null);
+            assert!(reply.result["cpu"].is_object());
+            assert!(!missing.exists());
+        }
+    }
 
     #[tokio::test]
     async fn competing_choices_with_notes_are_serialized_by_the_daemon() {

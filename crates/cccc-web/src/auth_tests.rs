@@ -1,6 +1,14 @@
 use super::*;
 
 #[test]
+fn host_status_is_private_admin_data() {
+    for method in [Method::GET, Method::HEAD] {
+        assert!(!is_public(&method, "/api/v1/host-status"));
+        assert!(requires_admin(&method, "/api/v1/host-status"));
+    }
+}
+
+#[test]
 fn group_authorization_uses_the_decoded_route_identity() {
     let id = "g_one";
     let encoded = percent_encoding::utf8_percent_encode(id, percent_encoding::NON_ALPHANUMERIC);

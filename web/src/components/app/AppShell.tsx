@@ -7,6 +7,7 @@ import { AppHeader } from "../layout/AppHeader";
 import { GroupConnectionsControl } from "../../features/connect/GroupConnectionsControl";
 import { useModalStore } from "../../stores/useModalStore";
 import { GroupSidebar } from "../layout/GroupSidebar";
+import { HostStatusLine } from "../../features/hostStatus/HostStatusLine";
 import type { GroupControl } from "../../utils/groupControls";
 import {
   CodexVoiceMobileDock,
@@ -106,6 +107,8 @@ type AppShellProps = {
   onStartGroup: () => void;
   onOpenSettings: () => void;
   canAccessAccount: boolean;
+  /** This viewer may read the CCCC host: a confirmed administrator of the private Web. */
+  hostStatusAllowed: boolean;
   accountLabel?: string | null;
   onOpenAccount: () => void;
   onOpenMobileMenu: () => void;
@@ -195,6 +198,7 @@ export function AppShell({
   onStartGroup,
   onOpenSettings,
   canAccessAccount,
+  hostStatusAllowed,
   accountLabel,
   onOpenAccount,
   onOpenMobileMenu,
@@ -274,6 +278,10 @@ export function AppShell({
     !webReadOnly && canUseVoice && messagesVisible && !workspaceReplaced,
   );
 
+  // The host readings sit at the bottom of the sidebar. A phone's sidebar is a drawer that stays
+  // mounted when closed, so it reads only while the drawer is open.
+  const hostStatusEnabled = hostStatusAllowed && (!isSmallScreen || sidebarOpen);
+
   return (
     <div
       className={`relative h-full min-h-0 ${connectEmbedded ? "" : "md:grid md:[grid-template-columns:var(--sidebar-width)_minmax(0,1fr)]"}`}
@@ -291,6 +299,7 @@ export function AppShell({
           isDark={isDark}
           readOnly={webReadOnly}
           codexVoice={canUseVoice ? codexVoice : undefined}
+          footer={<HostStatusLine enabled={hostStatusEnabled} />}
           onSelectGroup={(groupId) => {
             if (!workspaceReplaced && groupId === selectedGroupId) onSelectGroup(groupId);
             else requestWorkspaceNavigation(() => onSelectGroup(groupId));
@@ -359,6 +368,7 @@ export function AppShell({
                 accountLabel={accountLabel}
                 onOpenAccount={onOpenAccount}
                 onOpenMobileMenu={onOpenMobileMenu}
+                hostStatusAllowed={hostStatusAllowed}
               />
 
               {!webReadOnly && canUseVoice ? <CodexVoiceMobileDock voice={codexVoice} /> : null}

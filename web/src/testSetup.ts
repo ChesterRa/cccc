@@ -12,6 +12,15 @@ globalThis.fetch = async (input, init) => {
   } catch {
     // A malformed URL is still an unmocked request.
   }
+  // The desktop shell polls the host reading while it shows. A test that does not look at
+  // it gets the answer of a daemon without the operation, which hides the reading and ends
+  // the polling; a test that does look at it mocks the request itself.
+  if (method === "GET" && path === "/api/v1/host-status") {
+    return new Response(
+      JSON.stringify({ ok: false, error: { code: "unknown_op", message: "unknown op" } }),
+      { status: 400, headers: { "content-type": "application/json" } },
+    );
+  }
   const description = `${method} ${path}`;
   unmockedRequests.push(description);
   throw new TypeError(`Unmocked fetch: ${description}`);

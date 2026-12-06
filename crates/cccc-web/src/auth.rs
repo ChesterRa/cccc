@@ -283,6 +283,7 @@ fn requires_admin(method: &Method, path: &str) -> bool {
         || is_codex_voice_path(path)
         || path.starts_with("/api/v1/space/providers/")
         || path == "/api/v1/mcp"
+        || path == "/api/v1/host-status"
         || path.starts_with("/api/v1/observability")
         || path.starts_with("/api/v1/branding")
         || path.starts_with("/api/v1/fs/")

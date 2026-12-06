@@ -476,10 +476,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn documented_operations_resolve_or_explicitly_advertise_unavailability() {
+    #[tokio::test]
+    async fn documented_operations_resolve_or_explicitly_advertise_unavailability() {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let (shutdown, _) = tokio::sync::watch::channel(false);
+        let locks = crate::dispatch_concurrency::DispatchLocks::default();
         let request = DaemonRequest {
             v: 1,
             op: "ping".into(),
@@ -507,7 +509,14 @@ mod tests {
                     op: op.into(),
                     args: Default::default(),
                 };
-                let available = super::resolve_operation(&request).is_some();
+                let available = if op == "host_status" {
+                    // Host sampling waits asynchronously outside ordinary dispatch.
+                    crate::server_connection::response(&home, request, &shutdown, &locks)
+                        .await
+                        .ok
+                } else {
+                    super::resolve_operation(&request).is_some()
+                };
                 if ping.result["capabilities"]
                     .get(op)
                     .and_then(serde_json::Value::as_bool)

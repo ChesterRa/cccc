@@ -1,4 +1,6 @@
 use axum::extract::{Extension, Query, State};
+use axum::http::header;
+use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use cccc_contracts::ActorRuntime;
@@ -13,6 +15,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/ping", get(ping))
         .route("/api/v1/health", get(health))
         .route("/api/v1/ready", get(ready))
+        .route("/api/v1/host-status", get(host_status))
         .route("/api/v1/runtimes", get(runtimes))
         .route(
             "/api/v1/observability",
@@ -100,6 +103,12 @@ async fn ready(
         None => json!({"web":"ready"}),
     })
 }
+
+async fn host_status(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
+    let result = call(&state, "host_status", Default::default()).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], result))
+}
+
 async fn runtimes() -> ApiResult {
     let result = tokio::task::spawn_blocking(|| {
         runtime_catalog_value(

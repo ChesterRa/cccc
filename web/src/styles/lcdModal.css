@@ -92,6 +92,7 @@
   :is(
     [data-segmented-choice],
     [data-browser-view-switch],
+    [data-statusbar-items],
     [data-presentation-preview-mode],
     [data-presentation-slot-switch],
     [data-web-model-delivery]
@@ -107,6 +108,7 @@
   :is(
     [data-segmented-choice] > [role="radio"],
     [data-browser-view-switch] > button,
+    [data-statusbar-items] > button,
     [data-presentation-preview-mode] > button,
     [data-presentation-slot-switch] > button,
     [data-web-model-delivery] > label > input + span
@@ -122,6 +124,7 @@
   :is(
     [data-segmented-choice] > [role="radio"] + [role="radio"],
     [data-browser-view-switch] > button + button,
+    [data-statusbar-items] > button + button,
     [data-presentation-preview-mode] > button + button,
     [data-presentation-slot-switch] > button + button,
     [data-web-model-delivery] > label + label
@@ -145,12 +148,23 @@
   :is(
     [data-segmented-choice] > [role="radio"][aria-checked="true"],
     [data-browser-view-switch] > button[aria-pressed="true"],
+    [data-statusbar-items] > button[aria-pressed="true"],
     [data-presentation-preview-mode] > button[aria-pressed="true"],
     [data-presentation-slot-switch] > button[aria-pressed="true"],
     [data-web-model-delivery] > label > input:checked + span
   ) {
   background: var(--lcd-sel-bg);
   color: var(--lcd-sel-fg);
+}
+
+/* Status bar readings turn on one by one, so two can be on together: a light line keeps
+   two reversed keys from reading as one. */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-statusbar-items]
+  > button[aria-pressed="true"]
+  + button[aria-pressed="true"] {
+  box-shadow: inset 1px 0 0 var(--lcd-sel-fg);
 }
 
 /* A Web Model's delivery choice hides a radio in each label, and the label's visible span is
@@ -182,6 +196,7 @@
   :is(
     [data-segmented-choice] > [role="radio"][aria-checked="false"],
     [data-browser-view-switch] > button[aria-pressed="false"],
+    [data-statusbar-items] > button[aria-pressed="false"],
     [data-presentation-preview-mode] > button[aria-pressed="false"],
     [data-presentation-slot-switch] > button[aria-pressed="false"],
     [data-web-model-delivery] > label > input:not(:checked):where(:not(:disabled)) + span

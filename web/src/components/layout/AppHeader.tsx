@@ -42,6 +42,8 @@ export interface AppHeaderProps {
   accountLabel?: string | null;
   onOpenAccount: () => void;
   onOpenMobileMenu: () => void;
+  /** This viewer may read the CCCC host, so the appearance choices offer the status bar. */
+  hostStatusAllowed?: boolean;
   workControlsRef?: Ref<HTMLDivElement>;
   sidePanelControlsRef?: Ref<HTMLDivElement>;
   mobileReadingHidden?: boolean;
@@ -69,6 +71,7 @@ export function AppHeader({
   accountLabel,
   onOpenAccount,
   onOpenMobileMenu,
+  hostStatusAllowed = false,
   sseStatus,
   workControlsRef,
   sidePanelControlsRef,
@@ -309,6 +312,7 @@ export function AppHeader({
                 canOpenSettings={Boolean(selectedGroupId) || canAccessAccount}
                 onOpenAccount={onOpenAccount}
                 onOpenSettings={onOpenSettings}
+                statusBarChoices={hostStatusAllowed}
               />
             </div>
             <IconButton

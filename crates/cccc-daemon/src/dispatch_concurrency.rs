@@ -12,6 +12,7 @@ pub struct DispatchLocks {
     global: Arc<RwLock<()>>,
     remote_access: Arc<AsyncMutex<()>>,
     groups: Arc<Mutex<HashMap<String, Weak<RwLock<()>>>>>,
+    pub(crate) host_status: Arc<crate::host_status::HostStatusSampler>,
 }
 
 pub enum DispatchPermit {
