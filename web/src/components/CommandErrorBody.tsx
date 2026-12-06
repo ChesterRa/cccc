@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CommandError } from "../utils/commandError";
 import { copyTextToClipboard } from "../utils/copy";
+import { CommandWords } from "./CommandWords";
 
 /**
  * An error whose fix is a command: says what to do in plain words, shows the command on its own
@@ -18,8 +19,8 @@ export function CommandErrorBody({ error, original }: { error: CommandError; ori
     <div className="flex min-w-0 flex-1 flex-col gap-2" data-command-error={error.kind}>
       <p className="leading-6">{t("commandError.runtimeLogin", { runtime: error.runtime })}</p>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 basis-64 rounded-lg bg-[var(--glass-tab-bg)] px-3 py-2 font-mono text-xs break-words text-[var(--color-text-primary)]">
-          {error.command}
+        <code className="min-w-0 flex-1 basis-64 rounded-lg bg-[var(--glass-tab-bg)] px-3 py-2 font-mono text-xs text-[var(--color-text-primary)]">
+          <CommandWords command={error.command} />
         </code>
         <button
           type="button"

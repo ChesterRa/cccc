@@ -1,6 +1,7 @@
 // Actor action helpers extracted from ActorTab-related logic.
 import { useCallback, useRef, useState } from "react";
 import { useGroupStore, useUIStore, useModalStore, useInboxStore } from "../stores";
+import type { ErrorOrigin } from "../stores/useUIStore";
 import * as api from "../services/api";
 import { resumeLocalSessionAccess } from "../services/api/localSessions";
 import type { Actor } from "../types";
@@ -9,6 +10,7 @@ import { resolveActorLifecycleRunning } from "./actorLifecycleAction";
 import { useShallow } from "zustand/react/shallow";
 import i18n from "../i18n";
 import { formatDaemonError } from "../utils/daemonErrorText";
+import { isAcpAuthenticationCode } from "../utils/runtimeConfirmationKeys";
 import { revealRuntimeConfirmation } from "./runtimeConfirmation";
 import { noticeRuntimeSessionReplaced } from "./runtimeSessionReplacedNotice";
 
@@ -24,6 +26,25 @@ function latestActorHasResumeFailure(groupId: string, actorId: string): boolean 
       .trim()
       .toLowerCase() === "resume_failed"
   );
+}
+
+/** A sign-in refusal of Start or Restart stays tied to its member; other errors do not. */
+function signInOrigin(groupId: string, actorId: string, code: unknown): ErrorOrigin | undefined {
+  return isAcpAuthenticationCode(code) ? { groupId, actorId } : undefined;
+}
+
+/**
+ * The sign-in error this member's earlier Start or Restart left, if it is still the one shown.
+ * The member's next successful Start or Restart closes it only while it stays that same object:
+ * an error shown in the meantime, from any member, replaces the object and is kept.
+ */
+function signInErrorOf(groupId: string, actorId: string): ErrorOrigin | null {
+  const origin = useUIStore.getState().errorOrigin;
+  return origin && origin.groupId === groupId && origin.actorId === actorId ? origin : null;
+}
+
+function closeSignInError(origin: ErrorOrigin | null) {
+  if (origin && useUIStore.getState().errorOrigin === origin) useUIStore.getState().dismissError();
 }
 
 export function useActorActions(groupId: string) {
@@ -61,6 +82,8 @@ export function useActorActions(groupId: string) {
       const actionKey = JSON.stringify([groupId, actor.id]);
       if (!beginActorAction(actorActionInFlightRef, actionKey)) return;
       const expectedTab = useUIStore.getState().activeTab;
+      const starting = !isRunning && !actor.external_session_id;
+      const signInError = starting ? signInErrorOf(groupId, actor.id) : null;
       changeActorBusy(groupId, actor.id, 1);
       try {
         const resp = isRunning
@@ -76,10 +99,14 @@ export function useActorActions(groupId: string) {
             isRunning ||
             !latestActorHasResumeFailure(groupId, actor.id)
           ) {
-            showError(formatDaemonError(resp.error));
+            showError(
+              formatDaemonError(resp.error),
+              starting ? signInOrigin(groupId, actor.id, resp.error?.code) : undefined,
+            );
           }
           return;
         }
+        closeSignInError(signInError);
         clearStreamingEventsForActor(actor.id, groupId);
         await Promise.all([refreshActors(groupId), refreshGroups()]);
         if (!isRunning) {
@@ -108,6 +135,7 @@ export function useActorActions(groupId: string) {
       const actionKey = JSON.stringify([groupId, actor.id]);
       if (!beginActorAction(actorActionInFlightRef, actionKey)) return;
       const expectedTab = useUIStore.getState().activeTab;
+      const signInError = signInErrorOf(groupId, actor.id);
       changeActorBusy(groupId, actor.id, 1);
       try {
         const resp = await api.restartActor(groupId, actor.id);
@@ -115,9 +143,13 @@ export function useActorActions(groupId: string) {
           await Promise.all([refreshActors(groupId), refreshGroups()]);
           const awaitingConfirmation = revealRuntimeConfirmation(groupId, actor.id, expectedTab);
           if (awaitingConfirmation || !latestActorHasResumeFailure(groupId, actor.id)) {
-            showError(formatDaemonError(resp.error));
+            showError(
+              formatDaemonError(resp.error),
+              signInOrigin(groupId, actor.id, resp.error?.code),
+            );
           }
         } else {
+          closeSignInError(signInError);
           await Promise.all([refreshActors(groupId), refreshGroups()]);
           revealRuntimeConfirmation(groupId, actor.id, expectedTab, resp.result);
           noticeRuntimeSessionReplaced(actor.title || actor.id, resp.result);

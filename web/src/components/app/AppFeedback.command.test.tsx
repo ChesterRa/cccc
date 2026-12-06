@@ -65,6 +65,9 @@ describe("an error that names a command to run", () => {
     );
     expect(alert().textContent).toContain('commandError.runtimeLogin {"runtime":"Antigravity"}');
     expect(alert().querySelector("code")?.textContent).toBe(COMMAND);
+    // Each word is its own inline block, so `--login` never wraps as `-` and `-login`.
+    const words = [...alert().querySelectorAll("code > span.inline-block")];
+    expect(words.map((word) => word.textContent)).toEqual(COMMAND.split(" "));
 
     await act(async () => copyKey().click());
 

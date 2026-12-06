@@ -1,15 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { commandInError } from "../../utils/commandError";
 import { CommandErrorBody } from "../CommandErrorBody";
+import { CommandWords } from "../CommandWords";
 
 type AppNotice = { message: string; actionLabel?: string; onAction?: () => void };
 
-/**
- * Daemon errors quote commands in backticks. Render each word of one as an inline block, so a
- * word that fits on a line, such as `--runtime`, never breaks at its hyphens; a word wider than
- * the line, such as a 32-character ID, still wraps inside its block. The copied text stays the
- * original.
- */
+/** Daemon errors quote commands in backticks; each quoted command keeps its words whole. */
 export function FeedbackText({ text }: { text: string }) {
   const parts = text.split("`");
   if (parts.length < 3) return <>{text}</>;
@@ -21,15 +17,7 @@ export function FeedbackText({ text }: { text: string }) {
         if (!quoted) return index % 2 === 1 ? `\`${part}` : part;
         return (
           <code key={index}>
-            {part.split(/(\s+)/).map((word, wordIndex) =>
-              /^\s+$/.test(word) || !word ? (
-                word
-              ) : (
-                <span key={wordIndex} className="inline-block max-w-full [overflow-wrap:anywhere]">
-                  {word}
-                </span>
-              ),
-            )}
+            <CommandWords command={part} />
           </code>
         );
       })}

@@ -15,6 +15,7 @@ import type {
   UpdateTarget,
 } from "../../../services/api";
 import { copyTextToClipboard } from "../../../utils/copy";
+import { CommandWords } from "../../CommandWords";
 import {
   SettingsCard,
   SettingsNotice,
@@ -474,8 +475,8 @@ function UpdateAction({
           {check.installation === "pip" ? t("update.byPip") : t("update.byHand")}
         </p>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-1 basis-64 rounded-lg bg-[var(--glass-tab-bg)] px-3 py-2 font-mono text-xs break-all text-[var(--color-text-primary)]">
-            {command}
+          <code className="min-w-0 flex-1 basis-64 rounded-lg bg-[var(--glass-tab-bg)] px-3 py-2 font-mono text-xs text-[var(--color-text-primary)]">
+            <CommandWords command={command} />
           </code>
           <button
             type="button"

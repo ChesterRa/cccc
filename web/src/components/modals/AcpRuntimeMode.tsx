@@ -4,6 +4,7 @@ import { SelectCombobox } from "../SelectCombobox";
 import { useGroupStore } from "../../stores";
 import { runtimeDetectionKey } from "../../utils/runtimeDetection";
 import { ANTIGRAVITY_ACP_LOGIN } from "../../utils/commandError";
+import { CommandWords } from "../CommandWords";
 
 export function AcpRuntimeMode({
   runtime,
@@ -51,7 +52,9 @@ export function AcpRuntimeMode({
           {runtime === "antigravity" && (
             <>
               <br />
-              <code className="break-all">{ANTIGRAVITY_ACP_LOGIN}</code>
+              <code>
+                <CommandWords command={ANTIGRAVITY_ACP_LOGIN} />
+              </code>
             </>
           )}
         </p>
