@@ -55,6 +55,7 @@ describe("an error that names a command to run", () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     useUIStore.getState().dismissError();
+    useUIStore.getState().dismissNotice();
   });
 
   it("says what to do, shows the command on its own, and copies exactly that command", async () => {
@@ -127,5 +128,29 @@ describe("an error that names a command to run", () => {
     useUIStore.getState().showError(ACP);
     vi.advanceTimersByTime(60_000);
     expect(useUIStore.getState().errorMsg).toBe(ACP);
+  });
+
+  it("keeps the confirmation that a notice action publishes", async () => {
+    const { showNotice, dismissNotice } = useUIStore.getState();
+    const confirmation = { message: "Undo complete" };
+    const notice = {
+      message: "Polished",
+      actionLabel: "Undo",
+      onAction: () => showNotice(confirmation),
+    };
+    showNotice(notice);
+    await act(async () =>
+      root.render(
+        <AppFeedback
+          webReadOnly={false}
+          errorMsg=""
+          notice={notice}
+          dismissError={vi.fn()}
+          dismissNotice={dismissNotice}
+        />,
+      ),
+    );
+    await act(async () => host.querySelector<HTMLButtonElement>('[role="status"] button')!.click());
+    expect(useUIStore.getState().notice).toBe(confirmation);
   });
 });

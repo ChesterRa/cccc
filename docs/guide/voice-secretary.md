@@ -86,6 +86,19 @@ while Doc or Ask is selected. Changing it only saves the Prompt preference and k
 the menu open; selecting any mode closes the menu. The manual polish button also works on typed text and dictated text
 when automatic polishing is off.
 
+While dictating in the composer or recording a prompt or instruction,
+**Discard** ends the capture and skips the final transcription, so nothing is
+added to the composer or sent to Voice Secretary. It is available in the Group
+that started the recording. If text has already been recognized, **Recover text**
+is available for eight seconds and appends the text to the current draft.
+
+After a polished prompt appears in the composer, **Undo polish** is available for
+20 seconds. If the draft still matches the polished version, undo restores the
+original text and preserves the draft that preceded dictated speech. If the text
+has changed, undo copies the original text and keeps the current draft. The
+action is tied to that Group and clears when you change Groups or begin another
+recording or polish. Both action notices appear above the composer.
+
 The composer remembers its capture mode, automatic-polishing choice and recognition language separately
 for each Group in the current browser, including across page reloads. A new Group
 starts in Prompt with automatic polishing off and follows the instance's default recognition language until

@@ -27,6 +27,7 @@ import {
   type VoiceSecretaryCaptureMode,
 } from "./LazyVoiceSecretaryComposerControl";
 import { SlashCommandMenu } from "./SlashCommandMenu";
+import { AppNoticeFeedback } from "../../components/app/AppFeedback";
 import { useGroupStore, useModalStore } from "../../stores";
 import { getChatSession, useUIStore } from "../../stores/useUIStore";
 import {
@@ -306,6 +307,10 @@ export function ChatComposer({
   const [sessionConsumedSuggestedUserMessageIds, setSessionConsumedSuggestedUserMessageIds] =
     useState<Set<string>>(() => new Set());
   const { t } = useTranslation("chat");
+  const composerNotice = useUIStore((state) =>
+    !state.webReadOnly && state.notice?.composerGroupId === selectedGroupId ? state.notice : null,
+  );
+  const dismissNotice = useUIStore((state) => state.dismissNotice);
   const groupSettings = useGroupStore((state) => state.groupSettings);
   const groups = useGroupStore((state) => state.groups);
   const routeGroups = composerRouteGroups.length > 0 ? composerRouteGroups : groups;
@@ -1043,6 +1048,11 @@ export function ChatComposer({
         "bg-[var(--color-chat-bg)]",
       )}
     >
+      {composerNotice ? (
+        <div className="chat-reading-width mb-1 flex justify-center" data-composer-notice>
+          <AppNoticeFeedback notice={composerNotice} dismissNotice={dismissNotice} nearComposer />
+        </div>
+      ) : null}
       {!compactViewport ? (
         <ComposerResizeHandle {...composerResize} label={t("layout:resizeComposer")} />
       ) : null}

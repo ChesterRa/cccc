@@ -693,7 +693,7 @@ export default function App({
       <AppFeedback
         webReadOnly={webReadOnly}
         errorMsg={errorMsg}
-        notice={notice}
+        notice={notice?.composerGroupId ? null : notice}
         dismissError={dismissError}
         dismissNotice={dismissNotice}
       />

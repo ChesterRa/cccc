@@ -15,10 +15,12 @@ export const SIDEBAR_MIN_WIDTH = 200;
 export const SIDEBAR_MAX_WIDTH = 360;
 export const SIDEBAR_MAX_VIEWPORT_PERCENT = 34;
 
-interface UINotice {
+export interface UINotice {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** Show with the composer for this Group. */
+  composerGroupId?: string;
   /** An actionable notice stays until dismissed unless it has its own lifetime, like an undo. */
   durationMs?: number;
 }
@@ -162,7 +164,7 @@ interface UIState {
   showError: (msg: string, origin?: ErrorOrigin) => void;
   dismissError: () => void;
   showNotice: (notice: UINotice) => void;
-  dismissNotice: () => void;
+  dismissNotice: (expected?: UINotice) => void;
   setTransitioning: (v: boolean) => void;
   setSidebarOpen: (v: boolean) => void;
   setSidebarCollapsed: (v: boolean) => void;
@@ -437,7 +439,7 @@ function updateChatSessionState(
   return chatSessions === state.chatSessions ? state : { chatSessions };
 }
 
-export const useUIStore = create<UIState>((set) => ({
+export const useUIStore = create<UIState>((set, get) => ({
   // Initial state
   activeTab: "chat",
   busy: "",
@@ -512,7 +514,8 @@ export const useUIStore = create<UIState>((set) => ({
       }, notice.durationMs || 3500);
     }
   },
-  dismissNotice: () => {
+  dismissNotice: (expected) => {
+    if (expected && get().notice !== expected) return;
     if (noticeTimeoutId) {
       window.clearTimeout(noticeTimeoutId);
       noticeTimeoutId = null;

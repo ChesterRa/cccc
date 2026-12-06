@@ -7,6 +7,10 @@ import {
 
 export type VoiceComposerDraftMode = "replace" | "append";
 
+type VoiceComposerDraftResult =
+  | { status: "active"; before: string; after: string }
+  | { status: "draft" | "changed" | "ignored" };
+
 export function mergeVoiceComposerDraftText(
   current: string,
   transcript: string,
@@ -29,26 +33,25 @@ export function routeVoiceTextToComposerGroup(input: {
   mode: VoiceComposerDraftMode;
   /** Omit only for direct dictation or an explicit user decision to apply a reviewed draft. */
   expectedSnapshotHash?: string;
-}): "active" | "draft" | "changed" | "ignored" {
+}): VoiceComposerDraftResult {
   const groupId = String(input.groupId || "").trim();
   const text = String(input.text || "").trim();
-  if (!groupId || !text) return "ignored";
+  if (!groupId || !text) return { status: "ignored" };
 
   const state = useComposerStore.getState();
   const matches = (text: string) =>
     input.expectedSnapshotHash === undefined ||
     hashComposerSnapshot(text) === input.expectedSnapshotHash;
   if (String(state.activeGroupId || "").trim() === groupId) {
-    let changed = false;
-    state.setComposerText((current) => {
+    let result: VoiceComposerDraftResult = { status: "changed" };
+    state.setComposerText((before) => {
       // Check inside the same synchronous store update that applies the result.
-      if (!matches(current)) {
-        changed = true;
-        return current;
-      }
-      return mergeVoiceComposerDraftText(current, text, input.mode);
+      if (!matches(before)) return before;
+      const after = mergeVoiceComposerDraftText(before, text, input.mode);
+      result = { status: "active", before, after };
+      return after;
     });
-    return changed ? "changed" : "active";
+    return result;
   }
 
   let changed = false;
@@ -79,5 +82,5 @@ export function routeVoiceTextToComposerGroup(input: {
       messageMode: draft?.messageMode || state.preferredMessageMode,
     };
   });
-  return changed ? "changed" : "draft";
+  return { status: changed ? "changed" : "draft" };
 }

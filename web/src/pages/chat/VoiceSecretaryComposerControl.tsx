@@ -69,7 +69,7 @@ import {
   withAuthToken,
 } from "../../services/api";
 import { useUIStore, useModalStore, useGroupStore, useComposerStore } from "../../stores";
-import { getChatSession } from "../../stores/useUIStore";
+import { getChatSession, type UINotice } from "../../stores/useUIStore";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { AnimatedShinyText } from "../../registry/magicui/animated-shiny-text";
@@ -212,7 +212,10 @@ import {
   type VoiceRecordingSession,
 } from "./voice-secretary/useVoiceRecordingSession";
 import { waitForVoiceRequest } from "./voice-secretary/voiceRequestTimeout";
-import { routeVoiceTextToComposerGroup } from "./voice-secretary/voiceComposerDraftRouting";
+import {
+  mergeVoiceComposerDraftText,
+  routeVoiceTextToComposerGroup,
+} from "./voice-secretary/voiceComposerDraftRouting";
 import { buildVoiceDocumentMessageRef } from "../../utils/voiceDocumentRefs";
 import { createVoiceRequestDispatchGate } from "./voice-secretary/voiceRequestDispatchGate";
 import * as voicePcmTransport from "./voice-secretary/voicePcmBackpressure";
@@ -362,6 +365,13 @@ function serviceTranscriptForRecovery(run: VoiceRecordingSession): string {
     : service.finalAsrText || liveText;
 }
 
+function dismissVoiceComposerNotice(groupId?: string) {
+  const { notice, dismissNotice } = useUIStore.getState();
+  if (notice?.composerGroupId && (!groupId || notice.composerGroupId === groupId)) {
+    dismissNotice(notice);
+  }
+}
+
 async function withBrowserPendingDispatch<T>(
   run: VoiceRecordingSession | null,
   text: string,
@@ -421,6 +431,7 @@ export function VoiceSecretaryComposerControl({
   const visibleLoadSeqRef = useRef(0);
   const componentMountedRef = useRef(true);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const assistantRowRecordRef = useRef<HTMLButtonElement>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const servicePcmCaptureRef = useRef<VoicePcmCapture | null>(null);
   const serviceAudioWsRef = useRef<WebSocket | null>(null);
@@ -546,6 +557,34 @@ export function VoiceSecretaryComposerControl({
   const isCurrentGroup = useCallback(
     (gid: string) => String(gid || "").trim() === selectedGroupIdRef.current,
     [],
+  );
+  useEffect(() => {
+    const groupId = String(selectedGroupId || "").trim();
+    if (!groupId) return;
+    return () => dismissVoiceComposerNotice(groupId);
+  }, [selectedGroupId]);
+  const showVoiceComposerNotice = useCallback(
+    (groupId: string, feedback: Omit<UINotice, "composerGroupId">) => {
+      if (!componentMountedRef.current || !isCurrentGroup(groupId)) return;
+      const notice: UINotice = { ...feedback, composerGroupId: groupId };
+      const action = feedback.onAction;
+      if (action) {
+        notice.onAction = () => {
+          const ui = useUIStore.getState();
+          if (
+            componentMountedRef.current &&
+            isCurrentGroup(groupId) &&
+            useComposerStore.getState().activeGroupId === groupId &&
+            ui.notice === notice
+          ) {
+            ui.dismissNotice(notice);
+            action();
+          }
+        };
+      }
+      showNotice(notice);
+    },
+    [isCurrentGroup, showNotice],
   );
   const recordingTargetGroupId = useCallback(
     () => voiceRecordingTargetGroupId(getVoiceSession()?.scope || null, selectedGroupIdRef.current),
@@ -724,7 +763,7 @@ export function VoiceSecretaryComposerControl({
       )
         return false;
       const routed = routeVoiceTextToComposerGroup({ groupId, text: source.text, mode: "append" });
-      if (routed === "ignored") return false;
+      if (routed.status === "ignored") return false;
       source.restored = true;
       if (source.timer !== null) window.clearTimeout(source.timer);
       source.timer = null;
@@ -831,6 +870,7 @@ export function VoiceSecretaryComposerControl({
         },
       });
       if (!run) return 0;
+      dismissVoiceComposerNotice();
       transcriptSegmentSeqRef.current = 0;
       setSpeechError("");
       setUnavailableInputDeviceId("");
@@ -2007,28 +2047,60 @@ export function VoiceSecretaryComposerControl({
         mode: applyMode,
         expectedSnapshotHash: reviewed ? undefined : expectedSnapshotHash,
       });
-      if (applied === "changed") {
+      if (applied.status === "changed") {
         setPromptNeedsReview(true);
         return;
       }
-      if (applied === "ignored") return;
+      if (applied.status === "ignored") return;
       clearPendingPromptRequest(true);
+      if (applied.status === "active") {
+        const { before, after } = applied;
+        const original = applyMode === "replace" ? before : (source?.text ?? "");
+        // A reviewed result can follow an earlier recovery of the same raw speech.
+        const restored =
+          applyMode === "replace" || source?.restored
+            ? before
+            : mergeVoiceComposerDraftText(before, original, "append");
+        const notice: Omit<UINotice, "composerGroupId"> = {
+          message: t(
+            applyMode === "replace"
+              ? "voiceSecretaryPromptDraftReplaced"
+              : "voiceSecretaryPromptDraftFilled",
+          ),
+        };
+        if ((applyMode === "replace" || original) && restored !== after) {
+          notice.actionLabel = t("voiceSecretaryUndoPolish");
+          notice.durationMs = 20_000;
+          notice.onAction = () => {
+            const composer = useComposerStore.getState();
+            if (composer.composerText === after) {
+              composer.setComposerText(restored);
+              showVoiceComposerNotice(groupId, { message: t("voiceSecretaryPolishUndone") });
+              return;
+            }
+            if (!original.trim()) {
+              showVoiceComposerNotice(groupId, { message: t("voiceSecretaryPolishDraftKept") });
+              return;
+            }
+            void copyTextToClipboard(original).then((copied) => {
+              if (useUIStore.getState().notice) return;
+              showVoiceComposerNotice(groupId, {
+                message: copied
+                  ? t("voiceSecretaryPolishOriginalCopied")
+                  : t("voiceSecretaryPolishOriginalPreview", {
+                      text: original.length > 160 ? `${original.slice(0, 160)}…` : original,
+                    }),
+              });
+            });
+          };
+        }
+        showVoiceComposerNotice(groupId, notice);
+      }
       try {
         await acknowledgePromptDraft(draft, "applied", groupId);
       } catch {
         showError(t("voiceSecretaryPromptDraftAckFailed"));
-        return;
       }
-      showNotice({
-        message:
-          applyMode === "replace"
-            ? t("voiceSecretaryPromptDraftReplaced", {
-                defaultValue: "Refined prompt replaced the composer.",
-              })
-            : t("voiceSecretaryPromptDraftFilled", {
-                defaultValue: "Refined prompt appended to the composer.",
-              }),
-      });
     },
     [
       acknowledgePromptDraft,
@@ -2036,6 +2108,7 @@ export function VoiceSecretaryComposerControl({
       preservePendingPromptVoice,
       showError,
       showNotice,
+      showVoiceComposerNotice,
       t,
     ],
   );
@@ -2630,7 +2703,7 @@ export function VoiceSecretaryComposerControl({
         onPromptDraft(transcript, { mode: "append" });
       } else {
         const routed = routeVoiceTextToComposerGroup({ groupId, text: transcript, mode: "append" });
-        if (routed === "ignored") return false;
+        if (routed.status === "ignored") return false;
       }
       finalizeLiveTranscriptPreview();
       const group =
@@ -2970,6 +3043,7 @@ export function VoiceSecretaryComposerControl({
       const inputAppendId = `voice-prompt-input-${nowMs.toString(36)}-${Math.random()
         .toString(36)
         .slice(2, 8)}`;
+      dismissVoiceComposerNotice();
       if (voiceTranscript && operation === "append_to_composer_end") {
         pendingPromptVoiceSourceRef.current = {
           groupId: gid,
@@ -3317,6 +3391,73 @@ export function VoiceSecretaryComposerControl({
     ],
   );
 
+  const abortBrowserRecording = useCallback(() => {
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    abortBrowserSpeechRecognition(recognition);
+    browserSpeechStopRequestedRef.current = true;
+    browserSpeechRecoveryRef.current.reset();
+    clearBrowserSpeechRestartTimer();
+    clearBrowserSpeechStopFinalizeTimer();
+    clearTranscriptFlushTimer();
+    clearTranscriptMaxFlushTimer();
+  }, [
+    clearBrowserSpeechRestartTimer,
+    clearBrowserSpeechStopFinalizeTimer,
+    clearTranscriptFlushTimer,
+    clearTranscriptMaxFlushTimer,
+  ]);
+
+  const discardRecording = useCallback(
+    (runId: number) => {
+      const run = getVoiceSession();
+      if (
+        !run ||
+        run.id !== runId ||
+        run.phase !== "recording" ||
+        run.scope.dispatchTarget === "document" ||
+        !isCurrentGroup(run.scope.groupId)
+      )
+        return;
+      const { groupId } = run.scope;
+      const text =
+        run.config.recognition_backend === "browser_asr"
+          ? joinTranscriptSegments([run.browserFinalText, run.browserInterimText])
+          : serviceTranscriptForRecovery(run);
+
+      // Retire the run before closing its transports, so no late result can recover it.
+      endRecordingRun(runId);
+      abortBrowserRecording();
+      cleanupServiceAudio();
+      finalizeLiveTranscriptPreview();
+      setSpeechError("");
+      setBrowserSpeechRecoveryCode("");
+      showVoiceComposerNotice(groupId, {
+        message: t("voiceSecretaryRecordingDiscarded"),
+        durationMs: 8000,
+        ...(isVoiceDictationText(text)
+          ? {
+              actionLabel: t("voiceSecretaryRecoverDiscardedText"),
+              onAction: () => {
+                routeVoiceTextToComposerGroup({ groupId, text, mode: "append" });
+              },
+            }
+          : {}),
+      });
+      assistantRowRecordRef.current?.focus({ preventScroll: true });
+    },
+    [
+      abortBrowserRecording,
+      cleanupServiceAudio,
+      endRecordingRun,
+      finalizeLiveTranscriptPreview,
+      getVoiceSession,
+      isCurrentGroup,
+      showVoiceComposerNotice,
+      t,
+    ],
+  );
+
   const releaseLocalMicrophoneCapture = useCallback(() => {
     clearBrowserSpeechMediaHandlers();
     resetVoiceAudioLevel();
@@ -3648,7 +3789,7 @@ export function VoiceSecretaryComposerControl({
           text: source.text,
           mode: "append",
         });
-        if (routed !== "ignored") source.restored = true;
+        if (routed.status !== "ignored") source.restored = true;
       }
       const run = getVoiceSession();
       const browser = run?.config.recognition_backend === "browser_asr";
@@ -3683,32 +3824,10 @@ export function VoiceSecretaryComposerControl({
         }
       }
       invalidateWorkspaceRefresh();
-      const recognition = recognitionRef.current;
-      recognitionRef.current = null;
-      abortBrowserSpeechRecognition(recognition);
-      browserSpeechStopRequestedRef.current = true;
-      browserSpeechRecoveryRef.current.reset();
-      clearBrowserSpeechRestartTimer();
-      clearBrowserSpeechStopFinalizeTimer();
-      clearTranscriptFlushTimer();
-      clearTranscriptMaxFlushTimer();
-      clearServicePartialCommitTimer();
-      clearServiceDocumentCheckpointTimer();
+      abortBrowserRecording();
       cleanupServiceAudio();
-      releaseVoiceRecordingGuards();
     };
-  }, [
-    cleanupServiceAudio,
-    clearBrowserSpeechRestartTimer,
-    clearBrowserSpeechStopFinalizeTimer,
-    clearServiceDocumentCheckpointTimer,
-    clearServicePartialCommitTimer,
-    clearTranscriptFlushTimer,
-    clearTranscriptMaxFlushTimer,
-    getVoiceSession,
-    invalidateWorkspaceRefresh,
-    releaseVoiceRecordingGuards,
-  ]);
+  }, [abortBrowserRecording, cleanupServiceAudio, getVoiceSession, invalidateWorkspaceRefresh]);
   useEffect(() => () => unmountCleanupRef.current(), []);
 
   const startBrowserSpeech = useCallback(
@@ -5036,13 +5155,15 @@ export function VoiceSecretaryComposerControl({
   );
 
   useEffect(() => {
-    if (!recording) return undefined;
+    const run = getVoiceSession();
+    if (!recording || !run) return undefined;
     const gid = String(voiceRecordingLeaseGroupIdRef.current || selectedGroupId || "").trim();
     const interval = window.setInterval(() => {
+      if (getVoiceSession() !== run || run.phase !== "recording") return;
       refreshVoiceCaptureLock(voiceCaptureOwnerIdRef.current, gid);
       if (!voiceRecordingLeaseAcquiredRef.current || !gid) return;
       const leaseId = voiceRecordingLeaseIdRef.current;
-      const sessionScope = getVoiceSession()?.scope || null;
+      const sessionScope = run.scope;
       void updateVoiceAssistantRecordingLease(gid, {
         action: "heartbeat",
         ownerId: voiceCaptureOwnerIdRef.current,
@@ -5056,7 +5177,7 @@ export function VoiceSecretaryComposerControl({
       })
         .then((resp) => {
           if (leaseId !== voiceRecordingLeaseIdRef.current) return;
-          if (getVoiceSession()?.phase !== "recording") return;
+          if (getVoiceSession() !== run || run.phase !== "recording") return;
           if (voiceRecordingLeaseIsDefinitelyLost(resp)) {
             voiceRecordingLeaseAcquiredRef.current = false;
             voiceRecordingLeaseIdRef.current = "";
@@ -6260,6 +6381,13 @@ export function VoiceSecretaryComposerControl({
   });
   const voiceInputSilenceHint =
     recording && voiceInputSilent ? t("voiceSecretaryInputSilenceHint") : "";
+  const recordingRun = getVoiceSession();
+  const discardRunId =
+    recordingRun?.phase === "recording" &&
+    recordingRun.scope.dispatchTarget !== "document" &&
+    isCurrentGroup(recordingRun.scope.groupId)
+      ? recordingRun.id
+      : null;
   const showStopWaiting =
     recordingFinishing &&
     waitingForFinal &&
@@ -7134,6 +7262,7 @@ export function VoiceSecretaryComposerControl({
             aria-label={t("voiceSecretaryTitle", { defaultValue: "Voice Secretary" })}
           >
             <button
+              ref={assistantRowRecordRef}
               type="button"
               data-voice-row-record
               className={classNames(
@@ -7597,6 +7726,16 @@ export function VoiceSecretaryComposerControl({
                     onClick={() => openDocumentInPanel(recordingTarget.documentPath)}
                   >
                     {t("voiceSecretaryOpenDocument")}
+                  </button>
+                ) : null}
+                {discardRunId !== null ? (
+                  <button
+                    type="button"
+                    data-voice-discard-recording
+                    className="min-h-11 shrink-0 rounded px-1 font-semibold underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)] sm:min-h-6"
+                    onClick={() => discardRecording(discardRunId)}
+                  >
+                    {t("voiceSecretaryDiscardRecording")}
                   </button>
                 ) : null}
               </div>

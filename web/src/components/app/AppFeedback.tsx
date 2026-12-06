@@ -1,9 +1,8 @@
 import { useTranslation } from "react-i18next";
+import type { UINotice } from "../../stores/useUIStore";
 import { commandInError } from "../../utils/commandError";
 import { CommandErrorBody } from "../CommandErrorBody";
 import { CommandWords } from "../CommandWords";
-
-type AppNotice = { message: string; actionLabel?: string; onAction?: () => void };
 
 /** Daemon errors quote commands in backticks; each quoted command keeps its words whole. */
 export function FeedbackText({ text }: { text: string }) {
@@ -28,9 +27,9 @@ export function FeedbackText({ text }: { text: string }) {
 type AppFeedbackProps = {
   webReadOnly: boolean;
   errorMsg: string;
-  notice: AppNotice | null;
+  notice: UINotice | null;
   dismissError: () => void;
-  dismissNotice: () => void;
+  dismissNotice: (expected: UINotice) => void;
 };
 
 export function AppFeedback({
@@ -40,15 +39,9 @@ export function AppFeedback({
   dismissError,
   dismissNotice,
 }: AppFeedbackProps) {
-  const { t } = useTranslation(["layout", "common"]);
+  const { t } = useTranslation("layout");
 
   const commandError = errorMsg ? commandInError(errorMsg) : null;
-
-  const handleNoticeAction = () => {
-    if (!notice?.onAction) return;
-    notice.onAction();
-    dismissNotice();
-  };
 
   if (webReadOnly || (!errorMsg && !notice)) {
     return null;
@@ -79,32 +72,48 @@ export function AppFeedback({
         </div>
       ) : null}
 
-      {notice ? (
-        <div
-          className="pointer-events-auto flex w-full max-w-xl items-center gap-3 px-4 py-3 text-sm text-[var(--color-text-primary)] glass-modal"
-          role="status"
+      {notice ? <AppNoticeFeedback notice={notice} dismissNotice={dismissNotice} /> : null}
+    </div>
+  );
+}
+
+export function AppNoticeFeedback({
+  notice,
+  dismissNotice,
+  nearComposer = false,
+}: {
+  notice: UINotice;
+  dismissNotice: (expected: UINotice) => void;
+  nearComposer?: boolean;
+}) {
+  const { t } = useTranslation("common");
+  return (
+    <div
+      className="pointer-events-auto flex w-full max-w-xl items-center gap-3 px-4 py-3 text-sm text-[var(--color-text-primary)] glass-modal"
+      role="status"
+    >
+      <span className="min-w-0 flex-1 break-words">{notice.message}</span>
+      {notice.onAction && notice.actionLabel ? (
+        <button
+          type="button"
+          className={`glass-btn px-2 py-1 text-xs${nearComposer ? " min-h-11" : ""}`}
+          onClick={() => {
+            notice.onAction?.();
+            dismissNotice(notice);
+          }}
+          data-lcd-key
         >
-          <span className="min-w-0 flex-1 break-words">{notice.message}</span>
-          {notice.onAction && notice.actionLabel ? (
-            <button
-              type="button"
-              className="glass-btn px-2 py-1 text-xs"
-              onClick={handleNoticeAction}
-              data-lcd-key
-            >
-              <span className="inline-block">{notice.actionLabel}</span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="glass-btn flex min-h-[36px] min-w-[36px] items-center justify-center p-2 text-[var(--color-text-secondary)]"
-            onClick={dismissNotice}
-            aria-label={t("common:dismiss")}
-          >
-            <span aria-hidden="true">×</span>
-          </button>
-        </div>
+          <span className="inline-block">{notice.actionLabel}</span>
+        </button>
       ) : null}
+      <button
+        type="button"
+        className="glass-btn flex min-h-[36px] min-w-[36px] items-center justify-center p-2 text-[var(--color-text-secondary)]"
+        onClick={() => dismissNotice(notice)}
+        aria-label={t("dismiss")}
+      >
+        <span aria-hidden="true">×</span>
+      </button>
     </div>
   );
 }
