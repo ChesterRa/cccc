@@ -57,14 +57,14 @@ describe("host reading", () => {
         usage_bytes: 15.8 * GIB,
         inactive_file_bytes: 0,
         headroom_estimate_bytes: 0.2 * GIB,
-        scope: "daemon",
+        scope: "process",
       },
       cpu: { busy_percent: 100.4 },
     });
     expect(limited.limit).toEqual({
       bytes: 16 * GIB,
       headroomEstimate: 0.2 * GIB,
-      scope: "daemon",
+      scope: "process",
     });
     expect(limited.cpuBusy).toBe(100);
     expect(parseHostReading({ cgroup: { limit_bytes: null } }).limit).toBeNull();

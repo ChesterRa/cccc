@@ -641,9 +641,10 @@ Without `--runtime`, `cccc setup` writes nothing and prints how CCCC-managed mem
 
 `web_model` does not use `cccc setup`; create a `ChatGPT Web Model` Actor from the CCCC Web group, then use Web Settings to sign in to ChatGPT, copy its remote MCP URL, and bind one specific ChatGPT conversation for that Actor. For Grok, select `Grok Bot Web Model`, configure the shared Grok connector and save each Actor’s Bot URL; see [Grok Bot setup](/guide/grok-web-model-runtime).
 
-### Runtime Detection
+### Environment and Runtime Checks
 
 ```bash
 cccc doctor        # Environment check + runtime detection
 cccc runtime list  # List available runtimes (JSON)
+cccc host-status   # Memory, CPU and disk as this process sees them, no daemon needed
 ```

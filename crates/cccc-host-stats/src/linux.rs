@@ -214,7 +214,7 @@ fn limiting_memory(mount: &Path, leaf: &Path) -> Option<HostCgroupMemory> {
                 inactive_file_bytes,
                 headroom_estimate_bytes,
                 scope: if directory == leaf {
-                    HostCgroupScope::Daemon
+                    HostCgroupScope::Process
                 } else {
                     HostCgroupScope::Ancestor
                 },

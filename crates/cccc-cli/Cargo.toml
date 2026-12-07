@@ -25,6 +25,7 @@ cccc-client = { package = "cccc-pair-client", version = "=0.4.68", path = "../cc
 cccc-contracts = { package = "cccc-pair-contracts", version = "=0.4.68", path = "../cccc-contracts" }
 cccc-core = { package = "cccc-pair-core", version = "=0.4.68", path = "../cccc-core" }
 cccc-daemon = { package = "cccc-pair-daemon", version = "=0.4.68", path = "../cccc-daemon" }
+cccc-host-stats = { path = "../cccc-host-stats" }
 cccc-mcp = { package = "cccc-pair-mcp", version = "=0.4.68", path = "../cccc-mcp" }
 cccc-runtime = { package = "cccc-pair-runtime", version = "=0.4.68", path = "../cccc-runtime" }
 cccc-session-node = { package = "cccc-pair-session-node", version = "=0.4.68", path = "../cccc-session-node" }

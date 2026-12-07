@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use cccc_contracts::DaemonRequest;
-use cccc_contracts::host_status::{HostCpu, HostStatus};
+use cccc_contracts::host_status::HostStatus;
 use cccc_core::HomeLayout;
-use cccc_host_stats::{CpuReading, PLATFORM, read_cpu, read_disk, read_resources};
+use cccc_host_stats::{CpuObservation, observe_cpu, read_disk, read_resources};
 use tokio::sync::Mutex;
 
 use crate::dispatch::{OpError, OpResult, object};
@@ -23,12 +23,6 @@ struct CachedSnapshot {
     completed: Instant,
     cpu: CpuObservation,
     status: HostStatus,
-}
-
-#[derive(Clone, Copy)]
-struct CpuObservation {
-    read_at: Instant,
-    counters: CpuReading,
 }
 
 impl HostStatusSampler {
@@ -61,14 +55,6 @@ impl HostStatusSampler {
     }
 }
 
-fn observe_cpu() -> CpuObservation {
-    let counters = read_cpu();
-    CpuObservation {
-        read_at: Instant::now(),
-        counters,
-    }
-}
-
 async fn sample(
     baseline: Option<CpuObservation>,
     data_root: PathBuf,
@@ -92,24 +78,7 @@ async fn sample(
         )
     })
     .await?;
-    let busy_percent = last.counters.busy_since(first.counters);
-    let window_ms =
-        busy_percent.map(|_| last.read_at.duration_since(first.read_at).as_millis() as u64);
-    let status = HostStatus {
-        sampled_at: cccc_contracts::utc_now(),
-        platform: PLATFORM,
-        environment: resources.environment,
-        memory: resources.memory,
-        swap: resources.swap,
-        disk,
-        cgroup: resources.cgroup,
-        cpu: HostCpu {
-            logical_count: last.counters.logical_count,
-            busy_percent,
-            window_ms,
-        },
-        load: resources.load,
-    };
+    let status = cccc_host_stats::status(first, last, resources, disk);
     Ok(CachedSnapshot {
         data_root,
         completed: Instant::now(),

@@ -121,6 +121,25 @@ the first `cccc` selected by PATH, and all other `cccc` commands. A `CONFLICT`
 status means an older installation is ahead of the current launcher; move the
 current launcher's directory to the front of PATH and open a new terminal.
 
+### `cccc host-status`
+
+Show available memory, CPU use and disk space as the calling process sees them,
+for example before an agent starts a large build.
+
+```bash
+cccc host-status        # In a terminal: memory, CPU and disk in a few lines
+cccc host-status --json # JSON, which is also what a pipe or redirect gets
+```
+
+The command reads the operating system itself: it needs no daemon and does not
+create a CCCC home. Disk space is for the file system of the current directory,
+which the JSON names in `disk_directory`. CPU use is measured between two
+readings about 250 ms apart. On Linux, when cgroup v2 memory limits are visible,
+the reading names the one leaving the least memory, with `scope` `process` for
+the process's own cgroup or `ancestor` for one above it. In WSL the readings
+describe the Linux view. The other JSON fields are those of the daemon's
+[`host_status`](/standards/CCCC_DAEMON_IPC_V1#host-status) operation.
+
 ### `cccc runtime list`
 
 List available agent runtimes.

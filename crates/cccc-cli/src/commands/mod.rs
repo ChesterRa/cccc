@@ -3,6 +3,7 @@ pub mod common;
 pub mod direct;
 pub mod doctor;
 pub mod group;
+pub mod host_status;
 pub mod integrations;
 pub mod membership;
 pub mod messaging;

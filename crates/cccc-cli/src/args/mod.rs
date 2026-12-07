@@ -91,6 +91,13 @@ pub enum ReleaseChannelArg {
 }
 
 #[derive(Debug, Args)]
+pub struct HostStatusArgs {
+    /// Print JSON, as it always is when piped.
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Debug, Args)]
 pub struct DoctorArgs {
     /// Also list the custom runtime among the detected runtimes.
     #[arg(long)]
@@ -201,6 +208,8 @@ pub enum CommandKind {
     Status,
     /// Check the environment and diagnose problems.
     Doctor(DoctorArgs),
+    /// Show available memory, CPU use and disk space as this process sees them.
+    HostStatus(HostStatusArgs),
     /// Prepare or report the MCP integration for an agent runtime.
     Setup(SetupArgs),
     /// Update CCCC through the installer that owns this executable.

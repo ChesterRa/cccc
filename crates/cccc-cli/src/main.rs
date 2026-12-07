@@ -73,6 +73,12 @@ async fn run() -> Result<()> {
     ) {
         return run_antigravity_hook();
     }
+    // The readings belong to the calling process. Resolving the CCCC home can
+    // fail where they still work: without a user home, or with a relative
+    // CCCC_HOME under a removed working directory.
+    if let Some(CommandKind::HostStatus(args)) = &cli.command {
+        return commands::host_status::run(args.json);
+    }
     let home = HomeLayout::resolve()?;
     let client = DaemonClient::new(home.clone());
     match cli.command {
@@ -190,6 +196,7 @@ async fn run() -> Result<()> {
         Some(CommandKind::Doctor(args)) => {
             commands::doctor::run(&home, PRODUCT_VERSION, args.all, args.json).await
         }
+        Some(CommandKind::HostStatus(args)) => commands::host_status::run(args.json),
         Some(CommandKind::Setup(args)) => {
             // Setup owns synchronous provider commands and the explicit ACP login runtime.
             tokio::task::spawn_blocking(move || commands::setup::run(&home, args)).await?

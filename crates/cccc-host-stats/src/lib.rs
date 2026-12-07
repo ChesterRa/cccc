@@ -3,10 +3,12 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 
 use cccc_contracts::host_status::{
-    HostCgroupMemory, HostDisk, HostEnvironment, HostLoad, HostMemory, HostPlatform, HostSwap,
+    HostCgroupMemory, HostCpu, HostDisk, HostEnvironment, HostLoad, HostMemory, HostPlatform,
+    HostStatus, HostSwap,
 };
 #[cfg(not(windows))]
 use std::path::Path;
+use std::time::Instant;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -92,6 +94,49 @@ struct CpuCounters {
     idle: u64,
 }
 
+/// A CPU reading and when it was taken.
+#[derive(Debug, Clone, Copy)]
+pub struct CpuObservation {
+    pub read_at: Instant,
+    pub counters: CpuReading,
+}
+
+pub fn observe_cpu() -> CpuObservation {
+    let counters = read_cpu();
+    CpuObservation {
+        read_at: Instant::now(),
+        counters,
+    }
+}
+
+/// One status from two CPU observations and the other readings. CPU use and
+/// its window are null unless both observations have counters.
+pub fn status(
+    first: CpuObservation,
+    last: CpuObservation,
+    resources: Resources,
+    disk: Option<HostDisk>,
+) -> HostStatus {
+    let busy_percent = last.counters.busy_since(first.counters);
+    let window_ms =
+        busy_percent.map(|_| last.read_at.duration_since(first.read_at).as_millis() as u64);
+    HostStatus {
+        sampled_at: cccc_contracts::utc_now(),
+        platform: PLATFORM,
+        environment: resources.environment,
+        memory: resources.memory,
+        swap: resources.swap,
+        disk,
+        cgroup: resources.cgroup,
+        cpu: HostCpu {
+            logical_count: last.counters.logical_count,
+            busy_percent,
+            window_ms,
+        },
+        load: resources.load,
+    }
+}
+
 impl CpuReading {
     pub fn has_counters(self) -> bool {
         self.counters.is_some()
@@ -144,6 +189,47 @@ mod tests {
             .busy_since(start),
             None,
         );
+    }
+
+    #[test]
+    fn status_reports_cpu_use_only_between_two_counter_readings() {
+        let observe = |counters, read_at| CpuObservation {
+            read_at,
+            counters: CpuReading {
+                logical_count: Some(2),
+                counters,
+            },
+        };
+        let start = Instant::now();
+        let later = start + std::time::Duration::from_millis(250);
+        let first = observe(
+            Some(CpuCounters {
+                total: 4_000,
+                idle: 2_000,
+            }),
+            start,
+        );
+        let last = observe(
+            Some(CpuCounters {
+                total: 4_400,
+                idle: 2_300,
+            }),
+            later,
+        );
+        let busy = status(first, last, Resources::default(), None);
+        assert_eq!(busy.platform, PLATFORM);
+        assert_eq!(
+            busy.cpu,
+            HostCpu {
+                logical_count: Some(2),
+                busy_percent: Some(25.0),
+                window_ms: Some(250),
+            },
+        );
+        let without_counters = status(first, observe(None, later), Resources::default(), None);
+        assert_eq!(without_counters.cpu.logical_count, Some(2));
+        assert_eq!(without_counters.cpu.busy_percent, None);
+        assert_eq!(without_counters.cpu.window_ms, None);
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]

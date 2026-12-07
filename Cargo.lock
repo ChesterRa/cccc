@@ -650,6 +650,7 @@ version = "0.4.68"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "cccc-host-stats",
  "cccc-pair-client",
  "cccc-pair-contracts",
  "cccc-pair-core",

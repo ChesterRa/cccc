@@ -1,4 +1,4 @@
-//! Resource readings from the operating system visible to the daemon.
+//! Resource readings from the operating system visible to the reading process.
 
 use serde::{Deserialize, Serialize};
 
@@ -69,10 +69,13 @@ pub struct HostCgroupMemory {
     pub scope: HostCgroupScope,
 }
 
+/// Which cgroup level a limit belongs to, relative to the reading process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HostCgroupScope {
-    Daemon,
+    /// The reading process's own cgroup.
+    Process,
+    /// A cgroup above it.
     Ancestor,
 }
 

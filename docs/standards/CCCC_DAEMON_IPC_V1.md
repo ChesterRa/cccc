@@ -1022,7 +1022,7 @@ Result:
     usage_bytes: number;
     inactive_file_bytes: number;
     headroom_estimate_bytes: number;
-    scope: "daemon" | "ancestor";
+    scope: "process" | "ancestor";
   } | null;
   cpu: {
     logical_count: number | null;
@@ -1046,7 +1046,9 @@ Result:
   space cannot be read, only the disk field is null.
 - The Linux cgroup reading describes the finite cgroup v2 limit that gives the
   lowest estimated remaining memory among the daemon's visible cgroup and
-  ancestors. All fields describe that one level. The estimate subtracts the
+  ancestors. All fields describe that one level. `scope` is `process` when
+  that level is the sampling process's own cgroup, here the daemon's, and
+  `ancestor` when it lies above it. The estimate subtracts the
   nonnegative usage after deducting `inactive_file` from the limit, with a
   floor of zero. The estimate covers visible levels and varies with reclaim.
   A null cgroup means no finite limit could be verified. CPU time is sampled
