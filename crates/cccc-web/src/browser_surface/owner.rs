@@ -105,7 +105,7 @@ impl BrowserOwner {
             Some(system_browser) => system_browser.launch(profile, proxy_args).await,
             None => {
                 let mut config = BrowserConfig::builder()
-                    .user_data_dir(profile)
+                    .user_data_dir(cccc_runtime::compatible_path(profile))
                     .window_size(width, height)
                     .viewport(Viewport {
                         width,

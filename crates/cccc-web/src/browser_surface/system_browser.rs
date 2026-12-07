@@ -134,7 +134,9 @@ impl SystemBrowserLaunch {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let mut config = self.configure(BrowserConfig::builder().user_data_dir(profile));
+            let mut config = self.configure(
+                BrowserConfig::builder().user_data_dir(cccc_runtime::compatible_path(profile)),
+            );
             if !extra_args.is_empty() {
                 config = config.args(extra_args);
             }
