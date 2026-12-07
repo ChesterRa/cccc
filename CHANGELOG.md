@@ -6,6 +6,233 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.69]
+
+### Added
+
+- **More appearance settings** has **Light theme colors** (**Default**, **Light gray**,
+  **Blue gray**) and **Dark theme colors** (**Default**, **Dark gray**, **Blue gray**) for the LCD
+  interface. Each theme keeps its own choice in the browser, the page applies the stored set before
+  its first paint, and the browser theme color follows the set in use.
+- Host readings at the bottom of the Web sidebar, below Chet, for private Web administrators:
+  available memory, CPU use and available disk space, one per row. The details add what the platform
+  provides, such as totals, load, logical CPUs, swap and the read time, and, on Linux, a visible
+  cgroup v2 memory limit with its estimated headroom. Disk space is for the file system that holds
+  `CCCC_HOME`. **More appearance settings** → **Status bar** turns each row on or off for the
+  browser. The Web reads about every 10 seconds while the rows are in view, and not while the
+  desktop sidebar is collapsed, the phone sidebar is closed or the page is hidden.
+- The read-only daemon operation `host_status` returns the host readings. `GET /api/v1/host-status`
+  serves them to private Web administrators, with `Cache-Control: no-store` on successful responses;
+  exhibit mode and Group visitors are refused. The new cccc-host-stats crate samples Linux, macOS
+  and Windows, and a reading that cannot be taken is null. CPU use comes from two counter samples, a
+  baseline at most 30 seconds old or a pair about 250 ms apart, and the daemon shares one snapshot
+  for two seconds without background sampling. CI includes native sampler tests on macOS and
+  Windows.
+- `cccc host-status` prints these readings as the calling process sees them, without a daemon and
+  without creating `CCCC_HOME`: a few terminal lines, or JSON through a pipe or with `--json`. Disk
+  space is for the current directory's file system, named in `disk_directory`, and the cgroup
+  reading's `scope` is `process` or `ancestor` relative to the calling process.
+- In the composer, **Discard** while dictating or recording a prompt or instruction ends the
+  capture, releases its lease and skips final transcription and any draft update or Voice
+  Secretary task from that recording. If speech has already been recognized, **Recover text** is
+  available for eight seconds and appends that text to the current draft. **Undo polish** is
+  available for 20 seconds after a polished prompt appears. If the draft still matches the
+  polished version, it restores the original wording and preserves the draft that preceded
+  dictated speech. After further edits, it copies the original text. Both notices sit above the
+  composer at every width.
+- `copilot_login_required`, `kimi_login_required`, `kiro_login_required`, `droid_login_required` and
+  `grok_login_required`, sign-in pause reasons and error codes for a Copilot, Kimi Code, Kiro or
+  Droid member whose CLI refuses to create or load an ACP session with a sign-in refusal, and for a
+  Grok Build member whose CLI refuses a new session that way. A refusal counts only for its own
+  runtime, only on session setup and only with code -32000, matched against the wording each CLI
+  returned when signed out (Copilot 1.0.121, Kimi Code 2.9.0, Kiro 3.8.2, Droid 1.28.0, Grok Build
+  2.0.13); for Grok Build a failed load of a matching saved session keeps the resume-failure path.
+  See Changed for the behaviour.
+- `web_model_delivery_attention` (`ambiguous`, `blocked`, `failed` or null) on `actor_list` rows and
+  running members' `actor.activity` snapshots. It counts only a browser target written for the
+  member's current conversation binding, and a change of this value alone publishes an ordinary
+  activity event. The binding check and the delivery-state mapping move to cccc-core and are shared
+  with the Web Model panel.
+- `web_model_delivery_status` in `ledger_statuses` for a `chat.message` with a ChatGPT Web Model
+  browser delivery record, and `_web_model_delivery_status` on such messages from ledger tail,
+  window and search with `with_obligation_status`: the state, member, batch, time, detail and
+  browser evidence of the latest matching `web_model.browser_delivery.*` record in ledger order. It
+  leaves out the provider, target and conversation addresses and omits reason or evidence text
+  containing `://`. An `ambiguous` status carries `recovery_closed` when the member's saved browser
+  target has resolved the batch after review, recorded a draft block or failure under it since, or
+  moved on to a later batch. See Fixed for the Web.
+
+### Changed
+
+- A Copilot, Kimi Code, Kiro, Droid or Grok Build member whose session startup meets that refusal
+  pauses on its own, as Antigravity, Qoder and Vibe members already did: Group start continues with
+  the other members, the delivery that triggered the launch stays retryable, later messages wait
+  without a launch, and an explicit start clears the pause. The Web uses the codes in member status,
+  delivery reasons, Chet startup errors and the session timeline; the error toast and member
+  settings dialog show the sign-in command with a Copy button for Antigravity, Copilot, Kimi Code,
+  Kiro and Grok Build, and Droid's fix, an environment variable, as text. A Voice Secretary task
+  that meets the refusal fails before any prompt, with the sign-in step in its diagnostic. Grok
+  Build's managed session is not an ACP mode, so member status and automatic delivery checks accept
+  a pause for any managed session of the matching runtime.
+- A directly launched terminal, a member in optional native ACP mode, a Hermes member, and managed
+  Claude Code, Codex, OpenCode, Kilo, Grok Build and Pi members look up a bare program on the
+  member's own effective PATH, from its working directory, before CCCC adds its own directory to
+  that PATH. Before, a same-named CLI beside CCCC took precedence over the one the member's PATH
+  lists first. When that search misses, the copy beside CCCC is used. Relative PATH entries resolve
+  against the member's working directory without changing the executable's name; for a terminal, an
+  explicit relative command such as `./tool` does too, so a missing one fails instead of starting a
+  same-named program found on PATH. Setup commands that inspect or register CCCC's MCP entry, Grok
+  Build's helper processes, Pi's version check and a Codex member's attached terminal use the
+  selected executable, and Qoder's alternate `qodercli` name is found by the same lookup. Chet and
+  Voice Secretary launches prefer an absolute program found before CCCC's directory is added. Claude
+  keeps its host environment allowlist; when both a captured controller environment and the member
+  lack PATH, the child's PATH holds only CCCC's PATH entry (on macOS and Windows, CCCC's directory).
+- On Linux, member launches no longer prepend CCCC's installation directory to the member's PATH. A
+  private directory under CCCC_HOME, keyed by the selected launcher path and holding only a `cccc`
+  symlink to it, goes first; CCCC_CLI and the per-session MCP command keep the selected launcher,
+  and a persistent bare `cccc` registration (Antigravity's terminal mode) resolves to that entry.
+  When a program CCCC starts by name is missing from the member's PATH, CCCC looks beside the
+  selected `cccc` and uses that path for that call only (terminal, ACP, Antigravity ACP, Hermes and
+  managed launches, standalone Chet and Voice Secretary launches through the adapters that use this
+  lookup, and MCP registration commands for wrapped CLIs). A failure to create the directory or link
+  or to compose the child's PATH, or an existing entry that is not a link to the selected launcher,
+  fails that launch with an error that names `CCCC_HOME/daemon/path-entry`; running processes,
+  attached sessions, browser Web Model members and the daemon are not affected. A standalone Codex
+  Chet or Voice Secretary still looks up a bare `codex` command only on its launch PATH. macOS and
+  Windows are unchanged.
+- A managed Codex receipt matches the actual app-server command, so a Codex member whose selected
+  executable changes starts a new thread, keeps the earlier ID and shows the existing notice that
+  its saved conversation was not resumed. The ACP receipt identity keeps the configured command.
+- A ChatGPT Web Model member's tile in the Agent bar is highlighted when its browser delivery needs
+  the user: a batch may still be unsent in the conversation (**Delivery unverified**), an unsent
+  draft holds the queue (**Delivery paused**), or the last delivery failed (**Delivery failed**).
+  The tooltip and the Agent tab name the reason, and the highlight clears without a reload once
+  delivery moves on. A member list read that started before an activity change keeps the newer value
+  for the same member generation.
+- The getting-started guides (CLI in English, Chinese and Japanese, and Web), the runtimes guide and
+  the FAQ no longer tell users to run `cccc setup` before starting an agent: each start of a
+  built-in CLI agent sets up its CCCC MCP connection. DeepSeek Harness still needs `cccc setup
+  --runtime deepseek` once. Troubleshooting points to the Runtime inspector, `cccc doctor` and
+  restarting the agent.
+- The daemon IPC standard lists every sign-in code and the refusal it stands for, describes the
+  program lookup order for terminal, ACP, Hermes and managed launches and the Codex receipt rule,
+  and adds `web_model_delivery_attention`. The runtimes guide describes the sign-in pause, the
+  versions checked, that Devin 3000.16.16, Auggie 1.2.3 and Kilo 7.8.40 still opened sessions
+  without credentials in the same check, and the lookup order.
+
+- ChatGPT Web Model, Grok Bot Web Model and ChatGPT Dots members report their CCCC turn state in
+  `actor_list` and `actor.activity`. A running member without a claimed turn reports `idle`, where
+  ChatGPT and Grok Web Model members reported `unknown` and Dots `waiting`. An active turn reports
+  `working` with its CCCC turn ID, and an interrupted Grok Bot or Dots turn reports `waiting`. The
+  daemon IPC standard documents the reason codes and the read-time scope of working-state
+  observations, which do not reserve the Actor.
+- **Check and resume** and the ChatGPT app access notice show only to the private Web administrator
+  in a writable Web UI, and not for a batch with `recovery_closed`. Group guests see the delivery
+  status.
+
+### Removed
+
+- The undocumented `event_append` daemon operation. Calls now return `unknown_op`; only tests used
+  it, and they append to the ledger directly.
+
+### Fixed
+
+- Opening a page with a request waiting for the user showed "The request's status is unavailable."
+  for a moment before the request card: a missing status read as unavailable before the first
+  summary or status read had finished. When the first event-stream connection overlapped the
+  startup ping, a second ping also discarded the startup ping's answer, delaying the confirmed Web
+  mode.
+- For the private Web administrator, **Edit Group** showed "—" for **Group Data Directory**, **Group
+  Config File** and **Group Ledger File**. The old `include_home=1` request returned HTTP 400. The
+  Web UI now sends `include_home=true`, the boolean form the endpoint expects.
+- The recipient list opened from a message's status (**Reply Status**, **Delivery Status** or
+  **Recipients**) listed members by ID. It now shows the member titles used elsewhere, with
+  `dst_actor_titles` for a connected instance's members. The **Source** row in **Forward message**
+  showed the source Group ID, event ID and sender ID; it now shows the Group name and sender title
+  from the source Group, falling back to IDs, and never borrows a same-ID member of the destination.
+- The **Transcript** settings member list and the **Guidance** page showed the raw role
+  (`foreman`, `peer`) in Chinese and Japanese. They now use the translated role words.
+- In the **Terminals** view, the mark for other pages needing attention counted every running
+  terminal in the daemon's `waiting` fallback (`pty_running_state_unknown`, used when it cannot
+  observe a terminal), so it could stay on and open a member that was not waiting. It now counts
+  such a terminal only when its own OSC 7501 report is `blocked` or `error`.
+- The sign-in command in an error broke at hyphens (`--login` could wrap as `-` and `-login`), and
+  the Antigravity sign-in command shown for ACP mode and the update command in Settings could split
+  any word. They now keep each word whole and wrap only between words, or inside a word wider than
+  the line; copying gives the original text.
+- A sign-in error with a command stayed on screen after the user signed in and started the member
+  again. The member's next successful Start or Restart now closes the sign-in error its own Start or
+  Restart left, unless another error has replaced it; Stop, New session and resuming an attached
+  session leave it alone.
+- A Kilo error about a missing npm entry point no longer shows the installation directory.
+- A running ChatGPT Dots member with an interrupted turn reported `working`. It now reports
+  `waiting` with `dots_execution_interrupted` until the turn is resolved.
+- A running DeepSeek member reported `unknown` in `actor_list` and `actor.activity`, so a page
+  reopened mid-turn could show it idle. The process that holds the member's turn now reports
+  `working` with the turn ID after a recorded start, `idle` after a recorded completion or
+  cancellation, and `error` with the bounded failure message after a recorded failure; without an
+  observation, including from an older retained session owner, the state stays `unknown`. A
+  retained session owner keeps reporting an active turn across a daemon restart. A turn that
+  DeepSeek ends as cancelled is recorded as `headless.turn.cancelled` instead of a failure, and
+  DeepSeek activity updates and terminal turn events carry the turn's `stream_id`, so a late
+  terminal settles only its own Web reply. Based on [#252](https://github.com/ChesterRa/cccc/pull/252) by
+  [@chriscoveries](https://github.com/chriscoveries).
+- On Linux and native Apple Silicon macOS, an ordinary stop that met a session owner which had
+  already stopped its members and retired on its own termination signal treated that owner's cleanup
+  as unconfirmed: `cccc daemon stop` exited 0 without a stop receipt and warned that agents might
+  still be running. After a lost control connection or an `already_stopping` refusal, the stop now
+  confirms the retirement while holding the owner's original instance lock, with the owner's address
+  gone and its process-recovery ledger free of records and diagnostics, and counts that owner's
+  cleanup as confirmed. Process and browser members are listed only from a successful pre-stop
+  observation; if that observation failed, the owner is confirmed without member identities. These
+  checks run after every known owner has been asked to stop. Any waiting draws from one ten-second
+  window that starts when the daemon begins stopping session owners; without that evidence the
+  result stays as before. The session owner standard describes the check. Based on
+  [#253](https://github.com/ChesterRa/cccc/pull/253) by
+  [@chriscoveries](https://github.com/chriscoveries).
+- The Web Model guide said a batch whose pre-submit retries ran out would be retried. CCCC records
+  it as **Delivery unverified** and does not send it again. Later deliveries wait until CCCC finds
+  the batch in the conversation or the user chooses **Continue after checking**.
+- The chat's ChatGPT app-access notice appeared when a Web Model batch was held back because a
+  different unsent draft occupied the composer, including when the member's previous batch had been
+  submitted within the notice's 30 minutes. The notice now skips a member whose latest delivery is
+  that held-back batch; other members, submitted batches and other unverified batches keep it.
+  `web_model_browser_delivery_record` accepts an optional `submission_evidence` for `ambiguous` and
+  `failed` records and stores it beside the readable `error`.
+- A message with an unverified ChatGPT Web Model browser delivery showed **Delivery unverified** and
+  **Check and resume** only while the page stayed open. After a reload both were gone: the daemon no
+  longer projected browser delivery records onto messages, and the first page load reads only chat
+  messages. The Web now reads `web_model_delivery_status` and merges statuses from live events,
+  reconnects and status responses by the later recorded timestamp, keeping the daemon's
+  sub-millisecond precision; an absent observation keeps the one already shown. Message rows found
+  through a sender filter or a task conversation show their status, the ChatGPT app access notice
+  still reads only the live conversation, and a batch held back by an unsent draft does not bring
+  that notice after a reload. A batch with `recovery_closed` keeps **Delivery unverified** without
+  **Check and resume**.
+- App notices and errors appeared at the top centre of the screen, over the header's **Messages**
+  and **Terminals** switch, so a click on that switch while a notice showed could land on the
+  notice. They now start below the controls at the top of the screen: on a phone below the top bar
+  and the message filter row, or in the terminal view below the pane title bar, whose page controls
+  take a second row there; on wider screens below the page header and the tallest view toolbar, at
+  the right. A version or update notice above the shell moves them down by its measured height.
+- A notice that stays on screen, such as an error naming a command, could hide menu items like
+  **All settings**. Menus opened from the shared popover now sit above dialogs and app notices, and
+  the group connections selector no longer needs its own layer.
+
+- Leave a NotebookLM import job running for verification when CCCC cannot confirm the provider
+  result, including failures after file registration. A source found by matching a later listing
+  is a candidate to verify. The error names the original notebook and job. The CLI and MCP show
+  how to end local tracking after checking. A repeated request reuses the job while it is running.
+- Distinguish NotebookLM chat quota exhaustion from other refusals. Pass an explicit output
+  language for quizzes and flashcards, keep the provider default when omitted, and list the
+  language under `options.language` in the `cccc_space` MCP tool schema. Refresh the frontend
+  build label from `notebooklm-py` v0.8.7.
+- Show that the result of a CLI request is unknown when the daemon response cannot be confirmed,
+  with the Group's job-list command for imports and retries. Omit provider URLs, which can carry
+  session or upload IDs, from NotebookLM transport errors.
+- Prefer a nearby pause before each 30-second limit when local final transcription splits a long
+  WebSocket recording, reducing words dropped or repeated at the boundary.
+
 ## [0.4.68]
 
 ### Added
