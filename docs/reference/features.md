@@ -560,6 +560,7 @@ cccc_automation(action=run_now, rule_id=..., expected_version=...)
 ### Theme System
 
 - Light / Dark / Auto (follows the system setting)
+- Colors per theme: Default, Light gray or Blue gray in light; Default, Dark gray or Blue gray in dark
 - Body font (Sans, Mono, Pixel), message area width, motion, and text size controls
 - Terminal colors adapt automatically
 

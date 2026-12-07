@@ -115,6 +115,7 @@ describe("appearance choices inside their real hosts", () => {
       expect(more.getAttribute("aria-expanded")).toBe("false");
       expect(folded.hidden).toBe(true);
       expect(names(folded)).toEqual([
+        "lcdPalette",
         "lcdBody",
         "lcdWidth",
         "lcdMotion",
@@ -253,6 +254,46 @@ describe("appearance choices inside their real hosts", () => {
             lcdMotion: "on",
           }),
         );
+      }
+    });
+  }
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`${theme}: tunes the palette of the theme on screen and keeps the other theme's choice`, async () => {
+      const other = theme === "dark" ? "light" : "dark";
+      document.documentElement.classList.add(theme);
+      try {
+        await renderHost("desktop", theme);
+        await openMore();
+        const group = document.querySelector<HTMLElement>(
+          '[data-appearance-preferences] [data-appearance-choice="lcdPalette"]',
+        )!;
+        expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toBe(
+          theme === "dark" ? "lcdPaletteDarkLabel" : "lcdPaletteLightLabel",
+        );
+        const radios = [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+        expect(radios.map((radio) => radio.textContent)).toEqual([
+          "lcdPaletteDefault",
+          theme === "dark" ? "lcdPaletteDarkGray" : "lcdPaletteLightGray",
+          "lcdPaletteBlueGray",
+        ]);
+        expect(radios[0].getAttribute("aria-checked")).toBe("true");
+        await click(radios[2]);
+        const key = theme === "dark" ? "lcdPaletteDark" : "lcdPaletteLight";
+        const otherKey = theme === "dark" ? "lcdPaletteLight" : "lcdPaletteDark";
+        expect(document.documentElement.dataset[key]).toBe("blue");
+        expect(localStorage.getItem(`cccc-ui-lcd-palette-${theme}`)).toBe("blue");
+        expect(document.documentElement.dataset[otherKey]).toBe("default");
+        expect(localStorage.getItem(`cccc-ui-lcd-palette-${other}`)).toBeNull();
+        expect(radios[2].getAttribute("aria-checked")).toBe("true");
+        expect(outerOpen("desktop")).toBe(true);
+      } finally {
+        document.documentElement.classList.remove(theme);
+        await act(async () =>
+          setUiStylePrefs({ lcdPaletteLight: "default", lcdPaletteDark: "default" }),
+        );
+        localStorage.removeItem("cccc-ui-lcd-palette-light");
+        localStorage.removeItem("cccc-ui-lcd-palette-dark");
       }
     });
   }

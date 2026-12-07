@@ -200,6 +200,122 @@
   --lcd-avatar-rose-bg: #e192ad;
 }
 
+/* Palette presets (Appearance): each theme keeps its own choice, and lcd.css applies
+   the one for the theme in use. A preset is a whole set: a near-neutral ground, after
+   IBM Carbon's gray backgrounds and GitHub Primer's light canvas and Dark Dimmed, with
+   panels, rules and text recomputed in OKLCH so no text pair falls below the default
+   palette's contrast (lcdPalettePresets.test.ts). Tokens not listed keep the theme's
+   values above, including the message name colours further down. */
+:root[data-ui-style="lcd"]:not(.dark)[data-lcd-palette-light="gray"] {
+  --lcd-bg: #f1f1f1;
+  --lcd-panel: #e9e9e9;
+  --lcd-panel-2: #e1e1e1;
+  --lcd-raised: #fdfdfd;
+  --lcd-ink: #191919;
+  --lcd-ink-strong: #131313;
+  --lcd-dim: #3c3c3c;
+  --lcd-muted: #5d5d5d;
+  --lcd-rule: #d0d0d0;
+  --lcd-rule-strong: #797979;
+  --lcd-edge: #191919;
+  --lcd-shadow-color: #191919;
+  --lcd-side: #e7e7e7;
+  --lcd-sep: #d0d0d0;
+  --lcd-on-wait: #fdfdfd;
+  --lcd-sel-bg: #191919;
+  --lcd-sel-fg: #fdfdfd;
+  --lcd-sel-soft: #e1e1e1;
+  --lcd-code-bg: #fdfdfd;
+}
+
+:root[data-ui-style="lcd"]:not(.dark)[data-lcd-palette-light="blue"] {
+  --lcd-bg: #e5eaee;
+  --lcd-panel: #dee1e5;
+  --lcd-panel-2: #d7d9dc;
+  --lcd-raised: #f2f6f9;
+  --lcd-ink: #16191c;
+  --lcd-ink-strong: #111215;
+  --lcd-dim: #393c40;
+  --lcd-muted: #595d62;
+  --lcd-rule: #c4c9ce;
+  --lcd-rule-strong: #77797c;
+  --lcd-edge: #16191c;
+  --lcd-shadow-color: #16191c;
+  --lcd-side: #dbe0e5;
+  --lcd-sep: #c4c9ce;
+  --lcd-wait: #775213;
+  --lcd-on-wait: #f2f6f9;
+  --lcd-danger: #7d2f18;
+  --lcd-link: #154a62;
+  --lcd-sel-bg: #16191c;
+  --lcd-sel-fg: #f2f6f9;
+  --lcd-sel-soft: #d7d9dc;
+  --lcd-code-bg: #f2f6f9;
+  --lcd-name-0: #154a62;
+  --lcd-name-1: #2f3c74;
+  --lcd-name-2: #4a347d;
+  --lcd-name-3: #6a2457;
+  --lcd-name-4: #1c5358;
+  --lcd-name-5: #1e4f42;
+  --lcd-name-6: #2f4e1f;
+  --lcd-name-7: #5a4a11;
+}
+
+:root[data-ui-style="lcd"].dark[data-lcd-palette-dark="gray"] {
+  --lcd-bg: #181818;
+  --lcd-panel: #212121;
+  --lcd-panel-2: #242424;
+  --lcd-raised: #212121;
+  --lcd-ink: #e0e0e0;
+  --lcd-ink-strong: #ebebeb;
+  --lcd-dim: #bdbdbd;
+  --lcd-muted: #989898;
+  --lcd-rule: #343434;
+  --lcd-rule-strong: #7c7c7c;
+  --lcd-edge: #757575;
+  --lcd-side: #101010;
+  --lcd-sep: #343434;
+  --lcd-on-wait: #181818;
+  --lcd-sel-bg: #e0e0e0;
+  --lcd-sel-fg: #212121;
+  --lcd-sel-soft: #242424;
+  --lcd-code-bg: #212121;
+}
+
+/* A step lighter than the default dark ground, so the accent and name colours rise
+   with it to keep their contrast. */
+:root[data-ui-style="lcd"].dark[data-lcd-palette-dark="blue"] {
+  --lcd-bg: #25282b;
+  --lcd-panel: #2e3134;
+  --lcd-panel-2: #333538;
+  --lcd-raised: #2e3135;
+  --lcd-ink: #e7eff5;
+  --lcd-ink-strong: #f3f7fb;
+  --lcd-dim: #c2c9cf;
+  --lcd-muted: #9ba2a8;
+  --lcd-rule: #3e4347;
+  --lcd-rule-strong: #808488;
+  --lcd-edge: #777d82;
+  --lcd-side: #1d2022;
+  --lcd-sep: #3e4347;
+  --lcd-wait: #fcb856;
+  --lcd-on-wait: #25282b;
+  --lcd-danger: #ee9376;
+  --lcd-link: #91d0ee;
+  --lcd-sel-bg: #e7eff5;
+  --lcd-sel-fg: #2e3135;
+  --lcd-sel-soft: #333538;
+  --lcd-code-bg: #2e3135;
+  --lcd-name-0: #91d0ee;
+  --lcd-name-1: #b4c0f8;
+  --lcd-name-2: #cab3f8;
+  --lcd-name-3: #eeb1da;
+  --lcd-name-4: #98dcde;
+  --lcd-name-5: #9adbc3;
+  --lcd-name-6: #b5d898;
+  --lcd-name-7: #e3cb85;
+}
+
 /* The page ground. */
 :root[data-ui-style="lcd"] body,
 :root[data-ui-style="lcd"] [data-group-shell] {

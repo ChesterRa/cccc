@@ -13,3 +13,16 @@ export function subscribeToAutomaticTheme(callback: () => void): () => void {
   scheme?.addEventListener("change", callback);
   return () => scheme?.removeEventListener("change", callback);
 }
+
+/** Mobile browsers tint their bars with theme-color; keep it on the current page ground. */
+export function syncThemeColorMeta() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) return;
+  const surface = document.body?.hasAttribute("data-lcd-scope")
+    ? document.body
+    : document.documentElement;
+  meta.setAttribute(
+    "content",
+    getComputedStyle(surface).getPropertyValue("--color-body-bg").trim(),
+  );
+}

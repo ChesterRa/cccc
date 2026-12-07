@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import { Theme } from "../types";
 import { syncDocumentBrandingTheme } from "../utils/branding";
-import { getAutomaticTheme, subscribeToAutomaticTheme } from "../utils/theme";
+import { getAutomaticTheme, subscribeToAutomaticTheme, syncThemeColorMeta } from "../utils/theme";
 
 const THEME_STORAGE_KEY = "cccc-theme";
 
@@ -24,15 +24,7 @@ function applyTheme(theme: Theme) {
   // Add the appropriate class
   root.classList.add(effectiveTheme);
 
-  // Update meta theme-color for mobile browsers
-  const metaThemeColor = document.querySelector('meta[name="theme-color"]');
-  if (metaThemeColor) {
-    const surface = document.body.hasAttribute("data-lcd-scope") ? document.body : root;
-    metaThemeColor.setAttribute(
-      "content",
-      getComputedStyle(surface).getPropertyValue("--color-body-bg").trim(),
-    );
-  }
+  syncThemeColorMeta();
   syncDocumentBrandingTheme();
 }
 

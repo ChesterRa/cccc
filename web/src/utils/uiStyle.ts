@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { syncThemeColorMeta } from "./theme";
 
 /**
  * Appearance choices stored per browser. The pixel (LCD) style is the only interface
@@ -8,11 +9,15 @@ export type UiStyle = "lcd";
 export type LcdBodyFont = "proportional" | "mono" | "pixel";
 export type LcdWidth = "column" | "wide" | "full";
 export type LcdMotion = "on" | "off";
+/** A whole ground-and-ink set for one theme; light and dark each keep their own. */
+export type LcdPalette = "default" | "gray" | "blue";
 export type UiStylePrefs = {
   style: UiStyle;
   lcdBody: LcdBodyFont;
   lcdWidth: LcdWidth;
   lcdMotion: LcdMotion;
+  lcdPaletteLight: LcdPalette;
+  lcdPaletteDark: LcdPalette;
 };
 
 // Use a new key so the former preview choice does not override the restored default.
@@ -20,12 +25,17 @@ export const UI_STYLE_STORAGE_KEY = "cccc-ui-style-v2";
 export const LCD_BODY_STORAGE_KEY = "cccc-ui-lcd-body";
 export const LCD_WIDTH_STORAGE_KEY = "cccc-ui-lcd-width";
 export const LCD_MOTION_STORAGE_KEY = "cccc-ui-lcd-motion";
+// index.html reads these two before the first paint; keep its copy of the rule in step.
+export const LCD_PALETTE_LIGHT_STORAGE_KEY = "cccc-ui-lcd-palette-light";
+export const LCD_PALETTE_DARK_STORAGE_KEY = "cccc-ui-lcd-palette-dark";
 
 const STORAGE_KEYS: Record<keyof UiStylePrefs, string> = {
   style: UI_STYLE_STORAGE_KEY,
   lcdBody: LCD_BODY_STORAGE_KEY,
   lcdWidth: LCD_WIDTH_STORAGE_KEY,
   lcdMotion: LCD_MOTION_STORAGE_KEY,
+  lcdPaletteLight: LCD_PALETTE_LIGHT_STORAGE_KEY,
+  lcdPaletteDark: LCD_PALETTE_DARK_STORAGE_KEY,
 };
 
 export const DEFAULT_UI_STYLE_PREFS: UiStylePrefs = {
@@ -33,19 +43,29 @@ export const DEFAULT_UI_STYLE_PREFS: UiStylePrefs = {
   lcdBody: "proportional",
   lcdWidth: "column",
   lcdMotion: "on",
+  lcdPaletteLight: "default",
+  lcdPaletteDark: "default",
 };
+
+function normalizeLcdPalette(value: unknown): LcdPalette {
+  return value === "gray" || value === "blue" ? value : "default";
+}
 
 export function normalizeUiStylePrefs(raw: {
   style?: unknown;
   lcdBody?: unknown;
   lcdWidth?: unknown;
   lcdMotion?: unknown;
+  lcdPaletteLight?: unknown;
+  lcdPaletteDark?: unknown;
 }): UiStylePrefs {
   return {
     style: "lcd",
     lcdBody: raw.lcdBody === "pixel" || raw.lcdBody === "mono" ? raw.lcdBody : "proportional",
     lcdWidth: raw.lcdWidth === "wide" || raw.lcdWidth === "full" ? raw.lcdWidth : "column",
     lcdMotion: raw.lcdMotion === "off" ? "off" : "on",
+    lcdPaletteLight: normalizeLcdPalette(raw.lcdPaletteLight),
+    lcdPaletteDark: normalizeLcdPalette(raw.lcdPaletteDark),
   };
 }
 
@@ -72,6 +92,8 @@ export function readStoredUiStylePrefs(): UiStylePrefs {
     lcdBody: readStorage(LCD_BODY_STORAGE_KEY),
     lcdWidth: readStorage(LCD_WIDTH_STORAGE_KEY),
     lcdMotion: readStorage(LCD_MOTION_STORAGE_KEY),
+    lcdPaletteLight: readStorage(LCD_PALETTE_LIGHT_STORAGE_KEY),
+    lcdPaletteDark: readStorage(LCD_PALETTE_DARK_STORAGE_KEY),
   });
 }
 
@@ -92,6 +114,9 @@ export function applyUiStylePrefs(prefs: UiStylePrefs) {
   root.dataset.lcdWidth = prefs.lcdWidth;
   root.dataset.lcdMotion =
     prefs.lcdMotion === "off" || reducedMotionQuery()?.matches ? "off" : "on";
+  // Both are set; lcd.css applies the one for the theme in use.
+  root.dataset.lcdPaletteLight = prefs.lcdPaletteLight;
+  root.dataset.lcdPaletteDark = prefs.lcdPaletteDark;
 }
 
 let current: UiStylePrefs = readStoredUiStylePrefs();
@@ -112,6 +137,8 @@ export function setUiStylePrefs(patch: Partial<UiStylePrefs>) {
   // Write only what changed: another open tab may have stored newer values for the rest.
   for (const field of changed) writeStorage(STORAGE_KEYS[field], next[field]);
   applyUiStylePrefs(next);
+  if (changed.some((field) => field === "lcdPaletteLight" || field === "lcdPaletteDark"))
+    syncThemeColorMeta();
   listeners.forEach((listener) => listener());
 }
 

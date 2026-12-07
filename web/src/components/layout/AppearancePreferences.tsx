@@ -1,15 +1,17 @@
-import { useId, useState } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { TextScale, Theme } from "../../types";
 import { useUIStore } from "../../stores/useUIStore";
 import { normalizeLanguageCode } from "../../i18n/languages";
 import { getTextScaleLabel, TEXT_SCALE_OPTIONS } from "../../utils/textScale";
+import { getAutomaticTheme, subscribeToAutomaticTheme } from "../../utils/theme";
 import {
   setUiStylePrefs,
   useSystemReducedMotion,
   useUiStylePrefs,
   type LcdBodyFont,
   type LcdMotion,
+  type LcdPalette,
   type LcdWidth,
 } from "../../utils/uiStyle";
 import { SegmentedChoice, type SegmentedOption } from "../ui/segmented-choice";
@@ -47,6 +49,7 @@ function AppearanceChoice<Value extends string | number>({
 }: {
   name:
     | "theme"
+    | "lcdPalette"
     | "lcdBody"
     | "lcdWidth"
     | "lcdMotion"
@@ -86,6 +89,13 @@ export function AppearancePreferences({
   const { t, i18n } = useTranslation(["layout", "common"]);
   const uiStyle = useUiStylePrefs();
   const systemReducedMotion = useSystemReducedMotion();
+  const automaticTheme = useSyncExternalStore(
+    subscribeToAutomaticTheme,
+    getAutomaticTheme,
+    () => "light" as const,
+  );
+  // The palette row tunes the theme on screen; the other theme keeps its own choice.
+  const paletteDark = (theme === "system" ? automaticTheme : theme) === "dark";
   const showPendingPrompts = useUIStore((state) => state.showPendingPrompts);
   const statusBar = useStatusBarPrefs();
   const statusBarLabelId = useId();
@@ -138,6 +148,21 @@ export function AppearancePreferences({
         />
       </button>
       <div id={moreId} hidden={!moreOpen}>
+        <AppearanceChoice<LcdPalette>
+          name="lcdPalette"
+          label={t(paletteDark ? "lcdPaletteDarkLabel" : "lcdPaletteLightLabel")}
+          value={paletteDark ? uiStyle.lcdPaletteDark : uiStyle.lcdPaletteLight}
+          onChange={(palette) =>
+            setUiStylePrefs(
+              paletteDark ? { lcdPaletteDark: palette } : { lcdPaletteLight: palette },
+            )
+          }
+          options={[
+            { value: "default", label: t("lcdPaletteDefault") },
+            { value: "gray", label: t(paletteDark ? "lcdPaletteDarkGray" : "lcdPaletteLightGray") },
+            { value: "blue", label: t("lcdPaletteBlueGray") },
+          ]}
+        />
         <AppearanceChoice<LcdBodyFont>
           name="lcdBody"
           label={t("lcdBodyLabel")}

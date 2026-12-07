@@ -4,15 +4,28 @@
     <meta charset="UTF-8" />
     <script>
       (() => {
-        let stored = null;
-        try {
-          stored = localStorage.getItem("cccc-theme");
-        } catch {
-          // Storage can be unavailable in hardened or private browser contexts.
-        }
+        const read = (key) => {
+          try {
+            return localStorage.getItem(key);
+          } catch {
+            // Storage can be unavailable in hardened or private browser contexts.
+            return null;
+          }
+        };
+        const stored = read("cccc-theme");
         const automatic = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         const theme = stored === "light" || stored === "dark" ? stored : automatic;
-        document.documentElement.classList.add(theme);
+        const root = document.documentElement;
+        root.classList.add(theme);
+        // The palette each theme uses, read as uiStyle.ts reads it, so the first paint
+        // already shows the chosen ground.
+        for (const mode of ["light", "dark"]) {
+          const palette = read("cccc-ui-lcd-palette-" + mode);
+          root.setAttribute(
+            "data-lcd-palette-" + mode,
+            palette === "gray" || palette === "blue" ? palette : "default",
+          );
+        }
       })();
     </script>
     <meta

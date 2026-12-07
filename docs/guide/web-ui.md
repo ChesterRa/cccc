@@ -150,11 +150,12 @@ whose menu you opened. Only incoming invitations ask which local Group should ac
 the connection.
 **Settings and more** opens with your account, where your access includes it, and the full
 settings entry, then Appearance:
-theme and language stay in view. **More appearance settings** unfolds body font, message
-area width, motion, ‘Waiting for you’ indicators and text size. The menu opens folded each
-time. A choice applies with one click or tap and keeps the menu open; arrow keys move a
-choice's selection. Narrow headers use the overflow sheet with the same choices and access
-rules; message area width is offered only on screens 768px and wider.
+theme and language stay in view. **More appearance settings** unfolds the colors of the
+theme in use, body font, message area width, motion, ‘Waiting for you’ indicators and
+text size. The menu opens folded each time. A choice applies with one click or tap and
+keeps the menu open; arrow keys move a choice's selection. Narrow headers use the overflow
+sheet with the same choices and access rules; message area width is offered only on screens
+768px and wider.
 Message identities, recipients, references, timestamps and actions follow the text-size preference.
 **‘Waiting for you’ indicators** under Appearance hides the **Waiting for you** entry and the
 sidebar counts, including the archived Groups' total and the count on the phone's sidebar button.
@@ -1811,8 +1812,13 @@ For end-to-end setup details, see [Group Space + NotebookLM](./group-space-noteb
 
 Switch between Light, Dark, or Auto theme. Auto follows the light or dark setting of your system.
 
-The interface uses the Pixel terminal-screen appearance in both themes; its body-font, width
-and motion choices are under **More appearance settings** and are saved in this browser.
+The interface uses the Pixel terminal-screen appearance in both themes; its colors, body-font,
+width and motion choices are under **More appearance settings** and are saved in this browser.
+The colors row is **Light theme colors** or **Dark theme colors**, for the theme on screen. Light
+offers Default, Light gray and Blue gray; dark offers Default, Dark gray and Blue gray. Default is
+the original warm palette. Each theme keeps its own choice, so Auto uses the colors chosen for the
+theme your system is set to. The presets are checked against the default palette for contrast on
+text, links and dividers.
 Text size also scales side-panel titles, file paths and settings labels; terminal text keeps its
 own sizing.
 

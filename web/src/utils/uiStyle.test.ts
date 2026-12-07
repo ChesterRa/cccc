@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { fileURLToPath, URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   DEFAULT_UI_STYLE_PREFS,
   LCD_BODY_STORAGE_KEY,
   LCD_MOTION_STORAGE_KEY,
+  LCD_PALETTE_DARK_STORAGE_KEY,
+  LCD_PALETTE_LIGHT_STORAGE_KEY,
   LCD_WIDTH_STORAGE_KEY,
   normalizeUiStylePrefs,
 } from "./uiStyle";
@@ -22,6 +26,8 @@ beforeEach(() => {
   delete root.dataset.lcdBody;
   delete root.dataset.lcdWidth;
   delete root.dataset.lcdMotion;
+  delete root.dataset.lcdPaletteLight;
+  delete root.dataset.lcdPaletteDark;
 });
 
 afterEach(() => {
@@ -31,30 +37,77 @@ afterEach(() => {
 describe("LCD appearance preferences", () => {
   it("accepts only known values and falls back to the defaults", () => {
     expect(normalizeUiStylePrefs({ lcdBody: "pixel", lcdWidth: "full", lcdMotion: "off" })).toEqual(
-      { style: "lcd", lcdBody: "pixel", lcdWidth: "full", lcdMotion: "off" },
+      {
+        style: "lcd",
+        lcdBody: "pixel",
+        lcdWidth: "full",
+        lcdMotion: "off",
+        lcdPaletteLight: "default",
+        lcdPaletteDark: "default",
+      },
     );
+    expect(
+      normalizeUiStylePrefs({ lcdPaletteLight: "gray", lcdPaletteDark: "blue" }),
+    ).toMatchObject({ lcdPaletteLight: "gray", lcdPaletteDark: "blue" });
     // The other styles were removed: a browser that stored one returns to the pixel style.
     expect(normalizeUiStylePrefs({ style: "preview" }).style).toBe("lcd");
     expect(normalizeUiStylePrefs({ style: "classic" }).style).toBe("lcd");
     expect(normalizeUiStylePrefs({ lcdWidth: "wide" }).lcdWidth).toBe("wide");
     expect(normalizeUiStylePrefs({ lcdBody: "mono" }).lcdBody).toBe("mono");
     expect(normalizeUiStylePrefs({ lcdBody: "proportional" }).lcdBody).toBe("proportional");
-    expect(normalizeUiStylePrefs({ lcdBody: 1, lcdWidth: "max", lcdMotion: false })).toEqual(
-      DEFAULT_UI_STYLE_PREFS,
-    );
+    expect(
+      normalizeUiStylePrefs({
+        lcdBody: 1,
+        lcdWidth: "max",
+        lcdMotion: false,
+        lcdPaletteLight: "sepia",
+        lcdPaletteDark: null,
+      }),
+    ).toEqual(DEFAULT_UI_STYLE_PREFS);
   });
 
   it("restores the stored choices and ignores invalid stored values", async () => {
     window.localStorage.setItem(LCD_BODY_STORAGE_KEY, "serif");
     window.localStorage.setItem(LCD_WIDTH_STORAGE_KEY, "full");
     window.localStorage.setItem(LCD_MOTION_STORAGE_KEY, "off");
+    window.localStorage.setItem(LCD_PALETTE_LIGHT_STORAGE_KEY, "blue");
+    window.localStorage.setItem(LCD_PALETTE_DARK_STORAGE_KEY, "sepia");
     const store = await loadStore();
     expect(store.getUiStylePrefs()).toEqual({
       style: "lcd",
       lcdBody: "proportional",
       lcdWidth: "full",
       lcdMotion: "off",
+      lcdPaletteLight: "blue",
+      lcdPaletteDark: "default",
     });
+  });
+
+  it("reads the palettes before the first paint exactly as the store reads them", () => {
+    const html = readFileSync(
+      fileURLToPath(new NodeURL("../../index.html", import.meta.url)),
+      "utf8",
+    );
+    const prePaint = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+    expect(prePaint).toContain("data-lcd-palette-");
+    const root = document.documentElement;
+    for (const [light, dark] of [
+      ["gray", "blue"],
+      ["blue", "gray"],
+      ["sepia", null],
+      [null, "default"],
+    ] as const) {
+      window.localStorage.clear();
+      if (light !== null) window.localStorage.setItem(LCD_PALETTE_LIGHT_STORAGE_KEY, light);
+      if (dark !== null) window.localStorage.setItem(LCD_PALETTE_DARK_STORAGE_KEY, dark);
+      root.removeAttribute("data-lcd-palette-light");
+      root.removeAttribute("data-lcd-palette-dark");
+      new Function(prePaint)();
+      const expected = normalizeUiStylePrefs({ lcdPaletteLight: light, lcdPaletteDark: dark });
+      expect(root.dataset.lcdPaletteLight).toBe(expected.lcdPaletteLight);
+      expect(root.dataset.lcdPaletteDark).toBe(expected.lcdPaletteDark);
+    }
+    root.classList.remove("light", "dark");
   });
 
   it("defaults to proportional while preserving saved monospace and pixel choices", async () => {
@@ -95,6 +148,13 @@ describe("LCD appearance preferences", () => {
     expect(root.dataset.lcdWidth).toBe("full");
     expect(window.localStorage.getItem(LCD_WIDTH_STORAGE_KEY)).toBe("full");
     expect(listener).toHaveBeenCalledTimes(2);
+
+    store.setUiStylePrefs({ lcdPaletteDark: "gray" });
+    expect(root.dataset.lcdPaletteDark).toBe("gray");
+    expect(root.dataset.lcdPaletteLight).toBe("default");
+    expect(window.localStorage.getItem(LCD_PALETTE_DARK_STORAGE_KEY)).toBe("gray");
+    expect(window.localStorage.getItem(LCD_PALETTE_LIGHT_STORAGE_KEY)).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(3);
     unsubscribe();
   });
 
