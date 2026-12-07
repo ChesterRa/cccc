@@ -21,6 +21,7 @@ members = [
 exclude = [
   "crates/third-party/sherpa-onnx-sys",
   "crates/third-party/sherpa-onnx",
+  "crates/third-party/crossterm",
 ]
 
 [workspace.package]
@@ -122,6 +123,14 @@ disallowed_methods = "allow"
 dbg_macro = "deny"
 todo = "deny"
 unwrap_used = "deny"
+
+# crossterm 0.29.0 as published, except src/event/source/unix/mio.rs: its Unix event source returned
+# the first event of a poll and dropped the other ready tokens, and the edge-triggered registration
+# never reported them again, so a key that arrived with a resize stayed unread until the next input
+# (crossterm-rs/crossterm#1126). Remove once a crates.io release passes both cases of
+# crates/cccc-cli/tests/tui_lifecycle/input_batch.rs without this copy.
+[patch.crates-io]
+crossterm = { path = "crates/third-party/crossterm" }
 
 [profile.dev]
 debug = 0

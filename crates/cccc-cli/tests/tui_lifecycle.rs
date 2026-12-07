@@ -6,6 +6,10 @@ mod published;
 #[path = "tui_lifecycle/terminal.rs"]
 mod terminal;
 
+#[cfg(target_os = "linux")]
+#[path = "tui_lifecycle/input_batch.rs"]
+mod input_batch;
+
 use fs2::FileExt;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::fs::OpenOptions;
