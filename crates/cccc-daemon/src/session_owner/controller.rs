@@ -2,7 +2,7 @@ use super::client::{self, Client};
 use super::facade::OwnedTerminalExit;
 use super::protocol::{
     ActorRef, ActorSnapshot, ExecutionFact, Failure, Mutation, OperationId, OperationSource,
-    OperationState, PreparedLaunch,
+    OperationState, OwnerSnapshot, PreparedLaunch,
 };
 use super::receipt::{AgentIdentity, ShutdownMode, ShutdownReport};
 use super::transport::Paths;
@@ -1571,7 +1571,14 @@ fn finish_clients(
                 ShutdownMode::Stop => {
                     // A failed observation must not prevent the explicit stop.
                     let before = client.owner_snapshot();
-                    let operation = client.mutate(Mutation::StopAll)?;
+                    let operation = match client.mutate(Mutation::StopAll) {
+                        Ok(operation) => operation,
+                        Err(error) if client.retired_after_signal(&error) => {
+                            confirm_signal_retired(&mut report, &client, &before);
+                            return Ok(());
+                        }
+                        Err(error) => return Err(error),
+                    };
                     match client.wait(&operation, Duration::from_secs(60)) {
                         Ok(result) => {
                             let stopped: Vec<ActorRef> = serde_json::from_value(
@@ -1616,6 +1623,9 @@ fn finish_clients(
                                 tracing::warn!(pid = client.address.pid, kind = ?error.kind(), "members stopped; empty owner retirement is pending");
                             }
                         }
+                        Err(error) if client.retired_after_signal(&error) => {
+                            confirm_signal_retired(&mut report, &client, &before);
+                        }
                         Err(error) => match before {
                             Ok(before) => {
                                 // An empty result cannot describe a failed stop of a login-only browser.
@@ -1656,6 +1666,27 @@ fn finish_clients(
         return Err(error);
     }
     Ok(report)
+}
+
+/// The owner stopped every member on its own signal and retired itself while
+/// this stop was in flight: record what was observed before it went away.
+fn confirm_signal_retired(
+    report: &mut ShutdownReport,
+    client: &Client,
+    before: &io::Result<OwnerSnapshot>,
+) {
+    tracing::info!(
+        pid = client.address.pid,
+        "owner retired itself on a termination signal during stop"
+    );
+    if let Ok(before) = before {
+        report.confirmed_stopped.extend(
+            before
+                .actors
+                .iter()
+                .map(|snapshot| identity(&snapshot.actor, &client.address.owner_id)),
+        );
+    }
 }
 
 pub(super) fn stop_offline(home: &HomeLayout) -> anyhow::Result<Option<ShutdownReport>> {
@@ -2370,6 +2401,10 @@ mod tests {
             .lock()
             .expect("fixture registry lock")
             .remove(home.root());
+        // A cleanly retired owner is not a failure; restore its record so this
+        // fixture stays an owner that vanished with its record intact.
+        cccc_core::fs::write_json(&first_path.address, &first.address)
+            .expect("restore the vanished owner's record");
         assert!(
             finish_clients(
                 vec![first, second.clone()],
@@ -2388,5 +2423,36 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn stop_counts_an_owner_that_retired_itself_and_keeps_a_surviving_record_an_error() {
+        let temp = tempfile::tempdir().expect("isolated owner directory");
+        std::fs::File::create(temp.path().join("owner.lock")).expect("create original owner lock");
+        let client = Arc::new(Client::disconnected(super::super::transport::Address {
+            owner_id: "fixture".into(),
+            instance: "fixture".into(),
+            contract: super::super::protocol::CONTRACT,
+            pid: std::process::id(),
+            socket: temp.path().join("control.sock"),
+        }));
+        std::fs::write(temp.path().join("owned-process-groups.json"), b"[]")
+            .expect("write empty ledger");
+        let stop = |client: &Arc<Client>| {
+            finish_clients(
+                vec![client.clone()],
+                ShutdownMode::Stop,
+                "request".into(),
+                &mut BTreeSet::new(),
+            )
+        };
+
+        // The owner is gone and removed its own record: a confirmed stop.
+        let report = stop(&client).expect("a self-retired owner is not a failure");
+        assert!(report.unconfirmed.is_empty());
+
+        // The owner is gone but left its record: unconfirmed work stays an error.
+        std::fs::write(temp.path().join("address.json"), b"{}").expect("write record");
+        stop(&client).expect_err("a surviving record is not a confirmed stop");
     }
 }

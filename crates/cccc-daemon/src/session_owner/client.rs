@@ -4,8 +4,11 @@ use super::protocol::{
 };
 use super::transport::{Address, Paths, SocketPath};
 use cccc_core::HomeLayout;
+use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -14,6 +17,7 @@ pub(super) struct Client {
     pub address: Address,
     identified_source: bool,
     same_source: bool,
+    retirement_lock: Option<File>,
     control: Mutex<Option<Control>>,
 }
 
@@ -71,6 +75,7 @@ impl Client {
         let mut connection = Connection::connect(&address)?;
         let build = connection.verify(&address)?;
         let client = Self {
+            retirement_lock: pin_owner_lock(&address),
             address,
             identified_source: build
                 .get("source_id")
@@ -300,6 +305,98 @@ impl Client {
         }
     }
 
+    /// True when `error` is a peer-gone failure and the owner proved a clean
+    /// signal-driven retirement: it removed its own address record (done only
+    /// after every member and browser was confirmed stopped) and its process
+    /// released the instance lock. An owner that died with work outstanding
+    /// keeps its record, so that case stays an error.
+    pub(super) fn retired_after_signal(&self, error: &io::Error) -> bool {
+        self.retired_after_signal_with_lock(error, try_existing_owner_lock)
+    }
+
+    fn retired_after_signal_with_lock(
+        &self,
+        error: &io::Error,
+        mut try_lock: impl FnMut(&Path) -> io::Result<Option<File>>,
+    ) -> bool {
+        use io::ErrorKind::*;
+        // An owner already stopping on its own signal refuses an overlapping
+        // StopAll; give its teardown as long as a stop is allowed to take.
+        let stopping = error
+            .get_ref()
+            .and_then(|value| value.downcast_ref::<Failure>())
+            .is_some_and(|failure| failure.code == "already_stopping");
+        let gone = matches!(
+            error.kind(),
+            BrokenPipe
+                | ConnectionReset
+                | ConnectionAborted
+                | UnexpectedEof
+                | NotConnected
+                | ConnectionRefused
+                | NotFound
+        );
+        if !gone && !stopping {
+            return false;
+        }
+        let Some(directory) = self.address.socket.parent() else {
+            return false;
+        };
+        let Some(expected_lock) = self
+            .retirement_lock
+            .as_ref()
+            .and_then(|file| file.metadata().ok())
+            .and_then(lock_file_identity)
+        else {
+            return false;
+        };
+        // The owner closes its socket before its guard removes the record and
+        // releases the lock, so wait for teardown to finish.
+        let patience = if stopping { 60 } else { 2 };
+        let deadline = Instant::now() + Duration::from_secs(patience);
+        let address = directory.join("address.json");
+        let lock = directory.join("owner.lock");
+        loop {
+            match try_lock(&lock) {
+                Ok(Some(held)) => {
+                    // The address and ledger must describe the same locked
+                    // state. An absent or replaced lock is not proof.
+                    return held.metadata().ok().and_then(lock_file_identity)
+                        == Some(expected_lock)
+                        && std::fs::symlink_metadata(&lock)
+                            .ok()
+                            .and_then(lock_file_identity)
+                            == Some(expected_lock)
+                        && matches!(
+                            std::fs::symlink_metadata(&address),
+                            Err(error) if error.kind() == NotFound
+                        )
+                        && ::cccc_runtime::process_recovery::list_locked_ledger(
+                            &directory.join("owned-process-groups.json"),
+                        )
+                        .is_ok_and(|ledger| {
+                            ledger.records.is_empty() && ledger.diagnostics.is_empty()
+                        });
+                }
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50))
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn disconnected(address: Address) -> Self {
+        Self {
+            retirement_lock: pin_owner_lock(&address),
+            address,
+            identified_source: false,
+            same_source: false,
+            control: Mutex::new(None),
+        }
+    }
+
     pub(super) fn retire(&self) -> io::Result<()> {
         match self.change(Mutation::Retire)? {
             Response::Retired => Ok(()),
@@ -445,6 +542,36 @@ impl Client {
             .map_err(|_| io::Error::other("owner client lock poisoned"))?
             .take();
         Ok(())
+    }
+}
+
+fn lock_file_identity(metadata: Metadata) -> Option<(u64, u64)> {
+    metadata.is_file().then(|| (metadata.dev(), metadata.ino()))
+}
+
+fn pin_owner_lock(address: &Address) -> Option<File> {
+    let path = address.socket.parent()?.join("owner.lock");
+    let file = open_owner_lock(&path).ok()?;
+    lock_file_identity(file.metadata().ok()?)?;
+    Some(file)
+}
+
+fn open_owner_lock(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(path)
+}
+
+fn try_existing_owner_lock(path: &Path) -> io::Result<Option<File>> {
+    let file = open_owner_lock(path)?;
+    match fs2::FileExt::try_lock_exclusive(&file) {
+        Ok(()) => Ok(Some(file)),
+        Err(error) if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {
+            Ok(None)
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -613,6 +740,7 @@ mod finite_observation_tests {
             },
             identified_source: false,
             same_source: false,
+            retirement_lock: None,
             control: Mutex::new(None),
         };
         let result = client.observe(Instant::now() + Duration::from_secs(1));
@@ -873,6 +1001,110 @@ fn invalid_response() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid session owner response")
 }
 
+#[cfg(all(test, target_os = "linux"))]
+mod signal_retirement_tests {
+    use super::*;
+
+    fn client_in(directory: &std::path::Path) -> Client {
+        File::create(directory.join("owner.lock")).expect("create original owner lock");
+        Client::disconnected(Address {
+            owner_id: "fixture".into(),
+            instance: "fixture".into(),
+            contract: CONTRACT,
+            pid: std::process::id(),
+            socket: directory.join("control.sock"),
+        })
+    }
+
+    #[test]
+    fn stop_classifies_the_address_after_taking_the_owner_lock() {
+        let temp = tempfile::tempdir().expect("isolated owner directory");
+        let client = client_in(temp.path());
+        let closed = io::Error::from(io::ErrorKind::BrokenPipe);
+        let address = temp.path().join("address.json");
+        let lock = temp.path().join("owner.lock");
+        std::fs::write(temp.path().join("owned-process-groups.json"), b"[]")
+            .expect("write empty ledger");
+
+        for owner_departed in [true, false] {
+            let mut owner = cccc_core::fs::try_exclusive_lock(&lock).expect("owner lock");
+            assert!(owner.is_some());
+            if owner_departed {
+                std::fs::write(&address, b"{}").expect("old address");
+            } else {
+                assert!(!address.exists());
+            }
+            let retired = client.retired_after_signal_with_lock(&closed, |path| {
+                if owner_departed {
+                    std::fs::remove_file(&address).expect("owner removed address");
+                } else {
+                    std::fs::write(&address, b"{}").expect("replacement published address");
+                }
+                drop(owner.take().expect("release owner lock once"));
+                cccc_core::fs::try_exclusive_lock(path)
+            });
+            assert_eq!(retired, owner_departed);
+        }
+    }
+
+    #[test]
+    fn a_missing_or_replaced_owner_lock_cannot_prove_retirement() {
+        let temp = tempfile::tempdir().expect("isolated owner directory");
+        let client = client_in(temp.path());
+        let closed = io::Error::from(io::ErrorKind::BrokenPipe);
+        let lock = temp.path().join("owner.lock");
+        std::fs::write(temp.path().join("owned-process-groups.json"), b"[]")
+            .expect("write empty ledger");
+        std::fs::remove_file(&lock).expect("remove original pathname");
+        assert!(!client.retired_after_signal(&closed));
+        assert!(!lock.exists(), "retirement check must not create a lock");
+        File::create(&lock).expect("create replacement owner lock");
+        assert!(!client.retired_after_signal(&closed));
+    }
+
+    #[test]
+    fn a_peer_closed_stop_counts_only_after_the_owner_retired_itself() {
+        let temp = tempfile::tempdir().expect("isolated owner directory");
+        let client = client_in(temp.path());
+        let closed = io::Error::from(io::ErrorKind::BrokenPipe);
+        let ledger = temp.path().join("owned-process-groups.json");
+        std::fs::write(&ledger, b"[]").expect("write empty ledger");
+
+        // Retired on its own signal: no address record, instance lock free.
+        assert!(client.retired_after_signal(&closed));
+
+        // An owner already stopping on its own signal refuses an overlapping StopAll.
+        assert!(
+            client.retired_after_signal(&failure(Failure::new("already_stopping", "stopping")))
+        );
+        assert!(!client.retired_after_signal(&failure(Failure::new("stale_epoch", "fenced"))));
+
+        // A genuine failure kind is never reinterpreted.
+        assert!(!client.retired_after_signal(&io::Error::from(io::ErrorKind::PermissionDenied)));
+        assert!(!client.retired_after_signal(&io::Error::from(io::ErrorKind::TimedOut)));
+
+        // An owner that kept its address record still owns unconfirmed work.
+        std::fs::write(temp.path().join("address.json"), b"{}").expect("write record");
+        assert!(!client.retired_after_signal(&closed));
+        std::fs::remove_file(temp.path().join("address.json")).expect("remove record");
+
+        // A surviving owned process group is unconfirmed work, whatever the record says.
+        cccc_core::fs::write_json(
+            &ledger,
+            &serde_json::json!({"version":2,"records":[{"type":"launch_intent","evidence":{"id":uuid::Uuid::new_v4(),"created_at":1,"origin":null}}]}),
+        )
+        .expect("write recovery fixture");
+        assert!(!client.retired_after_signal(&closed));
+        std::fs::write(&ledger, b"[]").expect("restore empty ledger");
+
+        // A live owner still holds its instance lock.
+        let _held = cccc_core::fs::try_exclusive_lock(&temp.path().join("owner.lock"))
+            .expect("take lock")
+            .expect("lock is free");
+        assert!(!client.retired_after_signal(&closed));
+    }
+}
+
 #[cfg(test)]
 mod control_tests {
     use super::*;
@@ -1026,6 +1258,7 @@ mod control_tests {
             address,
             identified_source: false,
             same_source: false,
+            retirement_lock: None,
             control: Mutex::new(Some(Control {
                 connection: Connection(BufReader::new(old_client)),
                 epoch: 1,
