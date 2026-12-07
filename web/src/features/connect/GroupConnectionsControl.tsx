@@ -120,7 +120,7 @@ function GroupConnectionsDialog({
                 ariaLabel={t("groupConnections.localGroup")}
                 align="start"
                 className="w-full"
-                contentClassName="z-[1002] w-[var(--radix-popover-trigger-width)]"
+                contentClassName="w-[var(--radix-popover-trigger-width)]"
                 triggerProps={{ "data-connect-group-select": "true" }}
               />
             )}

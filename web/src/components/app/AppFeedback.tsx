@@ -28,6 +28,8 @@ type AppFeedbackProps = {
   webReadOnly: boolean;
   errorMsg: string;
   notice: UINotice | null;
+  /** The selected Group shows its terminals rather than its messages. */
+  terminalView?: boolean;
   dismissError: () => void;
   dismissNotice: (expected: UINotice) => void;
 };
@@ -36,6 +38,7 @@ export function AppFeedback({
   webReadOnly,
   errorMsg,
   notice,
+  terminalView = false,
   dismissError,
   dismissNotice,
 }: AppFeedbackProps) {
@@ -47,8 +50,20 @@ export function AppFeedback({
     return null;
   }
 
+  // Feedback starts below the controls at the top of the screen so it never covers them. On a
+  // phone that is the top bar plus the message filter row (44px), or in the terminal view the
+  // pane title bar, whose page controls take a second row there (32px + 44px). On wider screens
+  // it is the page header (h-11) plus the tallest view toolbar, a terminal pane header (min-h-11
+  // with a coarse pointer), and there the feedback sits at the right. A version or update notice
+  // above the shell moves all of these down by its height.
+  const phoneTop = terminalView
+    ? "top-[calc(var(--app-mobile-header-top,0px)+var(--app-mobile-header-height,48px)+85px)]"
+    : "top-[calc(var(--app-mobile-header-top,0px)+var(--app-mobile-header-height,48px)+52px)]";
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-4 z-[1200] flex flex-col items-center gap-3 px-4">
+    <div
+      className={`pointer-events-none fixed inset-x-0 ${phoneTop} z-[1200] flex flex-col items-center gap-3 px-4 md:top-[calc(var(--app-top-notice-height,0px)+5.5rem+0.75rem)] md:items-end`}
+      data-app-feedback
+    >
       {errorMsg ? (
         <div
           className={`pointer-events-auto flex w-full max-w-xl gap-3 px-4 py-3 text-sm text-[var(--destructive)] glass-modal ${commandError ? "items-start" : "items-center"}`}

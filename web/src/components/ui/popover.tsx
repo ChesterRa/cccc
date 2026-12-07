@@ -19,8 +19,10 @@ const PopoverContent = React.forwardRef<
         ref={ref}
         align={align}
         sideOffset={sideOffset}
+        // A menu the user opens sits above dialogs (z-1000/1001) and above app feedback
+        // (z-1200), so a notice that stays on screen never hides the item under the pointer.
         className={cn(
-          "z-[1000] max-h-[var(--radix-popover-content-available-height)] rounded-2xl border border-[var(--glass-border-subtle)] glass-modal text-[var(--color-text-primary)] shadow-2xl outline-none",
+          "z-[1300] max-h-[var(--radix-popover-content-available-height)] rounded-2xl border border-[var(--glass-border-subtle)] glass-modal text-[var(--color-text-primary)] shadow-2xl outline-none",
           "data-[state=open]:animate-scale-in data-[state=closed]:animate-fade-out",
           className,
         )}
