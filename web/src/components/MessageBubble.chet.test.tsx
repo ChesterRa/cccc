@@ -102,6 +102,7 @@ it("shows the Chet author and closes the original card before the next status re
   const lastStatus = {
     status: { user_request: request._user_request, obligation_status: request._obligation_status },
     checking: false,
+    settled: true,
   };
   await render(request, lastStatus);
   expect(host.querySelector("[data-pending-reply]")).not.toBeNull();

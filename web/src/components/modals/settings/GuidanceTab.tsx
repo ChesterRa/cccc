@@ -513,9 +513,11 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
   const actorScopes = actors.map((actor) => {
     const actorId = String(actor.id || "").trim();
     const note = String(helpStructured.actorNotes[actorId] || "");
-    const roleLabel =
-      String(actor.role || t("guidance.unknownRole", "Unknown")).trim() ||
-      t("guidance.unknownRole", "Unknown");
+    // Use the same role words as the member tabs.
+    const role = String(actor.role || "").trim();
+    const roleLabel = role
+      ? t(role === "foreman" ? "actors:groupRoleForeman" : "actors:groupRolePeer")
+      : t("guidance.unknownRole", "Unknown");
     return {
       id: `actor:${actorId}` as HelpScopeId,
       title: displayActorName(actor),

@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import * as api from "../../services/api";
-import type { GroupMeta, LedgerEvent } from "../../types";
+import type { Actor, GroupMeta, LedgerEvent } from "../../types";
 import { RelayMessageModal } from "./RelayMessageModal";
 
 vi.mock("react-i18next", () => ({
@@ -46,6 +46,7 @@ async function render(destinations: GroupMeta[], onSubmit = vi.fn()) {
         busy={false}
         srcGroupId="source"
         srcEvent={source}
+        srcActors={[]}
         groups={destinations}
         onCancel={() => {}}
         onSubmit={onSubmit}
@@ -267,3 +268,39 @@ it.each([
     }
   },
 );
+
+it("names the source by its Group title and sender, with the IDs in the hover tip", async () => {
+  // The destination has a member with the sender's ID: the source line must not borrow its name.
+  vi.mocked(api.fetchActors).mockImplementation(
+    async () =>
+      ({ ok: true, result: { actors: [{ id: "peer", title: "Destination Peer" }] } }) as never,
+  );
+  const srcActors: Actor[] = [{ id: "peer", title: "Source Peer" }];
+  await act(async () => {
+    root.render(
+      <RelayMessageModal
+        isOpen
+        busy={false}
+        srcGroupId="source"
+        srcEvent={{ id: "source-event", by: "peer", data: { text: "Original message" } }}
+        srcActors={srcActors}
+        groups={[
+          { group_id: "source", title: "Source Group" },
+          { group_id: "destination", title: "Destination Group" },
+        ]}
+        onCancel={() => {}}
+        onSubmit={vi.fn()}
+      />,
+    );
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  const line = host.querySelector<HTMLElement>("[data-relay-source]");
+  expect(line?.textContent).toBe("Source Group · Source Peer");
+  expect(line?.title).toBe("source · source-event · peer");
+});
+
+it("names the user's own message as the chat does", async () => {
+  await render(groups);
+  const line = host.querySelector<HTMLElement>("[data-relay-source]");
+  expect(line?.textContent).toBe("source · messageAuthorYou");
+});

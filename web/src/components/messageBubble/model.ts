@@ -1,11 +1,14 @@
 import type { Actor, LedgerEvent } from "../../types";
 import { getRecipientDisplayName } from "../../hooks/useActorDisplayName";
 
+const NO_NAMES: Map<string, string> = new Map();
+
 export function buildToLabel({
   hasDestination,
   dstTo,
   recipients,
   displayNameMap,
+  destinationNames = NO_NAMES,
   userLabel,
 }: {
   hasDestination: boolean;
@@ -14,12 +17,19 @@ export function buildToLabel({
   groupLabelById: Record<string, string>;
   recipients: string[] | undefined;
   displayNameMap: Map<string, string>;
+  /**
+   * Names recorded for the destination's members (a Connect message keeps them). Another
+   * Group's member is never named after this Group's member with the same ID.
+   */
+  destinationNames?: Map<string, string>;
   /** The Group's user, named as the message head names them as an author. */
   userLabel: string;
 }): string {
   if (hasDestination) {
     if (!dstTo || dstTo.length === 0) return "";
-    return dstTo.map((recipient) => getRecipientDisplayName(recipient, displayNameMap)).join(", ");
+    return dstTo
+      .map((recipient) => getRecipientDisplayName(recipient, destinationNames))
+      .join(", ");
   }
   if (!recipients || recipients.length === 0) return "@foreman";
   // `@user` names the user too, as elsewhere in the Web; the daemon itself stores `user`.

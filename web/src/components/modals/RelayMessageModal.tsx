@@ -11,6 +11,7 @@ import { Button } from "../ui/button";
 import { Surface } from "../ui/surface";
 import { Textarea } from "../ui/textarea";
 import { GroupCombobox } from "../GroupCombobox";
+import { useMessageRowNames } from "../messageRow/messageRowParts";
 
 const GROUP_RECIPIENTS = ["@all", "@foreman", "@peers"];
 
@@ -19,6 +20,8 @@ export interface RelayMessageModalProps {
   busy: boolean;
   srcGroupId: string;
   srcEvent: LedgerEvent | null;
+  /** The source Group's members, to name its sender; never the destination's. */
+  srcActors: Actor[];
   groups: GroupMeta[];
   onCancel: () => void;
   onSubmit: (dstGroupId: string, to: string[], note: string) => void;
@@ -29,6 +32,7 @@ export function RelayMessageModal({
   busy,
   srcGroupId,
   srcEvent,
+  srcActors,
   groups,
   onCancel,
   onSubmit,
@@ -66,6 +70,20 @@ export function RelayMessageModal({
 
   const srcEventId = srcEvent?.id ? String(srcEvent.id) : "";
   const srcBy = srcEvent?.by ? String(srcEvent.by) : "";
+  // The source reads as the chat names it: the Group's title and the sender as the message
+  // head shows them. The IDs stay in the hover tip for locating the message.
+  const groupLabelById = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const g of groups || []) {
+      const gid = String(g.group_id || "").trim();
+      if (gid) out[gid] = String(g.title || "").trim() || gid;
+    }
+    return out;
+  }, [groups]);
+  const { senderOf } = useMessageRowNames(srcGroupId, srcActors, groupLabelById);
+  const srcGroupLabel = groupLabelById[srcGroupId] || srcGroupId;
+  const srcSenderLabel = srcEvent ? senderOf(srcEvent) : "";
+  const srcIds = [srcGroupId, srcEventId, srcBy].filter(Boolean).join(" · ");
   const srcText = useMemo(() => {
     const d = srcEvent?.data as ChatMessageData | undefined;
     const t = d?.text;
@@ -190,8 +208,12 @@ export function RelayMessageModal({
                 <div className="text-xs font-semibold text-[var(--color-text-primary)]">
                   {t("relay.source")}
                 </div>
-                <div className="text-[11px] mt-1 break-words text-[var(--color-text-muted)]">
-                  {srcGroupId} · {srcEventId ? srcEventId : "—"} · {srcBy || "—"}
+                <div
+                  className="text-[11px] mt-1 break-words text-[var(--color-text-muted)]"
+                  data-relay-source
+                  title={srcIds || undefined}
+                >
+                  {srcGroupLabel} · {srcSenderLabel || "—"}
                 </div>
                 <div className="mt-2 max-h-[min(40vh,20rem)] overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words pr-1 text-sm text-[var(--color-text-primary)]">
                   {srcQuoteText ? (

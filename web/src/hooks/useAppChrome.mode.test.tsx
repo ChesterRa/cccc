@@ -121,6 +121,51 @@ it("does not expose the mode until ping confirms it, and retries a failed probe"
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it("lets the bootstrap read answer when the stream first connects, and rechecks on reconnect", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.ping.mockReset();
+  mocks.session.mockResolvedValue({ ok: true, result: { web_access_session: null } });
+  let answer!: (value: unknown) => void;
+  mocks.ping.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  mocks.ping.mockResolvedValue({ ok: true, result: { web: { read_only: false } } });
+  let known = false;
+  const noop = () => {};
+  function Harness({ status }: { status: "connected" | "connecting" | "disconnected" }) {
+    const value = useAppChrome({
+      parseUrlDeepLink: noop,
+      refreshGroups: noop,
+      setWebReadOnly: noop,
+      setSmallScreen: noop,
+      showError: noop,
+      setDirSuggestions: noop,
+      groupEditOpen: false,
+      addActorOpen: false,
+      editingActor: null,
+      sseStatus: status,
+    });
+    known = value.webModeKnown;
+    return null;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Harness status="connecting" />));
+    // The stream connects while the bootstrap read is still out: no second read overtakes it.
+    await act(async () => root.render(<Harness status="connected" />));
+    expect(mocks.ping).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ ok: true, result: { web: { read_only: false } } }));
+    expect(known).toBe(true);
+    // A later connection can follow a Web restart, so it reads again.
+    await act(async () => root.render(<Harness status="disconnected" />));
+    await act(async () => root.render(<Harness status="connected" />));
+    expect(mocks.ping).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("rechecks version differences on focus without replaying a dismissed pair", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   mocks.ping.mockReset();

@@ -32,12 +32,17 @@ export function useLivePendingStatuses(
   );
   const ids = useMemo<string[]>(() => JSON.parse(idsKey), [idsKey]);
   const valid = enabled && !!summary && !!groupId && group?.state === "fresh" && !!group.revision;
+  // A finished summary read without a current revision means no status read will come:
+  // the Group's failed, missing, refused or stale summary leaves its requests unavailable.
+  const summarySettled = !!group && !group.unread && !(group.state === "fresh" && !!group.revision);
   const key = valid ? JSON.stringify([groupId, group!.revision, ids]) : "";
   const [state, setState] = useState<{
     groupId: string;
     statuses: Record<string, LedgerEventStatusPayload>;
     verified: boolean;
-  }>({ groupId: "", statuses: {}, verified: false });
+    /** Requests a finished read has covered in this Group, whether it succeeded or not. */
+    settled: ReadonlySet<string>;
+  }>({ groupId: "", statuses: {}, verified: false, settled: new Set() });
   useEffect(() => {
     if (!valid || !ids.length) return;
     const controller = new AbortController();
@@ -58,7 +63,7 @@ export function useLivePendingStatuses(
           // Hydrate requests that arrived over SSE so subsequent live replies
           // can update the same card before the next status read.
           useGroupStore.getState().mergeEventStatuses(statuses, groupId);
-          setState({ groupId, statuses, verified: true });
+          setState({ groupId, statuses, verified: true, settled: new Set(ids) });
         }
       } catch {
         if (!closed) {
@@ -66,6 +71,7 @@ export function useLivePendingStatuses(
             groupId,
             statuses: current.groupId === groupId ? current.statuses : {},
             verified: false,
+            settled: new Set([...(current.groupId === groupId ? current.settled : []), ...ids]),
           }));
           retry = setTimeout(() => void read(), 5000);
         }
@@ -89,9 +95,14 @@ export function useLivePendingStatuses(
             // The daemon rechecks it before accepting an answer. New rows,
             // another Group, and failed/stale reads remain unavailable.
             checking: !valid || !state.verified || state.groupId !== groupId || !state.statuses[id],
+            // A Group the summary does not cover, as after a failed Group list, is never read:
+            // its requests keep the event's own status rather than wait for a read.
+            settled: !group
+              ? undefined
+              : summarySettled || (state.groupId === groupId && state.settled.has(id)),
           },
         ]),
       ),
-    [groupId, ids, state, valid],
+    [group, groupId, ids, state, summarySettled, valid],
   );
 }

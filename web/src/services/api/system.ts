@@ -10,7 +10,8 @@ import {
 
 export async function fetchPing(options?: { includeHome?: boolean }) {
   const includeHome = Boolean(options?.includeHome);
-  const suffix = includeHome ? "?include_home=1" : "";
+  // The Web reads this query as a strict boolean: "1" is rejected with 400.
+  const suffix = includeHome ? "?include_home=true" : "";
   return reuseRecentReadRequest(pingRequestKey(includeHome), RECENT_BOOTSTRAP_READ_TTL_MS, () =>
     apiJson<{
       home?: string;

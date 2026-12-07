@@ -66,6 +66,25 @@ it("shows only allowed Groups and marks a failed refresh stale, then clears on l
   }
 });
 
+it("marks a Group unread until its first read finishes, even when that read fails", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let latest: Value | undefined;
+  const update = (value: Value) => (latest = value);
+  let fail!: (value: unknown) => void;
+  fetchSummary.mockReturnValueOnce(new Promise((resolve) => (fail = resolve)));
+  try {
+    await act(async () => root.render(<Harness enabled groups={["a"]} update={update} />));
+    expect(latest!.summaries.a).toEqual({ state: "unknown", pending: null, unread: true });
+    await act(async () => fail({ ok: false, error: { code: "NETWORK_ERROR" } }));
+    expect(latest!.summaries.a).toEqual({ state: "unknown", pending: null });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("marks every Group unknown and unsupported, never zero, when the daemon lacks the summary", async () => {
   const host = document.createElement("div");
   document.body.append(host);

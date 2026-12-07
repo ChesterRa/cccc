@@ -65,6 +65,8 @@ export function useAppChrome({
   const [dismissedWebUpdate, setDismissedWebUpdate] = useState<WebUpdate | null>(null);
   const initialAssetsId = useRef<string | null>(null);
   const recheckWebMode = useRef<() => void>(() => {});
+  const checkAfterFirstConnection = useRef<() => void>(() => {});
+  const streamConnectedBefore = useRef(false);
   const canAccessGlobalSettings = useUIStore((state) => state.canAccessGlobalSettings);
   const setCanAccessGlobalSettings = useUIStore((state) => state.setCanAccessGlobalSettings);
   const setIsWebAdmin = useUIStore((state) => state.setIsWebAdmin);
@@ -113,10 +115,13 @@ export function useAppChrome({
     let retry: ReturnType<typeof setTimeout> | undefined;
     let latest = 0;
     let modeConfirmed = false;
+    let inFlight = false;
     const readWebMode = async () => {
       const reading = ++latest;
+      inFlight = true;
       const response = await api.fetchPing().catch(() => null);
       if (stopped || reading !== latest) return;
+      inFlight = false;
       const servedEntry = response?.ok ? response.result?.web?.entry_script : null;
       const assetsId = response?.ok ? response.result?.web?.assets_id : null;
       if (typeof servedEntry === "string" && typeof assetsId === "string" && assetsId.trim()) {
@@ -161,6 +166,12 @@ export function useAppChrome({
       void readWebMode();
     };
     recheckWebMode.current = recheck;
+    // The stream usually first connects while this page's bootstrap read is still out;
+    // another read would overtake it and discard its answer, delaying the confirmed mode.
+    // That read is let finish (a failed one retries on its own).
+    checkAfterFirstConnection.current = () => {
+      if (!inFlight) recheck();
+    };
     const refreshOnFocus = () => {
       if (document.visibilityState === "hidden") return;
       recheck();
@@ -171,6 +182,7 @@ export function useAppChrome({
     return () => {
       stopped = true;
       recheckWebMode.current = () => {};
+      checkAfterFirstConnection.current = () => {};
       if (retry !== undefined) clearTimeout(retry);
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
@@ -181,7 +193,13 @@ export function useAppChrome({
   // A Web restart can reconnect the stream while the page remains in front,
   // so there may be no focus or visibility event to trigger the check.
   useEffect(() => {
-    if (sseStatus === "connected") recheckWebMode.current();
+    if (sseStatus !== "connected") return;
+    if (streamConnectedBefore.current) {
+      recheckWebMode.current();
+    } else {
+      streamConnectedBefore.current = true;
+      checkAfterFirstConnection.current();
+    }
   }, [sseStatus]);
 
   useEffect(() => {

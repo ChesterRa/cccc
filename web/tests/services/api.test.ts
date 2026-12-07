@@ -1524,7 +1524,7 @@ describe("api bootstrap read cache", () => {
           text: async () => JSON.stringify({ ok: true, result: { version: "1.0.0" } }),
         });
       }
-      if (path === "/api/v1/ping?include_home=1") {
+      if (path === "/api/v1/ping?include_home=true") {
         return Promise.resolve({
           status: 200,
           ok: true,

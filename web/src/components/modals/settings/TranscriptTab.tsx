@@ -145,7 +145,12 @@ export function TranscriptTab({
                     devActors.length
                       ? devActors.map((a) => ({
                           value: a.id,
-                          label: `${a.id}${a.role ? ` (${a.role})` : ""}`,
+                          // Use the same role words as the member tabs.
+                          label: `${a.id}${
+                            a.role
+                              ? ` (${t(a.role === "foreman" ? "actors:groupRoleForeman" : "actors:groupRolePeer")})`
+                              : ""
+                          }`,
                         }))
                       : [{ value: "", label: t("transcript.noActors"), disabled: true }]
                   }

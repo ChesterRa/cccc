@@ -32,12 +32,14 @@ function ReplyEntry({
   event,
   onUseComposer,
   checking,
+  settled,
 }: {
   store: PendingReplyStoreApi;
   groupId: string;
   event: LedgerEvent;
   onUseComposer?: () => void;
   checking?: boolean;
+  settled?: boolean;
 }) {
   const { t } = useTranslation("chat");
   const summary = useContext(PendingSummaryContext);
@@ -217,6 +219,9 @@ function ReplyEntry({
       );
   };
   const canCloseRequest = state === "unavailable" || state === "requesterUnknown";
+  // Before the first read covering it finishes, a request's missing status is not news:
+  // no card, rather than "status unavailable" flashing before the real one.
+  if (state === "unknown" && settled === false) return null;
   // With 'Waiting for you' indicators off, a request without a question reads as an
   // ordinary message, answered with the usual Reply. A question keeps its choices, and
   // an answer already being sent keeps its card so that it can still be retried.
@@ -261,6 +266,7 @@ export function PendingReplySlot({
   readOnly,
   onUseComposer,
   checking,
+  settled,
 }: {
   event: LedgerEvent;
   groupId: string;
@@ -268,6 +274,8 @@ export function PendingReplySlot({
   /** Absent where the request's Group composer is not on screen. */
   onUseComposer?: () => void;
   checking?: boolean;
+  /** False until a status read has covered the request; absent where none is made. */
+  settled?: boolean;
 }) {
   const store = useContext(PendingReplyStoreContext);
   if (readOnly || !store || !groupId || !event.id || !pendingReplyView(event)) return null;
@@ -278,6 +286,7 @@ export function PendingReplySlot({
       event={event}
       onUseComposer={onUseComposer}
       checking={checking}
+      settled={settled}
     />
   );
 }

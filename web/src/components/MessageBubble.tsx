@@ -541,8 +541,8 @@ export const MessageBubble = memo(
       () =>
         msgData?.dst_instance_id
           ? new Map(Object.entries(msgData.dst_actor_titles || {}))
-          : displayNameMap,
-      [msgData?.dst_instance_id, msgData?.dst_actor_titles, displayNameMap],
+          : undefined,
+      [msgData?.dst_instance_id, msgData?.dst_actor_titles],
     );
     // A spectator of a read-only exhibit is not the Group's user.
     const userRecipientLabel = readOnly ? t("senderUser") : t("messageAuthorYou");
@@ -553,11 +553,13 @@ export const MessageBubble = memo(
         dstTo,
         groupLabelById,
         recipients,
-        displayNameMap: destinationNames,
+        displayNameMap,
+        destinationNames,
         userLabel: userRecipientLabel,
       });
     }, [
       destinationNames,
+      displayNameMap,
       dstGroupId,
       dstTo,
       groupLabelById,
@@ -750,7 +752,7 @@ export const MessageBubble = memo(
         srcEventId={srcEventId}
         hasDestination={hasDestination}
         destinationLabel={destinationLabel}
-        dstTo={dstTo.map((id) => destinationNames.get(id) || id)}
+        dstTo={dstTo.map((id) => destinationNames?.get(id) || id)}
         messageText={displayMessageText}
         onOpenSource={onOpenSource}
       />
@@ -825,6 +827,7 @@ export const MessageBubble = memo(
           groupId={groupId}
           readOnly={readOnly}
           checking={liveEntry?.checking}
+          settled={liveEntry?.settled}
           onUseComposer={onReply}
         />
       </>

@@ -20,9 +20,25 @@ describe("messageBubble model", () => {
         dstTo: ["@foreman", "alice"],
         groupLabelById: { "g-2": "第二组" },
         recipients: ["ignored"],
-        displayNameMap: new Map([["alice", "Alice"]]),
+        displayNameMap: new Map([["alice", "Local Alice"]]),
+        destinationNames: new Map([["alice", "Alice"]]),
+        userLabel: "You",
       }),
     ).toBe("@foreman, Alice");
+  });
+
+  it("never names another Group's recipient after this Group's member with the same ID", () => {
+    expect(
+      buildToLabel({
+        hasDestination: true,
+        dstGroupId: "g-2",
+        dstTo: ["alice"],
+        groupLabelById: {},
+        recipients: ["user"],
+        displayNameMap: new Map([["alice", "Local Alice"]]),
+        userLabel: "You",
+      }),
+    ).toBe("alice");
   });
 
   it("builds recipient label from display names for local messages", () => {

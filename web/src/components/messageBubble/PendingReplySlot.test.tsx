@@ -378,6 +378,44 @@ it("shows a request without a question as an ordinary message while the prompts 
   }
 });
 
+it("shows no card for a request whose status no read has covered yet", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const store = createPendingReplyStore();
+  // As the bubble passes it before the first live read: the status is withheld.
+  const unread: LedgerEvent = { ...event, _user_request: undefined, _obligation_status: undefined };
+  const render = (request: LedgerEvent, settled?: boolean) =>
+    act(async () =>
+      root.render(
+        <PendingReplyStoreContext.Provider value={store}>
+          <PendingReplySlot event={request} groupId="g1" checking settled={settled} />
+        </PendingReplyStoreContext.Provider>,
+      ),
+    );
+  try {
+    await render(unread, false);
+    expect(host.innerHTML).toBe("");
+    // A finished read without its status, or a failed one, does say so.
+    await render(unread, true);
+    expect(host.querySelector("[data-pending-reply-closed]")?.textContent).toBe(
+      "pendingReply.unknown",
+    );
+    // Where no live read is made, the event's own status decides, as before.
+    await render(unread);
+    expect(host.querySelector("[data-pending-reply-closed]")?.textContent).toBe(
+      "pendingReply.unknown",
+    );
+    // A known request shows its form even before the read that confirms it finishes.
+    await render(event, false);
+    expect(host.querySelectorAll('input[type="radio"]')).toHaveLength(3);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("shows a loaded recorded choice, but never labels a mismatched reply as an answer", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement("div");

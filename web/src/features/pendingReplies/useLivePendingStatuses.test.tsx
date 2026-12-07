@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { LedgerEvent } from "../../types";
 import { PendingSummaryContext } from "./context";
 import { useLivePendingStatuses } from "./useLivePendingStatuses";
+import type { Summary } from "./usePendingSummary";
 
 const fetchStatuses = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api", () => ({ fetchLedgerStatuses: fetchStatuses }));
@@ -131,7 +132,8 @@ it("loads new messages in one batch and invalidates old-group or stale status", 
     await act(async () =>
       root.render(<Harness group="a" revision="v1" state="fresh" update={update} />),
     );
-    expect(latest.request).toEqual({ status: null, checking: true });
+    // The first read has not finished: the request is not known to be unavailable yet.
+    expect(latest.request).toEqual({ status: null, checking: true, settled: false });
     await act(async () =>
       root.render(<Harness group="b" revision="v2" state="fresh" update={update} />),
     );
@@ -185,7 +187,8 @@ it("retries a failed status read without requiring another ledger event", async 
         />,
       ),
     );
-    expect(latest.request).toEqual({ status: null, checking: true });
+    // A failed read has finished: from now on a missing status reads as unavailable.
+    expect(latest.request).toEqual({ status: null, checking: true, settled: true });
     await act(async () => vi.advanceTimersByTimeAsync(5000));
     expect(latest.request?.status?.user_request?.requester).toBe("available");
     expect(latest.request?.checking).toBe(false);
@@ -194,5 +197,41 @@ it("retries a failed status read without requiring another ledger event", async 
     await act(async () => root.unmount());
     host.remove();
     vi.useRealTimers();
+  }
+});
+
+it("waits for the first summary read; a failed, missing or uncovered one leaves requests unavailable", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  fetchStatuses.mockReset();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let latest!: Statuses;
+  const render = (summary: Summary | undefined) =>
+    act(async () =>
+      root.render(
+        <PendingSummaryContext.Provider
+          value={{ summaries: summary ? { g: summary } : {}, refresh: () => {} }}
+        >
+          <Consumer group="g" update={(value) => (latest = value)} />
+        </PendingSummaryContext.Provider>,
+      ),
+    );
+  try {
+    // A Group the summary does not cover is never read: no wait, the old reading applies.
+    await render(undefined);
+    expect(latest.request?.settled).toBeUndefined();
+    // While its first summary read is out: still reading.
+    await render({ state: "unknown", pending: null, unread: true });
+    expect(latest.request?.settled).toBe(false);
+    // The first read failed or left this Group out: no status read will come.
+    await render({ state: "unknown", pending: null });
+    expect(latest.request).toEqual({ status: null, checking: true, settled: true });
+    await render({ state: "unknown", pending: null, accessDenied: true });
+    expect(latest.request?.settled).toBe(true);
+    expect(fetchStatuses).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
   }
 });

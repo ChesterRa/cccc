@@ -729,4 +729,61 @@ describe("AppModals RecipientsModal status refresh", () => {
     });
     expect(useUIStore.getState().errorMsg).toBe("actor_not_found: Actor missing");
   });
+
+  it("names members and the user as the message head's To line does", async () => {
+    const event = sendEvent();
+    event.data = { text: "Please check", to: ["worker", "user"], message_mode: "send" };
+    event._obligation_status = {
+      ...event._obligation_status,
+      user: { replied: false, reply_requested: false, cancelled: false, delivery_state: "" },
+    };
+    await act(async () => {
+      useGroupStore.setState({ actors: [workerActor({ title: "Worker Title" })] });
+      useGroupStore.getState().setEvents([event], "g_a");
+      useModalStore.getState().setRecipientsModal("evt-send-1");
+    });
+
+    const props = latestRecipientsProps();
+    expect(props.toLabel).toBe("Worker Title, chat:messageAuthorYou");
+    expect(props.entries.map((entry) => [entry.id, entry.label])).toEqual([
+      ["worker", "Worker Title"],
+      ["user", "chat:messageAuthorYou"],
+    ]);
+  });
+
+  it("reads an old record without recipients as @all, as its member list does", async () => {
+    const event = sendEvent();
+    event.data = { text: "Please check", message_mode: "send" };
+    delete event._obligation_status;
+    await act(async () => {
+      useGroupStore.setState({ actors: [workerActor({ title: "Worker Title" })] });
+      useGroupStore.getState().setEvents([event], "g_a");
+      useModalStore.getState().setRecipientsModal("evt-send-1");
+    });
+
+    const props = latestRecipientsProps();
+    expect(props.toLabel).toBe("@all");
+    expect(props.entries.map((entry) => [entry.id, entry.label])).toEqual([
+      ["worker", "Worker Title"],
+    ]);
+  });
+
+  it("keeps another Group's recipients by ID, not this Group's same-ID member", async () => {
+    const event = sendEvent();
+    event.data = {
+      text: "Please check",
+      to: ["user"],
+      message_mode: "send",
+      dst_group_id: "g_b",
+      dst_to: ["worker"],
+    };
+    delete event._obligation_status;
+    await act(async () => {
+      useGroupStore.setState({ actors: [workerActor({ title: "Worker Title" })] });
+      useGroupStore.getState().setEvents([event], "g_a");
+      useModalStore.getState().setRecipientsModal("evt-send-1");
+    });
+
+    expect(latestRecipientsProps().toLabel).toBe("worker");
+  });
 });

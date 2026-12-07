@@ -42,9 +42,12 @@ import {
   selectChatBucketState,
 } from "../stores";
 import { getRecipientActorIdsForEvent } from "../hooks/useSSE";
+import { useActorDisplayNameMap } from "../hooks/useActorDisplayName";
+import { buildToLabel } from "./messageBubble/model";
 import * as api from "../services/api";
 import { fetchLocalSessionRecovery } from "../services/api/localSessions";
 import {
+  type Actor,
   LedgerEvent,
   LedgerEventStatusPayload,
   GroupSettings,
@@ -72,6 +75,8 @@ const CapabilityCenterWorkspace = lazy(() =>
     default: module.CapabilityCenterWorkspace,
   })),
 );
+
+const NO_ACTORS: Actor[] = [];
 
 interface AppModalsProps {
   codexVoice: import("../features/codexVoice/useCodexVoiceShell").CodexVoiceShellState;
@@ -611,6 +616,11 @@ export function AppModals({
   // again, internal members included.
   const membersSeenStopped = actors.length > 0 && actors.every((a) => a.running === false);
 
+  // Recipients read as the message head's To line reads: members by name, the user as the
+  // message head names them.
+  const actorDisplayNames = useActorDisplayNameMap(actors);
+  const userRecipientLabel = readOnly ? t("chat:senderUser") : t("chat:messageAuthorYou");
+
   // Compute messageMeta for RecipientsModal (moved from App.tsx)
   const messageMetaEvent = useMemo(() => {
     if (!_recipientsEventId) return null;
@@ -624,15 +634,22 @@ export function AppModals({
     if (!messageMetaEvent) return null;
     // Type guard: ensure data.to is an array.
     const metaData = messageMetaEvent.data as ChatMessageData | undefined;
-    const toTokensList = String(metaData?.dst_group_id || "").trim()
+    const dstGroupId = String(metaData?.dst_group_id || "").trim();
+    const toTokensList = dstGroupId
       ? projectCrossGroupRecipients(metaData)
       : (Array.isArray(metaData?.to) ? metaData.to : [])
           .map((x) => String(x || "").trim())
           .filter((s) => s.length > 0);
-    const toLabel =
-      toTokensList.length > 0
-        ? toTokensList.map((token) => (token === CHET_PRINCIPAL ? CHET_NAME : token)).join(", ")
-        : "@all";
+    const toLabel = buildToLabel({
+      hasDestination: !!dstGroupId,
+      dstGroupId,
+      dstTo: toTokensList,
+      groupLabelById: {},
+      // An old record without recipients lists the whole Group below, so it reads as @all.
+      recipients: toTokensList.length > 0 ? toTokensList : ["@all"],
+      displayNameMap: actorDisplayNames,
+      userLabel: userRecipientLabel,
+    });
     const messageMode = projectMessageMode(metaData) || "send";
     const rs =
       messageMetaEvent._read_status && typeof messageMetaEvent._read_status === "object"
@@ -682,6 +699,7 @@ export function AppModals({
             const deliveryState = String(os[id]?.delivery_state || "");
             return {
               id,
+              label: actorDisplayNames.get(id),
               cleared:
                 messageMode === "mail"
                   ? !!rs?.[id]
@@ -702,6 +720,7 @@ export function AppModals({
         recipientIdSet.has("user")
           ? {
               id: "user",
+              label: userRecipientLabel,
               cleared:
                 messageMode === "mail"
                   ? !!rs?.user
@@ -769,6 +788,7 @@ export function AppModals({
       .filter((id) => id && recipientIdSet.has(id))
       .map((id) => ({
         id,
+        label: actorDisplayNames.get(id),
         cleared: !!(rs && rs[id]),
         deliveryState: "",
         read: !!(rs && rs[id]),
@@ -790,7 +810,7 @@ export function AppModals({
       messageMode,
       canCancelReply: false,
     };
-  }, [actors, messageMetaEvent]);
+  }, [actorDisplayNames, actors, messageMetaEvent, userRecipientLabel]);
 
   const recipientsStatusRefreshRef = useRef<{ seq: number; controller: AbortController | null }>({
     seq: 0,
@@ -1511,6 +1531,7 @@ export function AppModals({
           busy={busy === "relay"}
           srcGroupId={relaySourceGroupId}
           srcEvent={relaySourceEvent}
+          srcActors={relaySourceGroupId === selectedGroupId ? actors : NO_ACTORS}
           groups={groups}
           onCancel={() => setRelayModal(null)}
           onSubmit={(dstGroupId, to, note) => void handleRelayMessage(dstGroupId, to, note)}

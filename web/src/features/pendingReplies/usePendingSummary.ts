@@ -18,9 +18,13 @@ export type Summary = {
   accessDenied?: boolean;
   /** The running daemon has no such operation, as one from another build may not. */
   daemonUnsupported?: boolean;
+  /** No read has finished yet: the state is not known to be unavailable. */
+  unread?: boolean;
 };
 
 const UNKNOWN: Summary = { state: "unknown", pending: null };
+// Every finished read replaces it, by a summary or by one of the UNKNOWN forms above.
+const UNREAD: Summary = { ...UNKNOWN, unread: true };
 const UNATTENDED_UNKNOWN: UnattendedBreakdown = {
   state: "unknown",
   needsUser: null,
@@ -93,7 +97,7 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
     let again = false;
     const controller = new AbortController();
     const allowed = new Set(ids);
-    setEntries((current) => Object.fromEntries(ids.map((id) => [id, current[id] ?? UNKNOWN])));
+    setEntries((current) => Object.fromEntries(ids.map((id) => [id, current[id] ?? UNREAD])));
     const read = async () => {
       if (!enabled || !ids.length || closed) return;
       if (pending) {
@@ -175,7 +179,7 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
 
   // A scope change is applied immediately, even before the effect runs.
   const summaries = useMemo(
-    () => (enabled ? Object.fromEntries(ids.map((id) => [id, entries[id] ?? UNKNOWN])) : {}),
+    () => (enabled ? Object.fromEntries(ids.map((id) => [id, entries[id] ?? UNREAD])) : {}),
     [enabled, entries, ids],
   );
   return { summaries, refresh };
