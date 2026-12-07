@@ -270,11 +270,18 @@ async fn web_session(
     let runtime_visibility = runtime_visibility(&state.home);
     let authenticated = principal.is_some();
     let disclose_details = principal.as_ref().is_some_and(|item| item.is_admin);
+    // A user_id is a label that several tokens may share; the token's public ID tells this
+    // browser which credential it holds, so page-local state can stay with that credential.
+    let token_id = principal
+        .as_ref()
+        .filter(|item| !item.raw_token.is_empty())
+        .map(|item| cccc_core::access_tokens::token_id(&item.raw_token));
     Json(json!({"ok":true,"result":{"web_access_session":{
         "login_active": access_token_count > 0,
         "current_browser_signed_in":authenticated,
         "is_admin":principal.as_ref().is_some_and(|item| item.is_admin),
         "principal_kind":principal.as_ref().map(|item| if item.raw_token.is_empty() {"local"} else {"token"}).unwrap_or("anonymous"),
+        "token_id":token_id,
         "access_token_count":if disclose_details {access_token_count}else{0},
         "bootstrap_required":bootstrap_required,
         "can_access_global_settings":bootstrap_required || principal.as_ref().is_some_and(|item| item.is_admin),

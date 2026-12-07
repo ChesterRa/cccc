@@ -40,6 +40,31 @@ function isLocalDestination(state: { activeGroupId: string; destGroupId: string 
   return !state.destGroupId || state.destGroupId === state.activeGroupId;
 }
 
+/** The composer fields that show `draft` (or an empty composer) for `groupId`. */
+function composerFieldsForDraft(
+  state: Pick<ComposerState, "normalToTextByGroup" | "preferredMessageMode">,
+  groupId: string,
+  draft: GroupDraft | null | undefined,
+) {
+  return {
+    composerGroupMentionTokens: draft?.composerGroupMentionTokens || [],
+    composerAgentMentionTokens: draft?.composerAgentMentionTokens || [],
+    composerText: draft?.composerText || "",
+    taskPrefillId: "",
+    composerFiles: draft?.composerFiles || [],
+    toText: draft?.toText ?? state.normalToTextByGroup[groupId] ?? "",
+    replyTarget: draft?.replyTarget || null,
+    quotedPresentationRef: draft?.quotedPresentationRef || null,
+    quotedVoiceDocumentRef: draft?.quotedVoiceDocumentRef || null,
+    messageMode: draft?.replyTarget
+      ? normalizeReplyMessageMode(draft.messageMode)
+      : draft?.messageMode || state.preferredMessageMode,
+    // A draft retains its explicit destination and recipients across Group switches.
+    destGroupId: draft?.destGroupId || groupId,
+    retryCandidate: draft?.retryCandidate || null,
+  };
+}
+
 export interface GroupDraft {
   /** Explicit delivery destination, which may differ from the draft's owning Group. */
   destGroupId?: string;
@@ -64,6 +89,8 @@ export interface FailedSend extends GroupDraft {
   taskPrefillId?: string;
   /** An unchanged restored request may reuse its original ID when this key still matches. */
   retryKey: string | null;
+  /** The composer's personEpoch when the send started. */
+  personEpoch?: number;
 }
 
 interface RetryCandidate {
@@ -100,6 +127,8 @@ export interface ComposerState {
   messageMode: ComposerMessageMode;
   destGroupId: string;
 
+  /** Changes when another credential takes the page; a send started before belongs to the previous person. */
+  personEpoch: number;
   // Drafts per group (memory only)
   drafts: Record<string, GroupDraft>;
   normalToTextByGroup: Record<string, string>;
@@ -126,6 +155,10 @@ export interface ComposerState {
 
   // Group switching: save current draft and load new group's draft
   switchGroup: (fromGroupId: string | null, toGroupId: string | null) => void;
+  /** Put drafts kept across a reload back, into empty places only. */
+  restoreDrafts: (drafts: Record<string, GroupDraft>) => void;
+  /** Another credential took over this page: drop the previous person's unsent work. */
+  forgetPersonDrafts: () => void;
   upsertDraft: (groupId: string, updater: (draft: GroupDraft | null) => GroupDraft | null) => void;
   // Clear draft for a specific group
   clearDraft: (groupId: string) => void;
@@ -189,6 +222,7 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
   quotedVoiceDocumentRef: null,
   messageMode: initialMessageMode,
   destGroupId: "",
+  personEpoch: 0,
   drafts: {},
   normalToTextByGroup: {},
   failedSendsByGroup: {},
@@ -371,31 +405,54 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
 
     // Load draft for the new group
     const draft = normalizedToGroupId ? newDrafts[normalizedToGroupId] : null;
-    const normalizedDestGroupId = draft?.destGroupId || normalizedToGroupId;
-
-    const nextToText = draft?.toText ?? state.normalToTextByGroup[normalizedToGroupId] ?? "";
-    const nextMessageMode = draft?.replyTarget
-      ? normalizeReplyMessageMode(draft.messageMode)
-      : draft?.messageMode || state.preferredMessageMode;
-
     set({
       activeGroupId: normalizedToGroupId,
       drafts: newDrafts,
-      composerGroupMentionTokens: draft?.composerGroupMentionTokens || [],
-      composerAgentMentionTokens: draft?.composerAgentMentionTokens || [],
-      composerText: draft?.composerText || "",
-      taskPrefillId: "",
-      composerFiles: draft?.composerFiles || [],
-      toText: nextToText,
-      replyTarget: draft?.replyTarget || null,
-      quotedPresentationRef: draft?.quotedPresentationRef || null,
-      quotedVoiceDocumentRef: draft?.quotedVoiceDocumentRef || null,
-      messageMode: nextMessageMode,
-      // A draft retains its explicit destination and recipients across Group switches.
-      destGroupId: normalizedDestGroupId,
-      retryCandidate: draft?.retryCandidate || null,
+      ...composerFieldsForDraft(state, normalizedToGroupId, draft),
     });
   },
+
+  restoreDrafts: (restored) =>
+    set((state) => {
+      const activeGroupId = String(state.activeGroupId || "").trim();
+      const drafts = { ...state.drafts };
+      let active: ReturnType<typeof composerFieldsForDraft> | null = null;
+      let changed = false;
+      for (const [groupId, draft] of Object.entries(restored)) {
+        if (groupId === activeGroupId) {
+          // Never undo what the user did since the page loaded: text, attachments, a reply,
+          // recipients, send mode or destination. Choosing recipients or a mode also moves the
+          // remembered defaults, so compare with the page-load route instead. An untouched task
+          // prefix gives way, as it does to any user draft.
+          const untouched =
+            !hasUserComposerDraft(state) &&
+            state.toText === "" &&
+            state.messageMode === initialMessageMode &&
+            isLocalDestination(state);
+          if (untouched) {
+            active = composerFieldsForDraft(state, groupId, draft);
+            changed = true;
+          }
+        } else if (groupId && !drafts[groupId]) {
+          drafts[groupId] = draft;
+          changed = true;
+        }
+      }
+      return changed ? { drafts, ...(active ?? {}) } : state;
+    }),
+
+  forgetPersonDrafts: () =>
+    set((state) => ({
+      personEpoch: state.personEpoch + 1,
+      ...composerFieldsForDraft(
+        { ...state, normalToTextByGroup: {} },
+        String(state.activeGroupId || "").trim(),
+        null,
+      ),
+      drafts: {},
+      normalToTextByGroup: {},
+      failedSendsByGroup: {},
+    })),
 
   upsertDraft: (groupId, updater) =>
     set((state) => {

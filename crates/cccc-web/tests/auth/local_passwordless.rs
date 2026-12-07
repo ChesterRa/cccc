@@ -74,6 +74,7 @@ async fn configured_tokens_do_not_hide_the_local_admin_session_projection() {
     assert_eq!(projection["user_id"], "local");
     assert_eq!(projection["is_admin"], true);
     assert_eq!(projection["principal_kind"], "local");
+    assert!(projection["token_id"].is_null());
 
     let ready = app
         .oneshot(local_get(
@@ -85,6 +86,58 @@ async fn configured_tokens_do_not_hide_the_local_admin_session_projection() {
     let ready = response_json(ready).await;
     assert!(ready["result"]["runtime_id"].as_str().is_some());
     assert!(ready["result"]["proof"].as_str().is_some());
+}
+
+#[tokio::test]
+async fn token_sessions_report_which_credential_they_hold() {
+    let (_temp, home) = home();
+    let store = AccessTokenStore::new(home.clone()).expect("store");
+    let first = store
+        .create("shared-label", Vec::new(), true, None)
+        .expect("first token");
+    let second = store
+        .create("shared-label", Vec::new(), false, None)
+        .expect("second token");
+    let app = cccc_web::app(home);
+
+    let mut seen = Vec::new();
+    for token in [&first, &second] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/web_access/session")
+                    .header(header::HOST, "127.0.0.1:8848")
+                    .header(header::AUTHORIZATION, format!("Bearer {}", token.token))
+                    .extension(peer("203.0.113.5:42000"))
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("session response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let session = response_json(response).await;
+        let projection = &session["result"]["web_access_session"];
+        assert_eq!(projection["principal_kind"], "token");
+        assert_eq!(projection["user_id"], "shared-label");
+        assert_eq!(projection["token_id"], token.token_id());
+        seen.push(token.token_id());
+    }
+    assert_ne!(seen[0], seen[1]);
+
+    let anonymous = app
+        .oneshot(
+            Request::get("/api/v1/web_access/session")
+                .header(header::HOST, "127.0.0.1:8848")
+                .extension(peer("203.0.113.5:42000"))
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("anonymous response");
+    let anonymous = response_json(anonymous).await;
+    let projection = &anonymous["result"]["web_access_session"];
+    assert_eq!(projection["principal_kind"], "anonymous");
+    assert!(projection["token_id"].is_null());
 }
 
 #[tokio::test]

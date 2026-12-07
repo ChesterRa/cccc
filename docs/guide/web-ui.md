@@ -1377,7 +1377,13 @@ Sending a normal message keeps the selection; switching Groups restores that Gro
 and unsent draft. Use Clear recipients to return to the Group's default routing.
 Reply recipients are temporary: canceling or sending a reply restores the normal selection.
 A temporary cross-group destination does not replace the local Group's remembered recipients;
-after sending, routing returns to the local Group. Reloading the page clears this in-memory state.
+after sending, routing returns to the local Group. Reloading the page clears this in-memory state,
+except that the private Web keeps each Group's unsent text in that browser tab and brings it back
+after a reload, with its recipients, send mode and mentions. A draft comes back only for the same
+Access Token, or for the computer's own browser when it signs in without one; when a different
+credential signs in on the page, earlier unsent drafts are cleared. Drafts with attachments, a reply
+or a quote, drafts addressed to another Group or that mention a Group on another instance, and failed
+sends are not kept. Pages embedded through Connect do not restore drafts after a reload.
 
 If a selected recipient is no longer available, its chip says so and can be removed. Adding another
 ordinary recipient does not silently remove it; resolve the unavailable target before sending the

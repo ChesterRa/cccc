@@ -1421,6 +1421,8 @@ export type WebAccessSession = {
   login_active: boolean;
   current_browser_signed_in: boolean;
   principal_kind?: string;
+  /** Public ID of the access token this browser holds; only token sessions have one. */
+  token_id?: string | null;
   user_id?: string | null;
   is_admin?: boolean;
   allowed_groups?: string[];

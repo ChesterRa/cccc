@@ -211,7 +211,7 @@ the page reloads.
   suspended Home Screen app can come forward without following it; the
   message is then in its Group's chat (a request also under Waiting for
   you). Where the link replaces an open CCCC page, as in a Home Screen web
-  app, an unsent draft there is lost.
+  app, an unsent draft there can be lost.
 - Other browsers hand the same message to CCCC's service worker. Opening the
   notification then brings an open CCCC page forward and shows the message
   there, or opens a page at it when none is open; other CCCC pages that

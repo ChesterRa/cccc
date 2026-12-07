@@ -43,6 +43,7 @@ export function captureSendComposerState(
     quotedPresentationRef: state.quotedPresentationRef,
     quotedVoiceDocumentRef: state.quotedVoiceDocumentRef,
     messageMode: state.messageMode,
+    personEpoch: state.personEpoch,
   };
 }
 
@@ -61,6 +62,8 @@ export function restoreFailedSendComposerState(
 ): void {
   const originGroupId = String(snapshot.originGroupId || "").trim();
   if (!originGroupId) return;
+  // A send that fails after another credential took the page is the previous person's work.
+  if ((snapshot.personEpoch ?? 0) !== useComposerStore.getState().personEpoch) return;
   useComposerStore.getState().enqueueFailedSend(snapshot);
   const composerState = useComposerStore.getState();
   const currentSelectedGroupId = String(useGroupStore.getState().selectedGroupId || "").trim();

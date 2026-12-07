@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../services/api";
 import { clearPingReadRequest } from "../services/api/base";
 import { useGroupStore, useObservabilityStore, useUIStore } from "../stores";
+import { webIdentityKey } from "../stores/composerDraftKeep";
+import { adoptPageCredential } from "./useComposerDraftKeep";
 import type { DirSuggestion } from "../types";
 import { daemonVersionDifference, type DaemonVersionDifference } from "../utils/daemonVersion";
 import { MOBILE_VIEWPORT_MEDIA_QUERY } from "../utils/responsiveLayout";
@@ -70,40 +72,55 @@ export function useAppChrome({
   const canAccessGlobalSettings = useUIStore((state) => state.canAccessGlobalSettings);
   const setCanAccessGlobalSettings = useUIStore((state) => state.setCanAccessGlobalSettings);
   const setIsWebAdmin = useUIStore((state) => state.setIsWebAdmin);
+  const setWebIdentityKey = useUIStore((state) => state.setWebIdentityKey);
 
+  // Only the latest read of a mounted view may change what the page shows: an earlier answer, or
+  // one that lands after a sign-in prompt replaced this view, could name the previous credential.
+  const sessionReads = useRef(0);
   const refreshWebAccessSession = useCallback(async () => {
+    const reading = ++sessionReads.current;
     try {
       const resp = await api.fetchWebAccessSession();
+      const latest = reading === sessionReads.current;
       if (
         !resp.ok &&
         !["unauthorized", "auth_required", "permission_denied"].includes(resp.error.code)
       ) {
-        setCanAccessGlobalSettings(null);
+        if (latest) setCanAccessGlobalSettings(null);
         // A temporary probe failure is not an authorization change. Keep the
         // last confirmed display state; each operation is checked by Web.
         return null;
       }
       const session = resp.ok ? (resp.result?.web_access_session ?? null) : null;
-      const allowed =
-        Boolean(session) &&
-        Boolean(session?.can_access_global_settings ?? !(session?.login_active ?? false));
-      setCanAccessGlobalSettings(allowed);
-      setIsWebAdmin(session ? Boolean(session.is_admin) : false);
-      useObservabilityStore.getState().setRuntimeVisibilityFromSession(session);
+      if (latest) {
+        const allowed =
+          Boolean(session) &&
+          Boolean(session?.can_access_global_settings ?? !(session?.login_active ?? false));
+        setCanAccessGlobalSettings(allowed);
+        setIsWebAdmin(session ? Boolean(session.is_admin) : false);
+        const credential = webIdentityKey(session);
+        adoptPageCredential(credential);
+        setWebIdentityKey(credential);
+        useObservabilityStore.getState().setRuntimeVisibilityFromSession(session);
+      }
       return Boolean(session?.is_admin);
     } catch {
-      setCanAccessGlobalSettings(null);
+      if (reading === sessionReads.current) setCanAccessGlobalSettings(null);
       return null;
     }
-  }, [setCanAccessGlobalSettings, setIsWebAdmin]);
+  }, [setCanAccessGlobalSettings, setIsWebAdmin, setWebIdentityKey]);
 
   useEffect(() => {
+    const reads = sessionReads;
     void refreshWebAccessSession();
     const handleFocus = () => {
       void refreshWebAccessSession();
     };
     window.addEventListener("focus", handleFocus);
-    return () => window.removeEventListener("focus", handleFocus);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      reads.current += 1;
+    };
   }, [refreshWebAccessSession]);
 
   // Run first-screen routing and capability probing once; function reference

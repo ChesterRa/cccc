@@ -106,7 +106,7 @@ export function GroupEditModal({
       footerActions={
         <div className="flex w-full flex-col-reverse gap-3 pb-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-2 w-full sm:w-auto">
-            <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-row">
               <HoverTooltip label={t("groupEdit.resetHint")}>
                 {(getReferenceProps, setReference) => (
                   <span
@@ -145,7 +145,7 @@ export function GroupEditModal({
               </HoverTooltip>
             </div>
           </div>
-          <div className="flex flex-col-reverse sm:flex-row gap-3 w-full sm:w-auto sm:justify-end">
+          <div className="grid grid-cols-2 gap-3 w-full sm:flex sm:flex-row sm:w-auto sm:justify-end">
             <Button
               type="button"
               variant="secondary"

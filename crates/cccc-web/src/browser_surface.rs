@@ -11,6 +11,7 @@ mod prompt_submission;
 mod proxy;
 mod resources;
 mod system_browser;
+mod window_placement;
 
 #[cfg(test)]
 mod chrome_test_guard;
@@ -30,9 +31,7 @@ use cccc_daemon::session_owner::browser::{
 };
 use chromiumoxide::Page;
 use chromiumoxide::browser::Browser;
-use chromiumoxide::cdp::browser_protocol::target::{
-    CloseTargetParams, CreateTargetParams, GetTargetsParams,
-};
+use chromiumoxide::cdp::browser_protocol::target::{CloseTargetParams, GetTargetsParams};
 use futures_util::future::join_all;
 use navigation::goto_dom_content_loaded;
 use owner::BrowserOwner;
@@ -47,6 +46,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{Mutex, RwLock};
 use tokio::task::JoinHandle;
+use window_placement::{WindowPlacements, WindowRect, current_screens, new_shared_window};
 
 const BROWSER_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 /// How long an open waits for a kept browser that is closing, after its last
@@ -79,6 +79,7 @@ pub struct BrowserSurfaces {
     closed_pages: Mutex<HashMap<String, Option<String>>>,
     /// Set where the session owner keeps shared browsers for this Web.
     resources: std::sync::OnceLock<OwnerResources>,
+    window_placements: Option<WindowPlacements>,
 }
 
 #[derive(Debug)]
@@ -127,6 +128,8 @@ pub(super) struct Session {
     recover_closed_page: bool,
     /// The member a window belongs to, as the session owner records it.
     actor: Option<BrowserActorIdentity>,
+    /// The last normal rectangle observed in this live window.
+    window_position: Option<Arc<Mutex<Option<WindowRect>>>>,
 }
 
 /// A browser the session owner keeps, with the pages this Web's surfaces
@@ -202,6 +205,17 @@ pub(super) fn validate_browser_surface_url(value: &str) -> Result<()> {
 }
 
 impl BrowserSurfaces {
+    pub(crate) fn with_window_placements(home: &Path) -> Self {
+        Self {
+            window_placements: Some(WindowPlacements::new(home)),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn records_window_placements(&self) -> bool {
+        self.window_placements.is_some()
+    }
+
     pub async fn close_missing_groups(&self, active_groups: &HashSet<String>) -> Result<usize> {
         let keys = self
             .known_keys()
@@ -738,19 +752,21 @@ impl BrowserSurfaces {
                 (owner, true)
             }
         };
+        let placement = match (&self.window_placements, actor, actor_identity) {
+            (Some(layouts), Some(actor), Some(identity)) if shared_browser => {
+                layouts
+                    .restore(actor, identity, async {
+                        current_screens(&owner.read().await.browser).await
+                    })
+                    .await
+            }
+            _ => None,
+        };
         let initialized = async {
             let owner = owner.read().await;
             if shared_browser {
-                let params = CreateTargetParams::builder()
-                    .url("about:blank")
-                    .new_window(true)
-                    .background(actor_identity.is_some())
-                    .build()
-                    .map_err(anyhow::Error::msg)?;
                 let kept = owner.held.is_some();
-                let page = owner
-                    .browser
-                    .new_page(params)
+                let page = new_shared_window(&owner.browser, actor_identity.is_some(), placement)
                     .await
                     .map_err(|error| {
                         // Only Chrome's answer refusing the new target proves
@@ -809,7 +825,7 @@ impl BrowserSurfaces {
         if let Some(generation) = actor_identity {
             metadata["actor_identity"] = json!(generation);
         }
-        let session = Session {
+        let mut session = Session {
             owner: Arc::clone(&owner),
             page: page.clone(),
             is_system_browser: resource.is_system_browser(),
@@ -830,6 +846,7 @@ impl BrowserSurfaces {
             metadata,
             recover_closed_page: !shared_browser && matches!(mode, BrowserMode::Headless),
             actor: actor.cloned(),
+            window_position: None,
         };
         drop(resource);
         // A kept browser's owner records the page before any surface uses it.
@@ -851,6 +868,7 @@ impl BrowserSurfaces {
         // Register before navigation: failed or cancelled initialization still has
         // an owner, and cleanup must not affect other Actor windows.
         self.bind_profile(key, profile).await?;
+        self.watch_window_position(&mut session);
         self.sessions.lock().await.insert(key.into(), session);
         Ok((
             self.sessions.lock().await.get(key).map_or_else(idle, state),
@@ -1098,27 +1116,27 @@ impl BrowserSurfaces {
                 continue;
             }
             key_profiles.insert(key.clone(), profile.to_owned());
-            sessions.insert(
-                key,
-                Session {
-                    owner: Arc::clone(&owner),
-                    page,
-                    is_system_browser: surface.is_system_browser,
-                    shared_browser: surface.shared_browser,
-                    viewer: surface.viewer,
-                    initial_url: surface.initial_url,
-                    url: surface.url,
-                    width: surface.width,
-                    height: surface.height,
-                    started_at: surface.started_at,
-                    updated_at: now.clone(),
-                    seq: 0,
-                    strategy: surface.strategy,
-                    metadata: surface.metadata,
-                    recover_closed_page: surface.recover_closed_page,
-                    actor,
-                },
-            );
+            let mut session = Session {
+                owner: Arc::clone(&owner),
+                page,
+                is_system_browser: surface.is_system_browser,
+                shared_browser: surface.shared_browser,
+                viewer: surface.viewer,
+                initial_url: surface.initial_url,
+                url: surface.url,
+                width: surface.width,
+                height: surface.height,
+                started_at: surface.started_at,
+                updated_at: now.clone(),
+                seq: 0,
+                strategy: surface.strategy,
+                metadata: surface.metadata,
+                recover_closed_page: surface.recover_closed_page,
+                actor,
+                window_position: None,
+            };
+            self.watch_window_position(&mut session);
+            sessions.insert(key, session);
             count += 1;
         }
         self.owners.lock().await.insert(profile.to_owned(), owner);

@@ -150,6 +150,8 @@ interface UIState {
   canAccessGlobalSettings: boolean | null;
   /** The current Web principal, not bootstrap access to settings. */
   isWebAdmin: boolean | null;
+  /** The credential the Web server last confirmed for this browser; null when unknown. */
+  webIdentityKey: string | null;
   workspaceFileViewerGroupId: string;
   /** Large views over this page; never saved across page loads. */
   chatObscuringViews: number;
@@ -200,6 +202,7 @@ interface UIState {
   setWebReadOnly: (v: boolean) => void;
   setCanAccessGlobalSettings: (v: boolean | null) => void;
   setIsWebAdmin: (v: boolean | null) => void;
+  setWebIdentityKey: (v: string | null) => void;
   setSSEStatus: (v: "connected" | "connecting" | "disconnected") => void;
   setSSEError: (v: SSEErrorDetail | null) => void;
 }
@@ -459,6 +462,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   webReadOnly: false,
   canAccessGlobalSettings: null,
   isWebAdmin: null,
+  webIdentityKey: null,
   workspaceFileViewerGroupId: "",
   chatObscuringViews: 0,
   sseStatus: "disconnected" as const,
@@ -663,6 +667,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   setWebReadOnly: (v) => set({ webReadOnly: v }),
   setCanAccessGlobalSettings: (v) => set({ canAccessGlobalSettings: v }),
   setIsWebAdmin: (v) => set({ isWebAdmin: v }),
+  setWebIdentityKey: (v) => set({ webIdentityKey: v }),
   setSSEStatus: (v) => set({ sseStatus: v }),
   setSSEError: (v) => set({ sseError: v }),
 }));

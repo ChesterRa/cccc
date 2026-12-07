@@ -332,7 +332,13 @@ fn app_with_shutdown_and_recovery(
         home.clone(),
         DaemonClient::new(home.clone()).without_voice_origin(),
     );
-    let browser_surfaces = Arc::new(browser_surface::BrowserSurfaces::default());
+    // Only a private Web on Windows remembers member window positions; elsewhere the browser
+    // places new windows. Linux browser surfaces project a tab from a private virtual display.
+    let browser_surfaces = Arc::new(if cfg!(target_os = "windows") && !web_mode.is_read_only() {
+        browser_surface::BrowserSurfaces::with_window_placements(home.root())
+    } else {
+        browser_surface::BrowserSurfaces::default()
+    });
     let codex_voice = Arc::new(if process_recovery.is_some() {
         codex_voice::CodexVoiceSessions::with_process_recovery(process_recovery)
     } else {
@@ -481,9 +487,16 @@ fn spawn_group_resource_reaper(
         return;
     };
     runtime.spawn(async move {
+        let mut last_window_observation = tokio::time::Instant::now();
+        let mut window_job: Option<tokio::task::JoinHandle<()>> = None;
         loop {
             tokio::select! {
-                _ = shutdown.recv() => return,
+                _ = shutdown.recv() => {
+                    if let Some(job) = window_job {
+                        job.abort();
+                    }
+                    return;
+                },
                 () = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
             }
             let Ok(store) = cccc_core::GroupStore::new(home.clone()) else {
@@ -514,6 +527,17 @@ fn spawn_group_resource_reaper(
             let closed = closed_groups + closed_actors;
             if stopped > 0 || closed > 0 {
                 tracing::info!(stopped, closed, "cleaned resources for deleted groups");
+            }
+            if browser_surfaces.records_window_placements()
+                && last_window_observation.elapsed() >= std::time::Duration::from_secs(6)
+                && window_job.as_ref().is_none_or(|job| job.is_finished())
+            {
+                // Slow placement I/O cannot delay resource cleanup or queue another sample.
+                let surfaces = Arc::clone(&browser_surfaces);
+                window_job = Some(tokio::spawn(async move {
+                    surfaces.observe_window_placements(&active_groups).await;
+                }));
+                last_window_observation = tokio::time::Instant::now();
             }
         }
     });

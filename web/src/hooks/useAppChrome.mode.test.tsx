@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   session: vi.fn(),
   setAccess: vi.fn(),
   setAdmin: vi.fn(),
+  setIdentity: vi.fn(),
 }));
 vi.mock("../services/api", () => ({ fetchPing: mocks.ping, fetchWebAccessSession: mocks.session }));
 vi.mock("../stores", () => ({
@@ -17,6 +18,7 @@ vi.mock("../stores", () => ({
       canAccessGlobalSettings: null,
       setCanAccessGlobalSettings: mocks.setAccess,
       setIsWebAdmin: mocks.setAdmin,
+      setWebIdentityKey: mocks.setIdentity,
     }),
   useGroupStore: { getState: () => ({ runtimeDetectionStatus: "loaded" }) },
   useObservabilityStore: { getState: () => ({ setRuntimeVisibilityFromSession: () => {} }) },
@@ -32,6 +34,7 @@ it("tracks the authenticated administrator separately from bootstrap settings ac
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   mocks.setAccess.mockClear();
   mocks.setAdmin.mockClear();
+  mocks.setIdentity.mockClear();
   mocks.ping.mockResolvedValue({ ok: true, result: { web: { read_only: false } } });
   mocks.session.mockResolvedValue({
     ok: true,
@@ -59,19 +62,34 @@ it("tracks the authenticated administrator separately from bootstrap settings ac
     await act(async () => root.render(<Harness />));
     expect(mocks.setAccess).toHaveBeenLastCalledWith(true);
     expect(mocks.setAdmin).toHaveBeenLastCalledWith(false);
+    expect(mocks.setIdentity).toHaveBeenLastCalledWith(null);
     mocks.session.mockResolvedValue({
       ok: true,
-      result: { web_access_session: { is_admin: true, can_access_global_settings: true } },
+      result: {
+        web_access_session: {
+          is_admin: true,
+          can_access_global_settings: true,
+          principal_kind: "token",
+          user_id: "shared-label",
+          token_id: "0123456789abcdef",
+        },
+      },
     });
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(mocks.setAdmin).toHaveBeenLastCalledWith(true);
+    // Drafts follow the credential, not its user_id label.
+    expect(mocks.setIdentity).toHaveBeenLastCalledWith("token:0123456789abcdef");
     const successfulProbes = mocks.setAdmin.mock.calls.length;
+    const identityWrites = mocks.setIdentity.mock.calls.length;
     mocks.session.mockRejectedValue(new Error("offline"));
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(mocks.setAdmin).toHaveBeenCalledTimes(successfulProbes);
+    // A failed probe keeps the confirmed credential instead of pausing or clearing drafts.
+    expect(mocks.setIdentity).toHaveBeenCalledTimes(identityWrites);
     mocks.session.mockResolvedValue({ ok: false, error: { code: "unauthorized" } });
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(mocks.setAdmin).toHaveBeenLastCalledWith(false);
+    expect(mocks.setIdentity).toHaveBeenLastCalledWith(null);
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -362,4 +380,51 @@ it("does not let an older ping overwrite a newer version result", async () => {
     await act(async () => root.unmount());
     host.remove();
   }
+});
+
+it("ignores a session answer that lands after the view was replaced by a sign-in prompt", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.setIdentity.mockClear();
+  mocks.ping.mockResolvedValue({ ok: true, result: { web: { read_only: false } } });
+  let answer: (value: unknown) => void = () => {};
+  mocks.session.mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  const noop = () => {};
+  function Harness() {
+    useAppChrome({
+      parseUrlDeepLink: noop,
+      refreshGroups: noop,
+      setWebReadOnly: noop,
+      setSmallScreen: noop,
+      showError: noop,
+      setDirSuggestions: noop,
+      groupEditOpen: false,
+      addActorOpen: false,
+      editingActor: null,
+    });
+    return null;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<Harness />));
+  await act(async () => root.unmount());
+  host.remove();
+  // The read was sent with the previous credential; the page has moved on since.
+  await act(async () =>
+    answer({
+      ok: true,
+      result: {
+        web_access_session: {
+          is_admin: true,
+          principal_kind: "token",
+          token_id: "aaaaaaaaaaaaaaaa",
+        },
+      },
+    }),
+  );
+  expect(mocks.setIdentity).not.toHaveBeenCalled();
 });

@@ -1,6 +1,10 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { adoptPageCredential } from "../hooks/useComposerDraftKeep";
 import * as api from "../services/api";
+import { webIdentityKey } from "../stores/composerDraftKeep";
+import { useUIStore } from "../stores/useUIStore";
+import type { WebAccessSession } from "../types";
 import { isTransientApiFailure } from "../utils/transientApiFailure";
 import { AuthTokenLoginForm } from "./auth/AuthTokenLoginForm";
 
@@ -8,6 +12,13 @@ type AuthStatus = "checking" | "authenticated" | "login";
 
 function needsTokenLogin(resp: api.ApiResponse<unknown>): boolean {
   return !resp.ok && api.isAuthRequiredErrorCode(resp.error?.code);
+}
+
+/** Settle whose page this is before the app shows anything, such as a previous person's draft. */
+function admitCredential(session: WebAccessSession | null | undefined): void {
+  const credential = webIdentityKey(session);
+  adoptPageCredential(credential);
+  useUIStore.getState().setWebIdentityKey(credential);
 }
 
 export function AuthGate({
@@ -54,19 +65,24 @@ export function AuthGate({
         return;
       }
       if (bootstrapRequired) {
-        if (!cancelled) setStatus("authenticated");
+        if (!cancelled) {
+          admitCredential(session.ok ? session.result?.web_access_session : null);
+          setStatus("authenticated");
+        }
         return;
       }
       const resp = session.ok ? await api.fetchGroups() : session;
       if (cancelled) return;
       if (resp.ok) {
         admittedRef.current = true;
+        admitCredential(session.ok ? session.result?.web_access_session : null);
         setStatus("authenticated");
       } else if (needsTokenLogin(resp)) {
         api.clearAuthToken();
         setStatus("login");
       } else {
         // Do not block startup for service reachability or other app-level errors.
+        if (session.ok) admitCredential(session.result?.web_access_session);
         setStatus("authenticated");
       }
     });
@@ -147,6 +163,7 @@ export function AuthGate({
       if (resp.ok) {
         admittedRef.current = true;
         api.clearForceTokenLogin();
+        admitCredential(session.result.web_access_session);
         setStatus("authenticated");
       } else {
         api.setAuthToken(trimmed);
