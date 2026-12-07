@@ -1918,8 +1918,8 @@
     "new": "预览新对话",
     "url": "已有 ChatGPT 对话 URL",
     "openUrl": "预览此 URL",
-    "pairHint": "在此智能体的 ChatGPT 会话中启用 CCCC 连接器，然后在此启用 CCCC 访问。工作组运行时，CCCC 会自动发送一条设置消息，验证连接后再投递任务。未发送的草稿会保留。",
-    "restoreHint": "要恢复之前对话的连接，请预览之前的 URL，并按提示确认暂停此智能体，然后点击“使用此对话”。未完成的投递记录会保留；存在未解决的投递时只能恢复同一个对话。",
+    "pairHint": "在此智能体的 ChatGPT 会话中启用 CCCC 连接器并选择 Instant（即时），然后在此启用 CCCC 访问。工作组运行时，CCCC 会自动发送一条设置消息，验证连接后再投递任务。未发送的草稿会保留。",
+    "restoreHint": "要恢复之前对话的连接，请预览之前的 URL，并按提示确认暂停此智能体；确认 ChatGPT 里的这个对话已选用 Instant（即时），然后点击“使用此对话”。未完成的投递记录会保留；存在未解决的投递时只能恢复同一个对话。",
     "cancel": "取消配对",
     "remove": "解除配对",
     "removeHint": "此对话将失去工具访问权限，对话历史保留。",
@@ -1963,7 +1963,7 @@
     "hideBrowser": "收起对话",
     "sharedSettings": "共享登录与连接器",
     "changeConversation": "更换工作对话",
-    "changeHint": "运行时也可以填写 URL。预览或连接对话时，会先请你确认暂停此智能体。在目标对话启用 CCCC 后，点击“使用此对话”。连接操作立即生效，与底部的保存独立；验证成功后可在这里启动智能体。",
+    "changeHint": "运行时也可以填写 URL。预览或连接对话时，会先请你确认暂停此智能体。在目标对话启用 CCCC 并选择 Instant（即时）后，点击“使用此对话”。连接操作立即生效，与底部的保存独立；验证成功后可在这里启动智能体。",
     "useConversation": "使用此对话",
     "closeChange": "收起更换选项",
     "maintenance": "解除此智能体的连接",
@@ -1976,7 +1976,7 @@
     "configureConnection": "配置连接",
     "checkedAt": "页面检查时间：{{time}}",
     "immediateHint": "连接操作立即生效；其它智能体修改使用下方按钮保存。",
-    "adminManaged": "此智能体的 ChatGPT 连接由实例管理员管理。你仍可正常使用工作组。"
+    "adminManaged": "此智能体的 ChatGPT 连接由实例管理员管理。"
   },
   "grokShared": {
     "title": "Grok Bot 共享设置",
@@ -2015,7 +2015,7 @@
     "connectionSettings": "连接设置",
     "readFailed": "无法读取 Grok Bot 状态。",
     "unavailable": "暂不可用",
-    "adminManaged": "此 Bot 的连接由实例管理员管理，你仍可正常使用工作组。",
+    "adminManaged": "此 Bot 的连接由实例管理员管理。",
     "setupHint": "打开连接设置，为此 Bot 连接 CCCC 并保存原生 Webhook Routine。",
     "disconnectHint": "断开前请暂停 CCCC 访问。不再使用时，也请在 Grok 停用 Routine。",
     "outcomes": {

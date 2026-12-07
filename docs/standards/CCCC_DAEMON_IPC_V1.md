@@ -5000,7 +5000,7 @@ Notes:
 - Actor records also expose an opaque `generation` UUID for delayed remote recipient binding. Add assigns a fresh value, including when a supplied record came from an earlier Actor; update cannot overwrite it. Restart and ordinary edits preserve it. Existing records without this field use their original `created_at` identity (`legacy:<created_at>`) until they are recreated; browser ownership, pairing and tool routing MUST use that same identity and pairing MUST NOT assign a new generation after the browser opens. This does not replace the ledger-based inbox boundary above.
 - Multiple ChatGPT (`web_model`) and Grok Bot (`grok_web_model`) Actors MAY coexist, including linked Profiles and Group imports/resets. Runtime configuration does not grant connector authority. Conversation bindings MUST identify the exact Group, Actor and generation; copied/imported Actors MUST be unpaired.
 - `chatgpt_dots` is a headless event-driven Runtime sharing the `chatgpt_web` connector. One Dot binding per connector MAY authorize exactly one Group/Actor/generation. Profiles, copies and imports carry Runtime configuration, never that binding or cloud-task authority. It MUST NOT use browser message delivery or browser receipt verification. Its host conversation is paired explicitly during native task setup.
-- A new actor generation MUST NOT inherit Web Model delivery preferences or persisted runner/turn status left by an earlier generation with the same actor id.
+- A new actor generation MUST use only the persisted runner/turn status that belongs to that generation.
 - For a ChatGPT browser Actor, successful add MUST establish the current generation's missing browser target as canonical empty state. A legacy actor-scoped browser shadow MUST NOT populate the new generation merely because it uses the same actor id.
 - Adding an enabled actor to an `active` or `idle` group MAY start it immediately and transition the group's runtime to running. Adding one to a `paused` or `stopped` group MUST only persist the actor and MUST NOT change the group lifecycle state.
 - When immediate startup is attempted, startup capability baselines follow the same rules as `actor_start` below.
@@ -5108,7 +5108,7 @@ Notes:
 - A foreman MAY remove a peer but MUST NOT remove itself; a peer MAY remove itself. User and system removal remain allowed. In CCCC, the first visible Actor is the Foreman, so removing it promotes the next visible Actor, if any. The daemon records `group.foreman_change` with `{from: actor_id, to: successor_id | null}` after committing a removal that changes the role. The actor list remains the authority for current role selection.
 - Planned and active tasks clear `assignee` and/or `handoff_to` when the corresponding field names the removed Actor, preserving their status, content and references to other Actors. Finished and archived task references remain historical. The removed Actor's existing `agent_state` is cleared through `agent_state.clear` (both `hot` and `warm`), so its working context does not carry into a later registration with the same ID. The cleanup is recorded as `context.sync`; failure of this post-commit cleanup is logged without undoing the Actor removal.
 - After `actor.remove` is committed, the daemon cancels this Group's open local reply requests from the removed Actor ID as specified in CCCS §6.3. Each `chat.reply_request.cancelled` is written by `system` with `source_event_id`, `reason: "requester_removed"` and `actor_id`. The result reports the number of recorded cancellations and the number of cleanup failures. Failure to read the requests counts as one cleanup failure. The daemon logs failures and continues processing other requests after a failed write. Cleanup failure does not undo the committed removal.
-- Removing an actor ends that actor id's current generation. Actor-generation-scoped browser target, bootstrap, delivery receipt, delivery preference, and persisted runner/turn state MUST be retired before the operation reports success. A shared provider login profile MAY remain.
+- Removing an actor ends that actor id's current generation. Actor-generation-scoped browser target, bootstrap, delivery receipt, and persisted runner/turn state MUST be retired before the operation reports success. A shared provider login profile MAY remain.
 - Every Web Model binding and pending pairing belonging to the removed Actor generation MUST be retired before success. Shared connector credentials and other Actors remain intact. Re-adding the same Actor ID MUST NOT restore an earlier generation’s authority.
 
 Result:
@@ -10289,49 +10289,8 @@ Streaming mode:
 
 ### 8.19 Web Model Browser Surface (Optional)
 
-#### `web_model_delivery_preferences_get`
-
-Read the durable browser-delivery preference for one Web Model actor.
-
-Args:
-```ts
-{ group_id: string; actor_id: string }
-```
-
-Result:
-```ts
-{
-  group_id: string
-  actor_id: string
-  preference: {
-    mode: "standard" | "image_compat"
-    updated_at: string
-    updated_by: string
-  }
-}
-```
-
-Missing or invalid stored state MUST resolve to `standard` without mutating the
-group. The preference is scoped to `(group_id, actor_id)` and MUST survive
-browser-target changes and daemon restarts.
-
-#### `web_model_delivery_preferences_update`
-
-Update the durable browser-delivery preference for one Web Model actor.
-
-Args:
-```ts
-{
-  group_id: string
-  actor_id: string
-  mode: "standard" | "image_compat"
-  by: "user"
-}
-```
-
-Result has the same shape as `web_model_delivery_preferences_get`. The operation is user-only and MUST reject other modes. A runtime turn snapshots the effective mode in `turn.delivery.web_model_mode`; a preference change therefore applies to the next accepted delivery, not a delivery already in flight.
-
-`image_compat` is an experimental ChatGPT transport workaround. The browser adapter MUST attach exactly one CCCC-owned blank PNG before invoking Send and MUST NOT use the OS clipboard. An attachment failure before a submit action MUST settle the delivery attempt as `failed`; it MUST NOT affect the Mail cursor. The mode does not select or change the ChatGPT model.
+ChatGPT browser delivery uses one plain-text submission path for Instant
+conversations. The user selects Instant in ChatGPT.
 
 #### `runtime_wait_next_turn`
 
@@ -10377,7 +10336,6 @@ Result is one of:
       mode: "runtime_delivery"
       transport: "web_model_pull" | "web_model_browser"
       max_events: number
-      web_model_mode: "standard" | "image_compat"
     }
   }
 }
@@ -10520,7 +10478,6 @@ Result:
     system_prompt: string
     delivery: {
       mode: "recovery_no_delivery_mutation"
-      web_model_mode: "standard" | "image_compat"
     }
   }
 }

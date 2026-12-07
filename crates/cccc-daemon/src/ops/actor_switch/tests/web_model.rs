@@ -613,6 +613,81 @@ fn a_staged_batch_comes_back_whole_whatever_the_request_or_the_queue_says() {
 }
 
 #[test]
+fn retired_delivery_preference_does_not_change_claim_or_recovery() {
+    let fixture = Fixture::new();
+    fixture.browser_member();
+    let mut old_group = fixture.group();
+    old_group.extra.insert(
+        "web_model_delivery_preferences".into(),
+        json!({"x":{"mode":"image_compat"}}),
+    );
+    old_group.extra.insert("fixture".into(), json!("keep"));
+    let group_path = fixture
+        .home
+        .groups_dir()
+        .join(&fixture.group_id)
+        .join("group.yaml");
+    cccc_core::fs::write_yaml(&group_path, &old_group).expect("legacy group");
+    assert!(
+        !fixture
+            .group()
+            .extra
+            .contains_key("web_model_delivery_preferences")
+    );
+    for op in [
+        "web_model_delivery_preferences_get",
+        "web_model_delivery_preferences_update",
+    ] {
+        assert_eq!(
+            code(fixture.request(op, json!({"actor_id":"x","mode":"image_compat"}))),
+            "unknown_op"
+        );
+    }
+
+    let message = fixture.message("plain text");
+    let turn = fixture.claim();
+    assert_eq!(turn["event_ids"], json!([message.id]));
+    assert_eq!(
+        turn["delivery"],
+        json!({
+            "mode":"runtime_delivery", "transport": BROWSER, "max_events": 20
+        })
+    );
+    let stored: GroupDoc = cccc_core::fs::read_yaml(&group_path).expect("saved group");
+    assert!(!stored.extra.contains_key("web_model_delivery_preferences"));
+    assert_eq!(stored.extra["fixture"], "keep");
+
+    runtime_delivery::settle_stranded_claims(&fixture.home, &fixture.group()).expect("settle");
+    let before = fixture.wait_next(json!({}));
+    assert_eq!(before["browser_recovery_required"], true);
+    assert_eq!(before["active_turn_id"], turn["turn_id"]);
+    let ledger_path = fixture
+        .store()
+        .ledger_path(&fixture.group_id)
+        .expect("ledger");
+    let ledger_before = std::fs::read(&ledger_path).expect("read ledger");
+    let recovery = fixture.request(
+        "web_model_runtime_recover_turn",
+        json!({"actor_id":"x","event_ids":[message.id]}),
+    );
+    assert!(recovery.ok, "{:?}", recovery.error);
+    assert_eq!(recovery.result["status"], "recovered");
+    let recovered = &recovery.result["turn"];
+    assert_eq!(recovered["turn_id"], turn["turn_id"]);
+    assert_eq!(recovered["event_ids"], turn["event_ids"]);
+    assert_eq!(recovered["coalesced_text"], turn["coalesced_text"]);
+    assert_eq!(
+        recovered["delivery"],
+        json!({"mode":"recovery_no_delivery_mutation"})
+    );
+    assert_eq!(fixture.wait_next(json!({})), before);
+    assert_eq!(
+        std::fs::read(&ledger_path).expect("read ledger"),
+        ledger_before
+    );
+}
+
+#[test]
 fn a_settled_browser_turn_is_reported_for_review_without_releasing_it() {
     let fixture = Fixture::new();
     fixture.browser_member();

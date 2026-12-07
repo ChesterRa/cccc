@@ -2,10 +2,13 @@ import { useTranslation } from "react-i18next";
 import type { WebModelBrowserSession, WebModelPairing } from "../../services/api";
 import { webModelConnectionState } from "./webModelConnectionState";
 
-export function WebModelManagedConnection() {
+export function WebModelManagedConnection({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation("settings");
   return (
-    <section className="min-w-0 space-y-2 text-sm" aria-label={t("webModelActor.title")}>
+    <section
+      className={compact ? "min-w-0 space-y-2 p-3 text-sm" : "min-w-0 space-y-2 text-sm"}
+      aria-label={t("webModelActor.title")}
+    >
       <h3 className="font-semibold">{t("webModelActor.title")}</h3>
       <p role="status" className="text-[var(--color-text-secondary)]">
         {t("webModelActor.adminManaged")}

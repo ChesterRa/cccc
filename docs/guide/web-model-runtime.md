@@ -6,7 +6,7 @@ The `web_model` runtime lets a ChatGPT conversation participate in a CCCC Group 
 
 Remote MCP provides the tool connection; it does not authorize browser automation or change the provider's account terms. Use this integration within the applicable [OpenAI terms](https://openai.com/policies/terms-of-use/). For ChatGPT-native event-triggered work without browser message delivery, see [ChatGPT Dots](/guide/runtimes#chatgpt-dots).
 
-MCP availability is determined by the selected ChatGPT model and account, not by CCCC. Use a ChatGPT session that can actually see the CCCC connector for local development. CCCC also offers an experimental **GPT Pro** delivery mode for accounts where attaching an image makes the connector available to a GPT Pro chat. This is an observed ChatGPT behavior rather than a supported model-selection API, so it can stop working when ChatGPT changes. CCCC never switches the ChatGPT model for you.
+CCCC supports ChatGPT Web Model in ChatGPT's Instant mode. Select Instant in ChatGPT yourself: CCCC never switches the ChatGPT model for you, and MCP availability is determined by ChatGPT and your account, not by CCCC. Use a chat that can actually see the CCCC connector for local development.
 
 There are two delivery transports behind the same agent identity:
 
@@ -72,7 +72,7 @@ To change the working conversation, select **Change working conversation**. You
 can edit the URL while the agent runs. Previewing or connecting asks to pause only
 this agent, so no separate Stop action is required. Preview a new chat or an
 existing URL, enable the CCCC
-connector in that chat, then select **Use this conversation**. CCCC sends the setup
+connector in that chat and select Instant there, then select **Use this conversation**. CCCC sends the setup
 message and verifies the reply automatically. Previewing alone does not switch the
 binding. Failed or cancelled verification preserves the previous binding and
 pending work. After successful replacement, **Enable CCCC access** is available in the
@@ -172,20 +172,20 @@ Authentication: No Auth
 
 Check the custom MCP risk acknowledgement and click `Create`.
 
-Open a GPT-5.x chat, select Developer mode/tools, and enable the CCCC connector. On the first CCCC tool call, ChatGPT may show an app permission approval card. Choose `Always allow` if that option is available and you trust this local CCCC connector; otherwise approve the action manually when ChatGPT asks. CCCC does not automate ChatGPT permission approvals. If CCCC was upgraded after the connector was created, refresh the app/tool list in ChatGPT settings so new tools such as `cccc_code_exec` are visible.
+Open a chat in Instant mode, select Developer mode/tools, and enable the CCCC connector. On the first CCCC tool call, ChatGPT may show an app permission approval card. Choose `Always allow` if that option is available and you trust this local CCCC connector; otherwise approve the action manually when ChatGPT asks. CCCC does not automate ChatGPT permission approvals. If CCCC was upgraded after the connector was created, refresh the app/tool list in ChatGPT settings so new tools such as `cccc_code_exec` are visible.
 
 ### 3. Start each agent {#_3-start-each-actor}
 
 1. Create or edit an agent with runtime `ChatGPT Web Model` and save its configuration.
 2. In its **ChatGPT conversation** section, optionally open an existing conversation URL. Otherwise the agent opens a new chat. Each agent has its own persistent window sharing the login from step 2.
-3. Enable the same CCCC connector in the intended conversation and start the agent normally. Complete any login or connector approval in ChatGPT itself. CCCC automatically sends one setup message and verifies its reply before delivering queued tasks. You can send Group messages while connection is pending; they stay queued.
+3. Enable the same CCCC connector in the intended conversation, select Instant there and start the agent normally. Complete any login or connector approval in ChatGPT itself. CCCC automatically sends one setup message and verifies its reply before delivering queued tasks. You can send Group messages while connection is pending; they stay queued.
 4. Repeat for other agents using separate conversations. No additional connector, login or pairing action is required.
 
 Connection attempts last at most ten minutes. You may close settings while waiting, or cancel the attempt. Draft text and pending attachments are protected. The one exception is CCCC's own setup message that an interrupted attempt left unsent: the next connection attempt removes it, without sending it, when the message box holds exactly that message and no file. Before the first send, CCCC waits until the composer is available. After an attempted send, failure, cancellation, expiry or interruption requires **Retry connection**; background checks never replay it. Stopping an agent or pausing/stopping its Group invalidates an unfinished automatic handshake, including a rapid stop/start. Established bindings survive ordinary restarts. Status GETs only observe state; they do not send or resume anything.
 
 For a new chat, connection also waits for ChatGPT to assign its permanent conversation address. Its temporary address during the first response is part of normal startup, not a request to select or pair the conversation manually.
 
-To replace an established conversation, choose **Change working conversation**, preview the intended conversation (confirm the pause if running), then use **Use this conversation**. An existing binding remains until the replacement is verified or explicitly unpaired. This deliberate replacement is separate from automatic first connection. An unpaired agent's explicitly chosen URL is retained as a startup destination, never as tool authority.
+To replace an established conversation, choose **Change working conversation**, preview the intended conversation (confirm the pause if running), select Instant there, then use **Use this conversation**. An existing binding remains until the replacement is verified or explicitly unpaired. This deliberate replacement is separate from automatic first connection. An unpaired agent's explicitly chosen URL is retained as a startup destination, never as tool authority.
 
 Agent presets, notes, roles and capabilities remain applicable. Launch commands and private launch environment inputs are hidden for Web Model agents and Profiles. Existing private environment values are retained, and hidden environment drafts are not applied when saving Web Model settings. Runtime Profiles reuse runtime type and default capabilities, not browser login, conversation or pairing.
 
@@ -225,7 +225,7 @@ For remote-MCP pull mode, prompt the model to use CCCC explicitly:
 ## Common setup blockers
 
 - **MCP URL is localhost or HTTP**: ChatGPT cannot reach local URLs. Set a public HTTPS URL in `Settings > This instance > Web Access`, then rotate/copy the MCP URL again.
-- **ChatGPT cannot see the CCCC connector**: first use a ChatGPT model/account with Developer mode and the CCCC app enabled. If a GPT Pro chat exposes the connector only when an image is attached, select **GPT Pro (experimental)** in that agent's runtime panel; CCCC still cannot guarantee or control ChatGPT-side MCP availability.
+- **ChatGPT cannot see the CCCC connector**: use Instant mode with an account that has Developer mode and the CCCC app enabled. CCCC cannot guarantee or control ChatGPT-side MCP availability.
 - **Conversation is not paired**: refresh the ChatGPT app tool list, enable the connector in the intended conversation, and start the agent. If a previous attempt failed or was cancelled, use **Retry connection** in its agent settings. `cccc_connector_status` shows the current route without starting work.
 - **ChatGPT says `CCCC tool has been disabled`**: first refresh the CCCC app/tool list, enable the connector for the current chat, and approve the trusted call in ChatGPT. That wording is normally ChatGPT-side permission or connector state. Treat it as a CCCC policy failure only when the CCCC connector activity panel records a concrete error such as `code_mode_disabled` or `permission_denied` for the same call.
 - **ChatGPT is signed in but CCCC has not confirmed it**: open the embedded browser in `Settings > This instance > Web Models > ChatGPT` and use `Check status` if needed.
@@ -233,14 +233,7 @@ For remote-MCP pull mode, prompt the model to use CCCC explicitly:
 
 ### ChatGPT Browser Delivery
 
-Browser delivery is the proactive path for ChatGPT web. CCCC uses one shared Chrome/Edge browser process with a shared login and separate agent windows for settings, runtime inspection, optional manual reload, optional auto-reload recovery, and message delivery. Delivery submits CCCC message batches into the explicitly bound chat; the web model still uses the CCCC MCP connector for all visible replies and local work. Choose a GPT-5.x model/session that can see and use the CCCC connector for local execution. If the selected model cannot see MCP tools, switch to an MCP-capable GPT-5.x chat before assigning local work.
-
-The agent runtime panel provides two durable delivery modes:
-
-- **Standard** (default): text-only browser delivery. This is the recommended stable path.
-- **GPT Pro (experimental compatibility mode)**: CCCC attaches one deterministic 32×32 blank PNG to each delivered batch before invoking Send. The image is transport-only and contributes no task context. CCCC uses the browser file input directly, never the OS clipboard, and treats attachment plus submission as one transaction. A pre-submit upload failure records a retryable failed delivery; a post-click ambiguous result is never automatically duplicated.
-
-The setting is stored per group and agent and applies from the next accepted delivery, including after daemon restarts. It does not select Pro, change the active ChatGPT model, or guarantee that ChatGPT exposes the connector. Select the desired model in ChatGPT itself.
+Browser delivery is the proactive path for ChatGPT web. CCCC uses one shared Chrome/Edge browser process with a shared login and separate agent windows for settings, runtime inspection, optional manual reload, optional auto-reload recovery, and message delivery. Delivery submits CCCC message batches into the explicitly bound chat; the web model still uses the CCCC MCP connector for all visible replies and local work. Delivery is text-only. Use Instant mode in the bound chat, and if the chat cannot see the CCCC tools, enable the connector there before assigning local work.
 
 On native Linux, projected headed browsers require `Xvfb`. CCCC starts a private virtual display, removes inherited Wayland display markers, and forces Chrome/Edge onto X11 so the physical desktop never receives the browser window. Missing `Xvfb` is a startup error even when the host has a usable `DISPLAY`; CCCC does not silently expose the projected browser on the host desktop. Install `xvfb` with the distribution package manager, then restart the ChatGPT browser session. `cccc doctor` reports the system browser, required Xvfb isolation, and optional x11vnc viewer separately.
 
@@ -604,8 +597,7 @@ are also preserved; queued delivery continues once they are sent or cleared.
 - Local `cccc_exec_command` sessions belong to the CCCC host process, Home, agent and conversation binding. Host shutdown ends those commands; closing a browser tab does not. Cleanup leaves agent/Analyst sessions and other hosts alone.
 - ChatGPT proactive delivery depends on the shared projected browser session and an active logged-in browser profile.
 - New chats are created and paired explicitly in agent settings before delivery. Browser history is diagnostic only and cannot grant routing authority.
-- GPT-5.x is selected inside ChatGPT. CCCC treats ChatGPT Web Model as one browser-delivery/runtime path, not as a separate provider per model.
-- GPT Pro compatibility mode is an experimental browser-transport workaround, not a supported ChatGPT model API. It may stop working when ChatGPT changes, and local access still depends on the selected chat exposing the CCCC connector.
+- Instant mode is selected inside ChatGPT. CCCC treats ChatGPT Web Model as one text-only browser-delivery/runtime path, not as a separate provider per model.
 - ChatGPT Web Model prompt/help behavior intentionally reuses the normal CCCC agent help path; only the transport note is runtime-specific.
 
 ## References

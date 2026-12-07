@@ -694,6 +694,29 @@ it("does not fetch restricted Grok state for a Group writer", async () => {
   expect(host.querySelector('button[aria-label="dotsPause"]')).not.toBeNull();
 });
 
+it.each([
+  ["a read-only exhibit", true, true],
+  ["a Group writer without connection access", false, false],
+])("shows the managed Grok status instead of loading for %s", async (_, access, readOnly) => {
+  mocks.access = access;
+  const grok = { ...actor, runtime: "grok_web_model", running: true } as Actor;
+  await render(true, grok, "g_dot", readOnly);
+  expect(mocks.load).not.toHaveBeenCalled();
+  const header = host.querySelector("[data-terminal-title-bar]")!;
+  expect(header.textContent).toContain("settings:dotsActor.adminStatus");
+  expect(header.textContent).not.toContain("grokActor.adminManaged");
+  expect(host.textContent).toContain("grokActor.adminManaged");
+  expect(host.textContent).not.toContain("common:loading");
+  // The shape follows the actor record, not a state this viewer cannot read.
+  const shape = () =>
+    host.querySelector('[data-terminal-title-bar] [role="img"]')?.getAttribute("data-lcd-shape");
+  expect(shape()).toBe("idle");
+  await render(true, { ...grok, effective_working_state: "working" }, "g_dot", readOnly);
+  expect(shape()).toBe("run");
+  await render(true, { ...grok, enabled: false, running: false }, "g_dot", readOnly);
+  expect(shape()).toBe("stop");
+});
+
 it("does not carry a Dot's state into Grok after a runtime change", async () => {
   mocks.load.mockResolvedValue(dotsState({ connected: true, subscribed: true, phase: "ready" }));
   await render(true);

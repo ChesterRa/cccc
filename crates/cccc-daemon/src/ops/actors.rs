@@ -17,7 +17,6 @@ use crate::ops::{
     actor_delivery, actor_profile_runtime, actor_runtime, actor_secrets, runtime_session,
 };
 
-const WEB_MODEL_DELIVERY_PREFERENCES_KEY: &str = "web_model_delivery_preferences";
 const RUNTIME_STATES_KEY: &str = "runtime_states";
 
 #[cfg(all(test, unix))]
@@ -697,8 +696,6 @@ fn remove(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     })?;
     let _browser_work = actor_runtime::hold_browser_work(home, &group_id, &actor_id)?;
     let original_web_model_target = web_model_target(&group, &actor_id).cloned();
-    let original_web_model_delivery_preference =
-        web_model_delivery_preference(&group, &actor_id).cloned();
     let original_runtime_state = runtime_state(&group, &actor_id).cloned();
     let original_secrets = actor_secrets::values(home, &group_id, &actor_id)?;
     actor_delivery::shutdown_actor(&group_id, &actor_id);
@@ -742,7 +739,6 @@ fn remove(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                     actor: original_actor,
                     index,
                     web_model_target: original_web_model_target,
-                    web_model_delivery_preference: original_web_model_delivery_preference,
                     runtime_state: original_runtime_state,
                     connector_entries: Vec::new(),
                     secrets: original_secrets,
@@ -757,7 +753,6 @@ fn remove(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         actor: original_actor,
         index,
         web_model_target: original_web_model_target,
-        web_model_delivery_preference: original_web_model_delivery_preference,
         runtime_state: original_runtime_state,
         connector_entries: retired_connectors,
         secrets: original_secrets,
@@ -900,14 +895,6 @@ fn restart_after_failed_remove(
 
 fn web_model_target<'a>(group: &'a GroupDoc, actor_id: &str) -> Option<&'a Value> {
     cccc_core::actors::web_model_browser_target(group, actor_id)
-}
-
-fn web_model_delivery_preference<'a>(group: &'a GroupDoc, actor_id: &str) -> Option<&'a Value> {
-    group
-        .extra
-        .get(WEB_MODEL_DELIVERY_PREFERENCES_KEY)
-        .and_then(Value::as_object)
-        .and_then(|preferences| preferences.get(actor_id))
 }
 
 fn runtime_state<'a>(group: &'a GroupDoc, actor_id: &str) -> Option<&'a Value> {

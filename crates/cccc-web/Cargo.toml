@@ -32,7 +32,6 @@ cccc-runtime = { package = "cccc-pair-runtime", version = "=0.4.69", path = "../
 cccc-session-node = { package = "cccc-pair-session-node", version = "=0.4.69", path = "../cccc-session-node" }
 chromiumoxide.workspace = true
 chrono.workspace = true
-crc32fast.workspace = true
 cbc.workspace = true
 dingtalk-stream.workspace = true
 ed25519-dalek.workspace = true

@@ -46,9 +46,8 @@ components carry `data-*` hooks for it; check light and dark when changing a sha
     `SegmentedChoice` does this by default (`kind="switch"`, `data-segmented-choice`).
     Add a new switch's selector to the shared lists in `lcdModal.css`
     (`data-settings-scope-switch`, `data-segmented-choice`, `data-browser-view-switch`,
-    `data-presentation-preview-mode`, `data-presentation-slot-switch`, and
-    `data-web-model-delivery`, whose keys are the visible spans of radio labels); do not
-    write another rule set. The hook goes on the element whose children are the keys.
+    `data-presentation-preview-mode` and `data-presentation-slot-switch`); do not write
+    another rule set. The hook goes on the element whose children are the keys.
 - Menus: `data-group-menu` or `data-lcd-menu` on the menu surface, portalled or not.
   Its items (`menuitem*` and `option` elements, or plain buttons) are ink throughout and
   reversed under the pointer, keyboard focus or a list's `aria-selected`; a current item

@@ -534,7 +534,6 @@ fn grok_claims_require_a_current_webhook_event() {
     for op in [
         "web_model_runtime_recover_turn",
         "web_model_browser_delivery_record",
-        "web_model_delivery_preferences_get",
     ] {
         let response = f.response(op, json!({"by":"bot"}));
         assert!(!response.ok, "{op} must not create a browser path");

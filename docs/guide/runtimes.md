@@ -653,12 +653,9 @@ Chet accepts Antigravity only in ACP mode, using agy's existing sign-in and the 
 
 `web_model` does not use `cccc setup`. Configure shared sign-in and the MCP connector in **Settings → This instance → Web Models → ChatGPT**, then choose each agent's conversation in that agent's settings. Normal agent startup verifies an unpaired conversation before delivering queued tasks.
 
-This runtime works with ChatGPT Web sessions that can use the CCCC MCP connector.
-Text-only **Standard** delivery remains the default. The explicitly experimental
-**GPT Pro** mode attaches one tiny blank PNG to each delivered batch for accounts
-where that ChatGPT-side behavior exposes the connector. CCCC does not select the
-ChatGPT model and cannot guarantee that this compatibility workaround will keep
-working when ChatGPT changes.
+This runtime works with ChatGPT Web sessions in Instant mode that can use the
+CCCC MCP connector. Delivery is text-only, and CCCC does not select the ChatGPT
+model.
 
 For details, see [ChatGPT Web Model Runtime](/guide/web-model-runtime).
 
@@ -863,7 +860,7 @@ Use a mixed group when different agents are good at different roles:
 
 - Use a Claude Code or Codex agent as the foreman when you want strong local coding orchestration.
 - Add a second runtime as reviewer to diversify feedback.
-- Use ChatGPT Web Model when you want a browser-backed GPT-5.x agent with CCCC MCP access.
+- Use ChatGPT Web Model when you want a browser-backed ChatGPT agent in Instant mode with CCCC MCP access.
 - Use `custom` only when the runtime is not first-class yet or needs a special command.
 
 Each agent can have its own Runtime, command override, and private environment. CCCC derives the interaction surface from the selected Runtime. Runtime state stays in `CCCC_HOME`, not in your repository.

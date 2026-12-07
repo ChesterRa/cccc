@@ -1921,8 +1921,8 @@
     "new": "Preview new chat",
     "url": "Existing ChatGPT conversation URL",
     "openUrl": "Preview this URL",
-    "pairHint": "Enable the CCCC connector in this agent’s ChatGPT conversation, then enable CCCC access here. When the Group is running, CCCC sends one setup message automatically to verify the connection before delivering tasks. Unsent drafts are preserved.",
-    "restoreHint": "To restore access, preview the previous URL and confirm pausing this agent if asked, then select Use this conversation. Pending delivery records are preserved; unresolved deliveries must stay in the same conversation.",
+    "pairHint": "Enable the CCCC connector in this agent’s ChatGPT conversation and select Instant there, then enable CCCC access here. When the Group is running, CCCC sends one setup message automatically to verify the connection before delivering tasks. Unsent drafts are preserved.",
+    "restoreHint": "To restore access, preview the previous URL and confirm pausing this agent if asked. Check that Instant is selected for this conversation in ChatGPT, then select Use this conversation. Pending delivery records are preserved; unresolved deliveries must stay in the same conversation.",
     "cancel": "Cancel pairing",
     "remove": "Unpair",
     "removeHint": "This conversation will lose tool access. Chat history remains.",
@@ -1966,7 +1966,7 @@
     "hideBrowser": "Hide conversation",
     "sharedSettings": "Shared login & connector",
     "changeConversation": "Change working conversation",
-    "changeHint": "You can enter a URL while this agent runs. Previewing or connecting pauses this agent after confirmation. Enable CCCC in the chosen conversation, then use “Use this conversation”. Connection actions take effect immediately and are separate from Save below. Start the agent here after verification succeeds.",
+    "changeHint": "You can enter a URL while this agent runs. Previewing or connecting pauses this agent after confirmation. Enable CCCC in the chosen conversation and select Instant there, then use “Use this conversation”. Connection actions take effect immediately and are separate from Save below. Start the agent here after verification succeeds.",
     "useConversation": "Use this conversation",
     "closeChange": "Close change options",
     "maintenance": "Disconnect this agent",
@@ -1979,7 +1979,7 @@
     "configureConnection": "Configure connection",
     "checkedAt": "Page checked {{time}}",
     "immediateHint": "Connection actions take effect immediately. Save other agent changes using the button below.",
-    "adminManaged": "An administrator manages this agent’s ChatGPT connection. You can still use the Group normally."
+    "adminManaged": "An administrator manages this agent’s ChatGPT connection."
   },
   "grokShared": {
     "title": "Grok Bot shared setup",
@@ -2018,7 +2018,7 @@
     "connectionSettings": "Connection settings",
     "readFailed": "Could not read Grok Bot status.",
     "unavailable": "Unavailable",
-    "adminManaged": "An instance administrator manages this Bot connection. You can still use the Group normally.",
+    "adminManaged": "An instance administrator manages this Bot connection.",
     "setupHint": "Open connection settings to connect this Bot and save its native Webhook Routine.",
     "disconnectHint": "Pause CCCC access before disconnecting. Disable the Routine in Grok if it is no longer needed.",
     "outcomes": {

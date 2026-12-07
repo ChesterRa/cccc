@@ -607,7 +607,7 @@ Recommended options:
 | opencode | `opencode` | OpenCode |
 | pi | `pi` | Pi (structured RPC session, no terminal) |
 | grok_web_model | Grok Bot conversation | Shared Grok login and connector, per-Actor Bot URL and per-call routing credential; no pairing handshake |
-| web_model | ChatGPT Web conversation | ChatGPT Web conversation with CCCC MCP access; optional experimental GPT Pro delivery attaches a tiny blank PNG but does not select the model or guarantee connector availability |
+| web_model | ChatGPT Web conversation | ChatGPT Web conversation in Instant mode with CCCC MCP access; text-only delivery that does not select the model or guarantee connector availability |
 | chatgpt_dots | ChatGPT Dots | One Dot bound to one Actor/Group; asynchronous MCP Events delivery and task-scoped remote MCP, using the shared ChatGPT connector |
 | custom | Any command | Any command |
 

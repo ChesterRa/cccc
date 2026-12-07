@@ -1,9 +1,7 @@
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use chromiumoxide::Page;
-use chromiumoxide::cdp::browser_protocol::dom::SetFileInputFilesParams;
 use chromiumoxide::cdp::browser_protocol::input::InsertTextParams;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,7 +16,6 @@ const SEND_CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const SUBMISSION_EVIDENCE_TIMEOUT: Duration = Duration::from_secs(8);
 const POLL_INTERVAL: Duration = Duration::from_millis(150);
 const SEND_STABILITY_INTERVAL: Duration = Duration::from_millis(300);
-const ATTACHMENT_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const BOUND_CONVERSATION_ERROR_MARKER: &str = "chatgpt_bound_conversation_unavailable:";
 
 pub(crate) enum PromptSubmissionOutcome {
@@ -80,11 +77,6 @@ enum SendReadiness {
     Ready(SendProbe),
     Deferred(SendProbe),
     Missing(SendProbe),
-}
-
-enum AttachmentOutcome {
-    Ready,
-    Deferred(Value),
 }
 
 struct SubmissionAttempt<'a> {
@@ -154,25 +146,15 @@ impl BrowserSurfaces {
         }))
     }
 
-    pub(crate) async fn submit_prompt_with_attachment(
+    pub(crate) async fn submit_delivery_prompt(
         &self,
         key: &str,
         target_url: &str,
         prompt: &str,
-        attachment_path: Option<&Path>,
-        delivery_id: &str,
         expected_staged_draft: Option<&str>,
     ) -> Result<PromptSubmissionOutcome> {
-        self.submit_prompt(
-            key,
-            target_url,
-            prompt,
-            attachment_path,
-            delivery_id,
-            expected_staged_draft,
-            None,
-        )
-        .await
+        self.submit_prompt(key, target_url, prompt, expected_staged_draft, None)
+            .await
     }
 
     pub(crate) async fn submit_pairing_prompt(
@@ -181,18 +163,15 @@ impl BrowserSurfaces {
         target: &super::PairingPage,
         prompt: &str,
     ) -> Result<PromptSubmissionOutcome> {
-        self.submit_prompt(key, "", prompt, None, "", None, Some(target))
+        self.submit_prompt(key, "", prompt, None, Some(target))
             .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn submit_prompt(
         &self,
         key: &str,
         target_url: &str,
         prompt: &str,
-        attachment_path: Option<&Path>,
-        delivery_id: &str,
         expected_staged_draft: Option<&str>,
         pairing: Option<&super::PairingPage>,
     ) -> Result<PromptSubmissionOutcome> {
@@ -216,8 +195,6 @@ impl BrowserSurfaces {
                 }
             }
         }
-        dismiss_duplicate_upload_dialog(&page).await?;
-
         // Pairing retries share their explanatory prefix, but each carries a
         // different code. Only the complete setup message identifies this send.
         let needles = if pairing.is_some() {
@@ -257,7 +234,12 @@ impl BrowserSurfaces {
         } else {
             false
         };
-        if !staged.composer_exact && staged.composer_chars > 0 && !owns_staged_draft {
+        // CCCC sends text only, so an attachment is part of an existing draft,
+        // even when its text box is empty.
+        let holds_attachment = !staged.composer_exact && composer_has_attachments(&page).await?;
+        if !staged.composer_exact
+            && (holds_attachment || (staged.composer_chars > 0 && !owns_staged_draft))
+        {
             // A previous delivery or a human may own this draft. Never replace
             // it, including if it appeared after the pre-claim readiness check.
             return Ok(PromptSubmissionOutcome::Ambiguous(evidence(
@@ -278,31 +260,7 @@ impl BrowserSurfaces {
                 .await
                 .context("insert prompt into visible browser composer")?;
         }
-        let mut baseline = wait_for_prompt_staged(&page, prompt, &needles).await?;
-        if let Some(path) = attachment_path {
-            let attachment = attach_compatibility_image(&page, path, delivery_id).await?;
-            if let AttachmentOutcome::Deferred(attachment) = attachment {
-                let outcome = self
-                    .classify_deferred_submission(
-                        key,
-                        &page,
-                        SubmissionAttempt {
-                            prompt,
-                            needles: &needles,
-                            input: &composer.descriptor,
-                            action: "attachment:file_input_dispatch",
-                            baseline: &baseline,
-                        },
-                        "attachment_not_ready",
-                    )
-                    .await;
-                return Ok(with_attachment_evidence(outcome, attachment));
-            }
-            baseline = inspect_submission(&page, prompt, &needles).await?;
-            if !baseline.composer_exact {
-                bail!("browser prompt changed while attaching the compatibility image");
-            }
-        }
+        let baseline = wait_for_prompt_staged(&page, prompt, &needles).await?;
 
         let readiness = wait_for_send_control(&page).await?;
         if let Some(target) = pairing {
@@ -313,8 +271,12 @@ impl BrowserSurfaces {
         }
         // Waiting for controls must not grant permission to send a draft that
         // a human changed in the meantime (or submit a manual send twice).
+        // CCCC sends text only, so an attachment here is part of an existing draft.
         let before_send = inspect_submission(&page, prompt, &needles).await?;
-        if before_send.echo_found || !before_send.composer_exact {
+        if before_send.echo_found
+            || !before_send.composer_exact
+            || composer_has_attachments(&page).await?
+        {
             return Ok(self
                 .classify_deferred_submission(
                     key,
@@ -786,137 +748,6 @@ impl BrowserSurfaces {
     }
 }
 
-async fn dismiss_duplicate_upload_dialog(page: &Page) -> Result<()> {
-    let action = page
-        .evaluate(format!("({DISMISS_DUPLICATE_UPLOAD_DIALOG_SCRIPT})()"))
-        .await
-        .context("inspect duplicate compatibility image dialog")?
-        .into_value::<String>()
-        .context("decode duplicate compatibility image dialog state")?;
-    match action.as_str() {
-        "none" => return Ok(()),
-        "dismissed" => {}
-        _ => bail!("ChatGPT duplicate compatibility image dialog could not be dismissed"),
-    }
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        let visible = page
-            .evaluate(format!("({DUPLICATE_UPLOAD_DIALOG_VISIBLE_SCRIPT})()"))
-            .await
-            .context("wait for duplicate compatibility image dialog to close")?
-            .into_value::<bool>()
-            .context("decode duplicate compatibility image dialog visibility")?;
-        if !visible {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            bail!("ChatGPT duplicate compatibility image dialog remained open after dismissal");
-        }
-        tokio::time::sleep(POLL_INTERVAL).await;
-    }
-}
-
-async fn attachment_status(page: &Page, delivery_id: &str, filename: &str) -> Result<Value> {
-    let payload = serde_json::to_string(&json!({
-        "delivery_id":delivery_id,
-        "filename":filename
-    }))?;
-    page.evaluate(format!("({ATTACHMENT_STATUS_SCRIPT})({payload})"))
-        .await
-        .context("inspect compatibility image attachment")?
-        .into_value::<Value>()
-        .context("decode compatibility image attachment state")
-}
-
-async fn attach_compatibility_image(
-    page: &Page,
-    path: &Path,
-    delivery_id: &str,
-) -> Result<AttachmentOutcome> {
-    if delivery_id.trim().is_empty() {
-        bail!("compatibility image delivery_id is required");
-    }
-    let path = path
-        .canonicalize()
-        .with_context(|| format!("resolve compatibility image {}", path.display()))?;
-    let filename = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .filter(|value| !value.is_empty())
-        .context("compatibility image filename is not valid UTF-8")?;
-    let delivery_json = serde_json::to_string(delivery_id)?;
-    let existing = attachment_status(page, delivery_id, filename).await?;
-    if existing["ready"].as_bool().unwrap_or(false) {
-        let _ = page
-            .evaluate(format!(
-                "document.documentElement.dataset.ccccWebModelAttachmentDelivery = {delivery_json}"
-            ))
-            .await;
-        return Ok(AttachmentOutcome::Ready);
-    }
-    let input = page
-        .find_element("#upload-photos, input[type=file][accept*='image']")
-        .await
-        .context("find ChatGPT image upload input")?;
-    let dispatched = page
-        .execute(
-            SetFileInputFilesParams::builder()
-                .file(path.to_string_lossy().into_owned())
-                .backend_node_id(input.backend_node_id)
-                .build()
-                .map_err(anyhow::Error::msg)?,
-        )
-        .await;
-    if let Err(error) = dispatched {
-        return Ok(AttachmentOutcome::Deferred(json!({
-            "delivery_id":delivery_id,
-            "filename":filename,
-            "dispatched":false,
-            "ready":false,
-            "reason":"file_input_dispatch_unknown",
-            "error":error.to_string()
-        })));
-    }
-    let _ = page
-        .evaluate(format!(
-            "document.documentElement.dataset.ccccWebModelAttachmentDispatched = {delivery_json}"
-        ))
-        .await;
-    let deadline = Instant::now() + ATTACHMENT_TIMEOUT;
-    loop {
-        let latest = match attachment_status(page, delivery_id, filename).await {
-            Ok(mut status) => {
-                if let Some(object) = status.as_object_mut() {
-                    object.insert("delivery_id".into(), json!(delivery_id));
-                    object.insert("filename".into(), json!(filename));
-                    object.insert("dispatched".into(), json!(true));
-                }
-                if status["ready"].as_bool().unwrap_or(false) {
-                    let _ = page
-                        .evaluate(format!(
-                            "document.documentElement.dataset.ccccWebModelAttachmentDelivery = {delivery_json}"
-                        ))
-                        .await;
-                    return Ok(AttachmentOutcome::Ready);
-                }
-                status
-            }
-            Err(error) => json!({
-                "delivery_id":delivery_id,
-                "filename":filename,
-                "dispatched":true,
-                "ready":false,
-                "reason":"attachment_readiness_unknown",
-                "error":error.to_string()
-            }),
-        };
-        if Instant::now() >= deadline {
-            return Ok(AttachmentOutcome::Deferred(latest));
-        }
-        tokio::time::sleep(POLL_INTERVAL).await;
-    }
-}
-
 // Keep the early recovery inspection and final replacement check identical.
 fn recoverable_staged_draft(target_url: &str, snapshot: &SubmissionSnapshot) -> bool {
     same_page(&snapshot.url, target_url)
@@ -1065,6 +896,7 @@ async fn activate_send_control(
             const blocked = {{action:'', invoked:false, unsafe_state:true, error:''}};
             const state = ({INSPECT_SUBMISSION_SCRIPT})(payload, ({messages})());
             if (state.url !== payload.url || state.echo_found || !state.composer_exact) return blocked;
+            if (({COMPOSER_ATTACHMENTS_SCRIPT})()) return blocked;
             const current = ({SELECT_SEND_CONTROL_SCRIPT})();
             if (!current.selector || current.descriptor !== payload.descriptor) return blocked;
             const button = document.querySelector(current.selector);
@@ -1081,11 +913,16 @@ async fn activate_send_control(
 }
 
 async fn request_submit(page: &Page) -> Result<RequestSubmitResult> {
-    page.evaluate(format!("({REQUEST_SUBMIT_SCRIPT})()"))
-        .await
-        .context("request browser composer submission")?
-        .into_value::<RequestSubmitResult>()
-        .context("decode browser composer requestSubmit result")
+    // Check for an attachment in the same JS task that submits the form.
+    page.evaluate(format!(
+        "(() => (({COMPOSER_ATTACHMENTS_SCRIPT})() \
+            ? {{action:'', invoked:false, unsafe_state:true, error:''}} \
+            : ({REQUEST_SUBMIT_SCRIPT})()))()"
+    ))
+    .await
+    .context("request browser composer submission")?
+    .into_value::<RequestSubmitResult>()
+    .context("decode browser composer requestSubmit result")
 }
 
 async fn inspect_submission(
@@ -1262,27 +1099,6 @@ fn evidence(
         "baseline":baseline,
         "observed":current
     })
-}
-
-fn with_attachment_evidence(
-    outcome: PromptSubmissionOutcome,
-    attachment: Value,
-) -> PromptSubmissionOutcome {
-    let attach = |mut value: Value| {
-        value["attachment"] = attachment.clone();
-        value
-    };
-    match outcome {
-        PromptSubmissionOutcome::Verified(value) => {
-            PromptSubmissionOutcome::Verified(attach(value))
-        }
-        PromptSubmissionOutcome::Deferred(value) => {
-            PromptSubmissionOutcome::Deferred(attach(value))
-        }
-        PromptSubmissionOutcome::Ambiguous(value) => {
-            PromptSubmissionOutcome::Ambiguous(attach(value))
-        }
-    }
 }
 
 const SELECT_COMPOSER_SCRIPT: &str = r#"() => {
@@ -1569,85 +1385,6 @@ const INSPECT_SUBMISSION_SCRIPT: &str = r#"(payload, messages) => {
     };
 }"#;
 
-const DISMISS_DUPLICATE_UPLOAD_DIALOG_SCRIPT: &str = r#"() => {
-    const visible = node => {
-        if (!node || node.closest('[aria-hidden="true"], [inert]')) return false;
-        const rect = node.getBoundingClientRect();
-        const style = getComputedStyle(node);
-        return rect.width > 0 && rect.height > 0 && style.display !== 'none'
-            && style.visibility !== 'hidden' && Number.parseFloat(style.opacity || '1') > 0.01;
-    };
-    const duplicate = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]'))
-        .filter(visible)
-        .find(node => {
-            const text = String(node.innerText || node.textContent || '').replace(/\s+/g, ' ').toLowerCase();
-            return text.includes("you've already uploaded this file")
-                || text.includes('you have already uploaded this file');
-        });
-    if (!duplicate) return 'none';
-    const button = Array.from(duplicate.querySelectorAll('button, [role="button"]'))
-        .filter(visible)
-        .find(node => /^(ok|okay|确定|確認)$/.test(
-            String(node.innerText || node.textContent || node.getAttribute('aria-label') || '').trim().toLowerCase()
-        ));
-    if (!button) return 'blocked';
-    button.click();
-    return 'dismissed';
-}"#;
-
-const DUPLICATE_UPLOAD_DIALOG_VISIBLE_SCRIPT: &str = r#"() => {
-    const visible = node => {
-        if (!node || node.closest('[aria-hidden="true"], [inert]')) return false;
-        const rect = node.getBoundingClientRect();
-        const style = getComputedStyle(node);
-        return rect.width > 0 && rect.height > 0 && style.display !== 'none'
-            && style.visibility !== 'hidden' && Number.parseFloat(style.opacity || '1') > 0.01;
-    };
-    return Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]'))
-        .filter(visible)
-        .some(node => {
-            const text = String(node.innerText || node.textContent || '').replace(/\s+/g, ' ').toLowerCase();
-            return text.includes("you've already uploaded this file")
-                || text.includes('you have already uploaded this file');
-        });
-}"#;
-
-const ATTACHMENT_STATUS_SCRIPT: &str = r#"payload => {
-    const visible = node => {
-        if (!node || node.closest('[aria-hidden="true"], [inert]')) return false;
-        const rect = node.getBoundingClientRect();
-        const style = getComputedStyle(node);
-        return rect.width >= 8 && rect.height >= 8 && style.display !== 'none'
-            && style.visibility !== 'hidden' && Number.parseFloat(style.opacity || '1') > 0.01;
-    };
-    const input = document.querySelector('#upload-photos, input[type=file][accept*="image"]');
-    const fileCount = input?.files?.length || 0;
-    const filename = String(payload?.filename || '');
-    const ownedInput = fileCount >= 1 && Array.from(input.files || []).some(file => file?.name === filename);
-    const composer = document.querySelector('[data-cccc-web-model-composer="cccc-web-model-composer"]');
-    const root = composer?.closest('form')
-        || composer?.closest('[data-testid*="composer" i], [class*="composer" i]')
-        || document;
-    const explicitPreviews = Array.from(root.querySelectorAll(
-        '[data-testid*="attachment" i], [data-testid*="file-preview" i], [data-testid*="upload-preview" i], '
-        + '[class*="attachment" i], [class*="file-preview" i], [class*="upload-preview" i]'
-    )).filter(node => !(node instanceof HTMLInputElement) && visible(node));
-    const imagePreviews = Array.from(root.querySelectorAll('img')).filter(node => {
-        if (!visible(node)) return false;
-        const rect = node.getBoundingClientRect();
-        return rect.width >= 24 && rect.height >= 24 && rect.width <= 512 && rect.height <= 512;
-    });
-    const previewNodes = Array.from(new Set([...explicitPreviews, ...imagePreviews]));
-    const ownedPreview = previewNodes.some(node => [node.getAttribute('aria-label') || '', node.getAttribute('alt') || '',
-        node.getAttribute('title') || '', node.textContent || ''].join(' ').includes(filename));
-    const deliveryId = String(payload?.delivery_id || '');
-    const marked = document.documentElement.dataset.ccccWebModelAttachmentDelivery === deliveryId;
-    const dispatched = document.documentElement.dataset.ccccWebModelAttachmentDispatched === deliveryId;
-    return { ready: marked || ownedInput || ownedPreview || previewNodes.length > 0, marked, dispatched,
-        owned_input: ownedInput, owned_preview: ownedPreview, file_count: fileCount,
-        preview_count: previewNodes.length, image_preview_count: imagePreviews.length };
-}"#;
-
 // An empty text box can still contain a user's pending file upload. Restrict
 // previews to the composer, never earlier chat images.
 pub(super) const COMPOSER_ATTACHMENTS_SCRIPT: &str = r#"() => {
@@ -1907,7 +1644,7 @@ mod readiness_tests {
         let page = surfaces.page("current-send").await.expect("page");
         let prompt = "[cccc] Browser batch webdelivery:A:layout events=e1 actor=A\nTask";
         let result = surfaces
-            .submit_prompt_with_attachment("current-send", &url, prompt, None, "layout", None)
+            .submit_delivery_prompt("current-send", &url, prompt, None)
             .await
             .expect("submit");
         assert!(matches!(result, PromptSubmissionOutcome::Verified(_)));
@@ -1915,7 +1652,7 @@ mod readiness_tests {
             .await
             .expect("draft");
         let blocked = surfaces
-            .submit_prompt_with_attachment("current-send", &url, "next task", None, "next", None)
+            .submit_delivery_prompt("current-send", &url, "next task", None)
             .await
             .expect("blocked");
         assert!(matches!(blocked, PromptSubmissionOutcome::Ambiguous(_)));
@@ -1929,7 +1666,7 @@ mod readiness_tests {
         );
         page.evaluate("document.querySelector('[contenteditable]').textContent='';document.querySelector('button').setAttribute('aria-label','Stop streaming');document.querySelector('button').textContent='Stop'").await.expect("generation");
         let blocked = surfaces
-            .submit_prompt_with_attachment("current-send", &url, "next task", None, "next", None)
+            .submit_delivery_prompt("current-send", &url, "next task", None)
             .await
             .expect("busy");
         assert!(matches!(blocked, PromptSubmissionOutcome::Deferred(_)));
@@ -1946,9 +1683,7 @@ mod readiness_tests {
     }
 
     #[tokio::test]
-    async fn image_compat_submission_waits_for_enabled_button_and_sends_once() {
-        use base64::Engine as _;
-
+    async fn composer_attachment_keeps_the_draft_unsent() {
         if crate::system_browser_path().is_none() {
             return;
         }
@@ -1956,49 +1691,78 @@ mod readiness_tests {
             return;
         };
         let temp = tempfile::tempdir().expect("fixture");
-        let image = temp.path().join("compat.png");
-        std::fs::write(&image, base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAKUlEQVR42u3OIQEAAAACIP+f1hkWWEB6FgEBAQEBAQEBAQEBAQEBgXdgl/rw4tnPBf0AAAAASUVORK5CYII=").expect("PNG")).expect("image");
-        let (url, server) = super::super::browser_surface_tests::local_page(r#"<main><form><textarea id="prompt-textarea"></textarea><input id="upload-photos" type="file" accept="image/png"><button id="composer-submit-button" type="submit" disabled>Send</button></form></main><script>
-            window.sends=0;window.uploadReady=false;window.earlySend=false;
-            const button=document.querySelector('button');
-            document.querySelector('input').onchange=()=>{
-                const image=document.createElement('div');image.dataset.testid='attachment';image.textContent='Uploading compat.png';document.querySelector('form').prepend(image);
-                setTimeout(()=>{window.uploadReady=true;image.textContent='compat.png';button.disabled=false},600);
-            };
-            button.onclick=e=>{
-                e.preventDefault();e.stopPropagation();window.sends++;window.earlySend=!window.uploadReady;
-                const t=document.querySelector('textarea'),a=document.createElement('article');
-                a.dataset.messageAuthorRole='user';a.textContent=t.value;document.querySelector('main').prepend(a);t.value='';
-            };
-        </script>"#).await;
         let manager = BrowserSurfaces::default();
+        let prompt = "[cccc] Browser batch webdelivery:A:attached events=e1 actor=A\nTask";
+        let state = "({sends:window.sends,draft:document.querySelector('textarea').value})";
+        // A draft that already holds an attachment is left alone: no text is
+        // written into it and nothing is sent.
+        let (before_url, before_server) = super::super::browser_surface_tests::local_page(r#"<main><form><div data-testid="attachment">report.pdf</div><textarea id="prompt-textarea"></textarea><button id="composer-submit-button" type="submit">Send</button></form></main><script>
+            window.sends=0;
+            document.querySelector('button').onclick=e=>{e.preventDefault();e.stopPropagation();window.sends++;};
+        </script>"#).await;
         manager
-            .open("upload", &temp.path().join("profile"), &url, 800, 600)
+            .open(
+                "attached",
+                &temp.path().join("profile-a"),
+                &before_url,
+                800,
+                600,
+            )
             .await
             .expect("open");
-        let prompt = "[cccc] Browser batch webdelivery:A:image events=e1 actor=A\nTask";
         let result = manager
-            .submit_prompt_with_attachment("upload", &url, prompt, Some(&image), "image", None)
+            .submit_delivery_prompt("attached", &before_url, prompt, None)
             .await
             .expect("submit");
-        let PromptSubmissionOutcome::Verified(evidence) = result else {
-            panic!("upload must send through the ready button")
+        let PromptSubmissionOutcome::Ambiguous(evidence) = result else {
+            panic!("a draft holding an attachment must stay untouched")
         };
+        assert_eq!(evidence["submission_evidence"], "composer_occupied");
+        let page = manager.page("attached").await.expect("page");
         assert_eq!(
-            evidence["send_selector"],
-            "#composer-submit-button:dom_click"
-        );
-        let page = manager.page("upload").await.expect("page");
-        assert_eq!(
-            page.evaluate("({sends:window.sends,early:window.earlySend})")
+            page.evaluate(state)
                 .await
                 .expect("state")
                 .into_value::<Value>()
                 .expect("json"),
-            json!({"sends":1,"early":false})
+            json!({"sends":0,"draft":""})
         );
-        manager.close("upload").await.expect("close");
-        server.abort();
+        manager.close("attached").await.expect("close");
+        before_server.abort();
+
+        // An attachment added once the batch is staged stops the send too.
+        let (after_url, after_server) = super::super::browser_surface_tests::local_page(r#"<main><form><textarea id="prompt-textarea"></textarea><button id="composer-submit-button" type="submit">Send</button></form></main><script>
+            window.sends=0;
+            const form=document.querySelector('form');
+            document.querySelector('textarea').addEventListener('input',()=>{
+                if (form.querySelector('[data-testid="attachment"]')) return;
+                const file=document.createElement('div');file.dataset.testid='attachment';file.textContent='report.pdf';form.prepend(file);
+            });
+            document.querySelector('button').onclick=e=>{e.preventDefault();e.stopPropagation();window.sends++;};
+        </script>"#).await;
+        manager
+            .open("late", &temp.path().join("profile-b"), &after_url, 800, 600)
+            .await
+            .expect("open");
+        let result = manager
+            .submit_delivery_prompt("late", &after_url, prompt, None)
+            .await
+            .expect("submit");
+        let PromptSubmissionOutcome::Deferred(evidence) = result else {
+            panic!("an attachment added before Send must keep the batch unsent")
+        };
+        assert_eq!(evidence["submission_evidence"], "staged_draft_changed");
+        let page = manager.page("late").await.expect("page");
+        assert_eq!(
+            page.evaluate(state)
+                .await
+                .expect("state")
+                .into_value::<Value>()
+                .expect("json"),
+            json!({"sends":0,"draft":prompt})
+        );
+        manager.close("late").await.expect("close");
+        after_server.abort();
     }
 
     #[tokio::test]
@@ -2174,7 +1938,7 @@ mod readiness_tests {
             .expect("open");
         let page = manager.page("protected").await.expect("page");
         let result = manager
-            .submit_prompt_with_attachment("protected", &url, "Pending batch", None, "first", None)
+            .submit_delivery_prompt("protected", &url, "Pending batch", None)
             .await
             .expect("covered send");
         assert!(
@@ -2184,7 +1948,7 @@ mod readiness_tests {
         assert_eq!(page.evaluate("({sends:window.sends, wrong:window.wrongClicks,draft:document.querySelector('textarea').value})").await.expect("snapshot").into_value::<Value>().expect("json"),json!({"sends":0,"wrong":0,"draft":"Pending batch"}));
         page.evaluate("document.querySelector('#cover').remove();const t=document.querySelector('textarea');t.value='';t.oninput=()=>{const b=document.querySelector('button');b.disabled=true;setTimeout(()=>{t.value='Human draft edited during send readiness';b.disabled=false},100)}").await.expect("edit during wait");
         let result = manager
-            .submit_prompt_with_attachment("protected", &url, "Next batch", None, "next", None)
+            .submit_delivery_prompt("protected", &url, "Next batch", None)
             .await
             .expect("changed draft");
         assert!(matches!(result, PromptSubmissionOutcome::Ambiguous(_)));
@@ -2200,14 +1964,7 @@ mod readiness_tests {
         // ownership, not the remaining draft, must prevent a second click.
         page.evaluate("(() => {const t=document.querySelector('textarea');t.value='';t.oninput=()=>{const b=document.querySelector('button');b.disabled=true;setTimeout(()=>{const a=document.createElement('article');a.dataset.messageAuthorRole='user';a.textContent=t.value;document.querySelector('main').append(a);b.disabled=false},100)};})()").await.expect("manual receipt during wait");
         let result = manager
-            .submit_prompt_with_attachment(
-                "protected",
-                &url,
-                "Manually sent batch",
-                None,
-                "manual",
-                None,
-            )
+            .submit_delivery_prompt("protected", &url, "Manually sent batch", None)
             .await
             .expect("manual receipt");
         assert!(matches!(result, PromptSubmissionOutcome::Verified(_)));
@@ -2297,14 +2054,7 @@ mod readiness_tests {
                     .expect("text");
                 let page_before = page.url().await.expect("url");
                 let outcome = manager
-                    .submit_prompt_with_attachment(
-                        "owned",
-                        &url,
-                        prompt,
-                        None,
-                        "recovered",
-                        Some(old),
-                    )
+                    .submit_delivery_prompt("owned", &url, prompt, Some(old))
                     .await
                     .expect("recovery");
                 let sends: usize = page
@@ -2368,14 +2118,7 @@ mod readiness_tests {
             .expect("open");
         let page = manager.page("draft").await.expect("page");
         let first = manager
-            .submit_prompt_with_attachment(
-                "draft",
-                &url,
-                "original unsent batch",
-                None,
-                "first",
-                None,
-            )
+            .submit_delivery_prompt("draft", &url, "original unsent batch", None)
             .await
             .expect("attempt");
         assert!(matches!(first, PromptSubmissionOutcome::Ambiguous(_)));
@@ -2387,14 +2130,7 @@ mod readiness_tests {
                 page.evaluate("document.querySelector('textarea').outerHTML = '<div id=prompt-textarea contenteditable=true role=textbox style=width:400px;height:60px>human draft</div>'").await.expect("editable draft");
             }
             let next = manager
-                .submit_prompt_with_attachment(
-                    "draft",
-                    &url,
-                    "later incoming batch",
-                    None,
-                    "next",
-                    None,
-                )
+                .submit_delivery_prompt("draft", &url, "later incoming batch", None)
                 .await
                 .expect("blocked");
             let PromptSubmissionOutcome::Ambiguous(evidence) = next else {
@@ -2416,14 +2152,7 @@ mod readiness_tests {
         }
         page.evaluate("document.querySelector('#prompt-textarea').textContent=''; document.querySelector('form').onsubmit=(e)=>{e.preventDefault(); const input=document.querySelector('#prompt-textarea'); const msg=document.createElement('article'); msg.dataset.messageAuthorRole='user'; msg.textContent=input.textContent; document.querySelector('main').append(msg); input.textContent='';}").await.expect("manual clear");
         let next = manager
-            .submit_prompt_with_attachment(
-                "draft",
-                &url,
-                "confirmed new batch",
-                None,
-                "confirmed",
-                None,
-            )
+            .submit_delivery_prompt("draft", &url, "confirmed new batch", None)
             .await
             .expect("submit");
         assert!(matches!(next, PromptSubmissionOutcome::Verified(_)));

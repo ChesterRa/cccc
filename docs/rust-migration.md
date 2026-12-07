@@ -408,14 +408,8 @@ The Web health projection exposes whether the cursor was committed and the
 recommended recovery action. A newly created chat is bound to its final
 conversation URL before a later batch can be delivered into it.
 
-The daemon also owns a per-actor delivery preference. `standard` remains the
-default text-only path.
-`image_compat` is an explicitly experimental ChatGPT transport workaround: CCCC
-materializes one deterministic 32x32 blank PNG in its runtime cache, attaches it
-through the browser file input before Send, and treats attachment plus prompt
-submission as one transaction. The setting persists across daemon restarts,
-applies from the next accepted turn, and does not select or
-change the model in ChatGPT.
+Browser delivery is text-only and has no per-actor mode. A composer that holds
+an attachment is left unsent.
 
 Rust can conservatively recover pre-migration `wmd_*` new-chat deliveries whose
 cursor was already committed before the conversation URL was bound. It rebuilds

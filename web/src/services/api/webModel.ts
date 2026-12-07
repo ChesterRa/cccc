@@ -138,14 +138,6 @@ export type NomcpSession = {
 
 export type NomcpSessionCreateResult = { session: NomcpSession; secret: string };
 
-export type WebModelDeliveryMode = "standard" | "image_compat";
-
-export type WebModelDeliveryPreference = {
-  mode: WebModelDeliveryMode;
-  updated_at?: string;
-  updated_by?: string;
-};
-
 export type WebModelBrowserSession = {
   active?: boolean;
   ready?: boolean;
@@ -207,8 +199,6 @@ export type WebModelBrowserSession = {
   last_turn_id?: string;
   last_event_ids?: string[];
   last_error?: string;
-  delivery_mode?: WebModelDeliveryMode;
-  delivery_preference?: WebModelDeliveryPreference;
   error?: string;
   message?: string;
   health_snapshot?: WebModelHealthSnapshot;
@@ -251,7 +241,6 @@ export type WebModelHealthSnapshot = {
     last_submission_evidence?: string;
     last_send_selector?: string;
     last_error?: string;
-    mode?: WebModelDeliveryMode;
   };
   next_action?: { recommended?: string; label?: string; reason?: string };
 };
@@ -630,34 +619,6 @@ export async function resumeWebModelBrowserDelivery(
       body: JSON.stringify({ group_id: groupId, actor_id: actorId, delivery_id: deliveryId }),
     },
   );
-}
-
-export async function updateWebModelDeliveryPreference(args: {
-  groupId: string;
-  actorId: string;
-  mode: WebModelDeliveryMode;
-}): Promise<ApiResponse<WebModelBrowserSurfaceResult>> {
-  const resp = await apiJson<WebModelBrowserSurfaceResult>(
-    "/api/v1/web-model/browser-session/delivery-preference",
-    {
-      method: "POST",
-      body: JSON.stringify({
-        group_id: String(args.groupId || "").trim(),
-        actor_id: String(args.actorId || "").trim(),
-        mode: args.mode,
-      }),
-    },
-  );
-  if (!resp.ok) return resp;
-  return {
-    ok: true,
-    result: {
-      browser_session: resp.result.browser_session || {},
-      browser_surface: normalizePresentationBrowserSurfaceState(resp.result.browser_surface),
-      health_snapshot: resp.result.health_snapshot,
-      pairing: resp.result.pairing,
-    },
-  };
 }
 
 export function getWebModelBrowserSurfaceWebSocketUrl(groupId: string, actorId: string): string {

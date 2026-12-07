@@ -1,8 +1,6 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use base64::Engine;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -30,8 +28,6 @@ fn deferred_retry_delay(retries: u32) -> Option<std::time::Duration> {
 }
 
 const BOOTSTRAP_SEED_VERSION: &str = "web-model-bootstrap-normal-system-prompt-v2";
-const COMPATIBILITY_IMAGE_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAKUlEQVR42u3OIQEAAAACIP+f1hkWWEB6FgEBAQEBAQEBAQEBAQEBgXdgl/rw4tnPBf0AAAAASUVORK5CYII=";
-const COMPATIBILITY_IMAGE_NOTE: &str = "[CCCC] Compatibility attachment: the blank image is transport-only and carries no task context.";
 const WEB_TRANSPORT_NOTE: &str = "[CCCC] Web transport:\n\
 - This browser conversation is the web surface for the actor above.\n\
 - Browser-injected messages are already delivered in chat; do not call cccc_runtime_wait_next_turn for them.\n\
@@ -561,7 +557,6 @@ async fn deliver_once(
     if super::web_model_connector_store::for_actor(state, group_id, actor_id).is_none() {
         return Err(ApiError::bad("Actor binding changed before delivery"));
     }
-    let attachment = compatibility_attachment(state, turn, &delivery_id)?;
     update_target(
         state,
         group_id,
@@ -582,14 +577,7 @@ async fn deliver_once(
     .await;
     let submitted = state
         .browser_surfaces
-        .submit_prompt_with_attachment(
-            session_key,
-            target_url,
-            &browser_prompt,
-            attachment.as_deref(),
-            &delivery_id,
-            None,
-        )
+        .submit_delivery_prompt(session_key, target_url, &browser_prompt, None)
         .await;
     let browser = match submitted {
         Ok(PromptSubmissionOutcome::Verified(browser)) => browser,
@@ -1172,7 +1160,6 @@ async fn recover_legacy_pending_delivery(
         &delivery_id,
         &event_label,
     )?;
-    let attachment = compatibility_attachment(state, turn, &delivery_id)?;
     update_target(
         state,
         group_id,
@@ -1188,14 +1175,7 @@ async fn recover_legacy_pending_delivery(
     )?;
     let browser = match state
         .browser_surfaces
-        .submit_prompt_with_attachment(
-            session_key,
-            target_url,
-            &browser_prompt,
-            attachment.as_deref(),
-            &delivery_id,
-            Some(&old_prompt),
-        )
+        .submit_delivery_prompt(session_key, target_url, &browser_prompt, Some(&old_prompt))
         .await
     {
         Ok(PromptSubmissionOutcome::Verified(browser)) => browser,
@@ -1339,71 +1319,13 @@ fn build_browser_prompt(
         .as_ref()
         .map(|seed| format!("{}\n\n", seed.text))
         .unwrap_or_default();
-    let compatibility_note = if turn["delivery"]["web_model_mode"] == "image_compat" {
-        format!("{COMPATIBILITY_IMAGE_NOTE}\n")
-    } else {
-        String::new()
-    };
     Ok((
         format!(
-            "{setup}{}\n{compatibility_note}{prompt}",
+            "{setup}{}\n{prompt}",
             browser_batch_marker(actor_id, delivery_id, event_label)
         ),
         seed,
     ))
-}
-
-fn compatibility_attachment(
-    state: &AppState,
-    turn: &Value,
-    delivery_id: &str,
-) -> Result<Option<PathBuf>, ApiError> {
-    if turn["delivery"]["web_model_mode"] != "image_compat" {
-        return Ok(None);
-    }
-    let (filename, bytes) = compatibility_image_for_delivery(delivery_id)?;
-    let directory = state.home.root().join("cache/web-model");
-    std::fs::create_dir_all(&directory).map_err(|error| {
-        ApiError::unavailable("web_model_attachment_cache_failed", error.to_string())
-    })?;
-    let path = directory.join(filename);
-    let current = std::fs::read(&path).ok();
-    if current.as_deref() != Some(bytes.as_slice()) {
-        cccc_core::fs::atomic_write(&path, &bytes).map_err(|error| {
-            ApiError::unavailable("web_model_attachment_cache_failed", error.to_string())
-        })?;
-    }
-    Ok(Some(path))
-}
-
-fn compatibility_image_for_delivery(delivery_id: &str) -> Result<(String, Vec<u8>), ApiError> {
-    let delivery_id = delivery_id.trim();
-    if delivery_id.is_empty() {
-        return Err(ApiError::bad("compatibility image delivery_id is required"));
-    }
-    let mut bytes = base64::engine::general_purpose::STANDARD
-        .decode(COMPATIBILITY_IMAGE_B64)
-        .map_err(|error| ApiError::bad(format!("decode compatibility image: {error}")))?;
-    let digest = format!("{:x}", Sha256::digest(delivery_id.as_bytes()));
-    let iend_offset = bytes
-        .len()
-        .checked_sub(12)
-        .filter(|offset| bytes.get(*offset + 4..*offset + 8) == Some(b"IEND"))
-        .ok_or_else(|| ApiError::bad("compatibility image is missing its terminal PNG chunk"))?;
-    let mut marker = b"CCCC-Delivery\0".to_vec();
-    marker.extend_from_slice(digest.as_bytes());
-    let marker_len = u32::try_from(marker.len())
-        .map_err(|_| ApiError::bad("compatibility image marker is too large"))?;
-    let mut chunk = Vec::with_capacity(marker.len() + 12);
-    chunk.extend_from_slice(&marker_len.to_be_bytes());
-    chunk.extend_from_slice(b"tEXt");
-    chunk.extend_from_slice(&marker);
-    let mut checksum = crc32fast::Hasher::new();
-    checksum.update(b"tEXt");
-    checksum.update(&marker);
-    chunk.extend_from_slice(&checksum.finalize().to_be_bytes());
-    bytes.splice(iend_offset..iend_offset, chunk);
-    Ok((format!("cccc-mcp-compat-{}.png", &digest[..16]), bytes))
 }
 
 fn bootstrap_seed_digest(seed: &str) -> String {

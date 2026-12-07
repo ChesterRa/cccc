@@ -94,8 +94,7 @@
     [data-browser-view-switch],
     [data-statusbar-items],
     [data-presentation-preview-mode],
-    [data-presentation-slot-switch],
-    [data-web-model-delivery]
+    [data-presentation-slot-switch]
   ) {
   gap: 0;
   padding: 0;
@@ -110,8 +109,7 @@
     [data-browser-view-switch] > button,
     [data-statusbar-items] > button,
     [data-presentation-preview-mode] > button,
-    [data-presentation-slot-switch] > button,
-    [data-web-model-delivery] > label > input + span
+    [data-presentation-slot-switch] > button
   ) {
   border: 1px solid var(--lcd-ink);
   color: var(--lcd-ink);
@@ -126,8 +124,7 @@
     [data-browser-view-switch] > button + button,
     [data-statusbar-items] > button + button,
     [data-presentation-preview-mode] > button + button,
-    [data-presentation-slot-switch] > button + button,
-    [data-web-model-delivery] > label + label
+    [data-presentation-slot-switch] > button + button
   ) {
   margin-left: -1px;
 }
@@ -150,8 +147,7 @@
     [data-browser-view-switch] > button[aria-pressed="true"],
     [data-statusbar-items] > button[aria-pressed="true"],
     [data-presentation-preview-mode] > button[aria-pressed="true"],
-    [data-presentation-slot-switch] > button[aria-pressed="true"],
-    [data-web-model-delivery] > label > input:checked + span
+    [data-presentation-slot-switch] > button[aria-pressed="true"]
   ) {
   background: var(--lcd-sel-bg);
   color: var(--lcd-sel-fg);
@@ -167,30 +163,6 @@
   box-shadow: inset 1px 0 0 var(--lcd-sel-fg);
 }
 
-/* A Web Model's delivery choice hides a radio in each label, and the label's visible span is
-   the key: the switch drops its own frame, and a reversed key's experimental tag reverses
-   with it. Its fieldset disables the radios, so the hover list asks the radio, inside
-   :where() to leave the shared rule's specificity as it was. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-web-model-delivery] {
-  border-width: 0;
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-web-model-delivery] > label > input + span {
-  border-radius: 0;
-  box-shadow: none;
-}
-
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  [data-web-model-delivery]
-  > label
-  > input:checked
-  + span
-  * {
-  border-color: currentColor;
-  color: inherit;
-}
-
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
   :is(
@@ -198,8 +170,7 @@
     [data-browser-view-switch] > button[aria-pressed="false"],
     [data-statusbar-items] > button[aria-pressed="false"],
     [data-presentation-preview-mode] > button[aria-pressed="false"],
-    [data-presentation-slot-switch] > button[aria-pressed="false"],
-    [data-web-model-delivery] > label > input:not(:checked):where(:not(:disabled)) + span
+    [data-presentation-slot-switch] > button[aria-pressed="false"]
   ):hover:not(:disabled) {
   background: var(--lcd-sel-soft);
 }

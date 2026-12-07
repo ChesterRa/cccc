@@ -946,7 +946,6 @@ dependencies = [
  "cccc-pair-sherpa-onnx",
  "chromiumoxide",
  "chrono",
- "crc32fast",
  "dingtalk-stream",
  "ed25519-dalek 2.2.0",
  "flate2",

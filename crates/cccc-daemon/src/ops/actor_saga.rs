@@ -9,7 +9,6 @@ pub(super) struct RemovedActorSnapshot {
     pub(super) actor: Actor,
     pub(super) index: usize,
     pub(super) web_model_target: Option<Value>,
-    pub(super) web_model_delivery_preference: Option<Value>,
     pub(super) runtime_state: Option<Value>,
     pub(super) connector_entries: Vec<Value>,
     pub(super) secrets: BTreeMap<String, String>,
@@ -50,7 +49,6 @@ pub(super) fn restore_removed(
         actor,
         index,
         web_model_target,
-        web_model_delivery_preference,
         runtime_state,
         connector_entries,
         secrets,
@@ -73,15 +71,6 @@ pub(super) fn restore_removed(
                     .as_object_mut()
                     .ok_or_else(|| std::io::Error::other("invalid web model target store"))?;
                 targets.insert(actor_id.clone(), target);
-            }
-            if let Some(preference) = web_model_delivery_preference {
-                let preferences = group
-                    .extra
-                    .entry("web_model_delivery_preferences")
-                    .or_insert_with(|| Value::Object(Default::default()))
-                    .as_object_mut()
-                    .ok_or_else(|| std::io::Error::other("invalid web model preference store"))?;
-                preferences.insert(actor_id.clone(), preference);
             }
             if let Some(state) = runtime_state {
                 let states = group
@@ -175,11 +164,6 @@ mod tests {
             "kind":"existing_chat",
             "url":"https://chatgpt.com/c/restore-me"
         });
-        let preference = serde_json::json!({
-            "mode":"image_compat",
-            "updated_at":"2026-08-11T00:00:00Z",
-            "updated_by":"user"
-        });
         let runtime_state = serde_json::json!({
             "status":"working",
             "task_id":"restore-task"
@@ -216,7 +200,6 @@ mod tests {
                 actor,
                 index: 0,
                 web_model_target: Some(target.clone()),
-                web_model_delivery_preference: Some(preference.clone()),
                 runtime_state: Some(runtime_state.clone()),
                 connector_entries: retired,
                 secrets: secrets.clone(),
@@ -234,10 +217,6 @@ mod tests {
         assert_eq!(
             store.load(&group_id).expect("group").extra["web_model_browser_targets"]["peer"],
             target
-        );
-        assert_eq!(
-            store.load(&group_id).expect("group").extra["web_model_delivery_preferences"]["peer"],
-            preference
         );
         assert_eq!(
             store.load(&group_id).expect("group").extra["runtime_states"]["peer"],

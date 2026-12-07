@@ -16,7 +16,6 @@ use std::sync::{Mutex, OnceLock};
 use crate::dispatch::{OpError, OpResult, first_non_blank_arg, object, required_arg, string_arg};
 
 const KEY: &str = "runtime_states";
-const DELIVERY_PREFERENCES_KEY: &str = "web_model_delivery_preferences";
 const MAX_TURN_EVENTS: usize = 20;
 
 type TurnNoticeKey = (PathBuf, String, String);
@@ -88,10 +87,6 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         "headless_control_state" => Operation::new(Read, control_state),
         "headless_control" => Operation::new(Write, control),
         "headless_set_status" => Operation::new(Write, headless_set_status),
-        "web_model_delivery_preferences_get" => Operation::new(Read, delivery_preferences_get),
-        "web_model_delivery_preferences_update" => {
-            Operation::new(Write, delivery_preferences_update)
-        }
         "runtime_wait_next_turn" => Operation::new(Write, wait_next_turn),
         "web_model_runtime_recover_turn" => Operation::new(Read, recover_turn),
         "web_model_browser_delivery_record" => Operation::new(Write, record_browser_delivery),
@@ -161,23 +156,6 @@ fn control(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }
 }
 
-fn delivery_preference(group: &GroupDoc, actor_id: &str) -> Value {
-    let stored = group
-        .extra
-        .get(DELIVERY_PREFERENCES_KEY)
-        .and_then(|preferences| preferences.get(actor_id));
-    let mode = stored
-        .and_then(|preference| preference.get("mode"))
-        .and_then(Value::as_str)
-        .filter(|mode| matches!(*mode, "standard" | "image_compat"))
-        .unwrap_or("standard");
-    json!({
-        "mode":mode,
-        "updated_at":stored.and_then(|value| value["updated_at"].as_str()).unwrap_or(""),
-        "updated_by":stored.and_then(|value| value["updated_by"].as_str()).unwrap_or("")
-    })
-}
-
 fn require_web_model_actor<'a>(
     group: &'a GroupDoc,
     actor_id: &str,
@@ -190,77 +168,6 @@ fn require_web_model_actor<'a>(
         ));
     }
     Ok(actor)
-}
-
-fn delivery_preferences_get(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    let (group, actor_id) = group_actor(home, request)?;
-    if !require_web_model_actor(&group, &actor_id)?
-        .runtime
-        .is_browser_web_model()
-    {
-        return Err(OpError::new(
-            "invalid_actor_runtime",
-            "Delivery preferences apply to ChatGPT browser Actors only",
-        ));
-    }
-    object(json!({
-        "group_id":group.group_id,
-        "actor_id":actor_id,
-        "preference":delivery_preference(&group, &actor_id)
-    }))
-}
-
-fn delivery_preferences_update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    let (group, actor_id) = group_actor(home, request)?;
-    if !require_web_model_actor(&group, &actor_id)?
-        .runtime
-        .is_browser_web_model()
-    {
-        return Err(OpError::new(
-            "invalid_actor_runtime",
-            "Delivery preferences apply to ChatGPT browser Actors only",
-        ));
-    }
-    let by = string_arg(request, "by").unwrap_or_default();
-    if by != "user" {
-        return Err(OpError::new(
-            "permission_denied",
-            "web-model delivery preferences are user-controlled",
-        ));
-    }
-    let mode = required_arg(request, "mode")?.to_ascii_lowercase();
-    if !matches!(mode.as_str(), "standard" | "image_compat") {
-        return Err(OpError::new(
-            "invalid_web_model_delivery_mode",
-            "mode must be standard or image_compat",
-        ));
-    }
-    if mode == "image_compat"
-        && actor(&group, &actor_id)?.runtime != cccc_contracts::ActorRuntime::WebModel
-    {
-        return Err(OpError::new(
-            "invalid_web_model_delivery_mode",
-            "Image compatibility is only available for ChatGPT",
-        ));
-    }
-    let preference = json!({"mode":mode,"updated_at":utc_now(),"updated_by":by});
-    let store = GroupStore::new(home.clone()).map_err(OpError::io)?;
-    integration_state::group_update(&store, &group.group_id, DELIVERY_PREFERENCES_KEY, |value| {
-        if !value.is_object() {
-            *value = json!({});
-        }
-        value
-            .as_object_mut()
-            .expect("preference map initialized")
-            .insert(actor_id.clone(), preference.clone());
-        Ok(())
-    })
-    .map_err(OpError::io)?;
-    object(json!({
-        "group_id":group.group_id,
-        "actor_id":actor_id,
-        "preference":preference
-    }))
 }
 
 fn headless_status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
@@ -515,7 +422,6 @@ pub(super) fn wait_next_turn(home: &HomeLayout, request: &DaemonRequest) -> OpRe
         coalesced_text.push_str("\n\n");
         coalesced_text.push_str(&notice.delivery_line());
     }
-    let web_model_mode = delivery_preference(&group, &actor_id)["mode"].clone();
     let turn = json!({
         "turn_id":turn_id,
         "group_id":group.group_id,
@@ -527,7 +433,7 @@ pub(super) fn wait_next_turn(home: &HomeLayout, request: &DaemonRequest) -> OpRe
         "messages":messages,
         "coalesced_text":coalesced_text,
         "system_prompt":super::actor_runtime::session_prompt(home, &group, actor),
-        "delivery":{"mode":"runtime_delivery","transport":transport,"max_events":limit,"web_model_mode":web_model_mode},
+        "delivery":{"mode":"runtime_delivery","transport":transport,"max_events":limit},
         "instructions":"Process this coalesced CCCC turn and call cccc_runtime_complete_turn when finished."
     });
     set_runtime_status(
@@ -665,7 +571,6 @@ fn recover_turn(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .collect::<Vec<_>>();
     let recovered_turn_id = turn_id(&group.group_id, &actor_id, &ordered_ids);
     let coalesced = coalesced_text(home, &group, &messages, &actor_id);
-    let web_model_mode = delivery_preference(&group, &actor_id)["mode"].clone();
     let turn = json!({
         "turn_id":recovered_turn_id,
         "group_id":group.group_id,
@@ -677,7 +582,7 @@ fn recover_turn(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         "messages":messages,
         "coalesced_text":coalesced,
         "system_prompt":super::actor_runtime::session_prompt(home, &group, actor),
-        "delivery":{"mode":"recovery_no_delivery_mutation","web_model_mode":web_model_mode}
+        "delivery":{"mode":"recovery_no_delivery_mutation"}
     });
     object(json!({"status":"recovered","turn":turn}))
 }

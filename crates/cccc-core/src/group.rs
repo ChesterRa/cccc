@@ -10,6 +10,8 @@ use crate::fs::{read_yaml, with_exclusive_lock, write_yaml, write_yaml_committed
 use crate::home::HomeLayout;
 use crate::registry::{GroupMeta, Registry};
 
+const RETIRED_WEB_MODEL_DELIVERY_PREFERENCES: &str = "web_model_delivery_preferences";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Scope {
     pub scope_key: String,
@@ -137,6 +139,7 @@ impl GroupStore {
 
     pub fn load(&self, group_id: &str) -> io::Result<GroupDoc> {
         let mut group: GroupDoc = read_yaml(&self.group_dir(group_id)?.join("group.yaml"))?;
+        group.extra.remove(RETIRED_WEB_MODEL_DELIVERY_PREFERENCES);
         for actor in &mut group.actors {
             actor.normalize_runtime_constraints();
         }
@@ -156,6 +159,7 @@ impl GroupStore {
 
     fn save_unlocked_doc(&self, group: &GroupDoc) -> io::Result<GroupDoc> {
         let mut stored = group.clone();
+        stored.extra.remove(RETIRED_WEB_MODEL_DELIVERY_PREFERENCES);
         stored.updated_at = utc_now();
         write_yaml_committed(
             &self.group_dir(&stored.group_id)?.join("group.yaml"),
@@ -336,6 +340,7 @@ impl GroupStore {
         for child in ["context", "scopes", "state", "state/blobs", "state/ledger"] {
             fs::create_dir_all(stage.path().join(child))?;
         }
+        group.extra.remove(RETIRED_WEB_MODEL_DELIVERY_PREFERENCES);
         group.generation = Uuid::new_v4().to_string();
         group.updated_at = utc_now();
         fs::OpenOptions::new()

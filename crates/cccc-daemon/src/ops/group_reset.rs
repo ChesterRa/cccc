@@ -248,7 +248,6 @@ mod tests {
                     "im",
                     "im_bridge",
                     "group_bridge",
-                    "web_model_delivery_preferences",
                 ] {
                     group.extra.insert(key.into(), json!({"drop":true}));
                 }

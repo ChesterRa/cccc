@@ -1302,11 +1302,7 @@ fn startup_retires_obsolete_actor_resources_and_keeps_sources_and_other_actors()
             let mut peer = cccc_contracts::Actor::new("peer");
             peer.enabled = false;
             group.actors.push(peer);
-            for key in [
-                "runtime_states",
-                "web_model_browser_targets",
-                "web_model_delivery_preferences",
-            ] {
+            for key in ["runtime_states", "web_model_browser_targets"] {
                 group.extra.insert(
                     key.into(),
                     json!({"voice-secretary":{"fixture":"retire"},"peer":{"fixture":"keep"}}),
@@ -1371,11 +1367,7 @@ fn startup_retires_obsolete_actor_resources_and_keeps_sources_and_other_actors()
     let group = groups.load(&fixture.group).expect("group");
     assert_eq!(group.actors.len(), 1);
     assert_eq!(group.actors[0].id, "peer");
-    for key in [
-        "runtime_states",
-        "web_model_browser_targets",
-        "web_model_delivery_preferences",
-    ] {
+    for key in ["runtime_states", "web_model_browser_targets"] {
         assert!(group.extra[key].get("voice-secretary").is_none());
         assert_eq!(group.extra[key]["peer"], json!({"fixture":"keep"}));
     }

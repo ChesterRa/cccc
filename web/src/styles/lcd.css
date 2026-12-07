@@ -3014,13 +3014,6 @@
   color: var(--lcd-dim);
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-web-model-delivery] input:focus-visible + span {
-  outline: 1px dashed var(--lcd-ink);
-  outline-offset: 2px;
-  --tw-ring-shadow: 0 0 #0000;
-  --tw-ring-offset-shadow: 0 0 #0000;
-}
-
 /* The projected browser's page keeps its own colours. Around it, and in the placeholder
    shown before it arrives, is the screen ground; an error laid over the page keeps a
    solid ground so it stays legible. */

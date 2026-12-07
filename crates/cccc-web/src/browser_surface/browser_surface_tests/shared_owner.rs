@@ -272,8 +272,8 @@ async fn shared_windows_submit_independent_batches_while_viewers_capture() {
         let b =
             format!("[cccc] Browser batch webdelivery:B:{index} events=b{index} actor=B\n{body}");
         let (a_result, b_result, a_frame, b_frame) = tokio::join!(
-            manager.submit_prompt_with_attachment(keys[0], &url, &a, None, "a", None),
-            manager.submit_prompt_with_attachment(keys[1], &url, &b, None, "b", None),
+            manager.submit_delivery_prompt(keys[0], &url, &a, None),
+            manager.submit_delivery_prompt(keys[1], &url, &b, None),
             manager.frame(keys[0]),
             manager.frame(keys[1])
         );
