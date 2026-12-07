@@ -23,8 +23,27 @@ import {
 import { terminalPageLayout } from "./groupWorkLayout";
 import { useRetainedRuntimeActors, type RuntimeActorRenderer } from "./useRetainedRuntimeActors";
 import { isRuntimeUnobservable } from "../../utils/terminalWorkingState";
+import {
+  getTerminalProgramReport,
+  isUnmanagedTerminalRunning,
+} from "../../utils/terminalProgramStatus";
 export type { RuntimeActorView, RuntimeActorRenderer } from "./useRetainedRuntimeActors";
 const NOOP = () => {};
+
+function needsAttention(actor: Actor): boolean {
+  // A running terminal that CCCC cannot observe reports "waiting" as a fallback, not as a
+  // request; only the terminal program's own report can say that it waits for the user.
+  if (isUnmanagedTerminalRunning(actor)) {
+    const state = getTerminalProgramReport(actor)?.state;
+    return state === "blocked" || state === "error";
+  }
+  return (
+    actor.effective_working_state === "waiting" ||
+    actor.effective_working_state === "stuck" ||
+    actor.effective_working_state === "error" ||
+    isRuntimeUnobservable(actor)
+  );
+}
 
 type Props = {
   groupId: string;
@@ -170,14 +189,7 @@ export function GroupWorkArea({
     setPage(groupId, Math.floor(index / pageSize));
     focusActor(actorId);
   };
-  const otherAttention = actors.filter(
-    (actor) =>
-      !pageIds.has(actor.id) &&
-      (actor.effective_working_state === "waiting" ||
-        actor.effective_working_state === "stuck" ||
-        actor.effective_working_state === "error" ||
-        isRuntimeUnobservable(actor)),
-  );
+  const otherAttention = actors.filter((actor) => !pageIds.has(actor.id) && needsAttention(actor));
   const controlClass =
     "inline-flex h-8 shrink-0 items-center justify-center rounded-md hover:bg-[var(--glass-tab-bg)] disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-text-secondary)]";
   const buttonClass = `${controlClass} px-2`;

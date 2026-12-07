@@ -3,6 +3,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { GroupWorkArea, type RuntimeActorView } from "./GroupWorkArea";
+import type { Actor } from "../../types";
 import { terminalPageLayout } from "./groupWorkLayout";
 import { useUIStore } from "../../stores/useUIStore";
 import {
@@ -51,6 +52,7 @@ function Fixture({
   covered = false,
   errorActorId = "",
   webActorId = "",
+  overrides = {} as Record<string, Partial<Actor>>,
 }) {
   const [active, setActive] = useState("chat");
   return (
@@ -63,7 +65,7 @@ function Fixture({
             ? { ...actor, effective_working_state: "error" }
             : actor.id === webActorId
               ? { ...actor, runtime: "web_model", runner: "headless" }
-              : actor,
+              : { ...actor, ...overrides[actor.id] },
         )}
       availableGroupIds={["g1", "g2"]}
       activeActorId={active === "chat" ? undefined : active}
@@ -91,6 +93,7 @@ async function render(
     covered?: boolean;
     errorActorId?: string;
     webActorId?: string;
+    overrides?: Record<string, Partial<Actor>>;
   } = {},
 ) {
   await act(async () => {
@@ -172,6 +175,48 @@ describe("Group work area", () => {
     expect(controlsHost.querySelector('[aria-label="workView.otherAttention"]')).not.toBeNull();
     await render();
     expect(controlsHost.querySelector('[aria-label="workView.otherAttention"]')).toBeNull();
+  });
+  it("flags an off-page terminal CCCC cannot observe only when its own report asks for the user", async () => {
+    const terminal = (state?: "idle" | "blocked"): Partial<Actor> => ({
+      running: true,
+      effective_working_state: "waiting",
+      effective_working_reason: "pty_running_state_unknown",
+      ...(state
+        ? {
+            terminal_program_status: {
+              session_started_at: "2026-12-07T00:00:00Z",
+              revision: 1,
+              state,
+              waiting_for: state === "blocked" ? "permission" : null,
+            },
+          }
+        : {}),
+    });
+    const attention = () =>
+      controlsHost.querySelector<HTMLButtonElement>('[aria-label="workView.otherAttention"]');
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({ overrides: { "actor-6": terminal(), "actor-7": terminal("idle") } });
+    expect(attention()).toBeNull();
+
+    await render({ overrides: { "actor-6": terminal(), "actor-7": terminal("blocked") } });
+    await act(async () => attention()!.click());
+    expect(useUIStore.getState().chatSessions.g1.terminalPage).toBe(1);
+    expect(host.querySelector('[data-terminal="actor-7"][data-visible="true"]')).not.toBeNull();
+
+    // A managed session waiting on the user (an ACP permission request) still counts.
+    await click('[aria-label="workView.previous"]');
+    await render({
+      overrides: {
+        "actor-6": terminal(),
+        "actor-8": {
+          running: true,
+          runner: "headless",
+          effective_working_state: "waiting",
+          effective_working_reason: "provider_headless_session",
+        },
+      },
+    });
+    expect(attention()).not.toBeNull();
   });
   it("paginates by the panes that fit and keeps each group's view and page through switching", async () => {
     await render();
