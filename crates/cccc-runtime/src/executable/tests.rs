@@ -1,5 +1,7 @@
 use super::windows::{runs_cmd_in_prefixed_directory, wrap_resolved_command};
-use super::{prepare_pty_command_for, resolve_executable, resolve_in_environment};
+use super::{
+    normalize_pty_launch_path, prepare_pty_command_for, resolve_executable, resolve_in_environment,
+};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -101,6 +103,38 @@ fn launch_lookup_uses_relative_windows_path_and_pathext_from_the_member() {
         resolve_in_environment("actor", &env, true, Some(&workspace)),
         Some(crate::compatible_path(&absolute_bin).join("actor.cmd"))
     );
+}
+
+#[test]
+fn pty_path_normalization_keeps_the_effective_windows_override() {
+    let unrelated = BTreeMap::from([("COMSPEC".into(), "member-shell".into())]);
+    for (upper, mixed, effective) in [
+        (None, None, None),
+        (Some("member-bin"), None, Some("member-bin")),
+        (None, Some("member-bin"), Some("member-bin")),
+        (Some("other-bin"), Some("member-bin"), Some("member-bin")),
+        (Some("other-bin"), Some(""), Some("")),
+    ] {
+        let mut env = unrelated.clone();
+        if let Some(path) = upper {
+            env.insert("PATH".into(), path.into());
+        }
+        if let Some(path) = mixed {
+            env.insert("Path".into(), path.into());
+        }
+
+        let original = env.clone();
+        normalize_pty_launch_path(&mut env, false);
+        assert_eq!(env, original, "case-sensitive environment");
+
+        normalize_pty_launch_path(&mut env, true);
+        assert_eq!(
+            env.remove("PATH").as_deref(),
+            effective,
+            "{upper:?} {mixed:?}"
+        );
+        assert_eq!(env, unrelated);
+    }
 }
 
 #[test]

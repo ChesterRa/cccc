@@ -159,6 +159,18 @@ fn environment_value<'a>(
     }
 }
 
+/// Make the effective PATH explicit before prepending to it for a Windows PTY.
+pub fn normalize_pty_launch_path(env: &mut BTreeMap<String, String>, case_insensitive: bool) {
+    if !case_insensitive {
+        return;
+    }
+    let Some(path) = environment_value(env, "PATH", case_insensitive).map(str::to_owned) else {
+        return;
+    };
+    env.retain(|key, _| !key.eq_ignore_ascii_case("PATH"));
+    env.insert("PATH".into(), path);
+}
+
 fn resolve_executable(
     command: &str,
     path_override: Option<&str>,

@@ -348,6 +348,7 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
     let preferred = command.first().and_then(|program| {
         cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, &cwd)
     });
+    cccc_runtime::normalize_pty_launch_path(&mut env, cfg!(windows));
     let cccc = super::codex_mcp::configure_actor_cli(home, &mut env).map_err(OpError::io)?;
     if let Some(program) = command.first_mut() {
         let executable = preferred.or_else(|| {

@@ -68,8 +68,8 @@ pub use command_session::CommandSession;
 #[cfg(target_os = "linux")]
 pub use executable::resolve_launch_executable_in_directory;
 pub use executable::{
-    prepare_pty_command, resolve_command_executable, resolve_executable_in_environment,
-    resolve_executable_in_path, resolve_launch_executable,
+    normalize_pty_launch_path, prepare_pty_command, resolve_command_executable,
+    resolve_executable_in_environment, resolve_executable_in_path, resolve_launch_executable,
 };
 pub use history_access::{
     active_history_replay, active_history_since, bracketed_paste_enabled, clear, history,
