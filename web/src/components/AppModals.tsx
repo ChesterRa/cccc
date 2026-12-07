@@ -90,7 +90,7 @@ interface AppModalsProps {
   onStartReply: (ev: LedgerEvent) => void;
   onThemeChange: (theme: Theme) => void;
   onTextScaleChange: (scale: TextScale) => void;
-  onDeleteGroup: (groupId: string) => Promise<void>;
+  onDeleteGroup: (groupId: string, afterConfirm?: () => void) => Promise<void>;
   fetchContext: ContextModalFetch;
   canManageGroups: boolean;
   /** This viewer may read the CCCC host: a confirmed administrator of the private Web. */
@@ -1117,7 +1117,8 @@ export function AppModals({
     }
   };
 
-  const handleDeleteGroup = () => onDeleteGroup(selectedGroupId);
+  // The editor closes only once the deletion is confirmed; cancelling keeps its unsaved edits.
+  const handleDeleteGroup = () => onDeleteGroup(selectedGroupId, () => closeModal("groupEdit"));
 
   const handleResetGroup = async () => {
     if (!selectedGroupId) return;

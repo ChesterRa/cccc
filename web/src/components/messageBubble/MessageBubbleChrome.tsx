@@ -3,7 +3,10 @@ import type { ChatMessageData, LedgerEvent } from "../../types";
 import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
 import { classNames } from "../../utils/classNames";
 import { CHET_WAIT_EXPIRED_REASON, deliveryReasonText } from "../../utils/deliveryReasonText";
-import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
+import {
+  webModelDeliveryDetailText,
+  type WebModelDeliveryStatus,
+} from "../../utils/webModelDeliveryStatus";
 import { WebModelDeliveryRecovery } from "../webModel/WebModelDeliveryRecovery";
 
 // A framed label in the status tone: no fill, no rounding.
@@ -105,7 +108,10 @@ export function MessageFooter({
   const deliveryLabel = webModelDeliveryStatus
     ? t(`webModelDelivery.${webModelDeliveryStatus.state}`)
     : "";
-  const deliveryDetail = String(webModelDeliveryStatus?.detail || "").trim();
+  const deliveryDetail = webModelDeliveryDetailText(
+    t,
+    String(webModelDeliveryStatus?.detail || ""),
+  );
   // Tones, not palette colours: the waiting colour is kept for what waits on the user.
   const deliveryTone =
     webModelDeliveryStatus?.state === "failed"

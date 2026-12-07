@@ -52,6 +52,46 @@ describe("message chrome", () => {
     },
   );
 
+  // A bare evidence code, all a Group visitor or an exhibit gets, reads as its sentence on hover;
+  // a diagnostic stays as recorded.
+  it.each([
+    ["composer_occupied", "chat:webModelDelivery.evidence.composer_occupied"],
+    [
+      "The conversation has a different unsent draft.",
+      "The conversation has a different unsent draft.",
+    ],
+    ["composer_occupied: draft seen", "composer_occupied: draft seen"],
+  ])("shows the delivery detail %j as %j on hover", (detail, title) => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(
+      <MessageBubble
+        event={{ id: "e", kind: "chat.message", by: "user", data: { text: "hello" } }}
+        actorById={new Map()}
+        actors={[]}
+        displayNameMap={new Map()}
+        agentState={null}
+        taskById={new Map()}
+        isDark={false}
+        readOnly
+        groupId="g"
+        groupLabelById={{}}
+        onReply={vi.fn()}
+        onShowRecipients={vi.fn()}
+        webModelDeliveryStatus={{
+          state: "ambiguous",
+          actorId: "worker",
+          deliveryId: "delivery",
+          updatedAt: "",
+          detail,
+        }}
+      />,
+    );
+    const label = [...host.querySelectorAll("[data-status-tone]")].find(
+      (element) => element.textContent === "webModelDelivery.ambiguous",
+    );
+    expect(label?.getAttribute("title")).toBe(title);
+  });
+
   it("keeps attachments with the message's text, before the sender's insight", () => {
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(

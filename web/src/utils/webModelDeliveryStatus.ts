@@ -28,6 +28,35 @@ export type WebModelDeliveryStatus = {
   recoveryClosed?: boolean;
 };
 
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+// The browser evidence codes CCCC recognizes (`browser_submission_code` in cccc-core). Group
+// visitors and exhibits see one of these in place of the diagnostics.
+export const WEB_MODEL_DELIVERY_EVIDENCE_CODES: ReadonlySet<string> = new Set([
+  "composer_occupied",
+  "message_echo",
+  "conversation_url_changed",
+  "composer_cleared",
+  "generation_started",
+  "staged_draft_changed",
+  "deferred_retry_budget_exhausted",
+  "interrupted_dispatch",
+  "interrupted_browser_turn",
+  "browser_error_after_dispatch_fence",
+  "submit_unverified",
+  "click_dispatch_unknown",
+  "running_without_echo",
+]);
+
+/** Hover text for a delivery status: a recognized evidence code reads as its sentence, and any
+ *  other detail stays as recorded. */
+export function webModelDeliveryDetailText(t: Translate, detail: string): string {
+  const text = detail.trim();
+  return WEB_MODEL_DELIVERY_EVIDENCE_CODES.has(text)
+    ? t(`chat:webModelDelivery.evidence.${text}`)
+    : text;
+}
+
 export const WEB_MODEL_DELIVERY_APP_PERMISSION_HINT_MAX_AGE_MS = 30 * 60 * 1000;
 
 export function webModelDeliveryNeedsAppPermissionHint(

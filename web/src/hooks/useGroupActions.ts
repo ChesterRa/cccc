@@ -8,9 +8,13 @@ import { getCachedGroupActors } from "../stores/groupStoreCore";
 import { formatDaemonError } from "../utils/daemonErrorText";
 import { noticeGroupStart } from "./runtimeSessionReplacedNotice";
 
+type Action = GroupControl | "delete";
+
 export function useGroupActions() {
   const pending = useRef(false);
-  const run = useCallback(async (groupId: string, control: GroupControl | "delete") => {
+  // `afterConfirm` runs only once the action will go ahead, so a dialog that asked for it can stay
+  // open, with its edits, when the user cancels the confirmation.
+  const run = useCallback(async (groupId: string, control: Action, afterConfirm?: () => void) => {
     const gid = groupId.trim();
     if (!gid || pending.current) return;
     const store = useGroupStore.getState();
@@ -20,6 +24,7 @@ export function useGroupActions() {
       !window.confirm(i18n.t("actors:deleteGroupConfirm", { name: title }))
     )
       return;
+    afterConfirm?.();
     pending.current = true;
     const { setBusy, showError } = useUIStore.getState();
     const busyKey = `group-${control === "launch" ? "start" : control}`;
@@ -81,6 +86,9 @@ export function useGroupActions() {
     () => run(useGroupStore.getState().selectedGroupId, "launch"),
     [run],
   );
-  const handleDeleteGroup = useCallback((groupId: string) => run(groupId, "delete"), [run]);
+  const handleDeleteGroup = useCallback(
+    (groupId: string, afterConfirm?: () => void) => run(groupId, "delete", afterConfirm),
+    [run],
+  );
   return { handleStartGroup, handleGroupControl, handleDeleteGroup };
 }

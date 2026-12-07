@@ -1764,6 +1764,10 @@ shows that zone, and editing it keeps the zone. A schedule the daily, weekly and
 monthly patterns cannot express shows as written; it stays as it is until you pick one
 of those patterns.
 
+An enabled reminder is sent when it is due, whether or not its recipients have anything
+waiting. CCCC already notifies a running agent about waiting Mail and unanswered reply
+requests; see [Built-in Delivery Notices](/reference/features#built-in-delivery-notices).
+
 **Run now** sends a reminder rule's notification once, without waiting for its
 schedule. It runs the saved rule, so save your changes first; it also works on a rule
 that is off. It does not count toward the maximum number of runs and does not change

@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import i18n, { i18nReady } from "../i18n";
 import type { LedgerEvent } from "../types";
 import { isBrowserWebModelRuntime } from "../types";
 import {
@@ -6,8 +7,35 @@ import {
   chatWebModelDeliveryStatuses,
   latestWebModelDeliveryStatusNeedingAppPermissionHint,
   newerWebModelDeliveryStatus,
+  WEB_MODEL_DELIVERY_EVIDENCE_CODES,
+  webModelDeliveryDetailText,
   type WebModelDeliveryStatus,
 } from "./webModelDeliveryStatus";
+
+// A Group visitor or an exhibit gets only the evidence code, so each one needs a sentence.
+it.each(["en", "zh", "ja"])("explains every recognized evidence code in %s", async (lng) => {
+  await i18nReady;
+  try {
+    await i18n.changeLanguage(lng);
+    await i18n.loadNamespaces("chat");
+    const t = i18n.getFixedT(lng);
+    const sentences = new Set<string>();
+    for (const code of WEB_MODEL_DELIVERY_EVIDENCE_CODES) {
+      const text = webModelDeliveryDetailText(t, ` ${code} `);
+      expect(text, code).not.toContain(code);
+      expect(text, code).not.toBe("");
+      sentences.add(text);
+    }
+    expect(sentences.size).toBe(WEB_MODEL_DELIVERY_EVIDENCE_CODES.size);
+    // Diagnostic text is never parsed for a code.
+    expect(webModelDeliveryDetailText(t, "composer_occupied: draft seen")).toBe(
+      "composer_occupied: draft seen",
+    );
+    expect(webModelDeliveryDetailText(t, "")).toBe("");
+  } finally {
+    await i18n.changeLanguage("en");
+  }
+});
 
 it("keeps browser recovery and permission notices on current browser Actors", () => {
   const events = ["chatgpt", "grok", "removed"].map((actor) => ({

@@ -135,10 +135,7 @@ export function GroupEditModal({
                       type="button"
                       variant="destructive"
                       className="w-full sm:w-auto transition-all ease-spring duration-300"
-                      onClick={() => {
-                        onCancel();
-                        onDelete();
-                      }}
+                      onClick={onDelete}
                       disabled={busy === "group-delete"}
                     >
                       {t("groupEdit.deleteGroup")}

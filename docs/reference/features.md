@@ -417,6 +417,10 @@ templates. In a Group without a saved rules list, the built-in stand-up example 
 configured to remind the foreman at two-hour intervals to check collaboration and follow up on
 adopted improvements. Enabling it may wake an agent and use model credits.
 
+An enabled reminder is sent when it is due, whether or not its recipients have anything waiting.
+To reach an agent only while Mail or a reply request is waiting, rely on the built-in delivery
+notices below; they reach running agents only.
+
 A rule that references the built-in stand-up snippet uses its current text unless a custom
 override is present; the override takes precedence.
 
@@ -482,8 +486,9 @@ out, possibly to only some recipients.
 
 | Behavior | Config | Default | Description |
 |----------|--------|---------|-------------|
-| Mail notice | `delivery.mail_notice_after_seconds` | 1800s | One content-free Inbox reminder for a concrete pending Mail batch; no repeat or escalation |
+| Mail notice | `delivery.mail_notice_after_seconds` | 1800s | One content-free Inbox reminder for a concrete pending Mail batch; no escalation, and no repeat unless the repeat interval below is set |
 | Early Mail notice for idle agents | `delivery.mail_notice_idle_after_seconds` | 60s | New Mail to an idle managed agent that reports its working state is announced on arrival; Mail that arrived while it was busy is announced once it is idle and has waited this long, at the latest by the Mail notice delay. `0` turns early notices off |
+| Repeated Mail notice | `delivery.mail_notice_repeat_seconds` | 0 (off) | While Mail is still waiting and the previous notice was accepted or its delivery is uncertain, a new notice covering all waiting Mail can follow this many seconds after that notice was issued |
 | Reply notice | `delivery.reply_notice_after_seconds` | 900s | One content-free reminder after an accepted `request_reply` remains unanswered |
 
 Mail and reply notices are bounded delivery semantics, not periodic automation:

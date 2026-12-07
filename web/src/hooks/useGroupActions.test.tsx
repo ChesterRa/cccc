@@ -238,4 +238,30 @@ describe("Group run actions", () => {
       await i18n.changeLanguage("en");
     }
   });
+
+  it("closes the dialog that asked for a deletion only after the deletion is confirmed", async () => {
+    const confirm = vi.fn(() => false);
+    const afterConfirm = vi.fn();
+    vi.stubGlobal("confirm", confirm);
+    vi.mocked(api.deleteGroup).mockResolvedValue(
+      success("g2") as Awaited<ReturnType<typeof api.deleteGroup>>,
+    );
+    try {
+      await act(async () => result.handleDeleteGroup("g2", afterConfirm));
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(afterConfirm).not.toHaveBeenCalled();
+      expect(api.deleteGroup).not.toHaveBeenCalled();
+
+      confirm.mockReturnValue(true);
+      await act(async () => result.handleDeleteGroup("g2", afterConfirm));
+      expect(afterConfirm).toHaveBeenCalledOnce();
+      expect(api.deleteGroup).toHaveBeenCalledExactlyOnceWith("g2");
+      // The dialog closes when the deletion starts, not when the daemon answers.
+      expect(afterConfirm.mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(api.deleteGroup).mock.invocationCallOrder[0]!,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
