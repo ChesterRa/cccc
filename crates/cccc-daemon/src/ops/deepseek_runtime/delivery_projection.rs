@@ -1,5 +1,7 @@
 use super::RuntimeEntry;
 use super::delivery::TurnDelivery;
+use crate::ops::codex_voice_analyst::sanitize_diagnostic;
+use crate::ops::local_headless::HeadlessStatus;
 use crate::ops::runtime_delivery::DeliveryReason;
 use cccc_contracts::{Actor, Event};
 use cccc_core::{GroupDoc, HomeLayout};
@@ -86,7 +88,17 @@ pub(super) fn normalize_turn_error(error: Value, private_values: &[String]) -> (
             true,
         );
     }
-    (redact_private_values(error, private_values), false)
+    // Sanitize the original diagnostic in one pass. Replacing a private
+    // substring first could split a larger credential before it is matched.
+    let message = error
+        .get("message")
+        .and_then(Value::as_str)
+        .map(|message| sanitize_diagnostic(message, private_values));
+    let mut error = redact_private_values(error, private_values);
+    if let Some(message) = message {
+        error["message"] = json!(message);
+    }
+    (error, false)
 }
 
 fn redact_private_values(value: Value, private_values: &[String]) -> Value {
@@ -187,6 +199,53 @@ pub(super) fn persist_message_completed(projection: &TurnProjection<'_>) -> std:
     )
 }
 
+/// Project a terminal only when this attempt wrote it. An append failure
+/// invalidates the active observation without changing the delivery outcome.
+pub(super) fn append_terminal(
+    holder: &RuntimeEntry,
+    projection: &TurnProjection<'_>,
+    kind: &str,
+    data: Map<String, Value>,
+    dedupe_key: &str,
+) -> std::io::Result<()> {
+    let reason = data
+        .get("error")
+        .and_then(|error| error.get("message"))
+        .and_then(Value::as_str)
+        .filter(|message| !message.is_empty())
+        .map(str::to_owned);
+    let timestamp = crate::ops::local_headless::append_event_with_dedupe_timestamp(
+        projection.home,
+        &projection.group.group_id,
+        &projection.actor.id,
+        kind,
+        data,
+        Some(dedupe_key),
+    );
+    match timestamp {
+        Ok(Some(updated_at)) => holder.settle_turn_observation(
+            projection.turn_id,
+            Some(HeadlessStatus {
+                status: if kind == "headless.turn.failed" {
+                    "error".into()
+                } else {
+                    "idle".into()
+                },
+                task_id: None,
+                updated_at,
+                pid: None,
+                reason,
+            }),
+        ),
+        Ok(None) => {}
+        Err(error) => {
+            holder.settle_turn_observation(projection.turn_id, None);
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn persist_terminal(
     holder: &RuntimeEntry,
     supervisor: &mut DeepSeekSupervisor,
@@ -196,19 +255,19 @@ pub(super) fn persist_terminal(
     let stop_reason = cccc_runtime::deepseek_acp::terminal_stop_reason(frame);
     let cancelled = stop_reason == Some("cancelled");
     let failed = frame.get("error").is_some() || stop_reason != Some("end_turn");
-    let kind = if failed {
-        "headless.turn.failed"
+    let (kind, status) = if cancelled {
+        ("headless.turn.cancelled", "cancelled")
+    } else if failed {
+        ("headless.turn.failed", "failed")
     } else {
-        "headless.turn.completed"
+        ("headless.turn.completed", "completed")
     };
     if persist_message_completed(projection).is_err() {
+        holder.settle_turn_observation(projection.turn_id, None);
         return TurnDelivery::Incomplete;
     }
     let (error, manual_restart_required) = if cancelled {
-        (
-            json!({"message":"DeepSeek ACP turn was cancelled","code":"cancelled"}),
-            false,
-        )
+        (Value::Null, false)
     } else {
         normalize_turn_error(
             frame.get("error").cloned().unwrap_or(Value::Null),
@@ -224,14 +283,12 @@ pub(super) fn persist_terminal(
     let data = Map::from_iter([
         ("event_id".into(), json!(projection.event.id)),
         ("turn_id".into(), json!(projection.turn_id)),
+        ("stream_id".into(), json!(projection.stream_id)),
         ("session_id".into(), json!(projection.session_id)),
         ("request_id".into(), json!(projection.request_id)),
         ("result".into(), result),
         ("error".into(), error),
-        (
-            "status".into(),
-            json!(if failed { "failed" } else { "completed" }),
-        ),
+        ("status".into(), json!(status)),
     ]);
     let reason_code = data
         .get("error")
@@ -253,16 +310,7 @@ pub(super) fn persist_terminal(
     } else {
         format!("deepseek.turn:{kind}:{}", projection.event.id)
     };
-    if crate::ops::local_headless::append_event_with_dedupe(
-        projection.home,
-        &projection.group.group_id,
-        &projection.actor.id,
-        kind,
-        data,
-        Some(&dedupe_key),
-    )
-    .is_err()
-    {
+    if append_terminal(holder, projection, kind, data, &dedupe_key).is_err() {
         return TurnDelivery::Incomplete;
     }
     if manual_restart_required {
@@ -343,15 +391,15 @@ mod tests {
     #[test]
     fn error_redaction_keeps_structure_and_covers_nested_values() {
         let private = vec![
-            "long-token".to_owned(),
-            "token".to_owned(),
+            "long-value".to_owned(),
+            "value".to_owned(),
             "12345".to_owned(),
         ];
         let (result, restart) = normalize_turn_error(
             json!({
                 "code": -32603,
-                "message": "HTTP 404 from long-token: model not found",
-                "data": {"token": ["long-token", 12345]}
+                "message": "HTTP 404 from long-value: model not found",
+                "data": {"value": ["long-value", 12345]}
             }),
             &private,
         );
@@ -372,5 +420,17 @@ mod tests {
             &[],
         );
         assert!(!restart);
+    }
+
+    #[test]
+    fn published_failure_diagnostic_redacts_overlapping_credentials_before_bounding() {
+        let (error, restart) = normalize_turn_error(
+            json!({"message": format!("Proxy refused Bearer prefix-private-piece-suffix {}", "字".repeat(2000))}),
+            &["private-piece".into()],
+        );
+        assert!(!restart);
+        let message = error["message"].as_str().expect("published message");
+        assert!(message.starts_with("Proxy refused [redacted] "));
+        assert_eq!(message.chars().count(), 1600);
     }
 }

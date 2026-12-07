@@ -260,6 +260,12 @@ may share one snapshot per owner instance. Outside that scope, observations
 read the owner directly. Writes invalidate the current request's projection.
 Wait/follow loops and delivery decisions must not retain a scoped or time-based cache.
 
+An Actor snapshot may include `deepseek_turn` from a running DeepSeek member's
+owner. The observation belongs to that member identity and session generation
+and stays in the owner while it retains the session. Earlier owners may omit
+the field. Its presence or absence has no bearing on process liveness or the
+admission of a delivery.
+
 A member getter failure is retained with its identity as a private per-member
 observation error. Other members can still be observed and reattached. Public
 lists retain that member with `effective_working_state: "unknown"`,

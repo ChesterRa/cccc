@@ -1247,6 +1247,14 @@ fn snapshot(actor: &ActorRef) -> Result<ActorSnapshot, Failure> {
     let workspace = local_headless::registered_workspace(group, id)
         .or_else(|| deepseek_runtime::registered_workspace(group, id))
         .map(|(_, workspace)| workspace);
+    let deepseek_turn = owner.as_ref().and_then(|owner| match &owner.identity {
+        actor_runtime::OwnerIdentity::DeepSeek { generation }
+            if owner.state == actor_runtime::OwnerState::Running =>
+        {
+            deepseek_runtime::owned_turn(group, id, &actor.actor_created_at, generation)
+        }
+        _ => None,
+    });
     Ok(ActorSnapshot {
         actor: ActorRef {
             generation,
@@ -1259,6 +1267,7 @@ fn snapshot(actor: &ActorRef) -> Result<ActorSnapshot, Failure> {
         terminal,
         terminal_program_status,
         managed_status: local_headless::status(group, id),
+        deepseek_turn,
         provider_exited: false,
         workspace,
         structured: local_headless::structured_state(group, id),
@@ -1283,6 +1292,7 @@ fn unknown_snapshot(actor: &ActorRef, error: Failure) -> ActorSnapshot {
         terminal_launch: None,
         terminal_program_status: None,
         managed_status: None,
+        deepseek_turn: None,
         provider_exited: false,
         workspace: None,
         structured: None,

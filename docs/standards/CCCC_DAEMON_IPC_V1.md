@@ -4745,8 +4745,20 @@ When a running headless Actor has no authoritative local turn state,
 `effective_working_reason=headless_running_state_unknown`.
 `effective_working_updated_at` and `effective_active_task_id` remain null.
 Process liveness or a last message timestamp MUST NOT establish idle state or
-its duration. Managed-session observations and the Web Model turn observation
-below keep precedence over this fallback.
+its duration. Managed-session, DeepSeek and Web Model turn observations keep
+precedence over this fallback.
+
+For a running member served by a DeepSeek session, the process that owns the
+turn reports its in-memory observation for the current session generation.
+A recorded start reports `working` with `headless_turn_active` and the turn
+ID in `effective_active_task_id`. A recorded completion or cancellation
+reports `idle` with `headless_turn_idle`. A recorded failure reports `error`
+with bounded, private-value-redacted diagnostic text or `headless_turn_failed`.
+The timestamp comes from the recorded event, and a terminal clears the turn
+ID. A running session with no observation, including a retained older owner
+that does not expose one, uses the fallback above. A stopped session reports
+`stopped`. The observation lives in the process that holds the turn. A
+retained owner can keep reporting an active turn across a daemon restart.
 
 A push session started before the Actor was saved with one of the runtimes
 below keeps its existing working-state observation while it runs; for a

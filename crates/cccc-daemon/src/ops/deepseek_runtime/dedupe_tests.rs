@@ -11,7 +11,7 @@ fn pending_wal_rebuilds_marker_without_duplicate_event() {
     let store = GroupStore::new(home.clone()).expect("store");
     let group = store.create("deepseek wal", "").expect("group");
     let key = "deepseek.update:event-1:0";
-    crate::ops::local_headless::append_event_with_dedupe(
+    let timestamp = crate::ops::local_headless::append_event_with_dedupe_timestamp(
         &home,
         &group.group_id,
         "deepseek",
@@ -19,7 +19,8 @@ fn pending_wal_rebuilds_marker_without_duplicate_event() {
         Map::from_iter([("event_id".into(), json!("event-1"))]),
         Some(key),
     )
-    .expect("initial event");
+    .expect("initial append")
+    .expect("new event timestamp");
     let state = store.state_dir(&group.group_id).expect("state");
     let events = state.join("headless/events.jsonl");
     let marker_dir = state.join("headless/events.dedupe");
@@ -34,6 +35,7 @@ fn pending_wal_rebuilds_marker_without_duplicate_event() {
             .expect("event line"),
     )
     .expect("event json");
+    assert_eq!(event["ts"], timestamp);
     std::fs::remove_file(marker).expect("simulate missing marker");
     std::fs::write(
         marker_dir.join("pending.json"),
@@ -58,7 +60,7 @@ fn pending_wal_rebuilds_marker_without_duplicate_event() {
         .expect("pending"),
     )
     .expect("pending write");
-    crate::ops::local_headless::append_event_with_dedupe(
+    let duplicate = crate::ops::local_headless::append_event_with_dedupe_timestamp(
         &home,
         &group.group_id,
         "deepseek",
@@ -67,6 +69,7 @@ fn pending_wal_rebuilds_marker_without_duplicate_event() {
         Some(key),
     )
     .expect("recover pending");
+    assert_eq!(duplicate, None);
     assert_eq!(
         std::fs::read_to_string(events)
             .expect("events")

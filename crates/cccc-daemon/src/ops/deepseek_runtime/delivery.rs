@@ -307,12 +307,19 @@ fn deliver_prepared_with_timeout(
             .map(|value| value.unwrap_or_default())
     }) {
         Ok(id) if id > 0 => id,
-        _ => return TurnDelivery::Incomplete,
+        _ => {
+            holder.clear_turn_observation();
+            return TurnDelivery::Incomplete;
+        }
     };
     // The deadline is a silence window: provider progress below moves it.
     let mut turn_deadline = Instant::now() + turn_timeout;
+    let attempt_id = format!("{session_id}:{request_id}");
+    let turn_id = format!("deepseek:{}:{attempt_id}", event.id);
+    let stream_id = format!("{turn_id}:message");
     macro_rules! fail {
         ($terminal_seen:expr) => {{
+            holder.settle_turn_observation(&turn_id, None);
             fail_sent_request(
                 &holder,
                 &mut supervisor,
@@ -323,10 +330,7 @@ fn deliver_prepared_with_timeout(
             return TurnDelivery::Incomplete;
         }};
     }
-    let attempt_id = format!("{session_id}:{request_id}");
-    let turn_id = format!("deepseek:{}:{attempt_id}", event.id);
-    let stream_id = format!("{turn_id}:message");
-    if crate::ops::local_headless::append_event_with_dedupe(
+    match crate::ops::local_headless::append_event_with_dedupe_timestamp(
         home,
         &group.group_id,
         &actor.id,
@@ -339,10 +343,13 @@ fn deliver_prepared_with_timeout(
             ("status".into(), json!("started")),
         ]),
         Some(&format!("deepseek.turn.started:{}:{attempt_id}", event.id)),
-    )
-    .is_err()
-    {
-        fail!(false);
+    ) {
+        Ok(Some(timestamp)) => holder.observe_turn_start(&turn_id, timestamp),
+        Ok(None) => {}
+        Err(_) => {
+            holder.clear_turn_observation();
+            fail!(false);
+        }
     }
     let mut update_ordinal = 0_u64;
     let mut message_text = String::new();
@@ -425,6 +432,7 @@ fn deliver_prepared_with_timeout(
                     Map::from_iter([
                         ("event_id".into(), json!(event.id)),
                         ("turn_id".into(), json!(turn_id)),
+                        ("stream_id".into(), json!(stream_id)),
                         (
                             "activity_id".into(),
                             json!(format!("{turn_id}:update:{ordinal}")),

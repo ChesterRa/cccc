@@ -535,6 +535,7 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
       const data = ev.data && typeof ev.data === "object" ? ev.data : {};
       const streamId = typeof data.stream_id === "string" ? data.stream_id.trim() : "";
       const pendingEventId = typeof data.event_id === "string" ? data.event_id.trim() : "";
+      const pendingStreamId = pendingEventId ? `pending:${pendingEventId}:${actorId}` : "";
       if (!actorId || !eventType) return;
       appendHeadlessEvent({ ...ev, _receivedAt: live ? Date.now() : undefined }, groupId);
 
@@ -587,17 +588,29 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
         if (!projectsCurrentRuntime) {
           const stoppedSession =
             eventType === "headless.session.stopped" && actor.running === false;
+          const bucket = currentGroup.chatByGroup[groupId];
+          const reply = pendingEventId
+            ? bucket?.replySessionsByPendingEventId[pendingEventId]
+            : undefined;
+          // The text row may have closed at message.completed while its reply
+          // session still waits for turn.completed.
+          const unsettledReply =
+            reply?.actorId === actorId &&
+            reply.currentStreamId === streamId &&
+            (reply.phase === "streaming" || reply.phase === "pending");
           const matchingOutput =
             terminal &&
             streamId &&
-            (useGroupStore
-              .getState()
-              .chatByGroup[groupId]?.streamingEvents.some(
-                (event) =>
+            (unsettledReply ||
+              bucket?.streamingEvents.some((event) => {
+                const outputStreamId = (event.data as { stream_id?: unknown })?.stream_id;
+                return (
                   event.by === actorId &&
                   event._streaming &&
-                  (event.data as { stream_id?: unknown })?.stream_id === streamId,
-              ) ||
+                  (outputStreamId === streamId ||
+                    (pendingStreamId && outputStreamId === pendingStreamId))
+                );
+              }) ||
               pendingHeadlessMessagesRef.current.get(`${groupId}:${streamId}`)?.actorId ===
                 actorId ||
               [...pendingHeadlessActivitiesRef.current.values()].some(
@@ -811,6 +824,11 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
             });
           }
         } else {
+          // A turn with no output may only have the placeholder for its source
+          // message. Settle that exact placeholder without touching another turn.
+          if (terminalStreamId && pendingStreamId) {
+            completeStreamingEventsForActor(actorId, groupId, pendingStreamId);
+          }
           clearEmptyStreamingEventsForActor(actorId, groupId, terminalStreamId);
         }
         return;

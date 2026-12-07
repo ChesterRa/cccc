@@ -534,16 +534,20 @@ it.each([undefined, "pending-request"])(
 // A cancelled turn is a deliberate stop, not a failure. It must close the turn
 // and clear the transient stream exactly like a completed one, and must never
 // render as an error activity or set the failed working reason.
-it.each(["cancelled", "completed"] as const)(
-  "closes a %s active turn as idle without a failure",
-  async (outcome) => {
+it.each([
+  { outcome: "cancelled", output: "transient" },
+  { outcome: "completed", output: "transient" },
+  { outcome: "cancelled", output: "placeholder" },
+] as const)(
+  "closes a $outcome active turn as idle without a failure ($output)",
+  async ({ outcome, output }) => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     const original = useGroupStore.getState();
     const sources = stubEventSources();
     const actor: Actor = {
       id: "acp",
-      runtime: "antigravity",
-      runtime_mode: "acp",
+      runtime: output === "placeholder" ? "deepseek" : "antigravity",
+      runtime_mode: output === "placeholder" ? undefined : "acp",
       runner: "headless",
       runtime_state_source: "managed_session",
       running: true,
@@ -571,7 +575,12 @@ it.each(["cancelled", "completed"] as const)(
       actor_id: "acp",
       type: `headless.turn.${outcome}`,
       ts: "2026-10-03T00:00:00Z",
-      data: { turn_id: "acp-turn", stream_id: "generation:acp-turn", status: outcome },
+      data: {
+        turn_id: "acp-turn",
+        stream_id: "generation:acp-turn",
+        ...(output === "placeholder" ? { event_id: "first-request" } : {}),
+        status: outcome,
+      },
     };
     try {
       await act(async () => root.render(<Probe />));
@@ -579,19 +588,42 @@ it.each(["cancelled", "completed"] as const)(
       const stream = sources.find((source) => source.url.includes("/headless/stream"))!;
       await act(async () => {
         stream.emit("headless", { ...cancelled, id: "start", type: "headless.turn.started" });
-        stream.emit("headless", {
-          ...cancelled,
-          id: "partial",
-          type: "headless.message.delta",
-          data: { ...cancelled.data, phase: "commentary", delta: "Temporary progress" },
-        });
+        if (output === "transient") {
+          stream.emit("headless", {
+            ...cancelled,
+            id: "partial",
+            type: "headless.message.delta",
+            data: { ...cancelled.data, phase: "commentary", delta: "Temporary progress" },
+          });
+        } else {
+          for (const pendingEventId of ["first-request", "next-request"]) {
+            useGroupStore
+              .getState()
+              .upsertStreamingActivity(
+                actor.id,
+                { pendingEventId },
+                { id: "queued", kind: "queued", status: "started", summary: "queued" },
+                "g",
+              );
+          }
+        }
       });
       expect(useGroupStore.getState().actors[0]!.effective_working_state).toBe("working");
       await act(async () => stream.emit("headless", cancelled));
       const bucket = () => useGroupStore.getState().chatByGroup.g!;
       expect(bucket().streamingActivitiesByStreamId["generation:acp-turn"] ?? []).toEqual([]);
       // Buffered progress was flushed, and transient output was retired.
-      expect(bucket().streamingEvents).toHaveLength(0);
+      if (output === "transient") {
+        expect(bucket().streamingEvents).toHaveLength(0);
+      } else {
+        expect(bucket().replySessionsByPendingEventId["first-request"].phase).toBe("completed");
+        expect(bucket().replySessionsByPendingEventId["next-request"].phase).toBe("pending");
+        expect(bucket().streamingEvents.filter((event) => event._streaming)).toEqual([
+          expect.objectContaining({
+            data: expect.objectContaining({ pending_event_id: "next-request" }),
+          }),
+        ]);
+      }
       expect(useGroupStore.getState().actors[0]!.running).toBe(true);
       expect(useGroupStore.getState().actors[0]!.effective_working_state).toBe("idle");
       expect(useGroupStore.getState().actors[0]!.effective_working_reason).toBe(
@@ -747,9 +779,11 @@ it.each([
   { outcome: "turn.completed", state: "working", buffered: true },
   { outcome: "turn.failed", state: "working", buffered: true },
   { outcome: "session.stopped", state: "working", buffered: true },
+  { outcome: "turn.completed", state: "working", buffered: true, output: "progress" },
+  { outcome: "turn.completed", state: "working", buffered: false, output: "closed" },
 ])(
-  "settles $outcome output after its $state snapshot (buffered=$buffered)",
-  async ({ outcome, state, buffered }) => {
+  "settles $outcome output after its $state snapshot (buffered=$buffered, output=$output)",
+  async ({ outcome, state, buffered, output }) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const original = useGroupStore.getState();
     const originalUI = useUIStore.getState();
@@ -768,8 +802,8 @@ it.each([
     };
     const actor: Actor = {
       id: "acp",
-      runtime: "kimi",
-      runtime_mode: "acp",
+      runtime: output ? "deepseek" : "kimi",
+      runtime_mode: output ? undefined : "acp",
       runner: "headless",
       runtime_state_source: "managed_session",
       running: true,
@@ -799,9 +833,24 @@ it.each([
       id: "delta",
       group_id: "g",
       actor_id: actor.id,
-      type: "headless.message.delta",
+      type: output === "progress" ? "headless.activity.updated" : "headless.message.delta",
       ts: "2026-10-13T01:00:00.100Z",
-      data: { turn_id: "turn", stream_id: "generation:turn", delta: "Partial answer" },
+      data:
+        output === "progress"
+          ? {
+              turn_id: "turn",
+              stream_id: "generation:turn",
+              event_id: "request",
+              activity_id: "progress",
+              kind: "thinking",
+              summary: "Considering approaches",
+            }
+          : {
+              turn_id: "turn",
+              stream_id: "generation:turn",
+              delta: "Partial answer",
+              ...(output === "closed" ? { event_id: "request" } : {}),
+            },
     };
     const terminal: HeadlessStreamEvent = {
       ...delta,
@@ -820,6 +869,20 @@ it.each([
         if (!buffered) flushFrames();
       });
       if (!buffered) expect(bucket().streamingEvents[0]!._streaming).toBe(true);
+      if (output === "closed") {
+        await act(async () => {
+          stream.emit("headless", {
+            ...delta,
+            id: "message-completed",
+            type: "headless.message.completed",
+            ts: "2026-10-13T01:00:00.150Z",
+            data: { ...delta.data, delta: undefined, text: "Partial answer" },
+          });
+          flushFrames();
+        });
+        expect(bucket().streamingEvents[0]!._streaming).toBe(false);
+        expect(bucket().replySessionsByPendingEventId.request.phase).toBe("streaming");
+      }
       if (state === "working") {
         // An older turn may still have visible output when the next one starts.
         // Its late terminal must not complete, remove, or flush the new stream.
@@ -841,6 +904,7 @@ it.each([
           stream.emit("headless", {
             ...delta,
             id: "next-delta",
+            type: "headless.message.delta",
             ts: "2026-10-13T01:00:00.300Z",
             data: {
               turn_id: "next-turn",
@@ -896,8 +960,16 @@ it.each([
         expect(bucket().streamingActivitiesByStreamId["generation:turn"]).toEqual([
           expect.objectContaining({ kind: "error", detail: "Synthetic failure" }),
         ]);
+      } else if (output === "progress") {
+        expect(bucket().streamingActivitiesByStreamId["generation:turn"]).toEqual([
+          expect.objectContaining({ id: "progress", summary: "Considering approaches" }),
+        ]);
+        expect(bucket().replySessionsByPendingEventId.request.phase).toBe("completed");
       } else {
         expect(bucket().streamingTextByStreamId["generation:turn"]).toBe("Partial answer");
+      }
+      if (output === "closed") {
+        expect(bucket().replySessionsByPendingEventId.request.phase).toBe("completed");
       }
       const settled = bucket();
       await act(async () => {
@@ -906,7 +978,8 @@ it.each([
         flushFrames();
       });
       expect(bucket()).toBe(settled);
-      expect(bucket().rawHeadlessEventsByActorId.acp).toHaveLength(state === "working" ? 3 : 2);
+      const liveEvents = (state === "working" ? 3 : 2) + (output === "closed" ? 1 : 0);
+      expect(bucket().rawHeadlessEventsByActorId.acp).toHaveLength(liveEvents);
       expect(frames.size).toBe(0);
     } finally {
       await act(async () => {

@@ -5,6 +5,7 @@ mod launch_command;
 mod lifecycle;
 mod recovery;
 mod turn_failure;
+mod turn_observation;
 mod turn_timeout;
 
 pub(crate) use delivery::TurnDelivery;
@@ -14,6 +15,9 @@ pub(crate) use delivery::deliver_marked;
 pub(crate) use delivery::deliver_prepared;
 pub use lifecycle::apply;
 pub(crate) use lifecycle::check_replacement;
+#[cfg(unix)]
+pub(crate) use turn_observation::owned_turn;
+pub(super) use turn_observation::running_turn;
 
 use cccc_contracts::Actor;
 use cccc_core::{GroupDoc, HomeLayout};
@@ -21,16 +25,19 @@ use cccc_runtime::deepseek_supervisor::DeepSeekSupervisor;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 type Key = (String, String);
 
 pub(super) struct RuntimeEntry {
-    pub(super) supervisor: std::sync::Mutex<DeepSeekSupervisor>,
+    pub(super) supervisor: Mutex<DeepSeekSupervisor>,
     pub(super) running: AtomicBool,
     pub(super) manual_restart_required: AtomicBool,
     pub(super) generation: String,
+    actor_created_at: String,
+    // A status read must never wait for the supervisor's turn-long lock.
+    turn: Mutex<Option<super::local_headless::HeadlessStatus>>,
     // Values passed to this particular child, held only by its runtime entry.
     pub(super) private_values: Vec<String>,
     workspace: super::actor_runtime::LaunchWorkspace,
@@ -118,10 +125,12 @@ pub(crate) fn start_with_private_values(
         .insert(
             key,
             Arc::new(RuntimeEntry {
-                supervisor: std::sync::Mutex::new(supervisor),
+                supervisor: Mutex::new(supervisor),
                 running: AtomicBool::new(true),
                 manual_restart_required: AtomicBool::new(false),
                 generation: generation.clone(),
+                actor_created_at: actor.created_at.clone(),
+                turn: Mutex::new(None),
                 private_values,
                 workspace: super::actor_runtime::LaunchWorkspace::capture(group, actor, &cwd),
             }),

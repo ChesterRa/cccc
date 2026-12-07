@@ -240,3 +240,264 @@ fn detail(output: &Output) -> String {
         String::from_utf8_lossy(&output.stderr).trim()
     )
 }
+
+#[cfg(target_os = "linux")]
+mod kept_deepseek {
+    use super::{Command, Duration, Instant, Path, detail, run, wait_for_daemon_exit};
+    use cccc_client::DaemonClient;
+    use cccc_contracts::DaemonRequest;
+    use cccc_core::HomeLayout;
+    use cccc_runtime::{
+        DEEPSEEK_PACKAGE, DEEPSEEK_RELEASE_VERSION, canonical_deepseek_runtime_manifest,
+        deepseek_home,
+    };
+    use serde_json::{Value, json};
+    use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+
+    const CLI: &str = env!("CARGO_BIN_EXE_cccc");
+    const ACTOR: &str = "fake-deepseek";
+    const ACP_PROVIDER: &str = r#"#!/bin/sh
+set -eu
+while IFS= read -r line; do
+    case "$line" in
+        *'"method":"initialize"'*)
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}' ;;
+        *'"method":"session/new"'*)
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fixture-session"}}' ;;
+        *'"method":"session/prompt"'*)
+            request_id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+            [ -n "$request_id" ]
+            printf '%s\n' "$request_id" >> fixture-prompts
+            remaining=1200
+            until [ -e fixture-release ]; do
+                [ "$remaining" -gt 0 ] || exit 1
+                remaining=$((remaining - 1))
+                sleep 0.025
+            done
+            printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$request_id" ;;
+        *) exit 2 ;;
+    esac
+done
+"#;
+
+    #[tokio::test]
+    async fn a_kept_deepseek_turn_stays_working_across_daemon_restart() {
+        let temp = tempfile::tempdir().expect("isolated fixture");
+        let home = temp.path().join("cccc");
+        let workspace = temp.path().join("work");
+        fs::create_dir(&workspace).expect("workspace");
+        let mut cleanup = StopOnDrop {
+            home: &home,
+            release: workspace.join("fixture-release"),
+            kept: false,
+        };
+        let client = DaemonClient::new(HomeLayout::from_path(&home).expect("home"))
+            .with_timeout(Duration::from_secs(3));
+        daemon(&home, &["start"]);
+        let initial = call(&client, "ping", json!({})).await;
+        let provider = install_fake_provider(&home);
+        let group = call(
+            &client,
+            "group_create",
+            json!({"title":"Retained DeepSeek turn"}),
+        )
+        .await["group_id"]
+            .as_str()
+            .expect("created Group")
+            .to_owned();
+        call(
+            &client,
+            "attach",
+            json!({"group_id":group,"path":workspace,"by":"user"}),
+        )
+        .await;
+        let path = format!("{}:/usr/bin:/bin", temp.path().display());
+        call(&client, "actor_add", json!({
+            "group_id":group, "actor_id":ACTOR, "runtime":"deepseek", "role":"peer", "by":"user",
+            "command":["/bin/sh", provider], "env":{"PATH":path}
+        })).await;
+        call(
+            &client,
+            "group_start",
+            json!({"group_id":group,"by":"user"}),
+        )
+        .await;
+        let sent = call(&client, "send", json!({
+            "group_id":group, "by":"user", "to":[ACTOR], "text":"Hold this turn", "message_mode":"send"
+        })).await;
+        let event_id = sent["event"]["id"].as_str().expect("message ID");
+        let active = wait_for_state(&client, &group, "working").await;
+        let turn_id = active["effective_active_task_id"]
+            .as_str()
+            .expect("active turn ID");
+        let started_at = active["effective_working_updated_at"]
+            .as_str()
+            .expect("active turn time");
+
+        cleanup.kept = true;
+        let stopped = daemon(&home, &["stop", "--keep-agents"]);
+        let stopped: Value = serde_json::from_slice(&stopped.stdout).expect("stop receipt");
+        let retained = &stopped["receipt"]["retained"];
+        assert_eq!(
+            retained.as_array().expect("retained actors").len(),
+            1,
+            "{stopped}"
+        );
+        assert_eq!(retained[0]["actor_id"], ACTOR, "{stopped}");
+        wait_for_daemon_exit(&home);
+        daemon(&home, &["start"]);
+        let restarted = call(&client, "ping", json!({})).await;
+        assert_ne!(restarted["pid"], initial["pid"]);
+        assert_eq!(&restarted["retained_agents"], retained);
+        let after_restart = actor(&client, &group).await;
+        assert_eq!(
+            after_restart["effective_working_state"], "working",
+            "{after_restart}"
+        );
+        assert_eq!(after_restart["effective_active_task_id"], turn_id);
+        assert_eq!(after_restart["effective_working_updated_at"], started_at);
+
+        fs::write(&cleanup.release, b"").expect("release the active prompt");
+        let idle = wait_for_state(&client, &group, "idle").await;
+        assert!(idle["effective_active_task_id"].is_null());
+        let journal = home
+            .join("groups")
+            .join(&group)
+            .join("state/headless/events.jsonl");
+        let recorded: Vec<Value> = fs::read_to_string(journal)
+            .expect("headless journal")
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).expect("headless event"))
+            .filter(|event| {
+                event["data"]["event_id"] == event_id
+                    && event["type"]
+                        .as_str()
+                        .is_some_and(|kind| kind.starts_with("headless.turn."))
+            })
+            .collect();
+        assert_eq!(recorded.len(), 2, "{recorded:?}");
+        assert_eq!(recorded[0]["type"], "headless.turn.started");
+        assert_eq!(recorded[0]["data"]["turn_id"], turn_id);
+        assert_eq!(recorded[0]["ts"], started_at);
+        assert_eq!(recorded[1]["type"], "headless.turn.completed");
+        assert_eq!(recorded[1]["data"]["turn_id"], turn_id);
+        assert!(recorded[1]["ts"].is_string());
+        assert_eq!(idle["effective_working_updated_at"], recorded[1]["ts"]);
+        let prompts =
+            fs::read_to_string(workspace.join("fixture-prompts")).expect("provider prompts");
+        assert_eq!(prompts.lines().count(), 1, "{prompts}");
+        cleanup.kept = false;
+        daemon(&home, &["stop"]);
+        wait_for_daemon_exit(&home);
+        super::assert_daemon_lock_released(&home);
+    }
+
+    fn daemon(home: &Path, args: &[&str]) -> super::Output {
+        let args = [&["daemon"][..], args].concat();
+        let output = run(Path::new(CLI), home, &args);
+        assert!(output.status.success(), "{args:?}: {}", detail(&output));
+        output
+    }
+
+    struct StopOnDrop<'a> {
+        home: &'a Path,
+        release: PathBuf,
+        kept: bool,
+    }
+
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            let _ = fs::write(&self.release, b"");
+            let address = self.home.join("daemon/ccccd.addr.json");
+            let try_daemon = |op: &str| {
+                Command::new(CLI)
+                    .args(["daemon", op])
+                    .env("CCCC_HOME", self.home)
+                    .output()
+            };
+            // Reattach first if a failed assertion occurred between keep-stop and start.
+            if self.kept && !address.exists() {
+                let _ = try_daemon("start");
+            }
+            if address.exists() {
+                let _ = try_daemon("stop");
+            }
+        }
+    }
+
+    async fn call(client: &DaemonClient, op: &str, args: Value) -> Value {
+        let response = client
+            .call(&DaemonRequest {
+                v: 1,
+                op: op.into(),
+                args: args.as_object().expect("IPC arguments").clone(),
+            })
+            .await
+            .unwrap_or_else(|error| panic!("{op}: {error}"));
+        assert!(response.ok, "{op}: {:?}", response.error);
+        Value::Object(response.result)
+    }
+
+    async fn actor(client: &DaemonClient, group: &str) -> Value {
+        let list = call(client, "actor_list", json!({"group_id":group})).await;
+        list["actors"]
+            .as_array()
+            .expect("actors")
+            .iter()
+            .find(|row| row["id"] == ACTOR)
+            .expect("fixture actor")
+            .clone()
+    }
+
+    async fn wait_for_state(client: &DaemonClient, group: &str, state: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let row = actor(client, group).await;
+            if row["effective_working_state"] == state {
+                return row;
+            }
+            assert!(Instant::now() < deadline, "waiting for {state}: {row}");
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    fn install_fake_provider(home: &Path) -> PathBuf {
+        let runtime = deepseek_home(&[("CCCC_HOME".into(), home.display().to_string())].into())
+            .expect("managed installation path");
+        let manifest = canonical_deepseek_runtime_manifest();
+        let mut lock = json!({
+            "lockfileVersion":3, "packages":{"":{"dependencies":manifest["dependencies"]}}
+        });
+        // Launch preflight checks the pinned installation even with a custom ACP command.
+        for package in [
+            DEEPSEEK_PACKAGE,
+            "@deepseek-ai/dsh-acp-app",
+            "@deepseek-ai/dsh-acp",
+        ] {
+            let relative = format!("node_modules/{package}");
+            let directory = runtime.join(&relative);
+            fs::create_dir_all(&directory).expect("fixture package");
+            let mut entry = json!({"version":DEEPSEEK_RELEASE_VERSION});
+            lock["packages"][relative] = entry.clone();
+            if package == "@deepseek-ai/dsh-acp-app" {
+                entry["dsh"] = json!({"bundle":{"patch":"./cordis.patch.yml"}});
+                fs::write(directory.join("cordis.patch.yml"), "[]\n").expect("fixture patch");
+            }
+            fs::write(directory.join("package.json"), entry.to_string()).expect("fixture manifest");
+        }
+        fs::write(runtime.join("package.json"), manifest.to_string()).expect("runtime manifest");
+        fs::write(runtime.join("package-lock.json"), lock.to_string()).expect("runtime lockfile");
+        let provider = runtime.join("node_modules/.bin/dsh");
+        fs::create_dir_all(provider.parent().expect("launcher parent"))
+            .expect("launcher directory");
+        let node = home.parent().expect("fixture directory").join("node");
+        for (file, source) in [
+            (&provider, ACP_PROVIDER),
+            (&node, "#!/bin/sh\nprintf 'v24.9.0\\n'\n"),
+        ] {
+            fs::write(file, source).expect("fixture executable");
+            fs::set_permissions(file, fs::Permissions::from_mode(0o700)).expect("executable mode");
+        }
+        provider
+    }
+}

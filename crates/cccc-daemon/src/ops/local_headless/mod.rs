@@ -23,6 +23,7 @@ pub(crate) use managed_reader::verify_claude_reader_release;
 
 pub(crate) use events::{
     append as append_event, append_with_dedupe as append_event_with_dedupe,
+    append_with_dedupe_timestamp as append_event_with_dedupe_timestamp,
     contains_dedupe as contains_event_dedupe,
 };
 pub(crate) use notice_gate::held_batch;

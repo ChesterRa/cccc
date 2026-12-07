@@ -82,6 +82,7 @@ fn member(owner: &str) -> ActorSnapshot {
         terminal_launch: None,
         terminal_program_status: None,
         managed_status: None,
+        deepseek_turn: None,
         provider_exited: false,
         workspace: None,
         structured: None,

@@ -86,6 +86,7 @@ fn a_contract_1_snapshot_is_read_without_loss() {
     assert!(controlled.managed_status.is_some() && controlled.workspace.is_some());
     let structured = &snapshot.actors[1];
     assert!(structured.terminal.is_none());
+    assert!(structured.deepseek_turn.is_none());
     assert_eq!(
         structured.structured.as_ref().expect("ACP state")["runner"],
         "headless"

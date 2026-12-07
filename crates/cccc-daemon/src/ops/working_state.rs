@@ -255,6 +255,15 @@ fn web_model_turn_state(
     }
 }
 
+fn unknown_headless_turn() -> (String, String, Option<String>, Option<String>) {
+    (
+        "unknown".to_owned(),
+        "headless_running_state_unknown".to_owned(),
+        None,
+        None,
+    )
+}
+
 pub(super) fn fields(
     home: &HomeLayout,
     actor: &Actor,
@@ -263,6 +272,14 @@ pub(super) fn fields(
     runner_effective: &str,
 ) -> Map<String, Value> {
     let group_id = group.group_id.as_str();
+    let deepseek = running
+        .then(|| super::deepseek_runtime::running_turn(group_id, actor))
+        .flatten();
+    let runner_effective = if deepseek.is_some() {
+        "headless"
+    } else {
+        runner_effective
+    };
     let live_managed = super::local_headless::running(group_id, &actor.id);
     let configured_managed = super::local_headless::uses_managed_session(actor);
     let local_state = running
@@ -275,6 +292,20 @@ pub(super) fn fields(
             None,
             None,
         )
+    } else if let Some(deepseek) = deepseek {
+        if let Some(turn) = deepseek {
+            let reason = turn.reason.unwrap_or_else(|| {
+                match turn.status.as_str() {
+                    "working" => "headless_turn_active",
+                    "idle" => "headless_turn_idle",
+                    _ => "headless_turn_failed",
+                }
+                .to_owned()
+            });
+            (turn.status, reason, Some(turn.updated_at), turn.task_id)
+        } else {
+            unknown_headless_turn()
+        }
     } else if let Some(local_state) = local_state {
         (
             local_state.status,
@@ -321,12 +352,7 @@ pub(super) fn fields(
         web_model_turn_state(home, group, actor)
     } else if runner_effective == "headless" {
         // A running process alone proves neither an idle turn nor its age.
-        (
-            "unknown".to_owned(),
-            "headless_running_state_unknown".to_owned(),
-            None,
-            None,
-        )
+        unknown_headless_turn()
     } else {
         (
             "waiting".to_owned(),

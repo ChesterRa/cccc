@@ -368,6 +368,8 @@ pub(crate) struct ActorSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_program_status: Option<cccc_runtime::TerminalProgramObservation>,
     pub managed_status: Option<crate::ops::local_headless::HeadlessStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deepseek_turn: Option<crate::ops::local_headless::HeadlessStatus>,
     pub provider_exited: bool,
     pub workspace: Option<crate::ops::actor_runtime::LaunchWorkspace>,
     pub structured: Option<Value>,

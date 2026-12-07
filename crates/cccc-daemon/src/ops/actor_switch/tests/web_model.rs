@@ -368,12 +368,11 @@ fn entering_a_web_model_starts_nothing_and_waits_for_its_connection() {
 }
 
 /// A DeepSeek session started before the Actor was saved as a Web Model keeps
-/// serving it. Its turn is not a CCCC Web Model turn, so the member's state is
-/// unknown until that session stops.
+/// serving it. The actual owner keeps reporting its turn until it stops.
 #[test]
 fn a_kept_push_session_is_not_reported_as_a_web_model_turn() {
     let fixture = Fixture::new();
-    deepseek_with_an_open_turn(&fixture);
+    let source = deepseek_with_an_open_turn(&fixture);
     fixture.browser_member();
     let observe = || {
         crate::ops::working_state::runtime_actor_fields(
@@ -384,12 +383,22 @@ fn a_kept_push_session_is_not_reported_as_a_web_model_turn() {
         )
     };
 
-    let kept = observe();
-    assert_eq!(kept["effective_working_state"], "unknown", "{kept:?}");
-    assert_eq!(
-        kept["effective_working_reason"],
-        "headless_running_state_unknown"
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let kept = loop {
+        let fields = observe();
+        if fields["effective_working_state"] == "working" {
+            break fields;
+        }
+        assert!(Instant::now() < deadline, "no observed turn: {fields:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(kept["effective_working_reason"], "headless_turn_active");
+    assert!(
+        kept["effective_active_task_id"]
+            .as_str()
+            .is_some_and(|turn| { turn.starts_with(&format!("deepseek:{}:", source.id)) })
     );
+    assert!(kept["effective_working_updated_at"].is_string());
 
     stop_worker_for_a_restart(&fixture);
     let released = observe();

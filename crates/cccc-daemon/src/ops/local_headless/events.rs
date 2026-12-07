@@ -32,6 +32,19 @@ pub(crate) fn append_with_dedupe(
     data: Map<String, Value>,
     dedupe_key: Option<&str>,
 ) -> io::Result<()> {
+    append_with_dedupe_timestamp(home, group_id, actor_id, kind, data, dedupe_key).map(|_| ())
+}
+
+/// Return the actual timestamp of a new journal entry. A matching dedupe
+/// marker is success for delivery callers but supplies no new observation.
+pub(crate) fn append_with_dedupe_timestamp(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+    kind: &str,
+    data: Map<String, Value>,
+    dedupe_key: Option<&str>,
+) -> io::Result<Option<String>> {
     let store = GroupStore::new(home.clone())?;
     let directory = store.state_dir(group_id)?.join("headless");
     fs::create_dir_all(&directory)?;
@@ -53,31 +66,33 @@ pub(crate) fn append_with_dedupe(
         let marker_dir = directory.join("events.dedupe");
         fs::create_dir_all(&marker_dir)?;
         recover_pending(&path, &marker_dir)?;
+        let timestamp = utc_now();
         if let Some(key) = dedupe_key.filter(|value| !value.is_empty()) {
             ensure_dedupe_index(&path, &marker_dir)?;
             let marker = marker_dir.join(dedupe_marker_name(key));
             if marker.exists() {
                 if marker_matches(&marker, key) {
-                    return Ok(());
+                    return Ok(None);
                 }
                 if repair_marker_from_events(&path, &marker, key)? {
-                    return Ok(());
+                    return Ok(None);
                 }
                 return Err(io::Error::other("deepseek dedupe marker is invalid"));
             }
-            let payload = event_payload(group_id, actor_id, kind, data, Some(key));
+            let payload = event_payload(group_id, actor_id, kind, data, Some(key), &timestamp);
             let line = serialize_event_line(&payload)?;
             let offset = events.seek(SeekFrom::End(0))?;
             write_pending_atomic(&marker_dir, key, offset, &line, &payload)?;
             append_event_line(&mut events, &line)?;
             write_dedupe_marker_atomic(&marker, key)?;
             fs::remove_file(marker_dir.join(DEDUPE_PENDING)).ok();
-            return Ok(());
+            return Ok(Some(timestamp));
         }
         append_payload(
             &mut events,
-            &event_payload(group_id, actor_id, kind, data, None),
-        )
+            &event_payload(group_id, actor_id, kind, data, None, &timestamp),
+        )?;
+        Ok(Some(timestamp))
     })();
     FileExt::unlock(&lock).ok();
     result
@@ -120,10 +135,11 @@ fn event_payload(
     kind: &str,
     data: Map<String, Value>,
     dedupe_key: Option<&str>,
+    timestamp: &str,
 ) -> Value {
     json!({
         "id": Uuid::new_v4().simple().to_string(),
-        "ts": utc_now(),
+        "ts": timestamp,
         "group_id": group_id,
         "actor_id": actor_id,
         "type": kind,
