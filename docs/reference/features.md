@@ -512,7 +512,7 @@ cccc actor secrets <actor_id> --keys
 
 ## Copy Groups
 
-CCCC Web supports Copy Groups export/import for durable group copy, migration, and backup.
+Administrators can use Copy Groups export/import in the private Web app for durable group copy, migration, and backup.
 
 - Export creates a zip package with durable CCCC group state: ledger history, actors, context, blobs, memory, assistants, automation, and settings.
 - Workspace repository/project files are not included. Users provide or remap the workspace root during import.

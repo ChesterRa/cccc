@@ -30,14 +30,18 @@ pub fn routes() -> Router<AppState> {
 async fn export(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
+    Extension(principal): Extension<Principal>,
 ) -> Result<Response<Body>, ApiError> {
+    require_admin(&principal)?;
     let permit = acquire_copy_permit().await?;
-    let home = state.home;
+    require_current_admin(&state, &principal)?;
+    let home = state.home.clone();
     let (bytes, _, filename) = run_copy_task(permit, move || {
         let store = GroupStore::new(home)?;
         group_copy::export(&store, &group_id)
     })
     .await?;
+    require_current_admin(&state, &principal)?;
     let mut response = Response::new(Body::from(bytes));
     response.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -260,6 +264,17 @@ fn require_admin(principal: &Principal) -> Result<(), ApiError> {
         Ok(())
     } else {
         Err(ApiError::forbidden("administrator access required"))
+    }
+}
+
+fn require_current_admin(state: &AppState, principal: &Principal) -> Result<(), ApiError> {
+    let current_admin = principal
+        .current_admin(&state.home)
+        .map_err(|error| ApiError::unavailable("access_token_store_error", error.to_string()))?;
+    if current_admin {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden("administrator access was revoked"))
     }
 }
 

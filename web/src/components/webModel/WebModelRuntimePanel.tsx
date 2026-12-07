@@ -42,7 +42,7 @@ function iconButtonClass(primary = false): string {
 }
 
 export function WebModelRuntimePanel(props: WebModelRuntimePanelProps) {
-  if (props.canAccessConnection === false) return <WebModelManagedConnection />;
+  if (props.readOnly || props.canAccessConnection === false) return <WebModelManagedConnection />;
   // A runtime change owns a different browser and must retire pending UI requests.
   return (
     <RuntimePanel key={`${props.groupId}/${props.actor.id}/${props.actor.runtime}`} {...props} />

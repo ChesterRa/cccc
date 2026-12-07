@@ -153,7 +153,7 @@ it("keeps conversation settings reachable from the compact toolbar without openi
   expect(mocks.open).toHaveBeenCalledTimes(opened);
 });
 
-it("does not offer an empty settings menu for read-only panes", async () => {
+it("does not poll private browser status or offer settings for read-only panes", async () => {
   await act(async () =>
     root.render(
       <WebModelRuntimePanel
@@ -168,6 +168,7 @@ it("does not offer an empty settings menu for read-only panes", async () => {
     ),
   );
   expect(host.querySelector('[aria-label="settings:title"]')).toBeNull();
+  expect(mocks.load).not.toHaveBeenCalled();
   expect(mocks.open).not.toHaveBeenCalled();
 });
 

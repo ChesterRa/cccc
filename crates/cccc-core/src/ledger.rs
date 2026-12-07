@@ -9,8 +9,15 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+mod browser_delivery;
 mod reverse;
 pub(crate) mod snapshot;
+pub use browser_delivery::{
+    BROWSER_DELIVERY_DETAILS_RESTRICTED, BROWSER_DELIVERY_TRANSPORT,
+    RESTRICT_BROWSER_DELIVERY_DETAILS, has_browser_delivery_diagnostics,
+    restrict_browser_delivery_data, restrict_browser_delivery_event,
+    restrict_browser_delivery_status,
+};
 pub use reverse::visit_newest_first;
 
 /// Visit a committed oldest-first snapshot without retaining Event payloads.

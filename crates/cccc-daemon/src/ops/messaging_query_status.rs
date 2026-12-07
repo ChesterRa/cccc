@@ -1,5 +1,5 @@
 use cccc_contracts::{DaemonRequest, Event};
-use cccc_core::HomeLayout;
+use cccc_core::{HomeLayout, ledger};
 use serde_json::Value;
 
 use crate::dispatch::{OpError, required_arg};
@@ -7,8 +7,14 @@ use crate::dispatch::{OpError, required_arg};
 pub(super) fn decorate(
     home: &HomeLayout,
     request: &DaemonRequest,
-    events: Vec<Event>,
+    mut events: Vec<Event>,
 ) -> Result<Vec<Value>, OpError> {
+    let restrict = super::messaging_status::browser_delivery_restricted(request);
+    if restrict {
+        events
+            .iter_mut()
+            .for_each(ledger::restrict_browser_delivery_event);
+    }
     let include = [
         (
             "with_obligation_status",
@@ -49,7 +55,7 @@ pub(super) fn decorate(
         .iter()
         .map(|event| event.id.clone())
         .collect::<Vec<_>>();
-    let statuses = super::messaging_status::for_events(home, &group_id, &ids)?;
+    let statuses = super::messaging_status::for_events(home, &group_id, &ids, restrict)?;
     events
         .into_iter()
         .map(|event| {

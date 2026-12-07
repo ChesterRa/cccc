@@ -21,6 +21,8 @@ use serde_json::json;
 use std::time::Duration;
 use subscriptions::{Command, Subscriptions};
 
+use super::browser_delivery_view;
+
 pub(super) fn routes() -> Router<AppState> {
     Router::new().route("/api/v1/events/ws", get(upgrade))
 }
@@ -74,7 +76,16 @@ async fn serve(
             },
             packet = outgoing.recv() => {
                 let Some(packet) = packet else { break; };
-                if subscriptions.is_current(&packet) && send(&mut socket, packet.value).await.is_err() { break; }
+                if !subscriptions.is_current(&packet) { continue; }
+                if packet.contains_browser_diagnostics
+                    && !browser_delivery_view::may_send_diagnostics(
+                        &state, &principal, frame.connect_frame.as_deref(),
+                    )
+                {
+                    let _ = send(&mut socket, json!({"type":"fatal","code":"auth_required"})).await;
+                    break;
+                }
+                if send(&mut socket, packet.value).await.is_err() { break; }
             },
             message = socket.next() => {
                 let Some(Ok(message)) = message else { break; };

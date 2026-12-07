@@ -36,7 +36,13 @@ vi.mock("../stores", () => ({
   useGroupStore: (select: (state: unknown) => unknown) =>
     select({ chatByGroup: {}, groupDoc: mocks.groupDoc, refreshActors: mocks.refresh }),
   useUIStore: (select: (state: unknown) => unknown) =>
-    select({ actorBusy: {}, canAccessGlobalSettings: mocks.access, showError: mocks.error }),
+    select({
+      actorBusy: {},
+      canAccessGlobalSettings: mocks.access,
+      isWebAdmin: mocks.access,
+      webReadOnly: false,
+      showError: mocks.error,
+    }),
   useObservabilityStore: (select: (state: unknown) => unknown) =>
     select({ loaded: true, terminalScrollbackLines: 1000 }),
   useTerminalSignalsStore: (select: (state: unknown) => unknown) => select({}),
@@ -670,6 +676,7 @@ it("uses CCCC access controls and a shared-login destination for the browser run
   expect(host.querySelector('[aria-label="relaunchAgent"]')).toBeNull();
   expect(host.textContent).toContain("webAccessEnabled");
   const props = mocks.browser.mock.calls.at(-1)![0];
+  expect(props.canAccessConnection).toBe(true);
   await act(async () => props.onOpenSharedSettings());
   expect(mocks.settings).toHaveBeenCalledWith({
     scope: "global",
@@ -724,7 +731,9 @@ it("passes the same instance-connection permission to the ChatGPT browser panel"
   mocks.access = false;
   await render(false, { ...actor, runtime: "web_model" });
   expect(mocks.browser).toHaveBeenCalled();
-  expect(mocks.browser.mock.calls.at(-1)?.[0].canAccessConnection).toBe(false);
+  const props = mocks.browser.mock.calls.at(-1)![0];
+  expect(props.canAccessConnection).toBe(false);
+  expect(props.onOpenSharedSettings).toBeUndefined();
 });
 
 const nativeActor: Actor = {

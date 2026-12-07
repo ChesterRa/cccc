@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { GroupDoc, GroupSettings, WebAccessSession } from "../types";
 import * as api from "../services/api";
 import { useModalStore } from "../stores";
+import { useUIStore } from "../stores/useUIStore";
 import { SettingsScope, GroupTabId, GlobalTabId } from "./modals/settings/types";
 import {
   readSettingsLastLocation,
@@ -150,6 +151,7 @@ export function SettingsModal({
   const initialVoiceFocus = useRef<HTMLElement | null>(null);
   const { modalRef } = useModalA11y(isOpen, requestClose, { initialFocusRef: initialVoiceFocus });
   const phoneLayout = useMediaQuery("(width < 40rem)");
+  const canCopyGroups = useUIStore((state) => state.isWebAdmin === true && !state.webReadOnly);
   useChatObscuringView(isOpen);
   const [initialLocation] = useState(() => readSettingsLastLocation(Boolean(groupId)));
   const [scope, setScope] = useState<SettingsScope>(() => initialLocation.scope);
@@ -582,10 +584,11 @@ export function SettingsModal({
       ? [{ id: "connections" as const, label: t("layout:groupConnections.title") }]
       : []),
     { id: "transcript", label: t("tabs.transcript") },
-    { id: "copyGroups", label: t("tabs.copyGroups") },
+    ...(canCopyGroups ? [{ id: "copyGroups" as const, label: t("tabs.copyGroups") }] : []),
   ];
   const tabs = scope === "group" ? groupTabs : globalScopeEnabled ? globalTabs : [];
-  const activeTab = scope === "group" ? groupTab : globalTab;
+  const visibleGroupTab = groupTab === "copyGroups" && !canCopyGroups ? "guidance" : groupTab;
+  const activeTab = scope === "group" ? visibleGroupTab : globalTab;
   const mobilePanelTab = phoneLayout && tabs.some((tab) => tab.id === activeTab);
   const setActiveTab = (tab: GroupTabId | GlobalTabId) => {
     setAccountReturnToWebAccess(false);

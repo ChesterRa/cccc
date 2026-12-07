@@ -76,11 +76,27 @@ fn is_read_only_safe(method: &Method, path: &str) -> bool {
             !is_mutating_get(path)
                 && !is_user_obligation_get(path)
                 && !is_backlog_path(path)
+                && !matches!(
+                    path,
+                    "/api/v1/web-model/browser-session"
+                        | "/api/v1/web-model/shared-browser"
+                        | "/api/v1/web-model/connectors"
+                        | "/api/v1/web-model/grok-webhook"
+                )
+                && group_route_tail(path) != Some("copy/export")
                 && path != "/api/v1/host-status"
         }
+        // The daemon registers ledger_statuses as Read. The Web handler always
+        // selects the restricted delivery view for this listener.
+        Method::POST => group_route_tail(path) == Some("ledger/statuses"),
         Method::OPTIONS => true,
         _ => false,
     }
+}
+
+fn group_route_tail(path: &str) -> Option<&str> {
+    let (group_id, tail) = path.strip_prefix("/api/v1/groups/")?.split_once('/')?;
+    (!group_id.is_empty()).then_some(tail)
 }
 
 fn is_mutating_get(path: &str) -> bool {
@@ -92,12 +108,7 @@ fn is_mutating_get(path: &str) -> bool {
             .is_some_and(|session_id| !session_id.is_empty() && !session_id.contains('/'))
         // The Voice Secretary's socket upgrade is a GET, but the session saves
         // recordings and appends transcripts.
-        || path
-            .strip_prefix("/api/v1/groups/")
-            .and_then(|rest| rest.split_once('/'))
-            .is_some_and(|(group_id, tail)| {
-                !group_id.is_empty() && tail == "assistants/voice_secretary/transcriptions/ws"
-            })
+        || group_route_tail(path) == Some("assistants/voice_secretary/transcriptions/ws")
 }
 
 /// The user's open reply requests, message pins, reply templates and notification subscriptions.
@@ -109,22 +120,16 @@ fn is_user_obligation_get(path: &str) -> bool {
         || path == "/api/v1/reply-requests/summary"
         || path == "/api/v1/push/config"
         || path == "/api/v1/quick-reply-templates"
-        || path
-            .strip_prefix("/api/v1/groups/")
-            .and_then(|rest| rest.split_once('/'))
-            .is_some_and(|(group_id, tail)| {
-                !group_id.is_empty() && matches!(tail, "reply-requests/pending" | "pins")
-            })
+        || matches!(
+            group_route_tail(path),
+            Some("reply-requests/pending" | "pins")
+        )
 }
 
 /// A backlog holds the project's unfinished ideas, which its owner may keep out
 /// of Git; an exhibit shows none of it.
 fn is_backlog_path(path: &str) -> bool {
-    path.strip_prefix("/api/v1/groups/")
-        .and_then(|rest| rest.split_once('/'))
-        .is_some_and(|(group_id, tail)| {
-            !group_id.is_empty() && (tail == "backlog" || tail.starts_with("backlog/"))
-        })
+    group_route_tail(path).is_some_and(|tail| tail == "backlog" || tail.starts_with("backlog/"))
 }
 
 fn read_only_response() -> Response {
@@ -225,6 +230,33 @@ mod tests {
     fn read_only_refuses_reply_templates_for_reads_and_writes() {
         for method in [Method::GET, Method::HEAD, Method::PUT] {
             assert!(!is_read_only_safe(&method, "/api/v1/quick-reply-templates"));
+        }
+    }
+
+    #[test]
+    fn exhibits_allow_delivery_state_reads_and_keep_admin_diagnostics_private() {
+        assert!(is_read_only_safe(
+            &Method::POST,
+            "/api/v1/groups/g_1/ledger/statuses"
+        ));
+        assert!(!is_read_only_safe(
+            &Method::POST,
+            "/api/v1/groups/g_1/ledger/tail"
+        ));
+        assert!(!is_read_only_safe(
+            &Method::POST,
+            "/api/v1/groups/g_1/ledger/statuses/extra"
+        ));
+        for path in [
+            "/api/v1/groups/g_1/copy/export",
+            "/api/v1/web-model/browser-session",
+            "/api/v1/web-model/shared-browser",
+            "/api/v1/web-model/connectors",
+            "/api/v1/web-model/grok-webhook",
+        ] {
+            for method in [Method::GET, Method::HEAD] {
+                assert!(!is_read_only_safe(&method, path), "{path}");
+            }
         }
     }
 

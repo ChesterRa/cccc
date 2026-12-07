@@ -181,6 +181,9 @@ export function AgentTab({
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
   const settingsOpen = useModalStore((state) => state.modals.settings);
   const canAccessGlobalSettings = useUIStore((state) => state.canAccessGlobalSettings !== false);
+  const canInspectBrowserDelivery = useUIStore(
+    (state) => state.isWebAdmin === true && !state.webReadOnly,
+  );
   const [eventSnapshot, setEventSnapshot] = useState<{
     groupId: string;
     actorId: string;
@@ -1171,9 +1174,9 @@ export function AgentTab({
                   isVisible={isVisible}
                   readOnly={readOnly}
                   compact={compact}
-                  canAccessConnection={canAccessGlobalSettings}
+                  canAccessConnection={canInspectBrowserDelivery}
                   onOpenSharedSettings={
-                    canControl && canAccessGlobalSettings
+                    canControl && canInspectBrowserDelivery
                       ? () =>
                           openSettingsTarget({
                             scope: "global",

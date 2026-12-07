@@ -6,6 +6,7 @@ mod actors;
 mod assistants;
 mod backlog;
 mod blob_download;
+mod browser_delivery_view;
 mod capabilities;
 mod chet;
 mod codex_voice;

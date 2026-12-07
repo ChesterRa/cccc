@@ -101,17 +101,129 @@ pub(crate) async fn while_group_access(
     frame_id: Option<&str>,
     connection: impl std::future::Future<Output = ()>,
 ) {
-    let mut poll = tokio::time::interval(LIVE_ACCESS_INTERVAL);
+    while_access(
+        state,
+        principal,
+        frame_id,
+        |current| current.allows(group_id),
+        connection,
+    )
+    .await;
+}
+
+/// A browser surface that only an administrator may watch or drive ends with that authority.
+pub(crate) async fn while_admin_access(
+    state: &crate::AppState,
+    principal: &crate::auth::Principal,
+    frame_id: Option<&str>,
+    connection: impl std::future::Future<Output = ()>,
+) {
+    while_access(
+        state,
+        principal,
+        frame_id,
+        |current| current.is_admin,
+        connection,
+    )
+    .await;
+}
+
+async fn while_access(
+    state: &crate::AppState,
+    principal: &crate::auth::Principal,
+    frame_id: Option<&str>,
+    allowed: impl Fn(&crate::auth::Principal) -> bool,
+    connection: impl std::future::Future<Output = ()>,
+) {
+    let current = || live_access(state, principal, frame_id).is_some_and(|now| allowed(&now));
+    // Decide before the connection can send its first frame, then recheck on the shared interval.
+    if !current() {
+        return;
+    }
+    let mut poll = tokio::time::interval_at(
+        tokio::time::Instant::now() + LIVE_ACCESS_INTERVAL,
+        LIVE_ACCESS_INTERVAL,
+    );
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     tokio::pin!(connection);
     loop {
         tokio::select! {
             biased;
             _ = poll.tick() => {
-                if !live_group_access(state, principal, group_id, frame_id) { return; }
+                if !current() {
+                    return;
+                }
             }
             () = &mut connection => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn an_administrator_surface_ends_when_its_token_is_demoted() {
+        let temp = tempfile::tempdir().expect("isolated home");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let tokens = cccc_core::access_tokens::AccessTokenStore::new(home.clone()).expect("tokens");
+        let token = tokens
+            .create("admin", Vec::new(), true, None)
+            .expect("admin");
+        tokens
+            .create("other admin", Vec::new(), true, None)
+            .expect("other admin");
+        let principal = crate::auth::Principal {
+            user_id: token.user_id.clone(),
+            allowed_groups: Vec::new(),
+            is_admin: true,
+            raw_token: token.token.clone(),
+        };
+        let state = crate::test_state(home);
+
+        let (started, surface_started) = tokio::sync::oneshot::channel::<()>();
+        let (finish, finished) = tokio::sync::oneshot::channel::<()>();
+        let surface = tokio::spawn({
+            let (state, principal) = (state.clone(), principal.clone());
+            async move {
+                while_admin_access(&state, &principal, None, async move {
+                    let _ = started.send(());
+                    let _ = finished.await;
+                })
+                .await;
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(2), surface_started)
+            .await
+            .expect("an administrator's surface starts")
+            .expect("surface start signal");
+        assert!(!surface.is_finished(), "an administrator keeps the surface");
+        finish.send(()).expect("end the surface");
+        tokio::time::timeout(Duration::from_secs(2), surface)
+            .await
+            .expect("the surface ends with its connection")
+            .expect("surface task");
+
+        tokens
+            .update(&token.token_id(), Some(vec!["g_view".into()]), Some(false))
+            .expect("demote")
+            .expect("token exists");
+        let (polled, surface_polled) = tokio::sync::oneshot::channel::<()>();
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            while_admin_access(&state, &principal, None, async move {
+                let _ = polled.send(());
+                std::future::pending::<()>().await;
+            }),
+        )
+        .await
+        .expect("a Group visitor token loses the surface");
+        assert!(
+            surface_polled.await.is_err(),
+            "a demoted token's surface never sends its first frame"
+        );
     }
 }
 

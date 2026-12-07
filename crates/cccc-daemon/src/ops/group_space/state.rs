@@ -396,6 +396,7 @@ fn normalize_job(job: &mut Value) {
                 | "payload_digest"
                 | "payload_bytes"
                 | "idempotency_key"
+                | "scope_digest"
                 | "state"
                 | "attempt"
                 | "max_attempts"

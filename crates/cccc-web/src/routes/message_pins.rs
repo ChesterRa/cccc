@@ -1,5 +1,5 @@
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     routing::get,
 };
@@ -9,8 +9,11 @@ use serde_json::json;
 
 use crate::{
     AppState,
-    api::{self, ApiResult, object},
+    api::{ApiResult, object},
+    auth::Principal,
 };
+
+use super::browser_delivery_view;
 
 #[derive(Default, Deserialize)]
 struct PinsQuery {
@@ -24,10 +27,12 @@ pub(super) fn routes() -> Router<AppState> {
 async fn list(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<PinsQuery>,
 ) -> ApiResult {
-    api::call(
+    browser_delivery_view::call(
         &state,
+        &principal,
         "message_pins_list",
         object(json!({"group_id":group_id,"by":"user","detail":query.detail})),
     )
@@ -37,11 +42,13 @@ async fn list(
 async fn set(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<PinsQuery>,
     Json(input): Json<MessagePinUpdate>,
 ) -> ApiResult {
-    api::call(
+    browser_delivery_view::call(
         &state,
+        &principal,
         "message_pins_set",
         object(json!({
             "group_id":group_id,

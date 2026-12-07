@@ -169,7 +169,12 @@ pub async fn call(state: &AppState, op: &str, args: Map<String, Value>) -> ApiRe
             }
         })?;
     if response.ok {
-        return Ok(Json(json!({"ok":true,"result":response.result})));
+        let mut result = response.result;
+        if let Some(group) = result.get_mut("group").and_then(Value::as_object_mut) {
+            // Group responses from an older daemon may still carry browser diagnostics.
+            group.remove(cccc_core::actors::WEB_MODEL_BROWSER_TARGETS_KEY);
+        }
+        return Ok(Json(json!({"ok":true,"result":result})));
     }
     let error = response.error.map_or_else(
         || {

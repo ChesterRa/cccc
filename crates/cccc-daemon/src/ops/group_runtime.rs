@@ -44,10 +44,10 @@ fn group_snapshot(home: &cccc_core::HomeLayout, group: GroupDoc) -> Value {
     let available = runtime_status["available"].as_bool() != Some(false);
     let mut value = serde_json::to_value(&group).unwrap_or_else(|_| json!({}));
     if let Some(object) = value.as_object_mut() {
-        // Group responses never expose IM provider state. The IM configuration
-        // operation has a separate projection for editable settings.
+        // Provider state belongs to its dedicated configuration or diagnostic view.
         object.remove("im");
         object.remove("im_bridge");
+        object.remove(actors::WEB_MODEL_BROWSER_TARGETS_KEY);
         object.insert("desired_running".into(), Value::Bool(desired_running));
         object.insert("runtime_status".into(), runtime_status.clone());
         if available {
@@ -98,4 +98,35 @@ fn summary_snapshot(home: &cccc_core::HomeLayout, meta: GroupMeta, group: &Group
         }
     }
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn group_projection_omits_private_browser_targets() {
+        let temporary = tempfile::tempdir().expect("isolated home");
+        let home = cccc_core::HomeLayout::from_path(temporary.path()).expect("layout");
+        let store = cccc_core::GroupStore::new(home.clone()).expect("store");
+        let mut doc = store.create("group view", "").expect("group");
+        let targets = json!({"actor":{"last_error":"private-diagnostic-marker"}});
+        doc.extra.insert(
+            actors::WEB_MODEL_BROWSER_TARGETS_KEY.into(),
+            targets.clone(),
+        );
+        store.save(&doc).expect("save");
+        let id = doc.group_id.clone();
+        let projected = group(&home, doc);
+        assert!(
+            projected
+                .get(actors::WEB_MODEL_BROWSER_TARGETS_KEY)
+                .is_none()
+        );
+        assert_eq!(projected["title"], "group view");
+        assert_eq!(
+            store.load(&id).expect("load").extra[actors::WEB_MODEL_BROWSER_TARGETS_KEY],
+            targets
+        );
+    }
 }

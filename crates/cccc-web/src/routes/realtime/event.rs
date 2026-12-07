@@ -12,6 +12,8 @@ pub(crate) struct StreamEvent {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     pub data: Value,
+    #[serde(skip)]
+    pub contains_browser_diagnostics: bool,
 }
 
 impl StreamEvent {
@@ -20,6 +22,7 @@ impl StreamEvent {
             event,
             id: None,
             data: serde_json::to_value(data).unwrap_or_default(),
+            contains_browser_diagnostics: false,
         }
     }
     pub fn with_id(mut self, id: String) -> Self {

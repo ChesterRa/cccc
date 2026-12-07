@@ -3,9 +3,11 @@
 use crate::{
     AppState,
     api::{ApiError, ApiResult, success},
+    auth::Principal,
+    connect_frames::ResourceFrameQuery,
 };
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Query, State, ws::WebSocketUpgrade},
     response::Response,
     routing::{get, post},
@@ -100,7 +102,9 @@ async fn close(State(state): State<AppState>, Query(query): Query<QueryArgs>) ->
 }
 async fn upgrade(
     State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<QueryArgs>,
+    Query(frame): Query<ResourceFrameQuery>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     if state.web_mode.is_read_only() {
@@ -110,24 +114,33 @@ async fn upgrade(
     }
     let provider = provider(&query.provider)?;
     Ok(ws.on_upgrade(move |socket| async move {
-        if query.mode == "vnc" {
-            crate::browser_surface::serve_vnc_socket(
-                socket,
-                &state.browser_surfaces,
-                key(provider),
-                state.shutdown.subscribe(),
-            )
-            .await;
-        } else {
-            crate::browser_surface::serve_socket(
-                socket,
-                &state.browser_surfaces,
-                key(provider),
-                &query.viewer_mode,
-                state.shutdown.subscribe(),
-            )
-            .await;
-        }
+        let surface = async {
+            if query.mode == "vnc" {
+                crate::browser_surface::serve_vnc_socket(
+                    socket,
+                    &state.browser_surfaces,
+                    key(provider),
+                    state.shutdown.subscribe(),
+                )
+                .await;
+            } else {
+                crate::browser_surface::serve_socket(
+                    socket,
+                    &state.browser_surfaces,
+                    key(provider),
+                    &query.viewer_mode,
+                    state.shutdown.subscribe(),
+                )
+                .await;
+            }
+        };
+        crate::connect_frames::while_admin_access(
+            &state,
+            &principal,
+            frame.connect_frame.as_deref(),
+            surface,
+        )
+        .await;
     }))
 }
 

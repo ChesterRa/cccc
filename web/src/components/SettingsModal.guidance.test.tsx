@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { SettingsModal } from "./SettingsModal";
 import { useModalStore } from "../stores";
+import { useUIStore } from "../stores/useUIStore";
 import { writeSettingsLastLocation } from "./modals/settings/settingsLastLocation";
 
 vi.mock("react-i18next", () => ({
@@ -63,7 +64,29 @@ afterEach(async () => {
   host.remove();
   window.localStorage.clear();
   useModalStore.setState({ settingsTarget: null });
+  useUIStore.setState({ isWebAdmin: null });
   vi.unstubAllGlobals();
+});
+
+it("falls back from a saved Copy Groups tab for a visitor", async () => {
+  useUIStore.setState({ isWebAdmin: false });
+  writeSettingsLastLocation({ scope: "group", groupTab: "copyGroups", globalTab: "account" });
+  await act(async () =>
+    root.render(
+      <SettingsModal
+        codexVoice={{} as never}
+        isOpen
+        onClose={vi.fn()}
+        settings={null}
+        onUpdateSettings={async () => {}}
+        busy={false}
+        isDark={false}
+        groupId="g"
+      />,
+    ),
+  );
+  expect(host.textContent).not.toContain("tabs.copyGroups");
+  expect(host.querySelector('[aria-current="page"]')?.textContent).toBe("tabs.guidance");
 });
 
 it.each([0, 1])(

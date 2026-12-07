@@ -129,12 +129,123 @@ async fn an_already_open_group_stream_stops_after_its_token_is_removed() {
     assert!(body.next().await.is_none());
 }
 
-async fn encoded_event_name(name: &'static str) -> String {
-    let event = cccc_contracts::Event::new("chat.message", "g_test");
-    let response = Sse::new(stream::iter([Ok::<_, Infallible>(
-        sse_event(name, event).into_sse(),
-    )]))
+#[tokio::test]
+async fn a_group_stream_stops_sending_diagnostics_after_demotion() {
+    use serde_json::json;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let group = store.create("delivery view", "").expect("group");
+    let tokens = cccc_core::access_tokens::AccessTokenStore::new(home.clone()).expect("tokens");
+    let token = tokens
+        .create("admin", Vec::new(), true, None)
+        .expect("admin");
+    tokens
+        .create("other admin", Vec::new(), true, None)
+        .expect("other admin");
+    let principal = Principal {
+        user_id: token.user_id.clone(),
+        allowed_groups: Vec::new(),
+        is_admin: true,
+        raw_token: token.token.clone(),
+    };
+    let path = store.ledger_path(&group.group_id).expect("ledger");
+    let anchor = cccc_contracts::Event::new("chat.message", &group.group_id);
+    ledger::append(&path, &anchor).expect("anchor");
+    let mut delivery =
+        cccc_contracts::Event::new("web_model.browser_delivery.ambiguous", &group.group_id);
+    delivery
+        .data
+        .insert("error".into(), json!("private-diagnostic-marker"));
+    delivery
+        .data
+        .insert("submission_evidence".into(), json!("composer_occupied"));
+    let state = test_state(home);
+    let response = group_events(
+        State(state.clone()),
+        Path(group.group_id.clone()),
+        HeaderMap::new(),
+        Extension(principal.clone()),
+        Query(ResourceFrameQuery::default()),
+    )
+    .await
+    .expect("admin stream")
     .into_response();
+    let mut body = response.into_body().into_data_stream();
+    let connected = body.next().await.expect("connected").expect("chunk");
+    assert!(String::from_utf8_lossy(&connected).contains("connected"));
+    ledger::append(&path, &delivery).expect("live delivery");
+    let before = tokio::time::timeout(Duration::from_secs(2), body.next())
+        .await
+        .expect("admin delivery")
+        .expect("delivery chunk")
+        .expect("chunk");
+    assert!(String::from_utf8_lossy(&before).contains("private-diagnostic-marker"));
+    tokens
+        .update(
+            &token.token_id(),
+            Some(vec![group.group_id.clone()]),
+            Some(false),
+        )
+        .expect("demote token")
+        .expect("token exists");
+    let mut later = cccc_contracts::Event::new(&delivery.kind, &group.group_id);
+    later.data = delivery.data.clone();
+    ledger::append(&path, &later).expect("subsequent live delivery");
+    let closed = tokio::time::timeout(Duration::from_secs(2), body.next())
+        .await
+        .expect("access check")
+        .expect("access changed")
+        .expect("event");
+    let closed = String::from_utf8_lossy(&closed);
+    assert!(closed.contains("auth_required"));
+    assert!(!closed.contains("private-diagnostic-marker"));
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), body.next())
+            .await
+            .expect("old subscription ends")
+            .is_none()
+    );
+
+    // A new subscription can use the reduced role on the still-authorized Group.
+    let mut restricted = group_source(
+        state,
+        group.group_id,
+        principal,
+        ResourceFrameQuery::default(),
+        anchor.id,
+    )
+    .expect("subscribe");
+    assert_eq!(
+        restricted
+            .next()
+            .await
+            .expect("connected")
+            .expect("event")
+            .event,
+        "connected"
+    );
+    let replay = restricted
+        .next()
+        .await
+        .expect("replayed delivery")
+        .expect("event");
+    assert_eq!(replay.id.as_deref(), Some(delivery.id.as_str()));
+    assert_eq!(
+        replay.data["data"]["submission_evidence"],
+        "composer_occupied"
+    );
+    assert!(
+        !replay
+            .data
+            .to_string()
+            .contains("private-diagnostic-marker")
+    );
+}
+
+async fn encoded_event_name(event: StreamEvent) -> String {
+    let response = Sse::new(stream::iter([Ok::<_, Infallible>(event.into_sse())])).into_response();
     let body = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .expect("read SSE body");
@@ -143,21 +254,15 @@ async fn encoded_event_name(name: &'static str) -> String {
 
 #[tokio::test]
 async fn stream_event_names_match_frontend_listeners() {
+    let event = cccc_contracts::Event::new("chat.message", "g_test");
     assert!(
-        encoded_event_name(GLOBAL_EVENT_NAME)
+        encoded_event_name(global_sse_event(&event))
             .await
             .contains("event: event\n")
     );
-    assert!(
-        encoded_event_name(GROUP_LEDGER_EVENT_NAME)
-            .await
-            .contains("event: ledger\n")
-    );
-    assert!(
-        encoded_event_name(GROUP_LEDGER_EVENT_NAME)
-            .await
-            .contains("id: ")
-    );
+    let group = encoded_event_name(group_ledger_event(event, false)).await;
+    assert!(group.contains("event: ledger\n"));
+    assert!(group.contains("id: "));
 }
 
 fn test_state(home: HomeLayout) -> AppState {

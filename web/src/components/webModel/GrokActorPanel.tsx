@@ -32,7 +32,14 @@ type Props = {
   onBusyChange?: (busy: boolean) => void;
 };
 export function GrokActorPanel(props: Props) {
-  return <Panel key={props.groupId + "/" + props.actorId} {...props} />;
+  // A read-only exhibit shows neither the private Bot address nor its connection state.
+  return (
+    <Panel
+      key={props.groupId + "/" + props.actorId}
+      {...props}
+      canAccessConnection={props.canAccessConnection !== false && !props.readOnly}
+    />
+  );
 }
 function Panel({
   groupId,

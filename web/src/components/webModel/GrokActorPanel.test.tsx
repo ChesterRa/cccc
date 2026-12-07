@@ -379,12 +379,21 @@ it("does not read admin endpoints without connection access", async () => {
   expect(host.textContent).toContain("grokActor.adminManaged");
   expect(host.querySelector("button")).toBeNull();
 });
-it("has no mutations in a read-only view", async () => {
+it("does not read the Bot connection or offer mutations in a read-only view", async () => {
   mocks.load.mockResolvedValue({
     ok: true,
-    result: { ...state, phase: "failed", active_turn_id: "task" },
+    result: {
+      ...state,
+      phase: "failed",
+      active_turn_id: "task",
+      bot_url: "https://grok.com/bot/x",
+    },
   });
   await render({ readOnly: true });
+  await tick();
+  expect(mocks.load).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("grokActor.adminManaged");
+  expect(host.querySelector("a")).toBeNull();
   expect(host.querySelector("button")).toBeNull();
   expect(mocks.change).not.toHaveBeenCalled();
 });

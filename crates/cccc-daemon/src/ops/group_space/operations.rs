@@ -24,24 +24,55 @@ pub(super) fn ingest(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let remote_space_id = binding_id(&existing, &lane)?;
     let payload_bytes = serde_json::to_vec(&payload).map_err(OpError::invalid)?;
     let payload_digest = format!("sha256:{:x}", Sha256::digest(&payload_bytes));
-    let idempotency = normalized_idempotency_key(
-        string_arg(request, "idempotency_key").as_deref(),
+    // A local file is read from one attached scope, chosen once for its key, its job record and
+    // the read itself.
+    let scope = if matches!(input, IngestInput::File { .. }) {
+        let group = GroupStore::new(home.clone())
+            .and_then(|store| store.load(&group_id))
+            .map_err(OpError::io)?;
+        ingest_scope(&group).cloned()
+    } else {
+        None
+    };
+    let requested = string_arg(request, "idempotency_key");
+    let derived = normalized_idempotency_key(
+        requested.as_deref(),
         &provider,
         &lane,
         &remote_space_id,
         &kind,
         &payload_digest,
     );
-    if let Some(job) = array(&existing, "jobs")
-        .iter()
-        .find(|job| reusable_ingest_job(job, &provider, &lane, &remote_space_id, &idempotency))
-    {
+    let explicit = requested
+        .as_deref()
+        .is_some_and(|key| !key.trim().is_empty());
+    let digest = scope.as_ref().map(|scope| scope_digest(&scope.url));
+    let derived_file_key = !explicit && matches!(input, IngestInput::File { .. });
+    // A derived local-file key names the directory too. Without an attached scope nothing can be
+    // read, so only an earlier upload whose outcome is still open is looked up.
+    let stored = match (&digest, derived_file_key) {
+        (Some(digest), true) => Some(file_idempotency_key(&provider, &lane, &derived, digest)),
+        (None, true) => None,
+        _ => Some(derived.clone()),
+    };
+    let key = JobKey {
+        stored: stored.as_deref(),
+        legacy: derived_file_key.then_some(derived.as_str()),
+        scope_digest: digest.as_deref(),
+    };
+    if let Some(job) = reusable_ingest_job(
+        array(&existing, "jobs"),
+        &provider,
+        &lane,
+        &remote_space_id,
+        &key,
+    ) {
         let completed = job_is_completed(job);
         return object(
             json!({"group_id":group_id,"job_id":job["job_id"],"accepted":!completed,"completed":completed,"deduped":true,"job":job,"queue_summary":summary(&existing),"provider_mode":"active","degraded":false}),
         );
     }
-    let input = resolve_ingest_input(home, &group_id, input)?;
+    let input = resolve_ingest_input(scope.as_ref(), input)?;
     let (job, deduped) = begin_ingest_job(
         home,
         &group_id,
@@ -52,7 +83,7 @@ pub(super) fn ingest(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         &payload,
         &payload_digest,
         payload_bytes.len(),
-        &idempotency,
+        &key,
     )?;
     if deduped {
         let existing = load(home, &group_id)?;
@@ -86,17 +117,27 @@ fn begin_ingest_job(
     payload: &Map<String, Value>,
     payload_digest: &str,
     payload_bytes: usize,
-    idempotency_key: &str,
+    key: &JobKey<'_>,
 ) -> Result<(Value, bool), OpError> {
+    let stored = key.stored.ok_or_else(|| {
+        OpError::new(
+            "scope_required",
+            "an attached project scope is required for local-file ingestion",
+        )
+    })?;
     update(home, group_id, |value| {
         let root = root(value);
-        if let Some(item) = array_mut(root, "jobs").iter().find(|item| {
-            reusable_ingest_job(item, provider, lane, remote_space_id, idempotency_key)
-        }) {
+        if let Some(item) = reusable_ingest_job(
+            array_mut(root, "jobs"),
+            provider,
+            lane,
+            remote_space_id,
+            key,
+        ) {
             return Ok((item.clone(), true));
         }
         let now = utc_now();
-        let job = json!({
+        let mut job = json!({
             "job_id":format!("spj_{}",short_id()),
             "group_id":group_id,
             "provider":provider,
@@ -108,7 +149,7 @@ fn begin_ingest_job(
             "result":{},
             "payload_digest":payload_digest,
             "payload_bytes":payload_bytes,
-            "idempotency_key":idempotency_key,
+            "idempotency_key":stored,
             "state":"running",
             "attempt":1,
             "max_attempts":3,
@@ -117,26 +158,86 @@ fn begin_ingest_job(
             "updated_at":now,
             "last_error":{"code":"","message":""}
         });
+        if let Some(digest) = key.scope_digest {
+            job["scope_digest"] = json!(digest);
+        }
         array_mut(root, "jobs").push(job.clone());
         Ok((job, false))
     })
 }
 
-fn reusable_ingest_job(
-    job: &Value,
+/// How an ingest request finds a job to reuse and stores a new one.
+struct JobKey<'a> {
+    /// The key a new job is stored and found under; absent for a local file without an attached
+    /// scope, which cannot be read.
+    stored: Option<&'a str>,
+    /// For a local file with a derived key: the key earlier releases derived without the
+    /// directory.
+    legacy: Option<&'a str>,
+    /// For a local file: the digest of the attached directory it is read from.
+    scope_digest: Option<&'a str>,
+}
+
+/// The job a request reuses: the one stored under its key or, for a derived local-file key, a job
+/// saved before directories were recorded whose outcome is still open, because that upload may
+/// already be in the notebook. Any other job from then is not reused: it does not say which
+/// directory it read, and a pending one was left for an automatic retry that no longer runs.
+fn reusable_ingest_job<'a>(
+    jobs: &'a [Value],
     provider: &str,
     lane: &str,
     remote_space_id: &str,
-    idempotency_key: &str,
-) -> bool {
-    job["provider"] == provider
-        && job["lane"] == lane
-        && job["remote_space_id"] == remote_space_id
-        && job["idempotency_key"] == idempotency_key
-        && matches!(
-            job["state"].as_str().unwrap_or_default(),
-            "pending" | "running" | "retrying" | "succeeded"
-        )
+    key: &JobKey<'_>,
+) -> Option<&'a Value> {
+    let target = |job: &Value| {
+        job["provider"] == provider
+            && job["lane"] == lane
+            && job["remote_space_id"] == remote_space_id
+    };
+    key.stored
+        .and_then(|stored| {
+            jobs.iter().find(|job| {
+                target(job)
+                    && job["idempotency_key"] == stored
+                    && matches!(
+                        job_state(job),
+                        "pending" | "running" | "retrying" | "succeeded"
+                    )
+            })
+        })
+        .or_else(|| {
+            let legacy = key.legacy?;
+            jobs.iter().find(|job| {
+                target(job)
+                    && job["idempotency_key"] == legacy
+                    && job["scope_digest"].as_str().is_none_or(str::is_empty)
+                    && matches!(job_state(job), "running" | "retrying")
+            })
+        })
+}
+
+fn job_state(job: &Value) -> &str {
+    job["state"].as_str().unwrap_or_default()
+}
+
+/// A derived key for a local file also names the directory it is read from, so the same path in
+/// another attached scope is a separate ingest and each key a caller sees names one job. It has a
+/// fixed length, so resending it as an explicit key is never truncated.
+fn file_idempotency_key(provider: &str, lane: &str, derived: &str, scope_digest: &str) -> String {
+    let digest = Sha256::digest(format!("{derived}\n{scope_digest}").as_bytes());
+    format!("{provider}:{lane}:file:{digest:x}")
+}
+
+/// Identifies an attached directory in a job without exposing its path to Group readers.
+fn scope_digest(scope_url: &str) -> String {
+    format!("sha256:{:x}", Sha256::digest(scope_url.as_bytes()))
+}
+
+/// The attached project scope a local-file ingest reads from: the active scope, else the first
+/// attached one.
+pub(super) fn ingest_scope(group: &cccc_core::GroupDoc) -> Option<&cccc_core::Scope> {
+    cccc_core::group_scope::resolve_attached_scope(group, &group.active_scope_key)
+        .or_else(|| group.scopes.first())
 }
 
 fn normalized_idempotency_key(
@@ -408,7 +509,7 @@ fn retry_job(home: &HomeLayout, group_id: &str, provider_name: &str, id: &str) -
         );
         return Err(error);
     }
-    let input = resolve_ingest_input(home, group_id, ingest_input(kind, &payload)?)?;
+    let input = job_ingest_input(home, group_id, &job, kind, &payload)?;
     update(home, group_id, |value| {
         let item = array_mut(root(value), "jobs")
             .iter_mut()
@@ -655,8 +756,7 @@ fn ingest_remote_source(
 }
 
 fn resolve_ingest_input(
-    home: &HomeLayout,
-    group_id: &str,
+    scope: Option<&cccc_core::Scope>,
     input: IngestInput,
 ) -> Result<IngestInput, OpError> {
     let IngestInput::File {
@@ -667,23 +767,49 @@ fn resolve_ingest_input(
     else {
         return Ok(input);
     };
-    let group = GroupStore::new(home.clone())
-        .and_then(|store| store.load(group_id))
-        .map_err(OpError::io)?;
-    let scope = cccc_core::group_scope::resolve_attached_scope(&group, &group.active_scope_key)
-        .or_else(|| group.scopes.first())
-        .ok_or_else(|| {
-            OpError::new(
-                "scope_required",
-                "an attached project scope is required for local-file ingestion",
-            )
-        })?;
+    let scope = scope.ok_or_else(|| {
+        OpError::new(
+            "scope_required",
+            "an attached project scope is required for local-file ingestion",
+        )
+    })?;
     let path = resolve_local_file(Path::new(&scope.url), &path)?;
     Ok(IngestInput::File {
         path,
         title,
         source_type,
     })
+}
+
+/// What a retry sends. A local file is read again only from the scope recorded with its job.
+fn job_ingest_input(
+    home: &HomeLayout,
+    group_id: &str,
+    job: &Value,
+    kind: &str,
+    payload: &Map<String, Value>,
+) -> Result<IngestInput, OpError> {
+    let input = ingest_input(kind, payload)?;
+    if !matches!(input, IngestInput::File { .. }) {
+        return Ok(input);
+    }
+    let recorded = job["scope_digest"].as_str().unwrap_or_default();
+    let group = GroupStore::new(home.clone())
+        .and_then(|store| store.load(group_id))
+        .map_err(OpError::io)?;
+    let scope = group
+        .scopes
+        .iter()
+        .find(|scope| !recorded.is_empty() && scope_digest(&scope.url) == recorded);
+    let Some(scope) = scope else {
+        let mut error = OpError::new(
+            "scope_changed",
+            "cannot confirm the project directory this job's local file was read from; start a new ingest from the current directory, with a new idempotency key if you pass one",
+        );
+        error.details.insert("job_id".into(), job["job_id"].clone());
+        return Err(error);
+    };
+    resolve_ingest_input(Some(scope), input)
 }
 
 fn resolve_local_file(scope_root: &Path, requested: &Path) -> Result<std::path::PathBuf, OpError> {
@@ -707,7 +833,7 @@ fn resolve_local_file(scope_root: &Path, requested: &Path) -> Result<std::path::
     if !candidate.starts_with(&scope_root) {
         return Err(OpError::new(
             "invalid_args",
-            "local source file must be inside the active attached project scope",
+            "local source file must be inside the attached project scope",
         ));
     }
     let metadata = candidate.metadata().map_err(OpError::io)?;
@@ -962,6 +1088,11 @@ mod tests {
             "context_sync",
             digest,
         );
+        let key = JobKey {
+            stored: Some(&key),
+            legacy: None,
+            scope_digest: None,
+        };
         let (running, deduped) = begin_ingest_job(
             &home,
             &group.group_id,
@@ -1108,7 +1239,11 @@ mod tests {
             payload.as_object().expect("file payload"),
             "sha256:fixture",
             1,
-            "fixture-request",
+            &JobKey {
+                stored: Some("fixture-request"),
+                legacy: None,
+                scope_digest: Some(&scope_digest(&temp.path().to_string_lossy())),
+            },
         )
         .expect("create job");
         let job_id = job["job_id"].as_str().expect("job id");
@@ -1216,5 +1351,531 @@ mod tests {
         let error = retry_job(&home, &group.group_id, "notebooklm", "spj_legacy_memory")
             .expect_err("retired automatic sync must stay read-only");
         assert_eq!(error.code, "capability_unavailable");
+    }
+
+    struct TwoScopes {
+        _temp: tempfile::TempDir,
+        home: HomeLayout,
+        group_id: String,
+        a: std::path::PathBuf,
+        b: std::path::PathBuf,
+    }
+
+    impl TwoScopes {
+        fn digest_a(&self) -> String {
+            scope_digest(&self.a.to_string_lossy())
+        }
+
+        fn digest_b(&self) -> String {
+            scope_digest(&self.b.to_string_lossy())
+        }
+    }
+
+    /// A Group bound to one work notebook, with scopes A (active) and B that both hold notes.md.
+    fn two_scopes() -> TwoScopes {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("group store");
+        let mut group = store.create("two scopes", "").expect("group");
+        let mut roots = Vec::new();
+        for key in ["s_a", "s_b"] {
+            let root = temp.path().join(key);
+            std::fs::create_dir_all(&root).expect("scope root");
+            std::fs::write(root.join("notes.md"), key).expect("source file");
+            let root = root.canonicalize().expect("canonical scope root");
+            group.scopes.push(cccc_core::Scope {
+                scope_key: key.into(),
+                url: root.to_string_lossy().into_owned(),
+                label: key.into(),
+                git_remote: String::new(),
+            });
+            roots.push(root);
+        }
+        group.active_scope_key = "s_a".into();
+        store.save(&group).expect("save scopes");
+        update(&home, &group.group_id, |value| {
+            value["bindings"]["work"]["remote_space_id"] = json!("notebook-shared");
+            value["bindings"]["work"]["status"] = json!("bound");
+            Ok(())
+        })
+        .expect("bind work notebook");
+        let b = roots.pop().expect("scope b");
+        let a = roots.pop().expect("scope a");
+        TwoScopes {
+            _temp: temp,
+            home,
+            group_id: group.group_id,
+            a,
+            b,
+        }
+    }
+
+    fn change_scopes(
+        home: &HomeLayout,
+        group_id: &str,
+        change: impl FnOnce(&mut cccc_core::GroupDoc),
+    ) {
+        let store = GroupStore::new(home.clone()).expect("group store");
+        let mut group = store.load(group_id).expect("group");
+        change(&mut group);
+        store.save(&group).expect("save scopes");
+    }
+
+    fn activate(fixture: &TwoScopes, scope_key: &str) {
+        change_scopes(&fixture.home, &fixture.group_id, |group| {
+            group.active_scope_key = scope_key.into();
+        });
+    }
+
+    fn notes_payload() -> Value {
+        json!({"source_type":"file","file_path":"notes.md"})
+    }
+
+    fn notes_request(group_id: &str, idempotency_key: Option<&str>) -> DaemonRequest {
+        let mut args = json!({
+            "group_id": group_id,
+            "lane": "work",
+            "kind": "resource_ingest",
+            "payload": notes_payload()
+        });
+        if let Some(key) = idempotency_key {
+            args["idempotency_key"] = json!(key);
+        }
+        DaemonRequest {
+            v: 1,
+            op: "group_space_ingest".into(),
+            args: args.as_object().expect("request args").clone(),
+        }
+    }
+
+    /// The key earlier releases derived for notes.md when the caller gave none.
+    fn legacy_notes_key() -> String {
+        let payload = notes_payload();
+        let bytes =
+            serde_json::to_vec(payload.as_object().expect("payload")).expect("payload bytes");
+        let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+        normalized_idempotency_key(
+            None,
+            "notebooklm",
+            "work",
+            "notebook-shared",
+            "resource_ingest",
+            &digest,
+        )
+    }
+
+    /// The key ingest now derives for notes.md read from the scope with this digest.
+    fn notes_key(scope_digest: &str) -> String {
+        file_idempotency_key("notebooklm", "work", &legacy_notes_key(), scope_digest)
+    }
+
+    /// Store a notes.md job as an earlier attempt, release or scope left it.
+    fn push_notes_job(
+        fixture: &TwoScopes,
+        job_id: &str,
+        key: &str,
+        state: &str,
+        scope_digest: Option<&str>,
+    ) {
+        update(&fixture.home, &fixture.group_id, |value| {
+            let mut job = json!({
+                "job_id": job_id,
+                "group_id": fixture.group_id,
+                "provider": "notebooklm",
+                "lane": "work",
+                "remote_space_id": "notebook-shared",
+                "kind": "resource_ingest",
+                "payload": notes_payload(),
+                "idempotency_key": key,
+                "state": state,
+                "attempt": 1,
+                "result": {},
+                "last_error": {"code": "", "message": ""}
+            });
+            if let Some(digest) = scope_digest {
+                job["scope_digest"] = json!(digest);
+            }
+            array_mut(root(value), "jobs").push(job);
+            Ok(())
+        })
+        .expect("job fixture");
+    }
+
+    /// Without a readable notes.md, a broken reuse check fails locally instead of uploading.
+    fn remove_sources(fixture: &TwoScopes) {
+        for root in [&fixture.a, &fixture.b] {
+            std::fs::remove_file(root.join("notes.md")).expect("remove source");
+        }
+    }
+
+    fn drop_job(fixture: &TwoScopes, job_id: &str) {
+        update(&fixture.home, &fixture.group_id, |value| {
+            array_mut(root(value), "jobs").retain(|job| job["job_id"] != job_id);
+            Ok(())
+        })
+        .expect("drop job");
+    }
+
+    fn stored_job(fixture: &TwoScopes, job_id: &str) -> Value {
+        let stored = load(&fixture.home, &fixture.group_id).expect("stored jobs");
+        array(&stored, "jobs")
+            .iter()
+            .find(|job| job["job_id"] == job_id)
+            .cloned()
+            .expect("stored job")
+    }
+
+    #[test]
+    fn a_derived_key_reuses_a_file_job_only_in_the_scope_it_was_read_from() {
+        let fixture = two_scopes();
+        let key_a = notes_key(&fixture.digest_a());
+        push_notes_job(
+            &fixture,
+            "spj_scope_a",
+            &key_a,
+            "succeeded",
+            Some(&fixture.digest_a()),
+        );
+        // Without its own file, scope B fails to resolve instead of reporting A's upload.
+        activate(&fixture, "s_b");
+        std::fs::remove_file(fixture.b.join("notes.md")).expect("remove B source");
+        let error = ingest(&fixture.home, &notes_request(&fixture.group_id, None))
+            .expect_err("scope B is a new ingest");
+        assert_eq!(error.code, "invalid_args");
+        assert!(
+            error.message.contains("local source file is unavailable"),
+            "{}",
+            error.message
+        );
+
+        // Back in A the job is reused before the file is read.
+        std::fs::remove_file(fixture.a.join("notes.md")).expect("remove A source");
+        activate(&fixture, "s_a");
+        let response = ingest(&fixture.home, &notes_request(&fixture.group_id, None))
+            .expect("scope A reuses its job");
+        assert_eq!(response["job_id"], "spj_scope_a");
+        assert_eq!(response["deduped"], true);
+        assert_eq!(response["job"]["idempotency_key"], key_a.as_str());
+    }
+
+    #[test]
+    fn each_returned_file_key_resends_to_its_own_job() {
+        let fixture = two_scopes();
+        let key_a = notes_key(&fixture.digest_a());
+        let key_b = notes_key(&fixture.digest_b());
+        assert_ne!(key_a, key_b);
+        assert!(key_b.len() <= 256, "{}", key_b.len());
+        push_notes_job(
+            &fixture,
+            "spj_a",
+            &key_a,
+            "succeeded",
+            Some(&fixture.digest_a()),
+        );
+        push_notes_job(
+            &fixture,
+            "spj_b",
+            &key_b,
+            "succeeded",
+            Some(&fixture.digest_b()),
+        );
+        remove_sources(&fixture);
+        // A caller resends the key it got for B while A is active.
+        let response = ingest(
+            &fixture.home,
+            &notes_request(&fixture.group_id, Some(&key_b)),
+        )
+        .expect("explicit resend");
+        assert_eq!(response["job_id"], "spj_b");
+        assert_eq!(response["deduped"], true);
+    }
+
+    #[test]
+    fn a_running_file_job_is_reused_by_its_derived_key_after_the_file_is_removed() {
+        let fixture = two_scopes();
+        push_notes_job(
+            &fixture,
+            "spj_uncertain",
+            &notes_key(&fixture.digest_a()),
+            "running",
+            Some(&fixture.digest_a()),
+        );
+        std::fs::remove_file(fixture.a.join("notes.md")).expect("remove A source");
+        let response = ingest(&fixture.home, &notes_request(&fixture.group_id, None))
+            .expect("uncertain job is returned");
+        assert_eq!(response["job_id"], "spj_uncertain");
+        assert_eq!(response["deduped"], true);
+        assert_eq!(response["job"]["state"], "running");
+    }
+
+    #[test]
+    fn a_file_job_from_before_scope_recording_is_reused_only_while_its_outcome_is_open() {
+        let fixture = two_scopes();
+        activate(&fixture, "s_b");
+        std::fs::remove_file(fixture.b.join("notes.md")).expect("remove B source");
+        for state in ["succeeded", "pending"] {
+            let job_id = format!("spj_legacy_{state}");
+            push_notes_job(&fixture, &job_id, &legacy_notes_key(), state, None);
+            let error = ingest(&fixture.home, &notes_request(&fixture.group_id, None))
+                .expect_err("a legacy job without an open outcome is not reused");
+            assert_eq!(error.code, "invalid_args", "{state}");
+            drop_job(&fixture, &job_id);
+        }
+
+        push_notes_job(
+            &fixture,
+            "spj_legacy_running",
+            &legacy_notes_key(),
+            "running",
+            None,
+        );
+        let response = ingest(&fixture.home, &notes_request(&fixture.group_id, None))
+            .expect("an uncertain legacy job may already be in the notebook");
+        assert_eq!(response["job_id"], "spj_legacy_running");
+        assert_eq!(response["deduped"], true);
+    }
+
+    #[test]
+    fn without_an_attached_scope_a_derived_file_key_finds_only_an_open_legacy_upload() {
+        let fixture = two_scopes();
+        change_scopes(&fixture.home, &fixture.group_id, |group| {
+            group.scopes.clear();
+            group.active_scope_key.clear();
+        });
+        push_notes_job(
+            &fixture,
+            "spj_legacy_done",
+            &legacy_notes_key(),
+            "succeeded",
+            None,
+        );
+        let error = ingest(&fixture.home, &notes_request(&fixture.group_id, None))
+            .expect_err("nothing can be read without a scope");
+        assert_eq!(error.code, "scope_required");
+
+        push_notes_job(
+            &fixture,
+            "spj_legacy_open",
+            &legacy_notes_key(),
+            "running",
+            None,
+        );
+        let response = ingest(&fixture.home, &notes_request(&fixture.group_id, None))
+            .expect("open legacy upload");
+        assert_eq!(response["job_id"], "spj_legacy_open");
+
+        push_notes_job(
+            &fixture,
+            "spj_explicit",
+            "client-key",
+            "succeeded",
+            Some(&fixture.digest_a()),
+        );
+        let response = ingest(
+            &fixture.home,
+            &notes_request(&fixture.group_id, Some("client-key")),
+        )
+        .expect("explicit key without a scope");
+        assert_eq!(response["job_id"], "spj_explicit");
+    }
+
+    #[test]
+    fn an_explicit_key_reuses_its_file_job_in_any_scope() {
+        let fixture = two_scopes();
+        push_notes_job(
+            &fixture,
+            "spj_explicit",
+            "client-key",
+            "succeeded",
+            Some(&fixture.digest_a()),
+        );
+        activate(&fixture, "s_b");
+        remove_sources(&fixture);
+        let response = ingest(
+            &fixture.home,
+            &notes_request(&fixture.group_id, Some("client-key")),
+        )
+        .expect("explicit key reuse");
+        assert_eq!(response["job_id"], "spj_explicit");
+        assert_eq!(response["deduped"], true);
+    }
+
+    #[test]
+    fn a_new_file_job_keeps_its_scope_digest_through_a_save() {
+        let fixture = two_scopes();
+        let digest = fixture.digest_a();
+        let key = notes_key(&digest);
+        let legacy = legacy_notes_key();
+        let payload = notes_payload();
+        let (job, deduped) = begin_ingest_job(
+            &fixture.home,
+            &fixture.group_id,
+            "notebooklm",
+            "work",
+            "notebook-shared",
+            "resource_ingest",
+            payload.as_object().expect("payload"),
+            "sha256:fixture",
+            1,
+            &JobKey {
+                stored: Some(&key),
+                legacy: Some(&legacy),
+                scope_digest: Some(&digest),
+            },
+        )
+        .expect("create job");
+        assert!(!deduped);
+        let stored = stored_job(&fixture, job["job_id"].as_str().expect("job id"));
+        assert_eq!(stored["scope_digest"], digest.as_str());
+        assert_eq!(stored["idempotency_key"], key.as_str());
+        assert!(
+            !stored.to_string().contains(&*fixture.a.to_string_lossy()),
+            "the job must not expose the directory path"
+        );
+    }
+
+    #[test]
+    fn a_retry_reads_a_file_from_the_scope_recorded_with_its_job() {
+        let fixture = two_scopes();
+        activate(&fixture, "s_b");
+        let payload = notes_payload();
+        let payload = payload.as_object().expect("payload");
+        let job = json!({"job_id": "spj_a", "scope_digest": fixture.digest_a()});
+        let input = job_ingest_input(
+            &fixture.home,
+            &fixture.group_id,
+            &job,
+            "resource_ingest",
+            payload,
+        )
+        .expect("recorded scope");
+        let IngestInput::File { path, .. } = input else {
+            panic!("expected a local file");
+        };
+        assert_eq!(path, fixture.a.join("notes.md"));
+
+        let legacy = json!({"job_id": "spj_legacy"});
+        let error = job_ingest_input(
+            &fixture.home,
+            &fixture.group_id,
+            &legacy,
+            "resource_ingest",
+            payload,
+        )
+        .expect_err("a legacy file job has no recorded scope");
+        assert_eq!(error.code, "scope_changed");
+        assert_eq!(error.details["job_id"], "spj_legacy");
+
+        let text = json!({"content": "notes"});
+        let input = job_ingest_input(
+            &fixture.home,
+            &fixture.group_id,
+            &legacy,
+            "context_sync",
+            text.as_object().expect("text payload"),
+        )
+        .expect("non-file jobs need no scope");
+        assert!(matches!(input, IngestInput::Text { .. }));
+    }
+
+    #[test]
+    fn retry_refuses_a_file_job_whose_scope_is_no_longer_attached() {
+        let fixture = two_scopes();
+        push_notes_job(
+            &fixture,
+            "spj_detached",
+            "fixture-detached",
+            "failed",
+            Some(&fixture.digest_a()),
+        );
+        change_scopes(&fixture.home, &fixture.group_id, |group| {
+            group.scopes.retain(|scope| scope.scope_key != "s_a");
+            group.active_scope_key = "s_b".into();
+        });
+        // Even a resolver that ignored the recorded scope could not reach the provider.
+        std::fs::remove_file(fixture.b.join("notes.md")).expect("remove B source");
+        let error = retry_job(
+            &fixture.home,
+            &fixture.group_id,
+            "notebooklm",
+            "spj_detached",
+        )
+        .expect_err("retry must not read another scope");
+        assert_eq!(error.code, "scope_changed");
+        assert_eq!(error.details["job_id"], "spj_detached");
+        assert!(!error.message.contains(&*fixture.a.to_string_lossy()));
+        let job = stored_job(&fixture, "spj_detached");
+        assert_eq!(job["state"], "failed");
+        assert_eq!(job["attempt"], 1);
+    }
+
+    #[test]
+    fn retry_refuses_a_file_job_when_another_directory_took_over_its_scope_key() {
+        let fixture = two_scopes();
+        push_notes_job(
+            &fixture,
+            "spj_replaced",
+            "fixture-replaced",
+            "failed",
+            Some(&fixture.digest_a()),
+        );
+        // Attaching another clone of the same remote keeps the key and replaces the directory.
+        let clone = fixture._temp.path().join("clone");
+        std::fs::create_dir_all(&clone).expect("clone root");
+        let clone = clone.canonicalize().expect("canonical clone root");
+        remove_sources(&fixture);
+        change_scopes(&fixture.home, &fixture.group_id, |group| {
+            let scope = group
+                .scopes
+                .iter_mut()
+                .find(|scope| scope.scope_key == "s_a")
+                .expect("scope a");
+            scope.url = clone.to_string_lossy().into_owned();
+        });
+        let error = retry_job(
+            &fixture.home,
+            &fixture.group_id,
+            "notebooklm",
+            "spj_replaced",
+        )
+        .expect_err("the recorded directory is gone");
+        assert_eq!(error.code, "scope_changed");
+        let job = stored_job(&fixture, "spj_replaced");
+        assert_eq!(job["state"], "failed");
+        assert_eq!(job["attempt"], 1);
+    }
+
+    #[test]
+    fn ingest_and_capabilities_choose_the_same_scope() {
+        let fixture = two_scopes();
+        let b_path = fixture.b.to_string_lossy().into_owned();
+        // An empty or stale reference falls back to the first scope; a path names its scope.
+        for (active, expected) in [
+            ("", &fixture.a),
+            ("s_gone", &fixture.a),
+            (b_path.as_str(), &fixture.b),
+        ] {
+            activate(&fixture, active);
+            let group = GroupStore::new(fixture.home.clone())
+                .and_then(|store| store.load(&fixture.group_id))
+                .expect("group");
+            let scope = ingest_scope(&group).expect("chosen scope");
+            assert_eq!(scope.url, expected.to_string_lossy(), "active {active:?}");
+            let request = DaemonRequest {
+                v: 1,
+                op: "group_space_capabilities".into(),
+                args: json!({"group_id": fixture.group_id})
+                    .as_object()
+                    .expect("args")
+                    .clone(),
+            };
+            let response =
+                super::super::capabilities(&fixture.home, &request).expect("capabilities");
+            assert_eq!(
+                response["space_root"],
+                json!(expected.join("space").to_string_lossy()),
+                "active {active:?}"
+            );
+        }
     }
 }

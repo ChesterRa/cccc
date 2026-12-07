@@ -2,7 +2,7 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use cccc_core::GroupStore;
 use cccc_core::integration_state;
 use serde::Deserialize;
@@ -11,9 +11,11 @@ use std::io;
 
 use crate::AppState;
 use crate::api::{ApiError, ApiResult, success};
+use crate::auth::Principal;
 use crate::browser_surface::{
     conversation_target_matches, is_chatgpt_url, normalized_chatgpt_conversation_url,
 };
+use crate::connect_frames::ResourceFrameQuery;
 
 pub(super) const TARGETS_KEY: &str = cccc_core::actors::WEB_MODEL_BROWSER_TARGETS_KEY;
 const DELIVERY_PREFERENCES_KEY: &str = "web_model_delivery_preferences";
@@ -296,7 +298,9 @@ async fn update_delivery_preference(
 
 async fn upgrade(
     State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<SessionQuery>,
+    Query(frame): Query<ResourceFrameQuery>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     let group_id = required_identifier(&query.group_id, "group_id")?;
@@ -308,8 +312,6 @@ async fn upgrade(
             "Use global Web Model settings for the shared browser desktop",
         ));
     }
-    let vnc = false;
-    let viewer_mode = "screencast".to_owned();
     if state.web_mode.is_read_only() {
         return Ok(ws.on_upgrade(|socket| async move {
             crate::readonly::reject_socket(
@@ -321,24 +323,19 @@ async fn upgrade(
         }));
     }
     Ok(ws.on_upgrade(move |socket| async move {
-        if vnc {
-            crate::browser_surface::serve_vnc_socket(
-                socket,
-                &state.browser_surfaces,
-                &session_key,
-                state.shutdown.subscribe(),
-            )
-            .await;
-        } else {
+        crate::connect_frames::while_admin_access(
+            &state,
+            &principal,
+            frame.connect_frame.as_deref(),
             crate::browser_surface::serve_socket(
                 socket,
                 &state.browser_surfaces,
                 &session_key,
-                &viewer_mode,
+                "screencast",
                 state.shutdown.subscribe(),
-            )
-            .await;
-        }
+            ),
+        )
+        .await;
     }))
 }
 

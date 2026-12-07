@@ -164,3 +164,63 @@ async fn multiplexed_socket_preserves_replay_snapshots_group_scope_and_revocatio
             || revoked["message"]["data"]["error"]["code"] == "auth_required"
     );
 }
+
+#[tokio::test]
+async fn a_downgraded_administrator_no_longer_receives_browser_diagnostics() {
+    let temp = tempfile::tempdir().expect("home");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("layout");
+    home.initialize().expect("initialize");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let group = store.create("Delivery", "").expect("group").group_id;
+    let tokens = AccessTokenStore::new(home.clone()).expect("tokens");
+    tokens
+        .create("another admin", Vec::new(), true, None)
+        .expect("admin");
+    let token = tokens
+        .create("administrator", Vec::new(), true, None)
+        .expect("admin under test");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("listener");
+    let endpoint = format!(
+        "ws://{}/api/v1/events/ws",
+        listener.local_addr().expect("address")
+    );
+    let _server = Server(tokio::spawn(async move {
+        axum::serve(listener, cccc_web::app(home))
+            .await
+            .expect("serve");
+    }));
+    let mut socket = connect(&endpoint, &token.token).await;
+    subscribe(&mut socket, 1, "ledger", &group, "").await;
+    receive(&mut socket, |p| p["type"] == "ready").await;
+
+    let path = store.ledger_path(&group).expect("ledger path");
+    let append_delivery = || {
+        let mut event = cccc_contracts::Event::new("web_model.browser_delivery.ambiguous", &group);
+        event
+            .data
+            .insert("error".into(), json!("browser-diagnostic-marker"));
+        ledger::append(&path, &event).expect("append delivery");
+        event.id
+    };
+    let first = append_delivery();
+    let frame = receive(&mut socket, |p| p["message"]["id"] == first).await;
+    assert!(frame.to_string().contains("browser-diagnostic-marker"));
+    assert!(
+        frame["message"]
+            .get("contains_browser_diagnostics")
+            .is_none()
+    );
+
+    tokens
+        .update(&token.token_id(), Some(vec![group.clone()]), Some(false))
+        .expect("demote token")
+        .expect("token exists");
+    let second = append_delivery();
+    let frame = receive(&mut socket, |p| {
+        p["type"] == "fatal" || p["message"]["id"] == second
+    })
+    .await;
+    assert_eq!(frame, json!({"type":"fatal","code":"auth_required"}));
+}

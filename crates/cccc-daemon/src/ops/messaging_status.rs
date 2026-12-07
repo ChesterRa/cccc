@@ -5,7 +5,7 @@ use cccc_core::{GroupDoc, HomeLayout, actors, inbox, ledger, user_requests};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::dispatch::{OpError, OpResult, object, required_arg, store};
+use crate::dispatch::{OpError, OpResult, bool_arg, object, required_arg, store};
 
 const MAX_STATUS_EVENT_IDS: usize = 1000;
 
@@ -112,6 +112,7 @@ pub(super) fn requester_for_event(
 struct DeliveryStatus {
     state: String,
     reason: String,
+    browser_transport: bool,
     reason_code: Option<String>,
     evidence: Option<DeliveryEvidence>,
     retryable: Option<bool>,
@@ -128,19 +129,27 @@ pub fn statuses(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if event_ids.is_empty() {
         return object(json!({"statuses": {}}));
     }
-    let statuses = StatusSnapshot::with(home, &group_id, &event_ids, |snapshot| {
-        snapshot.for_events(&event_ids)
-    })?;
+    let statuses = for_events(
+        home,
+        &group_id,
+        &event_ids,
+        browser_delivery_restricted(request),
+    )?;
     object(json!({"statuses": statuses}))
+}
+
+pub(super) fn browser_delivery_restricted(request: &DaemonRequest) -> bool {
+    bool_arg(request, ledger::RESTRICT_BROWSER_DELIVERY_DETAILS, false)
 }
 
 pub(super) fn for_events(
     home: &HomeLayout,
     group_id: &str,
     event_ids: &[String],
+    restrict_browser_delivery: bool,
 ) -> Result<BTreeMap<String, Value>, OpError> {
     StatusSnapshot::with(home, group_id, event_ids, |snapshot| {
-        snapshot.for_events(event_ids)
+        snapshot.for_events(event_ids, restrict_browser_delivery)
     })
 }
 
@@ -198,7 +207,7 @@ pub fn read_status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let event_ids = std::slice::from_ref(&event_id);
     let read_status = StatusSnapshot::with(home, &group_id, event_ids, |snapshot| {
         snapshot
-            .for_events(event_ids)
+            .for_events(event_ids, false)
             .remove(&event_id)
             .and_then(|value| value.get("read_status").cloned())
             .unwrap_or_else(|| json!({}))
@@ -276,18 +285,27 @@ impl StatusSnapshot<'_> {
         .map_err(OpError::io)
     }
 
-    fn for_events(&self, event_ids: &[String]) -> BTreeMap<String, Value> {
+    fn for_events(
+        &self,
+        event_ids: &[String],
+        restrict_browser_delivery: bool,
+    ) -> BTreeMap<String, Value> {
         event_ids
             .iter()
             .filter_map(|event_id| {
                 let &position = self.positions.get(event_id.as_str())?;
                 let event = self.events.get(position)?;
-                (event.kind == "chat.message").then(|| (event.id.clone(), self.status(event)))
+                (event.kind == "chat.message").then(|| {
+                    (
+                        event.id.clone(),
+                        self.status(event, restrict_browser_delivery),
+                    )
+                })
             })
             .collect()
     }
 
-    fn status(&self, event: &Event) -> Value {
+    fn status(&self, event: &Event, restrict_browser_delivery: bool) -> Value {
         let delivery = self.delivery_statuses.get(&event.id);
         let role_send_receipts = delivery.filter(|_| {
             event.data.get("message_mode").and_then(Value::as_str) == Some("send")
@@ -315,7 +333,11 @@ impl StatusSnapshot<'_> {
             status.insert("retired_bridge".into(), json!(true));
         }
         if let Some(delivery) = self.web_model_deliveries.get(&event.id) {
-            status.insert("web_model_delivery_status".into(), delivery.clone());
+            let mut delivery = delivery.clone();
+            if restrict_browser_delivery && let Some(delivery) = delivery.as_object_mut() {
+                ledger::restrict_browser_delivery_status(delivery);
+            }
+            status.insert("web_model_delivery_status".into(), delivery);
         }
         if event.data.get("message_mode").and_then(Value::as_str) == Some("mail") {
             let read_status = recipients
@@ -413,8 +435,12 @@ impl StatusSnapshot<'_> {
                     "delivery_state": delivery.map_or("", |record| record.state.as_str()),
                 });
                 if let Some(record) = delivery {
-                    if !record.reason.is_empty() {
+                    let hide_reason = restrict_browser_delivery && record.browser_transport;
+                    if !hide_reason && !record.reason.is_empty() {
                         status["delivery_reason"] = json!(record.reason);
+                        if restrict_browser_delivery {
+                            status[ledger::BROWSER_DELIVERY_DETAILS_RESTRICTED] = json!(true);
+                        }
                     }
                     if let Some(code) = &record.reason_code {
                         status["delivery_reason_code"] = json!(code);
@@ -794,6 +820,8 @@ fn collect_message_outcomes_from<'a>(
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned(),
+                browser_transport: event.data.get("transport").and_then(Value::as_str)
+                    == Some(ledger::BROWSER_DELIVERY_TRANSPORT),
                 reason_code: event
                     .data
                     .get("reason_code")
@@ -1096,6 +1124,73 @@ mod tests {
     }
 
     #[test]
+    fn restricted_browser_status_keeps_state_without_diagnostics() {
+        let temp = tempfile::tempdir().expect("home");
+        let home = HomeLayout::from_path(temp.path()).expect("layout");
+        let store = store(&home).expect("store");
+        let mut group = store.create("delivery views", "").expect("group");
+        actors::add(&mut group, cccc_contracts::Actor::new("peer")).expect("actor");
+        store.save(&group).expect("save");
+        let path = store.ledger_path(&group.group_id).expect("ledger");
+        let mut ids = Vec::new();
+        for transport in [ledger::BROWSER_DELIVERY_TRANSPORT, "pty"] {
+            let mut message = Event::new("chat.message", &group.group_id);
+            message.by = "user".into();
+            message.data = json!({"to":["peer"],"message_mode":"send","text":"hello"})
+                .as_object()
+                .expect("message")
+                .clone();
+            ledger::append(&path, &message).expect("append message");
+            let mut receipt = Event::new("runtime.delivery", &group.group_id);
+            receipt.data = json!({
+                "actor_id":"peer","source_event_id":message.id,"state":"ambiguous",
+                "transport":transport,"reason":"private-diagnostic-marker"
+            })
+            .as_object()
+            .expect("receipt")
+            .clone();
+            ledger::append(&path, &receipt).expect("append receipt");
+            ids.push(message.id);
+        }
+        let mut observation = Event::new("web_model.browser_delivery.ambiguous", &group.group_id);
+        observation.data = json!({
+            "actor_id":"peer","event_ids":[ids[0]],"delivery_id":"batch",
+            "error":"private-diagnostic-marker","submission_evidence":"composer_occupied"
+        })
+        .as_object()
+        .expect("observation")
+        .clone();
+        ledger::append(&path, &observation).expect("append observation");
+
+        let original = for_events(&home, &group.group_id, &ids, false).expect("diagnostics");
+        let restricted = for_events(&home, &group.group_id, &ids, true).expect("states");
+        assert!(
+            original[&ids[0]]
+                .to_string()
+                .contains("private-diagnostic-marker")
+        );
+        let browser = &restricted[&ids[0]];
+        assert!(!browser.to_string().contains("private-diagnostic-marker"));
+        assert_eq!(
+            browser["obligation_status"]["peer"]["delivery_state"],
+            "ambiguous"
+        );
+        assert_eq!(
+            browser["web_model_delivery_status"]["submission_evidence"],
+            "composer_occupied"
+        );
+        let mut other = restricted[&ids[1]].clone();
+        let row = other["obligation_status"]["peer"]
+            .as_object_mut()
+            .expect("non-browser delivery status");
+        assert_eq!(
+            row.remove(ledger::BROWSER_DELIVERY_DETAILS_RESTRICTED),
+            Some(json!(true))
+        );
+        assert_eq!(other, original[&ids[1]]);
+    }
+
+    #[test]
     fn waiting_reason_uses_current_blockers_only_for_pending_deliveries() {
         let temp = tempfile::tempdir().expect("home");
         let home = HomeLayout::from_path(temp.path()).expect("layout");
@@ -1150,7 +1245,7 @@ mod tests {
             }
         }
         let ledger_before = std::fs::read(&path).expect("ledger bytes");
-        let statuses = for_events(&home, &group.group_id, &ids).expect("status");
+        let statuses = for_events(&home, &group.group_id, &ids, false).expect("status");
         for (id, (_, state, _, waiting)) in ids.iter().zip(cases) {
             let status = &statuses[id]["obligation_status"]["peer"];
             assert_eq!(status["delivery_state"], state);
@@ -1163,8 +1258,9 @@ mod tests {
         group.state = GroupState::Active;
         store.save(&group).expect("active");
         let retry = &ids[5];
-        let current =
-            || for_events(&home, &group.group_id, std::slice::from_ref(retry)).expect("status");
+        let current = || {
+            for_events(&home, &group.group_id, std::slice::from_ref(retry), false).expect("status")
+        };
         assert_eq!(
             current()[retry]["obligation_status"]["peer"]["waiting_reason"],
             "member_disabled"
@@ -1178,8 +1274,13 @@ mod tests {
         assert_eq!(std::fs::read(&path).expect("ledger bytes"), ledger_before);
 
         let promoted = ids.last().expect("promoted Mail");
-        let statuses = for_events(&home, &group.group_id, std::slice::from_ref(promoted))
-            .expect("before reading Mail");
+        let statuses = for_events(
+            &home,
+            &group.group_id,
+            std::slice::from_ref(promoted),
+            false,
+        )
+        .expect("before reading Mail");
         assert_eq!(
             statuses[promoted]["obligation_status"]["peer"]["waiting_reason"],
             "not_submitted"
@@ -1191,8 +1292,13 @@ mod tests {
                 .iter()
                 .any(|message| &message.id == promoted)
         );
-        let statuses = for_events(&home, &group.group_id, std::slice::from_ref(promoted))
-            .expect("after reading Mail");
+        let statuses = for_events(
+            &home,
+            &group.group_id,
+            std::slice::from_ref(promoted),
+            false,
+        )
+        .expect("after reading Mail");
         let status = &statuses[promoted]["obligation_status"]["peer"];
         assert_eq!(statuses[promoted]["read_status"]["peer"], true);
         assert_eq!(status["delivery_state"], "failed");

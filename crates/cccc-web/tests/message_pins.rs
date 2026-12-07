@@ -121,11 +121,24 @@ async fn message_pins_are_shared_by_authorized_web_users_and_denied_to_others() 
         assert_eq!(result["error"]["code"], "read_only");
     }
 
-    // Exhibit retains its existing export route, but an exported copy must not
-    // reveal or transfer the Group's pinned-message state.
-    let exported = exhibit
+    let export_path = format!("/api/v1/groups/{}/copy/export", group.group_id);
+    let admin = tokens
+        .create("administrator", Vec::new(), true, None)
+        .expect("admin token");
+    for (router, token, code) in [
+        (&app, permitted.token.as_str(), "permission_denied"),
+        (&exhibit, admin.token.as_str(), "read_only"),
+    ] {
+        let (status, result) = request(router, "GET", &export_path, Some(token), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{result}");
+        assert_eq!(result["error"]["code"], code);
+    }
+
+    // Even an administrator's copy leaves pinned-message state in the original Group.
+    let exported = app
         .oneshot(
-            Request::get(format!("/api/v1/groups/{}/copy/export", group.group_id))
+            Request::get(export_path.as_str())
+                .header(header::AUTHORIZATION, format!("Bearer {}", admin.token))
                 .body(Body::empty())
                 .expect("export request"),
         )

@@ -180,6 +180,7 @@ struct PendingQuery {
 async fn user_reply_requests(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<PendingQuery>,
 ) -> ApiResult {
     let mut args = object(json!({"group_id": group_id, "by": "user"}));
@@ -189,7 +190,7 @@ async fn user_reply_requests(
     if let Some(limit) = query.limit {
         args.insert("limit".into(), json!(limit));
     }
-    call(&state, "user_reply_requests", args).await
+    super::browser_delivery_view::call(&state, &principal, "user_reply_requests", args).await
 }
 /// Only Groups this principal may open are counted; a non-admin never learns
 /// another Group's id or count. Administrators also receive a read-only

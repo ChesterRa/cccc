@@ -14,9 +14,9 @@ use tokio::sync::broadcast;
 use crate::AppState;
 use crate::api::ApiError;
 use crate::auth::Principal;
-use crate::connect_frames::{
-    LIVE_ACCESS_INTERVAL, ResourceFrameQuery, live_access, live_group_access,
-};
+use crate::connect_frames::{LIVE_ACCESS_INTERVAL, ResourceFrameQuery, live_access};
+
+use super::browser_delivery_view;
 
 const GLOBAL_EVENT_NAME: &str = "event";
 const GROUP_LEDGER_EVENT_NAME: &str = "ledger";
@@ -26,9 +26,16 @@ fn should_replay_group_event(event: &cccc_contracts::Event) -> bool {
     event.kind != ACTOR_ACTIVITY_EVENT_KIND
 }
 
-fn sse_event(name: &'static str, event: cccc_contracts::Event) -> StreamEvent {
+fn group_ledger_event(mut event: cccc_contracts::Event, restrict: bool) -> StreamEvent {
+    if restrict {
+        cccc_core::ledger::restrict_browser_delivery_event(&mut event);
+    }
+    let contains_browser_diagnostics =
+        !restrict && cccc_core::ledger::has_browser_delivery_diagnostics(&event);
     let id = event.id.clone();
-    StreamEvent::new(name, event).with_id(id)
+    let mut message = StreamEvent::new(GROUP_LEDGER_EVENT_NAME, event).with_id(id);
+    message.contains_browser_diagnostics = contains_browser_diagnostics;
+    message
 }
 
 #[derive(Serialize)]
@@ -140,11 +147,29 @@ async fn group_events(
         .unwrap_or_default()
         .trim()
         .to_owned();
-    Ok(Sse::new(
-        group_source(state, group_id, principal, frame, cursor)?
-            .map(|event| event.map(StreamEvent::into_sse)),
-    )
-    .keep_alive(KeepAlive::default()))
+    let mut source = group_source(
+        state.clone(),
+        group_id,
+        principal.clone(),
+        ResourceFrameQuery {
+            connect_frame: frame.connect_frame.clone(),
+        },
+        cursor,
+    )?;
+    let stream = async_stream::stream! {
+        while let Some(Ok(event)) = source.next().await {
+            if event.contains_browser_diagnostics
+                && !browser_delivery_view::may_send_diagnostics(
+                    &state, &principal, frame.connect_frame.as_deref(),
+                )
+            {
+                yield Ok(group_access_changed().into_sse());
+                break;
+            }
+            yield Ok(event.into_sse());
+        }
+    };
+    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
 
 pub(super) fn group_source(
@@ -154,6 +179,12 @@ pub(super) fn group_source(
     frame: ResourceFrameQuery,
     last_event_id: String,
 ) -> Result<EventStream, ApiError> {
+    let restrict = live_access(&state, &principal, frame.connect_frame.as_deref())
+        .filter(|current| current.allows(&group_id))
+        .map(|current| browser_delivery_view::restricted(&state, &current))
+        .ok_or_else(|| {
+            ApiError::forbidden_code("auth_required", "Web access changed. Reopen this Group.")
+        })?;
     let mut receiver = state
         .ledger_events
         .subscribe_group(&group_id)
@@ -165,14 +196,26 @@ pub(super) fn group_source(
         let _shutdown_guard = shutdown_guard;
         let mut access_poll = tokio::time::interval(LIVE_ACCESS_INTERVAL);
         access_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut checked_at = tokio::time::Instant::now();
+        let mut access_is_current = |immediate: bool| {
+            // A slow replay can span one access interval even within a page.
+            if !immediate && checked_at.elapsed() < LIVE_ACCESS_INTERVAL {
+                return true;
+            }
+            checked_at = tokio::time::Instant::now();
+            live_access(&state, &principal, frame.connect_frame.as_deref()).is_some_and(|current| {
+                current.allows(&group_id)
+                    && browser_delivery_view::restricted(&state, &current) == restrict
+            })
+        };
         yield Ok(connected_event());
         let mut cursor = last_event_id;
         let mut replayed = HashSet::new();
         let mut replayed_order = VecDeque::new();
         if !cursor.is_empty() {
             loop {
-                if !live_group_access(&state, &principal, &group_id, frame.connect_frame.as_deref()) {
-                    yield Ok(stream_error("auth_required", "Web access expired; reopen this Group".into()));
+                if !access_is_current(true) {
+                    yield Ok(group_access_changed());
                     return;
                 }
                 let page = match event_hub.replay_after(&group_id, &cursor, 2048) {
@@ -184,10 +227,14 @@ pub(super) fn group_source(
                 };
                 let count = page.len();
                 for event in page {
+                    if !access_is_current(false) {
+                        yield Ok(group_access_changed());
+                        return;
+                    }
                     cursor.clone_from(&event.id);
                     remember_replayed(&mut replayed, &mut replayed_order, &event.id);
                     if should_replay_group_event(&event) {
-                        yield Ok(sse_event(GROUP_LEDGER_EVENT_NAME, event));
+                        yield Ok(group_ledger_event(event, restrict));
                     }
                 }
                 if count < 2048 { break; }
@@ -195,10 +242,11 @@ pub(super) fn group_source(
         }
         loop {
             let received = tokio::select! {
+                biased;
                 _ = shutdown.recv() => break,
                 _ = access_poll.tick() => {
-                    if !live_group_access(&state, &principal, &group_id, frame.connect_frame.as_deref()) {
-                        yield Ok(stream_error("auth_required", "Web access expired; reopen this Group".into()));
+                    if !access_is_current(true) {
+                        yield Ok(group_access_changed());
                         break;
                     }
                     continue;
@@ -211,7 +259,7 @@ pub(super) fn group_source(
                         continue;
                     }
                     cursor.clone_from(&event.id);
-                    yield Ok(sse_event(GROUP_LEDGER_EVENT_NAME, event));
+                    yield Ok(group_ledger_event(event, restrict));
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
                     if cursor.is_empty() {
@@ -220,8 +268,8 @@ pub(super) fn group_source(
                     let Ok(replacement) = event_hub.subscribe_group(&group_id) else { break; };
                     receiver = replacement;
                     loop {
-                        if !live_group_access(&state, &principal, &group_id, frame.connect_frame.as_deref()) {
-                            yield Ok(stream_error("auth_required", "Web access expired; reopen this Group".into()));
+                        if !access_is_current(true) {
+                            yield Ok(group_access_changed());
                             return;
                         }
                         let page = match event_hub.replay_after(&group_id, &cursor, 2048) {
@@ -233,10 +281,14 @@ pub(super) fn group_source(
                         };
                         let count = page.len();
                         for event in page {
+                            if !access_is_current(false) {
+                                yield Ok(group_access_changed());
+                                return;
+                            }
                             cursor.clone_from(&event.id);
                             remember_replayed(&mut replayed, &mut replayed_order, &event.id);
                             if should_replay_group_event(&event) {
-                                yield Ok(sse_event(GROUP_LEDGER_EVENT_NAME, event));
+                                yield Ok(group_ledger_event(event, restrict));
                             }
                         }
                         if count < 2048 { break; }
@@ -247,6 +299,13 @@ pub(super) fn group_source(
         }
     };
     Ok(Box::pin(stream))
+}
+
+fn group_access_changed() -> StreamEvent {
+    stream_error(
+        "auth_required",
+        "Web access changed. Reopen this Group.".into(),
+    )
 }
 
 fn stream_error(code: &str, message: String) -> StreamEvent {

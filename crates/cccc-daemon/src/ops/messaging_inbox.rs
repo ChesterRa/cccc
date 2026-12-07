@@ -272,6 +272,7 @@ fn history_event(
             home,
             &group.group_id,
             std::slice::from_ref(&event.id),
+            false,
         )?;
         if let Some(Value::Object(obligations)) = statuses
             .get_mut(&event.id)

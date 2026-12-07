@@ -2550,9 +2550,10 @@ Result:
 }
 ```
 
-The Group projection omits `im` and the former `im_bridge` section. Operations
-that return the same Group projection after a write also omit both sections.
-Use `im_config` for the IM configuration view.
+The Group projection omits `im`, the former `im_bridge` section and internal
+Web Model browser targets. Operations that return the Group after a write use
+the same projection. Use `im_config` for editable IM settings and the Web
+Model browser session operations for browser diagnostics.
 
 `effective_scope` is a caller-scoped read projection, not persisted Group or
 Actor state. It uses the authoritative `by` after port identity binding
@@ -6427,6 +6428,23 @@ array query parameter. Existing single-sender `by` queries retain their semantic
 With `with_obligation_status`, `ledger_search`, `ledger_tail` and
 `ledger_window` decorate each event with the fields `ledger_statuses` reports
 for it, prefixed with `_` (`_obligation_status`, `_user_request`, and others).
+
+`ledger_search`, `ledger_tail`, `ledger_window`, `ledger_statuses`,
+`user_reply_requests`, `message_pins_list` and `message_pins_set` accept
+`restrict_browser_delivery_details` (boolean, default `false`). With this flag,
+browser delivery events and status projections preserve state and correlation
+fields while returning only recognized submission evidence codes. Browser
+runtime receipts omit the diagnostic `reason` and their status rows omit
+`delivery_reason`. The Web derives this flag from the current reader and
+listener mode, overriding any client-supplied value. Group visitors and all
+exhibit readers use the restricted projection. For non-browser receipts whose
+`delivery_reason` survives the restriction, the daemon sets
+`browser_delivery_details_restricted: true` on that status row. On restricted
+reads, the Web consumes this marker, omits unverified reason text from older
+daemons, and applies the same event and status projection. The flag changes
+only returned details. Event IDs, user content, delivery state and the ledger
+remain intact.
+
 For a `request_reply` message that gives the user an obligation,
 `ledger_statuses` adds:
 
@@ -9779,6 +9797,19 @@ MUST return that job instead of creating another source. 0.4.36 has no
 background ingest retry worker: retry after a terminal failure is an explicit
 `group_space_jobs action=retry` operation.
 
+A local file is read from one attached project directory: the active scope,
+else the first attached one. When the caller omits `idempotency_key`, the
+derived key also identifies that directory, so the same path in another
+directory is a separate ingest. The job records the directory as
+`scope_digest`, a SHA-256 of its path, rather than the path. A local-file
+request that omits the key also returns a job saved without `scope_digest`
+while it is `running` or `retrying`, because that upload may already be in the
+notebook; no other job from before directories were recorded is reused. Without
+an attached directory, such a request returns only that kind of job and
+otherwise fails with `scope_required`. An explicit `idempotency_key` matches
+reusable jobs on the same notebook binding by the rule above, whatever the
+directory.
+
 Args:
 ```ts
 {
@@ -9987,7 +10018,12 @@ jobs). It MUST reject an uncertain `running` job. Before a retry performs any
 provider mutation, the job's saved `remote_space_id` MUST equal the lane's
 current binding; otherwise it fails with `binding_changed` and leaves the job
 unchanged. This prevents an old job from writing into a notebook the Group has
-since left.
+since left. A local-file job is read again only from the attached directory
+whose path matches its `scope_digest`, and is confined to it as on first ingest.
+If no attached directory matches, or the job has no `scope_digest`, retry fails
+with `scope_changed` (details carry `job_id`) and leaves the job unchanged; the
+caller starts a new ingest from the current directory, with a new
+`idempotency_key` if it passes one.
 
 Args:
 ```ts

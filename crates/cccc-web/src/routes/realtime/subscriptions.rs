@@ -39,6 +39,7 @@ pub(super) struct Packet {
     pub channel: Channel,
     pub id: u64,
     pub value: Value,
+    pub contains_browser_diagnostics: bool,
 }
 struct Subscription {
     id: u64,
@@ -122,7 +123,13 @@ impl Subscriptions {
                     },
                     cursor.unwrap_or_default(),
                 )
-                .map_err(|_| deny("group_not_found"))?,
+                .map_err(|error| {
+                    if error.code() == "auth_required" {
+                        deny("auth_required")
+                    } else {
+                        deny("group_not_found")
+                    }
+                })?,
                 Channel::Headless => headless::headless_source(
                     state.clone(),
                     group,
@@ -143,6 +150,7 @@ impl Subscriptions {
                 let packet = Packet {
                     channel,
                     id,
+                    contains_browser_diagnostics: event.contains_browser_diagnostics,
                     value: json!({"type":"event","channel":channel,"id":id,"message":event}),
                 };
                 if sender.send(packet).await.is_err() {
@@ -154,6 +162,7 @@ impl Subscriptions {
                     channel,
                     id,
                     value: json!({"type":"closed","channel":channel,"id":id}),
+                    contains_browser_diagnostics: false,
                 })
                 .await;
         });

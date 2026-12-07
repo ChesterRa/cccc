@@ -1739,7 +1739,7 @@ with **Only when a reply is requested**.
 
 ### Copy Groups
 
-Use **Copy Groups** when you need to duplicate, migrate, or back up a working group.
+Administrators can use **Copy Groups** in the private Web app to duplicate, migrate, or back up a working group.
 
 - **Export group copy** downloads a zip containing durable CCCC group state: ledger history, agents, memory, attachments, automation, and group settings.
 - The copy package does **not** include the workspace repository/project files. Copy or clone the workspace separately, then choose the workspace root during import. The folder chooser can also create an empty directory if needed.

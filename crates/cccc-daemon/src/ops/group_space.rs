@@ -112,11 +112,7 @@ fn capabilities(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = GroupStore::new(home.clone())
         .and_then(|store| store.load(&group_id))
         .map_err(OpError::io)?;
-    let scope = group
-        .scopes
-        .iter()
-        .find(|scope| scope.scope_key == group.active_scope_key)
-        .or_else(|| group.scopes.first());
+    let scope = operations::ingest_scope(&group);
     let space_root = scope
         .map(|scope| Path::new(&scope.url).join("space"))
         .unwrap_or_default();

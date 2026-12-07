@@ -1,11 +1,14 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
 use crate::AppState;
 use crate::api::{ApiResult, body_object, call, object};
+use crate::auth::Principal;
+
+use super::browser_delivery_view;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -99,13 +102,15 @@ async fn tasks(
 async fn ledger_tail(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult {
     let limit = first_non_blank_query(&query, &["limit", "n"])
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(200);
-    call(
+    browser_delivery_view::call(
         &state,
+        &principal,
         "ledger_tail",
         object(json!({
             "group_id":group_id,
@@ -120,6 +125,7 @@ async fn ledger_tail(
 async fn ledger_search(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult {
     let by_any = query
@@ -134,8 +140,9 @@ async fn ledger_search(
             })
         })
         .transpose()?;
-    call(
+    browser_delivery_view::call(
         &state,
+        &principal,
         "ledger_search",
         object(json!({
             "group_id":group_id,
@@ -173,10 +180,12 @@ fn first_non_blank_query<'a>(
 async fn ledger_window(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult {
-    call(
+    browser_delivery_view::call(
         &state,
+        &principal,
         "ledger_window",
         object(json!({
             "group_id":group_id,
@@ -210,10 +219,12 @@ fn strict_bool(value: Option<&str>, name: &str) -> Result<bool, crate::api::ApiE
 async fn ledger_statuses(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
+    Extension(principal): Extension<Principal>,
     Json(body): Json<Value>,
 ) -> ApiResult {
-    call(
+    browser_delivery_view::call(
         &state,
+        &principal,
         "ledger_statuses",
         object(json!({"group_id":group_id,"event_ids":body.get("event_ids")})),
     )

@@ -464,7 +464,12 @@ pub(super) fn page(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .iter()
         .map(|event| event.id.clone())
         .collect::<Vec<_>>();
-    let statuses = messaging_status::for_events(home, &group.group_id, &ids)?;
+    let statuses = messaging_status::for_events(
+        home,
+        &group.group_id,
+        &ids,
+        messaging_status::browser_delivery_restricted(request),
+    )?;
     object(json!({
         "events": page.events,
         "statuses": statuses,
