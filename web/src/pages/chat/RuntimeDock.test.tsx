@@ -214,10 +214,18 @@ it("shows a running Web Model member whose delivery waits for the user", async (
     runtime_state_source: undefined,
     effective_working_state: "idle",
   };
-  for (const state of ["ambiguous", "blocked", "failed"] as const) {
-    await render({ ...webModel, web_model_delivery_attention: state });
-    expect(host.textContent).toContain(`chat:webModelDelivery.activity.${state}`);
-    expect(host.querySelector('button[data-tone="attention"]')).not.toBeNull();
+  // An open CCCC turn reads as working; what delivery waits for still comes first.
+  for (const working of ["idle", "working"] as const) {
+    for (const state of ["ambiguous", "blocked", "failed"] as const) {
+      await render({
+        ...webModel,
+        effective_working_state: working,
+        web_model_delivery_attention: state,
+      });
+      expect(host.textContent).toContain(`chat:webModelDelivery.activity.${state}`);
+      expect(host.querySelector('button[data-tone="attention"]')).not.toBeNull();
+      expect(activity()).toBeNull();
+    }
   }
   // Cleared, stopped, or another runtime carrying the field: no delivery state.
   for (const overrides of [

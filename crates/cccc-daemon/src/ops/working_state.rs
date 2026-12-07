@@ -1,6 +1,6 @@
 use crate::session_owner::runtime as cccc_runtime;
 use cccc_contracts::{Actor, ActorRuntime, RunnerKind};
-use cccc_core::HomeLayout;
+use cccc_core::{GroupDoc, HomeLayout};
 use serde_json::{Map, Value, json};
 
 /// When a live terminal session last wrote output, for display only. Output
@@ -101,10 +101,24 @@ fn live_antigravity_hook_state(
 pub fn runtime_actor_fields(
     home: &HomeLayout,
     actor: &Actor,
-    group_id: &str,
+    group: &GroupDoc,
     running: bool,
 ) -> Map<String, Value> {
-    crate::session_owner::read_scope(|| runtime_actor_snapshot(home, actor, group_id, running))
+    crate::session_owner::read_scope(|| runtime_actor_snapshot(home, actor, group, running))
+}
+
+/// What an Actor reports while its session owner cannot be read.
+pub(super) fn owner_unavailable_fields(error: impl std::fmt::Display) -> Map<String, Value> {
+    json!({
+        "effective_working_state":"unknown",
+        "effective_working_reason":"runtime_owner_unavailable",
+        "effective_working_updated_at":null,
+        "effective_active_task_id":null,
+        "runtime_observation_error":error.to_string()
+    })
+    .as_object()
+    .cloned()
+    .expect("working state projection")
 }
 
 fn terminal_program_observation(group_id: &str, actor: &Actor) -> Option<Value> {
@@ -145,23 +159,15 @@ fn terminal_program_observation(group_id: &str, actor: &Actor) -> Option<Value> 
 fn runtime_actor_snapshot(
     home: &HomeLayout,
     actor: &Actor,
-    group_id: &str,
+    group: &GroupDoc,
     running: bool,
 ) -> Map<String, Value> {
+    let group_id = group.group_id.as_str();
     if actor.external_session_id.is_empty()
         && let Err(error) =
             crate::session_owner::require_available(home, Some(group_id), Some(&actor.id))
     {
-        return json!({
-            "effective_working_state":"unknown",
-            "effective_working_reason":"runtime_owner_unavailable",
-            "effective_working_updated_at":null,
-            "effective_active_task_id":null,
-            "runtime_observation_error":error.to_string()
-        })
-        .as_object()
-        .cloned()
-        .expect("working state projection");
+        return owner_unavailable_fields(error);
     }
     let actual = super::local_headless::structured_state(group_id, &actor.id);
     let retained_pty = cccc_runtime::status(group_id, &actor.id).is_ok_and(|status| status.running);
@@ -177,16 +183,86 @@ fn runtime_actor_snapshot(
             RunnerKind::Pty => "pty",
         }
     };
-    fields(home, actor, group_id, running, runner_effective)
+    fields(home, actor, group, running, runner_effective)
+}
+
+/// A Web Model member's CCCC turn, from the canonical active turn that a claim
+/// sets and completion clears. A browser keeps its claimed turn until
+/// completion, including while it submits. Grok and Dots executions can be
+/// retired while the turn stays open for the user to resolve; that turn is
+/// interrupted, not working. Without a claimed turn the member is idle, and
+/// whether its connection is ready is shown by its own panel. Idle carries no
+/// timestamp: idle polls and browser heartbeats rewrite the stored record.
+fn web_model_turn_state(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+) -> (String, String, Option<String>, Option<String>) {
+    let dots = actor.runtime == ActorRuntime::ChatgptDots;
+    let reason =
+        |dots_reason: &str, other: &str| (if dots { dots_reason } else { other }).to_owned();
+    let unavailable = || {
+        (
+            "unknown".to_owned(),
+            reason("dots_state_unavailable", "web_model_turn_state_unavailable"),
+            None,
+            None,
+        )
+    };
+    let runtime = super::runtime_state::group_actor_state(group, &actor.id);
+    let Some(turn_id) = runtime["active_turn_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+    else {
+        return (
+            "idle".to_owned(),
+            reason("dots_event_turn", "web_model_turn"),
+            None,
+            None,
+        );
+    };
+    let execution = match actor.runtime {
+        ActorRuntime::ChatgptDots => {
+            super::dots_events::active_turn_execution(home, group, actor, &runtime)
+        }
+        ActorRuntime::GrokWebModel => {
+            super::grok_webhook::active_turn_execution(home, group, actor, &runtime)
+        }
+        _ => {
+            return (
+                "working".to_owned(),
+                "web_model_turn".to_owned(),
+                None,
+                Some(turn_id),
+            );
+        }
+    };
+    match execution {
+        Ok(Some(execution)) => (
+            "working".to_owned(),
+            reason("dots_event_turn", "web_model_turn"),
+            execution["claimed_at"].as_str().map(str::to_owned),
+            Some(turn_id),
+        ),
+        Ok(None) => (
+            "waiting".to_owned(),
+            reason("dots_execution_interrupted", "web_model_turn_interrupted"),
+            None,
+            None,
+        ),
+        Err(_) => unavailable(),
+    }
 }
 
 pub(super) fn fields(
     home: &HomeLayout,
     actor: &Actor,
-    group_id: &str,
+    group: &GroupDoc,
     running: bool,
     runner_effective: &str,
 ) -> Map<String, Value> {
+    let group_id = group.group_id.as_str();
     let live_managed = super::local_headless::running(group_id, &actor.id);
     let configured_managed = super::local_headless::uses_managed_session(actor);
     let local_state = running
@@ -235,32 +311,14 @@ pub(super) fn fields(
             None,
             None,
         )
-    } else if actor.runtime == ActorRuntime::ChatgptDots {
-        match super::runtime_state::actor_state(home, group_id, &actor.id) {
-            Ok(runtime) => (
-                if runtime["active_turn_id"]
-                    .as_str()
-                    .is_some_and(|id| !id.is_empty())
-                {
-                    "working"
-                } else {
-                    "waiting"
-                }
-                .to_owned(),
-                "dots_event_turn".to_owned(),
-                runtime["updated_at"].as_str().map(str::to_owned),
-                runtime["active_turn_id"]
-                    .as_str()
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_owned),
-            ),
-            Err(_) => (
-                "waiting".to_owned(),
-                "dots_state_unavailable".to_owned(),
-                None,
-                None,
-            ),
-        }
+    } else if runner_effective == "headless"
+        && actor.runtime.is_web_model()
+        // A push session started before the Actor was saved as a Web Model
+        // keeps serving it, and its turns are not CCCC's to report.
+        && super::actor_runtime::delivery_owner(group_id, &actor.id)
+            .is_ok_and(|owner| owner.is_none())
+    {
+        web_model_turn_state(home, group, actor)
     } else if runner_effective == "headless" {
         // A running process alone proves neither an idle turn nor its age.
         (

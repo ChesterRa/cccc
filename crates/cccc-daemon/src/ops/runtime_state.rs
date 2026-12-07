@@ -1102,6 +1102,16 @@ pub(super) fn actor_state(
         .unwrap_or(Value::Null))
 }
 
+/// The same record as `actor_state`, read from a Group the caller already loaded.
+pub(super) fn group_actor_state(group: &GroupDoc, actor_id: &str) -> Value {
+    group
+        .extra
+        .get(KEY)
+        .and_then(|states| states.get(actor_id))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
 /// Elapsed time since the matching private execution was claimed. Canonical
 /// ownership remains authoritative; a missing or mismatched projection does
 /// not establish when the current turn began.

@@ -2,8 +2,16 @@ use super::working_state::fields;
 use cccc_contracts::{
     Actor, ActorRuntime, DaemonRequest, RunnerKind, RuntimeMode, RuntimeStateSource,
 };
-use cccc_core::{GroupStore, HomeLayout};
-use serde_json::Map;
+use cccc_core::{GroupDoc, GroupStore, HomeLayout};
+use serde_json::{Map, json};
+
+/// A Group document under `group_id`, for projections that read no Group state.
+fn group_doc(group_id: &str) -> GroupDoc {
+    GroupDoc {
+        group_id: group_id.into(),
+        ..super::actor_delivery_render::test_group()
+    }
+}
 
 #[test]
 fn stopped_actor_listing_uses_the_configured_surface_without_starting_work() {
@@ -75,7 +83,7 @@ fn claude_state_comes_only_from_its_managed_session() {
     actor.runtime = ActorRuntime::Claude;
     actor.runtime_state_source = RuntimeStateSource::ManagedSession;
 
-    let state = fields(&home, &actor, group_id, true, "pty");
+    let state = fields(&home, &actor, &group_doc(group_id), true, "pty");
     assert_eq!(state["effective_working_state"], "waiting");
     assert_eq!(
         state["effective_working_reason"],
@@ -89,7 +97,7 @@ fn pending_managed_session_and_structured_runtime_have_distinct_states() {
     let home = HomeLayout::from_path(temp.path()).expect("home");
     let mut claude = Actor::new("peer1");
     claude.runtime = ActorRuntime::Claude;
-    let state = fields(&home, &claude, "g_test", true, "pty");
+    let state = fields(&home, &claude, &group_doc("g_test"), true, "pty");
     assert_eq!(state["effective_working_state"], "waiting");
     assert_eq!(
         state["effective_working_reason"],
@@ -99,7 +107,7 @@ fn pending_managed_session_and_structured_runtime_have_distinct_states() {
     let mut custom = Actor::new("peer1");
     custom.runtime = ActorRuntime::Custom;
     custom.runner = RunnerKind::Headless;
-    let state = fields(&home, &custom, "g_test", true, "headless");
+    let state = fields(&home, &custom, &group_doc("g_test"), true, "headless");
     assert_eq!(state["effective_working_state"], "unknown");
     assert_eq!(
         state["effective_working_reason"],
@@ -109,6 +117,107 @@ fn pending_managed_session_and_structured_runtime_have_distinct_states() {
     assert!(state["effective_active_task_id"].is_null());
     assert!(state["pty_last_output_at"].is_null());
     assert!(state["pty_quiet_seconds"].is_null());
+}
+
+/// Web Model members report CCCC's turn: idle without a claimed turn, working on
+/// a browser's claimed turn, and interrupted (waiting) on a Dots or Grok turn
+/// whose execution is not current. A missing execution record is not current;
+/// connector state that cannot be read proves nothing.
+#[test]
+fn web_model_members_report_their_cccc_turn() {
+    let temp = tempfile::tempdir().expect("fixture directory");
+    let home = HomeLayout::from_path(temp.path()).expect("fixture home");
+    home.initialize().expect("initialize fixture home");
+    let store = GroupStore::new(home.clone()).expect("fixture store");
+    let mut group = store.create("Web Model turns", "").expect("fixture group");
+    let cases = [
+        ("web", ActorRuntime::WebModel, "web_model_turn"),
+        ("grok", ActorRuntime::GrokWebModel, "web_model_turn"),
+        ("dots", ActorRuntime::ChatgptDots, "dots_event_turn"),
+    ];
+    for (id, runtime, _) in cases {
+        let mut actor = Actor::new(id);
+        actor.runtime = runtime;
+        actor.runner = RunnerKind::Headless;
+        group.actors.push(actor);
+    }
+    store.save(&group).expect("save Web Model actors");
+    let state = |group: &GroupDoc, id: &str, runner: &str| {
+        let actor = group
+            .actors
+            .iter()
+            .find(|actor| actor.id == id)
+            .expect("actor");
+        fields(&home, actor, group, true, runner)
+    };
+    for (id, _, reason) in cases {
+        let state = state(&group, id, "headless");
+        assert_eq!(state["effective_working_state"], "idle", "{id}");
+        assert_eq!(state["effective_working_reason"], reason, "{id}");
+        assert!(state["effective_working_updated_at"].is_null(), "{id}");
+        assert!(state["effective_active_task_id"].is_null(), "{id}");
+    }
+
+    cccc_core::integration_state::group_update(
+        &store,
+        &group.group_id,
+        "runtime_states",
+        |states| {
+            for (id, _, _) in cases {
+                states[id] = json!({
+                    "status": "working",
+                    "active_turn_id": format!("turn-{id}"),
+                    "updated_at": "2026-12-07T00:00:00Z"
+                });
+            }
+            Ok(())
+        },
+    )
+    .expect("claim a turn for each actor");
+    // The projection reads the Group its caller loaded.
+    let web = state(&group, "web", "headless");
+    assert_eq!(web["effective_working_state"], "idle");
+    let group = store.load(&group.group_id).expect("reload the Group");
+    let web = state(&group, "web", "headless");
+    assert_eq!(web["effective_working_state"], "working");
+    assert_eq!(web["effective_working_reason"], "web_model_turn");
+    assert_eq!(web["effective_active_task_id"], "turn-web");
+    // Browser heartbeats rewrite the stored time, so it is not the claim time.
+    assert!(web["effective_working_updated_at"].is_null());
+    for (id, reason) in [
+        ("grok", "web_model_turn_interrupted"),
+        ("dots", "dots_execution_interrupted"),
+    ] {
+        let state = state(&group, id, "headless");
+        assert_eq!(state["effective_working_state"], "waiting", "{id}");
+        assert_eq!(state["effective_working_reason"], reason, "{id}");
+        assert!(state["effective_active_task_id"].is_null(), "{id}");
+        assert!(state["effective_working_updated_at"].is_null(), "{id}");
+    }
+
+    // A terminal still running from an earlier runtime keeps the terminal rule.
+    let web = state(&group, "web", "pty");
+    assert_eq!(web["effective_working_reason"], "pty_running_state_unknown");
+    // Connector state that cannot be read proves nothing about a Dots or Grok
+    // execution. A browser turn does not depend on it.
+    std::fs::write(
+        home.root().join("web_model_connectors.yaml"),
+        "version: 99\n",
+    )
+    .expect("write an unreadable connector store");
+    for (id, reason) in [
+        ("grok", "web_model_turn_state_unavailable"),
+        ("dots", "dots_state_unavailable"),
+    ] {
+        let state = state(&group, id, "headless");
+        assert_eq!(state["effective_working_state"], "unknown", "{id}");
+        assert_eq!(state["effective_working_reason"], reason, "{id}");
+        assert!(state["effective_active_task_id"].is_null(), "{id}");
+    }
+    assert_eq!(
+        state(&group, "web", "headless")["effective_working_state"],
+        "working"
+    );
 }
 
 /// Terminal output is an observation for display. It never decides the working
@@ -169,7 +278,7 @@ mod terminal_output {
     fn observe_output(home: &HomeLayout, actor: &Actor, group_id: &str) -> Map<String, Value> {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let state = fields(home, actor, group_id, true, "pty");
+            let state = fields(home, actor, &group_doc(group_id), true, "pty");
             let last_output = state.get("pty_last_output_at");
             if last_output.is_some_and(Value::is_string)
                 || state["effective_working_reason"] != "pty_running_state_unknown"
@@ -266,7 +375,7 @@ mod terminal_output {
         // The process keeps computing but writes nothing more.
         let deadline = Instant::now() + Duration::from_secs(10);
         let quiet = loop {
-            let state = fields(&home, &actor, group_id, true, "pty");
+            let state = fields(&home, &actor, &group_doc(group_id), true, "pty");
             assert_unknown_state(&state);
             if quiet_seconds(&state) >= 1 || Instant::now() >= deadline {
                 break state;
@@ -293,7 +402,7 @@ mod terminal_output {
         // The prompt keeps printing while it waits; the state stays unknown.
         let deadline = Instant::now() + Duration::from_secs(10);
         let later = loop {
-            let state = fields(&home, &actor, group_id, true, "pty");
+            let state = fields(&home, &actor, &group_doc(group_id), true, "pty");
             assert_unknown_state(&state);
             if state["pty_last_output_at"] != first_output || Instant::now() >= deadline {
                 break state;
@@ -320,7 +429,7 @@ mod terminal_output {
 
         let deadline = Instant::now() + Duration::from_secs(10);
         let quiet = loop {
-            let state = fields(&home, &actor, group_id, true, "pty");
+            let state = fields(&home, &actor, &group_doc(group_id), true, "pty");
             if quiet_seconds(&state) >= 1 || Instant::now() >= deadline {
                 break state;
             }
@@ -345,7 +454,7 @@ mod terminal_output {
         drop(first);
 
         let _stop = start_terminal(group_id, temp.path(), "exec sleep 30");
-        let fresh = fields(&home, &actor, group_id, true, "pty");
+        let fresh = fields(&home, &actor, &group_doc(group_id), true, "pty");
         assert_unknown_state(&fresh);
         assert!(fresh["pty_last_output_at"].is_null(), "{fresh:?}");
         assert!(fresh["pty_quiet_seconds"].is_null(), "{fresh:?}");
@@ -363,7 +472,7 @@ mod terminal_output {
 
         let deadline = Instant::now() + Duration::from_secs(10);
         let state = loop {
-            let state = fields(&home, &actor, group_id, true, "pty");
+            let state = fields(&home, &actor, &group_doc(group_id), true, "pty");
             let last_output = state.get("pty_last_output_at");
             if last_output.is_some_and(Value::is_string) || Instant::now() >= deadline {
                 break state;
@@ -391,7 +500,7 @@ mod terminal_output {
         let status = cccc_runtime::status(group_id, ACTOR_ID).expect("terminal status");
 
         // Before hooks report anything, Antigravity PTY stays conservative.
-        let before = fields(&home, &actor, group_id, true, "pty");
+        let before = fields(&home, &actor, &group_doc(group_id), true, "pty");
         assert_unknown_state(&before);
         assert!(!super::super::working_state::ready_for_mail_notice(
             &home, group_id, ACTOR_ID
@@ -418,7 +527,7 @@ mod terminal_output {
             &serde_json::json!({"hookEventName":"SessionStart","conversationId":"c1"}),
         )
         .expect("session start");
-        let idle = fields(&home, &actor, group_id, true, "pty");
+        let idle = fields(&home, &actor, &group_doc(group_id), true, "pty");
         assert_eq!(idle["effective_working_state"], "idle");
         assert_eq!(idle["effective_working_reason"], "antigravity_hook");
         assert!(idle["effective_working_updated_at"].is_string());
@@ -434,7 +543,7 @@ mod terminal_output {
             &serde_json::json!({"hookEventName":"PreInvocation","conversationId":"c1"}),
         )
         .expect("pre invocation");
-        let working = fields(&home, &actor, group_id, true, "pty");
+        let working = fields(&home, &actor, &group_doc(group_id), true, "pty");
         assert_eq!(working["effective_working_state"], "working");
         assert_eq!(working["effective_working_reason"], "antigravity_hook");
         assert!(!super::super::working_state::ready_for_mail_notice(
@@ -451,7 +560,7 @@ mod terminal_output {
         )
         .expect("stop not fully idle");
         assert_eq!(
-            fields(&home, &actor, group_id, true, "pty")["effective_working_state"],
+            fields(&home, &actor, &group_doc(group_id), true, "pty")["effective_working_state"],
             "working"
         );
         assert!(!super::super::working_state::ready_for_mail_notice(
@@ -468,7 +577,7 @@ mod terminal_output {
         )
         .expect("stop fully idle");
         assert_eq!(
-            fields(&home, &actor, group_id, true, "pty")["effective_working_state"],
+            fields(&home, &actor, &group_doc(group_id), true, "pty")["effective_working_state"],
             "idle"
         );
         assert!(super::super::working_state::ready_for_mail_notice(
@@ -479,7 +588,13 @@ mod terminal_output {
         // currently running Antigravity PTY's live hook state.
         let mut switched_next_launch = actor.clone();
         switched_next_launch.runtime_mode = RuntimeMode::Acp;
-        let live_after_config_change = fields(&home, &switched_next_launch, group_id, true, "pty");
+        let live_after_config_change = fields(
+            &home,
+            &switched_next_launch,
+            &group_doc(group_id),
+            true,
+            "pty",
+        );
         assert_eq!(live_after_config_change["effective_working_state"], "idle");
         assert_eq!(
             live_after_config_change["effective_working_reason"],

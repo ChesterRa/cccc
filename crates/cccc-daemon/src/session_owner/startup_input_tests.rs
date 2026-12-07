@@ -407,8 +407,7 @@ fn antigravity_owner_binding_withholds_during_settle_and_survives_preserve_resta
         &group.group_id,
         &actor.id,
     ));
-    let projected =
-        crate::ops::working_state::runtime_actor_fields(&home, &actor, &group.group_id, true);
+    let projected = crate::ops::working_state::runtime_actor_fields(&home, &actor, &group, true);
     assert_eq!(projected["effective_working_state"], "idle");
     assert_eq!(projected["effective_working_reason"], "antigravity_hook");
     assert!(!projected.contains_key("terminal_program_status"));

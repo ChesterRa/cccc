@@ -104,10 +104,17 @@ fn binding(connector: &Value, group: &GroupDoc, actor: &Actor) -> Option<Value> 
 }
 
 fn connector(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<Option<Value>, OpError> {
-    Ok(store::load(home)
-        .map_err(state_error)?
+    Ok(bound_connector(
+        store::load(home).map_err(state_error)?,
+        group,
+        actor,
+    ))
+}
+
+fn bound_connector(connectors: Vec<Value>, group: &GroupDoc, actor: &Actor) -> Option<Value> {
+    connectors
         .into_iter()
-        .find(|c| binding(c, group, actor).is_some()))
+        .find(|c| binding(c, group, actor).is_some())
 }
 
 fn subscribed(subscription: &Value, now: i64) -> bool {
@@ -125,6 +132,35 @@ fn subscribed(subscription: &Value, now: i64) -> bool {
 fn status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let (group, actor) = group_actor(home, request)?;
     object(project(home, &group, &actor)?)
+}
+
+/// An unfinished canonical turn still runs only while the Actor admits pull
+/// work and the private execution is the active one for this turn. Otherwise
+/// it is interrupted: retiring the epoch keeps the turn for the user to resolve.
+fn turn_execution_current(
+    group: &GroupDoc,
+    actor: &Actor,
+    execution: &Value,
+    runtime: &Value,
+) -> bool {
+    active(group, actor)
+        && execution["state"] == "active"
+        && execution["turn_id"] == runtime["active_turn_id"]
+}
+
+/// The execution of the Actor's unfinished turn while it is current, `None`
+/// once interrupted. It is an observation for the working state: it reads the
+/// published store without waiting for its write lock and counts no pending work.
+pub(super) fn active_turn_execution(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    runtime: &Value,
+) -> Result<Option<Value>, OpError> {
+    let execution = bound_connector(store::snapshot(home).map_err(state_error)?, group, actor)
+        .map(|connector| connector["dots"]["execution"].clone())
+        .unwrap_or(Value::Null);
+    Ok(turn_execution_current(group, actor, &execution, runtime).then_some(execution))
 }
 
 pub(super) fn project(
@@ -153,13 +189,10 @@ pub(super) fn project(
         .and_then(|c| binding(c, group, actor))
         .is_some_and(|b| b["session_key"].as_str().is_some_and(|key| !key.is_empty()));
     let phase = if has_turn {
-        if !active(group, actor)
-            || dots["execution"]["state"] != "active"
-            || dots["execution"]["turn_id"] != runtime["active_turn_id"]
-        {
-            "interrupted"
-        } else {
+        if turn_execution_current(group, actor, &dots["execution"], &runtime) {
             "working"
+        } else {
+            "interrupted"
         }
     } else if connector.is_none() {
         "unconfigured"

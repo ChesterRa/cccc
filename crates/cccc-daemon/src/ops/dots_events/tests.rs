@@ -128,6 +128,14 @@ impl Fixture {
         self.call("actor_start", json!({}));
     }
 
+    /// The member's row in the Actor list, where clients read its working state.
+    fn member(&self) -> Value {
+        self.call("actor_list", json!({}))["actors"]
+            .as_array()
+            .and_then(|actors| actors.iter().find(|actor| actor["id"] == "dot").cloned())
+            .expect("member row")
+    }
+
     fn source(&self, text: &str) -> String {
         let groups = GroupStore::new(self.home.clone()).expect("group store");
         let mut event = Event::new("chat.message", &self.group.group_id);
@@ -951,6 +959,14 @@ fn dots_stop_start_fences_late_work_and_requires_explicit_resolution_without_rep
     let original_claim = f.claim_capture();
     let turn = f.claim(&original_claim)["turn"].clone();
     assert!(f.call("dots_events_status", json!({}))["active_turn_elapsed_seconds"].is_u64());
+    let member = f.member();
+    assert_eq!(member["effective_working_state"], "working");
+    assert_eq!(member["effective_working_reason"], "dots_event_turn");
+    assert_eq!(member["effective_active_task_id"], turn["turn_id"]);
+    assert_eq!(
+        member["effective_working_updated_at"],
+        f.private()["dots"]["execution"]["claimed_at"]
+    );
     let reopened = HomeLayout::from_path(f.home.root()).expect("reopen isolated home");
     super::super::runtime_restore::restore_running(&reopened).expect("daemon startup restore");
     assert!(f.call("dots_events_status", json!({}))["active_turn_elapsed_seconds"].is_u64());
@@ -978,6 +994,15 @@ fn dots_stop_start_fences_late_work_and_requires_explicit_resolution_without_rep
     let interrupted = f.call("dots_events_status", json!({}));
     assert_eq!(interrupted["phase"], "interrupted");
     assert!(interrupted["active_turn_elapsed_seconds"].is_u64());
+    // The turn stays open for the user, but its execution is gone: not working.
+    let member = f.member();
+    assert_eq!(member["effective_working_state"], "waiting");
+    assert_eq!(
+        member["effective_working_reason"],
+        "dots_execution_interrupted"
+    );
+    assert!(member["effective_active_task_id"].is_null());
+    assert!(member["effective_working_updated_at"].is_null());
     assert!(f.delivery().is_null());
     assert!(
         !f.response(
@@ -995,6 +1020,10 @@ fn dots_stop_start_fences_late_work_and_requires_explicit_resolution_without_rep
     assert_eq!(current["last_execution"]["status"], "cancelled");
     assert_eq!(current["active_turn_id"], "");
     assert!(current["active_turn_elapsed_seconds"].is_null());
+    let member = f.member();
+    assert_eq!(member["effective_working_state"], "idle");
+    assert_eq!(member["effective_working_reason"], "dots_event_turn");
+    assert!(member["effective_working_updated_at"].is_null());
     f.source("new independent input");
     assert!(f.delivery().is_object());
 }

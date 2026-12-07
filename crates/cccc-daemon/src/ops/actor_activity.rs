@@ -137,8 +137,7 @@ pub(super) fn activity_payload(
 ) -> Option<Map<String, Value>> {
     let status = super::actor_runtime_status::resolve(home, group, actor);
     if !status.available {
-        let mut payload =
-            super::working_state::runtime_actor_fields(home, actor, &group.group_id, false);
+        let mut payload = super::working_state::runtime_actor_fields(home, actor, group, false);
         payload.insert("id".into(), json!(actor.id));
         return Some(payload);
     }
@@ -149,8 +148,7 @@ pub(super) fn activity_payload(
     if !running && actor.external_session_id.is_empty() {
         return None;
     }
-    let mut payload =
-        super::working_state::runtime_actor_fields(home, actor, &group.group_id, running);
+    let mut payload = super::working_state::runtime_actor_fields(home, actor, group, running);
     payload.insert("id".into(), json!(actor.id));
     payload.insert("running".into(), Value::Bool(running));
     if actor.runtime.is_browser_web_model() {

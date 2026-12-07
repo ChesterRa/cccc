@@ -71,10 +71,7 @@ fn group_snapshot(home: &cccc_core::HomeLayout, group: GroupDoc) -> Value {
                     item.remove("running");
                     item.remove("pid");
                     item.extend(super::working_state::runtime_actor_fields(
-                        home,
-                        actor,
-                        &group.group_id,
-                        false,
+                        home, actor, &group, false,
                     ));
                 }
             }

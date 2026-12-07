@@ -90,7 +90,7 @@ fn list_snapshot(
                 object.extend(super::working_state::runtime_actor_fields(
                     home,
                     &actor,
-                    &group.group_id,
+                    group,
                     status.running,
                 ));
                 if actor.runtime.is_web_model() {
@@ -124,7 +124,7 @@ fn web_model_queue_fields(
     actor: &Actor,
 ) -> Result<Map<String, Value>, OpError> {
     let mut fields = Map::from_iter([("web_model_queued_count".into(), Value::from(0))]);
-    let state = super::runtime_state::actor_state(home, &group.group_id, &actor.id)?;
+    let state = super::runtime_state::group_actor_state(group, &actor.id);
     if state.get("status").and_then(Value::as_str) != Some("working") {
         return Ok(fields);
     }

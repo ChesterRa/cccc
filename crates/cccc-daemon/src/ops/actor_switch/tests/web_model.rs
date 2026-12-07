@@ -367,6 +367,36 @@ fn entering_a_web_model_starts_nothing_and_waits_for_its_connection() {
     assert_eq!(turn["event_ids"], json!([handoff.id, message.id]));
 }
 
+/// A DeepSeek session started before the Actor was saved as a Web Model keeps
+/// serving it. Its turn is not a CCCC Web Model turn, so the member's state is
+/// unknown until that session stops.
+#[test]
+fn a_kept_push_session_is_not_reported_as_a_web_model_turn() {
+    let fixture = Fixture::new();
+    deepseek_with_an_open_turn(&fixture);
+    fixture.browser_member();
+    let observe = || {
+        crate::ops::working_state::runtime_actor_fields(
+            &fixture.home,
+            &fixture.actor(),
+            &fixture.group(),
+            true,
+        )
+    };
+
+    let kept = observe();
+    assert_eq!(kept["effective_working_state"], "unknown", "{kept:?}");
+    assert_eq!(
+        kept["effective_working_reason"],
+        "headless_running_state_unknown"
+    );
+
+    stop_worker_for_a_restart(&fixture);
+    let released = observe();
+    assert_eq!(released["effective_working_state"], "idle", "{released:?}");
+    assert_eq!(released["effective_working_reason"], "web_model_turn");
+}
+
 #[test]
 fn a_native_member_goes_to_a_web_model_and_back() {
     let fixture = Fixture::new();

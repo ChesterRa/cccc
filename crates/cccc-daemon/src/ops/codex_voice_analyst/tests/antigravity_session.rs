@@ -657,8 +657,7 @@ fn antigravity_supervisor_keeps_actual_acp_surface_after_a_pending_mode_edit() {
     store
         .save(&group)
         .expect("save next-launch native settings");
-    let fields =
-        crate::ops::working_state::runtime_actor_fields(&home, &pending, &group.group_id, true);
+    let fields = crate::ops::working_state::runtime_actor_fields(&home, &pending, &group, true);
     assert_eq!(fields["runner_effective"], "headless");
     let state = supervisor::structured_state(&group.group_id, "alpha").expect("state");
     assert_eq!(state["runtime_mode"], "acp");

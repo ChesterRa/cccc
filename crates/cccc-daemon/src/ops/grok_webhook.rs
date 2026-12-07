@@ -101,13 +101,14 @@ fn status(home: &HomeLayout, r: &DaemonRequest) -> OpResult {
     let (g, a) = group_actor(home, r)?;
     object(project(home, &g, &a)?)
 }
-fn project(home: &HomeLayout, g: &GroupDoc, a: &Actor) -> Result<Value, OpError> {
-    let c = store::load(home)
-        .map_err(state_error)?
+/// The connector, the Actor's private state in it, and the binding of the
+/// Actor's current generation.
+fn private_view(connectors: Vec<Value>, g: &GroupDoc, a: &Actor) -> (Value, Value, Value) {
+    let c = connectors
         .into_iter()
         .find(|c| c["provider"] == "grok_web" && c["revoked"] != true)
         .unwrap_or(Value::Null);
-    let s = private::state(&c, &g.group_id, &a.id);
+    let s = private::state(&c, &g.group_id, &a.id).clone();
     let b = store::binding_for_actor(
         &c,
         &g.group_id,
@@ -115,6 +116,45 @@ fn project(home: &HomeLayout, g: &GroupDoc, a: &Actor) -> Result<Value, OpError>
         &cccc_core::actors::generation_identity(a),
     )
     .unwrap_or(Value::Null);
+    (c, s, b)
+}
+fn is_configured(binding: &Value, private_state: &Value) -> bool {
+    binding.is_object() && private_state["url"].is_string() && private_state["key"].is_string()
+}
+/// An unfinished canonical turn still runs only while the connection is
+/// configured, the Actor admits pull work and the private execution is the
+/// active one for this turn. Otherwise it is interrupted: stop, restart and
+/// unbinding retire the execution but keep the turn for the user to resolve.
+fn turn_execution_current(
+    configured: bool,
+    g: &GroupDoc,
+    a: &Actor,
+    execution: &Value,
+    runtime: &Value,
+) -> bool {
+    configured
+        && active(g, a)
+        && execution["state"] == "active"
+        && execution["turn_id"] == runtime["active_turn_id"]
+}
+/// The execution of the Actor's unfinished turn while it is current, `None`
+/// once interrupted. It is an observation for the working state: it reads the
+/// published store without waiting for its write lock and counts no pending work.
+pub(super) fn active_turn_execution(
+    home: &HomeLayout,
+    g: &GroupDoc,
+    a: &Actor,
+    runtime: &Value,
+) -> Result<Option<Value>, OpError> {
+    let (_, s, b) = private_view(store::snapshot(home).map_err(state_error)?, g, a);
+    let execution = &s["execution"];
+    Ok(
+        turn_execution_current(is_configured(&b, &s), g, a, execution, runtime)
+            .then(|| execution.clone()),
+    )
+}
+fn project(home: &HomeLayout, g: &GroupDoc, a: &Actor) -> Result<Value, OpError> {
+    let (c, s, b) = private_view(store::load(home).map_err(state_error)?, g, a);
     let runtime = super::runtime_state::actor_state(home, &g.group_id, &a.id)?;
     let elapsed = super::runtime_state::active_turn_elapsed_seconds(
         &runtime,
@@ -124,14 +164,10 @@ fn project(home: &HomeLayout, g: &GroupDoc, a: &Actor) -> Result<Value, OpError>
     let has_turn = runtime["active_turn_id"]
         .as_str()
         .is_some_and(|s| !s.is_empty());
-    let configured = b.is_object() && s["url"].is_string() && s["key"].is_string();
+    let configured = is_configured(&b, &s);
     let pending = super::runtime_delivery::pending_sources(home, g, a, 10_000)?.len();
     let phase = if has_turn {
-        if configured
-            && active(g, a)
-            && s["execution"]["state"] == "active"
-            && s["execution"]["turn_id"] == runtime["active_turn_id"]
-        {
+        if turn_execution_current(configured, g, a, &s["execution"], &runtime) {
             "working"
         } else {
             "interrupted"

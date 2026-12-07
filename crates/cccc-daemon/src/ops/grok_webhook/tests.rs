@@ -71,6 +71,13 @@ impl Fixture {
     fn start(&self) {
         self.call("actor_start", json!({}));
     }
+    /// The member's row in the Actor list, where clients read its working state.
+    fn member(&self) -> Value {
+        self.call("actor_list", json!({}))["actors"]
+            .as_array()
+            .and_then(|actors| actors.iter().find(|actor| actor["id"] == "bot").cloned())
+            .expect("isolated Grok fixture")
+    }
     fn private(&self) -> Value {
         store::load(&self.home)
             .expect("isolated Grok fixture")
@@ -588,6 +595,14 @@ fn stop_revokes_authority_and_requires_explicit_resolution_without_replay() {
         claim["turn"]["created_at"]
     );
     assert!(f.call("grok_webhook_status", json!({}))["active_turn_elapsed_seconds"].is_u64());
+    let member = f.member();
+    assert_eq!(member["effective_working_state"], "working");
+    assert_eq!(member["effective_working_reason"], "web_model_turn");
+    assert_eq!(member["effective_active_task_id"], claim["turn"]["turn_id"]);
+    assert_eq!(
+        member["effective_working_updated_at"],
+        claim["turn"]["created_at"]
+    );
     let reopened = HomeLayout::from_path(f.home.root()).expect("reopen isolated home");
     super::super::runtime_restore::restore_running(&reopened).expect("daemon startup restore");
     assert!(f.call("grok_webhook_status", json!({}))["active_turn_elapsed_seconds"].is_u64());
@@ -599,6 +614,15 @@ fn stop_revokes_authority_and_requires_explicit_resolution_without_replay() {
     let interrupted = f.call("grok_webhook_status", json!({}));
     assert_eq!(interrupted["phase"], "interrupted");
     assert!(interrupted["active_turn_elapsed_seconds"].is_u64());
+    // The turn stays open for the user, but its execution is gone: not working.
+    let member = f.member();
+    assert_eq!(member["effective_working_state"], "waiting");
+    assert_eq!(
+        member["effective_working_reason"],
+        "web_model_turn_interrupted"
+    );
+    assert!(member["effective_active_task_id"].is_null());
+    assert!(member["effective_working_updated_at"].is_null());
     assert!(store::validate_binding(&f.home, &b).is_err());
     assert!(!f.response("grok_webhook_retry", json!({})).ok);
     f.call("actor_stop", json!({}));
@@ -620,6 +644,11 @@ fn stop_revokes_authority_and_requires_explicit_resolution_without_replay() {
     assert!(f.call("grok_webhook_status", json!({}))["active_turn_elapsed_seconds"].is_null());
     let later = f.source("later");
     f.start();
+    // Queued work alone is not a claimed turn.
+    let member = f.member();
+    assert_eq!(member["effective_working_state"], "idle");
+    assert_eq!(member["effective_working_reason"], "web_model_turn");
+    assert!(member["effective_working_updated_at"].is_null());
     let next = f.next();
     let result = f.claim(&f.capture(&next, "cccc_runtime_wait_next_turn"));
     assert_eq!(result["turn"]["event_ids"], json!([later]));
@@ -859,6 +888,7 @@ fn connector_revocation_does_not_hide_or_strand_an_accepted_turn() {
     assert_eq!(status["connected"], false);
     assert_eq!(status["phase"], "interrupted");
     assert_eq!(status["configured"], false);
+    assert_eq!(f.member()["effective_working_state"], "waiting");
     f.call("actor_stop", json!({}));
     f.call(
         "grok_work_resolve",

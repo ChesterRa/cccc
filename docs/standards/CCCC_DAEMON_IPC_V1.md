@@ -4743,8 +4743,42 @@ When a running headless Actor has no authoritative local turn state,
 `effective_working_reason=headless_running_state_unknown`.
 `effective_working_updated_at` and `effective_active_task_id` remain null.
 Process liveness or a last message timestamp MUST NOT establish idle state or
-its duration. Existing managed-session and Dots execution observations keep
-precedence over this fallback.
+its duration. Managed-session observations and the Web Model turn observation
+below keep precedence over this fallback.
+
+A push session started before the Actor was saved with one of the runtimes
+below keeps its existing working-state observation while it runs; for a
+headless session without authoritative turn information, that is the fallback
+above.
+
+A running ChatGPT Dots (`chatgpt_dots`), ChatGPT Web Model (`web_model`) or
+Grok Web Model (`grok_web_model`) Actor whose effective runner is headless
+reports CCCC's turn for it, read from the canonical active turn that a claim
+sets and completion clears:
+- With a claimed turn the state is `working`, and `effective_active_task_id`
+  carries the CCCC turn ID, not a task ID. For Dots and Grok this holds only
+  while the turn's execution is current, the same condition their runtime
+  panels show as working; `effective_working_updated_at` is then the
+  execution's claim time. A browser turn has a null timestamp.
+- A Dots or Grok turn whose execution is no longer current, for example after
+  a stop, restart, unbinding or Group pause, stays open for the user to
+  resolve. It reports `waiting` with `dots_execution_interrupted` or
+  `web_model_turn_interrupted`, and a null timestamp and task ID.
+- Without a claimed turn the state is `idle` with a null timestamp: idle polls
+  and browser heartbeats rewrite the stored record, so its time does not say
+  when the Actor became idle. Whether the connection can receive work is shown
+  by the Actor's runtime panel, not by this state.
+- When a Dots or Grok execution cannot be read, the state is `unknown` with
+  `dots_state_unavailable` or `web_model_turn_state_unavailable`.
+
+The other reasons are `dots_event_turn` for Dots and `web_model_turn` for the
+two Web Models. A browser delivery problem is reported by
+`web_model_delivery_attention`, described below, which does not change this
+state.
+
+The working-state fields are an observation at read time. They do not reserve
+the Actor for the caller: a later send or task assignment is not conditioned
+on the state that was read.
 
 A primary PTY for a runtime with a startup input gate may publish
 `runtime_startup_input: { generation: string; manual_release?: true }` while its first automatic input
