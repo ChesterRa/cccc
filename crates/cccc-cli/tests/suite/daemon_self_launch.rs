@@ -251,6 +251,10 @@ mod kept_deepseek {
         DEEPSEEK_PACKAGE, DEEPSEEK_RELEASE_VERSION, canonical_deepseek_runtime_manifest,
         deepseek_home,
     };
+    use nix::{
+        sys::signal::{Signal, kill},
+        unistd::Pid,
+    };
     use serde_json::{Value, json};
     use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
@@ -258,6 +262,7 @@ mod kept_deepseek {
     const ACTOR: &str = "fake-deepseek";
     const ACP_PROVIDER: &str = r#"#!/bin/sh
 set -eu
+printf '%s\n' "$$" > fixture-provider-pid
 while IFS= read -r line; do
     case "$line" in
         *'"method":"initialize"'*)
@@ -295,37 +300,7 @@ done
             .with_timeout(Duration::from_secs(3));
         daemon(&home, &["start"]);
         let initial = call(&client, "ping", json!({})).await;
-        let provider = install_fake_provider(&home);
-        let group = call(
-            &client,
-            "group_create",
-            json!({"title":"Retained DeepSeek turn"}),
-        )
-        .await["group_id"]
-            .as_str()
-            .expect("created Group")
-            .to_owned();
-        call(
-            &client,
-            "attach",
-            json!({"group_id":group,"path":workspace,"by":"user"}),
-        )
-        .await;
-        let path = format!("{}:/usr/bin:/bin", temp.path().display());
-        call(&client, "actor_add", json!({
-            "group_id":group, "actor_id":ACTOR, "runtime":"deepseek", "role":"peer", "by":"user",
-            "command":["/bin/sh", provider], "env":{"PATH":path}
-        })).await;
-        call(
-            &client,
-            "group_start",
-            json!({"group_id":group,"by":"user"}),
-        )
-        .await;
-        let sent = call(&client, "send", json!({
-            "group_id":group, "by":"user", "to":[ACTOR], "text":"Hold this turn", "message_mode":"send"
-        })).await;
-        let event_id = sent["event"]["id"].as_str().expect("message ID");
+        let (group, event_id) = start_fake_turn(&client, &home, &workspace).await;
         let active = wait_for_state(&client, &group, "working").await;
         let turn_id = active["effective_active_task_id"]
             .as_str()
@@ -390,6 +365,137 @@ done
         daemon(&home, &["stop"]);
         wait_for_daemon_exit(&home);
         super::assert_daemon_lock_released(&home);
+    }
+
+    #[tokio::test]
+    async fn ordinary_stop_writes_a_receipt_after_an_owner_retires_on_signal() {
+        let temp = tempfile::tempdir().expect("isolated fixture");
+        let home = temp.path().join("cccc");
+        let workspace = temp.path().join("work");
+        fs::create_dir(&workspace).expect("workspace");
+        let _cleanup = StopOnDrop {
+            home: &home,
+            release: workspace.join("fixture-release"),
+            kept: false,
+        };
+        let client = DaemonClient::new(HomeLayout::from_path(&home).expect("home"))
+            .with_timeout(Duration::from_secs(3));
+        daemon(&home, &["start"]);
+        let daemon_pid = call(&client, "ping", json!({})).await["pid"].clone();
+        let (group, _) = start_fake_turn(&client, &home, &workspace).await;
+        wait_for_state(&client, &group, "working").await;
+
+        let mut addresses = fs::read_dir(home.join("daemon/session-owners"))
+            .expect("owner registry")
+            .map(|entry| entry.expect("registry entry").path().join("address.json"))
+            .filter(|path| path.is_file());
+        let address = addresses.next().expect("the fixture owner's address");
+        assert!(
+            addresses.next().is_none(),
+            "expected a single fixture owner"
+        );
+        let owner: Value = serde_json::from_slice(&fs::read(&address).expect("owner address"))
+            .expect("address JSON");
+        let owner_pid =
+            i32::try_from(owner["pid"].as_u64().expect("owner PID")).expect("PID range");
+        assert!(owner_pid > 1 && owner["pid"] != daemon_pid);
+        assert_eq!(
+            fs::read_link(format!("/proc/{owner_pid}/exe")).expect("fixture owner executable"),
+            fs::canonicalize(CLI).expect("fixture CLI executable")
+        );
+        let provider_pid: i32 = fs::read_to_string(workspace.join("fixture-provider-pid"))
+            .expect("provider PID")
+            .trim()
+            .parse()
+            .expect("fixture provider PID");
+        assert!(process_is_running(provider_pid));
+
+        kill(Pid::from_raw(owner_pid), Signal::SIGTERM).expect("signal the isolated owner");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while address.exists() || process_is_running(owner_pid) || process_is_running(provider_pid)
+        {
+            assert!(
+                Instant::now() < deadline,
+                "fixture owner did not retire cleanly"
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let lock =
+            fs::File::open(address.with_file_name("owner.lock")).expect("original owner lock");
+        fs2::FileExt::try_lock_exclusive(&lock).expect("the retired owner released its lock");
+        drop(lock);
+        assert_eq!(call(&client, "ping", json!({})).await["pid"], daemon_pid);
+
+        let stopped = daemon(&home, &["stop"]);
+        let payload: Value = serde_json::from_slice(&stopped.stdout).expect("stop output");
+        let receipt = &payload["receipt"];
+        assert_eq!(receipt["v"], 1, "{}", detail(&stopped));
+        assert_eq!(receipt["mode"], "stop");
+        assert_eq!(receipt["daemon_pid"], daemon_pid);
+        assert!(payload["request_id"].is_string());
+        assert_eq!(receipt["request_id"], payload["request_id"]);
+        assert_eq!(
+            receipt["confirmed_stopped"],
+            json!([]),
+            "no snapshot identities to count"
+        );
+        assert_eq!(receipt["unconfirmed"], json!([]));
+        assert_eq!(receipt["retained"], json!([]));
+        assert!(stopped.stderr.is_empty(), "{}", detail(&stopped));
+        wait_for_daemon_exit(&home);
+        super::assert_daemon_lock_released(&home);
+    }
+
+    fn process_is_running(pid: i32) -> bool {
+        match fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => {
+                stat.rsplit_once(')')
+                    .expect("process stat")
+                    .1
+                    .split_whitespace()
+                    .next()
+                    != Some("Z")
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => panic!("read fixture process {pid}: {error}"),
+        }
+    }
+
+    async fn start_fake_turn(
+        client: &DaemonClient,
+        home: &Path,
+        workspace: &Path,
+    ) -> (String, String) {
+        let provider = install_fake_provider(home);
+        let group = call(
+            client,
+            "group_create",
+            json!({"title":"DeepSeek lifecycle fixture"}),
+        )
+        .await["group_id"]
+            .as_str()
+            .expect("created Group")
+            .to_owned();
+        call(
+            client,
+            "attach",
+            json!({"group_id":group,"path":workspace,"by":"user"}),
+        )
+        .await;
+        let path = format!(
+            "{}:/usr/bin:/bin",
+            home.parent().expect("fixture directory").display()
+        );
+        call(client, "actor_add", json!({
+            "group_id":group, "actor_id":ACTOR, "runtime":"deepseek", "role":"peer", "by":"user",
+            "command":["/bin/sh", provider], "env":{"PATH":path}
+        })).await;
+        call(client, "group_start", json!({"group_id":group,"by":"user"})).await;
+        let sent = call(client, "send", json!({
+            "group_id":group, "by":"user", "to":[ACTOR], "text":"Hold this turn", "message_mode":"send"
+        })).await;
+        let event_id = sent["event"]["id"].as_str().expect("message ID").to_owned();
+        (group, event_id)
     }
 
     fn daemon(home: &Path, args: &[&str]) -> super::Output {

@@ -323,6 +323,22 @@ must not be treated as an empty registry. Process reclamation still requires
 the existing recorded identity and confirmation policy; owner death or a closed
 PTY alone does not prove every provider-created process has stopped.
 
+If ordinary Stop loses contact with a known owner or receives an
+`already_stopping` refusal, it may confirm clean retirement after acquiring
+that owner's original instance lock. While holding the lock, Stop must observe
+that the owner address is gone and the recovery ledger has no records or
+diagnostics. An owner removes its own address only after it holds no members
+or browser resources. Stop holds the home lock throughout, which excludes
+concurrent recovery of the address.
+
+Stop attempts the ordinary stop for every known owner before waiting for
+retirement. Any such waits share a single deadline. Only member identities
+from a successful pre-stop observation can be counted in this case. A missing
+snapshot adds no member identities. If retirement cannot be confirmed, a
+refused StopAll remains a failure. After admission, affected members from a
+usable snapshot remain unconfirmed. The check does not resend StopAll or
+change recovery state.
+
 Cloud-backed Dots and Grok Webhook routes are daemon-owned persistent resources,
 not OS resources in this owner protocol. Maintenance checks their current Actor
 identity, route revision/epoch and unfinished work from existing atomic stores.

@@ -13,7 +13,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type OwnerClients = BTreeMap<String, Arc<Client>>;
 
@@ -1512,6 +1512,13 @@ pub(super) fn finish(
     Ok(report)
 }
 
+struct RetirementCheck {
+    client: Arc<Client>,
+    before: io::Result<OwnerSnapshot>,
+    error: io::Error,
+    stop_admitted: bool,
+}
+
 fn finish_clients(
     clients: Vec<Arc<Client>>,
     mode: ShutdownMode,
@@ -1527,6 +1534,10 @@ fn finish_clients(
         retained: Vec::new(),
         unconfirmed: Vec::new(),
     };
+    // Allow up to one owner's StopAll cleanup window for these checks together.
+    // The ordinary stop and query paths keep their existing waits.
+    let retirement_deadline = Instant::now() + Duration::from_secs(10);
+    let mut retirements = Vec::new();
     let mut first_error = None;
     for client in clients {
         let result = (|| -> io::Result<()> {
@@ -1573,8 +1584,13 @@ fn finish_clients(
                     let before = client.owner_snapshot();
                     let operation = match client.mutate(Mutation::StopAll) {
                         Ok(operation) => operation,
-                        Err(error) if client.retired_after_signal(&error) => {
-                            confirm_signal_retired(&mut report, &client, &before);
+                        Err(error) if client.can_check_retirement(&error) => {
+                            retirements.push(RetirementCheck {
+                                client: client.clone(),
+                                before,
+                                error,
+                                stop_admitted: false,
+                            });
                             return Ok(());
                         }
                         Err(error) => return Err(error),
@@ -1623,35 +1639,15 @@ fn finish_clients(
                                 tracing::warn!(pid = client.address.pid, kind = ?error.kind(), "members stopped; empty owner retirement is pending");
                             }
                         }
-                        Err(error) if client.retired_after_signal(&error) => {
-                            confirm_signal_retired(&mut report, &client, &before);
+                        Err(error) if client.can_check_retirement(&error) => {
+                            retirements.push(RetirementCheck {
+                                client: client.clone(),
+                                before,
+                                error,
+                                stop_admitted: true,
+                            });
                         }
-                        Err(error) => match before {
-                            Ok(before) => {
-                                // An empty result cannot describe a failed stop of a login-only browser.
-                                if (before.actors.is_empty() && before.browsers.is_empty())
-                                    || before.browsers.iter().any(|browser| {
-                                        browser.resource.state
-                                            != super::browser::BrowserResourceState::Exited
-                                            && browser.identities().next().is_none()
-                                    })
-                                {
-                                    return Err(error);
-                                }
-                                report
-                                    .unconfirmed
-                                    .extend(before.actors.iter().map(|snapshot| {
-                                        identity(&snapshot.actor, &client.address.owner_id)
-                                    }));
-                                report.unconfirmed.extend(
-                                    before
-                                        .browsers
-                                        .iter()
-                                        .flat_map(|browser| browser.identities()),
-                                );
-                            }
-                            Err(_) => return Err(error),
-                        },
+                        Err(error) => record_unconfirmed_stop(&mut report, &client, before, error)?,
                     }
                 }
             }
@@ -1662,31 +1658,87 @@ fn finish_clients(
             first_error.get_or_insert(error);
         }
     }
+    // Try each owner's normal stop before waiting on another stop to retire it.
+    for RetirementCheck {
+        client,
+        before,
+        error,
+        stop_admitted,
+    } in retirements
+    {
+        if client.confirm_retirement(retirement_deadline) {
+            record_retired_owner(&mut report, &client, before);
+            continue;
+        }
+        let result = if stop_admitted {
+            record_unconfirmed_stop(&mut report, &client, before, error)
+        } else {
+            Err(error)
+        };
+        if let Err(error) = result {
+            tracing::warn!(pid = client.address.pid, kind = ?error.kind(), "owner cleanup remains unconfirmed after checking retirement");
+            first_error.get_or_insert(error);
+        }
+    }
     if let Some(error) = first_error {
         return Err(error);
     }
     Ok(report)
 }
 
-/// The owner stopped every member on its own signal and retired itself while
-/// this stop was in flight: record what was observed before it went away.
-fn confirm_signal_retired(
+fn record_unconfirmed_stop(
     report: &mut ShutdownReport,
     client: &Client,
-    before: &io::Result<OwnerSnapshot>,
+    before: io::Result<OwnerSnapshot>,
+    error: io::Error,
+) -> io::Result<()> {
+    let Ok(before) = before else {
+        return Err(error);
+    };
+    // An empty result cannot describe a failed stop of a login-only browser.
+    if (before.actors.is_empty() && before.browsers.is_empty())
+        || before.browsers.iter().any(|browser| {
+            browser.resource.state != super::browser::BrowserResourceState::Exited
+                && browser.identities().next().is_none()
+        })
+    {
+        return Err(error);
+    }
+    report.unconfirmed.extend(observed_members(&before, client));
+    Ok(())
+}
+
+fn record_retired_owner(
+    report: &mut ShutdownReport,
+    client: &Client,
+    before: io::Result<OwnerSnapshot>,
 ) {
     tracing::info!(
         pid = client.address.pid,
-        "owner retired itself on a termination signal during stop"
+        member_snapshot_available = before.is_ok(),
+        "session owner retired during stop"
     );
     if let Ok(before) = before {
-        report.confirmed_stopped.extend(
-            before
-                .actors
-                .iter()
-                .map(|snapshot| identity(&snapshot.actor, &client.address.owner_id)),
-        );
+        report
+            .confirmed_stopped
+            .extend(observed_members(&before, client));
     }
+}
+
+fn observed_members<'a>(
+    snapshot: &'a OwnerSnapshot,
+    client: &'a Client,
+) -> impl Iterator<Item = AgentIdentity> + 'a {
+    snapshot
+        .actors
+        .iter()
+        .map(|member| identity(&member.actor, &client.address.owner_id))
+        .chain(
+            snapshot
+                .browsers
+                .iter()
+                .flat_map(|browser| browser.identities()),
+        )
 }
 
 pub(super) fn stop_offline(home: &HomeLayout) -> anyhow::Result<Option<ShutdownReport>> {
@@ -2405,24 +2457,37 @@ mod tests {
         // fixture stays an owner that vanished with its record intact.
         cccc_core::fs::write_json(&first_path.address, &first.address)
             .expect("restore the vanished owner's record");
-        assert!(
-            finish_clients(
-                vec![first, second.clone()],
-                ShutdownMode::Stop,
-                "stop-all".into(),
-                &mut BTreeSet::new(),
-            )
-            .is_err()
-        );
+        let first_lock = cccc_core::fs::try_exclusive_lock(&first_path.lock)
+            .expect("check free instance lock")
+            .expect("the first owner released its lock");
         let second_path = Paths::new(&home, &second.address.owner_id).expect("resolve owner paths");
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while second_path.address.exists() {
+        std::thread::scope(|scope| {
+            let release_first = scope.spawn(move || {
+                // Hold the first lock until the later owner has had its chance to stop.
+                // The timeout only releases the fixture if it would otherwise hang.
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while second_path.address.exists() && std::time::Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let later_owner_stopped = !second_path.address.exists();
+                drop(first_lock);
+                later_owner_stopped
+            });
             assert!(
-                std::time::Instant::now() < deadline,
-                "later owner was skipped after the first error"
+                finish_clients(
+                    vec![first, second],
+                    ShutdownMode::Stop,
+                    "stop-all".into(),
+                    &mut BTreeSet::new(),
+                )
+                .is_err(),
+                "the first owner's record remains unconfirmed"
             );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+            assert!(
+                release_first.join().expect("lock fixture"),
+                "the first owner's lock held up the later stop"
+            );
+        });
     }
 
     #[test]
@@ -2450,9 +2515,129 @@ mod tests {
         // The owner is gone and removed its own record: a confirmed stop.
         let report = stop(&client).expect("a self-retired owner is not a failure");
         assert!(report.unconfirmed.is_empty());
+        assert!(
+            finish_clients(
+                vec![client.clone()],
+                ShutdownMode::PreserveAgents,
+                "preserve".into(),
+                &mut BTreeSet::new(),
+            )
+            .is_err(),
+            "retirement is not a successful handover"
+        );
 
         // The owner is gone but left its record: unconfirmed work stays an error.
         std::fs::write(temp.path().join("address.json"), b"{}").expect("write record");
         stop(&client).expect_err("a surviving record is not a confirmed stop");
+    }
+
+    #[test]
+    fn an_unreadable_retirement_lock_does_not_prevent_preservation() {
+        let temp = tempfile::tempdir().expect("isolated test directory");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("resolve fixture home");
+        home.initialize().expect("initialize fixture state");
+        let _home = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+            .expect("check fixture lock")
+            .expect("home lock is available");
+        let owner_id = uuid::Uuid::new_v4().simple().to_string();
+        let owner = client::start(&home, &owner_id).expect("start fixture owner");
+        let path = Paths::new(&home, &owner_id).expect("fixture paths").lock;
+        let hidden = path.with_extension("held");
+        std::fs::rename(&path, &hidden).expect("hide the owner's held lock for the connection");
+        let connected = Client::connect(owner.address.clone());
+        std::fs::rename(&hidden, &path).expect("restore the held lock");
+
+        let preserved = connected.and_then(|client| {
+            assert!(!client.can_check_retirement(&io::Error::from(io::ErrorKind::BrokenPipe)));
+            finish_clients(
+                vec![Arc::new(client)],
+                ShutdownMode::PreserveAgents,
+                "preserve".into(),
+                &mut BTreeSet::new(),
+            )
+        });
+        let still_live = owner.owner_snapshot();
+        owner.retire().expect("clean up the live fixture owner");
+        let report = preserved.expect("preservation does not need retirement evidence");
+        assert_eq!(report.mode, ShutdownMode::PreserveAgents);
+        assert!(report.unconfirmed.is_empty());
+        still_live.expect("preservation left the fixture owner responding");
+    }
+
+    #[test]
+    fn a_clean_retirement_counts_observed_browser_members_but_not_login_pages() {
+        use super::super::browser::{
+            BrowserActorIdentity, BrowserLaunchSpec, BrowserMode, BrowserPage, BrowserResource,
+            BrowserResourceState,
+        };
+        use super::super::protocol::BrowserSnapshot;
+
+        let temp = tempfile::tempdir().expect("isolated owner directory");
+        let client = Client::disconnected(super::super::transport::Address {
+            owner_id: "fixture".into(),
+            instance: "instance".into(),
+            contract: super::super::protocol::CONTRACT,
+            pid: std::process::id(),
+            socket: temp.path().join("control.sock"),
+        });
+        let before = OwnerSnapshot {
+            actors: Vec::new(),
+            browsers: vec![BrowserSnapshot {
+                resource: BrowserResource {
+                    resource_id: "resource".into(),
+                    owner_id: client.address.owner_id.clone(),
+                    instance: client.address.instance.clone(),
+                    spec: BrowserLaunchSpec {
+                        profile: temp.path().join("profile"),
+                        mode: BrowserMode::Headless,
+                        width: 800,
+                        height: 600,
+                        proxy: None,
+                    },
+                    connection: None,
+                    state: BrowserResourceState::Ready,
+                    error: None,
+                    sessions: vec![
+                        BrowserPage {
+                            key: "member".into(),
+                            actor: Some(BrowserActorIdentity {
+                                group_id: "group".into(),
+                                actor_id: "browser-member".into(),
+                                actor_created_at: "member-created".into(),
+                            }),
+                            target_id: "target".into(),
+                            state: serde_json::Value::Null,
+                        },
+                        BrowserPage {
+                            key: "login".into(),
+                            actor: None,
+                            target_id: "login-target".into(),
+                            state: serde_json::Value::Null,
+                        },
+                    ],
+                },
+                reattached: false,
+            }],
+        };
+        let mut report = ShutdownReport {
+            v: 1,
+            daemon_pid: std::process::id(),
+            request_id: "request".into(),
+            mode: ShutdownMode::Stop,
+            confirmed_stopped: Vec::new(),
+            retained: Vec::new(),
+            unconfirmed: Vec::new(),
+        };
+        record_retired_owner(&mut report, &client, Ok(before));
+        assert_eq!(
+            report.confirmed_stopped,
+            [AgentIdentity {
+                group_id: "group".into(),
+                actor_id: "browser-member".into(),
+                actor_created_at: "member-created".into(),
+                generation: Some("browser:resource:target".into()),
+                owner_id: Some("fixture".into()),
+            }]
+        );
     }
 }
