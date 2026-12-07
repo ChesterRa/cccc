@@ -222,9 +222,21 @@ async fn settled_browser_turns_are_reviewed_without_resubmitting_their_drafts() 
         call("headless_status", json!({})).await["state"]["active_turn_id"],
         ""
     );
+    let first_id = first.id.clone();
+    let projected = |statuses: serde_json::Map<String, Value>| {
+        statuses["statuses"][&first_id]["web_model_delivery_status"].clone()
+    };
+    let before = projected(call("ledger_statuses", json!({"event_ids":[&first_id]})).await);
+    assert_eq!(before["state"], "ambiguous");
+    assert_eq!(before["delivery_id"], expected_id);
+    assert!(before.get("recovery_closed").is_none());
     resume_after_review(&state, &group.group_id, "browser-test", &expected_id)
         .await
         .expect("user reviews first turn");
+    // The reviewed batch stays unverified, with nothing left to check and resume.
+    let after = projected(call("ledger_statuses", json!({"event_ids":[&first_id]})).await);
+    assert_eq!(after["state"], "ambiguous");
+    assert_eq!(after["recovery_closed"], true);
 
     // An older daemon could record failed without releasing the active turn.
     // Its staged draft must survive the same conservative recovery.

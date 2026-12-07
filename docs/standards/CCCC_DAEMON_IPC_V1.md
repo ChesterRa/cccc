@@ -6465,6 +6465,35 @@ requests, and other receipt states or failures without `retryable: true`.
 Reading a status does not schedule or retry
 delivery.
 
+For a `chat.message` with a ChatGPT Web Model browser-delivery observation,
+`ledger_statuses` projects the latest matching `web_model.browser_delivery.*`
+record in ledger order: one that lists the message in `data.event_ids` (or in
+`data.trigger_event_id` when that list is empty):
+
+```ts
+web_model_delivery_status: {
+  state: "submitting" | "submitted" | "bound" | "pending" | "ambiguous" | "failed"
+  actor_id: string
+  delivery_id: string          // the browser batch
+  updated_at: string           // that record's event.ts
+  detail: string               // reason first for ambiguous and failed, evidence first otherwise; may be empty
+  submission_evidence?: string // the record's browser evidence, such as composer_occupied
+  recovery_closed?: true       // ambiguous only; see below
+}
+```
+
+`recovery_closed` marks an ambiguous batch that the member's saved browser
+target has moved past: the target resolved it after review, has since recorded
+a draft block or a failure under the same batch, or has moved on to a later
+batch. The batch stays unverified, but nothing is left to check and resume.
+Without a saved target or batch to compare, the field is absent.
+
+The projection leaves out the record's provider, target and conversation
+addresses, and omits reason or evidence text containing `://`.
+Reading it changes nothing; whether a reader may check or resume the batch is
+decided by the browser recovery operations, not by this field. Queries with
+`with_obligation_status` decorate the message with `_web_model_delivery_status`.
+
 `cccc ledger search --with-obligation-status` exposes this projection on its
 matching messages.
 

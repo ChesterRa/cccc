@@ -32,6 +32,11 @@ pub(super) fn decorate(
             "_obligation_status",
         ),
         ("with_obligation_status", "user_request", "_user_request"),
+        (
+            "with_obligation_status",
+            "web_model_delivery_status",
+            "_web_model_delivery_status",
+        ),
     ];
     if !include.iter().any(|(flag, _, _)| bool_arg(request, flag)) {
         return events

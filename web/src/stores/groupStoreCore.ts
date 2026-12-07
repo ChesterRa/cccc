@@ -16,6 +16,7 @@ import { CHET_PRINCIPAL, isChetAnswer } from "../utils/chetIdentity";
 import { unobservableGroupRuntime } from "../utils/groupStatus";
 import { isRuntimeUnobservable } from "../utils/terminalWorkingState";
 import { preferLaterTerminalReport } from "../utils/terminalProgramStatus";
+import { newerWebModelDeliveryStatus } from "../utils/webModelDeliveryStatus";
 import type {
   Actor,
   ChatMessageData,
@@ -1086,8 +1087,10 @@ export function mergeLedgerEventStatuses(
         patch.connect_cancellation,
         event._connect_cancellation,
       ),
-      _web_model_delivery_status:
-        patch.web_model_delivery_status ?? event._web_model_delivery_status,
+      _web_model_delivery_status: newerWebModelDeliveryStatus(
+        patch.web_model_delivery_status,
+        event._web_model_delivery_status,
+      ),
     };
   });
   return changed ? next : events;

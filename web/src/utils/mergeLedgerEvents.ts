@@ -5,6 +5,7 @@ import type {
   ObligationStatus,
   UserReplyRequestStatus,
 } from "../types";
+import { newerWebModelDeliveryStatus } from "./webModelDeliveryStatus";
 
 const CROSS_GROUP_RECEIPT_KIND = "chat.cross_group_receipt";
 
@@ -167,6 +168,10 @@ export function mergeEventWithExistingStatus(
     _connect_cancellation: mergeConnectDelivery(
       incoming._connect_cancellation,
       existing._connect_cancellation,
+    ),
+    _web_model_delivery_status: newerWebModelDeliveryStatus(
+      incoming._web_model_delivery_status,
+      existing._web_model_delivery_status,
     ),
   };
 }

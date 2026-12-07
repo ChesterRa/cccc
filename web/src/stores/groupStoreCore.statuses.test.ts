@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { LedgerEvent, ObligationStatus } from "../types";
 import { extractRuntimeDeliveryData } from "../utils/ledgerEventHandlers";
-import { mergeLedgerEvents } from "../utils/mergeLedgerEvents";
+import { mergeEventWithExistingStatus, mergeLedgerEvents } from "../utils/mergeLedgerEvents";
 import {
   mergeLedgerEventStatuses,
   updateObligationAtIndex,
@@ -411,4 +411,49 @@ it("updates delivery evidence and waiting reasons from SSE receipts without stal
   expect(afterMailRead.changed).toBe(true);
   expect(afterMailRead.next[0]._read_status?.worker).toBe(true);
   expect(afterMailRead.next[0]._obligation_status?.worker.waiting_reason).toBeUndefined();
+});
+
+describe("web model delivery status across reloads and late responses", () => {
+  // The daemon writes six fractional digits; these two fall within one millisecond.
+  const newer = {
+    state: "submitted",
+    actor_id: "chatgpt",
+    delivery_id: "batch-2",
+    updated_at: "2026-12-07T03:00:00.123456Z",
+  };
+  const older = {
+    state: "ambiguous",
+    actor_id: "chatgpt",
+    delivery_id: "batch-1",
+    updated_at: "2026-12-07T03:00:00.123450Z",
+  };
+  const row = (status?: typeof newer): LedgerEvent => ({
+    id: "message",
+    kind: "chat.message",
+    by: "user",
+    data: { message_mode: "send", to: ["chatgpt"] },
+    ...(status ? { _web_model_delivery_status: status } : {}),
+  });
+
+  it("keeps the newer observation when a reconnect row has none or an older one", () => {
+    expect(mergeEventWithExistingStatus(row(), row(newer))._web_model_delivery_status).toEqual(
+      newer,
+    );
+    expect(mergeEventWithExistingStatus(row(older), row(newer))._web_model_delivery_status).toEqual(
+      newer,
+    );
+    expect(mergeEventWithExistingStatus(row(newer), row(older))._web_model_delivery_status).toEqual(
+      newer,
+    );
+  });
+
+  it("keeps the newer observation through a late status response", () => {
+    const merged = (current: LedgerEvent, patch?: typeof newer) =>
+      mergeLedgerEventStatuses([current], {
+        message: patch ? { web_model_delivery_status: patch } : {},
+      })[0]._web_model_delivery_status;
+    expect(merged(row(newer), older)).toEqual(newer);
+    expect(merged(row(older), newer)).toEqual(newer);
+    expect(merged(row(newer))).toEqual(newer);
+  });
 });

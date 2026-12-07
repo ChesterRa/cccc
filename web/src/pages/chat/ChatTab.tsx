@@ -67,7 +67,7 @@ import { useShortTouchViewport } from "../../hooks/useShortTouchViewport";
 import { useMobileReadingChrome } from "../../hooks/useMobileReadingChrome";
 import { useKeepInlineReplyVisible } from "../../hooks/useKeepInlineReplyVisible";
 import {
-  buildWebModelDeliveryStatusByEventId,
+  chatWebModelDeliveryStatuses,
   latestWebModelDeliveryStatusNeedingAppPermissionHint,
 } from "../../utils/webModelDeliveryStatus";
 import {
@@ -460,17 +460,18 @@ export function ChatTab({
       ? state.presentationAttention[selectedGroupId] || EMPTY_PRESENTATION_ATTENTION
       : EMPTY_PRESENTATION_ATTENTION,
   );
-  const webModelDeliveryStatusByEventId = useMemo(
+  const webModelDeliveryStatuses = useMemo(
     () =>
-      buildWebModelDeliveryStatusByEventId(
+      chatWebModelDeliveryStatuses(
         [...(liveWorkBucket?.events || []), ...(liveWorkBucket?.chatWindow?.events || [])],
+        chatMessages,
         new Set(
           actors
             .filter((actor) => isBrowserWebModelRuntime(actor.runtime))
             .map((actor) => actor.id),
         ),
       ),
-    [actors, liveWorkBucket?.chatWindow?.events, liveWorkBucket?.events],
+    [actors, chatMessages, liveWorkBucket?.chatWindow?.events, liveWorkBucket?.events],
   );
   const [appPermissionHintDismissed, setAppPermissionHintDismissed] = useState(
     readChatGptAppPermissionHintDismissed,
@@ -485,12 +486,17 @@ export function ChatTab({
   const appPermissionHintStatus = useMemo(
     () =>
       latestWebModelDeliveryStatusNeedingAppPermissionHint(
-        webModelDeliveryStatusByEventId,
+        webModelDeliveryStatuses.live,
         appPermissionHintDismissed,
       ),
-    [appPermissionHintDismissed, webModelDeliveryStatusByEventId],
+    [appPermissionHintDismissed, webModelDeliveryStatuses.live],
   );
-  const showAppPermissionNotice = !readOnly && !!appPermissionHintStatus;
+  // The notice asks for an action on the host's ChatGPT page, which only this Web's administrator
+  // can take.
+  const browserAdministrator = useUIStore(
+    (state) => state.isWebAdmin === true && !state.webReadOnly,
+  );
+  const showAppPermissionNotice = !readOnly && browserAdministrator && !!appPermissionHintStatus;
   const dismissAppPermissionNotice = useCallback(() => {
     setAppPermissionHintDismissed(true);
     dismissChatGptAppPermissionHint();
@@ -1760,7 +1766,7 @@ export function ChatTab({
                               readOnly={readOnly}
                               groupId={selectedGroupId}
                               groupLabelById={messageGroupLabelById}
-                              webModelDeliveryStatusByEventId={webModelDeliveryStatusByEventId}
+                              webModelDeliveryStatusByEventId={webModelDeliveryStatuses.rows}
                               viewKey={chatViewKey}
                               topInsetPx={overlayMobileChrome ? MOBILE_READING_CHROME_HEIGHT_PX : 0}
                               bottomInsetPx={memberDockHeight}

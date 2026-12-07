@@ -350,6 +350,11 @@ export type WebModelDeliveryStatusPayload = {
   delivery_id?: string;
   updated_at?: string;
   detail?: string;
+  /** Machine-readable browser evidence, such as `composer_occupied`, when the record has it. */
+  submission_evidence?: string;
+  /** On an unverified batch that the member's delivery target has since resolved or moved past:
+   *  it stays unverified, with nothing left to check and resume. */
+  recovery_closed?: boolean;
 };
 
 export type RuntimeMode = "default" | "acp";

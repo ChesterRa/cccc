@@ -217,6 +217,7 @@ struct StatusSnapshot<'a> {
     cancellation_positions: CancellationPositions,
     connect_receipts: HashMap<String, Value>,
     retired_bridge: HashSet<String>,
+    web_model_deliveries: HashMap<String, Value>,
     foreman_tenures: std::cell::OnceCell<inbox::ForemanTenures>,
 }
 
@@ -256,6 +257,7 @@ impl StatusSnapshot<'_> {
                 Some((source.to_owned(), json!({"state":event.data.get("status"), "error":event.data.get("error"), "remote_event_id":event.data.get("remote_event_id")})))
             }).collect();
             let retired_bridge = tail_events.iter().filter(|event| cccc_core::group_bridge_retirement::is_retired_receipt(event)).filter_map(|event| event.data.get("source_event_id")?.as_str().map(str::to_owned)).collect();
+            let web_model_deliveries = web_model_delivery_statuses(&group, tail_events, event_ids);
             use_snapshot(&StatusSnapshot {
                 group,
                 events,
@@ -267,6 +269,7 @@ impl StatusSnapshot<'_> {
                 cancellation_positions,
                 connect_receipts,
                 retired_bridge,
+                web_model_deliveries,
                 foreman_tenures: std::cell::OnceCell::new(),
             })
         })
@@ -310,6 +313,9 @@ impl StatusSnapshot<'_> {
             || cccc_core::group_bridge_retirement::is_retired_message(event)
         {
             status.insert("retired_bridge".into(), json!(true));
+        }
+        if let Some(delivery) = self.web_model_deliveries.get(&event.id) {
+            status.insert("web_model_delivery_status".into(), delivery.clone());
         }
         if event.data.get("message_mode").and_then(Value::as_str) == Some("mail") {
             let read_status = recipients
@@ -576,6 +582,118 @@ impl StatusSnapshot<'_> {
     }
 }
 
+const WEB_MODEL_DELIVERY_STATES: [&str; 6] = [
+    "submitting",
+    "submitted",
+    "bound",
+    "pending",
+    "ambiguous",
+    "failed",
+];
+
+/// The latest browser delivery record of each requested message, in ledger order: its state, Actor,
+/// batch, record time, readable reason and browser evidence. Provider, target and conversation
+/// addresses stay in the ledger, and so does a reason or evidence text that quotes an address: a
+/// submitted or bound record can keep free text as its evidence.
+fn web_model_delivery_statuses(
+    group: &GroupDoc,
+    events: &[Event],
+    event_ids: &[String],
+) -> HashMap<String, Value> {
+    fn text(value: Option<&Value>) -> &str {
+        value.and_then(Value::as_str).unwrap_or("").trim()
+    }
+    fn without_address(value: &str) -> &str {
+        if value.contains("://") { "" } else { value }
+    }
+    let requested = event_ids.iter().map(String::as_str).collect::<HashSet<_>>();
+    let mut statuses = HashMap::new();
+    for event in events {
+        let Some(state) = event
+            .kind
+            .strip_prefix("web_model.browser_delivery.")
+            .filter(|state| WEB_MODEL_DELIVERY_STATES.contains(state))
+        else {
+            continue;
+        };
+        let listed = event
+            .data
+            .get("event_ids")
+            .and_then(Value::as_array)
+            .map(|ids| {
+                ids.iter()
+                    .map(|id| text(Some(id)))
+                    .filter(|id| !id.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let trigger = text(event.data.get("trigger_event_id"));
+        let ids = if listed.is_empty() && !trigger.is_empty() {
+            vec![trigger]
+        } else {
+            listed
+        };
+        if !ids.iter().any(|id| requested.contains(id)) {
+            continue;
+        }
+        let evidence = Some(text(
+            event
+                .data
+                .get("browser")
+                .and_then(|browser| browser.get("submission_evidence")),
+        ))
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| text(event.data.get("submission_evidence")));
+        let error = Some(text(event.data.get("error")))
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| text(event.data.get("commit_error")));
+        let (evidence, error) = (without_address(evidence), without_address(error));
+        // Ambiguous and failed records show their recorded reason first, the others their evidence.
+        let detail = if matches!(state, "ambiguous" | "failed") {
+            if error.is_empty() { evidence } else { error }
+        } else if evidence.is_empty() {
+            error
+        } else {
+            evidence
+        };
+        let mut status = json!({
+            "state": state,
+            "actor_id": text(event.data.get("actor_id")),
+            "delivery_id": text(event.data.get("delivery_id")),
+            "updated_at": event.ts,
+            "detail": detail,
+        });
+        if !evidence.is_empty() {
+            status["submission_evidence"] = json!(evidence);
+        }
+        if state == "ambiguous" && recovery_closed(group, &status) {
+            status["recovery_closed"] = json!(true);
+        }
+        for id in ids.into_iter().filter(|id| requested.contains(id)) {
+            statuses.insert(id.to_owned(), status.clone());
+        }
+    }
+    statuses
+}
+
+/// An unverified batch stays unverified, but there is nothing left to check and resume once the
+/// member's delivery target has moved past it: the target resolved it after review, has since
+/// recorded a draft block or a failure under the same batch (which only follow that review), or
+/// has moved on to a later batch. Without a target or batch to compare, the batch keeps its
+/// recovery.
+fn recovery_closed(group: &GroupDoc, status: &Value) -> bool {
+    let delivery_id = status["delivery_id"].as_str().unwrap_or("");
+    let actor_id = status["actor_id"].as_str().unwrap_or("");
+    actors::web_model_browser_target(group, actor_id).is_some_and(|target| {
+        let current = target["last_delivery_id"].as_str().unwrap_or("");
+        let after_review = matches!(
+            target["last_delivery_status"].as_str(),
+            Some("resolved" | "draft_blocked" | "failed")
+        );
+        !delivery_id.is_empty() && !current.is_empty() && (current != delivery_id || after_review)
+    })
+}
+
 fn actor_recipients(
     group: &GroupDoc,
     positions: &HashMap<String, usize>,
@@ -757,6 +875,178 @@ fn connect_reply_author(instance: &str, actor: &cccc_contracts::connect::Connect
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn browser_delivery(state: &str, ts: &str, data: Value) -> Event {
+        let mut event = Event::new(format!("web_model.browser_delivery.{state}"), "g_one");
+        event.ts = ts.into();
+        event.data = data.as_object().cloned().expect("data");
+        event
+    }
+
+    fn group_with_targets(targets: Value) -> GroupDoc {
+        serde_json::from_value(json!({
+            "v":1, "group_id":"g_one", "title":"statuses", "created_at":"created",
+            "updated_at":"created", "web_model_browser_targets": targets
+        }))
+        .expect("group")
+    }
+
+    #[test]
+    fn web_model_delivery_status_keeps_each_requested_messages_latest_record() {
+        let ids = ["m1".to_owned(), "m3".to_owned()];
+        let no_targets = group_with_targets(json!({}));
+        let held = browser_delivery(
+            "ambiguous",
+            "2026-12-07T03:00:00.123450Z",
+            json!({
+                "actor_id":"chatgpt","delivery_id":"batch-1","event_ids":["m1","m2"],
+                "provider":"chatgpt","target_url":"https://chatgpt.com/c/one",
+                "bound_conversation_url":"https://chatgpt.com/c/one",
+                "error":"The conversation has a different unsent draft.",
+                "submission_evidence":"composer_occupied"
+            }),
+        );
+        let submitted = browser_delivery(
+            "submitted",
+            "2026-12-07T03:00:00.123456Z",
+            json!({
+                "actor_id":"chatgpt","delivery_id":"batch-2","event_ids":["m1"],
+                "target_url":"https://chatgpt.com/c/one","submission_evidence":"message_echo",
+                "commit_error":"completion is still pending"
+            }),
+        );
+        let by_trigger = browser_delivery(
+            "failed",
+            "2026-12-07T03:00:01.000000Z",
+            json!({
+                "actor_id":"chatgpt","delivery_id":"batch-3","trigger_event_id":"m3",
+                "error":"chatgpt_bound_conversation_unavailable: expected=https://chatgpt.com/c/one observed=https://chatgpt.com/"
+            }),
+        );
+
+        let statuses =
+            web_model_delivery_statuses(&no_targets, &[held.clone(), submitted, by_trigger], &ids);
+        // A later record replaces the earlier one; unrequested messages are left out.
+        assert_eq!(
+            statuses["m1"],
+            json!({
+                "state":"submitted","actor_id":"chatgpt","delivery_id":"batch-2",
+                "updated_at":"2026-12-07T03:00:00.123456Z","detail":"message_echo",
+                "submission_evidence":"message_echo"
+            })
+        );
+        assert!(!statuses.contains_key("m2"));
+        // A reason that quotes an address stays in the ledger.
+        assert_eq!(
+            statuses["m3"],
+            json!({
+                "state":"failed","actor_id":"chatgpt","delivery_id":"batch-3",
+                "updated_at":"2026-12-07T03:00:01.000000Z","detail":""
+            })
+        );
+        // Free-text evidence that quotes an address is left out while the reason stays, and a
+        // record whose reason and evidence both quote one shows neither.
+        let quoted_evidence = browser_delivery(
+            "submitted",
+            "2026-12-07T03:00:02.000000Z",
+            json!({
+                "actor_id":"chatgpt","delivery_id":"batch-4","event_ids":["m1"],
+                "submission_evidence":"echo seen at https://chatgpt.com/c/one",
+                "commit_error":"completion is still pending"
+            }),
+        );
+        let statuses = web_model_delivery_statuses(&no_targets, &[quoted_evidence], &ids);
+        assert_eq!(statuses["m1"]["detail"], "completion is still pending");
+        assert!(statuses["m1"].get("submission_evidence").is_none());
+        let both_quoted = browser_delivery(
+            "failed",
+            "2026-12-07T03:00:03.000000Z",
+            json!({
+                "actor_id":"chatgpt","delivery_id":"batch-5","event_ids":["m1"],
+                "submission_evidence":"https://chatgpt.com/c/one",
+                "error":"expected=https://chatgpt.com/c/one observed=https://chatgpt.com/"
+            }),
+        );
+        let statuses = web_model_delivery_statuses(&no_targets, &[both_quoted], &ids);
+        assert_eq!(statuses["m1"]["detail"], "");
+        assert!(statuses["m1"].get("submission_evidence").is_none());
+        for status in statuses.values() {
+            assert!(!status.to_string().contains("://"));
+        }
+        // An ambiguous record shows its reason first and keeps its evidence apart.
+        let statuses = web_model_delivery_statuses(&no_targets, &[held], &ids);
+        assert_eq!(statuses["m1"]["state"], "ambiguous");
+        assert_eq!(
+            statuses["m1"]["detail"],
+            "The conversation has a different unsent draft."
+        );
+        assert_eq!(statuses["m1"]["submission_evidence"], "composer_occupied");
+        assert!(!statuses["m1"].to_string().contains("https://"));
+    }
+
+    #[test]
+    fn web_model_delivery_status_closes_recovery_only_on_target_evidence() {
+        let ids = ["a".to_owned(), "b".to_owned()];
+        let held = |message: &str, batch: &str, ts: &str| {
+            browser_delivery(
+                "ambiguous",
+                ts,
+                json!({"actor_id":"chatgpt","delivery_id":batch,"event_ids":[message],
+                    "error":"The submit could not be verified"}),
+            )
+        };
+        let events = [
+            held("a", "batch-a", "2026-12-07T03:00:00.000000Z"),
+            held("b", "batch-b", "2026-12-07T03:05:00.000000Z"),
+        ];
+        let closed = |targets: Value| {
+            let statuses = web_model_delivery_statuses(&group_with_targets(targets), &events, &ids);
+            ["a", "b"].map(|id| {
+                assert_eq!(
+                    statuses[id]["state"], "ambiguous",
+                    "the batch stays unverified"
+                );
+                statuses[id].get("recovery_closed") == Some(&json!(true))
+            })
+        };
+        // The target moved on to batch B: A has nothing left to resume, B keeps its recovery.
+        let moved = json!({"chatgpt":{"last_delivery_id":"batch-b",
+            "last_delivery_status":"submission_ambiguous"}});
+        assert_eq!(closed(moved), [true, false]);
+        // B was resolved after review, and may then be blocked by a later draft or fail to open
+        // its conversation under the same batch; none of these offers B a resume.
+        for after_review in ["resolved", "draft_blocked", "failed"] {
+            let target = json!({"chatgpt":{"last_delivery_id":"batch-b",
+                "last_delivery_status":after_review}});
+            assert_eq!(closed(target), [true, true], "{after_review}");
+        }
+        // A completion still pending can turn back into a batch waiting for review.
+        let pending = json!({"chatgpt":{"last_delivery_id":"batch-b",
+            "last_delivery_status":"submission_ambiguous_completion_pending"}});
+        assert_eq!(closed(pending), [true, false]);
+        // Without a target or a current batch there is no evidence to close either.
+        assert_eq!(closed(json!({})), [false, false]);
+        assert_eq!(
+            closed(json!({"chatgpt":{"last_delivery_status":"resolved"}})),
+            [false, false]
+        );
+        // Another member's target says nothing about this member's batches.
+        let other =
+            json!({"grok":{"last_delivery_id":"batch-x","last_delivery_status":"resolved"}});
+        assert_eq!(closed(other), [false, false]);
+        // A batch that is not ambiguous carries no marker.
+        let submitted = browser_delivery(
+            "submitted",
+            "2026-12-07T03:06:00.000000Z",
+            json!({"actor_id":"chatgpt","delivery_id":"batch-a","event_ids":["a"]}),
+        );
+        let statuses = web_model_delivery_statuses(
+            &group_with_targets(json!({"chatgpt":{"last_delivery_id":"batch-b"}})),
+            &[submitted],
+            &ids,
+        );
+        assert!(statuses["a"].get("recovery_closed").is_none());
+    }
 
     #[test]
     fn latest_runtime_delivery_state_wins_per_recipient() {

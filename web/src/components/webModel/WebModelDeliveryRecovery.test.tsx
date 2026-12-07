@@ -15,6 +15,7 @@ vi.mock("../browser/ProjectedBrowserSurfacePanel", () => ({
   ),
 }));
 import { WebModelDeliveryRecovery } from "./WebModelDeliveryRecovery";
+import { useUIStore } from "../../stores";
 const prefix = "webModelDelivery.recovery.";
 describe("message-local delivery recovery", () => {
   let host: HTMLDivElement, root: ReturnType<typeof createRoot>;
@@ -51,6 +52,7 @@ describe("message-local delivery recovery", () => {
     root = createRoot(host);
     mocks.load.mockResolvedValue(response());
     mocks.resume.mockResolvedValue(response("batch-one", "resolved"));
+    useUIStore.setState({ isWebAdmin: true, webReadOnly: false });
   });
   afterEach(async () => {
     await act(async () => root.unmount());
@@ -96,6 +98,24 @@ describe("message-local delivery recovery", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Send or clear");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(button("resume").disabled).toBe(false);
+  });
+  it("offers no recovery to a reader who is not this Web's administrator", async () => {
+    for (const isWebAdmin of [false, null]) {
+      await act(async () => useUIStore.setState({ isWebAdmin }));
+      await act(async () => root.render(<WebModelDeliveryRecovery {...props()} />));
+      expect(button("open")).toBeUndefined();
+    }
+    // An administrator session on a read-only Web cannot act either.
+    await act(async () => useUIStore.setState({ isWebAdmin: true, webReadOnly: true }));
+    await act(async () => root.render(<WebModelDeliveryRecovery {...props()} />));
+    expect(button("open")).toBeUndefined();
+    expect(mocks.load).not.toHaveBeenCalled();
+  });
+  it("offers no recovery for a batch the member's target has resolved or moved past", async () => {
+    const closed = { ...props().status, recoveryClosed: true };
+    await act(async () => root.render(<WebModelDeliveryRecovery {...props()} status={closed} />));
+    expect(button("open")).toBeUndefined();
+    expect(mocks.load).not.toHaveBeenCalled();
   });
   it("does not expose control or start observers in read-only mode", async () => {
     await act(async () => root.render(<WebModelDeliveryRecovery {...props()} readOnly />));

@@ -7,6 +7,7 @@ import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { ProjectedBrowserSurfacePanel } from "../browser/ProjectedBrowserSurfacePanel";
 import { ModalFrame } from "../modals/ModalFrame";
 import { primaryButtonClass, secondaryButtonClass } from "../modals/settings/types";
+import { useUIStore } from "../../stores";
 import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
 
 type Scope = { groupId: string; actorId: string; actorLabel: string; deliveryId: string };
@@ -28,10 +29,17 @@ export function WebModelDeliveryRecovery({
   const { t } = useTranslation("chat");
   const [scope, setScope] = useState<Scope | null>(null);
   const close = useCallback(() => setScope(null), []);
-  if (readOnly) return null;
+  // The recovery panel answers only a confirmed administrator of this private Web: a guest who can
+  // read the Group's messages would get admin_required from it.
+  const administrator = useUIStore((state) => state.isWebAdmin === true && !state.webReadOnly);
+  if (readOnly || !administrator) return null;
   return (
     <>
-      {status.state === "ambiguous" && groupId && status.actorId && status.deliveryId ? (
+      {status.state === "ambiguous" &&
+      !status.recoveryClosed &&
+      groupId &&
+      status.actorId &&
+      status.deliveryId ? (
         <button
           type="button"
           className="touch-target-sm rounded-lg px-2 py-1 text-xs font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"

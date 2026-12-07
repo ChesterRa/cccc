@@ -76,6 +76,23 @@ fn browser_observations_do_not_overwrite_runtime_delivery_or_create_mail_state()
             .get("read_status")
             .is_none()
     );
+    // Status reads carry the message's latest browser record; decorated reads attach the same.
+    let browser = statuses.result["statuses"][&event_id]["web_model_delivery_status"].clone();
+    assert_eq!(browser["state"], "submitting");
+    assert_eq!(browser["actor_id"], "web1");
+    assert_eq!(browser["delivery_id"], "delivery-retry");
+    let tail = call(
+        &home,
+        "ledger_tail",
+        json!({"group_id":group_id,"kind":"chat","limit":5,"with_obligation_status":true}),
+    );
+    let row = tail.result["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .find(|event| event["id"] == json!(event_id))
+        .expect("message row");
+    assert_eq!(row["_web_model_delivery_status"], browser);
     let unread = call(
         &home,
         "inbox_peek",

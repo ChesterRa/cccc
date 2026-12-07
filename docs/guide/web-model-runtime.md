@@ -26,14 +26,18 @@ turn. If the completion response is lost, reconciliation retries only the comple
 identity and never replays the browser prompt. A mismatched active turn is rejected
 instead of overwriting newer runtime state.
 
-If a message shows **Delivery unverified**, use **Check and resume** beside that
-message to inspect the agent's ChatGPT conversation without searching through
-settings. If you send the staged message manually, CCCC can recognize its exact
-batch marker in that same conversation, update the delivery status and continue
-with later queued work after ChatGPT finishes. If confirmation is still unavailable,
-send or clear the draft, wait for the response to finish, then choose **Continue
-after checking**. This only releases later work: it does not resend the uncertain
-batch, reset pairing or clear conversation history.
+If a message shows **Delivery unverified**, a private Web administrator can use
+**Check and resume** beside that message to inspect the agent's ChatGPT
+conversation without searching through settings. In the private Web, guests see
+the delivery status only. If you send the staged message manually, CCCC can
+recognize its exact batch marker in that same conversation, update the delivery
+status and continue with later queued work after ChatGPT finishes. If
+confirmation is still unavailable, send or clear the draft, wait for the response
+to finish, then choose **Continue after checking**. This only releases later
+work: it does not resend the uncertain batch, reset pairing or clear conversation
+history. When the page next reads the delivery status, **Check and resume**
+disappears for that batch. The message still shows **Delivery unverified** while
+the batch remains unconfirmed.
 
 The Agent bar highlights the agent's tile when its browser delivery needs your
 attention, and the tile's tooltip says why: **Delivery unverified** for such a
