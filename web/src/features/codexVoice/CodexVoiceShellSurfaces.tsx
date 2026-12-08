@@ -53,6 +53,7 @@ export function CodexVoiceOverlays(
     isDark: boolean;
     isSmallScreen: boolean;
     onOpenSource?: (groupId: string, eventId: string) => void;
+    onOpenGroupTerminal?: (groupId: string, command: string, beforeLeave?: () => void) => void;
   },
 ) {
   const { voice, isDark, isSmallScreen } = props;
@@ -68,6 +69,7 @@ export function CodexVoiceOverlays(
         chet={voice.chet}
         onClose={voice.closeDetails}
         onOpenSource={props.onOpenSource}
+        onOpenGroupTerminal={props.onOpenGroupTerminal}
       />
     </>
   );

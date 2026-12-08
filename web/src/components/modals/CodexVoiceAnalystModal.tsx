@@ -6,7 +6,7 @@ import {
   CodexVoiceAnalystSummaryBar,
 } from "../../features/codexVoice/CodexVoiceConsolePanes";
 import { CodexVoiceSplitLayout } from "../../features/codexVoice/CodexVoiceSplitLayout";
-import { useModalStore } from "../../stores";
+import { useGroupStore, useModalStore } from "../../stores";
 import { CodexVoiceMessageSources } from "../../features/codexVoice/CodexVoiceMessageSources";
 import {
   voicePhaseDotState,
@@ -41,6 +41,8 @@ import { useUnattendedStore } from "../../stores/useUnattendedStore";
 import { ModalFrame } from "./ModalFrame";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { ProcessRecoveryDialog } from "./ProcessRecoveryDialog";
+import { useGroupTerminalAvailable } from "../../features/groupTerminal/groupTerminalAccess";
+import { GroupTerminalTargetDialog } from "../../features/groupTerminal/GroupTerminalTargetDialog";
 import { SettingsNotice } from "./settings/SettingsKit";
 import { VoiceProviderSelect } from "../../features/codexVoice/VoiceProviderSelect";
 import { SpeakingVoiceSelect } from "../../features/codexVoice/SpeakingVoiceSelect";
@@ -53,6 +55,8 @@ type Props = {
   chet: ChetConversation;
   onClose: () => void;
   onOpenSource?: (groupId: string, eventId: string) => void;
+  /** Opens a Group's terminal with a command beside it; `beforeLeave` runs once it may. */
+  onOpenGroupTerminal?: (groupId: string, command: string, beforeLeave?: () => void) => void;
 };
 
 type MobilePane = "conversation" | "analyst";
@@ -79,10 +83,33 @@ export function CodexVoiceAnalystModal({
   chet,
   onClose,
   onOpenSource,
+  onOpenGroupTerminal,
 }: Props) {
   const { t } = useTranslation("modals");
   const [analystExpanded, setAnalystExpanded] = useState(false);
   const [recoveryOwners, setRecoveryOwners] = useState<ProcessRecoveryOwner[] | null>(null);
+  // A command from an answer that names no Group waits here while the reader picks one.
+  const [bringing, setBringing] = useState<string | null>(null);
+  const terminalAvailable = useGroupTerminalAvailable();
+  const hasGroups = useGroupStore((state) => state.groups.length > 0);
+  // Chet and the Group picker close only once navigation may proceed: cancelled over
+  // unsaved edits, both stay open and nothing is placed.
+  const openTerminal =
+    onOpenGroupTerminal && terminalAvailable && hasGroups
+      ? (groupId: string, command: string) =>
+          onOpenGroupTerminal(groupId, command, () => {
+            setBringing(null);
+            onClose();
+          })
+      : undefined;
+  const bringToTerminal = openTerminal
+    ? (command: string, groupId: string | null) => {
+        const listed =
+          !!groupId && useGroupStore.getState().groups.some((group) => group.group_id === groupId);
+        if (groupId && listed) openTerminal(groupId, command);
+        else setBringing(command);
+      }
+    : undefined;
   const openSettings = useModalStore((state) => state.openCodexVoiceSettings);
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
   const [mobilePane, setMobilePane] = useState<MobilePane>("conversation");
@@ -501,6 +528,7 @@ export function CodexVoiceAnalystModal({
                 onToggleAnalyst={() => setAnalystExpanded((expanded) => !expanded)}
                 onReviewRecovery={setRecoveryOwners}
                 onOpenGroupMessage={openSource}
+                onBringToTerminal={bringToTerminal}
                 voiceStatus={voiceStatus}
                 voiceActions={voiceActions}
                 analystBar={
@@ -551,6 +579,14 @@ export function CodexVoiceAnalystModal({
         isDark={isDark}
         onClose={() => setRecoveryOwners(null)}
       />
+      {bringing !== null && openTerminal ? (
+        <GroupTerminalTargetDialog
+          command={bringing}
+          isDark={isDark}
+          onCancel={() => setBringing(null)}
+          onChoose={(groupId) => openTerminal(groupId, bringing)}
+        />
+      ) : null}
     </ModalFrame>
   );
 }

@@ -8,7 +8,7 @@ import { markdownMentions } from "./markdownMentions";
 import { markdownPaths } from "./markdownPaths";
 import { renderToStaticMarkup } from "react-dom/server";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, CloseIcon, CopyIcon, ExpandIcon } from "./Icons";
+import { CheckIcon, CloseIcon, CopyIcon, ExpandIcon, TerminalIcon } from "./Icons";
 import { classNames } from "../utils/classNames";
 import { copyTextToClipboard } from "../utils/copy";
 import { activateMermaidBlocks, isMermaidFenceLanguage, toggleMermaidView } from "../utils/mermaid";
@@ -16,6 +16,7 @@ import { useModalA11y } from "../hooks/useModalA11y";
 import { useChatObscuringView } from "../hooks/useChatObscuringView";
 import type { MessageMentionToken, MessageTaskToken } from "../utils/mentionHighlight";
 import { useScrimEntry } from "./ui/useScrimEntry";
+import { bringableCommand } from "../features/groupTerminal/groupTerminalCommand";
 
 const copyIconMarkup = renderToStaticMarkup(
   <CopyIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />,
@@ -25,6 +26,9 @@ const copiedIconMarkup = renderToStaticMarkup(
 );
 const expandIconMarkup = renderToStaticMarkup(
   <ExpandIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />,
+);
+const terminalIconMarkup = renderToStaticMarkup(
+  <TerminalIcon className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />,
 );
 
 let sharedMarkdownCache: { key: string; instance: MarkdownIt } | null = null;
@@ -175,6 +179,8 @@ interface MarkdownRendererProps {
   taskTokens?: readonly MessageTaskToken[];
   /** Only message text with a validated workspace scope may expose path actions. */
   pathRoot?: string;
+  /** Given where a single-line shell command can go to the Group terminal. */
+  onBringToTerminal?: (command: string) => void;
 }
 
 export function MarkdownRenderer({
@@ -188,6 +194,7 @@ export function MarkdownRenderer({
   mentionTokens,
   taskTokens,
   pathRoot,
+  onBringToTerminal,
 }: MarkdownRendererProps) {
   const { t } = useTranslation(["chat", "common"]);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -206,6 +213,7 @@ export function MarkdownRenderer({
     renderFailed: t("chat:mermaid.renderFailed"),
     tooLarge: t("chat:mermaid.tooLarge"),
     tableScrollRegion: t("chat:table.scrollRegion"),
+    bringToTerminal: t("chat:groupTerminal.bring"),
   };
 
   const md = useMemo(() => {
@@ -213,6 +221,7 @@ export function MarkdownRenderer({
       ? ""
       : [
           enableMermaid ? "1" : "0",
+          labels.bringToTerminal,
           labels.copy,
           labels.copied,
           labels.expand,
@@ -283,7 +292,7 @@ export function MarkdownRenderer({
       `<div class="markdown-table-scroll" role="region" tabindex="0" aria-label="${escapedTableScrollRegion}">${self.renderToken(tokens, idx, options)}`;
     instance.renderer.rules.table_close = (tokens, idx, options, _env, self) =>
       `${self.renderToken(tokens, idx, options)}</div>`;
-    instance.renderer.rules.fence = (tokens, idx) => {
+    instance.renderer.rules.fence = (tokens, idx, _options, env) => {
       const token = tokens[idx];
       const info = String(token.info || "").trim();
       const rawLang = info.split(/\s+/)[0] || "";
@@ -293,6 +302,21 @@ export function MarkdownRenderer({
       const encodedCode = encodeURIComponent(token.content || "");
       const escapedCopy = instance.utils.escapeHtml(labels.copy);
       const escapedCopied = instance.utils.escapeHtml(labels.copied);
+      // Asked per render, so one shared instance serves messages with and without it.
+      const command = env?.bringToTerminal ? bringableCommand(rawLang, token.content || "") : null;
+      const terminalButton =
+        command === null
+          ? ""
+          : '<button type="button" class="copy-button flex items-center gap-1 select-none" data-cccc-markdown-terminal data-code="' +
+            encodeURIComponent(command) +
+            '">' +
+            '<span class="pointer-events-none">' +
+            terminalIconMarkup +
+            "</span>" +
+            '<span class="pointer-events-none">' +
+            instance.utils.escapeHtml(labels.bringToTerminal) +
+            "</span>" +
+            "</button>";
 
       const copyButton =
         '<button type="button" class="copy-button flex items-center gap-1 select-none" data-cccc-markdown-copy data-code="' +
@@ -375,6 +399,7 @@ export function MarkdownRenderer({
         '<span class="code-block-lang uppercase">' +
         escapedLang +
         "</span>" +
+        terminalButton +
         copyButton +
         "</div>" +
         '<pre><code class="language-' +
@@ -392,6 +417,7 @@ export function MarkdownRenderer({
   }, [
     enableMermaid,
     resolveUrl,
+    labels.bringToTerminal,
     labels.copy,
     labels.copied,
     labels.expand,
@@ -404,9 +430,15 @@ export function MarkdownRenderer({
     labels.viewSource,
   ]);
 
+  const offersBring = Boolean(onBringToTerminal);
   const htmlContent = useMemo(() => {
-    return md.render(content || "", { mentionTokens, pathRoot, taskTokens });
-  }, [md, content, mentionTokens, pathRoot, taskTokens]);
+    return md.render(content || "", {
+      bringToTerminal: offersBring,
+      mentionTokens,
+      pathRoot,
+      taskTokens,
+    });
+  }, [md, offersBring, content, mentionTokens, pathRoot, taskTokens]);
   // Mermaid renders into this subtree imperatively. Keep the prop object stable so unrelated parent
   // renders do not make React replace the subtree and reset completed diagrams back to "pending".
   const renderedHtml = useMemo(() => ({ __html: htmlContent }), [htmlContent]);
@@ -487,6 +519,17 @@ export function MarkdownRenderer({
         return;
       }
 
+      const bring = (e.target as HTMLElement).closest<HTMLButtonElement>(
+        "button[data-cccc-markdown-terminal]",
+      );
+      if (bring) {
+        e.preventDefault();
+        e.stopPropagation();
+        const command = decodeURIComponent(bring.dataset.code || "");
+        if (command) onBringToTerminal?.(command);
+        return;
+      }
+
       const button = (e.target as HTMLElement).closest<HTMLButtonElement>(
         "button[data-cccc-markdown-copy]",
       );
@@ -541,7 +584,7 @@ export function MarkdownRenderer({
       container.removeEventListener("click", handleClick);
       container.removeEventListener("keydown", handleKeyDown);
     };
-  }, [htmlContent, openMermaidPreview]);
+  }, [htmlContent, onBringToTerminal, openMermaidPreview]);
 
   return (
     <>

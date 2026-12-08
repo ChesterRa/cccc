@@ -54,6 +54,8 @@ export function MessageContent(props: {
   onOpenTask?: (taskId: string) => void;
   /** Lazily resolves the native tooltip text on hover/focus without baking titles into HTML. */
   getTaskTooltip?: (taskId: string) => string;
+  /** Given when a single-line command in this message can go to the Group terminal. */
+  onBringToTerminal?: (command: string) => void;
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const pathAt = (target: EventTarget) =>
@@ -140,6 +142,7 @@ export function MessageContent(props: {
             mentionTokens={props.mentionTokens}
             taskTokens={props.taskTokens}
             pathRoot={props.paths?.rootPath}
+            onBringToTerminal={props.onBringToTerminal}
             fallback={plainText}
           />
         ) : (

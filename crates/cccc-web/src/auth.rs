@@ -276,6 +276,7 @@ fn requires_admin(method: &Method, path: &str) -> bool {
         || (path.contains("/assistants/voice_secretary/models/") && *method != Method::GET)
         || path.starts_with("/api/v1/voice-secretary/")
         || (path.contains("/assistants/voice_secretary/tasks/") && path.ends_with("/term"))
+        || is_group_terminal_path(path)
         || path.starts_with("/api/v1/access-tokens")
         || path.starts_with("/api/v1/actor_profiles")
         || path.starts_with("/api/v1/nomcp/")
@@ -318,6 +319,15 @@ fn is_actor_avatar_path(path: &str) -> bool {
         tail.split('/').collect::<Vec<_>>().as_slice(),
         [group, "actors", actor, "avatar"] if !group.is_empty() && !actor.is_empty()
     )
+}
+
+/// A Group's own shell runs with this instance's account, so a Group token never reaches it.
+fn is_group_terminal_path(path: &str) -> bool {
+    path.strip_prefix("/api/v1/groups/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(group, tail)| {
+            !group.is_empty() && (tail == "group-terminal" || tail.starts_with("group-terminal/"))
+        })
 }
 
 fn is_codex_voice_path(path: &str) -> bool {

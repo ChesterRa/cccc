@@ -8,13 +8,15 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Hourglass, Mail } from "lucide-react";
 
 import { HoverTooltip } from "../../components/HoverTooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
-import { LcdIcon, PlusIcon } from "../../components/Icons";
+import { LcdIcon, PlusIcon, TerminalIcon } from "../../components/Icons";
+import { GROUP_TERMINAL_TAB } from "../../features/groupTerminal/groupTerminalAccess";
 import { useActorDisplayState } from "../../hooks/useActorDisplayState";
 import { useGroupStore } from "../../stores";
 import type { Actor, HeadlessStreamEvent } from "../../types";
@@ -530,6 +532,8 @@ export interface RuntimeDockProps {
   actorStatusProvisional: boolean;
   onAddAgent?: () => void;
   onOpenRuntimeActor: (actorId: string) => void;
+  /** The Group terminal's key, beside the members, for the instance administrator. */
+  terminal?: { running: boolean } | null;
   /** "row": the LCD member strip above the composer (desktop). */
   placement?: "dock" | "row";
   /** False while the caller has hidden the entire dock. */
@@ -548,6 +552,7 @@ export function RuntimeDock({
   actorStatusProvisional,
   onAddAgent,
   onOpenRuntimeActor,
+  terminal,
   placement = "dock",
   motionVisible = true,
 }: RuntimeDockProps) {
@@ -566,7 +571,16 @@ export function RuntimeDock({
     [items, effectiveRuntimeEvents],
   );
 
-  if (items.length <= 0) return null;
+  // A Group without members still has its terminal.
+  if (items.length <= 0 && !terminal) return null;
+  const terminalKey = terminal ? (
+    <RuntimeDockTerminalButton
+      variant={placement === "row" ? "chip" : "dock"}
+      running={terminal.running}
+      active={activeRuntimeActorId === GROUP_TERMINAL_TAB}
+      onOpen={() => onOpenRuntimeActor(GROUP_TERMINAL_TAB)}
+    />
+  ) : null;
 
   if (placement === "row") {
     return (
@@ -581,6 +595,7 @@ export function RuntimeDock({
         actorStatusProvisional={actorStatusProvisional}
         onAddAgent={onAddAgent}
         onOpenRuntimeActor={onOpenRuntimeActor}
+        terminalKey={terminalKey}
       />
     );
   }
@@ -652,14 +667,67 @@ export function RuntimeDock({
                   />
                 ))}
               </div>
+              {!isSmallScreen ? terminalKey : null}
               {!isSmallScreen ? addButton : null}
             </div>
-            {/* On phones only the members scroll; Add stays reachable. */}
+            {/* On phones only the members scroll; the terminal and Add stay reachable. */}
+            {isSmallScreen ? terminalKey : null}
             {isSmallScreen ? addButton : null}
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/** The Group terminal's key: a tile with its own icon, dimmed while no terminal runs. */
+function RuntimeDockTerminalButton({
+  variant,
+  running,
+  active,
+  onOpen,
+}: {
+  variant: "chip" | "dock";
+  running: boolean;
+  active: boolean;
+  onOpen: () => void;
+}) {
+  const { t } = useTranslation("chat");
+  const label = t(running ? "groupTerminal.dockRunning" : "groupTerminal.dockClosed");
+  const state = {
+    "data-tone": running ? undefined : "stopped",
+    "data-active": active || undefined,
+    "aria-pressed": active,
+    "aria-label": label,
+    title: label,
+    "data-group-terminal-key": running ? "running" : "closed",
+  } as const;
+  if (variant === "chip") {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        className="lcd-member pointer-events-auto flex-none"
+        {...state}
+      >
+        <span aria-hidden="true" className="lcd-tile flex h-8 w-8 items-center justify-center">
+          <TerminalIcon size={16} />
+        </span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="pointer-events-auto relative flex h-[50px] w-[50px] shrink-0 items-center justify-center bg-transparent"
+      data-lcd-dock-button
+      {...state}
+    >
+      <span aria-hidden="true" className="lcd-tile flex h-8 w-8 items-center justify-center">
+        <TerminalIcon size={16} />
+      </span>
+    </button>
   );
 }
 
@@ -678,6 +746,7 @@ function RuntimeDockMemberRow({
   motionVisible,
   onAddAgent,
   onOpenRuntimeActor,
+  terminalKey,
 }: {
   groupId: string;
   items: RuntimeDockItem[];
@@ -688,6 +757,7 @@ function RuntimeDockMemberRow({
   motionVisible: boolean;
   onAddAgent?: () => void;
   onOpenRuntimeActor: (actorId: string) => void;
+  terminalKey?: ReactNode;
 }) {
   const { t } = useTranslation("chat");
   const rowRef = useRef<HTMLDivElement | null>(null);
@@ -950,6 +1020,7 @@ function RuntimeDockMemberRow({
           </PopoverContent>
         </Popover>
       ) : null}
+      {terminalKey}
       {!readOnly && onAddAgent ? (
         <button
           type="button"

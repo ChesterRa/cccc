@@ -8769,6 +8769,81 @@ Notes:
   changes the attachment's writer ownership. Clients MUST update their writable state from this
   frame instead of retaining the handshake value for the lifetime of the connection.
 
+**Group terminals.** A Group terminal is an administrator-operated shell in the Group's workspace.
+The daemon runs at most one such shell per Group, independently of Group actor
+state. Local IPC trusts its caller to supply the caller identity. Group terminal
+operations require a real `group_id` and explicit `by: "user"`. They reject
+requests carrying a native or Web actor binding or `_voice_origin`. Web verifies
+the current instance administrator before granting access and during each
+attachment. Member terminal operations cannot address a Group terminal.
+
+The daemon starts the shell in the canonical directory of the active workspace
+at the time of explicit start. Without a usable directory, start fails with
+`group_workspace_unavailable` or a runtime error. A running shell retains its
+working directory if the active workspace changes. On Unix the default is the
+account's login shell. On Windows the daemon selects PowerShell from the
+installation environment. The launch sets the daemon's `CCCC_HOME` and filters
+out other inherited `CCCC_*` settings. It carries no actor identity.
+
+Disconnecting a browser detaches that client. Exiting the shell, explicitly
+closing the terminal, deleting or resetting the Group, or shutting down the
+daemon ends the session. This includes shutdown that preserves actor sessions.
+On Unix, closing hangs up the shell so it can notify its jobs. Processes
+deliberately started to outlive the shell may continue to run.
+Stopping or pausing the Group's actors leaves its terminal open. Terminal input
+and output are not recorded in the Group ledger. Retained output is kept in
+memory for live attachments and reconnects to the current generation.
+
+#### `group_terminal_status`
+
+Args: `{ group_id: string, by: "user" }`. Returns
+`{ group_id: string, running: boolean, generation: string | null }`.
+When the Group has no running terminal, returns `running: false` and
+`generation: null`. Reading status never starts a shell.
+
+#### `group_terminal_start`
+
+Args: `{ group_id: string, by: "user", cols?: number, rows?: number }`.
+Starts a terminal with a new opaque generation and returns the status above.
+If the Group already has a running terminal, returns its current generation.
+When supplied, both dimensions must be integers (`cols`: 10–4096,
+`rows`: 2–4096). The default is 120 columns and 32 rows. If another runtime
+is starting, the server retries briefly between dispatches, and can return
+`runtime_start_busy` before creating a terminal.
+Only an explicit start request may start a shell.
+
+#### `group_terminal_attach` (streaming upgrade)
+
+Args: `{ group_id: string, generation: string, by: "user", since?: number,
+bootstrap?: "snapshot_v1", cols?: number, rows?: number,
+mode?: "control" | "viewer", takeover?: boolean }`.
+Attaches to an existing running terminal at the exact generation. The stream,
+snapshot, input arbitration and output cursors follow `term_attach`. The
+response includes the actual Group ID and generation, and omits `actor_id`.
+Reconnects to a live generation can have new attachment IDs without creating
+new shells. Fails with `group_terminal_closed` when no shell is running or
+`group_terminal_changed` when the generation is stale.
+
+#### `group_terminal_attachment_status`
+
+Args: `{ group_id: string, generation: string, by: "user", attachment_id: number }`.
+Returns `{ terminal_writable: boolean }` for the given attachment to the exact
+running generation. Web treats an unverified writer as read-only.
+
+#### `group_terminal_resize`
+
+Args: `{ group_id: string, generation: string, by: "user", attachment_id: number,
+cols: number, rows: number }`. Only the current writer of the exact generation
+can resize it. Returns `{ cols: number, rows: number }`. Uses the dimension
+bounds of `group_terminal_start`. A viewer receives `viewer_only`.
+
+#### `group_terminal_stop`
+
+Args: `{ group_id: string, generation: string, by: "user" }`. Closes and
+terminates the running shell of that generation, and returns the status above.
+An already closed terminal remains closed. A different running generation is
+preserved and returns `group_terminal_changed`.
+
 ### 8.12 Ledger Maintenance
 
 Both operations require an existing Group. For a Group that does not exist,

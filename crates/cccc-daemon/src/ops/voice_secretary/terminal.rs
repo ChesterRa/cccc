@@ -127,22 +127,6 @@ fn unavailable() -> OpError {
     )
 }
 
-fn size(request: &DaemonRequest) -> Result<Option<(u16, u16)>, OpError> {
-    if !request.args.contains_key("cols") && !request.args.contains_key("rows") {
-        return Ok(None);
-    }
-    let dimension = |name: &str, minimum: u64| {
-        request
-            .args
-            .get(name)
-            .and_then(Value::as_u64)
-            .filter(|value| (minimum..=4096).contains(value))
-            .and_then(|value| u16::try_from(value).ok())
-            .ok_or_else(|| OpError::new("invalid_args", format!("invalid terminal {name}")))
-    };
-    Ok(Some((dimension("cols", 10)?, dimension("rows", 2)?)))
-}
-
 fn require_live(resident: &resident::Resident, session: &AnalystSession) -> Result<(), OpError> {
     if !resident.available.load(Ordering::Acquire) || !session.process_running() {
         Err(unavailable())
@@ -156,7 +140,7 @@ pub(crate) fn attach(
     home: &HomeLayout,
     request: &DaemonRequest,
 ) -> Result<TerminalAttachment, OpError> {
-    let initial_size = size(request)?.unwrap_or((120, 32));
+    let initial_size = crate::ops::terminal::checked_size(request)?.unwrap_or((120, 32));
     let TerminalTarget {
         owner,
         resident,
@@ -240,8 +224,8 @@ pub(super) fn attachment_status(home: &HomeLayout, request: &DaemonRequest) -> O
 }
 
 pub(super) fn resize(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    let (cols, rows) =
-        size(request)?.ok_or_else(|| OpError::new("invalid_args", "terminal size is required"))?;
+    let (cols, rows) = crate::ops::terminal::checked_size(request)?
+        .ok_or_else(|| OpError::new("invalid_args", "terminal size is required"))?;
     let TerminalTarget {
         owner: _owner,
         resident,

@@ -1,7 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshIcon, TerminalIcon } from "../../components/Icons";
 import { useAgentTerminalConnection } from "../../components/agentTerminal/useAgentTerminalConnection";
@@ -10,6 +10,13 @@ import { getTerminalTheme } from "../../components/agentTerminal/terminalTheme";
 import { Button } from "../../components/ui/button";
 import { useObservabilityStore } from "../../stores";
 import { copyTextToClipboard } from "../../utils/copy";
+
+/** What a custom footer may use: the live terminal and whether it accepts input. */
+export type NativeTerminalControls = {
+  terminalRef: RefObject<Terminal | null>;
+  writable: boolean;
+  connected: boolean;
+};
 
 type Props = {
   generation: string;
@@ -22,6 +29,12 @@ type Props = {
   lifecycleHint: string;
   rejectedHint: string;
   reconnectHint: string;
+  /** False: another connection keeps the keyboard until this one takes control. */
+  takeoverOnAttach?: boolean;
+  onStatusChange?: () => void;
+  transformInputRef?: { current: ((data: string) => string) | null };
+  /** Replaces the default footer. */
+  renderFooter?: (controls: NativeTerminalControls) => ReactNode;
 };
 
 export function NativeSessionTerminal({
@@ -35,8 +48,13 @@ export function NativeSessionTerminal({
   lifecycleHint,
   rejectedHint,
   reconnectHint,
+  takeoverOnAttach = true,
+  onStatusChange,
+  transformInputRef,
+  renderFooter,
 }: Props) {
   const { t } = useTranslation("modals");
+  const { t: tActors } = useTranslation("actors");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -145,6 +163,7 @@ export function NativeSessionTerminal({
     terminalWritable,
     canSendInput,
     requestReconnect,
+    requestTakeover,
     sendInterrupt,
   } = useAgentTerminalConnection({
     activated: isVisible,
@@ -164,6 +183,9 @@ export function NativeSessionTerminal({
     setReconnectTrigger,
     buildCustomWebSocketUrl: buildWebSocketUrl,
     inspectActorTail: false,
+    takeoverOnAttach,
+    onStatusChange,
+    transformInputRef,
   });
 
   useEffect(() => {
@@ -199,27 +221,50 @@ export function NativeSessionTerminal({
             </Button>
           </div>
         ) : null}
+        {!takeoverOnAttach &&
+        !readOnly &&
+        connectionStatus === "connected" &&
+        terminalReady &&
+        !terminalWritable ? (
+          <div
+            className="absolute right-4 top-4 z-10 rounded-lg border border-amber-500/30 bg-amber-500/12 px-3 py-2 text-xs font-medium text-amber-700 shadow-sm backdrop-blur dark:text-amber-200"
+            data-terminal-notice
+          >
+            {tActors("terminalReadOnlyNotice")}
+            <button type="button" className="ml-2 underline" onClick={requestTakeover}>
+              {tActors("takeControl")}
+            </button>
+          </div>
+        ) : null}
       </div>
 
-      <footer className="flex flex-none items-center justify-between gap-3 border-t border-white/10 bg-[#111214] px-3 py-2">
-        <p
-          className={`min-w-0 text-xs leading-5 text-[var(--color-text-muted)]${readOnly ? "" : " truncate"}`}
-        >
-          {lifecycleHint}
-        </p>
-        {!readOnly && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={sendInterrupt}
-            disabled={connectionStatus !== "connected" || !terminalWritable}
-            className="flex-none"
+      {renderFooter ? (
+        renderFooter({
+          terminalRef,
+          writable: terminalWritable,
+          connected: connectionStatus === "connected" && terminalReady,
+        })
+      ) : (
+        <footer className="flex flex-none items-center justify-between gap-3 border-t border-white/10 bg-[#111214] px-3 py-2">
+          <p
+            className={`min-w-0 text-xs leading-5 text-[var(--color-text-muted)]${readOnly ? "" : " truncate"}`}
           >
-            Ctrl+C
-          </Button>
-        )}
-      </footer>
+            {lifecycleHint}
+          </p>
+          {!readOnly && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={sendInterrupt}
+              disabled={connectionStatus !== "connected" || !terminalWritable}
+              className="flex-none"
+            >
+              Ctrl+C
+            </Button>
+          )}
+        </footer>
+      )}
     </div>
   );
 }

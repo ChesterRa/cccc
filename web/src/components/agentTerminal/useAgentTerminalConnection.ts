@@ -68,6 +68,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     takeoverOnAttach = true,
     resizeReadOnly = false,
     followSizeRef,
+    transformInputRef,
   } = args;
 
   const [connectionStatus, setConnectionStatus] =
@@ -519,7 +520,8 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
             )
               return;
             const runtime = runtimeRef.current;
-            const input = filterTerminalInputForRuntime(data, runtime, {
+            const typed = transformInputRef?.current ? transformInputRef.current(data) : data;
+            const input = filterTerminalInputForRuntime(typed, runtime, {
               replaying: replayWriteGuard.isReplaying(),
               serverResponses: serverOwnsTerminalResponses,
             });
@@ -599,6 +601,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     buildCustomWebSocketUrl,
     resizeReadOnly,
     followSizeRef,
+    transformInputRef,
     requestReconnect,
     inspectActorTail,
     takeoverOnAttach,

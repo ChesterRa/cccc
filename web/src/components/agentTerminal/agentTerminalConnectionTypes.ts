@@ -31,4 +31,6 @@ export type AgentTerminalConnectionArgs = {
    * reads it (see fitTerminalViewport) instead of measuring its container.
    */
   followSizeRef?: { current: TerminalSize | null };
+  /** Rewrites typed input that is about to be sent, such as a held on-screen Ctrl. */
+  transformInputRef?: { current: ((data: string) => string) | null };
 };

@@ -57,6 +57,11 @@ import { ConnectRemotePanel } from "./features/connect/ConnectRemotePanel";
 import { PendingReplyProvider } from "./features/pendingReplies/PendingReplyProvider";
 import { usePageSoundController } from "./features/pageSound/controller";
 import { useComposerDraftKeep } from "./hooks/useComposerDraftKeep";
+import {
+  GROUP_TERMINAL_TAB,
+  useGroupTerminalAvailable,
+} from "./features/groupTerminal/groupTerminalAccess";
+import { usePendingGroupTerminal } from "./features/groupTerminal/usePendingGroupTerminal";
 
 // Body already reserves the top safe area. Keep this flow box inside the
 // visual viewport; fixed overlays still use the complete VISUAL_VIEWPORT_BOX.
@@ -266,11 +271,13 @@ export default function App({
     setChatUnreadCount,
   });
 
+  const groupTerminalAvailable = useGroupTerminalAvailable();
   useEffect(() => {
     if (activeTab === "chat") return;
+    if (activeTab === GROUP_TERMINAL_TAB && groupTerminalAvailable) return;
     if (visibleRuntimeActors.some((actor) => String(actor.id || "") === activeTab)) return;
     setActiveTab("chat");
-  }, [activeTab, setActiveTab, visibleRuntimeActors]);
+  }, [activeTab, groupTerminalAvailable, setActiveTab, visibleRuntimeActors]);
 
   useEffect(() => {
     const gid = String(selectedGroupId || "").trim();
@@ -500,6 +507,8 @@ export default function App({
     selectedGroupActorsHydrating,
     visibleRuntimeActors,
   ]);
+  // A command brought from Chet's panel opens its Group's terminal, after the reset above.
+  const openGroupTerminal = usePendingGroupTerminal(navigationGroupId, showLocalGroup);
 
   const codexVoice = useCodexVoiceShell(!webReadOnly && canManageGroups && !connectEmbedded);
   // Whole-host figures are for a confirmed administrator of this private Web. Settings access
@@ -595,6 +604,7 @@ export default function App({
           }
           canUseVoice={canManageGroups && !connectEmbedded}
           onOpenVoiceSource={openMessageWindow}
+          onOpenGroupTerminal={openGroupTerminal}
           onOpenMessage={openMessageWindow}
           orderedGroups={orderedGroups}
           archivedGroupIds={archivedGroupIds}

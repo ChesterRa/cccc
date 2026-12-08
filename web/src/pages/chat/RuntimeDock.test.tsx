@@ -459,3 +459,35 @@ it("does not show a retired browser queue badge on a native Grok Actor", async (
   expect(host.querySelector("button")?.title).not.toContain("queued for next turn");
   expect(badge()?.textContent).toBe("2");
 });
+
+it("puts the Group terminal key after the members, dimmed while closed, and opens its tab", async () => {
+  const renderWith = (running: boolean, runtimeActors: Actor[] = [actor]) =>
+    act(async () => {
+      root.render(
+        <RuntimeDock
+          groupId="g1"
+          runtimeActors={runtimeActors}
+          liveWorkCards={[]}
+          isDark={false}
+          isSmallScreen={false}
+          actorStatusProvisional={false}
+          onOpenRuntimeActor={mocks.open}
+          terminal={{ running }}
+        />,
+      );
+    });
+  await renderWith(false);
+  const closed = host.querySelector<HTMLButtonElement>('[data-group-terminal-key="closed"]')!;
+  expect(closed.dataset.tone).toBe("stopped");
+  expect(closed.getAttribute("aria-label")).toBe("groupTerminal.dockClosed");
+  await act(async () => closed.click());
+  expect(mocks.open).toHaveBeenCalledWith("group:terminal");
+
+  await renderWith(true);
+  const running = host.querySelector<HTMLButtonElement>('[data-group-terminal-key="running"]')!;
+  expect(running.dataset.tone).toBeUndefined();
+
+  // A Group without members still shows its terminal key.
+  await renderWith(false, []);
+  expect(host.querySelector('[data-group-terminal-key="closed"]')).not.toBeNull();
+});

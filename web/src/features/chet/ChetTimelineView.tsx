@@ -14,6 +14,7 @@ import type {
   ChetTimelineItem,
   ChetTranscriptItem,
 } from "./chetTimeline";
+import { answerGroupId } from "./chetTimeline";
 import { chetRefusalText } from "./chetText";
 import type { ChetSendProblem } from "./useChetConversation";
 
@@ -362,11 +363,14 @@ function RequestEntry({
   isDark,
   actions,
   onOpenGroupMessage,
+  onBringToTerminal,
 }: {
   item: ChetRequestItem;
   isDark: boolean;
   actions: ChetRequestActions;
   onOpenGroupMessage?: OpenGroupMessage;
+  /** Given where a single-line command in the answer can go to a Group terminal. */
+  onBringToTerminal?: (command: string) => void;
 }) {
   const { t } = useTranslation("modals");
   const [delegationShown, setDelegationShown] = useState(false);
@@ -436,6 +440,7 @@ function RequestEntry({
               content={outcome.text}
               isDark={isDark}
               className="text-sm leading-6"
+              onBringToTerminal={onBringToTerminal}
               fallback={<div className="whitespace-pre-wrap">{outcome.text}</div>}
             />
           ) : null}
@@ -573,6 +578,7 @@ export function ChetTimeline({
   actions,
   notices,
   onOpenGroupMessage,
+  onBringToTerminal,
 }: {
   items: readonly ChetTimelineItem[];
   /** The current call's captions, until history holds them. */
@@ -587,6 +593,8 @@ export function ChetTimeline({
   actions: ChetRequestActions;
   notices?: ReactNode;
   onOpenGroupMessage?: OpenGroupMessage;
+  /** Brings a command from an answer to a terminal: to its Group when known, else the reader chooses. */
+  onBringToTerminal?: (command: string, groupId: string | null) => void;
 }) {
   const { t } = useTranslation("modals");
   // The reader's choice, kept by turn so it holds as a run grows or earlier history joins it.
@@ -742,6 +750,11 @@ export function ChetTimeline({
               isDark={isDark}
               actions={actions}
               onOpenGroupMessage={onOpenGroupMessage}
+              onBringToTerminal={
+                onBringToTerminal
+                  ? (command) => onBringToTerminal(command, answerGroupId(items, item, hasOlder))
+                  : undefined
+              }
             />
           ) : (
             <TranscriptEntry

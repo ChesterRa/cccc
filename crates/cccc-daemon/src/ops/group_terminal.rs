@@ -1,0 +1,176 @@
+use cccc_contracts::DaemonRequest;
+use cccc_core::{GroupDoc, GroupStore, HomeLayout, workspace};
+use cccc_runtime::{RuntimeError, TerminalAttachMode, TerminalAttachment, group_terminal};
+use serde_json::json;
+
+use crate::dispatch::{OpError, OpResult, bool_arg, object, required_arg, string_arg};
+
+use super::operation::{Operation, Policy};
+
+pub(crate) const START_BUSY: &str = "runtime_start_busy";
+
+pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
+    Some(match request.op.as_str() {
+        "group_terminal_status" => Operation::new(Policy::Read, status),
+        "group_terminal_start" => Operation::new(Policy::Write, start),
+        "group_terminal_stop" => Operation::new(Policy::Write, stop),
+        "group_terminal_attachment_status" => {
+            Operation::new(Policy::ResourceOwned, attachment_status)
+        }
+        "group_terminal_resize" => Operation::new(Policy::ResourceOwned, resize),
+        _ => return None,
+    })
+}
+
+fn group(home: &HomeLayout, request: &DaemonRequest) -> Result<GroupDoc, OpError> {
+    if request.args.get("by").and_then(serde_json::Value::as_str) != Some("user")
+        || [
+            "_cccc_native_binding",
+            "_cccc_native_source_binding",
+            "_cccc_web_binding",
+            cccc_core::voice_notifications::ORIGIN_ARG,
+        ]
+        .iter()
+        .any(|key| request.args.contains_key(*key))
+    {
+        return Err(OpError::new(
+            "permission_denied",
+            "The Group terminal requires the instance user's authority.",
+        ));
+    }
+    let group_id = required_arg(request, "group_id")?;
+    GroupStore::new(home.clone())
+        .map_err(OpError::io)?
+        .load(&group_id)
+        .map_err(|_| OpError::new("group_not_found", format!("group not found: {group_id}")))
+}
+
+fn status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let group = group(home, request)?;
+    let status = group_terminal::status(&group.group_id).map_err(runtime_error)?;
+    object(json!(status))
+}
+
+fn start(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let group = group(home, request)?;
+    let dimensions = super::terminal::checked_size(request)?.unwrap_or((120, 32));
+    let current = group_terminal::status(&group.group_id).map_err(runtime_error)?;
+    if current.running {
+        return object(json!(current));
+    }
+    let cwd = workspace::root(&group).map_err(|error| {
+        OpError::new(
+            "group_workspace_unavailable",
+            format!("The Group workspace is unavailable: {error}"),
+        )
+    })?;
+
+    // Do not wait for an Actor launch while holding the Group write permit:
+    // the launch may still need to serve MCP calls in the same Group.
+    let _permit = crate::runtime_start_gate::try_permit(home)
+        .map_err(|message| OpError::new("runtime_shutting_down", message))?
+        .ok_or_else(|| {
+            OpError::new(
+                START_BUSY,
+                "Another runtime is starting. Try opening the terminal again shortly.",
+            )
+        })?;
+    let generation = uuid::Uuid::new_v4().simple().to_string();
+    let status = group_terminal::start(
+        &group.group_id,
+        generation,
+        home.root().to_path_buf(),
+        cwd,
+        dimensions,
+    )
+    .map_err(runtime_error)?;
+    object(json!(status))
+}
+
+fn stop(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let group = group(home, request)?;
+    let generation = required_arg(request, "generation")?;
+    let status = group_terminal::stop(&group.group_id, &generation).map_err(runtime_error)?;
+    object(json!(status))
+}
+
+pub(super) fn retire(group_id: &str) -> Result<(), OpError> {
+    group_terminal::retire(group_id).map_err(runtime_error)
+}
+
+pub(crate) fn attach(
+    home: &HomeLayout,
+    request: &DaemonRequest,
+) -> Result<TerminalAttachment, OpError> {
+    let group = group(home, request)?;
+    let generation = required_arg(request, "generation")?;
+    let mode = if string_arg(request, "mode").as_deref() == Some("viewer") {
+        TerminalAttachMode::Viewer
+    } else {
+        TerminalAttachMode::Control
+    };
+    let takeover = mode == TerminalAttachMode::Control && bool_arg(request, "takeover", false);
+    let since = request
+        .args
+        .get("since")
+        .and_then(serde_json::Value::as_u64);
+    let snapshot = string_arg(request, "bootstrap").as_deref() == Some("snapshot_v1");
+    let dimensions = super::terminal::checked_size(request)?;
+    group_terminal::attach(
+        &group.group_id,
+        &generation,
+        mode,
+        takeover,
+        since,
+        snapshot,
+        dimensions,
+    )
+    .map_err(runtime_error)
+}
+
+fn attachment_id(request: &DaemonRequest) -> Result<u64, OpError> {
+    request
+        .args
+        .get("attachment_id")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|id| *id > 0)
+        .ok_or_else(|| OpError::new("invalid_args", "a positive attachment_id is required"))
+}
+
+fn attachment_status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let group = group(home, request)?;
+    let generation = required_arg(request, "generation")?;
+    let id = attachment_id(request)?;
+    let writable = group_terminal::attachment_writable(&group.group_id, &generation, id)
+        .map_err(runtime_error)?;
+    object(json!({ "terminal_writable": writable }))
+}
+
+fn resize(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let group = group(home, request)?;
+    let generation = required_arg(request, "generation")?;
+    let id = attachment_id(request)?;
+    let (cols, rows) = super::terminal::checked_size(request)?
+        .ok_or_else(|| OpError::new("invalid_args", "terminal cols and rows are required"))?;
+    let resized = group_terminal::resize(&group.group_id, &generation, id, cols, rows)
+        .map_err(runtime_error)?;
+    if !resized {
+        return Err(OpError::new(
+            "viewer_only",
+            "This terminal attachment is read-only.",
+        ));
+    }
+    object(json!({ "cols": cols, "rows": rows }))
+}
+
+fn runtime_error(error: RuntimeError) -> OpError {
+    match error {
+        RuntimeError::NotFound(..) | RuntimeError::NotRunning(..) => {
+            OpError::new("group_terminal_closed", "The Group terminal is closed.")
+        }
+        RuntimeError::GroupTerminalChanged => {
+            OpError::new("group_terminal_changed", "The Group terminal was reopened.")
+        }
+        other => OpError::new("runtime_error", other.to_string()),
+    }
+}

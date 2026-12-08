@@ -138,6 +138,62 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn deleting_or_resetting_group_ends_its_nonmember_terminal() {
+    use cccc_runtime::{LaunchSpec, RuntimeError, group_terminal};
+
+    struct TerminalFixture(String);
+    impl Drop for TerminalFixture {
+        fn drop(&mut self) {
+            let _ = group_terminal::retire(&self.0);
+        }
+    }
+
+    for (op, deleted) in [("group_delete", "deleted"), ("group_reset", "deleted_old")] {
+        let temp = tempfile::tempdir().expect("temporary home");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let group = store.create("terminal fixture", "").expect("group");
+        assert!(group.actors.is_empty());
+        let terminal = TerminalFixture(group.group_id.clone());
+        // Use a stand-in in the same runtime slot, independent of account rc files.
+        cccc_runtime::start(LaunchSpec {
+            group_id: group_terminal::SCOPE.into(),
+            actor_id: terminal.0.clone(),
+            runner: cccc_contracts::RunnerKind::Pty,
+            command: vec!["/bin/sh".into(), "-c".into(), "exec sleep 20".into()],
+            cwd: temp.path().into(),
+            env: Default::default(),
+            cols: 80,
+            rows: 24,
+        })
+        .expect("fixture process");
+        assert!(
+            cccc_runtime::status(group_terminal::SCOPE, &terminal.0)
+                .expect("live terminal")
+                .running
+        );
+        let request = DaemonRequest {
+            v: 1,
+            op: op.into(),
+            args: json!({"group_id": group.group_id, "by": "user", "confirm": group.group_id})
+                .as_object()
+                .expect("request arguments")
+                .clone(),
+        };
+        let response = cccc_daemon::handle_request(&home, &request);
+        assert!(response.ok, "{op}: {:?}", response.error);
+        assert_eq!(response.result[deleted], true);
+        assert!(
+            matches!(
+                cccc_runtime::status(group_terminal::SCOPE, &terminal.0),
+                Err(RuntimeError::NotFound(..))
+            ),
+            "{op} must retire the terminal's runtime slot"
+        );
+    }
+}
+
+#[test]
 fn delete_file_cleanup_failure_does_not_skip_stopped_groups_escaped_child() {
     let mut fixture = Fixture::new();
     if !fixture.block_cleanup() {

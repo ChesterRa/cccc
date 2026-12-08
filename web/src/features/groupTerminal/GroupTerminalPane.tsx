@@ -1,0 +1,431 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { ClipboardIcon, ExpandIcon, StopIcon, TerminalIcon } from "../../components/Icons";
+import { Button } from "../../components/ui/button";
+import { getGroupTerminalWebSocketUrl } from "../../services/api/groupTerminal";
+import { NativeSessionTerminal, type NativeTerminalControls } from "../voice/NativeSessionTerminal";
+import { controlCharacter, terminalKeySequence, type TerminalKey } from "./groupTerminalKeys";
+import {
+  EXITED_AT_START,
+  useGroupTerminal,
+  useGroupTerminalStore,
+  type GroupTerminalFailure,
+} from "./groupTerminalStore";
+
+type Props = {
+  groupId: string;
+  titleId: string;
+  isVisible: boolean;
+  /** In the terminal grid, beside the members' panes; otherwise expanded. */
+  compact: boolean;
+  onExpand: () => void;
+  navigation?: ReactNode;
+};
+
+const headerButton =
+  "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 pointer-coarse:h-10 pointer-coarse:w-10";
+// touch-target-sm lowers the 44px touch minimum (index.css) to 36px wide, so eight
+// keys fit on a 320px phone; they keep a 44px height.
+const keyButton =
+  "touch-target-sm flex h-11 min-w-0 flex-1 items-center justify-center rounded-md border border-white/15 bg-white/5 px-1 text-xs font-medium text-slate-100 disabled:opacity-40 aria-pressed:bg-white/25 focus-visible:outline-2 focus-visible:outline-white/60";
+
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+function failureText(t: Translate, failure: GroupTerminalFailure): string {
+  if (failure.action === "status") {
+    return t("groupTerminal.statusFailed", { message: failure.message });
+  }
+  if (failure.code === "runtime_start_busy") return t("groupTerminal.busy");
+  if (failure.code === EXITED_AT_START) return t("groupTerminal.exitedAtStart");
+  if (failure.code === "group_workspace_unavailable") return t("groupTerminal.noWorkspace");
+  return t(failure.action === "stop" ? "groupTerminal.closeFailed" : "groupTerminal.openFailed", {
+    message: failure.message,
+  });
+}
+
+// Pressing a key must not move focus out of the terminal, or a phone closes its keyboard.
+const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault();
+
+const KEYS: Array<{ key: TerminalKey; label: string; name?: string }> = [
+  { key: "escape", label: "Esc" },
+  { key: "tab", label: "Tab" },
+  { key: "left", label: "←", name: "groupTerminal.keyLeft" },
+  { key: "up", label: "↑", name: "groupTerminal.keyUp" },
+  { key: "down", label: "↓", name: "groupTerminal.keyDown" },
+  { key: "right", label: "→", name: "groupTerminal.keyRight" },
+];
+
+export function GroupTerminalPane({
+  groupId,
+  titleId,
+  isVisible,
+  compact,
+  onExpand,
+  navigation,
+}: Props) {
+  const { t } = useTranslation("chat");
+  const entry = useGroupTerminal(groupId);
+  const refresh = useGroupTerminalStore((state) => state.refresh);
+  const start = useGroupTerminalStore((state) => state.start);
+  const stop = useGroupTerminalStore((state) => state.stop);
+  const discardPrepared = useGroupTerminalStore((state) => state.discardPrepared);
+  // The generation the user asked to close: a confirmation never reaches a reopened shell.
+  const [confirmClose, setConfirmClose] = useState<string | null>(null);
+  const [ctrlHeld, setCtrlHeld] = useState(false);
+  const transformInputRef = useRef<((data: string) => string) | null>(null);
+  const { generation, running, pending, failure, prepared } = entry;
+  // Without a status, the closed view cannot say the terminal is closed. Opening stays
+  // possible after any failure, as it returns the running terminal when there is one.
+  const statusUnknown = !entry.loaded && failure !== null;
+
+  // Opening the view rereads the status, so a terminal opened elsewhere is found.
+  useEffect(() => {
+    if (isVisible) void refresh(groupId);
+  }, [groupId, isVisible, refresh]);
+
+  // A held on-screen Ctrl applies to the next typed character only. The input hook reads
+  // the ref, so it changes together with the key's state, never a render later.
+  const releaseCtrl = useCallback(() => {
+    transformInputRef.current = null;
+    setCtrlHeld(false);
+  }, []);
+  const holdCtrl = useCallback(() => {
+    transformInputRef.current = (data) => {
+      releaseCtrl();
+      return controlCharacter(data) ?? data;
+    };
+    setCtrlHeld(true);
+  }, [releaseCtrl]);
+
+  useEffect(() => {
+    setConfirmClose(null);
+    releaseCtrl();
+  }, [generation, releaseCtrl]);
+
+  const buildWebSocketUrl = useCallback(
+    (query: string) => getGroupTerminalWebSocketUrl(groupId, generation || "", query),
+    [groupId, generation],
+  );
+  const onStatusChange = useCallback(() => void refresh(groupId), [groupId, refresh]);
+
+  const renderFooter = ({ terminalRef, writable, connected }: NativeTerminalControls) => {
+    // Input typed while the connection is down would be lost.
+    const canType = writable && connected;
+    const send = (key: TerminalKey) => {
+      const terminal = terminalRef.current;
+      if (!terminal || !canType) return;
+      terminal.input(terminalKeySequence(key, terminal.modes.applicationCursorKeysMode), false);
+    };
+    const pasteText = (text: string) => {
+      const terminal = terminalRef.current;
+      if (!terminal || !canType || !text) return false;
+      // Pasted text goes in as written: a held Ctrl is for typing.
+      releaseCtrl();
+      terminal.paste(text);
+      return true;
+    };
+    const pasteClipboard = () => {
+      const readText = navigator.clipboard?.readText;
+      if (typeof readText !== "function") return;
+      void readText
+        .call(navigator.clipboard)
+        .then(pasteText)
+        .catch(() => undefined);
+    };
+    return (
+      <>
+        {prepared ? (
+          <PreparedCommand
+            command={prepared}
+            canPaste={canType}
+            hint={
+              canType
+                ? "groupTerminal.preparedHint"
+                : connected
+                  ? "groupTerminal.preparedReadOnlyHint"
+                  : "groupTerminal.preparedConnectingHint"
+            }
+            onPaste={() => {
+              if (pasteText(prepared)) discardPrepared(groupId);
+            }}
+            onDiscard={() => discardPrepared(groupId)}
+          />
+        ) : null}
+        <div
+          role="toolbar"
+          aria-label={t("groupTerminal.keys")}
+          className="hidden flex-none items-center gap-0.5 overflow-x-auto border-t border-white/10 bg-[#111214] px-1 py-1.5 pointer-coarse:flex"
+          data-group-terminal-keys
+        >
+          {KEYS.slice(0, 2).map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              className={keyButton}
+              disabled={!canType}
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={() => send(key)}
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={keyButton}
+            aria-pressed={ctrlHeld}
+            disabled={!canType}
+            title={t("groupTerminal.ctrlHint")}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() => (ctrlHeld ? releaseCtrl() : holdCtrl())}
+          >
+            Ctrl
+          </button>
+          {KEYS.slice(2).map(({ key, label, name }) => (
+            <button
+              key={key}
+              type="button"
+              className={keyButton}
+              disabled={!canType}
+              aria-label={name ? t(name) : undefined}
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={() => send(key)}
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={keyButton}
+            disabled={!canType}
+            aria-label={t("groupTerminal.pasteClipboard")}
+            title={t("groupTerminal.pasteClipboard")}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={pasteClipboard}
+          >
+            <ClipboardIcon size={15} />
+          </button>
+        </div>
+      </>
+    );
+  };
+
+  const header = (
+    <div
+      data-terminal-title-bar
+      className={
+        compact
+          ? "flex min-h-9 shrink-0 items-center gap-2 border-b border-[var(--glass-border-subtle)] px-2 text-xs group-focus-within/runtime-pane:bg-[var(--glass-tab-bg-active)] [@media(pointer:coarse)]:min-h-11"
+          : "flex shrink-0 items-center gap-3 border-b border-[var(--glass-border-subtle)] py-2 pl-4 pr-[calc(44px+1.25rem)] sm:pl-5 sm:pr-[calc(44px+1.5rem)]"
+      }
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <span
+          aria-hidden="true"
+          className={`lcd-tile flex shrink-0 items-center justify-center ${compact ? "h-7 w-7" : "h-9 w-9"}`}
+        >
+          <TerminalIcon size={compact ? 15 : 18} />
+        </span>
+        <span
+          id={titleId}
+          className={`min-w-0 truncate font-semibold ${compact ? "flex-1" : "text-sm"}`}
+        >
+          {t("groupTerminal.title")}
+        </span>
+        {!compact ? (
+          <span className="hidden min-w-0 truncate text-xs text-[var(--color-text-secondary)] sm:inline">
+            {t("groupTerminal.where")}
+          </span>
+        ) : null}
+      </div>
+      {navigation}
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {running && generation ? (
+          <button
+            type="button"
+            className={headerButton}
+            data-lcd-key
+            disabled={pending !== null}
+            onClick={() => setConfirmClose(generation)}
+            title={t("groupTerminal.close")}
+            aria-label={t("groupTerminal.close")}
+            data-group-terminal-close
+          >
+            <StopIcon size={13} />
+          </button>
+        ) : null}
+        {compact ? (
+          <button
+            type="button"
+            className={headerButton}
+            data-lcd-key
+            onClick={onExpand}
+            title={t("groupTerminal.maximize")}
+            aria-label={t("groupTerminal.maximize")}
+          >
+            <ExpandIcon size={14} strokeWidth={2} absoluteStrokeWidth={false} />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      className="@container/actor-view flex h-full min-h-0 min-w-0 flex-col"
+      // A paste from the system menu or keyboard reaches the terminal after this.
+      onPasteCapture={releaseCtrl}
+      data-group-terminal-pane
+    >
+      {header}
+      {running && generation ? (
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {confirmClose || failure ? (
+            <div
+              className="absolute inset-x-3 top-3 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--glass-border-subtle)] bg-[var(--color-bg-elevated)] px-3 py-2 text-xs text-[var(--color-text-primary)] shadow-sm"
+              role={confirmClose ? "alertdialog" : "alert"}
+              aria-label={confirmClose ? t("groupTerminal.close") : undefined}
+              data-group-terminal-notice
+            >
+              <span className="min-w-0 flex-1">
+                {confirmClose
+                  ? t("groupTerminal.closeConfirm")
+                  : failure && failureText(t, failure)}
+              </span>
+              {confirmClose ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={pending !== null}
+                    onClick={() => {
+                      setConfirmClose(null);
+                      void stop(groupId, confirmClose);
+                    }}
+                    data-group-terminal-close-confirm
+                  >
+                    {t("groupTerminal.closeAction")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setConfirmClose(null)}
+                  >
+                    {t("common:cancel")}
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+          <NativeSessionTerminal
+            key={generation}
+            generation={generation}
+            scopeId={`group-terminal:${groupId}`}
+            isVisible={isVisible}
+            buildWebSocketUrl={buildWebSocketUrl}
+            lifecycleHint=""
+            rejectedHint={t("groupTerminal.rejected")}
+            reconnectHint={t("groupTerminal.reconnect")}
+            takeoverOnAttach={false}
+            onStatusChange={onStatusChange}
+            transformInputRef={transformInputRef}
+            renderFooter={renderFooter}
+          />
+        </div>
+      ) : (
+        <div
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto p-6 text-center"
+          data-group-terminal-closed
+        >
+          <TerminalIcon size={36} className="text-[var(--color-text-tertiary)]" />
+          <div className="text-sm font-medium text-[var(--color-text-primary)]">
+            {t(statusUnknown ? "groupTerminal.statusUnknown" : "groupTerminal.closedTitle")}
+          </div>
+          <p className="max-w-sm text-xs leading-5 text-[var(--color-text-secondary)]">
+            {t("groupTerminal.closedHint")}
+          </p>
+          <Button
+            type="button"
+            disabled={pending !== null || (!entry.loaded && !statusUnknown)}
+            onClick={() => void start(groupId)}
+            data-group-terminal-open
+          >
+            {t(pending === "start" ? "groupTerminal.opening" : "groupTerminal.open")}
+          </Button>
+          {failure ? (
+            <p role="alert" className="max-w-sm text-xs leading-5 text-red-600 dark:text-red-300">
+              {failureText(t, failure)}
+            </p>
+          ) : null}
+          {prepared ? (
+            <div className="w-full max-w-md" data-group-terminal-prepared-closed>
+              <PreparedCommand
+                command={prepared}
+                canPaste={false}
+                hint="groupTerminal.preparedClosedHint"
+                onPaste={() => undefined}
+                onDiscard={() => discardPrepared(groupId)}
+              />
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PreparedCommand({
+  command,
+  canPaste,
+  hint,
+  onPaste,
+  onDiscard,
+}: {
+  command: string;
+  canPaste: boolean;
+  /** Why and when to paste, or why not yet. */
+  hint: string;
+  onPaste: () => void;
+  onDiscard: () => void;
+}) {
+  const { t } = useTranslation("chat");
+  return (
+    <div
+      className="flex flex-none flex-wrap items-center gap-2 border-t border-white/10 bg-[#16181b] px-3 py-2 text-left text-xs text-slate-200"
+      data-group-terminal-prepared
+    >
+      {/* A phone has no hover title: the whole command wraps here, scrolling when long. */}
+      <code className="max-h-24 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-all font-mono">
+        {command}
+      </code>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={!canPaste}
+        onPointerDown={keepFocus}
+        onMouseDown={keepFocus}
+        onClick={onPaste}
+        data-group-terminal-paste
+      >
+        {t("groupTerminal.paste")}
+      </Button>
+      {/* Light text on the dark bar, so an enabled Discard does not read as disabled. */}
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="text-slate-200 hover:bg-white/10 hover:text-white"
+        onClick={onDiscard}
+      >
+        {t("groupTerminal.discard")}
+      </Button>
+      <p className="basis-full text-[11px] leading-4 text-slate-400">{t(hint)}</p>
+    </div>
+  );
+}

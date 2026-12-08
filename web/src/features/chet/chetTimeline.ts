@@ -351,6 +351,42 @@ export function buildChetTimeline(
 }
 
 /**
+ * The one Group a shown answer belongs to: every request the turn answered is a message
+ * from that Group whose source can still be read. Otherwise null, and the reader chooses.
+ * The context a typed request carries follows the page, so it never names a target.
+ * A turn writes its results one after another, so with earlier pages unread only the turn
+ * at the start of the loaded history can have requests on them: that one is not named.
+ */
+export function answerGroupId(
+  items: readonly ChetTimelineItem[],
+  item: ChetRequestItem,
+  hasOlder = false,
+): string | null {
+  if (!item.outcome) return null;
+  const key = `${item.outcome.generation}\n${item.outcome.turn_id}`;
+  const first = items[0];
+  if (
+    hasOlder &&
+    first?.kind === "request" &&
+    first.outcome &&
+    `${first.outcome.generation}\n${first.outcome.turn_id}` === key
+  )
+    return null;
+  let groupId: string | null = null;
+  for (const other of items) {
+    if (other.kind !== "request" || !other.outcome) continue;
+    if (`${other.outcome.generation}\n${other.outcome.turn_id}` !== key) continue;
+    const id =
+      other.source === "group" && other.group?.message?.status === "available"
+        ? other.group.input.group_id
+        : "";
+    if (!id || (groupId !== null && id !== groupId)) return null;
+    groupId = id;
+  }
+  return groupId;
+}
+
+/**
  * Input transcription can finish after the reply it prompted, so a call's adjacent
  * transcripts are shown in the order the call first saw them.
  */

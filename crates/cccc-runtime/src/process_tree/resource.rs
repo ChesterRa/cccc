@@ -146,6 +146,11 @@ impl Resource {
     }
 
     #[cfg(unix)]
+    pub(super) fn hang_up(&self) -> io::Result<()> {
+        self.signal(nix::sys::signal::Signal::SIGHUP)
+    }
+
+    #[cfg(unix)]
     fn signal(&self, signal: nix::sys::signal::Signal) -> io::Result<()> {
         use nix::{errno::Errno, sys::signal::killpg, unistd::Pid};
         // A reaped child no longer reserves its numeric process group. Refuse

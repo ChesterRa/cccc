@@ -587,6 +587,7 @@ fn delete(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let browser_work = actor_runtime::hold_group_browser_work(home, &group)?;
     super::voice_secretary::cancel_group(home, &group.group_id).map_err(OpError::io)?;
     actor_delivery::shutdown_group(&group.group_id);
+    super::group_terminal::retire(&group.group_id)?;
     actor_runtime::stop_group(home, &group)?;
     // Complete the authorized stop before fallible settings/directory cleanup.
     // Escaped children must not survive a later filesystem error.

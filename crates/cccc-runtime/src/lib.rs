@@ -10,6 +10,7 @@ pub mod darwin_process;
 pub mod deepseek_acp;
 pub mod deepseek_supervisor;
 mod executable;
+pub mod group_terminal;
 mod history_access;
 mod manager;
 mod native_codex;
@@ -133,6 +134,8 @@ pub enum RuntimeError {
     CmdInPrefixedDirectory(String),
     #[error("runtime session is not running: {0}/{1}")]
     NotRunning(String, String),
+    #[error("the Group terminal was reopened")]
+    GroupTerminalChanged,
     #[error(
         "terminal output cursor {requested} expired; retained output starts at {retained_start}"
     )]

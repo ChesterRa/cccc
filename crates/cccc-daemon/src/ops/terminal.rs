@@ -35,6 +35,22 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
     })
 }
 
+pub(super) fn checked_size(request: &DaemonRequest) -> Result<Option<(u16, u16)>, OpError> {
+    if !request.args.contains_key("cols") && !request.args.contains_key("rows") {
+        return Ok(None);
+    }
+    let dimension = |name: &str, minimum: u64| {
+        request
+            .args
+            .get(name)
+            .and_then(Value::as_u64)
+            .filter(|value| (minimum..=4096).contains(value))
+            .and_then(|value| u16::try_from(value).ok())
+            .ok_or_else(|| OpError::new("invalid_args", format!("invalid terminal {name}")))
+    };
+    Ok(Some((dimension("cols", 10)?, dimension("rows", 2)?)))
+}
+
 fn ids(request: &DaemonRequest) -> Result<(String, String), OpError> {
     Ok((
         required_arg(request, "group_id")?,

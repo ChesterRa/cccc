@@ -43,6 +43,7 @@ type AppShellProps = {
   remoteWorkspace?: React.ReactNode;
   canUseVoice?: boolean;
   onOpenVoiceSource?: (groupId: string, eventId: string) => void;
+  onOpenGroupTerminal?: (groupId: string, command: string, beforeLeave?: () => void) => void;
   /** Opens a message in its Group's conversation, as a notification does. */
   onOpenMessage?: (groupId: string, eventId: string) => void;
   orderedGroups: GroupMeta[];
@@ -139,6 +140,7 @@ export function AppShell({
   remoteWorkspace,
   canUseVoice = false,
   onOpenVoiceSource,
+  onOpenGroupTerminal,
   onOpenMessage,
   orderedGroups,
   archivedGroupIds,
@@ -486,6 +488,7 @@ export function AppShell({
         isDark={isDark}
         isSmallScreen={isSmallScreen}
         onOpenSource={onOpenVoiceSource}
+        onOpenGroupTerminal={onOpenGroupTerminal}
       />
     </div>
   );

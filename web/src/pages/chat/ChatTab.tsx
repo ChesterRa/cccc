@@ -94,6 +94,11 @@ import type { WorkspaceOpenFileOptions } from "../../components/workspace/useWor
 import { ensurePresentation } from "../../utils/presentation";
 import { PresentationTrigger } from "../../components/presentation/PresentationTrigger";
 import { MobilePresentationSurface } from "../../components/presentation/MobilePresentationSurface";
+import { useGroupTerminalAvailable } from "../../features/groupTerminal/groupTerminalAccess";
+import {
+  useGroupTerminal,
+  useGroupTerminalStore,
+} from "../../features/groupTerminal/groupTerminalStore";
 
 // The filter's 44px content row has a 1px bottom border.
 const MOBILE_READING_CHROME_HEIGHT_PX = MOBILE_APP_HEADER_HEIGHT_PX + 45;
@@ -609,6 +614,20 @@ export function ChatTab({
     !!changesSelection &&
     !resourcePanelCoversChat;
   const chatCovered = resourcePanelCoversChat || showChangesViewer;
+  // The Group terminal: read its status for the selected Group, and again when the page
+  // returns, so a terminal opened on another device shows here. Reading never starts one.
+  const groupTerminalAvailable = useGroupTerminalAvailable() && !readOnly && !!selectedGroupId;
+  const groupTerminalRunning = useGroupTerminal(selectedGroupId).running;
+  const refreshGroupTerminal = useGroupTerminalStore((state) => state.refresh);
+  useEffect(() => {
+    if (!groupTerminalAvailable) return;
+    void refreshGroupTerminal(selectedGroupId);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshGroupTerminal(selectedGroupId);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [groupTerminalAvailable, refreshGroupTerminal, selectedGroupId]);
   // A message opened from outside shows the conversation: a diff over it closes, as a panel over
   // it steps aside. The tree stays in Changes, and no file edit is touched.
   // Only the diff shown when the message was asked for closes: one the reader opens while it
@@ -1362,7 +1381,9 @@ export function ChatTab({
   const [scrollLatestHost, setScrollLatestHost] = useState<HTMLDivElement | null>(null);
   const [memberDock, setMemberDock] = useState<HTMLDivElement | null>(null);
   const floatingMemberDock =
-    workView === "messages" && !chatWindowProps && runtimeActors.length > 0;
+    workView === "messages" &&
+    !chatWindowProps &&
+    (runtimeActors.length > 0 || groupTerminalAvailable);
   const memberDockHeight = useRuntimeDockHeight(
     floatingMemberDock ? memberDock : null,
     selectedGroupId,
@@ -1887,6 +1908,9 @@ export function ChatTab({
                               actorStatusProvisional={selectedGroupActorStatusProvisional}
                               onAddAgent={!readOnly ? addAgent : undefined}
                               onOpenRuntimeActor={onOpenRuntimeActor}
+                              terminal={
+                                groupTerminalAvailable ? { running: groupTerminalRunning } : null
+                              }
                             />
                           </div>
                         )}

@@ -216,6 +216,9 @@ export function isTerminalAttachNonRetryableErrorCode(code: unknown): boolean {
     "actor_not_found",
     "auth_required",
     "group_not_found",
+    // A Group terminal's generation ended or was replaced; its owner rereads the status.
+    "group_terminal_changed",
+    "group_terminal_closed",
     "not_pty_actor",
     "permission_denied",
     "read_only_terminal",

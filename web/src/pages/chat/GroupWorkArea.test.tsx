@@ -10,6 +10,17 @@ import {
   setTerminalPaneLimit,
   TERMINAL_PANE_LIMIT_STORAGE_KEY,
 } from "../../stores/terminalPaneLimit";
+import { GROUP_TERMINAL_TAB } from "../../features/groupTerminal/groupTerminalAccess";
+import {
+  EMPTY_GROUP_TERMINAL,
+  useGroupTerminalStore,
+} from "../../features/groupTerminal/groupTerminalStore";
+
+vi.mock("../../features/groupTerminal/GroupTerminalPane", () => ({
+  GroupTerminalPane: ({ isVisible, compact }: { isVisible: boolean; compact: boolean }) => (
+    <div data-group-terminal-stub data-visible={String(isVisible)} data-compact={String(compact)} />
+  ),
+}));
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -110,7 +121,13 @@ async function click(selector: string) {
 beforeEach(() => {
   setTerminalPaneLimit(4);
   localStorage.clear();
-  useUIStore.setState({ chatSessions: {}, activeTab: "chat" });
+  useUIStore.setState({
+    chatSessions: {},
+    activeTab: "chat",
+    isWebAdmin: null,
+    webReadOnly: false,
+  });
+  useGroupTerminalStore.setState({ byGroup: {} });
   width = 1200;
   height = 860;
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
@@ -440,6 +457,83 @@ describe("Group work area", () => {
     expect(useUIStore.getState().chatSessions.g1.terminalPage).toBe(4);
   });
 });
+
+describe("Group terminal in the work area", () => {
+  const runTerminal = () =>
+    useGroupTerminalStore.setState({
+      byGroup: {
+        g1: { ...EMPTY_GROUP_TERMINAL, loaded: true, running: true, generation: "gen-1" },
+      },
+    });
+  const terminal = () =>
+    host.querySelector<HTMLElement>(`[data-runtime-actor-id="${GROUP_TERMINAL_TAB}"]`);
+  const stub = () => host.querySelector<HTMLElement>("[data-group-terminal-stub]");
+
+  it("joins the grid after the members while it runs and pages with them", async () => {
+    useUIStore.setState({ isWebAdmin: true });
+    runTerminal();
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({ count: 3 });
+    const panes = [...host.querySelectorAll<HTMLElement>("[data-runtime-actor-id]")].filter(
+      (pane) => !pane.classList.contains("hidden"),
+    );
+    expect(panes.map((pane) => pane.dataset.runtimeActorId)).toEqual([
+      "actor-1",
+      "actor-2",
+      "actor-3",
+      GROUP_TERMINAL_TAB,
+    ]);
+    expect(stub()?.dataset).toMatchObject({ visible: "true", compact: "true" });
+
+    await render({ count: 4 });
+    expect(terminal()?.classList.contains("hidden")).toBe(true);
+    expect(stub()?.dataset.visible).toBe("false");
+    await click('[aria-label="workView.next"]');
+    expect(useUIStore.getState().chatSessions.g1.terminalPage).toBe(1);
+    expect(stub()?.dataset.visible).toBe("true");
+  });
+
+  it("stays out of the grid while closed and opens expanded from its tab", async () => {
+    useUIStore.setState({ isWebAdmin: true });
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({ count: 3 });
+    expect(terminal()).toBeNull();
+    // The tab the dock key and a reply's command open.
+    await act(async () => root.render(<ExpandedTerminal />));
+    expect(stub()?.dataset).toMatchObject({ visible: "true", compact: "false" });
+  });
+
+  it("is absent for anyone but this instance's administrator", async () => {
+    runTerminal();
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({ count: 3 });
+    expect(terminal()).toBeNull();
+    useUIStore.setState({ isWebAdmin: true, webReadOnly: true });
+    await render({ count: 3 });
+    expect(terminal()).toBeNull();
+  });
+});
+
+function ExpandedTerminal() {
+  return (
+    <GroupWorkArea
+      groupId="g1"
+      actors={actors.slice(0, 3)}
+      availableGroupIds={["g1"]}
+      activeActorId={GROUP_TERMINAL_TAB}
+      isDark={false}
+      isVisible
+      loading={false}
+      workControlsHost={controlsHost}
+      sidePanelControlsHost={panelsHost}
+      isSmallScreen={false}
+      onInspectActor={() => undefined}
+      renderActor={(id, view) => <FixtureActor id={id} groupId="g1" {...view} />}
+    >
+      <div data-message>message history</div>
+    </GroupWorkArea>
+  );
+}
 
 it("makes the covered work area inert while keeping portalled header controls usable", async () => {
   await render({ covered: true });

@@ -500,7 +500,10 @@ mod tests {
                 // ordinary dispatch in server_connection (with stream regressions).
                 if matches!(
                     op,
-                    "term_attach" | "events_stream" | "voice_secretary_terminal_attach"
+                    "term_attach"
+                        | "events_stream"
+                        | "voice_secretary_terminal_attach"
+                        | cccc_contracts::group_terminal::ATTACH_OP
                 ) {
                     continue;
                 }

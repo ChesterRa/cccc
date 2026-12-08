@@ -357,6 +357,14 @@ impl OwnedProcessTree {
         }
         Ok(())
     }
+
+    #[cfg(unix)]
+    pub(crate) fn hang_up(&self) -> io::Result<()> {
+        if let Some(resource) = registry().resources.get(&self.id) {
+            resource.hang_up()?;
+        }
+        Ok(())
+    }
 }
 
 impl Drop for OwnedProcessTree {

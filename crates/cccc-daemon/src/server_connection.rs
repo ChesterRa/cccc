@@ -78,7 +78,9 @@ where
         }
         if matches!(
             request.op.as_str(),
-            "term_attach" | "voice_secretary_terminal_attach"
+            "term_attach"
+                | "voice_secretary_terminal_attach"
+                | cccc_contracts::group_terminal::ATTACH_OP
         ) {
             return crate::server_terminal_attach::handle(
                 stream,
@@ -112,15 +114,31 @@ pub(crate) async fn response(
         request.op.as_str(),
         "shutdown" | "shutdown_preserving_agents"
     );
-    let permit = dispatch_locks.acquire_for(home, &request).await;
-    let home = home.clone();
-    let request_for_dispatch = request.clone();
-    let response = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        dispatch(&home, &request_for_dispatch)
-    })
-    .await
-    .unwrap_or_else(|error| DaemonResponse::failure("dispatch_failed", error.to_string()));
+    let retry_until = (request.op == "group_terminal_start")
+        .then(|| tokio::time::Instant::now() + Duration::from_millis(400));
+    let response = loop {
+        let permit = dispatch_locks.acquire_for(home, &request).await;
+        let home = home.clone();
+        let request_for_dispatch = request.clone();
+        let response = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            dispatch(&home, &request_for_dispatch)
+        })
+        .await
+        .unwrap_or_else(|error| DaemonResponse::failure("dispatch_failed", error.to_string()));
+        if retry_until.is_some_and(|deadline| tokio::time::Instant::now() < deadline)
+            && response
+                .error
+                .as_ref()
+                .is_some_and(|error| error.code == crate::ops::group_terminal::START_BUSY)
+        {
+            // The failed attempt created no shell. Release the Group permit
+            // while the ongoing Actor launch can still need it for MCP calls.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            continue;
+        }
+        break response;
+    };
     if should_shutdown && response.ok {
         shutdown.send(true).ok();
     }
@@ -148,6 +166,97 @@ mod tests {
     use std::time::Duration;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::sync::watch;
+
+    #[tokio::test]
+    async fn group_terminal_status_and_attach_do_not_launch_a_shell() {
+        let temp = tempfile::tempdir().expect("temporary home");
+        let home = HomeLayout::from_path(temp.path()).expect("home");
+        let group = GroupStore::new(home.clone())
+            .expect("store")
+            .create("terminal fixture", "")
+            .expect("group");
+        let request = |op: &str, by: &str| cccc_contracts::DaemonRequest {
+            v: 1,
+            op: op.into(),
+            args: serde_json::Map::from_iter([
+                ("group_id".into(), json!(group.group_id)),
+                ("by".into(), json!(by)),
+                ("generation".into(), json!("old-terminal-generation")),
+            ]),
+        };
+        let closed = json!({"group_id":group.group_id,"running":false,"generation":null});
+        let status = request("group_terminal_status", "user");
+        for op in [
+            "group_terminal_status",
+            "group_terminal_start",
+            "group_terminal_stop",
+            "group_terminal_attachment_status",
+            "group_terminal_resize",
+        ] {
+            let result = crate::dispatch::dispatch(&home, &request(op, "peer"));
+            assert_eq!(
+                result.error.expect("member lacks authority").code,
+                "permission_denied",
+                "{op}"
+            );
+        }
+        let mut no_user = status.clone();
+        no_user.args.remove("by");
+        let result = crate::dispatch::dispatch(&home, &no_user);
+        assert_eq!(
+            result.error.expect("explicit user required").code,
+            "permission_denied"
+        );
+        let mut voice = status.clone();
+        voice.args.insert(
+            cccc_core::voice_notifications::ORIGIN_ARG.into(),
+            json!("chet"),
+        );
+        let result = crate::dispatch::dispatch(&home, &voice);
+        assert_eq!(
+            result.error.expect("voice principal is restricted").code,
+            "permission_denied"
+        );
+
+        let first = crate::dispatch::dispatch(&home, &status);
+        assert!(first.ok, "{:?}", first.error);
+        assert_eq!(Value::Object(first.result), closed);
+
+        // Exercise the separate streaming dispatch with an absent generation.
+        for (by, expected) in [
+            ("peer", "permission_denied"),
+            ("user", "group_terminal_closed"),
+        ] {
+            let home = home.clone();
+            let (mut client, server) = tokio::io::duplex(4096);
+            let (shutdown, _) = watch::channel(false);
+            let locks = DispatchLocks::default();
+            let task = tokio::spawn(async move { handle(server, home, &shutdown, &locks).await });
+            let attach = request(cccc_contracts::group_terminal::ATTACH_OP, by);
+            let mut payload = serde_json::to_vec(&attach).expect("serialize attach");
+            payload.push(b'\n');
+            client.write_all(&payload).await.expect("send request");
+            let mut line = String::new();
+            tokio::time::timeout(
+                Duration::from_secs(3),
+                BufReader::new(client).read_line(&mut line),
+            )
+            .await
+            .expect("response deadline")
+            .expect("read response");
+            let response: cccc_contracts::DaemonResponse =
+                serde_json::from_str(&line).expect("response");
+            assert_eq!(
+                response.error.expect("attach must be rejected").code,
+                expected
+            );
+            task.await.expect("join stream").expect("complete stream");
+        }
+
+        let result = crate::dispatch::dispatch(&home, &status);
+        assert!(result.ok, "{:?}", result.error);
+        assert_eq!(Value::Object(result.result), closed);
+    }
 
     #[tokio::test]
     async fn host_status_shares_one_sample_outside_global_dispatch_locks() {

@@ -53,6 +53,7 @@ export function ChetConversationPane({
   voiceActions,
   onReviewRecovery,
   onOpenGroupMessage,
+  onBringToTerminal,
 }: {
   controller: CodexVoiceSessionController;
   chet: ChetConversation;
@@ -67,6 +68,8 @@ export function ChetConversationPane({
   onReviewRecovery(owners: ProcessRecoveryOwner[]): void;
   /** Opens a message in its Group; without it, Group messages offer no way there. */
   onOpenGroupMessage?: (groupId: string, eventId: string) => void;
+  /** Brings a command from an answer to a Group terminal; absent where none can open. */
+  onBringToTerminal?: (command: string, groupId: string | null) => void;
 }) {
   const { t } = useTranslation("modals");
   const hasUnknownSend = chet.items.some(
@@ -140,6 +143,7 @@ export function ChetConversationPane({
         onLoadOlder={chet.loadOlder}
         isDark={isDark}
         onOpenGroupMessage={onOpenGroupMessage}
+        onBringToTerminal={onBringToTerminal}
         notices={
           chet.skipped ? (
             <p className="text-xs text-[var(--color-text-muted)]">

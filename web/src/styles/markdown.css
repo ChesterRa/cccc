@@ -184,6 +184,11 @@
   white-space: nowrap;
 }
 
+/* Bring to terminal sits beside Copy. */
+.code-block-header > [data-cccc-markdown-terminal] {
+  margin-left: auto;
+}
+
 .copy-button {
   cursor: pointer;
   display: inline-flex;

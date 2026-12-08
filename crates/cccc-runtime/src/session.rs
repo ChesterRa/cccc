@@ -83,6 +83,7 @@ pub struct SessionStatus {
 
 pub struct Session {
     status: SessionStatus,
+    group_terminal_generation: Option<String>,
     antigravity_onboarding_file: Option<PathBuf>,
     master: Option<Box<dyn MasterPty + Send>>,
     child: Box<dyn Child + Send + Sync>,
@@ -95,27 +96,39 @@ pub struct Session {
     exit_collected: bool,
 }
 
+pub(crate) enum PtyEnvironment {
+    Inherited,
+    Isolated,
+    GroupTerminal { home: PathBuf, generation: String },
+}
+
 impl Session {
     pub(crate) fn start_with_history(
         spec: LaunchSpec,
         history_config: Option<HistoryConfig>,
         history_cursor_floor: u64,
     ) -> Result<Self, RuntimeError> {
-        Self::start_with_environment(spec, history_config, history_cursor_floor, false, None)
+        Self::start_with_environment(
+            spec,
+            history_config,
+            history_cursor_floor,
+            PtyEnvironment::Inherited,
+            None,
+        )
     }
 
     pub(crate) fn start_with_environment(
         spec: LaunchSpec,
         history_config: Option<HistoryConfig>,
         history_cursor_floor: u64,
-        clear_environment: bool,
+        environment: PtyEnvironment,
         launch: Option<ActorLaunch>,
     ) -> Result<Self, RuntimeError> {
         Self::start_with_environment_and_hook(
             spec,
             history_config,
             history_cursor_floor,
-            clear_environment,
+            environment,
             launch,
             || {},
         )
@@ -126,7 +139,7 @@ impl Session {
         spec: LaunchSpec,
         history_config: Option<HistoryConfig>,
         history_cursor_floor: u64,
-        clear_environment: bool,
+        environment: PtyEnvironment,
         launch: Option<ActorLaunch>,
         after_spawn: impl FnOnce(),
     ) -> Result<Self, RuntimeError> {
@@ -134,7 +147,7 @@ impl Session {
             spec,
             history_config,
             history_cursor_floor,
-            clear_environment,
+            environment,
             launch,
             after_spawn,
         )
@@ -144,11 +157,20 @@ impl Session {
         spec: LaunchSpec,
         history_config: Option<HistoryConfig>,
         history_cursor_floor: u64,
-        clear_environment: bool,
+        environment: PtyEnvironment,
         launch: Option<ActorLaunch>,
         after_spawn: impl FnOnce(),
     ) -> Result<Self, RuntimeError> {
         let cwd = spec.cwd.canonicalize()?;
+        let clear_environment = matches!(&environment, PtyEnvironment::Isolated);
+        let group_terminal = matches!(&environment, PtyEnvironment::GroupTerminal { .. });
+        if group_terminal && !cwd.is_dir() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotADirectory,
+                "the Group workspace is not a directory",
+            )
+            .into());
+        }
         let scope_key = spec.env.get("CCCC_SCOPE_KEY").cloned().unwrap_or_default();
         let actor_generation = spec
             .env
@@ -160,11 +182,15 @@ impl Session {
             .split_first()
             .ok_or(RuntimeError::EmptyCommand)?;
         let working_directory = crate::compatible_path(&cwd);
-        let antigravity_onboarding_file = crate::startup_input::antigravity_onboarding_path(
-            working_directory,
-            &spec.env,
-            clear_environment,
-        );
+        let antigravity_onboarding_file = if group_terminal {
+            None
+        } else {
+            crate::startup_input::antigravity_onboarding_path(
+                working_directory,
+                &spec.env,
+                clear_environment,
+            )
+        };
         // Lock the startup-input gate decision BEFORE spawning the child PTY so
         // an external shell completing onboarding between spawn and registration
         // cannot bypass the gate for a child that started in the wizard.
@@ -190,17 +216,38 @@ impl Session {
             })
             .map_err(|error| std::io::Error::other(error.to_string()))?;
         let mut command = CommandBuilder::new(program);
-        if clear_environment {
-            command.env_clear();
-        }
         command.args(args);
         command.cwd(working_directory);
-        for (key, value) in spec.env {
-            command.env(key, value);
-        }
-        command.env("CCCC_GROUP_ID", &spec.group_id);
-        command.env("CCCC_ACTOR_ID", &spec.actor_id);
-        command.env("CCCC_RUNNER", runner_name(spec.runner));
+        let group_terminal_generation = match environment {
+            PtyEnvironment::GroupTerminal { home, generation } => {
+                command.env_clear();
+                for (name, value) in std::env::vars_os() {
+                    if !name
+                        .as_encoded_bytes()
+                        .get(..5)
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"CCCC_"))
+                    {
+                        command.env(name, value);
+                    }
+                }
+                command.env("CCCC_HOME", home.as_os_str());
+                #[cfg(unix)]
+                command.env("SHELL", program);
+                Some(generation)
+            }
+            PtyEnvironment::Inherited | PtyEnvironment::Isolated => {
+                if clear_environment {
+                    command.env_clear();
+                }
+                for (key, value) in spec.env {
+                    command.env(key, value);
+                }
+                command.env("CCCC_GROUP_ID", &spec.group_id);
+                command.env("CCCC_ACTOR_ID", &spec.actor_id);
+                command.env("CCCC_RUNNER", runner_name(spec.runner));
+                None
+            }
+        };
         command.env("TERM", "xterm-256color");
         let (child, process_tree) = OwnedProcessTree::spawn_pty(|| {
             pair.slave
@@ -260,6 +307,7 @@ impl Session {
                 launch,
                 startup_input_pending,
             },
+            group_terminal_generation,
             antigravity_onboarding_file,
             master: Some(pair.master),
             child,
@@ -340,6 +388,18 @@ impl Session {
     }
 
     pub fn stop(&mut self) -> Result<SessionStatus, RuntimeError> {
+        #[cfg(unix)]
+        if self.group_terminal_generation.is_some()
+            && self.status.running
+            && self.process_tree.hang_up().is_ok()
+        {
+            // Give a login shell time to forward SIGHUP to its jobs before
+            // forcibly terminating the shell's owned process group.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(200);
+            while std::time::Instant::now() < deadline && self.status().running {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
         self.process_tree.terminate()?;
         if self.status.running {
             self.child
@@ -367,6 +427,10 @@ impl Session {
 
     pub(crate) fn input_gate(&self) -> Arc<Mutex<()>> {
         Arc::clone(&self.input_gate)
+    }
+
+    pub(crate) fn group_terminal_generation(&self) -> Option<&str> {
+        self.group_terminal_generation.as_deref()
     }
 
     pub(crate) fn attach(

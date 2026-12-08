@@ -42,6 +42,9 @@ where
 {
     let prepare_guard = guard.clone();
     let size_updates = request.op == "term_attach";
+    let group_terminal_generation = (request.op == cccc_contracts::group_terminal::ATTACH_OP)
+        .then(|| crate::dispatch::string_arg(&request, "generation"))
+        .flatten();
     let mut attachment = match tokio::task::spawn_blocking(move || {
         if prepare_guard.as_ref().is_some_and(|guard| !guard()) {
             return Err(DaemonResponse::failure(
@@ -66,7 +69,16 @@ where
             return Ok(());
         }
     };
-    let response = attach_response(&attachment, size_updates);
+    let mut response = attach_response(&attachment, size_updates);
+    if let Some(generation) = group_terminal_generation {
+        response.result.remove("actor_id");
+        response
+            .result
+            .insert("group_id".into(), json!(attachment.actor_id()));
+        response
+            .result
+            .insert("generation".into(), json!(generation));
+    }
     write_response(stream.get_mut(), &response).await?;
 
     let input = attachment.input();
@@ -85,6 +97,10 @@ fn prepare(
     home: &HomeLayout,
     request: &DaemonRequest,
 ) -> Result<TerminalAttachment, DaemonResponse> {
+    if request.op == cccc_contracts::group_terminal::ATTACH_OP {
+        return crate::ops::group_terminal::attach(home, request)
+            .map_err(|error| DaemonResponse::failure(error.code, error.message));
+    }
     if request.op == "voice_secretary_terminal_attach" {
         return crate::ops::voice_secretary::terminal::attach(home, request)
             .map_err(|error| DaemonResponse::failure(error.code, error.message));

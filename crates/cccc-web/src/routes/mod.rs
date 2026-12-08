@@ -21,6 +21,7 @@ mod group_prompt_notify;
 mod group_prompts;
 mod group_space;
 mod group_space_provider;
+mod group_terminal;
 mod group_workspace;
 mod groups;
 mod headless;
@@ -58,6 +59,7 @@ mod system_branding_manifest;
 mod system_scope;
 mod terminal;
 mod terminal_ws;
+mod terminal_ws_admin;
 mod terminal_ws_bootstrap;
 mod terminal_ws_flow;
 mod terminal_ws_protocol;
@@ -110,6 +112,7 @@ pub fn router() -> Router<AppState> {
         .merge(voice_secretary::routes())
         .merge(group_space::routes())
         .merge(group_space_provider::routes())
+        .merge(group_terminal::routes())
         .merge(group_workspace::routes())
         .merge(headless::routes())
         .merge(im::routes())

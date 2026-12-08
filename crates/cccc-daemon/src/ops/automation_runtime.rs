@@ -25,7 +25,10 @@ pub(crate) fn prepare_local_exited(
         return BTreeMap::new();
     }
     let mut grouped = BTreeMap::<String, Vec<_>>::new();
-    for status in exited {
+    for status in exited
+        .into_iter()
+        .filter(|status| status.group_id != cccc_runtime::group_terminal::SCOPE)
+    {
         grouped
             .entry(status.group_id.clone())
             .or_default()

@@ -48,6 +48,9 @@ fn completed() -> &'static Mutex<CompletedHistories> {
 }
 
 pub(crate) fn remember_history(key: Key, history: SessionHistory) -> Result<(), RuntimeError> {
+    if key.0 == crate::group_terminal::SCOPE {
+        return Ok(());
+    }
     history.trim_retained(COMPLETED_HISTORY_BYTES)?;
     let history_bytes = history.retained_bytes()?;
     let mut completed = completed().lock().map_err(|_| RuntimeError::Poisoned)?;

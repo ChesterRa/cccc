@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { cloneElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { Actor } from "../../types";
@@ -27,6 +27,12 @@ import {
   getTerminalProgramReport,
   isUnmanagedTerminalRunning,
 } from "../../utils/terminalProgramStatus";
+import { GroupTerminalPane } from "../../features/groupTerminal/GroupTerminalPane";
+import {
+  GROUP_TERMINAL_TAB,
+  useGroupTerminalAvailable,
+} from "../../features/groupTerminal/groupTerminalAccess";
+import { useGroupTerminal } from "../../features/groupTerminal/groupTerminalStore";
 export type { RuntimeActorView, RuntimeActorRenderer } from "./useRetainedRuntimeActors";
 const NOOP = () => {};
 
@@ -90,16 +96,27 @@ export function GroupWorkArea({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const tiled = session.workView === "terminals";
   const paneLimit = useTerminalPaneLimit();
+  // The Group terminal is not a member: it joins the grid after them while it runs.
+  const terminalAvailable = useGroupTerminalAvailable() && !readOnly;
+  const terminalRunning = useGroupTerminal(groupId).running;
+  const terminalInGrid = terminalAvailable && terminalRunning;
+  const terminalShown =
+    terminalAvailable && (terminalInGrid || activeActorId === GROUP_TERMINAL_TAB);
+  const paneIds = useMemo(
+    () => [...actors.map((actor) => actor.id), ...(terminalInGrid ? [GROUP_TERMINAL_TAB] : [])],
+    [actors, terminalInGrid],
+  );
   const { page, pageCount, pageSize, start } = terminalPageLayout(
-    actors.length,
+    paneIds.length,
     session.terminalPage,
     size.width,
     size.height,
     paneLimit,
   );
   // Do not attach PTYs to a provisional grid before its available size is known.
-  const pageActors = size.width > 0 && size.height > 0 ? actors.slice(start, start + pageSize) : [];
-  const pageIds = new Set(pageActors.map((actor) => actor.id));
+  const pagePaneIds =
+    size.width > 0 && size.height > 0 ? paneIds.slice(start, start + pageSize) : [];
+  const pageIds = new Set(pagePaneIds);
   const entries = useRetainedRuntimeActors({
     groupId,
     actors,
@@ -111,8 +128,8 @@ export function GroupWorkArea({
       isVisible && !covered
         ? [
             ...new Set([
-              ...(tiled ? pageActors.map((actor) => actor.id) : []),
-              ...(activeActorId ? [activeActorId] : []),
+              ...(tiled ? pagePaneIds.filter((id) => id !== GROUP_TERMINAL_TAB) : []),
+              ...(activeActorId && activeActorId !== GROUP_TERMINAL_TAB ? [activeActorId] : []),
             ]),
           ]
         : [],
@@ -125,14 +142,14 @@ export function GroupWorkArea({
     (left, right) => entryPosition(left) - entryPosition(right),
   );
 
-  const layoutRef = useRef({ actors, pageSize, start, loading, paneLimit });
+  const layoutRef = useRef({ paneIds, pageSize, start, loading, paneLimit });
   const measured = useRef(false);
   // Opening the layout menu moves focus into it, so remember the pane that had it last.
   // The area is reused across Groups, and Actor IDs repeat between Groups.
   const lastFocused = useRef({ groupId: "", actorId: "" });
   useEffect(() => {
-    layoutRef.current = { actors, pageSize, start, loading, paneLimit };
-  }, [actors, pageSize, start, loading, paneLimit]);
+    layoutRef.current = { paneIds, pageSize, start, loading, paneLimit };
+  }, [paneIds, pageSize, start, loading, paneLimit]);
 
   useEffect(() => {
     const element = root.current;
@@ -143,7 +160,7 @@ export function GroupWorkArea({
       if (nextWidth <= 0 || nextHeight <= 0) return;
       const previous = layoutRef.current;
       const nextSize = terminalPageLayout(
-        previous.actors.length,
+        previous.paneIds.length,
         0,
         nextWidth,
         nextHeight,
@@ -153,12 +170,12 @@ export function GroupWorkArea({
         measured.current &&
         nextSize !== previous.pageSize &&
         !previous.loading &&
-        previous.actors.length
+        previous.paneIds.length
       ) {
         const focused = document.activeElement?.closest<HTMLElement>("[data-runtime-actor-id]");
         const index =
           focused && element.contains(focused)
-            ? previous.actors.findIndex((actor) => actor.id === focused.dataset.runtimeActorId)
+            ? previous.paneIds.indexOf(focused.dataset.runtimeActorId || "")
             : -1;
         setPage(groupId, Math.floor((index >= 0 ? index : previous.start) / nextSize));
       }
@@ -184,7 +201,7 @@ export function GroupWorkArea({
     });
   };
   const chooseActor = (actorId: string) => {
-    const index = actors.findIndex((actor) => actor.id === actorId);
+    const index = paneIds.indexOf(actorId);
     if (index < 0) return;
     setPage(groupId, Math.floor(index / pageSize));
     focusActor(actorId);
@@ -198,12 +215,12 @@ export function GroupWorkArea({
 
   const chooseLimit = (next: TerminalPaneLimit) => {
     if (next === paneLimit) return;
-    const nextSize = terminalPageLayout(actors.length, 0, size.width, size.height, next).pageSize;
+    const nextSize = terminalPageLayout(paneIds.length, 0, size.width, size.height, next).pageSize;
     // The terminal last in use stays in view, or else the first one on this page.
     const { groupId: focusedGroupId, actorId: focusedActorId } = lastFocused.current;
     const focused =
       focusedGroupId === groupId && pageIds.has(focusedActorId)
-        ? actors.findIndex((actor) => actor.id === focusedActorId)
+        ? paneIds.indexOf(focusedActorId)
         : -1;
     setTerminalPaneLimit(next);
     setPage(groupId, Math.floor((focused >= 0 ? focused : start) / nextSize));
@@ -211,13 +228,13 @@ export function GroupWorkArea({
   const layoutLabel = (limit: TerminalPaneLimit) => t(`workView.layoutLimit${limit}`);
   // Only a work area that hides members counts as reduced; a short Group or last page does not.
   const reducedTo =
-    size.width > 0 && size.height > 0 && pageSize < paneLimit && actors.length > pageSize
+    size.width > 0 && size.height > 0 && pageSize < paneLimit && paneIds.length > pageSize
       ? pageSize
       : 0;
   const layoutNote = reducedTo ? t("workView.layoutReduced", { count: reducedTo }) : undefined;
-  const shownPanes = Math.min(pageSize, actors.length);
+  const shownPanes = Math.min(pageSize, paneIds.length);
   const layoutMenu =
-    tiled && actors.length > 1 ? (
+    tiled && paneIds.length > 1 ? (
       <SelectMenu
         value={paneLimit}
         options={TERMINAL_PANE_LIMITS.map((limit) => ({ value: limit, label: layoutLabel(limit) }))}
@@ -363,9 +380,9 @@ export function GroupWorkArea({
         style={
           tiled
             ? {
-                gridTemplateColumns: `repeat(${Math.min(2, Math.max(1, pageActors.length))},minmax(0,1fr))`,
+                gridTemplateColumns: `repeat(${Math.min(2, Math.max(1, pagePaneIds.length))},minmax(0,1fr))`,
                 gridTemplateRows:
-                  pageActors.length > 2 ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)",
+                  pagePaneIds.length > 2 ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)",
               }
             : undefined
         }
@@ -376,7 +393,7 @@ export function GroupWorkArea({
           const currentGroup = entry.groupId === groupId;
           const expanded = currentGroup && activeActorId === actorId;
           const inPage = currentGroup && tiled && pageIds.has(actorId);
-          const paneIndex = pageActors.findIndex((actor) => actor.id === actorId);
+          const paneIndex = pagePaneIds.indexOf(actorId);
           const visible = isVisible && !covered && (inPage || expanded);
           return (
             <div
@@ -425,7 +442,56 @@ export function GroupWorkArea({
             </div>
           );
         })}
-        {tiled && actors.length === 0 ? (
+        {terminalShown
+          ? (() => {
+              const expanded = activeActorId === GROUP_TERMINAL_TAB;
+              const inPage = tiled && pageIds.has(GROUP_TERMINAL_TAB);
+              const paneIndex = pagePaneIds.indexOf(GROUP_TERMINAL_TAB);
+              const visible = isVisible && !covered && (inPage || expanded);
+              const titleId = `runtime-inspector-${groupId}-group-terminal`;
+              return (
+                <div
+                  key={`group-terminal:${groupId}`}
+                  className={
+                    inPage
+                      ? `group/runtime-pane min-h-0 min-w-0 overflow-hidden border-[var(--glass-border-subtle)] ${paneIndex % 2 === 1 ? "border-l" : ""} ${paneIndex >= 2 ? "border-t" : ""}`
+                      : expanded
+                        ? "contents"
+                        : "hidden"
+                  }
+                  tabIndex={-1}
+                  data-runtime-actor-id={GROUP_TERMINAL_TAB}
+                  data-runtime-group-id={groupId}
+                  inert={!visible || undefined}
+                  aria-hidden={!visible || undefined}
+                >
+                  <RuntimeInspectorModal
+                    isOpen={visible}
+                    inline={!expanded}
+                    isDark={isDark}
+                    onClose={() => {
+                      onInspectActor("chat");
+                      if (inPage) focusActor(GROUP_TERMINAL_TAB);
+                    }}
+                    titleId={titleId}
+                    closeAriaLabel={t("groupTerminal.restore")}
+                  >
+                    <ErrorBoundary>
+                      <GroupTerminalPane
+                        groupId={groupId}
+                        titleId={titleId}
+                        isVisible={visible}
+                        compact={!expanded}
+                        navigation={inPage && !expanded && isSmallScreen ? pager : undefined}
+                        onExpand={visible ? () => onInspectActor(GROUP_TERMINAL_TAB) : NOOP}
+                      />
+                    </ErrorBoundary>
+                  </RuntimeInspectorModal>
+                </div>
+              );
+            })()
+          : null}
+        {tiled && paneIds.length === 0 ? (
           <div className="flex min-h-0 items-center justify-center p-6 text-center text-sm text-[var(--color-text-tertiary)]">
             {t(loading ? "workView.loading" : "workView.empty")}
           </div>

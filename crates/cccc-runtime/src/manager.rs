@@ -4,7 +4,7 @@ use crate::registry::{
     Key, SharedSession, completed_history, discard_completed, lookup, remember_history, sessions,
     with_session,
 };
-use crate::session::{ActorLaunch, LaunchSpec, Session, SessionStatus};
+use crate::session::{ActorLaunch, LaunchSpec, PtyEnvironment, Session, SessionStatus};
 use crate::session_history::SessionHistory;
 use crate::transcript_archive::HistoryConfig;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,7 +34,7 @@ fn start_inner(
     spec: LaunchSpec,
     history: Option<HistoryConfig>,
 ) -> Result<SessionStatus, RuntimeError> {
-    start_inner_environment(spec, history, false, None)
+    start_inner_environment(spec, history, PtyEnvironment::Inherited, None)
 }
 
 /// Launch an Actor's primary PTY. Its attribution is set before the session is
@@ -44,7 +44,7 @@ pub fn start_actor_with_history(
     history: HistoryConfig,
     launch: ActorLaunch,
 ) -> Result<SessionStatus, RuntimeError> {
-    start_inner_environment(spec, Some(history), false, Some(launch))
+    start_inner_environment(spec, Some(history), PtyEnvironment::Inherited, Some(launch))
 }
 
 /// Launch a PTY with exactly the supplied environment, apart from terminal attribution.
@@ -52,16 +52,16 @@ pub fn start_with_history_isolated_environment(
     spec: LaunchSpec,
     history: HistoryConfig,
 ) -> Result<SessionStatus, RuntimeError> {
-    start_inner_environment(spec, Some(history), true, None)
+    start_inner_environment(spec, Some(history), PtyEnvironment::Isolated, None)
 }
 
-fn start_inner_environment(
+pub(crate) fn start_inner_environment(
     spec: LaunchSpec,
     history: Option<HistoryConfig>,
-    clear_environment: bool,
+    environment: PtyEnvironment,
     launch: Option<ActorLaunch>,
 ) -> Result<SessionStatus, RuntimeError> {
-    start_inner_environment_with_hook(spec, history, clear_environment, launch, || {})
+    start_inner_environment_with_hook(spec, history, environment, launch, || {})
 }
 
 #[cfg(test)]
@@ -71,13 +71,19 @@ pub(crate) fn start_actor_with_history_and_post_spawn_hook(
     launch: ActorLaunch,
     after_spawn: impl FnOnce(),
 ) -> Result<SessionStatus, RuntimeError> {
-    start_inner_environment_with_hook(spec, Some(history), false, Some(launch), after_spawn)
+    start_inner_environment_with_hook(
+        spec,
+        Some(history),
+        PtyEnvironment::Inherited,
+        Some(launch),
+        after_spawn,
+    )
 }
 
 fn start_inner_environment_with_hook(
     spec: LaunchSpec,
     history: Option<HistoryConfig>,
-    clear_environment: bool,
+    environment: PtyEnvironment,
     launch: Option<ActorLaunch>,
     after_spawn: impl FnOnce(),
 ) -> Result<SessionStatus, RuntimeError> {
@@ -92,20 +98,14 @@ fn start_inner_environment_with_hook(
         spec,
         history,
         history_cursor_floor,
-        clear_environment,
+        environment,
         launch,
         after_spawn,
     )?;
     #[cfg(not(test))]
     let mut session = {
         let _ = after_spawn;
-        Session::start_with_environment(
-            spec,
-            history,
-            history_cursor_floor,
-            clear_environment,
-            launch,
-        )?
+        Session::start_with_environment(spec, history, history_cursor_floor, environment, launch)?
     };
     let status = session.status();
     let mut registry = sessions().write().map_err(|_| RuntimeError::Poisoned)?;
@@ -192,7 +192,7 @@ pub fn reset_exited_startup_input(group: &str, actor: &str) -> Result<(), Runtim
 }
 
 pub fn stop(group_id: &str, actor_id: &str) -> Result<SessionStatus, RuntimeError> {
-    stop_registered(group_id, actor_id, None)?
+    stop_registered(group_id, actor_id, |_| true)?
         .ok_or_else(|| RuntimeError::NotFound(group_id.into(), actor_id.into()))
 }
 
@@ -201,13 +201,15 @@ pub fn stop_if_started_at(
     actor_id: &str,
     expected_started_at: &str,
 ) -> Result<Option<SessionStatus>, RuntimeError> {
-    stop_registered(group_id, actor_id, Some(expected_started_at))
+    stop_registered(group_id, actor_id, |session| {
+        session.status().started_at == expected_started_at
+    })
 }
 
-fn stop_registered(
+pub(crate) fn stop_registered(
     group_id: &str,
     actor_id: &str,
-    expected_started_at: Option<&str>,
+    matches: impl FnOnce(&mut Session) -> bool,
 ) -> Result<Option<SessionStatus>, RuntimeError> {
     let current = match lookup(group_id, actor_id) {
         Ok(current) => current,
@@ -215,7 +217,7 @@ fn stop_registered(
         Err(error) => return Err(error),
     };
     let mut session = current.lock().map_err(|_| RuntimeError::Poisoned)?;
-    if expected_started_at.is_some_and(|expected| session.status().started_at != expected) {
+    if !matches(&mut session) {
         return Ok(None);
     }
     // A concurrent stop must still find this session until its cleanup has succeeded.

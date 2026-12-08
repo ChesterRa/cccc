@@ -17,6 +17,7 @@ type LazyMarkdownRendererProps = {
   mentionTokens?: readonly MessageMentionToken[];
   taskTokens?: readonly MessageTaskToken[];
   pathRoot?: string;
+  onBringToTerminal?: (command: string) => void;
 };
 
 export function LazyMarkdownRenderer({
@@ -31,6 +32,7 @@ export function LazyMarkdownRenderer({
   mentionTokens,
   taskTokens,
   pathRoot,
+  onBringToTerminal,
 }: LazyMarkdownRendererProps) {
   return (
     <Suspense fallback={fallback}>
@@ -45,6 +47,7 @@ export function LazyMarkdownRenderer({
         mentionTokens={mentionTokens}
         taskTokens={taskTokens}
         pathRoot={pathRoot}
+        onBringToTerminal={onBringToTerminal}
       />
     </Suspense>
   );

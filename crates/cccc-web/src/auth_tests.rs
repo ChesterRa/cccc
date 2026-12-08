@@ -67,6 +67,21 @@ fn process_recovery_requires_an_administrator_for_reads_and_changes() {
 }
 
 #[test]
+fn group_terminal_requires_an_administrator() {
+    for method in [Method::GET, Method::POST] {
+        for tail in ["", "/start", "/stop", "/ws"] {
+            let path = format!("/api/v1/groups/g_one/group-terminal{tail}");
+            assert!(requires_admin(&method, &path));
+            assert!(!is_public(&method, &path));
+        }
+    }
+    assert!(!requires_admin(
+        &Method::GET,
+        "/api/v1/groups/g_one/actors/group-terminal/term"
+    ));
+}
+
+#[test]
 fn attended_update_requires_an_administrator() {
     for (method, path) in [
         (Method::GET, "/api/v1/update/status"),
