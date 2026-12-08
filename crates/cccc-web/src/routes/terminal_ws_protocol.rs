@@ -145,31 +145,6 @@ pub(super) fn terminal_size_frame((cols, rows): (u64, u64)) -> Vec<u8> {
     )
 }
 
-pub(super) async fn terminal_writable(
-    state: &AppState,
-    group_id: &str,
-    actor_id: &str,
-    attachment_id: u64,
-) -> Option<bool> {
-    daemon_call(
-        state,
-        "term_attachment_status",
-        json!({
-            "group_id": group_id,
-            "actor_id": actor_id,
-            "attachment_id": attachment_id,
-        }),
-    )
-    .await
-    .filter(|response| response.ok)
-    .and_then(|response| {
-        response
-            .result
-            .get("terminal_writable")
-            .and_then(Value::as_bool)
-    })
-}
-
 pub(super) async fn send_output_frame(
     socket: &mut WebSocket,
     opcode: u8,

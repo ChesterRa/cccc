@@ -218,7 +218,8 @@ export function CodexVoiceAnalystModal({
           onClick={openProblemSettings}
         >
           {callDot}
-          <span className="truncate">{phaseLabel}</span>
+          {/* On phones the buttons beside it leave less than one line; two lines fit the row. */}
+          <span className="max-sm:line-clamp-2 sm:truncate">{phaseLabel}</span>
         </button>
       ) : controller.checking ? (
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--color-text-muted)]">

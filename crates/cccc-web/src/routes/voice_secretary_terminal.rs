@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::terminal_ws_bootstrap::{SNAPSHOT_V1, read_snapshot, snapshot_bootstrap};
 use super::terminal_ws_flow::{OutputFlow, output_ack_cursor};
-use super::terminal_ws_protocol::{daemon_call, frame, send_output_frame, terminal_writable};
+use super::terminal_ws_protocol::{daemon_call, frame, send_output_frame};
 use crate::{AppState, auth::Principal};
 
 const PAGE_BYTES: usize = 64 * 1024;
@@ -39,6 +39,16 @@ async fn upgrade(
     ws: WebSocketUpgrade,
 ) -> Response {
     ws.on_upgrade(move |socket| serve(socket, state, query, principal))
+}
+
+async fn terminal_writable(state: &AppState, generation: &str, attachment_id: u64) -> bool {
+    daemon_call(
+        state,
+        "voice_secretary_terminal_attachment_status",
+        json!({"generation":generation,"attachment_id":attachment_id,"by":"user"}),
+    )
+    .await
+    .is_some_and(|response| response.ok && response.result["terminal_writable"] == true)
 }
 
 async fn error(socket: &mut WebSocket, code: &str, message: &str) {
@@ -156,8 +166,8 @@ async fn serve(mut socket: WebSocket, state: AppState, query: AttachQuery, princ
             _ = shutdown.recv() => break,
             _ = authorization.tick() => {
                 if !principal.current_admin(&state.home).unwrap_or(false) { break; }
-                if let Some(next) = terminal_writable(&state, "voice-secretary-terminal", &query.generation, attachment_id).await
-                    && next != writable {
+                let next = terminal_writable(&state, &query.generation, attachment_id).await;
+                if next != writable {
                     writable = next;
                     if socket.send(Message::Binary(frame(b'6', json!({"terminal_writable":writable}).to_string().as_bytes()).into())).await.is_err() { break; }
                 }

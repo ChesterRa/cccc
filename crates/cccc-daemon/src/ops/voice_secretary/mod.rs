@@ -234,6 +234,9 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         "voice_secretary_task_candidate" => Operation::new(Policy::Read, candidate),
         "voice_secretary_task_handoff" => Operation::new(Policy::Write, task_controls::handoff),
         "voice_secretary_task" => Operation::new(Policy::ResourceOwned, task_actions::call),
+        "voice_secretary_terminal_attachment_status" => {
+            Operation::new(Policy::ResourceOwned, terminal::attachment_status)
+        }
         "voice_secretary_terminal_resize" => {
             Operation::new(Policy::ResourceOwned, terminal::resize)
         }

@@ -40,14 +40,16 @@ fn stale_startup_input() -> OpError {
     )
 }
 
-pub(super) fn status(request: &DaemonRequest) -> OpResult {
+pub(super) fn status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let (group_id, actor_id) = ids(request)?;
+    load_pty_target(home, &group_id, &actor_id)?;
     let status = cccc_runtime::status(&group_id, &actor_id).map_err(runtime_error)?;
     object(json!({"session": status}))
 }
 
-pub(super) fn attachment_status(request: &DaemonRequest) -> OpResult {
+pub(super) fn attachment_status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let (group_id, actor_id) = ids(request)?;
+    load_pty_target(home, &group_id, &actor_id)?;
     let attachment_id = request
         .args
         .get("attachment_id")
@@ -64,11 +66,12 @@ pub(super) fn attachment_status(request: &DaemonRequest) -> OpResult {
     object(status)
 }
 
-pub(super) fn write(_home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+pub(super) fn write(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let (group_id, actor_id) = ids(request)?;
     let data = string_arg(request, "data")
         .filter(|value| !value.is_empty())
         .ok_or_else(|| OpError::new("invalid_args", "data is required"))?;
+    load_pty_target(home, &group_id, &actor_id)?;
     cccc_runtime::write(&group_id, &actor_id, data.as_bytes()).map_err(runtime_error)?;
     object(json!({"written": data.len()}))
 }

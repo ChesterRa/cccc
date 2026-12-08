@@ -3371,6 +3371,14 @@ only detaches its browser. Cancellation, unresolved turn termination, configurat
 replacement, explicit reset or daemon shutdown owns viewer/provider cleanup.
 Cleanup failure retains ownership and blocks further admission.
 
+#### `voice_secretary_terminal_attachment_status`
+
+Args: `{ generation: string, attachment_id: number, by?: "user" }`.
+Returns `{ terminal_writable: boolean }` for this attachment to the current live
+native Secretary terminal. The owner checks the caller and the exact generation.
+The administrator WebSocket bridge treats the attachment as read-only while its
+writer status cannot be verified.
+
 #### `voice_secretary_terminal_resize`
 
 Args: `{ generation: string, attachment_id: number, by?: "user", cols: number, rows: number }`.
@@ -8653,6 +8661,8 @@ Result:
 
 Optional extension, advertised by `ping.capabilities.term_attachment_status`.
 Clients MUST NOT assume this operation is available when that capability is false.
+The `group_id` and `actor_id` must identify a Group member with a PTY. The same
+target requirement applies to `terminal_status` and `terminal_write`.
 
 Args:
 ```ts

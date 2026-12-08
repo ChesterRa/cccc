@@ -1,11 +1,11 @@
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::AppState;
-use crate::api::{ApiResult, body_object, call, object};
+use crate::api::{ApiError, ApiResult, body_object, call, object};
+use crate::{AppState, auth::Principal};
 
 #[derive(Debug, Deserialize)]
 struct TerminalQuery {
@@ -89,8 +89,12 @@ async fn history(
 async fn write(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
+    Extension(principal): Extension<Principal>,
     Json(body): Json<Value>,
 ) -> ApiResult {
+    if !principal.allows(&group_id) {
+        return Err(ApiError::forbidden("group access denied"));
+    }
     command(&state, "terminal_write", group_id, body).await
 }
 

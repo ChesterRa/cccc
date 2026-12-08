@@ -1,7 +1,7 @@
 #![cfg(unix)]
 mod auth_support;
 
-use cccc_contracts::{Actor, RunnerKind};
+use cccc_contracts::{Actor, DaemonAddress, DaemonRequest, DaemonResponse, RunnerKind, Transport};
 use cccc_core::{GroupStore, HomeLayout, actors};
 use cccc_runtime::{HistoryConfig, LaunchSpec};
 use futures_util::{SinkExt, StreamExt};
@@ -17,6 +17,112 @@ use support::*;
 // Both fixtures run daemons in-process and share the runtime manager. One
 // daemon's shutdown must not stop the other fixture's terminal sessions.
 static DAEMON_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[tokio::test]
+async fn secretary_websocket_only_shows_verified_writer_status() {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::{TcpListener, TcpStream};
+
+    async fn reply(
+        listener: &TcpListener,
+        response: DaemonResponse,
+    ) -> (DaemonRequest, BufReader<TcpStream>) {
+        let (stream, _) = listener.accept().await.expect("daemon connection");
+        let mut stream = BufReader::new(stream);
+        let mut line = String::new();
+        stream.read_line(&mut line).await.expect("daemon request");
+        let request = serde_json::from_str(&line).expect("request JSON");
+        let response = serde_json::to_string(&response).expect("response JSON");
+        stream
+            .write_all(format!("{response}\n").as_bytes())
+            .await
+            .expect("daemon reply");
+        (request, stream)
+    }
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    home.initialize().expect("initialize");
+    let ipc = TcpListener::bind("127.0.0.1:0").await.expect("daemon bind");
+    let address = DaemonAddress {
+        v: 1,
+        transport: Transport::Tcp,
+        path: String::new(),
+        host: "127.0.0.1".into(),
+        port: ipc.local_addr().expect("address").port(),
+        pid: std::process::id(),
+        version: "test".into(),
+        source_id: String::new(),
+        ts: "test".into(),
+    };
+    std::fs::write(
+        home.daemon_dir().join("ccccd.addr.json"),
+        serde_json::to_vec(&address).expect("address JSON"),
+    )
+    .expect("write address");
+    let fixture = tokio::spawn(async move {
+        let (attach, mut terminal) = reply(
+            &ipc,
+            DaemonResponse::success(
+                json!({"attachment_id":17,"terminal_writable":true})
+                    .as_object()
+                    .expect("attachment payload")
+                    .clone(),
+            ),
+        )
+        .await;
+        assert_eq!(attach.op, "voice_secretary_terminal_attach");
+        assert_eq!(attach.args["generation"], "fixture-generation");
+
+        for status in [Some(false), Some(true), None] {
+            let response = match status {
+                Some(writable) => DaemonResponse::success(
+                    json!({"terminal_writable":writable})
+                        .as_object()
+                        .expect("writer status")
+                        .clone(),
+                ),
+                None => DaemonResponse::failure("io_error", "writer status unavailable"),
+            };
+            let (request, _) = reply(&ipc, response).await;
+            assert_eq!(request.op, "voice_secretary_terminal_attachment_status");
+            assert_eq!(request.args["generation"], attach.args["generation"]);
+            assert_eq!(request.args["attachment_id"], 17);
+            assert_eq!(request.args["by"], "user");
+        }
+        let read = terminal.read(&mut [0u8; 1]).await.expect("attachment EOF");
+        assert_eq!(read, 0);
+    });
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("web bind");
+    let address = listener.local_addr().expect("web address");
+    let app = auth_support::authenticated_app(home);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
+        "ws://{address}/api/v1/voice-secretary/term?generation=fixture-generation"
+    ))
+    .await
+    .expect("Secretary terminal websocket");
+    assert_eq!(
+        read_attach_payload(&mut socket).await["terminal_writable"],
+        true
+    );
+    assert!(
+        !read_writable_payload(&mut socket).await,
+        "control moved away"
+    );
+    assert!(read_writable_payload(&mut socket).await, "control returned");
+    assert!(
+        !read_writable_payload(&mut socket).await,
+        "status unavailable"
+    );
+    socket.close(None).await.expect("close terminal");
+    tokio::time::timeout(Duration::from_secs(3), fixture)
+        .await
+        .expect("attachment released")
+        .expect("daemon fixture");
+    server.abort();
+}
 
 #[tokio::test]
 async fn websocket_attach_streams_full_replay_and_keeps_legacy_clients_compatible() {

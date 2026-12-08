@@ -207,6 +207,45 @@ async fn resident_session_serializes_tasks_and_quarantines_uncertain_admission()
     .expect("native input reaches the PTY");
     let resized = client.call(&DaemonRequest { v:1, op:"voice_secretary_terminal_resize".into(), args:json!({"group_id":a,"task_id":hold_id,"generation":active.generation,"attachment_id":attached.result["attachment_id"],"cols":50,"rows":12}).as_object().expect("resize args").clone() }).await.expect("resize");
     assert!(resized.ok, "{:?}", resized.error);
+    let writer_status_request = |generation: &str, attachment_id: &Value| DaemonRequest {
+        v: 1,
+        op: "voice_secretary_terminal_attachment_status".into(),
+        args: json!({"generation":generation,"attachment_id":attachment_id,"by":"user"})
+            .as_object()
+            .expect("status args")
+            .clone(),
+    };
+    let original_status =
+        writer_status_request(&active.generation, &attached.result["attachment_id"]);
+    let state = client.call(&original_status).await.expect("writer status");
+    assert_eq!(state.result["terminal_writable"], true);
+
+    let mut take_control = view_request(&a, &active.generation, "user");
+    take_control.args.insert("takeover".into(), json!(true));
+    let (new_writer, new_stream) = client.upgrade(&take_control).await.expect("takeover");
+    assert!(new_writer.ok, "{:?}", new_writer.error);
+    let state = client
+        .call(&original_status)
+        .await
+        .expect("old writer status");
+    assert_eq!(state.result["terminal_writable"], false);
+    let state = client
+        .call(&writer_status_request(
+            &active.generation,
+            &new_writer.result["attachment_id"],
+        ))
+        .await
+        .expect("new writer status");
+    assert_eq!(state.result["terminal_writable"], true);
+    let state = client
+        .call(&writer_status_request(
+            "stale-generation",
+            &new_writer.result["attachment_id"],
+        ))
+        .await
+        .expect("stale writer status");
+    assert!(!state.ok);
+    drop(new_stream);
     drop(terminal_stream);
     assert!(
         jobs.load(&hold_id).expect("still active").phase.executing(),

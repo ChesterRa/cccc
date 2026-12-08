@@ -18,12 +18,10 @@ use session_control::write;
 
 pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
     Some(match request.op.as_str() {
-        "terminal_status" => {
-            Operation::new(Read, |_home, request| session_control::status(request))
+        "terminal_status" => Operation::new(Read, session_control::status),
+        "term_attachment_status" => {
+            Operation::new(ResourceOwned, session_control::attachment_status)
         }
-        "term_attachment_status" => Operation::new(ResourceOwned, |_home, request| {
-            session_control::attachment_status(request)
-        }),
         "terminal_tail" => Operation::new(Read, tail),
         "terminal_snapshot" => Operation::new(Read, snapshot),
         "terminal_replay" => Operation::new(Read, replay),

@@ -577,6 +577,26 @@ async fn scoped_token_cannot_access_global_management_routes() {
 }
 
 #[tokio::test]
+async fn terminal_write_checks_the_group_from_the_route() {
+    let (_temp, home) = home();
+    let token = AccessTokenStore::new(home.clone())
+        .expect("store")
+        .create("member", vec!["g_allowed".into()], false, None)
+        .expect("token");
+    let response = cccc_web::app(home)
+        .oneshot(
+            Request::post("/api/v1/groups/unregistered/terminal/write")
+                .header(header::AUTHORIZATION, format!("Bearer {}", token.token))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"actor_id":"peer1","data":"input"}"#))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn scoped_cookie_global_stream_only_exposes_allowed_groups() {
     let (_temp, home) = home();
     let groups = GroupStore::new(home.clone()).expect("groups");

@@ -21,8 +21,8 @@ fn pty_group(home: &HomeLayout, actor_id: &str) -> String {
 fn write_preserves_standalone_carriage_return() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path()).expect("home");
-    let group_id = format!("g_terminal_{}", uuid::Uuid::new_v4().simple());
     let actor_id = "peer1";
+    let group_id = pty_group(&home, actor_id);
     cccc_runtime::start(LaunchSpec {
         group_id: group_id.clone(),
         actor_id: actor_id.into(),
@@ -61,6 +61,31 @@ fn write_preserves_standalone_carriage_return() {
     };
     assert!(output.contains("received:</model>"), "{output:?}");
     let _ = cccc_runtime::stop(&group_id, actor_id);
+}
+
+#[test]
+fn member_terminal_operations_reject_a_missing_member() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path()).expect("home");
+    let group_id = pty_group(&home, "peer1");
+    for op in [
+        "terminal_write",
+        "terminal_status",
+        "term_attachment_status",
+    ] {
+        let request = DaemonRequest {
+            v: 1,
+            op: op.into(),
+            args:
+                json!({"group_id":group_id,"actor_id":"missing","data":"input","attachment_id":1})
+                    .as_object()
+                    .expect("args")
+                    .clone(),
+        };
+        let response = crate::dispatch::dispatch(&home, &request);
+        let error = response.error.expect("non-member must be rejected");
+        assert_eq!(error.code, "actor_not_found", "{op}");
+    }
 }
 
 #[test]
