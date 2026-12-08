@@ -166,8 +166,8 @@ additional Hub/session lifecycle work, not simply the existing ACP adapter.
 CCCC keeps its current terminal agent support instead of creating a synthetic
 startup prompt or a second Chet-only session path.
 
-Linux CI checks empty-session recovery with Codex 0.173.0 and Claude Code
-2.1.334. It also runs both native Kilo probes with version 7.8.40. To repeat
+Linux CI checks empty-session recovery with Codex 0.174.0 and Claude Code
+2.1.339. It also runs both native Kilo probes with version 7.8.40. To repeat
 the Kilo checks locally after building the current `cccc` binary:
 
 ```bash
@@ -622,7 +622,7 @@ cccc setup --runtime antigravity --runtime-mode acp
 cccc actor add helper --runtime antigravity --runtime-mode acp
 ```
 
-Terminal and ACP sessions use the same Antigravity sign-in and conversation store for the same effective home on the CCCC host. CCCC starts `agy acp --process-per-session`, so each active ACP session adds an agy worker process. With agy 1.5.25, the CCCC tools supplied for a session take precedence over a global or project MCP entry named `cccc`, such as the one Antigravity TUI setup adds. agy can also load your personal rules and other configured MCP servers. CCCC gives each agent its own session ID and the appropriate CCCC tool scope. Commands run by the agent use your normal HOME and XDG settings. CCCC looks for `agy` on the effective `PATH` first. It can also start `agy` when it is installed beside CCCC. CCCC adds its executable directory to the session's `PATH` and sets `CCCC_CLI` for its MCP tools.
+Terminal and ACP sessions use the same Antigravity sign-in and conversation store for the same effective home on the CCCC host. CCCC starts `agy acp --process-per-session`, so each active ACP session adds an agy worker process. In agy 1.5.26, the CCCC tools supplied for a session no longer hide a global or project MCP entry named `cccc`, such as the one Antigravity TUI setup adds ([1.5.26 release notes](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.26)). In a signed-out check with 1.5.26, agy started the global entry with the agent's environment. agy can also load your personal rules and other configured MCP servers. CCCC gives each agent its own session ID and the appropriate CCCC tool scope. Commands run by the agent use your normal HOME and XDG settings. CCCC looks for `agy` on the effective `PATH` first. It can also start `agy` when it is installed beside CCCC. CCCC adds its executable directory to the session's `PATH` and sets `CCCC_CLI` for its MCP tools.
 
 An ordinary agent start uses your existing agy sign-in. When agy asks you to sign in, the agent pauses and shows this command. Run it in a terminal on the CCCC host with the same effective home as the agent. It runs `agy acp --login` using the terminal's `PATH`, prints a Google sign-in link and asks for the code:
 
@@ -642,7 +642,7 @@ Official ACP cannot accept simultaneous prompts in one session. Agent messages u
 
 Stop/start resumes the validated ACP session; **New session** retires its receipt and starts fresh without erasing provider history. ACP and TUI receipts are separate, so switching modes does not destroy the other mode's history. For a linked Profile, New session selects the receipt using the Profile's current Runtime and mode. A failed resume is explicit; use New session rather than silently replacing the conversation.
 
-Chet accepts Antigravity only in ACP mode, using agy's existing sign-in and the same permission flow and visible queue. The Voice secretary uses agy's sign-in too. CCCC supplies only the secretary's task tools to each of its sessions. agy may also load personal MCP servers. Realtime Voice uses its own provider credentials. The integration was exercised with Antigravity CLI 1.5.25 on Linux x86-64 (WSL).
+Chet accepts Antigravity only in ACP mode, using agy's existing sign-in and the same permission flow and visible queue. The Voice secretary uses agy's sign-in too. CCCC supplies only the secretary's task tools to each of its sessions. agy may also load personal MCP servers. Realtime Voice uses its own provider credentials. The integration was exercised with Antigravity CLI 1.5.25 on Linux x86-64 (WSL). With 1.5.26, the signed-out handshake, the sign-in refusal that pauses an agent and the start of a global `cccc` entry were rechecked.
 
 
 ## Grok Bot Web Model
