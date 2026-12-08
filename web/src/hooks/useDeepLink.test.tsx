@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useState } from "react";
+import { act, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { useDeepLink } from "./useDeepLink";
@@ -12,6 +12,7 @@ import {
   useWorkspaceNavigation,
 } from "../stores/workspaceNavigation";
 import { useUIStore } from "../stores/useUIStore";
+import { receivePushTargets } from "../features/pushNotifications/navigation";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const translate = vi.hoisted(
   () => (key: string, values?: { groupId?: string }) =>
@@ -999,6 +1000,59 @@ it("lets a new notification supersede an unresolved URL lookup", async () => {
   expect(error).not.toHaveBeenCalled();
   expect(message).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  ["the open Group", "a"],
+  ["another Group", "b"],
+])(
+  "opens a notification clicked while the page was starting, not its address's link to %s",
+  async (_, linkGroup) => {
+    const container = new EventTarget();
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: container });
+    window.history.replaceState({}, "", `/?group=${linkGroup}&event=older`);
+    // main.tsx starts receiving before anything renders; the click comes before the app.
+    receivePushTargets();
+    const ack = pushMessage(container, {
+      type: "cccc:push:open",
+      v: 1,
+      group_id: "a",
+      event_id: "newer",
+    });
+    expect(ack).toHaveBeenCalledExactlyOnceWith({ handled: true });
+    const message = vi.fn().mockResolvedValue(undefined);
+    const error = vi.fn();
+    const select = vi.fn();
+    // Both Groups are there from the first frame, so the address could act at once.
+    const groups = [{ group_id: "a" }, { group_id: "b" }] as GroupMeta[];
+    function Probe() {
+      const [id, setId] = useState("a");
+      const parse = useRef(() => {});
+      // As in App, where useAppChrome reads the address in an effect declared first.
+      useEffect(() => {
+        parse.current();
+      }, []);
+      parse.current = useDeepLink({
+        groups,
+        groupsLoaded: true,
+        getGroupsSnapshot: () => groups,
+        selectedGroupId: id,
+        setSelectedGroupId: (gid) => {
+          select(gid);
+          setId(gid);
+        },
+        setActiveTab: vi.fn(),
+        openChatWindow: message,
+        showError: error,
+      }).parseUrlDeepLink;
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Probe />));
+    expect(message).toHaveBeenCalledExactlyOnceWith("a", "newer", { mode: "go" });
+    expect(select).not.toHaveBeenCalledWith("b");
+    expect(error).not.toHaveBeenCalled();
+  },
+);
 
 it("lets a new same-Group message link supersede an unresolved URL lookup", async () => {
   window.history.replaceState({}, "", "/?group=b&event=older");

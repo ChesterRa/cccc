@@ -9,11 +9,7 @@ import { apiJson } from "../services/api/base";
 import type { ChatWindowOptions } from "../stores/groupStoreCore";
 import { selectMessageUrlGroup } from "../stores/chatMessageNavigation";
 import { useUIStore } from "../stores/useUIStore";
-import {
-  isPushWorker,
-  parsePushMessageTarget,
-  type PushMessageTarget,
-} from "../features/pushNotifications/navigation";
+import { onPushTarget, type PushMessageTarget } from "../features/pushNotifications/navigation";
 import {
   beginMessageJumpNavigation,
   cancelMessageJumpTrace,
@@ -156,6 +152,26 @@ export function useDeepLink({
     setUrlLookupGroup(gid || null);
   }, [startTrace]);
 
+  // A notification click is newer than the page's address, including one the page
+  // took while it was starting. The address is read first (useAppChrome's startup
+  // effect), so this effect must stay ahead of the one that applies the address:
+  // that one can switch Groups or request the old message at once, which taking the
+  // click afterwards could not undo.
+  useEffect(
+    () =>
+      onPushTarget((target) => {
+        startTrace(target.groupId, target.eventId, "worker", target.startedAt);
+        // Keep the most recent explicit click until groups have loaded and an
+        // earlier navigation confirmation, if any, has been resolved.
+        lookupVersionRef.current += 1;
+        messageRequestRef.current += 1;
+        deepLinkRef.current = null;
+        setUrlLookupGroup(null);
+        setPushTarget(target);
+      }),
+    [startTrace],
+  );
+
   // Opening a remote Group, or the list of waiting requests, is a newer choice
   // than a link still waiting for its Group, so the link must not take the page
   // back later. Runs before the effect below, which would otherwise leave a
@@ -269,31 +285,6 @@ export function useDeepLink({
     },
     [navigateToMessage, selectedGroupId],
   );
-
-  useEffect(() => {
-    const serviceWorker = navigator.serviceWorker;
-    if (!serviceWorker) return;
-    let latestClick = -Infinity;
-    const onMessage = (event: MessageEvent) => {
-      const target = parsePushMessageTarget(event.data);
-      const port = event.ports[0];
-      if (!target || !port || !isPushWorker(event.source)) return;
-      // A click that arrives late, after a newer one, does not take its place.
-      if (target.deadline <= latestClick) return;
-      latestClick = target.deadline;
-      startTrace(target.groupId, target.eventId, "worker", target.startedAt);
-      // Keep the most recent explicit click until groups have loaded and an
-      // earlier navigation confirmation, if any, has been resolved.
-      lookupVersionRef.current += 1;
-      messageRequestRef.current += 1;
-      deepLinkRef.current = null;
-      setUrlLookupGroup(null);
-      setPushTarget(target);
-      port.postMessage({ handled: true });
-    };
-    serviceWorker.addEventListener("message", onMessage);
-    return () => serviceWorker.removeEventListener("message", onMessage);
-  }, [startTrace]);
 
   useEffect(() => {
     const groupId = pushTarget?.groupId || urlLookupGroup;

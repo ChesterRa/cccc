@@ -78,3 +78,66 @@ export function isPushWorker(source: MessageEventSource | null): boolean {
     isPushWorkerScript(source.scriptURL)
   );
 }
+
+type PushTargetHandler = (target: PushMessageTarget) => void;
+
+declare global {
+  interface Window {
+    /** Set by index.html: stops its early listener and returns the clicks it kept. */
+    __ccccTakeEarlyWorkerMessages?: () => MessageEvent[];
+  }
+}
+
+let receivingFrom: ServiceWorkerContainer | null = null;
+let latestClick = -Infinity;
+let untaken: PushMessageTarget | null = null;
+let handler: PushTargetHandler | null = null;
+
+function receivePushMessage(event: MessageEvent) {
+  const target = parsePushMessageTarget(event.data);
+  const port = event.ports[0];
+  if (!target || !port || !isPushWorker(event.source)) return;
+  // A click that arrives late, after a newer one, does not take its place.
+  if (target.deadline <= latestClick) return;
+  latestClick = target.deadline;
+  if (handler) handler(target);
+  else untaken = target;
+  port.postMessage({ handled: true });
+}
+
+/**
+ * Takes the worker's clicks from now on, starting with those index.html kept. main.tsx
+ * calls this before the app renders: a click reaching a page that is still starting
+ * would otherwise be lost, and the page would then open the message its address still
+ * names. The worker's messages wait for DOMContentLoaded, and the app's modules can run
+ * after it (a top-level await in a dependency delays them), so index.html listens first.
+ */
+export function receivePushTargets(): void {
+  let container: ServiceWorkerContainer | undefined;
+  try {
+    container = navigator.serviceWorker;
+  } catch {
+    // A sandboxed frame throws here instead of rendering, and no click can reach it.
+    return;
+  }
+  if (!container || container === receivingFrom) return;
+  receivingFrom?.removeEventListener("message", receivePushMessage);
+  receivingFrom = container;
+  latestClick = -Infinity;
+  untaken = null;
+  container.addEventListener("message", receivePushMessage);
+  // index.html's listener stops in this same task, so each message reaches exactly one.
+  window.__ccccTakeEarlyWorkerMessages?.().forEach(receivePushMessage);
+}
+
+/** Hands clicks to the page's one handler, first any still current click taken before it. */
+export function onPushTarget(next: PushTargetHandler): () => void {
+  receivePushTargets();
+  handler = next;
+  const waiting = untaken;
+  untaken = null;
+  if (waiting && waiting.deadline + LATE_CLICK_MS >= Date.now()) next(waiting);
+  return () => {
+    if (handler === next) handler = null;
+  };
+}

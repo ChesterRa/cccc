@@ -28,6 +28,28 @@
         }
       })();
     </script>
+    <script>
+      // A notification click can reach the page after DOMContentLoaded but before the app's
+      // modules run. Keep those clicks until receivePushTargets takes over, which checks them.
+      (() => {
+        try {
+          const container = navigator.serviceWorker;
+          if (!container) return;
+          const kept = [];
+          const keep = (event) => {
+            if (event.data?.type === "cccc:push:open") kept.push(event);
+          };
+          container.addEventListener("message", keep);
+          window.__ccccTakeEarlyWorkerMessages = () => {
+            container.removeEventListener("message", keep);
+            window.__ccccTakeEarlyWorkerMessages = undefined;
+            return kept;
+          };
+        } catch {
+          // A sandboxed frame cannot read it, and no click can reach one.
+        }
+      })();
+    </script>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
