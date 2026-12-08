@@ -8771,7 +8771,7 @@ Notes:
 
 **Group terminals.** A Group terminal is an administrator-operated shell in the Group's workspace.
 The daemon runs at most one such shell per Group, independently of Group actor
-state. Local IPC trusts its caller to supply the caller identity. Group terminal
+state. Local IPC trusts its caller to supply the caller identity. Administrator
 operations require a real `group_id` and explicit `by: "user"`. They reject
 requests carrying a native or Web actor binding or `_voice_origin`. Web verifies
 the current instance administrator before granting access and during each
@@ -8794,12 +8794,33 @@ Stopping or pausing the Group's actors leaves its terminal open. Terminal input
 and output are not recorded in the Group ledger. Retained output is kept in
 memory for live attachments and reconnects to the current generation.
 
+The administrator can invite one local member or Chet into a running
+generation. The invited session may read the screen and write to the same PTY.
+The user may pause its writes, end its access, or approve a temporary exclusive
+step. The invitation, receipts, and recent writes are in memory and end with
+the terminal. Removal, restart, or loss of the invited runtime ends its access.
+
 #### `group_terminal_status`
 
 Args: `{ group_id: string, by: "user" }`. Returns
-`{ group_id: string, running: boolean, generation: string | null }`.
+`{ group_id: string, running: boolean, generation: string | null, collaboration?: GroupTerminalCollaboration }`.
 When the Group has no running terminal, returns `running: false` and
 `generation: null`. Reading status never starts a shell.
+
+```ts
+type GroupTerminalCollaboration = {
+  rev: number
+  invited: { kind: "member", actor_id: string } | { kind: "chet" } | null
+  paused: boolean
+  lock: { request_id: string, reason: string, minutes: number, expires_at_ms: number | null, held: boolean } | null
+  interrupted_paste_id: string | null
+  recent_writes: { at_ms: number, action: "run" | "keys", text: string, result: "written" | "uncertain" }[]
+}
+```
+
+`rev` is monotonic within the generation. A consumer should ignore a status
+from an older revision or a different generation. Recent writes are newest
+first and show only attempts that put bytes into the PTY.
 
 #### `group_terminal_start`
 
@@ -8817,9 +8838,12 @@ Only an explicit start request may start a shell.
 Args: `{ group_id: string, generation: string, by: "user", since?: number,
 bootstrap?: "snapshot_v1", cols?: number, rows?: number,
 mode?: "control" | "viewer", takeover?: boolean }`.
-Attaches to an existing running terminal at the exact generation. The stream,
-snapshot, input arbitration and output cursors follow `term_attach`. The
-response includes the actual Group ID and generation, and omits `actor_id`.
+Attaches to an existing running terminal at the exact generation. Snapshots,
+output and cursors follow `term_attach`. On the input stream each frame is
+a four-byte unsigned big-endian length followed by that many PTY bytes
+(1 through 67,108,863). A frame must arrive complete before it is considered
+for writing. One frame holds the same input gate used for an agent's write.
+The response includes the actual Group ID and generation, and omits `actor_id`.
 Reconnects to a live generation can have new attachment IDs without creating
 new shells. Fails with `group_terminal_closed` when no shell is running or
 `group_terminal_changed` when the generation is stale.
@@ -8827,8 +8851,10 @@ new shells. Fails with `group_terminal_closed` when no shell is running or
 #### `group_terminal_attachment_status`
 
 Args: `{ group_id: string, generation: string, by: "user", attachment_id: number }`.
-Returns `{ terminal_writable: boolean }` for the given attachment to the exact
-running generation. Web treats an unverified writer as read-only.
+Returns `{ terminal_writable: boolean, collaboration: GroupTerminalCollaboration }`
+for the given attachment to the exact running generation. An exclusive step
+blocks user keystrokes without transferring attachment ownership. Web treats
+an unverified writer as read-only.
 
 #### `group_terminal_resize`
 
@@ -8843,6 +8869,65 @@ Args: `{ group_id: string, generation: string, by: "user" }`. Closes and
 terminates the running shell of that generation, and returns the status above.
 An already closed terminal remains closed. A different running generation is
 preserved and returns `group_terminal_changed`.
+
+#### Group terminal collaboration controls
+
+All controls take `{ group_id: string, generation: string, by: "user" }`
+and return the current terminal status. They operate only on its exact generation.
+
+| Operation | Extra arguments | Effect |
+| --- | --- | --- |
+| `group_terminal_invite` | `invitee: { kind: "member", actor_id: string } \| { kind: "chet" }` | Invite the indicated live local session. Replaces any other invitation. |
+| `group_terminal_end_collab` | | End the invitation and its exclusive step. |
+| `group_terminal_pause` | `paused: boolean` | Pause or resume agent input. Pausing also releases the exclusive step. |
+| `group_terminal_lock_decide` | `request_id: string`, `approve: boolean` | Decide the currently pending exclusive step. |
+| `group_terminal_unlock` | | Release the current exclusive step or cancel its request. |
+| `group_terminal_paste_clear` | `paste_id: string` | Confirm that the indicated interrupted paste was handled in the terminal. |
+
+An obsolete lock decision or paste confirmation fails with
+`group_terminal_control_changed`. A held step ends when the user unlocks it,
+the agent releases it, the duration elapses, or the invitation or write
+permission ends. When a partial write leaves a recorded paste interruption,
+agent writes stay blocked until the interruption is cleared.
+
+#### `group_terminal_agent`
+
+Args: `{ group_id: string, by: string, action: "read" | "run" | "keys" | "lock" | "release" | "receipt" }`
+plus the relevant fields below. The local MCP port supplies the caller and its
+session identity. The daemon checks the live invitation before returning
+terminal content or allowing input. A Web model, remote native session, or a
+local session outside its own Group cannot use a member invitation. Chet
+requires its current host instance to hold a daemon lease.
+For a managed local member, the daemon checks the current runtime in that
+Group and matches any member or launch stamp supplied by the host.
+
+- `read` accepts `cursor?: number`, `yield_time_ms?: number` (0–30000), and
+  `max_output_bytes?: number` (default 20000, capped at 200000). It returns the
+  visible screen, displayed text since the cursor with any gap reported, and
+  observations of the foreground and input line. It can return an opaque
+  one-write `version` tied to the read, invitation and input sequence. After
+  recent input from another source it waits briefly before issuing a version.
+  `output_after_input` reports an observation of output arrival.
+- `run` takes one printable `command` line, excluding Enter, and adds Enter.
+  `keys` takes a `keys` array of names or printable text. Both take
+  `version: string` and a new `request_id: string`. Confirmed input conflicts
+  and revoked permissions block the write. Results are `not_written`,
+  `written`, or `uncertain`. An uncertain write must not be replayed automatically.
+  A refusal due to an absent or stale read version can include a fresh
+  `read` result, authorized and sampled like an explicit read.
+- `lock` takes `reason: string` and `minutes?: number` (1–10, default 5). A
+  pending request confers no exclusive access. `release` ends that request
+  or the approved step.
+- `receipt` takes `request_id: string` and returns the retained result for it.
+  A missing receipt returns `uncertain` with `receipt_found: false`.
+
+#### `group_terminal_chet_lease` (streaming upgrade)
+
+The local Chet host opens this connection with
+`{ by: "user", instance: string }` and keeps it open for the life of that
+runtime. The server registers the instance and ends its invitations on
+disconnect or supersession. Port-supplied Chet instance identity is not a
+public tool argument.
 
 ### 8.12 Ledger Maintenance
 

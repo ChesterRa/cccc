@@ -1,6 +1,34 @@
 use super::TerminalStateMirror;
 use retach::screen::Screen;
 
+#[test]
+fn collaboration_screen_and_displayed_output_exclude_concealed_text() {
+    let mut mirror = TerminalStateMirror::new(24, 2);
+    let mut previous = Vec::new();
+    let (_, first, _) =
+        mirror.process_displayed(b"shown \x1b[8mconcealed\x1b[28m again", &mut previous);
+    assert!(first.contains("shown           again"));
+    assert!(!first.contains("concealed"));
+    let screen = mirror.visible_screen().expect("visible screen");
+    assert!(!screen.rows.iter().any(|row| row.contains("concealed")));
+    let (_, scrolled, _) = mirror.process_displayed(b"\r\nnext\r\nafter", &mut previous);
+    assert!(scrolled.contains("again"));
+    assert!(!scrolled.contains("concealed"));
+}
+
+#[test]
+fn collaboration_keeps_rows_from_one_dense_output_burst() {
+    let mut mirror = TerminalStateMirror::new(20, 10);
+    let text: String = (0..900).map(|line| format!("row{line:03}\r\n")).collect();
+    let (_, displayed, gap) = mirror.process_displayed(text.as_bytes(), &mut Vec::new());
+    assert!(!gap);
+    assert!(
+        displayed
+            .lines()
+            .eq((0..900).map(|line| format!("row{line:03}")))
+    );
+}
+
 fn visible_text(screen: &Screen) -> String {
     screen
         .visible_rows()

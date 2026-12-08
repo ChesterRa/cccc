@@ -484,6 +484,7 @@ export function GroupWorkArea({
                         compact={!expanded}
                         navigation={inPage && !expanded && isSmallScreen ? pager : undefined}
                         onExpand={visible ? () => onInspectActor(GROUP_TERMINAL_TAB) : NOOP}
+                        members={actors}
                       />
                     </ErrorBoundary>
                   </RuntimeInspectorModal>

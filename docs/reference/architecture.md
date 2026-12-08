@@ -392,6 +392,7 @@ Agents always see this compact core:
 - Messaging and files: `cccc_inbox_read`, `cccc_message_history`, `cccc_message_send`, `cccc_message_reply`, `cccc_message_deliver`, `cccc_reply_request_cancel`, `cccc_file`, `cccc_file_send`
 - Coordination and state: `cccc_context_get`, `cccc_coordination`, `cccc_task`, `cccc_backlog`, `cccc_agent_state`
 - Connected instances: `cccc_connect`
+- Shared Group terminal, for local members and Chet (Web Model agents do not get it): `cccc_group_terminal`, which refuses every call until the user invites that agent from the Group terminal pane
 
 Native sessions also get `cccc_session` to list, message and group other sessions.
 

@@ -680,6 +680,7 @@ fn unscoped_fallback_includes_the_connect_directory() {
         "cccc_coordination",
         "cccc_file",
         "cccc_file_send",
+        "cccc_group_terminal",
         "cccc_help",
         "cccc_inbox_read",
         "cccc_message_history",

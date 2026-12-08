@@ -3105,6 +3105,92 @@
     }
   },
   {
+    "name": "cccc_group_terminal",
+    "description": "Work in a Group's terminal together with the user, only after the user invites you from the terminal pane. It is the user's own login shell in that Group's workspace; the user may type at any time. read returns the visible screen, a version and what CCCC knows about the input line and foreground program, plus displayed output since cursor. Right after input from anyone else, read waits briefly before giving a version and may give none; output_after_input false means the screen may not yet show that input. run sends one line plus Enter in one piece; keys sends named keys or text. Each write needs the version from your latest read and a new request_id. CCCC never confirms that the input line is empty: decide from the screen, and ask when unsure. A not_written result says why; act on that reason, such as reading again, waiting, or asking the user in chat. lock asks the user to let only you type for one step; start only after read shows the lock is yours, and release it when done. If a write returns no result, call receipt with the same request_id. After uncertain, read the screen first and never resend automatically. Use it only for work the user asked for in this terminal.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "group_id": {
+          "type": "string",
+          "description": "The Group whose terminal the user invited you to."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "read",
+            "run",
+            "keys",
+            "lock",
+            "release",
+            "receipt"
+          ],
+          "description": "read, run, keys, lock, release or receipt."
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "From your previous read; output after it is returned."
+        },
+        "yield_time_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30000,
+          "default": 0,
+          "description": "With cursor, wait up to this long for new output (0–30000, default 0)."
+        },
+        "max_output_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200000,
+          "default": 20000,
+          "description": "Cap on returned output (default 20000)."
+        },
+        "command": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "For run: one line without control characters; Enter is added."
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "For keys: text without control characters, or the key names Enter, Tab, Esc, Up, Down, Left, Right, Backspace, C-c, C-d, C-l."
+        },
+        "version": {
+          "type": "string",
+          "description": "For run and keys: the version your latest read returned."
+        },
+        "request_id": {
+          "type": "string",
+          "description": "For run and keys: a new unique id for each write. For receipt: the id to look up."
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "For lock: why only you should type for this step; shown to the user (up to 200 characters)."
+        },
+        "minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 5,
+          "description": "For lock: how long, 1–10 (default 5)."
+        }
+      },
+      "required": [
+        "group_id",
+        "action"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "cccc_debug",
     "description": "Developer diagnostics: action=snapshot|tail_logs.",
     "annotations": {

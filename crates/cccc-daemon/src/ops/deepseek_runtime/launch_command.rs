@@ -38,8 +38,15 @@ pub(super) fn prepare(
     let cccc = cccc_executable
         .and_then(Path::to_str)
         .ok_or_else(|| io::Error::other("CCCC executable not available for DeepSeek MCP"))?;
-    let context = ["CCCC_HOME", "CCCC_GROUP_ID", "CCCC_ACTOR_ID"]
-        .map(|key| json!({"name":key, "value":env[key]}));
+    let context: Vec<_> = [
+        "CCCC_HOME",
+        "CCCC_GROUP_ID",
+        "CCCC_ACTOR_ID",
+        cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV,
+    ]
+    .into_iter()
+    .filter_map(|key| env.get(key).map(|value| json!({"name":key, "value":value})))
+    .collect();
     let mcp = json!({"name":"cccc", "command": cccc, "args":["mcp"], "env":context});
 
     // The new harness has a different persistence format. Each member starts the CLI

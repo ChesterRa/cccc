@@ -3,6 +3,7 @@ use crate::output::{HistoryPage, OutputBuffer};
 use crate::terminal_program_status::TerminalProgramObservation;
 use crate::terminal_snapshot::TerminalStateMirror;
 use crate::transcript_archive::{HistoryConfig, TranscriptArchive};
+use cccc_contracts::group_terminal::GroupTerminalScreen;
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::watch;
@@ -16,8 +17,21 @@ struct SessionHistoryState {
     archive_writable: bool,
     accepting_output: bool,
     terminal: TerminalStateMirror,
+    displayed: Option<DisplayedOutput>,
     last_output: Option<(Instant, SystemTime)>,
     startup_mirror_warning: bool,
+}
+
+struct DisplayedOutput {
+    text: OutputBuffer,
+    previous_rows: Vec<String>,
+    last_gap: u64,
+}
+
+pub(crate) struct GroupTerminalOutput {
+    pub(crate) screen: Option<GroupTerminalScreen>,
+    pub(crate) page: HistoryPage,
+    pub(crate) last_output_at: Option<Instant>,
 }
 
 /// When a live terminal session's process last wrote output. This is an
@@ -43,6 +57,57 @@ pub(crate) struct HistoryPush {
 }
 
 impl SessionHistory {
+    pub(crate) fn enable_displayed_output(&self) -> Result<(), RuntimeError> {
+        self.state
+            .lock()
+            .map_err(|_| RuntimeError::Poisoned)?
+            .displayed = Some(DisplayedOutput {
+            text: OutputBuffer::with_capacity_at(256 * 1024, 0),
+            previous_rows: Vec::new(),
+            last_gap: 0,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn displayed_cursor(&self) -> Result<u64, RuntimeError> {
+        let state = self.state.lock().map_err(|_| RuntimeError::Poisoned)?;
+        Ok(state
+            .displayed
+            .as_ref()
+            .map_or(0, |output| output.text.end_cursor()))
+    }
+
+    pub(crate) fn group_terminal_output(
+        &self,
+        after: u64,
+        limit: usize,
+    ) -> Result<GroupTerminalOutput, RuntimeError> {
+        let state = self.state.lock().map_err(|_| RuntimeError::Poisoned)?;
+        let displayed = state
+            .displayed
+            .as_ref()
+            .ok_or(RuntimeError::GroupTerminalChanged)?;
+        let mut page = displayed.text.page_since(after, limit);
+        page.cursor_expired |= after < displayed.last_gap;
+        Ok(GroupTerminalOutput {
+            screen: state.terminal.visible_screen(),
+            page,
+            last_output_at: state.last_output.map(|(at, _)| at),
+        })
+    }
+
+    pub(crate) fn output_changes(&self) -> watch::Receiver<OutputState> {
+        self.changes.subscribe()
+    }
+
+    pub(crate) fn group_terminal_input_modes(&self) -> Result<(bool, bool), RuntimeError> {
+        let state = self.state.lock().map_err(|_| RuntimeError::Poisoned)?;
+        Ok((
+            state.output.bracketed_paste_enabled(),
+            state.terminal.application_cursor_keys(),
+        ))
+    }
+
     #[cfg(test)]
     pub(crate) fn new(config: Option<HistoryConfig>) -> Result<Self, RuntimeError> {
         Self::new_at(config, 0)
@@ -93,6 +158,7 @@ impl SessionHistory {
                 archive_writable,
                 accepting_output: true,
                 terminal: TerminalStateMirror::new(cols, rows),
+                displayed: None,
                 last_output: None,
                 startup_mirror_warning: false,
             })),
@@ -130,7 +196,27 @@ impl SessionHistory {
         if !data.is_empty() {
             state.last_output = Some((Instant::now(), SystemTime::now()));
         }
-        let responses = state.terminal.process(data);
+        let responses = {
+            let SessionHistoryState {
+                terminal,
+                displayed,
+                ..
+            } = &mut *state;
+            if let Some(displayed) = displayed {
+                let (responses, text, gap) =
+                    terminal.process_displayed(data, &mut displayed.previous_rows);
+                if !text.is_empty() || gap {
+                    displayed.text.push(text.as_bytes());
+                    displayed.text.push(b"\n");
+                }
+                if gap {
+                    displayed.last_gap = displayed.text.end_cursor();
+                }
+                responses
+            } else {
+                terminal.process(data)
+            }
+        };
         state.output.push(data);
         let end_cursor = state.output.end_cursor();
         let result = if state.archive_writable {

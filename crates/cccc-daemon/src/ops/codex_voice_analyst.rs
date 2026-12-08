@@ -422,10 +422,11 @@ fn acp_mcp_server(
     })
 }
 
-fn add_voice_mcp_origin(
+fn add_mcp_session_identity(
     server: &mut Value,
     environment: &BTreeMap<String, String>,
     purpose: SessionPurpose,
+    generation: &str,
 ) {
     if purpose == SessionPurpose::VoiceSecretary
         && let Some(path) = environment.get("CCCC_SECRETARY_TASK_TOKEN_FILE")
@@ -434,12 +435,24 @@ fn add_voice_mcp_origin(
         env.push(serde_json::json!({"name":"CCCC_SECRETARY_TASK_TOKEN_FILE","value":path}));
     }
     if purpose == SessionPurpose::VoiceAnalyst
-        && let Some(origin) = environment.get(cccc_core::voice_notifications::ORIGIN_ENV)
         && let Some(env) = server["env"].as_array_mut()
     {
-        env.push(
-            serde_json::json!({"name":cccc_core::voice_notifications::ORIGIN_ENV,"value":origin}),
-        );
+        for name in [
+            cccc_core::voice_notifications::ORIGIN_ENV,
+            cccc_contracts::group_terminal::CHET_INSTANCE_ENV,
+        ] {
+            if let Some(value) = environment.get(name) {
+                env.push(serde_json::json!({"name":name,"value":value}));
+            }
+        }
+    }
+    if purpose == SessionPurpose::Actor
+        && let Some(env) = server["env"].as_array_mut()
+    {
+        env.push(serde_json::json!({
+            "name":cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV,
+            "value":generation
+        }));
     }
 }
 

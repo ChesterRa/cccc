@@ -4,6 +4,12 @@ const api = vi.hoisted(() => ({
   fetchGroupTerminalStatus: vi.fn(),
   startGroupTerminal: vi.fn(),
   stopGroupTerminal: vi.fn(),
+  inviteToGroupTerminal: vi.fn(),
+  endGroupTerminalCollab: vi.fn(),
+  pauseGroupTerminalAgent: vi.fn(),
+  decideGroupTerminalLock: vi.fn(),
+  unlockGroupTerminal: vi.fn(),
+  clearGroupTerminalPaste: vi.fn(),
 }));
 vi.mock("../../services/api/groupTerminal", () => api);
 
@@ -121,4 +127,133 @@ it("keeps a brought command per Group until it is pasted or discarded", () => {
   expect(useGroupTerminalStore.getState().byGroup.g2).toBeUndefined();
   useGroupTerminalStore.getState().discardPrepared("g1");
   expect(entry()?.prepared).toBeNull();
+});
+
+const collab = (rev: number, patch: Record<string, unknown> = {}) => ({
+  rev,
+  invited: { kind: "member", actor_id: "peer" },
+  paused: false,
+  lock: null,
+  interrupted_paste_id: null,
+  recent_writes: [],
+  ...patch,
+});
+const withCollab = (generation: string, collaboration: unknown) => ({
+  ok: true,
+  result: { group_id: "g1", running: true, generation, collaboration },
+});
+const write = (at_ms: number, text: string) => ({ at_ms, action: "run", text, result: "written" });
+
+it("keeps the newer collaboration state when an older revision arrives later", async () => {
+  api.fetchGroupTerminalStatus.mockResolvedValue(withCollab("gen-1", collab(3)));
+  await useGroupTerminalStore.getState().refresh("g1");
+  const { applyCollaboration } = useGroupTerminalStore.getState();
+  applyCollaboration("g1", "gen-1", collab(5, { paused: true }));
+  applyCollaboration("g1", "gen-1", collab(4, { paused: false }));
+  expect(entry()?.collaboration).toMatchObject({ rev: 5, paused: true });
+  // Another terminal's state never applies, whatever its revision.
+  applyCollaboration("g1", "gen-0", collab(9, { paused: false }));
+  expect(entry()?.collaboration).toMatchObject({ rev: 5, paused: true });
+});
+
+it("drops the collaboration state of a terminal that was closed or reopened", async () => {
+  api.fetchGroupTerminalStatus.mockResolvedValueOnce(withCollab("gen-1", collab(7)));
+  await useGroupTerminalStore.getState().refresh("g1");
+  api.fetchGroupTerminalStatus.mockResolvedValueOnce(running("gen-2"));
+  await useGroupTerminalStore.getState().refresh("g1");
+  expect(entry()).toMatchObject({ generation: "gen-2", collaboration: null });
+  // The new terminal starts its revisions again.
+  useGroupTerminalStore.getState().applyCollaboration("g1", "gen-2", collab(0));
+  expect(entry()?.collaboration?.rev).toBe(0);
+});
+
+it("marks an input as new only when it arrives after the first state the page read", async () => {
+  api.fetchGroupTerminalStatus.mockResolvedValue(
+    withCollab("gen-1", collab(1, { recent_writes: [write(10, "ls")] })),
+  );
+  await useGroupTerminalStore.getState().refresh("g1");
+  expect(entry()?.inputSeenAt).toBe(0);
+  const { applyCollaboration } = useGroupTerminalStore.getState();
+  applyCollaboration("g1", "gen-1", collab(2, { recent_writes: [write(10, "ls")], paused: true }));
+  expect(entry()?.inputSeenAt).toBe(0);
+  applyCollaboration(
+    "g1",
+    "gen-1",
+    collab(3, { recent_writes: [write(20, "pwd"), write(10, "ls")] }),
+  );
+  expect(entry()?.inputSeenAt).toBeGreaterThan(0);
+});
+
+it("sends each collaboration change for the terminal shown and applies the answer", async () => {
+  api.fetchGroupTerminalStatus.mockResolvedValue(withCollab("gen-1", collab(1, { invited: null })));
+  await useGroupTerminalStore.getState().refresh("g1");
+  api.inviteToGroupTerminal.mockResolvedValue(withCollab("gen-1", collab(2)));
+  await useGroupTerminalStore.getState().invite("g1", { kind: "member", actor_id: "peer" });
+  expect(api.inviteToGroupTerminal).toHaveBeenCalledWith("g1", "gen-1", {
+    kind: "member",
+    actor_id: "peer",
+  });
+  expect(entry()).toMatchObject({ collaborating: false, collaborationFailure: null });
+  expect(entry()?.collaboration?.invited).toEqual({ kind: "member", actor_id: "peer" });
+
+  api.decideGroupTerminalLock.mockResolvedValue(withCollab("gen-1", collab(3)));
+  await useGroupTerminalStore.getState().decideLock("g1", "req-1", true);
+  expect(api.decideGroupTerminalLock).toHaveBeenCalledWith("g1", "gen-1", "req-1", true);
+  api.clearGroupTerminalPaste.mockResolvedValue(withCollab("gen-1", collab(4)));
+  await useGroupTerminalStore.getState().clearPaste("g1", "41");
+  expect(api.clearGroupTerminalPaste).toHaveBeenCalledWith("g1", "gen-1", "41");
+});
+
+it("never lets a late collaboration answer bring back an older terminal", async () => {
+  api.fetchGroupTerminalStatus.mockResolvedValue(withCollab("gen-1", collab(1)));
+  await useGroupTerminalStore.getState().refresh("g1");
+  const late = deferred<ReturnType<typeof withCollab>>();
+  api.pauseGroupTerminalAgent.mockReturnValue(late.promise);
+  const pausing = useGroupTerminalStore.getState().setAgentPaused("g1", true);
+  // The terminal is closed and opened again before the pause answers.
+  const reopened = withCollab("gen-2", collab(0, { invited: null }));
+  api.startGroupTerminal.mockResolvedValue(reopened);
+  api.fetchGroupTerminalStatus.mockResolvedValue(reopened);
+  await useGroupTerminalStore.getState().start("g1");
+  late.resolve(withCollab("gen-1", collab(2, { paused: true })));
+  await pausing;
+  await Promise.resolve();
+  expect(entry()).toMatchObject({ generation: "gen-2", collaborating: false });
+  expect(entry()?.collaboration).toMatchObject({ rev: 0, invited: null, paused: false });
+});
+
+it("never shows an older terminal's failed change on the terminal opened meanwhile", async () => {
+  api.fetchGroupTerminalStatus.mockResolvedValue(withCollab("gen-1", collab(1)));
+  await useGroupTerminalStore.getState().refresh("g1");
+  const late = deferred<{ ok: false; error: { code: string; message: string } }>();
+  api.endGroupTerminalCollab.mockReturnValue(late.promise);
+  const ending = useGroupTerminalStore.getState().endCollab("g1");
+  const reopened = withCollab("gen-2", collab(0, { invited: null }));
+  api.startGroupTerminal.mockResolvedValue(reopened);
+  api.fetchGroupTerminalStatus.mockResolvedValue(reopened);
+  await useGroupTerminalStore.getState().start("g1");
+  late.resolve({ ok: false, error: { code: "group_terminal_closed", message: "Closed." } });
+  await ending;
+  expect(entry()).toMatchObject({
+    generation: "gen-2",
+    collaborating: false,
+    collaborationFailure: null,
+  });
+});
+
+it("shows why a collaboration change failed and rereads a terminal that changed", async () => {
+  api.fetchGroupTerminalStatus.mockResolvedValue(withCollab("gen-1", collab(1)));
+  await useGroupTerminalStore.getState().refresh("g1");
+  api.pauseGroupTerminalAgent.mockResolvedValue({
+    ok: false,
+    error: { code: "group_terminal_changed", message: "The terminal changed." },
+  });
+  await useGroupTerminalStore.getState().setAgentPaused("g1", true);
+  expect(entry()).toMatchObject({
+    collaborating: false,
+    collaborationFailure: { code: "group_terminal_changed", message: "The terminal changed." },
+  });
+  expect(api.fetchGroupTerminalStatus).toHaveBeenCalledTimes(2);
+  useGroupTerminalStore.getState().dismissCollaborationFailure("g1");
+  expect(entry()?.collaborationFailure).toBeNull();
 });

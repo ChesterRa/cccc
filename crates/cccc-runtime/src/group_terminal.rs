@@ -2,11 +2,24 @@
 
 use std::path::PathBuf;
 
-use cccc_contracts::{RunnerKind, group_terminal::GroupTerminalStatus};
+use cccc_contracts::{
+    RunnerKind,
+    group_terminal::{GroupTerminalCollaborationStatus, GroupTerminalInvitee, GroupTerminalStatus},
+};
 
 use crate::registry::with_session;
 use crate::session::{PtyEnvironment, Session};
 use crate::{LaunchSpec, RuntimeError, TerminalAttachMode, TerminalAttachment, manager};
+
+mod agent;
+mod collaboration;
+mod input;
+pub use agent::{
+    GroupTerminalInput, GroupTerminalRead, read, receipt, release_lock, request_lock, write,
+};
+pub(crate) use collaboration::Collaboration;
+pub use collaboration::{GroupTerminalAgent, GroupTerminalControl};
+pub(crate) use input::{InputObservation, terminal_report};
 
 pub const SCOPE: &str = "group-terminal";
 
@@ -80,23 +93,133 @@ fn shell_command() -> Result<Vec<String>, RuntimeError> {
 }
 
 pub fn status(group_id: &str) -> Result<GroupTerminalStatus, RuntimeError> {
-    let generation = with_session(SCOPE, group_id, |session| {
-        if session.status().running {
-            Ok(session.group_terminal_generation().map(str::to_owned))
-        } else {
-            Ok(None)
+    let active = with_session(SCOPE, group_id, |session| {
+        if session.status().running
+            && let Some(generation) = session.group_terminal_generation()
+            && let Some(collaboration) = session.group_terminal_collaboration()
+        {
+            return Ok(Some(running(group_id, generation, collaboration.status()?)));
         }
+        Ok(None)
     });
-    let generation = match generation {
-        Ok(generation) => generation,
-        Err(RuntimeError::NotFound(..)) => None,
-        Err(error) => return Err(error),
-    };
-    Ok(GroupTerminalStatus {
+    match active {
+        Ok(Some(status)) => Ok(status),
+        Ok(None) | Err(RuntimeError::NotFound(..)) => Ok(GroupTerminalStatus {
+            group_id: group_id.into(),
+            running: false,
+            generation: None,
+            collaboration: None,
+        }),
+        Err(error) => Err(error),
+    }
+}
+
+fn running(
+    group_id: &str,
+    generation: &str,
+    collaboration: GroupTerminalCollaborationStatus,
+) -> GroupTerminalStatus {
+    GroupTerminalStatus {
         group_id: group_id.into(),
-        running: generation.is_some(),
-        generation,
+        running: true,
+        generation: Some(generation.into()),
+        collaboration: Some(collaboration),
+    }
+}
+
+pub fn control(
+    group_id: &str,
+    generation: &str,
+    control: GroupTerminalControl,
+) -> Result<GroupTerminalStatus, RuntimeError> {
+    with_generation(group_id, generation, |session| {
+        let cursor = session.history_handle().displayed_cursor()?;
+        let collaboration = session
+            .group_terminal_collaboration()
+            .ok_or(RuntimeError::GroupTerminalChanged)?;
+        Ok(running(
+            group_id,
+            generation,
+            collaboration.control(control, cursor)?,
+        ))
     })
+}
+
+pub fn revoke_agent(agent: &GroupTerminalAgent) {
+    let Ok(registry) = crate::registry::sessions().read() else {
+        return;
+    };
+    let sessions: Vec<_> = registry
+        .iter()
+        .filter(|((scope, _), _)| scope == SCOPE)
+        .map(|(_, session)| session.clone())
+        .collect();
+    drop(registry);
+    for session in sessions {
+        if let Ok(session) = session.lock()
+            && let Some(collaboration) = session.group_terminal_collaboration()
+        {
+            collaboration.revoke(agent);
+        }
+    }
+}
+
+pub fn current_agent(group_id: &str) -> Option<GroupTerminalAgent> {
+    with_session(SCOPE, group_id, |session| {
+        let Some(collaboration) = session.group_terminal_collaboration() else {
+            return Ok(None);
+        };
+        Ok(collaboration.state()?.invited.clone())
+    })
+    .ok()
+    .flatten()
+}
+
+pub fn revoke_member(group_id: &str, actor_id: &str) {
+    let _ = with_session(SCOPE, group_id, |session| {
+        if let Some(collaboration) = session.group_terminal_collaboration() {
+            collaboration.revoke_if(|agent| {
+                matches!(&agent.invitee,
+                    GroupTerminalInvitee::Member { actor_id: invited } if invited == actor_id
+                )
+            });
+        }
+        Ok(())
+    });
+}
+
+pub fn revoke_invitation(group_id: &str, agent: &GroupTerminalAgent) {
+    let _ = with_session(SCOPE, group_id, |session| {
+        if let Some(collaboration) = session.group_terminal_collaboration() {
+            collaboration.revoke(agent);
+        }
+        Ok(())
+    });
+}
+
+pub fn invited_groups(agent: &GroupTerminalAgent) -> Vec<String> {
+    let Ok(registry) = crate::registry::sessions().read() else {
+        return Vec::new();
+    };
+    let sessions: Vec<_> = registry
+        .iter()
+        .filter(|((scope, _), _)| scope == SCOPE)
+        .map(|((_, group), session)| (group.clone(), session.clone()))
+        .collect();
+    drop(registry);
+    let mut invited: Vec<_> = sessions
+        .into_iter()
+        .filter_map(|(group, session)| {
+            let mut session = session.lock().ok()?;
+            if !session.status().running {
+                return None;
+            }
+            let state = session.group_terminal_collaboration()?.state().ok()?;
+            (!state.closed && state.invited.as_ref() == Some(agent)).then_some(group)
+        })
+        .collect();
+    invited.sort_unstable();
+    invited
 }
 
 pub fn stop(group_id: &str, generation: &str) -> Result<GroupTerminalStatus, RuntimeError> {
@@ -137,6 +260,20 @@ pub fn attachment_writable(
 ) -> Result<bool, RuntimeError> {
     with_generation(group_id, generation, |session| {
         session.attachment_writable(attachment_id)
+    })
+}
+
+pub fn attachment_status(
+    group_id: &str,
+    generation: &str,
+    attachment_id: u64,
+) -> Result<(bool, GroupTerminalCollaborationStatus), RuntimeError> {
+    with_generation(group_id, generation, |session| {
+        let writable = session.attachment_writable(attachment_id)?;
+        let collaboration = session
+            .group_terminal_collaboration()
+            .ok_or(RuntimeError::GroupTerminalChanged)?;
+        Ok((writable, collaboration.status()?))
     })
 }
 
@@ -194,6 +331,207 @@ mod tests {
             .await
             .expect("fixture output marker");
         });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn collaboration_uses_the_same_pty_and_invalidates_reads_after_user_input() {
+        use cccc_contracts::group_terminal::{GroupTerminalRejection, GroupTerminalWriteResult};
+
+        struct Fixture;
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = stop("g_terminal_collaboration", "fixture");
+            }
+        }
+
+        let _guard = test_guard();
+        let workspace = tempfile::tempdir().expect("workspace");
+        let group = "g_terminal_collaboration";
+        let mut launch = spec(&workspace, SCOPE, group, "");
+        launch.runner = RunnerKind::Pty;
+        launch.command = vec![
+            "/bin/bash".into(),
+            "--noprofile".into(),
+            "--norc".into(),
+            "-i".into(),
+        ];
+        manager::start_inner_environment(
+            launch,
+            None,
+            PtyEnvironment::GroupTerminal {
+                home: workspace.path().into(),
+                generation: "fixture".into(),
+            },
+            None,
+        )
+        .expect("start Bash");
+        let _fixture = Fixture;
+        let mut terminal = attach(
+            group,
+            "fixture",
+            TerminalAttachMode::Control,
+            false,
+            None,
+            false,
+            None,
+        )
+        .expect("human attachment");
+        let human = terminal.input();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("output runtime");
+        let initial = terminal.take_replay().data;
+        assert!(
+            human
+                .write(b"printf 'TTY_%s\\n' 'READY'\r")
+                .expect("start test prompt")
+        );
+        wait_for_output(&runtime, &mut terminal, initial, b"TTY_READY");
+        let agent = GroupTerminalAgent {
+            invitee: GroupTerminalInvitee::Member {
+                actor_id: "fixture-agent".into(),
+            },
+            instance: "agent-launch".into(),
+        };
+        let read_as = |token: &str| read(group, &agent, None, Duration::ZERO, 4096, token.into());
+        let run_as = |command: &str, token: &str, id: &str| {
+            write(
+                group,
+                &agent,
+                GroupTerminalInput::Run(command.into()),
+                token.into(),
+                id.into(),
+            )
+            .expect("write result")
+        };
+        assert!(matches!(
+            read_as("private"),
+            Err(RuntimeError::GroupTerminalNotInvited)
+        ));
+        control(
+            group,
+            "fixture",
+            GroupTerminalControl::Invite(agent.clone()),
+        )
+        .expect("invite");
+        let state = serde_json::to_value(read_as("first").expect("first read"))
+            .expect("encode initial screen");
+        assert_eq!(state["version"], "first");
+        assert_eq!(state["foreground"], "shell");
+
+        assert!(human.write(b"unfinished").expect("type a partial line"));
+        let stale = run_as("false", "first", "stale");
+        assert_eq!(stale.reason, Some(GroupTerminalRejection::InputChanged));
+        let state = serde_json::to_value(read_as("second").expect("read partial line"))
+            .expect("encode partial line");
+        assert_eq!(state["input_line"], "typed");
+        let busy = run_as("false", "second", "busy");
+        assert_eq!(busy.reason, Some(GroupTerminalRejection::InputPending));
+        assert_eq!(
+            receipt(group, &agent, "busy").expect("refusal receipt"),
+            Some(busy)
+        );
+        assert!(human.write(b"\x03").expect("clear the user's own line"));
+        let state = serde_json::to_value(read_as("third").expect("read again"))
+            .expect("encode cleared line");
+        assert_eq!(state["input_line"], "unknown");
+        assert_eq!(state["version"], "third");
+
+        let command = r#"printf '%s%s\n' 'agent-' 'output'"#;
+        let sent = run_as(command, "third", "single-write");
+        assert_eq!(sent.result, GroupTerminalWriteResult::Written);
+        let gate = with_session(SCOPE, group, |session| Ok(session.input_gate()))
+            .expect("fixture input gate");
+        let input_in_progress = gate.lock().expect("hold the input gate");
+        assert_eq!(run_as(command, "third", "single-write"), sent);
+        drop(input_in_progress);
+        assert_eq!(
+            run_as("false", "third", "single-write").reason,
+            Some(GroupTerminalRejection::RequestIdReused)
+        );
+        wait_for_output(&runtime, &mut terminal, Vec::new(), b"agent-output");
+        let state = serde_json::to_value(read_as("fourth").expect("agent sees its output"))
+            .expect("encode agent output");
+        assert!(
+            state["screen"]["rows"]
+                .as_array()
+                .expect("screen rows")
+                .iter()
+                .any(|line| line == "agent-output")
+        );
+        assert_eq!(
+            status(group)
+                .expect("terminal status")
+                .collaboration
+                .expect("live collaboration")
+                .recent_writes
+                .len(),
+            1
+        );
+
+        let lock = request_lock(group, &agent, "step".into(), "one step".into(), 1)
+            .expect("request exclusive step")
+            .expect("pending exclusive step");
+        assert!(!lock.held);
+        let decision = GroupTerminalControl::DecideLock {
+            request_id: "step".into(),
+            approve: true,
+        };
+        control(group, "fixture", decision).expect("approve lock");
+        assert!(
+            !human
+                .write(b"blocked")
+                .expect("gate respects exclusive step")
+        );
+        assert!(
+            attachment_writable(group, "fixture", terminal.attachment_id())
+                .expect("attachment status")
+        );
+        control(group, "fixture", GroupTerminalControl::Pause(true)).expect("pause");
+        let held = gate.lock().expect("hold the input gate while paused");
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let refused = run_as("false", "fourth", "while-paused");
+                let read = serde_json::to_value(read_as("paused").expect("paused read"))
+                    .expect("encode paused screen");
+                done.send((refused, read)).expect("return paused outcomes");
+            });
+            let (refused, read) = result
+                .recv_timeout(Duration::from_secs(1))
+                .expect("paused calls should finish while the writer holds the gate");
+            assert_eq!(refused.reason, Some(GroupTerminalRejection::Paused));
+            assert_eq!(
+                receipt(group, &agent, "while-paused").expect("paused receipt"),
+                Some(refused)
+            );
+            assert!(read["version"].is_null());
+        });
+        drop(held);
+        assert!(
+            human
+                .write(b"visible again")
+                .expect("pause releases exclusive step")
+        );
+        assert_eq!(
+            receipt(group, &agent, "single-write").expect("original receipt"),
+            Some(sent)
+        );
+        revoke_member(group, "fixture-agent");
+        assert!(matches!(
+            read_as("ended"),
+            Err(RuntimeError::GroupTerminalNotInvited)
+        ));
+        assert!(
+            status(group)
+                .expect("terminal status after revocation")
+                .collaboration
+                .expect("status of opened terminal")
+                .invited
+                .is_none()
+        );
     }
 
     #[cfg(target_os = "linux")]

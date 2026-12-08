@@ -33,6 +33,8 @@ type Props = {
   takeoverOnAttach?: boolean;
   onStatusChange?: () => void;
   transformInputRef?: { current: ((data: string) => string) | null };
+  /** A Group terminal's collaboration state, as the connection's checks report it. */
+  onCollaboration?: (collaboration: Record<string, unknown>) => void;
   /** Replaces the default footer. */
   renderFooter?: (controls: NativeTerminalControls) => ReactNode;
 };
@@ -51,6 +53,7 @@ export function NativeSessionTerminal({
   takeoverOnAttach = true,
   onStatusChange,
   transformInputRef,
+  onCollaboration,
   renderFooter,
 }: Props) {
   const { t } = useTranslation("modals");
@@ -186,6 +189,7 @@ export function NativeSessionTerminal({
     takeoverOnAttach,
     onStatusChange,
     transformInputRef,
+    onCollaboration,
   });
 
   useEffect(() => {

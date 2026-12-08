@@ -76,6 +76,29 @@ where
             )
             .await;
         }
+        if request.op == cccc_contracts::group_terminal::CHET_LEASE_OP {
+            let mut shutdown = shutdown.subscribe();
+            let lease = match crate::ops::group_terminal::ChetLease::register(&home, &request) {
+                Ok(lease) => lease,
+                Err(error) => {
+                    write_response(stream.get_mut(), &crate::dispatch::response(Err(error)))
+                        .await?;
+                    return Ok(());
+                }
+            };
+            write_response(
+                stream.get_mut(),
+                &DaemonResponse::success(Default::default()),
+            )
+            .await?;
+            let mut byte = [0];
+            tokio::select! {
+                _ = stream.read(&mut byte) => {},
+                _ = shutdown.changed() => {},
+            }
+            drop(lease);
+            return Ok(());
+        }
         if matches!(
             request.op.as_str(),
             "term_attach"

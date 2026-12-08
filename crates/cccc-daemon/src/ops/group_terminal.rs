@@ -1,11 +1,17 @@
 use cccc_contracts::DaemonRequest;
 use cccc_core::{GroupDoc, GroupStore, HomeLayout, workspace};
+use cccc_runtime::group_terminal::GroupTerminalControl;
 use cccc_runtime::{RuntimeError, TerminalAttachMode, TerminalAttachment, group_terminal};
 use serde_json::json;
 
 use crate::dispatch::{OpError, OpResult, bool_arg, object, required_arg, string_arg};
 
 use super::operation::{Operation, Policy};
+
+mod agent;
+mod chet;
+pub(crate) use agent::refresh_invitation;
+pub(crate) use chet::ChetLease;
 
 pub(crate) const START_BUSY: &str = "runtime_start_busy";
 
@@ -18,17 +24,25 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
             Operation::new(Policy::ResourceOwned, attachment_status)
         }
         "group_terminal_resize" => Operation::new(Policy::ResourceOwned, resize),
+        "group_terminal_invite" => Operation::new(Policy::Write, agent::invite),
+        "group_terminal_agent" => Operation::new(Policy::ResourceOwned, agent::execute),
+        "group_terminal_end_collab"
+        | "group_terminal_pause"
+        | "group_terminal_lock_decide"
+        | "group_terminal_unlock"
+        | "group_terminal_paste_clear" => Operation::new(Policy::ResourceOwned, control),
         _ => return None,
     })
 }
 
-fn group(home: &HomeLayout, request: &DaemonRequest) -> Result<GroupDoc, OpError> {
+fn require_user(request: &DaemonRequest) -> Result<(), OpError> {
     if request.args.get("by").and_then(serde_json::Value::as_str) != Some("user")
         || [
             "_cccc_native_binding",
             "_cccc_native_source_binding",
             "_cccc_web_binding",
             cccc_core::voice_notifications::ORIGIN_ARG,
+            cccc_contracts::group_terminal::CHET_INSTANCE_ARG,
         ]
         .iter()
         .any(|key| request.args.contains_key(*key))
@@ -38,6 +52,11 @@ fn group(home: &HomeLayout, request: &DaemonRequest) -> Result<GroupDoc, OpError
             "The Group terminal requires the instance user's authority.",
         ));
     }
+    Ok(())
+}
+
+fn group(home: &HomeLayout, request: &DaemonRequest) -> Result<GroupDoc, OpError> {
+    require_user(request)?;
     let group_id = required_arg(request, "group_id")?;
     GroupStore::new(home.clone())
         .map_err(OpError::io)?
@@ -47,8 +66,39 @@ fn group(home: &HomeLayout, request: &DaemonRequest) -> Result<GroupDoc, OpError
 
 fn status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = group(home, request)?;
+    agent::refresh_invitation(home, &group);
     let status = group_terminal::status(&group.group_id).map_err(runtime_error)?;
     object(json!(status))
+}
+
+fn control(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let group = group(home, request)?;
+    refresh_invitation(home, &group);
+    let generation = required_arg(request, "generation")?;
+    let action = match request.op.as_str() {
+        "group_terminal_end_collab" => GroupTerminalControl::End,
+        "group_terminal_pause" => GroupTerminalControl::Pause(required_bool(request, "paused")?),
+        "group_terminal_lock_decide" => GroupTerminalControl::DecideLock {
+            request_id: required_arg(request, "request_id")?,
+            approve: required_bool(request, "approve")?,
+        },
+        "group_terminal_unlock" => GroupTerminalControl::Unlock,
+        "group_terminal_paste_clear" => {
+            GroupTerminalControl::ClearInterruptedPaste(required_arg(request, "paste_id")?)
+        }
+        _ => unreachable!("only Group terminal control operations use this handler"),
+    };
+    let status =
+        group_terminal::control(&group.group_id, &generation, action).map_err(runtime_error)?;
+    object(json!(status))
+}
+
+fn required_bool(request: &DaemonRequest, key: &str) -> Result<bool, OpError> {
+    request
+        .args
+        .get(key)
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| OpError::new("invalid_args", format!("{key} must be a boolean")))
 }
 
 fn start(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
@@ -139,11 +189,13 @@ fn attachment_id(request: &DaemonRequest) -> Result<u64, OpError> {
 
 fn attachment_status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = group(home, request)?;
+    agent::refresh_invitation(home, &group);
     let generation = required_arg(request, "generation")?;
     let id = attachment_id(request)?;
-    let writable = group_terminal::attachment_writable(&group.group_id, &generation, id)
-        .map_err(runtime_error)?;
-    object(json!({ "terminal_writable": writable }))
+    let (writable, collaboration) =
+        group_terminal::attachment_status(&group.group_id, &generation, id)
+            .map_err(runtime_error)?;
+    object(json!({ "terminal_writable": writable, "collaboration": collaboration }))
 }
 
 fn resize(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
@@ -171,6 +223,10 @@ fn runtime_error(error: RuntimeError) -> OpError {
         RuntimeError::GroupTerminalChanged => {
             OpError::new("group_terminal_changed", "The Group terminal was reopened.")
         }
+        RuntimeError::GroupTerminalControlChanged => OpError::new(
+            "group_terminal_control_changed",
+            "The Group terminal control state changed.",
+        ),
         other => OpError::new("runtime_error", other.to_string()),
     }
 }

@@ -504,6 +504,7 @@ mod tests {
                         | "events_stream"
                         | "voice_secretary_terminal_attach"
                         | cccc_contracts::group_terminal::ATTACH_OP
+                        | cccc_contracts::group_terminal::CHET_LEASE_OP
                 ) {
                     continue;
                 }

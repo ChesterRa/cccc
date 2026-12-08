@@ -69,6 +69,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     resizeReadOnly = false,
     followSizeRef,
     transformInputRef,
+    onCollaboration,
   } = args;
 
   const [connectionStatus, setConnectionStatus] =
@@ -95,6 +96,10 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     visibleRef.current = isVisible;
   }, [isVisible]);
   const onStatusChangeRef = useRef(onStatusChange);
+  const onCollaborationRef = useRef(onCollaboration);
+  useLayoutEffect(() => {
+    onCollaborationRef.current = onCollaboration;
+  }, [onCollaboration]);
   const setTerminalSignalRef = useRef(setTerminalSignal);
   const clearTerminalSignalRef = useRef(clearTerminalSignal);
   const updateTerminalWritable = useCallback((writable: boolean) => {
@@ -362,6 +367,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           isCurrentGeneration: () => generation === connectionGeneration,
           canControl: () => canControlRef.current,
           onDecoded: handleDecoded,
+          onCollaboration: (collaboration) => onCollaborationRef.current?.(collaboration),
           setWritable: (writable) => {
             const gainedControl = writable && !terminalWritableRef.current;
             const lostControl = !writable && terminalWritableRef.current;

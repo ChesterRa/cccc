@@ -84,6 +84,10 @@ pub(crate) fn start_with_private_values(
     );
     env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
     env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
+    env.insert(
+        cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV.into(),
+        generation.clone(),
+    );
     let member_state = home
         .root()
         .join("groups")

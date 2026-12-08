@@ -104,6 +104,9 @@ async fn call_scoped(
     }
     crate::tools::apply_default_action(name, &mut arguments);
     remove_untrusted_authority(&mut arguments);
+    if name == "cccc_group_terminal" {
+        bind_group_terminal_caller(&mut arguments, context)?;
+    }
     if matches!(name, "cccc_headless" | "cccc_actor_avatar")
         && let Some(context) = context
         && arguments
@@ -1028,6 +1031,62 @@ fn remove_untrusted_authority(args: &mut Map<String, Value>) {
     for key in ["caller_id", "is_admin", "allowed_groups"] {
         args.remove(key);
     }
+}
+
+fn bind_group_terminal_caller(
+    args: &mut Map<String, Value>,
+    context: Option<RequestContext<'_>>,
+) -> Result<(), ToolCallError> {
+    use cccc_contracts::group_terminal::{
+        CHET_INSTANCE_ARG, MEMBER_GENERATION_ARG, MEMBER_INSTANCE_ARG, MEMBER_INSTANCE_ENV,
+    };
+    for key in [
+        "by",
+        "actor_id",
+        "_cccc_native_source_binding",
+        cccc_core::voice_notifications::ORIGIN_ARG,
+        CHET_INSTANCE_ARG,
+        MEMBER_INSTANCE_ARG,
+        MEMBER_GENERATION_ARG,
+    ] {
+        args.remove(key);
+    }
+    let group_id = args
+        .get("group_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .ok_or("invalid_args: Specify the Group whose terminal you were invited to use.")?;
+    if let Some(context) = context {
+        if context.group_id != group_id
+            || context.binding.is_some()
+            || context.native_binding.is_none()
+        {
+            return Err(
+                "permission_denied: This tool requires a local participant in the selected Group."
+                    .into(),
+            );
+        }
+        return Ok(());
+    }
+    let actor = cccc_core::home::context_var("CCCC_ACTOR_ID").unwrap_or_default();
+    let group = cccc_core::home::context_var("CCCC_GROUP_ID");
+    if actor.trim().is_empty() || (actor != "user" && group.as_deref() != Some(group_id)) {
+        return Err(
+            "permission_denied: This tool requires a local participant in the selected Group."
+                .into(),
+        );
+    }
+    if actor != "user"
+        && let Some(generation) = cccc_core::home::context_var("CCCC_ACTOR_GENERATION")
+    {
+        args.insert(MEMBER_GENERATION_ARG.into(), Value::String(generation));
+    }
+    if actor != "user"
+        && let Some(instance) = cccc_core::home::context_var(MEMBER_INSTANCE_ENV)
+    {
+        args.insert(MEMBER_INSTANCE_ARG.into(), Value::String(instance));
+    }
+    Ok(())
 }
 
 fn apply_request_context(name: &str, args: &mut Map<String, Value>, context: RequestContext<'_>) {

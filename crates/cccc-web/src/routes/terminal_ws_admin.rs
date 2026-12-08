@@ -34,6 +34,9 @@ pub(super) struct AdminTerminal {
     /// Arguments every call carries besides the generation, such as `by` and the Group.
     pub(super) target: Map<String, Value>,
     pub(super) denied: &'static str,
+    /// Send each input frame with its length, so the daemon writes one key or
+    /// one paste whole instead of whatever a stream read returns.
+    pub(super) framed_input: bool,
 }
 
 impl AdminTerminal {
@@ -46,14 +49,37 @@ impl AdminTerminal {
         Value::Object(args)
     }
 
-    async fn writable(&self, state: &AppState, generation: &str, attachment_id: u64) -> bool {
-        daemon_call(
+    /// Whether this attachment may write, and the Group terminal's
+    /// collaboration state when the daemon reports one (the Secretary's has none).
+    async fn attachment_state(
+        &self,
+        state: &AppState,
+        generation: &str,
+        attachment_id: u64,
+    ) -> (bool, Option<Value>) {
+        let response = daemon_call(
             state,
             self.attachment_status_op,
             self.args(generation, json!({"attachment_id":attachment_id})),
         )
-        .await
-        .is_some_and(|response| response.ok && response.result["terminal_writable"] == true)
+        .await;
+        match response {
+            Some(response) if response.ok => (
+                response.result["terminal_writable"] == true,
+                response
+                    .result
+                    .get("collaboration")
+                    .filter(|value| value.is_object())
+                    .cloned(),
+            ),
+            _ => (false, None),
+        }
+    }
+
+    async fn writable(&self, state: &AppState, generation: &str, attachment_id: u64) -> bool {
+        self.attachment_state(state, generation, attachment_id)
+            .await
+            .0
     }
 }
 
@@ -68,8 +94,18 @@ pub(super) async fn error(socket: &mut WebSocket, code: &str, message: &str) {
     let _ = socket.send(Message::Close(None)).await;
 }
 
-async fn send_writable(socket: &mut WebSocket, writable: bool) -> bool {
-    let state = json!({"terminal_writable":writable}).to_string();
+/// The state frame: writability, plus the last collaboration state known, so a
+/// failed check never makes the page forget who is invited.
+async fn send_writable(
+    socket: &mut WebSocket,
+    writable: bool,
+    collaboration: Option<&Value>,
+) -> bool {
+    let mut state = json!({"terminal_writable":writable});
+    if let Some(collaboration) = collaboration {
+        state["collaboration"] = collaboration.clone();
+    }
+    let state = state.to_string();
     socket
         .send(Message::Binary(frame(b'6', state.as_bytes()).into()))
         .await
@@ -134,6 +170,8 @@ pub(super) async fn serve(
         return;
     };
     let mut writable = result["terminal_writable"].as_bool().unwrap_or(false);
+    // Sent on the first check that reports it, then whenever it changes.
+    let mut collaboration: Option<Value> = None;
     let mut flow = OutputFlow::new(query.output_flow.as_deref());
     if let Some(protocol) = flow.protocol() {
         result["output_flow_control"] =
@@ -184,10 +222,12 @@ pub(super) async fn serve(
             _ = shutdown.recv() => break,
             _ = authorization.tick() => {
                 if !principal.current_admin(&state.home).unwrap_or(false) { break; }
-                let next = terminal.writable(&state, &query.generation, attachment_id).await;
-                if next != writable {
+                let (next, reported) = terminal.attachment_state(&state, &query.generation, attachment_id).await;
+                let changed = reported.is_some() && reported != collaboration;
+                if changed { collaboration = reported; }
+                if next != writable || changed {
                     writable = next;
-                    if !send_writable(&mut socket, writable).await { break; }
+                    if !send_writable(&mut socket, writable, collaboration.as_ref()).await { break; }
                 }
             }
             message = socket.recv() => {
@@ -196,7 +236,13 @@ pub(super) async fn serve(
                 if let Some(cursor) = output_ack_cursor(&message) { flow.acknowledge(cursor); continue; }
                 match terminal_input(&message) {
                     TerminalMessage::Input(payload) if writable => {
-                        if stream.write_all(payload).await.is_err() || stream.flush().await.is_err() { break; }
+                        let written = if terminal.framed_input {
+                            let Some(framed) = length_prefixed(payload) else { continue; };
+                            stream.write_all(&framed).await
+                        } else {
+                            stream.write_all(payload).await
+                        };
+                        if written.is_err() || stream.flush().await.is_err() { break; }
                     }
                     TerminalMessage::Input(_) => {
                         let reply = json!({"type":"terminal.input_ack","ok":false,"error":{"code":"viewer_only","message":"Terminal control moved to another connection. Reconnect to control it."}});
@@ -208,7 +254,7 @@ pub(super) async fn serve(
                         // Control may have moved since the last check: keep the
                         // output as a viewer instead of closing this connection.
                         writable = terminal.writable(&state, &query.generation, attachment_id).await;
-                        if writable || !send_writable(&mut socket, false).await { break; }
+                        if writable || !send_writable(&mut socket, false, collaboration.as_ref()).await { break; }
                     }
                     TerminalMessage::Close => break,
                     _ => {},
@@ -223,6 +269,18 @@ pub(super) async fn serve(
         }
     }
     let _ = socket.send(Message::Close(None)).await;
+}
+
+/// A 4-byte big-endian length, then the input itself. Nothing to send for an
+/// empty input, as for an unframed one.
+fn length_prefixed(payload: &[u8]) -> Option<Vec<u8>> {
+    let length = u32::try_from(payload.len())
+        .ok()
+        .filter(|length| *length > 0)?;
+    let mut framed = Vec::with_capacity(4 + payload.len());
+    framed.extend_from_slice(&length.to_be_bytes());
+    framed.extend_from_slice(payload);
+    Some(framed)
 }
 
 #[derive(Debug, PartialEq)]
@@ -291,10 +349,24 @@ mod tests {
             resize_op: "resize",
             target: crate::api::object(json!({"by":"user","group_id":"g_one"})),
             denied: "denied",
+            framed_input: false,
         };
         assert_eq!(
             terminal.args("gen", json!({"attachment_id":7})),
             json!({"by":"user","group_id":"g_one","generation":"gen","attachment_id":7})
         );
+    }
+
+    #[test]
+    fn framed_input_carries_its_length_and_skips_empty_input() {
+        assert_eq!(
+            length_prefixed("中\r".as_bytes()),
+            Some(vec![0, 0, 0, 4, 0xe4, 0xb8, 0xad, b'\r'])
+        );
+        let paste = vec![b'x'; 20_012];
+        let framed = length_prefixed(&paste).expect("framed paste");
+        assert_eq!(framed[..4], 20_012_u32.to_be_bytes());
+        assert_eq!(framed[4..], paste[..]);
+        assert_eq!(length_prefixed(b""), None);
     }
 }

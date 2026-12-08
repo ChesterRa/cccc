@@ -101,11 +101,18 @@ impl DaemonClient {
     }
 
     fn apply_voice_origin(&self, request: &mut DaemonRequest, origin: Option<String>) {
+        use cccc_contracts::group_terminal::{CHET_INSTANCE_ARG, CHET_INSTANCE_ENV};
         if !self.use_voice_origin {
             request
                 .args
                 .remove(cccc_core::voice_notifications::ORIGIN_ARG);
+            request.args.remove(CHET_INSTANCE_ARG);
             return;
+        }
+        if request.op == "group_terminal_agent" {
+            request
+                .args
+                .remove(cccc_core::voice_notifications::ORIGIN_ARG);
         }
         if matches!(
             request.op.as_str(),
@@ -118,12 +125,22 @@ impl DaemonClient {
                 | "connect_send"
                 | "connect_send_files"
                 | "message_upload_preflight"
+                | "group_terminal_agent"
         ) && let Some(origin) = origin
         {
             request.args.insert(
                 cccc_core::voice_notifications::ORIGIN_ARG.into(),
                 serde_json::Value::String(origin),
             );
+        }
+        if request.op == "group_terminal_agent" {
+            request.args.remove(CHET_INSTANCE_ARG);
+            if let Ok(instance) = std::env::var(CHET_INSTANCE_ENV) {
+                request.args.insert(
+                    CHET_INSTANCE_ARG.into(),
+                    serde_json::Value::String(instance),
+                );
+            }
         }
     }
 

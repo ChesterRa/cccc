@@ -66,7 +66,8 @@ impl AnalystSession {
             actor_id,
             task_tool_profile(purpose, profile),
         );
-        add_voice_mcp_origin(&mut mcp, &environment, purpose);
+        let generation = uuid::Uuid::new_v4().simple().to_string();
+        add_mcp_session_identity(&mut mcp, &environment, purpose, &generation);
         let env = mcp["env"]
             .as_array()
             .into_iter()
@@ -159,7 +160,6 @@ impl AnalystSession {
                 "read,bash,edit,write,grep,find,ls,mcp__cccc__*".into(),
             ]);
         }
-        let generation = uuid::Uuid::new_v4().simple().to_string();
         let owned = home.daemon_dir().join("pi-managed").join(&generation);
         std::fs::create_dir_all(&owned)?;
         let extension = owned.join("cccc.mjs");

@@ -4,7 +4,7 @@ use std::io::Write;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, TryLockError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_QUEUED_RESPONSES: usize = 64;
 const RESPONSE_RETRY_DELAY: Duration = Duration::from_millis(5);
@@ -72,6 +72,7 @@ impl TerminalResponseWriter {
         name: String,
         writer: SharedPtyWriter,
         input_gate: Arc<Mutex<()>>,
+        collaboration: Option<Arc<crate::group_terminal::Collaboration>>,
     ) -> std::io::Result<(Self, TerminalResponseSender)> {
         let queue = Arc::new(SharedQueue {
             state: Mutex::new(QueueState {
@@ -86,7 +87,7 @@ impl TerminalResponseWriter {
         };
         let (finished_tx, finished) = mpsc::channel();
         let handle = std::thread::Builder::new().name(name).spawn(move || {
-            run_response_writer(&queue, &writer, &input_gate);
+            run_response_writer(&queue, &writer, &input_gate, collaboration.as_deref());
             let _ = finished_tx.send(());
         })?;
         Ok((
@@ -118,7 +119,12 @@ impl TerminalResponseWriter {
     }
 }
 
-fn run_response_writer(queue: &SharedQueue, writer: &SharedPtyWriter, input_gate: &Arc<Mutex<()>>) {
+fn run_response_writer(
+    queue: &SharedQueue,
+    writer: &SharedPtyWriter,
+    input_gate: &Arc<Mutex<()>>,
+    collaboration: Option<&crate::group_terminal::Collaboration>,
+) {
     let mut error_reported = false;
     loop {
         if !wait_for_responses(queue) {
@@ -153,10 +159,22 @@ fn run_response_writer(queue: &SharedQueue, writer: &SharedPtyWriter, input_gate
         if responses.is_empty() {
             continue;
         }
-        let result = responses
-            .iter()
-            .try_for_each(|response| writer.write_all(response))
-            .and_then(|()| writer.flush());
+        let result = if let Some(collaboration) = collaboration {
+            let deadline = Instant::now() + RESPONSE_FINISH_TIMEOUT;
+            responses.iter().try_for_each(|response| {
+                let progress = writer
+                    .write_all_interruptible_tracked(response, &|| Instant::now() >= deadline);
+                if progress.written > 0 {
+                    collaboration.record_terminal_response();
+                }
+                progress.result.map(|_| ())
+            })
+        } else {
+            responses
+                .iter()
+                .try_for_each(|response| writer.write_all(response))
+                .and_then(|()| writer.flush())
+        };
         if let Err(error) = result {
             report_response_error(&mut error_reported, error.to_string());
         }
@@ -229,6 +247,7 @@ mod tests {
             "bounded-terminal-responses".into(),
             writer,
             Arc::clone(&input_gate),
+            None,
         )
         .expect("worker");
 

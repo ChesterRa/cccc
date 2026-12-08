@@ -1,7 +1,8 @@
 use crate::terminal_program_status::TerminalProgramReport;
 use crate::terminal_query_responder::{TerminalQueryReply, TerminalQueryResponder};
 use crate::terminal_sequence_tracker::TerminalSequenceTracker;
-use retach::screen::{AnsiRenderer, Screen};
+use cccc_contracts::group_terminal::GroupTerminalScreen;
+use retach::screen::{AnsiRenderer, Row, Screen};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const SNAPSHOT_SCROLLBACK_LINES: usize = 512;
@@ -49,6 +50,40 @@ impl TerminalStateMirror {
     }
 
     pub(crate) fn process(&mut self, data: &[u8]) -> Vec<Vec<u8>> {
+        self.process_output(data, None)
+    }
+
+    pub(crate) fn process_displayed(
+        &mut self,
+        data: &[u8],
+        previous: &mut Vec<String>,
+    ) -> (Vec<Vec<u8>>, String, bool) {
+        let mut displayed = Vec::new();
+        let mut responses = Vec::new();
+        let mut gap = false;
+        // Drain newly scrolled rows before a burst can fill the emulator's
+        // retained scrollback. Control sequences can scroll many rows at once.
+        for chunk in data.chunks(SNAPSHOT_SCROLLBACK_LINES / 2) {
+            let previous_count = displayed.len();
+            responses.extend(self.process_output(chunk, Some(&mut displayed)));
+            gap |= displayed.len() - previous_count >= SNAPSHOT_SCROLLBACK_LINES;
+        }
+        if let Some(current) = self.visible_text() {
+            for (index, text) in current.iter().enumerate() {
+                if !text.is_empty() && previous.get(index) != Some(text) {
+                    displayed.push(text.clone());
+                }
+            }
+            *previous = current;
+        }
+        (responses, displayed.join("\n"), gap)
+    }
+
+    fn process_output(
+        &mut self,
+        data: &[u8],
+        mut displayed: Option<&mut Vec<String>>,
+    ) -> Vec<Vec<u8>> {
         if data.is_empty() {
             return Vec::new();
         }
@@ -79,7 +114,11 @@ impl TerminalStateMirror {
         let mut responses = Vec::new();
         let mut start = 0;
         for response in query_responses {
-            self.process_screen_segment(&data[start..response.end_offset], &mut responses);
+            self.process_screen_segment(
+                &data[start..response.end_offset],
+                &mut responses,
+                displayed.as_deref_mut(),
+            );
             match response.reply {
                 TerminalQueryReply::Bytes(data) => responses.push(data),
                 TerminalQueryReply::PrivateCursorPosition if self.emulator_enabled => {
@@ -90,11 +129,16 @@ impl TerminalStateMirror {
             }
             start = response.end_offset;
         }
-        self.process_screen_segment(&data[start..], &mut responses);
+        self.process_screen_segment(&data[start..], &mut responses, displayed);
         responses
     }
 
-    fn process_screen_segment(&mut self, data: &[u8], responses: &mut Vec<Vec<u8>>) {
+    fn process_screen_segment(
+        &mut self,
+        data: &[u8],
+        responses: &mut Vec<Vec<u8>>,
+        displayed: Option<&mut Vec<String>>,
+    ) {
         if data.is_empty() || !self.emulator_enabled {
             return;
         }
@@ -103,7 +147,7 @@ impl TerminalStateMirror {
             self.emulator_enabled = false;
             return;
         }
-        responses.extend(self.take_responses_and_discard_side_effects());
+        responses.extend(self.take_responses_and_discard_side_effects(displayed));
     }
 
     fn process_fallback_screen_segment(&mut self, data: &[u8], responses: &mut Vec<Vec<u8>>) {
@@ -111,7 +155,7 @@ impl TerminalStateMirror {
             return;
         }
         if catch_unwind(AssertUnwindSafe(|| self.screen.process(data))).is_ok() {
-            responses.extend(self.take_responses_and_discard_side_effects());
+            responses.extend(self.take_responses_and_discard_side_effects(None));
         }
     }
 
@@ -190,8 +234,39 @@ impl TerminalStateMirror {
     }
 
     pub(crate) fn visible_text(&self) -> Option<Vec<String>> {
-        self.emulator_enabled
-            .then(|| self.screen.visible_rows().map(|row| row.text()).collect())
+        self.emulator_enabled.then(|| {
+            self.screen
+                .visible_rows()
+                .map(|row| self.displayed_row(row))
+                .collect()
+        })
+    }
+
+    fn displayed_row(&self, row: &Row) -> String {
+        let mut text = String::new();
+        for glyph in row.graphemes() {
+            if self.screen.resolve_style(glyph.style_id).hidden {
+                for _ in 0..glyph.width {
+                    text.push(' ');
+                }
+            } else {
+                text.push(glyph.c);
+                text.extend(glyph.combining.iter().copied());
+            }
+        }
+        text.trim_end_matches(' ').to_owned()
+    }
+
+    pub(crate) fn visible_screen(&self) -> Option<GroupTerminalScreen> {
+        Some(GroupTerminalScreen {
+            rows: self.visible_text()?,
+            cursor: self.screen.cursor_position(),
+            alternate_screen: self.sequences.alternate_screen(),
+        })
+    }
+
+    pub(crate) fn application_cursor_keys(&self) -> bool {
+        self.emulator_enabled && self.screen.modes().cursor_key_mode
     }
 
     pub(crate) fn clear(&mut self) {
@@ -241,11 +316,23 @@ impl TerminalStateMirror {
         })
     }
 
-    fn take_responses_and_discard_side_effects(&mut self) -> Vec<Vec<u8>> {
+    fn take_responses_and_discard_side_effects(
+        &mut self,
+        displayed: Option<&mut Vec<String>>,
+    ) -> Vec<Vec<u8>> {
         let responses = self.screen.take_responses();
         self.screen.take_passthrough();
         self.screen.take_queued_notifications();
-        self.screen.discard_pending_scrollback();
+        if let Some(displayed) = displayed {
+            displayed.extend(
+                self.screen
+                    .take_pending_scrollback()
+                    .into_iter()
+                    .map(|row| self.displayed_row(&row)),
+            );
+        } else {
+            self.screen.discard_pending_scrollback();
+        }
         responses
     }
 }

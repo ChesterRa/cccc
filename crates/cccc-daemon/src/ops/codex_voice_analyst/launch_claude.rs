@@ -79,6 +79,12 @@ impl AnalystSession {
                 json!(file.to_string_lossy()),
             );
         }
+        if purpose == SessionPurpose::Actor {
+            mcp_environment.insert(
+                cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV.into(),
+                json!(generation),
+            );
+        }
         if let Some(tool_profile) = tool_profile {
             mcp_environment.insert("CCCC_MCP_TOOL_PROFILE".into(), json!(tool_profile));
         }
@@ -93,6 +99,15 @@ impl AnalystSession {
             mcp_environment.insert(
                 cccc_core::voice_notifications::ORIGIN_ENV.into(),
                 json!(origin),
+            );
+        }
+        if purpose == SessionPurpose::VoiceAnalyst
+            && let Some(instance) =
+                environment.get(cccc_contracts::group_terminal::CHET_INSTANCE_ENV)
+        {
+            mcp_environment.insert(
+                cccc_contracts::group_terminal::CHET_INSTANCE_ENV.into(),
+                json!(instance),
             );
         }
         let mcp_server = json!({

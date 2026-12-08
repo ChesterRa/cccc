@@ -84,6 +84,7 @@ impl AnalystRuntime {
                         tracing::warn!(skipped, "Voice Analyst runtime projection lost events");
                         if let Some(runtime) = weak.upgrade() {
                             history_failure.store(true, Ordering::Release);
+                            runtime.analyst.revoke_group_terminal();
                             chet_events::clear_live(&runtime);
                             runtime.project_manual_event(&AnalystLifecycleEvent::NeedsAttention {
                                 code: "analyst_event_gap",
@@ -94,6 +95,7 @@ impl AnalystRuntime {
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                         if let Some(runtime) = weak.upgrade() {
+                            runtime.analyst.revoke_group_terminal();
                             chet_events::clear_live(&runtime);
                         }
                         break;
@@ -155,7 +157,8 @@ impl AnalystRuntime {
                     }
                     AnalystLifecycleEvent::NeedsAttention { code } => runtime.mark_failed(code),
                     AnalystLifecycleEvent::Disconnected => {
-                        runtime.mark_failed("analyst_disconnected")
+                        runtime.analyst.revoke_group_terminal();
+                        runtime.mark_failed("analyst_disconnected");
                     }
                     AnalystLifecycleEvent::Progress { text, .. } => runtime.add_progress(&text),
                     AnalystLifecycleEvent::Queued { .. } => {}

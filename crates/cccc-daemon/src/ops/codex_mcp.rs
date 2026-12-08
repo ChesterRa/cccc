@@ -53,21 +53,13 @@ pub(crate) fn configure_global_user_mcp(
         return Ok(false);
     };
     append_global_user_mcp_overrides(command, home.root(), &executable);
-    if let Some(origin) = env.get(cccc_core::voice_notifications::ORIGIN_ENV) {
-        let index = command
-            .iter()
-            .position(|arg| arg == "app-server")
-            .unwrap_or(command.len());
-        command.splice(
-            index..index,
-            [
-                "-c".into(),
-                format!(
-                    "mcp_servers.cccc.env.CCCC_VOICE_ORIGIN={}",
-                    serde_json::to_string(origin).expect("origin string")
-                ),
-            ],
-        );
+    for key in [
+        cccc_core::voice_notifications::ORIGIN_ENV,
+        cccc_contracts::group_terminal::CHET_INSTANCE_ENV,
+    ] {
+        if let Some(value) = env.get(key) {
+            set_app_server_mcp_env(command, key, value);
+        }
     }
     env.insert(
         "CCCC_HOME".into(),
@@ -77,6 +69,23 @@ pub(crate) fn configure_global_user_mcp(
     env.insert("CCCC_ACTOR_ID".into(), "user".into());
     env.insert("CCCC_MCP_TOOL_PROFILE".into(), "full".into());
     Ok(true)
+}
+
+pub(crate) fn set_app_server_mcp_env(command: &mut Vec<String>, key: &str, value: &str) {
+    let index = command
+        .iter()
+        .position(|arg| arg == "app-server")
+        .unwrap_or(command.len());
+    command.splice(
+        index..index,
+        [
+            "-c".into(),
+            format!(
+                "mcp_servers.cccc.env.{key}={}",
+                serde_json::to_string(value).expect("MCP environment string")
+            ),
+        ],
+    );
 }
 
 #[cfg(test)]

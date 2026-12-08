@@ -69,7 +69,8 @@ impl AnalystSession {
             actor_id,
             task_tool_profile(purpose, profile),
         );
-        add_voice_mcp_origin(&mut mcp, &env, purpose);
+        let generation = uuid::Uuid::new_v4().simple().to_string();
+        add_mcp_session_identity(&mut mcp, &env, purpose, &generation);
         let resume = if let Some((group, actor)) = actor {
             super::super::runtime_session::antigravity::prepare(
                 home,
@@ -82,7 +83,6 @@ impl AnalystSession {
         } else {
             resume
         };
-        let generation = uuid::Uuid::new_v4().simple().to_string();
         let (process, stdin, stdout) =
             process::spawn_piped_quiet(&launch_command, &binding.root, &env)
                 .map_err(crate::antigravity_acp_setup::explain_spawn_error)?;

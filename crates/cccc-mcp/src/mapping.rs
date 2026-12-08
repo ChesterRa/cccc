@@ -135,6 +135,7 @@ pub fn daemon_call(
             }
             return Ok((op, args));
         }
+        "cccc_group_terminal" => "group_terminal_agent",
         "cccc_debug" => return action(args, actions::debug),
         "cccc_im_bind" => "im_bind_chat",
         "cccc_runtime_wait_next_turn" => {

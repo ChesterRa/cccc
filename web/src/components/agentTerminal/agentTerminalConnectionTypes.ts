@@ -33,4 +33,6 @@ export type AgentTerminalConnectionArgs = {
   followSizeRef?: { current: TerminalSize | null };
   /** Rewrites typed input that is about to be sent, such as a held on-screen Ctrl. */
   transformInputRef?: { current: ((data: string) => string) | null };
+  /** A Group terminal's collaboration state, as the connection's checks report it. */
+  onCollaboration?: (collaboration: Record<string, unknown>) => void;
 };

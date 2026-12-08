@@ -12,6 +12,7 @@ CCCC routes and shared-state reference, including the peer collaboration contrac
 - `cccc_inbox_read` consumes Mail; `cccc_message_history` inspects messages without changing Mail state.
 - Read shared truth with `cccc_context_get(detail="overview")` and open tasks with `cccc_task()`; reserve `cccc_agent_state` for cross-turn recovery.
 - When a capability could fill a gap or improve quality or efficiency, browse the recommended entries you might use with `cccc_capability_search(recommended=true)`; bootstrap's `recommended` lists them too, with when each fits and any setup it needs. Check its requirements and limitations, then use it with `cccc_capability_use`. Keep your existing tools when the added option does not help.
+- The user can invite a member or Chet into a Group's terminal, the user's own shell in that Group's workspace. Only the invited agent can use `cccc_group_terminal`; read first, pass the version your latest read returned with each write, and act on the stated reason when a write is refused. Use your own tools for your own work.
 
 If the client blocks a tool call, report the actual tool name and error. A host refusal is not evidence that CCCC executed the operation. Await user guidance before retrying that operation, including through a different tool.
 

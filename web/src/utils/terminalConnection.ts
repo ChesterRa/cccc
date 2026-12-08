@@ -67,7 +67,16 @@ const terminalServerOwnedResponseToken = String.raw`\x1b\[(?:\?|>)(?:\d+)?(?:;\d
 const terminalGeneratedInputSequencePattern = new RegExp(
   `^(?:${terminalServerOwnedResponseToken}|\\x1b\\[[IO])+$`,
 );
+// What the terminal itself sends without a key press: replies, focus reports and SGR
+// mouse reports (xterm sends its default mouse encoding through onBinary instead).
+const terminalReportSequencePattern = new RegExp(
+  `^(?:${terminalServerOwnedResponseToken}|\\x1b\\[[IO]|\\x1b\\[<\\d+;\\d+;\\d+[Mm])+$`,
+);
 const terminalServerOwnedResponseGlobalPattern = new RegExp(terminalServerOwnedResponseToken, "g");
+
+export function isTerminalReport(data: string): boolean {
+  return terminalReportSequencePattern.test(data);
+}
 const terminalColorReplySequencePattern =
   /\x1b\](?:10|11);rgb:[0-9a-fA-F]{1,4}\/[0-9a-fA-F]{1,4}\/[0-9a-fA-F]{1,4}(?:\x07|\x1b\\)/g;
 const terminalCursorStatusReplyPattern = /^(?:\x1b\[(?:\?)?\d+(?:;\d+)?[nR])+$/;

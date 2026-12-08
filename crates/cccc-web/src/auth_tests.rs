@@ -69,7 +69,18 @@ fn process_recovery_requires_an_administrator_for_reads_and_changes() {
 #[test]
 fn group_terminal_requires_an_administrator() {
     for method in [Method::GET, Method::POST] {
-        for tail in ["", "/start", "/stop", "/ws"] {
+        for tail in [
+            "",
+            "/start",
+            "/stop",
+            "/ws",
+            "/invite",
+            "/end-collab",
+            "/pause",
+            "/lock",
+            "/unlock",
+            "/paste-clear",
+        ] {
             let path = format!("/api/v1/groups/g_one/group-terminal{tail}");
             assert!(requires_admin(&method, &path));
             assert!(!is_public(&method, &path));

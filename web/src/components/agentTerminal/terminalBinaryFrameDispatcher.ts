@@ -7,6 +7,8 @@ export interface TerminalBinaryFrameHandlers {
   onAttach: (result: Record<string, unknown>) => void;
   onInputError: (message: string) => void;
   onWritable: (writable: boolean) => void;
+  /** A Group terminal's collaboration state, sent with the writability check. */
+  onCollaboration?: (collaboration: Record<string, unknown>) => void;
   onLegacyOutput: (payload: Uint8Array) => void;
   /** The PTY's size, sent when the writer changes it. */
   onSize?: (size: TerminalSize) => void;
@@ -41,9 +43,16 @@ export function dispatchTerminalBinaryFrame(
       return;
     }
     case "writable": {
-      const status = decodeTerminalJsonFrame<{ terminal_writable?: boolean }>(frame.payload);
+      const status = decodeTerminalJsonFrame<{
+        terminal_writable?: boolean;
+        collaboration?: unknown;
+      }>(frame.payload);
       if (typeof status?.terminal_writable === "boolean") {
         handlers.onWritable(status.terminal_writable);
+      }
+      const collaboration = status?.collaboration;
+      if (collaboration && typeof collaboration === "object" && !Array.isArray(collaboration)) {
+        handlers.onCollaboration?.(collaboration as Record<string, unknown>);
       }
       return;
     }

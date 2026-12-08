@@ -136,6 +136,10 @@ pub enum RuntimeError {
     NotRunning(String, String),
     #[error("the Group terminal was reopened")]
     GroupTerminalChanged,
+    #[error("the Group terminal control state changed")]
+    GroupTerminalControlChanged,
+    #[error("you are not invited to this Group terminal")]
+    GroupTerminalNotInvited,
     #[error(
         "terminal output cursor {requested} expired; retained output starts at {retained_start}"
     )]

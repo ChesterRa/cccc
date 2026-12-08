@@ -1,0 +1,324 @@
+use std::collections::VecDeque;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use cccc_contracts::group_terminal::{
+    GroupTerminalCollaborationStatus, GroupTerminalInvitee, GroupTerminalLockStatus,
+    GroupTerminalReceipt, GroupTerminalRecentWrite,
+};
+use tokio::sync::watch;
+
+use crate::RuntimeError;
+
+use super::input::{InputObservation, paste_body, printable_input, terminal_report};
+
+/// An invite binds the displayed participant to the instance checked by the
+/// daemon. The instance identifier is never part of the pane status.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupTerminalAgent {
+    pub invitee: GroupTerminalInvitee,
+    pub instance: String,
+}
+
+pub enum GroupTerminalControl {
+    Invite(GroupTerminalAgent),
+    End,
+    Pause(bool),
+    DecideLock { request_id: String, approve: bool },
+    Unlock,
+    ClearInterruptedPaste(String),
+}
+
+pub(crate) struct Collaboration {
+    state: Mutex<CollaborationState>,
+    changes: watch::Sender<()>,
+}
+
+#[derive(Default)]
+pub(super) struct CollaborationState {
+    pub(super) closed: bool,
+    pub(super) invited: Option<GroupTerminalAgent>,
+    pub(super) invite_cursor: u64,
+    pub(super) invite_revision: u64,
+    pub(super) paused: bool,
+    pub(super) lock: Option<ExclusiveLock>,
+    pub(super) interrupted_paste_id: Option<u64>,
+    pub(super) input_sequence: u64,
+    pub(super) last_input: Option<(Instant, Option<GroupTerminalAgent>)>,
+    pub(super) typed: bool,
+    pub(super) foreground: Option<u32>,
+    pub(super) revision: u64,
+    pub(super) latest_read: Option<ReadTicket>,
+    pub(super) reads: u64,
+    pub(super) receipts: VecDeque<StoredReceipt>,
+}
+
+pub(super) struct ReadTicket {
+    pub(super) token: String,
+    pub(super) input_sequence: u64,
+    pub(super) revision: u64,
+}
+
+pub(super) struct StoredReceipt {
+    pub(super) receipt: GroupTerminalReceipt,
+    pub(super) input: super::GroupTerminalInput,
+    pub(super) version: String,
+    pub(super) displayed: Option<GroupTerminalRecentWrite>,
+}
+
+pub(super) struct ExclusiveLock {
+    pub(super) request_id: String,
+    pub(super) reason: String,
+    pub(super) minutes: u8,
+    expires: Option<(Instant, u64)>,
+}
+
+impl ExclusiveLock {
+    pub(super) fn requested(request_id: String, reason: String, minutes: u8) -> Self {
+        Self {
+            request_id,
+            reason,
+            minutes,
+            expires: None,
+        }
+    }
+
+    pub(super) fn held(&self) -> bool {
+        self.expires.is_some()
+    }
+
+    fn approve(&mut self) {
+        let now = Instant::now();
+        let seconds = u64::from(self.minutes) * 60;
+        let expires_at_ms = epoch_ms().saturating_add(seconds * 1000);
+        self.expires = Some((now + Duration::from_secs(seconds), expires_at_ms));
+    }
+
+    fn expired(&self) -> bool {
+        self.expires
+            .is_some_and(|(deadline, _)| Instant::now() >= deadline)
+    }
+
+    pub(super) fn status(&self) -> GroupTerminalLockStatus {
+        GroupTerminalLockStatus {
+            request_id: self.request_id.clone(),
+            reason: self.reason.clone(),
+            minutes: self.minutes,
+            expires_at_ms: self.expires.map(|(_, expires_at_ms)| expires_at_ms),
+            held: self.held(),
+        }
+    }
+}
+
+impl Collaboration {
+    pub(crate) fn new() -> Self {
+        let (changes, _) = watch::channel(());
+        Self {
+            state: Mutex::new(CollaborationState::default()),
+            changes,
+        }
+    }
+
+    pub(super) fn state(&self) -> Result<MutexGuard<'_, CollaborationState>, RuntimeError> {
+        let mut state = self.state.lock().map_err(|_| RuntimeError::Poisoned)?;
+        if state.lock.as_ref().is_some_and(ExclusiveLock::expired) {
+            state.lock = None;
+            self.invalidate_writes(&mut state);
+        }
+        Ok(state)
+    }
+
+    pub(super) fn notify(&self) {
+        self.changes.send_replace(());
+    }
+
+    pub(super) fn invalidate_writes(&self, state: &mut CollaborationState) {
+        state.revision = state.revision.wrapping_add(1);
+        self.notify();
+    }
+
+    pub(super) fn changes(&self) -> watch::Receiver<()> {
+        self.changes.subscribe()
+    }
+
+    pub(super) fn status(&self) -> Result<GroupTerminalCollaborationStatus, RuntimeError> {
+        Ok(self.state()?.status())
+    }
+
+    pub(crate) fn user_input_blocked(&self) -> bool {
+        self.state().map_or(true, |state| {
+            state.closed || state.lock.as_ref().is_some_and(ExclusiveLock::held)
+        })
+    }
+
+    pub(crate) fn revoke(&self, agent: &GroupTerminalAgent) {
+        self.revoke_if(|invited| invited == agent);
+    }
+
+    pub(super) fn revoke_if(&self, matches: impl FnOnce(&GroupTerminalAgent) -> bool) {
+        if let Ok(mut state) = self.state()
+            && state.invited.as_ref().is_some_and(matches)
+        {
+            state.end_invite();
+            self.invalidate_writes(&mut state);
+        }
+    }
+
+    pub(crate) fn record_terminal_response(&self) {
+        if let Ok(mut state) = self.state()
+            && !state.closed
+        {
+            state.record_input(None);
+            self.notify();
+        }
+    }
+
+    pub(crate) fn record_user_input(
+        &self,
+        frame: &[u8],
+        written: usize,
+        observation: InputObservation,
+    ) -> Result<(), RuntimeError> {
+        if written == 0 {
+            return Ok(());
+        }
+        let mut state = self.state()?;
+        state.observe_foreground(observation.foreground);
+        state.record_input(None);
+        let accepted = &frame[..written];
+        let interrupted_paste_id = state.interrupted_paste_id;
+        if paste_body(frame).is_some()
+            && written < frame.len()
+            && accepted.starts_with(super::input::PASTE_START)
+        {
+            state.interrupted_paste_id = Some(state.input_sequence);
+        } else if accepted.ends_with(super::input::PASTE_END) {
+            state.interrupted_paste_id = None;
+        }
+        if !terminal_report(accepted) {
+            state.typed = observation.shell && printable_input(accepted);
+        }
+        if state.interrupted_paste_id != interrupted_paste_id {
+            self.invalidate_writes(&mut state);
+        } else {
+            self.notify();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn close(&self) {
+        if let Ok(mut state) = self.state.lock()
+            && !state.closed
+        {
+            state.closed = true;
+            state.end_invite();
+            self.invalidate_writes(&mut state);
+        }
+    }
+
+    pub(super) fn control(
+        &self,
+        control: GroupTerminalControl,
+        cursor: u64,
+    ) -> Result<GroupTerminalCollaborationStatus, RuntimeError> {
+        let mut state = self.state()?;
+        if state.closed {
+            return Err(RuntimeError::GroupTerminalChanged);
+        }
+        match control {
+            GroupTerminalControl::Invite(agent) => {
+                if state.invited.as_ref() == Some(&agent) {
+                    return Ok(state.status());
+                }
+                state.end_invite();
+                state.invite_cursor = cursor;
+                state.invited = Some(agent);
+            }
+            GroupTerminalControl::End => state.end_invite(),
+            GroupTerminalControl::Pause(paused) => {
+                state.paused = paused && state.invited.is_some();
+                if state.paused {
+                    state.lock = None;
+                }
+            }
+            GroupTerminalControl::DecideLock {
+                request_id,
+                approve,
+            } => {
+                let Some(lock) = state
+                    .lock
+                    .as_mut()
+                    .filter(|lock| !lock.held() && lock.request_id == request_id)
+                else {
+                    return Err(RuntimeError::GroupTerminalControlChanged);
+                };
+                if approve {
+                    lock.approve();
+                } else {
+                    state.lock = None;
+                }
+            }
+            GroupTerminalControl::Unlock => state.lock = None,
+            GroupTerminalControl::ClearInterruptedPaste(paste_id) => {
+                if state
+                    .interrupted_paste_id
+                    .map(|id| id.to_string())
+                    .as_deref()
+                    != Some(paste_id.as_str())
+                {
+                    return Err(RuntimeError::GroupTerminalControlChanged);
+                }
+                state.interrupted_paste_id = None;
+            }
+        }
+        self.invalidate_writes(&mut state);
+        Ok(state.status())
+    }
+}
+
+impl CollaborationState {
+    pub(super) fn observe_foreground(&mut self, foreground: Option<u32>) {
+        if self.foreground != foreground {
+            self.typed = false;
+            self.foreground = foreground;
+        }
+    }
+
+    pub(super) fn record_input(&mut self, agent: Option<GroupTerminalAgent>) {
+        self.input_sequence = self.input_sequence.wrapping_add(1);
+        self.last_input = Some((Instant::now(), agent));
+    }
+
+    fn end_invite(&mut self) {
+        self.invited = None;
+        self.invite_revision = self.invite_revision.wrapping_add(1);
+        self.paused = false;
+        self.lock = None;
+        self.latest_read = None;
+        self.receipts.clear();
+    }
+
+    fn status(&self) -> GroupTerminalCollaborationStatus {
+        GroupTerminalCollaborationStatus {
+            rev: self.revision,
+            invited: self.invited.as_ref().map(|agent| agent.invitee.clone()),
+            paused: self.paused,
+            lock: self.lock.as_ref().map(ExclusiveLock::status),
+            recent_writes: self
+                .receipts
+                .iter()
+                .rev()
+                .filter_map(|record| record.displayed.clone())
+                .take(8)
+                .collect(),
+            interrupted_paste_id: self.interrupted_paste_id.map(|id| id.to_string()),
+        }
+    }
+}
+
+pub(super) fn epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}

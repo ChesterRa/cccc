@@ -27,7 +27,7 @@ filedescriptor = "=0.8.3"
 libproc = "0.14.11"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.4", features = ["event", "fs", "process"] }
+rustix = { version = "1.1.4", features = ["event", "fs", "process", "pty"] }
 nix.workspace = true
 sha2.workspace = true
 uuid.workspace = true

@@ -24,6 +24,7 @@ async fn upgrade(
         resize_op: "voice_secretary_terminal_resize",
         target: object(json!({"by":"user"})),
         denied: "The Secretary terminal requires an administrator in interactive Web mode.",
+        framed_input: false,
     };
     ws.on_upgrade(move |socket| serve(socket, state, query, principal, terminal))
 }

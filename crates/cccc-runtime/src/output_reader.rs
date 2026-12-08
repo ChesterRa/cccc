@@ -23,13 +23,21 @@ impl OutputReader {
         history: SessionHistory,
         writer: SharedPtyWriter,
         input_gate: Arc<Mutex<()>>,
+        collaboration: Option<Arc<crate::group_terminal::Collaboration>>,
     ) -> std::io::Result<Self> {
-        let (response_writer, response_sender) =
-            TerminalResponseWriter::start(format!("{name}:responses"), writer, input_gate)?;
+        let (response_writer, response_sender) = TerminalResponseWriter::start(
+            format!("{name}:responses"),
+            writer,
+            input_gate,
+            collaboration.clone(),
+        )?;
         let (finished_tx, finished) = mpsc::channel();
         let reader_response_sender = response_sender.clone();
         let handle = match std::thread::Builder::new().name(name).spawn(move || {
             copy_output(reader.as_mut(), &history, &reader_response_sender);
+            if let Some(collaboration) = collaboration {
+                collaboration.close();
+            }
             reader_response_sender.close();
             let _ = history.seal_output();
             let _ = finished_tx.send(());
@@ -188,6 +196,7 @@ mod tests {
             SessionHistory::new(None).expect("history"),
             shared_writer(&written, false),
             Arc::new(Mutex::new(())),
+            None,
         )
         .expect("reader");
 
@@ -222,6 +231,7 @@ mod tests {
             history.clone(),
             shared_writer(&written, false),
             Arc::new(Mutex::new(())),
+            None,
         )
         .expect("reader");
 
@@ -250,6 +260,7 @@ mod tests {
             history.clone(),
             shared_writer(&written, false),
             Arc::new(Mutex::new(())),
+            None,
         )
         .expect("reader");
 
@@ -284,6 +295,7 @@ mod tests {
             history.clone(),
             shared_writer(&written, false),
             Arc::clone(&input_gate),
+            None,
         )
         .expect("reader");
 
@@ -315,6 +327,7 @@ mod tests {
             history.clone(),
             shared_writer(&written, true),
             Arc::new(Mutex::new(())),
+            None,
         )
         .expect("reader");
 

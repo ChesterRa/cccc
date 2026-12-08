@@ -34,6 +34,27 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route("/api/v1/groups/{group_id}/group-terminal/stop", post(stop))
         .route("/api/v1/groups/{group_id}/group-terminal/ws", get(upgrade))
+        .route(
+            "/api/v1/groups/{group_id}/group-terminal/invite",
+            post(invite),
+        )
+        .route(
+            "/api/v1/groups/{group_id}/group-terminal/end-collab",
+            post(end_collab),
+        )
+        .route(
+            "/api/v1/groups/{group_id}/group-terminal/pause",
+            post(pause),
+        )
+        .route("/api/v1/groups/{group_id}/group-terminal/lock", post(lock))
+        .route(
+            "/api/v1/groups/{group_id}/group-terminal/unlock",
+            post(unlock),
+        )
+        .route(
+            "/api/v1/groups/{group_id}/group-terminal/paste-clear",
+            post(paste_clear),
+        )
 }
 
 fn admitted(state: &AppState, principal: &Principal, frame: &FrameQuery) -> bool {
@@ -95,6 +116,115 @@ async fn stop(
     call(&state, "group_terminal_stop", args).await
 }
 
+/// A change to who may use this terminal with the user. Every change names the
+/// terminal generation it was made for, so a late click never reaches a
+/// reopened shell; the daemon validates each field and answers with the status.
+async fn collaborate(
+    state: &AppState,
+    group_id: String,
+    frame: &FrameQuery,
+    principal: &Principal,
+    body: &Value,
+    op: &str,
+    fields: &[&str],
+) -> ApiResult {
+    if !admitted(state, principal, frame) {
+        return Err(ApiError::forbidden(DENIED));
+    }
+    let mut args = args(group_id);
+    for name in ["generation"].iter().chain(fields) {
+        if let Some(value) = body.get(*name) {
+            args.insert((*name).into(), value.clone());
+        }
+    }
+    call(state, op, args).await
+}
+
+async fn invite(
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+    Query(frame): Query<FrameQuery>,
+    Extension(principal): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let op = "group_terminal_invite";
+    collaborate(
+        &state,
+        group_id,
+        &frame,
+        &principal,
+        &body,
+        op,
+        &["invitee"],
+    )
+    .await
+}
+
+async fn end_collab(
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+    Query(frame): Query<FrameQuery>,
+    Extension(principal): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let op = "group_terminal_end_collab";
+    collaborate(&state, group_id, &frame, &principal, &body, op, &[]).await
+}
+
+async fn pause(
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+    Query(frame): Query<FrameQuery>,
+    Extension(principal): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let op = "group_terminal_pause";
+    collaborate(&state, group_id, &frame, &principal, &body, op, &["paused"]).await
+}
+
+async fn lock(
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+    Query(frame): Query<FrameQuery>,
+    Extension(principal): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let op = "group_terminal_lock_decide";
+    let fields = ["request_id", "approve"];
+    collaborate(&state, group_id, &frame, &principal, &body, op, &fields).await
+}
+
+async fn unlock(
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+    Query(frame): Query<FrameQuery>,
+    Extension(principal): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let op = "group_terminal_unlock";
+    collaborate(&state, group_id, &frame, &principal, &body, op, &[]).await
+}
+
+async fn paste_clear(
+    State(state): State<AppState>,
+    Path(group_id): Path<String>,
+    Query(frame): Query<FrameQuery>,
+    Extension(principal): Extension<Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let op = "group_terminal_paste_clear";
+    collaborate(
+        &state,
+        group_id,
+        &frame,
+        &principal,
+        &body,
+        op,
+        &["paste_id"],
+    )
+    .await
+}
+
 async fn upgrade(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
@@ -114,6 +244,8 @@ async fn upgrade(
             resize_op: "group_terminal_resize",
             target: args(group_id),
             denied: DENIED,
+            // The daemon judges and writes each key or paste of this terminal whole.
+            framed_input: true,
         };
         serve(socket, state, query, principal, terminal).await;
     })

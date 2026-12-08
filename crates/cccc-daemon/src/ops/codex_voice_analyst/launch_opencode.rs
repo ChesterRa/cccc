@@ -43,7 +43,7 @@ impl AnalystSession {
             env.insert("CCCC_MCP_TOOL_PROFILE".into(), profile.into());
         }
         let mut mcp_server = acp_mcp_server(home, &cccc, group_id, actor_id, tool_profile);
-        add_voice_mcp_origin(&mut mcp_server, &env, purpose);
+        add_mcp_session_identity(&mut mcp_server, &env, purpose, &generation);
         let session_command = command.clone();
         let prepared = opencode::prepare(&command, &env, runtime, preferred.as_deref())?;
         let resume_attempt = if let Some((group_id, actor_id)) = actor {

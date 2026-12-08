@@ -27,6 +27,7 @@ pub const CORE_TOOL_NAMES: &[&str] = &[
     "cccc_task",
     "cccc_backlog",
     "cccc_agent_state",
+    "cccc_group_terminal",
 ];
 
 const WEB_MODEL_EXTRA_TOOL_NAMES: &[&str] = &[
@@ -51,6 +52,7 @@ const WEB_MODEL_EXTRA_TOOL_NAMES: &[&str] = &[
 pub fn web_model_tool_names() -> impl Iterator<Item = &'static str> {
     CORE_TOOL_NAMES
         .iter()
+        .filter(|&&name| name != "cccc_group_terminal")
         .chain(WEB_MODEL_EXTRA_TOOL_NAMES)
         .copied()
 }
@@ -66,7 +68,11 @@ pub fn actor_base_tool_names(
     } else {
         &[]
     };
-    CORE_TOOL_NAMES.iter().chain(extra).copied()
+    CORE_TOOL_NAMES
+        .iter()
+        .filter(move |&&name| extra.is_empty() || name != "cccc_group_terminal")
+        .chain(extra)
+        .copied()
 }
 
 /// Discovery and conversation entry point for explicitly enabled native sessions.

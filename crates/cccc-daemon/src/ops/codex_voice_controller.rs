@@ -38,6 +38,7 @@ pub use provider::{
 pub struct CodexVoiceAnalyst {
     session: Arc<AnalystSession>,
     lifecycle: Arc<AnalystLifecycle>,
+    group_terminal_lease: std::sync::Mutex<Option<cccc_client::DaemonStream>>,
 }
 
 /// Internal owner for one live Codex Voice audio call.

@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ClipboardIcon, ExpandIcon, StopIcon, TerminalIcon } from "../../components/Icons";
 import { Button } from "../../components/ui/button";
 import { getGroupTerminalWebSocketUrl } from "../../services/api/groupTerminal";
+import { isTerminalReport } from "../../utils/terminalConnection";
 import { NativeSessionTerminal, type NativeTerminalControls } from "../voice/NativeSessionTerminal";
 import { controlCharacter, terminalKeySequence, type TerminalKey } from "./groupTerminalKeys";
+import {
+  GroupTerminalCollaborationBanners,
+  GroupTerminalCollaborationControls,
+  headerButton,
+} from "./GroupTerminalCollaboration";
+import { inviteeName, type GroupTerminalMember } from "./groupTerminalCollaboration";
 import {
   EXITED_AT_START,
   useGroupTerminal,
@@ -20,10 +27,11 @@ type Props = {
   compact: boolean;
   onExpand: () => void;
   navigation?: ReactNode;
+  /** The Group's members the user can invite into the terminal. */
+  members?: GroupTerminalMember[];
 };
 
-const headerButton =
-  "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 pointer-coarse:h-10 pointer-coarse:w-10";
+const NO_MEMBERS: GroupTerminalMember[] = [];
 // touch-target-sm lowers the 44px touch minimum (index.css) to 36px wide, so eight
 // keys fit on a 320px phone; they keep a 44px height.
 const keyButton =
@@ -62,6 +70,7 @@ export function GroupTerminalPane({
   compact,
   onExpand,
   navigation,
+  members = NO_MEMBERS,
 }: Props) {
   const { t } = useTranslation("chat");
   const entry = useGroupTerminal(groupId);
@@ -69,11 +78,15 @@ export function GroupTerminalPane({
   const start = useGroupTerminalStore((state) => state.start);
   const stop = useGroupTerminalStore((state) => state.stop);
   const discardPrepared = useGroupTerminalStore((state) => state.discardPrepared);
+  const applyCollaboration = useGroupTerminalStore((state) => state.applyCollaboration);
   // The generation the user asked to close: a confirmation never reaches a reopened shell.
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const [ctrlHeld, setCtrlHeld] = useState(false);
-  const transformInputRef = useRef<((data: string) => string) | null>(null);
-  const { generation, running, pending, failure, prepared } = entry;
+  const ctrlHeldRef = useRef(false);
+  const lockHeldRef = useRef(false);
+  const { generation, running, pending, failure, prepared, collaboration } = entry;
+  const name = inviteeName(collaboration, members, t("groupTerminal.chet"));
+  const lockHeld = Boolean(name && collaboration?.lock?.held);
   // Without a status, the closed view cannot say the terminal is closed. Opening stays
   // possible after any failure, as it returns the running terminal when there is one.
   const statusUnknown = !entry.loaded && failure !== null;
@@ -84,18 +97,28 @@ export function GroupTerminalPane({
   }, [groupId, isVisible, refresh]);
 
   // A held on-screen Ctrl applies to the next typed character only. The input hook reads
-  // the ref, so it changes together with the key's state, never a render later.
+  // these refs, so they change together with the key's state, never a render later.
   const releaseCtrl = useCallback(() => {
-    transformInputRef.current = null;
+    ctrlHeldRef.current = false;
     setCtrlHeld(false);
   }, []);
   const holdCtrl = useCallback(() => {
-    transformInputRef.current = (data) => {
-      releaseCtrl();
-      return controlCharacter(data) ?? data;
-    };
+    ctrlHeldRef.current = true;
     setCtrlHeld(true);
-  }, [releaseCtrl]);
+  }, []);
+  const transformInputRef = useRef<((data: string) => string) | null>((data) => {
+    // Focus and mouse reports and replies come from the terminal, not a key press.
+    if (isTerminalReport(data)) return data;
+    // While the invited agent holds the lock, keys are dropped, not kept for later.
+    if (lockHeldRef.current) return "";
+    if (!ctrlHeldRef.current) return data;
+    ctrlHeldRef.current = false;
+    setCtrlHeld(false);
+    return controlCharacter(data) ?? data;
+  });
+  useLayoutEffect(() => {
+    lockHeldRef.current = lockHeld;
+  }, [lockHeld]);
 
   useEffect(() => {
     setConfirmClose(null);
@@ -107,10 +130,17 @@ export function GroupTerminalPane({
     [groupId, generation],
   );
   const onStatusChange = useCallback(() => void refresh(groupId), [groupId, refresh]);
+  const onCollaboration = useCallback(
+    (value: Record<string, unknown>) => {
+      if (generation) applyCollaboration(groupId, generation, value);
+    },
+    [applyCollaboration, generation, groupId],
+  );
 
   const renderFooter = ({ terminalRef, writable, connected }: NativeTerminalControls) => {
-    // Input typed while the connection is down would be lost.
-    const canType = writable && connected;
+    // Input typed while the connection is down would be lost; during the invited agent's
+    // lock it would be dropped.
+    const canType = writable && connected && !lockHeld;
     const send = (key: TerminalKey) => {
       const terminal = terminalRef.current;
       if (!terminal || !canType) return;
@@ -134,6 +164,11 @@ export function GroupTerminalPane({
     };
     return (
       <>
+        <GroupTerminalCollaborationBanners
+          groupId={groupId}
+          collaboration={collaboration}
+          name={name}
+        />
         {prepared ? (
           <PreparedCommand
             command={prepared}
@@ -242,7 +277,16 @@ export function GroupTerminalPane({
         ) : null}
       </div>
       {navigation}
-      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+      <div className="ml-auto flex min-w-0 shrink items-center gap-0.5">
+        {running && generation ? (
+          <GroupTerminalCollaborationControls
+            groupId={groupId}
+            collaboration={collaboration}
+            name={name}
+            members={members}
+            labelled={!compact}
+          />
+        ) : null}
         {running && generation ? (
           <button
             type="button"
@@ -334,6 +378,7 @@ export function GroupTerminalPane({
             takeoverOnAttach={false}
             onStatusChange={onStatusChange}
             transformInputRef={transformInputRef}
+            onCollaboration={onCollaboration}
             renderFooter={renderFooter}
           />
         </div>

@@ -29,12 +29,20 @@ impl AnalystSession {
     pub(super) async fn launch_prepared_with_cancel(
         binding: WorkspaceBinding,
         remote_tui_prefix: Vec<String>,
-        command: Vec<String>,
+        mut command: Vec<String>,
         env: BTreeMap<String, String>,
         resume_thread_id: Option<String>,
         purpose: SessionPurpose,
         mut cancellation: Option<tokio::sync::watch::Receiver<bool>>,
     ) -> io::Result<Self> {
+        let generation = uuid::Uuid::new_v4().simple().to_string();
+        if purpose == SessionPurpose::Actor {
+            super::super::codex_mcp::set_app_server_mcp_env(
+                &mut command,
+                cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV,
+                &generation,
+            );
+        }
         let (process, lines) = lifecycle_timing::run_sync("codex.spawn", || {
             process::spawn_app_server(&command, &binding.root, &env)
         })?;
@@ -42,7 +50,6 @@ impl AnalystSession {
         let work = async {
             let endpoint =
                 lifecycle_timing::run("codex.endpoint", process::wait_for_endpoint(lines)).await?;
-            let generation = uuid::Uuid::new_v4().simple().to_string();
             Self::connect(ConnectConfig {
                 binding,
                 generation,

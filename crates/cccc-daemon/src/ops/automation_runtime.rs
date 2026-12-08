@@ -117,6 +117,9 @@ pub(crate) fn apply_maintenance(
         return;
     }
     let current = group == prepared.group && observed.is_current();
+    if current {
+        observed.with_scope(|| super::group_terminal::refresh_invitation(home, &group));
+    }
     actor_delivery::apply_drain(home, &group, observed, prepared.drain, current);
     run_tick(
         home,
