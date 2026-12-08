@@ -11,12 +11,12 @@ publish = false
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
-cccc-client = { package = "cccc-pair-client", version = "=0.4.69", path = "../cccc-client" }
-cccc-contracts = { package = "cccc-pair-contracts", version = "=0.4.69", path = "../cccc-contracts" }
-cccc-core = { package = "cccc-pair-core", version = "=0.4.69", path = "../cccc-core" }
+cccc-client = { package = "cccc-pair-client", version = "=0.4.70", path = "../cccc-client" }
+cccc-contracts = { package = "cccc-pair-contracts", version = "=0.4.70", path = "../cccc-contracts" }
+cccc-core = { package = "cccc-pair-core", version = "=0.4.70", path = "../cccc-core" }
 cccc-host-stats = { path = "../cccc-host-stats" }
-cccc-notebooklm = { package = "cccc-pair-notebooklm", version = "=0.4.69", path = "../cccc-notebooklm" }
-cccc-runtime = { package = "cccc-pair-runtime", version = "=0.4.69", path = "../cccc-runtime" }
+cccc-notebooklm = { package = "cccc-pair-notebooklm", version = "=0.4.70", path = "../cccc-notebooklm" }
+cccc-runtime = { package = "cccc-pair-runtime", version = "=0.4.70", path = "../cccc-runtime" }
 chrono.workspace = true
 fs2.workspace = true
 futures-util.workspace = true

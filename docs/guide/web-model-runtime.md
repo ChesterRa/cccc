@@ -172,7 +172,12 @@ Authentication: No Auth
 
 Check the custom MCP risk acknowledgement and click `Create`.
 
-Open a chat in Instant mode, select Developer mode/tools, and enable the CCCC connector. On the first CCCC tool call, ChatGPT may show an app permission approval card. Choose `Always allow` if that option is available and you trust this local CCCC connector; otherwise approve the action manually when ChatGPT asks. CCCC does not automate ChatGPT permission approvals. If CCCC was upgraded after the connector was created, refresh the app/tool list in ChatGPT settings so new tools such as `cccc_code_exec` are visible.
+Open a chat in Instant mode, select Developer mode/tools, and enable the CCCC connector. On the first CCCC tool call,
+ChatGPT may show an app permission approval card. The connector can [run local commands](#local-command-execution)
+with the CCCC host process's OS permissions. If `Always allow` is available, choose it only for a conversation you
+trust with that access. You can review and approve individual calls when ChatGPT asks. CCCC does not automate
+ChatGPT permission approvals. If CCCC was upgraded after the connector was created, refresh the app/tool list in
+ChatGPT settings so new tools such as `cccc_code_exec` are visible.
 
 ### 3. Start each agent {#_3-start-each-actor}
 

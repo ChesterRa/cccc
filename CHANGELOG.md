@@ -6,6 +6,129 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.70]
+
+### Added
+
+- On Windows, the private Web saves the position and size after a member's normal browser window is
+  moved or resized, under `CCCC_HOME/state/web_model_browser/window_placements/`, and opens the
+  member's next window at the saved position and size, fitted to the screen's available area.
+  Other platforms keep the browser's own placement.
+- The private Web keeps the text, recipients, send mode and mentions of an unsent draft in the tab's
+  `sessionStorage` and restores them after a reload. Each entry belongs to the browser's credential:
+  `local` for the computer's own browser, or the access token's public ID, which
+  `GET /api/v1/web_access/session` now returns as `token_id` for token sessions. Entries of another
+  credential are deleted, and when another credential signs in on the page, the previous person's
+  unsent drafts, kept recipients and failed sends are cleared. Drafts with attachments, a reply, a
+  quote, a failed-send retry, another Group as destination or a remote Group mention are not kept.
+  Pages embedded through Connect do not restore drafts after a reload.
+
+### Changed
+
+- The hover text of a ChatGPT Web Model delivery status shows a sentence, in English, Chinese or
+  Japanese, when the status detail is a recognized submission evidence code such as
+  `composer_occupied`. Other details are shown as recorded.
+- The Web UI guide's Automation section and the feature reference state that an enabled reminder is
+  sent when it is due, whether or not its recipients have anything waiting, and point to the
+  built-in delivery notices for waiting Mail and reply requests. The feature reference lists
+  `delivery.mail_notice_repeat_seconds`.
+- On narrow screens, **Edit Group** shows its Cancel/Save and Reset/Delete buttons in two rows of
+  two instead of four full-width rows. The desktop layout is unchanged.
+- The ChatGPT Web Model guide, runtimes guide, feature reference and docs index describe ChatGPT's
+  Instant mode as the supported mode, with text-only browser delivery.
+- The pairing, change and restore hints in a ChatGPT Web Model agent's **ChatGPT conversation**
+  settings, and the guide's pairing and change steps, tell the user to select Instant in that
+  conversation.
+- The ChatGPT Web Model guide's connector setup step states that the connector can run local
+  commands with the CCCC host process's OS permissions, and that `Always allow` should be chosen
+  only for a conversation trusted with that access.
+- ChatGPT browser submission treats an attachment in the composer as part of an existing draft: it
+  reports `composer_occupied` before inserting text, defers with `staged_draft_changed` when an
+  attachment appears before Send, and checks again in the same page task as the submit-control click
+  or form submission. Ordinary deliveries already stopped at the delivery route's readiness check,
+  but the automatic retry of a deferred draft could bypass it.
+
+### Removed
+
+- The experimental GPT Pro delivery mode for ChatGPT Web Model actors, which attached one blank PNG
+  before each submission, and the per-actor **ChatGPT delivery mode** setting.
+  `web_model_delivery_preferences_get` and `web_model_delivery_preferences_update` return
+  `unknown_op`, `POST /api/v1/web-model/browser-session/delivery-preference` is removed,
+  `GET /api/v1/web-model/browser-session` no longer returns `delivery.mode`, `delivery_mode` or
+  `delivery_preference`, and `runtime_wait_next_turn` and `web_model_runtime_recover_turn` no longer
+  return `turn.delivery.web_model_mode`. A stored `web_model_delivery_preferences` Group key is
+  ignored and removed at the next save; imported Groups drop it.
+
+### Fixed
+
+- Fixed a Linux TUI input stall when a resize and text or key input became ready together.
+  crossterm 0.29.0 is vendored under `crates/third-party/crossterm` and used through
+  `[patch.crates-io]`; its Unix event source is the only source difference from the published
+  crate, handling every ready token of a poll as proposed upstream in crossterm-rs/crossterm#1181.
+- NotebookLM local-file ingest jobs record a digest of the attached project directory the file was
+  read from. A retry reads the file only from the attached directory with that digest and otherwise
+  fails with `scope_changed`, and default file keys include the directory identity, so the same
+  relative path in another directory starts a new job. A file job saved by an earlier version may
+  still be reused while its result is unconfirmed.
+- **Delete group** in **Edit Group** closed the dialog before asking for confirmation, so cancelling
+  lost unsaved edits. The dialog now closes only once the deletion is confirmed.
+- Clicking a Web Push notification while the workbench page was still loading could open an older
+  message: the worker's message reached the page before the React listener that handles it was
+  mounted, so the page dropped it and later opened the event in its address. An inline script in
+  `index.html` now keeps the worker's clicks until the entry module's receiver takes over, which
+  keeps the latest click until the workbench subscribes and gives it priority over a message link
+  already in the address.
+- On Windows, a native terminal member whose environment set `Path` or another spelling of `PATH`
+  got CCCC's directory under a separate `PATH` key, which the member's value then replaced in the
+  PTY, so `cccc` in the member could resolve to another copy. The launch now folds every spelling
+  into one `PATH` holding the value Windows would apply, with CCCC's directory first.
+- On Windows, browser surfaces passed the canonical `\\?\` form of their profile directory to
+  Chromium as `--user-data-dir`. In the v0.4.69 comparison, Edge created no cookie database at the
+  usual locations under that path, and a test cookie was lost on every restart. Both Chromium launch
+  builders now pass `cccc_runtime::compatible_path(profile)`, which drops the prefix when the drive
+  path names the same directory; UNC, reserved-name and over-length paths keep it. Profile leases,
+  shared owners and records keep the canonical path.
+- On Windows, pass `cccc_runtime::compatible_path(workspace)` as `session/new.cwd` for
+  the managed DeepSeek Harness. This avoids a first-turn `.git` lookup failure observed
+  with 0.2.2-rc.5 outside a Git repository. The workspace identity, sandbox environment,
+  and existing Harness data retain their original paths.
+- In a compact ChatGPT Web Model tile, the administrator note shown to read-only viewers and to
+  users without connection access sat against the tile's edge. It now uses the same padding as the
+  Grok note. Both notes limit their wording to who manages the connection, so the text is accurate
+  in a read-only exhibit. For users without connection access, a Grok tile's header shows the short
+  administrator-managed status that Dots tiles use instead of repeating the full note, and the
+  status shape of Grok and Dots tiles follows the member's running and working state instead of
+  always showing stopped.
+
+### Security
+
+- Group visitors and read-only exhibits could read the browser target and conversation addresses,
+  error text and free-form evidence that ChatGPT Web Model deliveries record, through Group history,
+  search, statuses, pins, live and replayed ledger streams, Group responses and the whole-Group copy
+  export. They now see each delivery's state and, when available, its recognized submission evidence
+  code. Private Web administrators, and the target administrator of a valid Connect frame, keep the
+  full diagnostics. The ledger is unchanged.
+- `ledger_search`, `ledger_tail`, `ledger_window`, `ledger_statuses`, `user_reply_requests`,
+  `message_pins_list` and `message_pins_set` accept `restrict_browser_delivery_details`. The Web
+  sets it from the current reader and listener, ignores any client value, and applies the same
+  projection to what an older daemon returns to restricted readers; for those readers it keeps a
+  non-browser delivery reason only when the daemon marks it with
+  `browser_delivery_details_restricted`. Group responses no longer include the internal browser
+  target records.
+- An exhibit refuses the browser session, shared browser, Web Model connector and Grok Bot status
+  reads, and answers the batch status read with the restricted view. In read-only mode the member
+  panels no longer poll private ChatGPT browser or Grok Bot state, and a Grok tile's header shows
+  the administrator-managed status instead of the Bot's connection state, with a status shape
+  taken from the member's running and working state.
+- Copy Groups export is administrator-only. The Web checks the token before queueing, after the copy
+  slot is granted and before sending the package, and Settings shows **Copy Groups** only to
+  administrators.
+- An open ledger stream rechecks the reader before sending an event that carries delivery
+  diagnostics; a token reduced to Group visitor stops receiving them, and the page resumes from its
+  cursor with the restricted view. The ChatGPT browser view, the shared login browser and the
+  NotebookLM sign-in browser close at the next access check after their token loses administrator
+  access; the checks run every 15 seconds.
+
 ## [0.4.69]
 
 ### Added
