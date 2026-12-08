@@ -104,7 +104,9 @@ pub(crate) fn start_with_private_values(
         .map_err(std::io::Error::other)?;
     // The official profile can spend five seconds fetching its model catalog during initialize.
     let handshake_timeout = Duration::from_secs(if launch.mcp_servers.is_empty() { 5 } else { 30 });
-    if let Err(error) = supervisor.handshake(&cwd, &launch.mcp_servers, handshake_timeout) {
+    if let Err(error) =
+        supervisor.handshake(&launch.session_cwd, &launch.mcp_servers, handshake_timeout)
+    {
         let _ = supervisor.stop();
         return Err(std::io::Error::other(format!(
             "deepseek ACP handshake failed: {error}"

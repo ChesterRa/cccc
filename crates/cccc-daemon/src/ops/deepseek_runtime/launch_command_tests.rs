@@ -1,6 +1,7 @@
 use super::*;
 use cccc_contracts::ActorRuntime;
 use std::fs;
+use std::path::PathBuf;
 
 #[test]
 fn managed_launch_uses_the_platform_resolved_acp_executable() {
@@ -34,7 +35,15 @@ fn managed_launch_uses_the_platform_resolved_acp_executable() {
     );
 
     let state = temp.path().join("actor-state");
-    let workspace = temp.path().join("project");
+    let (workspace, session_cwd) = if cfg!(windows) {
+        (
+            PathBuf::from(r"\\?\C:\cccc-test-project"),
+            PathBuf::from(r"C:\cccc-test-project"),
+        )
+    } else {
+        let path = temp.path().join("project");
+        (path.clone(), path)
+    };
     let cccc = temp.path().join("cccc");
     let mut env = actor.env.clone();
     env.insert("CCCC_GROUP_ID".into(), "g_test".into());
@@ -44,6 +53,8 @@ fn managed_launch_uses_the_platform_resolved_acp_executable() {
     assert_eq!(launch.command[0], executable.to_string_lossy());
     assert_eq!(&launch.command[1..4], ["--profile", "acp", "--patch"]);
     assert_eq!(launch.cwd, state.join("harness"));
+    assert_eq!(launch.session_cwd, session_cwd);
+    assert_eq!(env["CCCC_DEEPSEEK_WORKSPACE"], workspace.to_string_lossy());
     assert_eq!(env["DSH_HOME"], launch.cwd.to_string_lossy());
     assert_eq!(
         env["DEEPSEEK_BASE_URL"],

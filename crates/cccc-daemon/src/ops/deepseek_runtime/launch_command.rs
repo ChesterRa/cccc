@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub(super) struct Launch {
     pub command: Vec<String>,
     pub cwd: PathBuf,
+    pub session_cwd: PathBuf,
     pub mcp_servers: Vec<Value>,
 }
 
@@ -27,6 +28,7 @@ pub(super) fn prepare(
         return Ok(Launch {
             command: actor.command.clone(),
             cwd: workspace.to_owned(),
+            session_cwd: workspace.to_owned(),
             mcp_servers: vec![],
         });
     }
@@ -89,6 +91,9 @@ pub(super) fn prepare(
             patch.to_string_lossy().into_owned(),
         ],
         cwd: member_home,
+        // Outside a Git repository, DSH can fail on its first turn while scanning a verbatim
+        // Windows cwd for .git.
+        session_cwd: cccc_runtime::compatible_path(workspace).to_owned(),
         mcp_servers: vec![mcp],
     })
 }
