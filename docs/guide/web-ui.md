@@ -1871,7 +1871,11 @@ CCCC_WEB_HOST=$(tailscale ip -4) cccc
 ### Security
 
 The Web UI is a high-privilege interface: an administrator can start agents, change their
-commands and read every Group. Create an Admin Access Token before any non-local exposure, as
+commands and read every Group. A token scoped to selected Groups can still start and operate
+agents in those Groups, including agents with custom commands; when agents run commands on this
+computer, they use the account that runs CCCC. Give a scoped token only to someone you would
+trust with that account.
+Create an Admin Access Token before any non-local exposure, as
 described below, and serve public access over HTTPS. The daemon's IPC endpoint (a Unix socket or
 loopback TCP) is a trusted local interface without application authentication: do not expose it,
 and do not share `CCCC_HOME` with users you do not trust.

@@ -71,6 +71,22 @@ it("keeps the popup open while toggling several senders and shows the count", ()
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 });
 
+it("shows an icon on phones until a sender is chosen, then the chosen name", () => {
+  act(() => root.render(<Harness />));
+  const icon = () => trigger().querySelector("[data-sender-filter-icon]");
+  const label = () => trigger().querySelector("span")!;
+  // The phone-only icon replaces the label and chevron; desktop keeps both.
+  expect(icon()?.getAttribute("class")).toContain("md:hidden");
+  expect(label().className.split(" ")).toEqual(expect.arrayContaining(["hidden", "md:inline"]));
+  expect(trigger().getAttribute("aria-label")).toBe("senderFilter");
+  act(() => trigger().click());
+  choose("peer");
+  expect(icon()).toBeNull();
+  expect(label().className.split(" ")).not.toContain("hidden");
+  expect(label().textContent).toBe("Worker");
+  expect(trigger().getAttribute("aria-label")).toBe("senderFilter: Worker");
+});
+
 it("shows all without closing the popup or leaving a false all-checkbox", () => {
   act(() => root.render(<Harness initial={["leader", "peer"]} />));
   act(() => trigger().click());

@@ -1610,7 +1610,7 @@
     "remoteAdminTokenRequiredHint": "请先在“访问令牌”中创建管理员令牌；创建前不能保存或应用远程设置，也不能复制远程入口。",
     "adminTokenHint": "管理员访问令牌可以管理「整个实例」的设置以及其它访问令牌。",
     "scopedTokenGroupsTitle": "受限令牌的工作组",
-    "scopedTokenGroupsHint": "受限访问令牌必须绑定到一个或多个工作组。「整个实例」的设置始终仅限管理员。",
+    "scopedTokenGroupsHint": "受限访问令牌必须绑定一个或多个工作组，「整个实例」的设置始终仅限管理员。在绑定的工作组里，它仍能启动和操作成员；成员执行本机命令时，使用运行 CCCC 的系统账号。只发给你信任其操作这台电脑的人。",
     "groupScopeTitle": "允许访问的工作组",
     "noGroups": "暂无工作组。",
     "customTokenLabel": "自定义令牌值（可选）",

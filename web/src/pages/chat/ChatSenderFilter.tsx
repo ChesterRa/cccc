@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDownIcon } from "../../components/Icons";
+import { AccountIcon, ChevronDownIcon } from "../../components/Icons";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import type { ChatSenderFilter as SenderFilter } from "../../stores/useUIStore";
 import type { Actor } from "../../types";
@@ -60,8 +60,24 @@ export function ChatSenderFilter({
                 : "font-medium text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]",
             )}
           >
-            <span className="truncate">{triggerLabel}</span>
-            <ChevronDownIcon size={14} className="shrink-0" aria-hidden="true" />
+            {/* On phones the unfiltered control is an icon, so the filter tabs beside it fit
+                in one row; a chosen sender still shows by name. */}
+            {!filtered && (
+              <AccountIcon
+                size={18}
+                className="shrink-0 md:hidden"
+                aria-hidden="true"
+                data-sender-filter-icon
+              />
+            )}
+            <span className={filtered ? "truncate" : "hidden truncate md:inline"}>
+              {triggerLabel}
+            </span>
+            <ChevronDownIcon
+              size={14}
+              className={filtered ? "shrink-0" : "hidden shrink-0 md:block"}
+              aria-hidden="true"
+            />
           </button>
         </PopoverTrigger>
         <PopoverContent
