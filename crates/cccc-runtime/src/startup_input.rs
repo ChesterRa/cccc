@@ -13,6 +13,7 @@ pub fn required(runtime: ActorRuntime) -> bool {
     matches!(
         runtime,
         ActorRuntime::Kiro
+            | ActorRuntime::Antigravity
             | ActorRuntime::Amp
             | ActorRuntime::Auggie
             | ActorRuntime::Devin
@@ -26,10 +27,9 @@ pub fn required(runtime: ActorRuntime) -> bool {
 }
 
 /// Runtimes whose primary PTY can hold automatic first input behind the
-/// startup-input gate (unconditionally or, for Antigravity, until first-run
-/// onboarding completes in the Actor's effective HOME).
+/// startup-input gate.
 pub(crate) fn supports_gate(runtime: ActorRuntime) -> bool {
-    required(runtime) || runtime == ActorRuntime::Antigravity
+    required(runtime)
 }
 
 /// Resolve Antigravity's effective user home directory for the child process's
@@ -168,8 +168,8 @@ pub(crate) fn antigravity_onboarding_wizard_visible(rows: &[String]) -> bool {
     .any(|marker| compact.contains(&strip_whitespace(marker)))
 }
 
-/// After `onboardingComplete` becomes true for a gated fresh-HOME Antigravity
-/// session, require positive evidence of Antigravity's bordered chat input
+/// After `onboardingComplete` becomes true for a gated Antigravity session,
+/// require positive evidence of Antigravity's bordered chat input
 /// region with no active wizard or trust prompt before releasing automatic
 /// input. Unknown/redesigned screens stay held until explicit user release.
 pub(crate) fn antigravity_screen_ready(rows: &[String]) -> bool {
@@ -180,6 +180,8 @@ pub(crate) fn antigravity_screen_ready(rows: &[String]) -> bool {
         && !antigravity_onboarding_wizard_visible(rows)
         && !has("Trust this workspace")
         && !has("Trust this folder")
+        && !has("Yes, I trust this folder")
+        && !has("I trust this folder")
         && !has("Do you trust")
 }
 
@@ -671,6 +673,8 @@ mod tests {
             "Do you trust the authors of this folder?\n──────────\n> 1. Yes\n──────────",
             "Trust this workspace?\n──────────\n>\n──────────",
             "Trust this folder?\n──────────\n>\n──────────",
+            "Yes, I trust this folder\n──────────\n>\n──────────",
+            "I trust this folder\n──────────\n>\n──────────",
             "Do you trust this workspace?\n──────────\n>\n──────────",
             // Banner-only, buttons, or partial redraws
             "Antigravity CLI 1.5.16\n[Done]",
@@ -694,7 +698,7 @@ mod tests {
                 "expected ready bordered input for: {ready_screen}"
             );
         }
-        assert!(!required(ActorRuntime::Antigravity));
+        assert!(required(ActorRuntime::Antigravity));
         assert!(supports_gate(ActorRuntime::Antigravity));
     }
 }

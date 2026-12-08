@@ -169,13 +169,7 @@ impl Session {
         // an external shell completing onboarding between spawn and registration
         // cannot bypass the gate for a child that started in the wizard.
         let startup_input_pending = spec.runner == RunnerKind::Pty
-            && launch.is_some_and(|launch| {
-                crate::startup_input::required(launch.runtime)
-                    || (launch.runtime == ActorRuntime::Antigravity
-                        && !antigravity_onboarding_file
-                            .as_deref()
-                            .is_some_and(crate::startup_input::antigravity_onboarding_complete))
-            });
+            && launch.is_some_and(|launch| crate::startup_input::required(launch.runtime));
         if crate::executable::runs_cmd_in_prefixed_directory(&prepared_command, working_directory) {
             return Err(RuntimeError::CmdInPrefixedDirectory(
                 spec.cwd.display().to_string(),

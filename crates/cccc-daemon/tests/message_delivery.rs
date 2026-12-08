@@ -3650,7 +3650,7 @@ fn antigravity_recovers_failed_startup_with_bounded_automatic_delivery() {
     let fixture = r#"#!/usr/bin/env python3
 import os,sys,tty,pathlib
 root=pathlib.Path(sys.argv[1]);tty.setraw(0)
-os.write(1,b'\x1b[?2004hA ready terminal with no known footer\r\n>')
+os.write(1,'\x1b[?2004hAntigravity CLI 1.5.16\r\n──────────\r\n>\r\n──────────\r\n? for shortcuts\r\n'.encode())
 while True:
  data=os.read(0,65536)
  if not data:break
