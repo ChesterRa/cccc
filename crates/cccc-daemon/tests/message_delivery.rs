@@ -1260,6 +1260,31 @@ fn exact_message_history_is_visible_generation_scoped_and_non_consuming() {
             .clone();
         ledger::append(&path, &newer).expect("newer event");
     }
+    // Delivery bookkeeping for the sends above is asynchronous and can land
+    // after a snapshot taken too early, racing the byte-equality assertion
+    // below. Wait for true quiescence first: in a stopped group no new writes
+    // are triggered once the in-flight delivery artifacts land, so length
+    // stability across a full second means the ledger has gone quiet for good.
+    let settle_deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let mut last_len = 0_u64;
+    let mut stable_polls = 0;
+    loop {
+        let len = std::fs::metadata(&path).expect("ledger metadata").len();
+        if len == last_len {
+            stable_polls += 1;
+        } else {
+            stable_polls = 0;
+            last_len = len;
+        }
+        if stable_polls >= 4 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < settle_deadline,
+            "ledger never went quiet after the seeding sends"
+        );
+        std::thread::sleep(Duration::from_millis(250));
+    }
     let before = std::fs::read(&path).expect("ledger before read");
     let exact = call(
         &home,
