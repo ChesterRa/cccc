@@ -13,7 +13,7 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
-import { InfoIcon } from "../../components/Icons";
+import { ChevronDownIcon, EditIcon, InfoIcon } from "../../components/Icons";
 import {
   Actor,
   GroupRuntimeStatus,
@@ -442,12 +442,96 @@ export function ChatTab({
   const displayedView = useUIStore((state) =>
     selectedGroupId ? getChatSession(selectedGroupId, state.chatSessions).workView : "messages",
   );
+  // The terminals view hides the composer until the key at the end of its member bar opens
+  // it, one Group at a time. A recording, a send or an open menu keeps it in view, and a new
+  // attachment, reply or quote opens it to show what arrived; a waiting draft marks the key.
+  const [composerOpenGroup, setComposerOpenGroup] = useState<string | null>(null);
+  const [composerHold, setComposerHold] = useState<{ groupId: string; held: boolean } | null>(null);
+  const terminalComposerOpen = Boolean(selectedGroupId) && composerOpenGroup === selectedGroupId;
+  const composerHeld =
+    (composerHold?.groupId === selectedGroupId && composerHold.held) ||
+    Boolean(busy) ||
+    Boolean(sendInFlight) ||
+    Boolean(uploadInFlight);
+  const groupTerminalAvailable = useGroupTerminalAvailable() && !readOnly && !!selectedGroupId;
+  // Only where the member bar, and so the key, is shown.
+  const terminalDockShown =
+    displayedView === "terminals" && (runtimeActors.length > 0 || groupTerminalAvailable);
+  const composerHidden = terminalDockShown && !readOnly && !terminalComposerOpen && !composerHeld;
+  const draftText = useComposerStore((state) => state.composerText);
+  const composerWaiting =
+    Boolean(draftText.trim()) ||
+    composerFiles.length > 0 ||
+    Boolean(replyTarget) ||
+    Boolean(quotedPresentationRef) ||
+    Boolean(quotedVoiceDocumentRef);
+  const arrivalKey = (value: unknown) => (value ? JSON.stringify(value) : "");
+  const arrivalsRef = useRef({
+    group: selectedGroupId,
+    settled: composerGroupSettled,
+    files: composerFiles.length,
+    reply: arrivalKey(replyTarget),
+    presentation: arrivalKey(quotedPresentationRef),
+    voice: arrivalKey(quotedVoiceDocumentRef),
+  });
+  useEffect(() => {
+    const before = arrivalsRef.current;
+    const now = {
+      group: selectedGroupId,
+      settled: composerGroupSettled,
+      files: composerFiles.length,
+      reply: arrivalKey(replyTarget),
+      presentation: arrivalKey(quotedPresentationRef),
+      voice: arrivalKey(quotedVoiceDocumentRef),
+    };
+    arrivalsRef.current = now;
+    // Showing a Group loads its saved draft: only what arrives once it has settled opens it.
+    if (!before.settled || !now.settled || before.group !== now.group) return;
+    const arrived =
+      now.files > before.files ||
+      (now.reply && now.reply !== before.reply) ||
+      (now.presentation && now.presentation !== before.presentation) ||
+      (now.voice && now.voice !== before.voice);
+    if (arrived && selectedGroupId) setComposerOpenGroup(selectedGroupId);
+  }, [
+    composerFiles.length,
+    replyTarget,
+    quotedPresentationRef,
+    quotedVoiceDocumentRef,
+    selectedGroupId,
+    composerGroupSettled,
+  ]);
+  const toggleTerminalComposer = useCallback(() => {
+    if (!selectedGroupId) return;
+    if (terminalComposerOpen) {
+      setComposerOpenGroup(null);
+      return;
+    }
+    setComposerOpenGroup(selectedGroupId);
+    // Typing starts at once: the composer is shown before the next frame.
+    window.requestAnimationFrame(() => composerRef.current?.focus());
+  }, [composerRef, selectedGroupId, terminalComposerOpen]);
   // The composer reports whether it is the collapsed row; the work area reads it while it
-  // measures, so typing keeps the terminal layout instead of re-paging it.
+  // measures, so typing keeps the terminal layout instead of re-paging it. A hidden composer
+  // counts as collapsed: opening it is then the expansion that keeps the terminal page.
   const composerStateRef = useRef<ComposerCompactState>({ groupId: "", compact: true });
+  const composerReportRef = useRef<ComposerCompactState>({ groupId: "", compact: true });
+  const composerHiddenRef = useRef(composerHidden);
   const handleComposerCompact = useCallback((state: ComposerCompactState) => {
-    composerStateRef.current = state;
+    composerReportRef.current = state;
+    composerStateRef.current = {
+      groupId: state.groupId,
+      compact: state.compact || composerHiddenRef.current,
+    };
   }, []);
+  useLayoutEffect(() => {
+    composerHiddenRef.current = composerHidden;
+    const reported = composerReportRef.current;
+    composerStateRef.current = {
+      groupId: reported.groupId || selectedGroupId || "",
+      compact: reported.compact || composerHidden,
+    };
+  }, [composerHidden, selectedGroupId]);
   // Both member bars, under the messages and under the terminals, show the member in the
   // terminal view the same way: its page in the current layout, its pane framed.
   const jumpToRuntimeActor = useCallback(
@@ -631,7 +715,6 @@ export function ChatTab({
   const chatCovered = resourcePanelCoversChat || showChangesViewer;
   // The Group terminal: read its status for the selected Group, and again when the page
   // returns, so a terminal opened on another device shows here. Reading never starts one.
-  const groupTerminalAvailable = useGroupTerminalAvailable() && !readOnly && !!selectedGroupId;
   const groupTerminalRunning = useGroupTerminal(selectedGroupId).running;
   const refreshGroupTerminal = useGroupTerminalStore((state) => state.refresh);
   useEffect(() => {
@@ -1991,6 +2074,35 @@ export function ChatTab({
                         terminal={groupTerminalAvailable ? { running: groupTerminalRunning } : null}
                       />
                     </div>
+                    {!readOnly ? (
+                      <button
+                        type="button"
+                        data-terminal-composer-toggle
+                        aria-expanded={!composerHidden}
+                        disabled={!composerHidden && composerHeld}
+                        title={
+                          composerHidden && composerWaiting
+                            ? t("terminalComposer.waiting")
+                            : undefined
+                        }
+                        onClick={toggleTerminalComposer}
+                        className="mb-1 ml-2 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-3 text-[13px] text-[var(--color-text-primary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] disabled:opacity-50"
+                      >
+                        {composerHidden ? <EditIcon size={14} /> : <ChevronDownIcon size={14} />}
+                        <span>
+                          {composerHidden
+                            ? t("terminalComposer.open")
+                            : t("terminalComposer.close")}
+                        </span>
+                        {composerHidden && composerWaiting ? (
+                          <span
+                            aria-hidden="true"
+                            data-terminal-composer-waiting
+                            className="size-1.5 bg-[var(--color-text-primary)]"
+                          />
+                        ) : null}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
@@ -2006,7 +2118,7 @@ export function ChatTab({
                     />
                   ) : null}
                   {selectedGroupId ? (
-                    <WorkViewComposerSlot groupId={selectedGroupId}>
+                    <WorkViewComposerSlot groupId={selectedGroupId} hidden={composerHidden}>
                       <ChatComposer
                         isDark={isDark}
                         prefixOnlyDraft={prefixOnlyDraft}
@@ -2016,8 +2128,12 @@ export function ChatTab({
                         taskById={taskById}
                         pathRoot={messagePaths?.rootPath}
                         isSmallScreen={isSmallScreen}
-                        keepExpanded={mobileAppHeaderReserved}
-                        terminalCompact={displayedView === "terminals"}
+                        // Opened in the terminals view, it stays whole until Hide puts it away,
+                        // including on a phone, where an idle composer would otherwise shrink.
+                        keepExpanded={
+                          mobileAppHeaderReserved || (terminalDockShown && !composerHidden)
+                        }
+                        onHoldChange={setComposerHold}
                         onCompactChange={handleComposerCompact}
                         selectedGroupId={selectedGroupId}
                         actors={actors}

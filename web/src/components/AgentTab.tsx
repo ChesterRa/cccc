@@ -4,7 +4,11 @@ import { ActorRuntimeConfirmationNotice } from "./agentTerminal/ActorRuntimeConf
 import { SettingsNotice } from "./modals/settings/SettingsKit";
 import { useStartupInputWaiting } from "../hooks/useStartupInputWaiting";
 import { isWebModelRuntime } from "../types";
-import { useTerminalTitlePaging } from "./agentTerminal/useTerminalTitlePaging";
+import {
+  compactIdentityClass,
+  compactTitleBarClass,
+  useTerminalTitlePaging,
+} from "./agentTerminal/useTerminalTitlePaging";
 import {
   useCallback,
   useEffect,
@@ -851,19 +855,9 @@ export function AgentTab({
           {...titlePaging}
           data-terminal-title-bar
           style={titleTouchAction}
-          className={classNames(
-            "flex min-h-9 shrink-0 items-center border-b border-[var(--glass-border-subtle)] px-2 text-xs group-focus-within/runtime-pane:bg-[var(--glass-tab-bg-active)] [@media(pointer:coarse)]:min-h-11",
-            navigation
-              ? "flex-wrap @min-[480px]/actor-view:flex-nowrap @min-[480px]/actor-view:gap-2"
-              : "gap-2",
-          )}
+          className={compactTitleBarClass(Boolean(navigation))}
         >
-          <div
-            className={classNames(
-              "flex min-w-0 flex-1 items-center gap-2",
-              Boolean(navigation) && "basis-full min-h-8 @min-[480px]/actor-view:basis-auto",
-            )}
-          >
+          <div className={compactIdentityClass(Boolean(navigation))}>
             <div className="relative h-7 w-7 shrink-0" title={compactIdentityTitle}>
               <span aria-hidden="true">
                 <ActorAvatar
@@ -1261,7 +1255,8 @@ export function AgentTab({
                 contain: "layout paint",
                 overflow: terminalWritable ? "hidden" : "auto",
                 overscrollBehavior: terminalWritable ? undefined : "contain",
-                backgroundColor: terminalWritable ? undefined : getTerminalTheme().background,
+                // Also under the last whole row of a fitted writer, where the pane would show.
+                backgroundColor: getTerminalTheme().background,
                 opacity: terminalReady ? 1 : 0,
               }}
             />

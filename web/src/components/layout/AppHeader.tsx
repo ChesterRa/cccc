@@ -278,9 +278,10 @@ export function AppHeader({
         />
         {!isSmallScreen ? (
           // The tools take the right half, as wide as the identity on the left, so the
-          // view switch between them stays centred.
+          // view switch between them stays centred. A narrow header shows one toggle
+          // instead of the switch: nothing to centre, so the Group name gets the room.
           <div
-            className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2"
+            className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-2 @max-[600px]/group-work-header:flex-none"
             data-lcd-header-end
           >
             {workShortcuts}

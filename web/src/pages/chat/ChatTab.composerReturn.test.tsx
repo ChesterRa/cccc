@@ -18,6 +18,10 @@ const captured = vi.hoisted(() => ({
   setQuotedVoiceDocumentRef: vi.fn(),
   setDestGroupId: vi.fn(),
   notificationOffer: vi.fn(() => ({ visible: false, dismiss: vi.fn() })),
+  composerFiles: [] as File[],
+  composerGroupSettled: true,
+  keepExpanded: false,
+  composerState: null as { current: { groupId: string; compact: boolean } } | null,
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -29,15 +33,20 @@ vi.mock("./GroupWorkArea", () => ({
   GroupWorkArea: ({
     children,
     sidePanelControls,
+    composerState,
   }: {
     children?: ReactNode;
     sidePanelControls?: ReactNode;
-  }) => (
-    <div>
-      {sidePanelControls}
-      {children}
-    </div>
-  ),
+    composerState?: { current: { groupId: string; compact: boolean } };
+  }) => {
+    captured.composerState = composerState ?? null;
+    return (
+      <div>
+        {sidePanelControls}
+        {children}
+      </div>
+    );
+  },
 }));
 vi.mock("./RuntimeDock", () => ({
   RuntimeDock: ({ onOpenRuntimeActor }: { onOpenRuntimeActor: (actorId: string) => void }) => (
@@ -107,11 +116,20 @@ vi.mock("./ChatComposer", () => ({
   ChatComposer: ({
     composerRef,
     onQuoteVoiceDocumentRef,
+    onCompactChange,
+    selectedGroupId,
+    keepExpanded,
   }: {
     composerRef: RefObject<HTMLTextAreaElement | null>;
     onQuoteVoiceDocumentRef?: (ref: VoiceDocumentMessageRef) => void;
+    onCompactChange?: (state: { groupId: string; compact: boolean }) => void;
+    selectedGroupId: string;
+    keepExpanded?: boolean;
   }) => {
     captured.onQuoteVoiceDocumentRef = onQuoteVoiceDocumentRef ?? null;
+    captured.keepExpanded = Boolean(keepExpanded);
+    // A desktop composer is never the collapsed row, and says so as it renders.
+    onCompactChange?.({ groupId: selectedGroupId, compact: false });
     return <textarea ref={composerRef} data-test-composer />;
   },
 }));
@@ -180,7 +198,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     setComposerGroupMentionTokens: vi.fn(),
     composerAgentMentionTokens: [],
     setComposerAgentMentionTokens: vi.fn(),
-    composerFiles: [],
+    composerFiles: captured.composerFiles,
     setComposerFiles: vi.fn(),
     removeComposerFile: vi.fn(),
     replyTarget: null,
@@ -198,7 +216,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     setMessageMode: vi.fn(),
     destGroupId: "g1",
     setDestGroupId: captured.setDestGroupId,
-    composerGroupSettled: true,
+    composerGroupSettled: captured.composerGroupSettled,
     composerRouteGroups: [],
     mentionSuggestions: [],
     connectMentionStatus: undefined,
@@ -285,6 +303,8 @@ describe("ChatTab returns from terminals view when external actions populate the
     captured.setQuotedVoiceDocumentRef.mockReset();
     captured.setDestGroupId.mockReset();
     captured.notificationOffer.mockClear();
+    captured.composerFiles = [];
+    captured.composerGroupSettled = true;
 
     host = document.createElement("div");
     document.body.append(host);
@@ -378,6 +398,55 @@ describe("ChatTab returns from terminals view when external actions populate the
       quotedVoiceDocumentRef: null,
     });
     vi.useRealTimers();
+  });
+
+  it("hides the composer in the terminals view until its key opens it", async () => {
+    const slot = () => host.querySelector<HTMLElement>("[data-work-view-composer]")!;
+    const toggle = () => host.querySelector<HTMLButtonElement>("[data-terminal-composer-toggle]")!;
+    // Without a member bar there is no key to open it with, so it stays in view.
+    expect(host.querySelector("[data-terminal-composer-toggle]")).toBeNull();
+    expect(slot().dataset.workViewComposerHidden).toBeUndefined();
+    await renderChat(undefined, [{ id: "actor-2" } as Actor]);
+    // Hidden at first; the terminal grid counts a hidden composer as collapsed.
+    expect(slot().dataset.workViewComposerHidden).toBe("true");
+    expect(captured.composerState?.current.compact).toBe(true);
+    expect(toggle().textContent).toBe("terminalComposer.open");
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    // Its key opens it, and the grid sees the expansion that keeps its page.
+    await act(async () => toggle().click());
+    expect(slot().dataset.workViewComposerHidden).toBeUndefined();
+    expect(toggle().textContent).toBe("terminalComposer.close");
+    expect(captured.composerState?.current.compact).toBe(false);
+    // Opened, it stays whole even where an idle composer would shrink (phones).
+    expect(captured.keepExpanded).toBe(true);
+    // Closed with a draft, it hides and the key shows that something waits.
+    await act(async () => useComposerStore.setState({ composerText: "half a message" }));
+    await act(async () => toggle().click());
+    expect(slot().dataset.workViewComposerHidden).toBe("true");
+    expect(toggle().querySelector("[data-terminal-composer-waiting]")).not.toBeNull();
+    expect(captured.keepExpanded).toBe(false);
+    // A new attachment opens it to show what arrived.
+    captured.composerFiles = [new File(["x"], "notes.txt", { type: "text/plain" })];
+    await renderChat(undefined, [{ id: "actor-2" } as Actor]);
+    expect(slot().dataset.workViewComposerHidden).toBeUndefined();
+    await act(async () => useComposerStore.setState({ composerText: "" }));
+  });
+
+  it("loads a Group's saved attachment without opening the composer, and opens it for a new one", async () => {
+    const slot = () => host.querySelector<HTMLElement>("[data-work-view-composer]")!;
+    const members = [{ id: "actor-2" } as Actor];
+    const saved = new File(["a"], "saved.txt", { type: "text/plain" });
+    // The Group's draft is still loading when its saved attachment appears.
+    captured.composerGroupSettled = false;
+    captured.composerFiles = [saved];
+    await renderChat(undefined, members);
+    captured.composerGroupSettled = true;
+    await renderChat(undefined, members);
+    expect(slot().dataset.workViewComposerHidden).toBe("true");
+    // Once settled, a new attachment opens it.
+    captured.composerFiles = [saved, new File(["b"], "new.txt", { type: "text/plain" })];
+    await renderChat(undefined, members);
+    expect(slot().dataset.workViewComposerHidden).toBeUndefined();
   });
 
   it("offers notifications from this Group's pending summary even without a pending filter", async () => {

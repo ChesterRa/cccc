@@ -460,8 +460,9 @@ export function GroupWorkArea({
       : 0;
   const layoutNote = reducedTo ? t("workView.layoutReduced", { count: reducedTo }) : undefined;
   const shownPanes = Math.min(pageSize, paneIds.length);
+  // Like the panes' own size keys: offered only where a limit can change the page.
   const layoutMenu =
-    tiled && paneIds.length > 1 ? (
+    tiled && capacity > 1 && paneIds.length > 1 ? (
       <SelectMenu
         value={paneLimit}
         options={TERMINAL_PANE_LIMITS.map((limit) => ({ value: limit, label: layoutLabel(limit) }))}
@@ -525,6 +526,12 @@ export function GroupWorkArea({
         ) : null}
       </nav>
     ) : null;
+  // A sideways swipe on a shown pane's title bar, agent or Group terminal alike.
+  const pageBy =
+    pageCount > 1 && !loading
+      ? (direction: -1 | 1) =>
+          setPage(groupId, Math.max(0, Math.min(pageCount - 1, page + direction)))
+      : undefined;
 
   const shownView = tiled ? "terminals" : "messages";
   const unread =
@@ -644,11 +651,7 @@ export function GroupWorkArea({
                     isSmallScreen,
                     readOnly,
                     navigation: shown && isSmallScreen ? pager : undefined,
-                    onPage:
-                      shown && pageCount > 1 && !loading
-                        ? (direction: -1 | 1) =>
-                            setPage(groupId, Math.max(0, Math.min(pageCount - 1, page + direction)))
-                        : undefined,
+                    onPage: shown ? pageBy : undefined,
                     ...layoutKeys(actorId, shown),
                   })}
                 </ErrorBoundary>
@@ -683,6 +686,7 @@ export function GroupWorkArea({
                         isVisible={visible}
                         density={shown && roomyPanes ? "full" : "compact"}
                         navigation={shown && isSmallScreen ? pager : undefined}
+                        onPage={shown ? pageBy : undefined}
                         onMaximize={keys.onMaximize}
                         onRestoreLayout={keys.onRestoreLayout}
                         restoreLayout={keys.restoreLayout}

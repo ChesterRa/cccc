@@ -154,6 +154,47 @@ it("restores the previous layout from a compact title bar", async () => {
   expect(onRestoreLayout).toHaveBeenCalledOnce();
 });
 
+it("pages the grid from a sideways swipe on its title bar while shown, like an agent pane", async () => {
+  const onPage = vi.fn();
+  const swipe = (dx: number) => {
+    const title = host.querySelector("#title")!;
+    for (const [type, x] of [
+      ["pointerdown", 200],
+      ["pointerup", 200 + dx],
+    ] as const) {
+      title.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 1,
+          pointerType: "touch",
+          isPrimary: true,
+          clientX: x,
+          clientY: 20,
+        }),
+      );
+    }
+  };
+  const render = (isVisible: boolean) =>
+    act(async () =>
+      root.render(
+        <GroupTerminalPane
+          groupId="g1"
+          titleId="title"
+          isVisible={isVisible}
+          density="compact"
+          onPage={onPage}
+        />,
+      ),
+    );
+  await render(true);
+  await act(async () => swipe(-120));
+  await act(async () => swipe(120));
+  expect(onPage.mock.calls).toEqual([[1], [-1]]);
+  await render(false);
+  await act(async () => swipe(-120));
+  expect(onPage).toHaveBeenCalledTimes(2);
+});
+
 it("dismisses an unopened pane without opening or stopping a shell", async () => {
   const onDismissPane = vi.fn();
   await act(async () => {

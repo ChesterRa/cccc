@@ -1359,5 +1359,6 @@
       "deliveryUnconfirmed": "发给{{name}}的消息已提交，投递未确认。",
       "deliveryFailed": "发给{{name}}的消息已提交，投递失败。"
     }
-  }
+  },
+  "terminalComposer": { "open": "写消息", "close": "收起", "waiting": "有草稿或附件还没发送" }
 }

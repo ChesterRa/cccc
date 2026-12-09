@@ -2,6 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useTranslation } from "react-i18next";
 import { ClipboardIcon, CopyIcon, CloseIcon, StopIcon, TerminalIcon } from "../../components/Icons";
 import { ActorPaneSizeButton } from "../../components/agentTerminal/ActorQuickControls";
+import {
+  compactIdentityClass,
+  compactTitleBarClass,
+  useTerminalTitlePaging,
+  type TerminalPageAction,
+} from "../../components/agentTerminal/useTerminalTitlePaging";
 import { Button } from "../../components/ui/button";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { getGroupTerminalWebSocketUrl } from "../../services/api/groupTerminal";
@@ -33,6 +39,8 @@ type Props = {
   restoreLayout?: 2 | 4;
   onDismissPane?: () => void;
   navigation?: ReactNode;
+  /** Pages the grid from a sideways swipe on the title bar, as on agent panes. */
+  onPage?: TerminalPageAction;
   /** The Group's members the user can invite into the terminal. */
   members?: GroupTerminalMember[];
 };
@@ -79,10 +87,13 @@ export function GroupTerminalPane({
   restoreLayout,
   onDismissPane,
   navigation,
+  onPage,
   members = NO_MEMBERS,
 }: Props) {
   const { t } = useTranslation("chat");
   const compact = density === "compact";
+  const pageFromTitle = isVisible ? onPage : undefined;
+  const titlePaging = useTerminalTitlePaging(pageFromTitle);
   const entry = useGroupTerminal(groupId);
   const refresh = useGroupTerminalStore((state) => state.refresh);
   const start = useGroupTerminalStore((state) => state.start);
@@ -290,14 +301,22 @@ export function GroupTerminalPane({
 
   const header = (
     <div
+      {...titlePaging}
       data-terminal-title-bar
+      style={pageFromTitle ? { touchAction: "pan-y pinch-zoom" } : undefined}
       className={
         compact
-          ? "flex min-h-9 shrink-0 items-center gap-2 border-b border-[var(--glass-border-subtle)] px-2 text-xs group-focus-within/runtime-pane:bg-[var(--glass-tab-bg-active)] [@media(pointer:coarse)]:min-h-11"
+          ? compactTitleBarClass(Boolean(navigation))
           : "flex shrink-0 items-center gap-3 border-b border-[var(--glass-border-subtle)] px-4 py-2 sm:px-5"
       }
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div
+        className={
+          compact
+            ? compactIdentityClass(Boolean(navigation))
+            : "flex min-w-0 flex-1 items-center gap-2"
+        }
+      >
         <span
           aria-hidden="true"
           className={`lcd-tile flex shrink-0 items-center justify-center ${compact ? "h-7 w-7" : "h-9 w-9"}`}

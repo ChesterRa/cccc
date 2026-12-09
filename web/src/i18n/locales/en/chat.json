@@ -1359,5 +1359,10 @@
       "deliveryUnconfirmed": "The message to {{name}} was submitted; delivery is unconfirmed.",
       "deliveryFailed": "The message to {{name}} was submitted, but delivery failed."
     }
+  },
+  "terminalComposer": {
+    "open": "Message",
+    "close": "Hide",
+    "waiting": "A draft or attachment is waiting"
   }
 }

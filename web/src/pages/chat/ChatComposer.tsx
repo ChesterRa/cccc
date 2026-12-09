@@ -147,8 +147,8 @@ export interface ChatComposerProps {
   isDark: boolean;
   isSmallScreen: boolean;
   keepExpanded?: boolean;
-  /** The terminal view shows the composer collapsed to one row until it is used. */
-  terminalCompact?: boolean;
+  /** Reports activity the composer must stay in view for: recording or an open menu. */
+  onHoldChange?: (state: { groupId: string; held: boolean }) => void;
   /** Reports each change between the collapsed row and the full composer. */
   onCompactChange?: (state: { groupId: string; compact: boolean }) => void;
   selectedGroupId: string;
@@ -222,7 +222,7 @@ export function ChatComposer({
   isDark,
   isSmallScreen,
   keepExpanded = false,
-  terminalCompact = false,
+  onHoldChange,
   onCompactChange,
   selectedGroupId,
   actors,
@@ -301,8 +301,8 @@ export function ChatComposer({
   const [voiceBlocksCompact, setVoiceBlocksCompact] = useState(false);
   const shortTouchViewport = useShortTouchViewport();
   const compactViewport = isSmallScreen || shortTouchViewport;
-  // Phones always collapse an idle composer; the terminal view does it on any screen.
-  const compactMode = compactViewport || terminalCompact;
+  // Phones collapse an idle composer to one row.
+  const compactMode = compactViewport;
   const composerHelpId = useId();
   const [hintMinHeight, setHintMinHeight] = useState(0);
   const [showSlashMenu, setShowSlashMenu] = useState(false);
@@ -957,11 +957,8 @@ export function ChatComposer({
     effectiveMessageMode === "send" &&
     (!destGroupId || destGroupId === selectedGroupId),
   );
-  // The typing hint covers the whole input box, so the collapsed row, which can hold the
-  // recipient chip beside the text, uses the text box's own placeholder instead.
   const showTypingPlaceholder = Boolean(
     !compactViewport &&
-    !compact &&
     selectedGroupId &&
     composerGroupSettled &&
     busy !== "send" &&
@@ -977,6 +974,11 @@ export function ChatComposer({
   useLayoutEffect(() => {
     onCompactChange?.({ groupId: selectedGroupId, compact });
   }, [compact, onCompactChange, selectedGroupId]);
+  // Recording keeps its stop key in view, and an open menu stays where it is being used.
+  const held = voiceBlocksCompact || showModeMenu || showSlashMenu || showMentionMenu;
+  useLayoutEffect(() => {
+    onHoldChange?.({ groupId: selectedGroupId, held });
+  }, [held, onHoldChange, selectedGroupId]);
   const visibleUnavailableRecipients =
     selectedGroupActorsHydrating || recipientActorsBusy ? [] : unavailableRecipients;
   // Delivery to a member on a retired runtime is on hold; say so where the recipients are

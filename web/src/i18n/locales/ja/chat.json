@@ -1359,5 +1359,10 @@
       "deliveryUnconfirmed": "{{name}} へのメッセージは送信済みですが、配信は未確認です。",
       "deliveryFailed": "{{name}} へのメッセージは送信済みですが、配信に失敗しました。"
     }
+  },
+  "terminalComposer": {
+    "open": "メッセージ",
+    "close": "閉じる",
+    "waiting": "未送信の下書きや添付があります"
   }
 }

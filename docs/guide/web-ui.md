@@ -214,9 +214,12 @@ Use **Messages / Terminals** in the Group header to switch the current Group's w
 On narrow headers, the view icon switches between these views. Presentation also opens from
 the header through the bookmark icon, beside the **Files** folder icon on desktop, with its own update indicator. Tooltips and accessible names identify these controls. View, search and context controls align with the main work area as the side panel resizes. Files and Presentation
 share one side column: selecting the other swaps panels; selecting the active one closes it.
-In **Terminals**, an idle message composer collapses to a single row. Open it to type or use
-the microphone to dictate, then review the text before sending. Opening it shrinks the panes
-on the current page. Reading terminals or opening the composer leaves unread messages unread.
+In **Terminals**, the message composer is hidden so the panes reach the member bar. **Message**
+at the right end of the member bar opens it with the cursor in the text box, and **Hide** puts it
+away again; a mark on **Message** shows that a draft or attachment is waiting. Adding an
+attachment, a reply or a quote opens it, and it stays open while it records or sends. Opening
+it shrinks the panes on the current page without changing the page. Reading terminals or
+opening the composer leaves unread messages unread.
 Each Group remembers its usual view and terminal page in this browser, including after a
 page reload. Switching views keeps the draft, recipients, attachments and message reading position.
 
@@ -226,11 +229,12 @@ wide enough but shorter, and one agent per page in narrow areas. On a desktop Gr
 two agents, the layout button beside the view switch caps a page at that automatic layout (up
 to four), two side by side or one agent. The button shows the layout available in the current
 window. A work area too small for the choice shows fewer agents, and the menu says how many fit;
-a Group with fewer agents than the choice does not count. This browser remembers the choice for
-every Group. Page arrows appear only when there is more than one page, in the Group header or
-the single agent title bar on mobile. The pager shows the page count and disables the arrow at
-either end. On touchscreens, swipe horizontally on the agent
-title area to page; buttons, vertical gestures and the terminal body keep their own behavior.
+a Group with fewer agents than the choice does not count. The button is hidden while the work
+area fits only one agent, since every choice then shows one. This browser remembers the choice
+for every Group. Page arrows appear only when there is more than one page, in the Group header
+or the pane's title bar on mobile. The pager shows the page count and disables the arrow at
+either end. On touchscreens, swipe horizontally on a pane's title area, an agent's or the Group
+terminal's, to page; buttons, vertical gestures and the terminal body keep their own behavior.
 Resizing keeps the focused agent visible,
 or preserves the first visible agent when no terminal has focus. Removing agents displays a
 valid page without discarding the saved preference during loading.

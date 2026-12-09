@@ -228,6 +228,22 @@ describe("Group work area", () => {
     expect(host.querySelectorAll('[data-terminal][data-visible="true"]')).toHaveLength(2);
   });
 
+  it("offers the layout menu only where a limit can change the page, like the panes' size keys", async () => {
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render();
+    const menu = () => controlsHost.querySelector("[data-terminal-layout]");
+    expect(menu()).not.toBeNull();
+    // Narrower than two readable panes: every limit shows one pane, so there is nothing to pick.
+    width = 900;
+    await act(async () => resize());
+    expect(host.querySelectorAll('[data-terminal][data-visible="true"]')).toHaveLength(1);
+    expect(menu()).toBeNull();
+    expect(host.querySelector("[data-maximize]")).toBeNull();
+    width = 1200;
+    await act(async () => resize());
+    expect(menu()).not.toBeNull();
+  });
+
   it("keeps an off-page failed owner reachable and clears attention once it is in view", async () => {
     useUIStore.getState().setGroupWorkView("g1", "terminals");
     await render({ errorActorId: "actor-8" });
