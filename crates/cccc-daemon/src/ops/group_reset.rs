@@ -54,7 +54,7 @@ pub(super) fn reset(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         ));
     }
     super::actor_delivery::shutdown_group(&old.group_id);
-    let stop_old = super::group_terminal::retire(&old.group_id)
+    let stop_old = super::group_terminal::retire(home, &old.group_id)
         .and_then(|()| super::actor_runtime::stop_group(home, &old));
     if let Err(error) = stop_old {
         return Err(rollback_new(&store, &old, &replacement.group_id, error));

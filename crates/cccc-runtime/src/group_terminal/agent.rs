@@ -6,7 +6,7 @@ use cccc_contracts::group_terminal::{
     GroupTerminalRejection as Reject, GroupTerminalScreen, GroupTerminalWriteAction as Action,
     GroupTerminalWriteResult as WriteResult,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::RuntimeError;
 use crate::cancellation::lock_interruptibly;
@@ -26,7 +26,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 const RECEIPT_LIMIT: usize = 64;
 const MAX_AGENT_INPUT: usize = 4096;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GroupTerminalInput {
     Run(String),
     Keys(Vec<String>),
@@ -58,7 +58,11 @@ fn admitted(
     })?;
     let collaboration = {
         let mut session = session.lock().map_err(|_| RuntimeError::Poisoned)?;
-        if !session.status().running {
+        if !session.status().running
+            || agent.authority.as_ref().is_some_and(|authority| {
+                session.group_terminal_generation() != Some(authority.generation.as_str())
+            })
+        {
             return Err(RuntimeError::GroupTerminalNotInvited);
         }
         session
@@ -91,6 +95,18 @@ pub fn read(
     byte_limit: usize,
     token: String,
 ) -> Result<GroupTerminalRead, RuntimeError> {
+    read_guarded(group, agent, cursor, yield_time, byte_limit, token, || true)
+}
+
+pub fn read_guarded(
+    group: &str,
+    agent: &GroupTerminalAgent,
+    cursor: Option<u64>,
+    yield_time: Duration,
+    byte_limit: usize,
+    token: String,
+    current: impl Fn() -> bool,
+) -> Result<GroupTerminalRead, RuntimeError> {
     let (session, collaboration) = admitted(group, agent)?;
     let (gate, history) = {
         let session = session.lock().map_err(|_| RuntimeError::Poisoned)?;
@@ -99,6 +115,9 @@ pub fn read(
     let (order, invite_revision) = {
         let mut state = collaboration.state()?;
         require_invite(&state, agent)?;
+        if !current() {
+            return Err(RuntimeError::GroupTerminalNotInvited);
+        }
         state.reads = state.reads.wrapping_add(1);
         (state.reads, state.invite_revision)
     };
@@ -108,9 +127,10 @@ pub fn read(
     let mut changes = collaboration.changes();
     let mut output_changes = history.output_changes();
     let cancelled = || {
-        collaboration.state().map_or(true, |state| {
-            state.closed || state.paused || state.invite_revision != invite_revision
-        })
+        !current()
+            || collaboration.state().map_or(true, |state| {
+                state.closed || state.paused || state.invite_revision != invite_revision
+            })
     };
 
     loop {
@@ -122,7 +142,7 @@ pub fn read(
         let (input_sequence, revision, after, last_input, paused) = {
             let mut state = collaboration.state()?;
             require_invite(&state, agent)?;
-            if state.invite_revision != invite_revision {
+            if !current() || state.invite_revision != invite_revision {
                 return Err(RuntimeError::GroupTerminalNotInvited);
             }
             state.observe_foreground(observation.foreground);
@@ -166,7 +186,7 @@ pub fn read(
         let guard = read_gate(&gate, deadline, &cancelled)?;
         let mut state = collaboration.state()?;
         require_invite(&state, agent)?;
-        if state.invite_revision != invite_revision {
+        if !current() || state.invite_revision != invite_revision {
             return Err(RuntimeError::GroupTerminalNotInvited);
         }
         let consistent = state.input_sequence == input_sequence && state.revision == revision;
@@ -311,11 +331,25 @@ pub fn write(
     version: String,
     request_id: String,
 ) -> Result<GroupTerminalReceipt, RuntimeError> {
+    write_guarded(group, agent, input, version, request_id, || true)
+}
+
+pub fn write_guarded(
+    group: &str,
+    agent: &GroupTerminalAgent,
+    input: GroupTerminalInput,
+    version: String,
+    request_id: String,
+    current: impl Fn() -> bool,
+) -> Result<GroupTerminalReceipt, RuntimeError> {
     let (session, collaboration) = admitted(group, agent)?;
     let deadline = Instant::now() + WRITE_TIMEOUT;
     let admitted_revision = {
         let state = collaboration.state()?;
         require_invite(&state, agent)?;
+        if !current() {
+            return Err(RuntimeError::GroupTerminalNotInvited);
+        }
         if let Some(receipt) = cached_receipt(&state, &input, &version, &request_id) {
             return Ok(receipt);
         }
@@ -326,7 +360,8 @@ pub fn write(
         (session.input_gate(), session.history_handle())
     };
     let cancelled = || {
-        Instant::now() >= deadline
+        !current()
+            || Instant::now() >= deadline
             || collaboration.state().map_or(true, |state| {
                 state.closed || state.paused || state.invite_revision != admitted_revision
             })
@@ -334,7 +369,7 @@ pub fn write(
     let Some(_guard) = lock_interruptibly(&gate, &cancelled)? else {
         let mut state = collaboration.state()?;
         require_invite(&state, agent)?;
-        if state.invite_revision != admitted_revision {
+        if !current() || state.invite_revision != admitted_revision {
             return Err(RuntimeError::GroupTerminalNotInvited);
         }
         // A matching operation may have completed while this call waited.
@@ -371,7 +406,7 @@ pub fn write(
     let (revision, invite_revision) = {
         let mut state = collaboration.state()?;
         require_invite(&state, agent)?;
-        if state.invite_revision != admitted_revision {
+        if !current() || state.invite_revision != admitted_revision {
             return Err(RuntimeError::GroupTerminalNotInvited);
         }
         if let Some(receipt) = cached_receipt(&state, &input, &version, &request_id) {
@@ -402,7 +437,8 @@ pub fn write(
     };
     let (action, text, data) = encoded.expect("validated terminal input");
     let cancelled = || {
-        Instant::now() >= deadline
+        !current()
+            || Instant::now() >= deadline
             || collaboration.state().map_or(true, |state| {
                 state.closed || state.revision != revision || state.invited.as_ref() != Some(agent)
             })
@@ -410,6 +446,9 @@ pub fn write(
     let progress = write_input_interruptibly_tracked(&writer, &data, &cancelled)?;
     let mut state = collaboration.state()?;
     let receipt = if progress.written == 0 {
+        if !current() {
+            return Err(RuntimeError::GroupTerminalNotInvited);
+        }
         refused(
             request_id,
             write_refusal(&state, observation, &version).unwrap_or(Reject::NoVersion),
@@ -441,7 +480,8 @@ pub fn write(
         text,
         result: receipt.result,
     });
-    if !state.closed
+    if current()
+        && !state.closed
         && state.invite_revision == invite_revision
         && state.invited.as_ref() == Some(agent)
     {

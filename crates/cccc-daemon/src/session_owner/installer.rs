@@ -66,9 +66,15 @@ async fn check_within(home: &HomeLayout, budget: Duration) -> Result<(), String>
     live.sort();
     let kept = receipt::last_exit_kept_agents(home)
         .map_err(|error| unreadable(&home.daemon_dir().join("shutdown-result.json"), &error))?;
+    // Session owners hold Group terminals only where that is supported.
+    let held = if super::group_terminal_preservation_supported() {
+        "agents or Group terminals"
+    } else {
+        "agents"
+    };
     if !kept {
         return Err(format!(
-            "CCCC agents may still be running without a daemon ({}), and CCCC did not keep them for an update; stop them with 'cccc daemon stop' from the CCCC installation that last ran the daemon, following what it reports",
+            "CCCC {held} may still be running without a daemon ({}), and CCCC did not keep them for an update; stop them with 'cccc daemon stop' from the CCCC installation that last ran the daemon, following what it reports",
             holders(&live)
         ));
     }
@@ -84,8 +90,13 @@ async fn check_within(home: &HomeLayout, budget: Duration) -> Result<(), String>
             )),
         };
         if let Some(error) = refusal {
+            let kept = if super::group_terminal_preservation_supported() {
+                "its agents and Group terminals"
+            } else {
+                "its agents"
+            };
             return Err(format!(
-                "CCCC kept its agents for an update, but this version cannot take over session owner {owner_id}: {error}"
+                "CCCC kept {kept} for an update, but this version cannot take over session owner {owner_id}: {error}"
             ));
         }
     }
@@ -160,19 +171,8 @@ mod tests {
     }
 
     fn receipt(home: &HomeLayout, mode: ShutdownMode) {
-        write_shutdown_report(
-            home,
-            &ShutdownReport {
-                v: 1,
-                daemon_pid: 4242,
-                request_id: "request".into(),
-                mode,
-                confirmed_stopped: Vec::new(),
-                retained: Vec::new(),
-                unconfirmed: Vec::new(),
-            },
-        )
-        .expect("receipt");
+        write_shutdown_report(home, &ShutdownReport::new(4242, "request".into(), mode))
+            .expect("receipt");
     }
 
     #[test]

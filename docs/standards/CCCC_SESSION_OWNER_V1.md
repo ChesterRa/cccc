@@ -402,14 +402,18 @@ change needs a new number: a renamed or removed field or variant, a new
 required field, or a new meaning for an existing one.
 
 An owner kept across an update runs the code of the release that started it
-until it stops. A release lists in `owner_contracts` only the contracts whose
+until it stops. The controller uses the contract in that owner's discovery
+record for Hello and Acquire. It checks the Hello reply for that same contract,
+instance and PID. New starts use a factory of the controller's own
+contract and build. A release lists in `owner_contracts` only the contracts whose
 owners it can observe, control and stop. Before an attended update keeps
 agents, the running daemon refuses when the candidate does not list the
 contract of every running owner, and the offline installer check refuses
 unless the staged program can reach every kept owner. Those agents then have
 to be stopped by the release that started them. A daemon, offline stop or
 recovery does not adopt, signal or stop a live owner of a contract it does not
-implement; today it reports only an invalid discovery record. A release that
+implement. The controller identifies that owner and its contract and directs
+the user to stop it with the installation that started it. A release that
 introduces a new contract MUST therefore either still implement the previous
 one, or detect its owners and tell the user, for each, how the release that
 started it stops it. Its release notes say whether agents keep running across
@@ -417,3 +421,29 @@ that update. Each release that lists the previous release's contract MUST be
 checked by keeping real agents of that release across
 `cccc daemon stop --keep-agents`, a restart into a local build and a release
 update.
+
+Contract 2 adds owner-held Group terminals. A current Snapshot includes
+`group_terminals` even when empty. The field is absent from contract 1. An
+entry names a Group, its opaque terminal generation and an observed state.
+A reserved start is visible until execution settles, and a stop whose outcome
+is uncertain keeps its evidence. The controller MUST use the actual owner and
+generation for each operation. Observation alone MUST NOT construct a shell
+or repair an incomplete start.
+
+The first controller for a Group terminal uses the shell, working directory,
+size and filtered launch environment prepared by its daemon. The owner's
+process and native guard retain the PTY and its running process tree. A later
+controller can attach to the same generation. The separate Group terminal
+stream relays the existing bounded, length-prefixed browser input and
+cursor-based output. It does not put browser input into JSON mutation frames.
+
+Group terminal changes and attachments check the live controller epoch.
+Acquiring or releasing control invalidates the previous attachment registry
+and ends collaboration under its existing revision rules. A read checks the
+controller epoch again before returning output. PTY writes check it while
+waiting for input access and while writing. New writers check that the old
+input lane is free before accepting input. If access to one Group terminal
+cannot be revoked, the owner reports that terminal as unconfirmed and still
+hands over its other resources.
+The owner stops Group terminals with its other resources on an ordinary
+StopAll and refuses to retire while a Group terminal remains registered.

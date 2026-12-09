@@ -400,6 +400,13 @@ pub(crate) fn receipt_line(
             describe_agents(home, &report.retained)
         ));
     }
+    if report.mode == ShutdownMode::PreserveAgents && !report.retained_group_terminals.is_empty() {
+        parts.push(format!(
+            "kept {} running ({}); start CCCC again to return to them",
+            group_terminal_count(report.retained_group_terminals.len()),
+            describe_group_terminals(home, &report.retained_group_terminals)
+        ));
+    }
     // A maintenance stop can still stop an agent it could not keep; say so in either mode.
     if !report.confirmed_stopped.is_empty() {
         parts.push(format!(
@@ -408,25 +415,37 @@ pub(crate) fn receipt_line(
             describe_agents(home, &report.confirmed_stopped)
         ));
     }
+    if !report.stopped_group_terminals.is_empty() {
+        parts.push(format!(
+            "stopped {} ({})",
+            group_terminal_count(report.stopped_group_terminals.len()),
+            describe_group_terminals(home, &report.stopped_group_terminals)
+        ));
+    }
     // Zero confirmed is not zero running: say "none" only when nothing is uncertain either.
     if report.mode == ShutdownMode::PreserveAgents
         && report.retained.is_empty()
         && report.confirmed_stopped.is_empty()
         && report.unconfirmed.is_empty()
+        && report.retained_group_terminals.is_empty()
+        && report.stopped_group_terminals.is_empty()
+        && report.unconfirmed_group_terminals.is_empty()
     {
         parts.push("no agents were running".into());
     }
     // A plain stop never retains on purpose; anything left is reported, not hidden.
     let mut uncertain = report.unconfirmed.clone();
+    let mut uncertain_terminals = report.unconfirmed_group_terminals.clone();
     if report.mode == ShutdownMode::Stop {
         uncertain.extend(report.retained.iter().cloned());
+        uncertain_terminals.extend(report.retained_group_terminals.iter().cloned());
     }
-    if !uncertain.is_empty() {
+    if !uncertain.is_empty() || !uncertain_terminals.is_empty() {
         // A plain stop is worth running again: once the daemon is gone, it reaches a live
         // session owner directly and can confirm the agent it still holds. The owner's
         // review command lists only records the owner gave up on, so it comes second.
         // After a kept stop, another plain stop would also stop the agents just kept.
-        let owners = review_owners(&uncertain);
+        let owners = review_owners_of(&uncertain, &uncertain_terminals);
         let next = if report.mode == ShutdownMode::Stop && !owners.is_empty() {
             format!(
                 "; run `cccc daemon stop` again to retry; if it still cannot confirm them, run {}",
@@ -439,10 +458,27 @@ pub(crate) fn receipt_line(
         } else {
             String::new()
         };
+        let agents = (!uncertain.is_empty()).then(|| {
+            format!(
+                "{} ({})",
+                agent_count(uncertain.len()),
+                describe_agents(home, &uncertain)
+            )
+        });
+        let terminals = (!uncertain_terminals.is_empty()).then(|| {
+            format!(
+                "{} ({})",
+                group_terminal_count(uncertain_terminals.len()),
+                describe_group_terminals(home, &uncertain_terminals)
+            )
+        });
+        let what = [agents, terminals]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" and ");
         parts.push(format!(
-            "could not confirm {} ({}), which may still be running{next}",
-            agent_count(uncertain.len()),
-            describe_agents(home, &uncertain)
+            "could not confirm {what}, which may still be running{next}"
         ));
     }
     if parts.is_empty() && matches!(receipt, Receipt::WithoutDaemon(_)) {
@@ -462,6 +498,23 @@ pub(crate) fn review_owners(agents: &[cccc_daemon::session_owner::AgentIdentity]
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect()
+}
+
+/// As `review_owners`, for agents and Group terminals together.
+pub(crate) fn review_owners_of(
+    agents: &[cccc_daemon::session_owner::AgentIdentity],
+    terminals: &[cccc_daemon::session_owner::GroupTerminalIdentity],
+) -> Vec<String> {
+    let mut owners = review_owners(agents);
+    owners.extend(
+        terminals
+            .iter()
+            .filter_map(|terminal| uuid::Uuid::try_parse(&terminal.owner_id).ok())
+            .map(|id| id.simple().to_string()),
+    );
+    owners.sort();
+    owners.dedup();
+    owners
 }
 
 pub(crate) fn review_commands(owners: &[String]) -> String {
@@ -484,15 +537,26 @@ pub(crate) fn agents_result(receipt: &Receipt) -> crate::host_state::AgentsResul
         Receipt::Confirmed(report) | Receipt::WithoutDaemon(report) => {
             let plain = report.mode == ShutdownMode::Stop;
             let mut uncertain = report.unconfirmed.clone();
+            let mut uncertain_terminals = report.unconfirmed_group_terminals.clone();
             if plain {
                 uncertain.extend(report.retained.iter().cloned());
+                uncertain_terminals.extend(report.retained_group_terminals.iter().cloned());
             }
             AgentsResult::Confirmed {
                 plain,
                 stopped: report.confirmed_stopped.len(),
                 kept: if plain { 0 } else { report.retained.len() },
                 uncertain: uncertain.len(),
-                review_owners: review_owners(&uncertain),
+                review_owners: review_owners_of(&uncertain, &uncertain_terminals),
+                group_terminals: crate::host_state::GroupTerminalCounts {
+                    stopped: report.stopped_group_terminals.len(),
+                    kept: if plain {
+                        0
+                    } else {
+                        report.retained_group_terminals.len()
+                    },
+                    uncertain: uncertain_terminals.len(),
+                },
             }
         }
     }
@@ -503,13 +567,58 @@ pub(crate) async fn retained_line(client: &DaemonClient, home: &HomeLayout) -> O
     let response = call(client, "ping", json!({})).await.ok()?;
     let agents: Vec<cccc_daemon::session_owner::AgentIdentity> =
         serde_json::from_value(response.result.get("retained_agents")?.clone()).ok()?;
-    (!agents.is_empty()).then(|| {
-        format!(
-            "[cccc] Found {} that kept running ({}).",
-            agent_count(agents.len()),
-            describe_agents(home, &agents)
+    // A daemon that does not hold Group terminals in session owners reports none.
+    let terminals: Vec<cccc_daemon::session_owner::GroupTerminalIdentity> = response
+        .result
+        .get("retained_group_terminals")
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .unwrap_or_default();
+    let agents =
+        (!agents.is_empty()).then(|| (agent_count(agents.len()), describe_agents(home, &agents)));
+    let terminals = (!terminals.is_empty()).then(|| {
+        (
+            group_terminal_count(terminals.len()),
+            describe_group_terminals(home, &terminals),
         )
-    })
+    });
+    match (agents, terminals) {
+        (None, None) => None,
+        (Some((count, which)), None) | (None, Some((count, which))) => {
+            Some(format!("[cccc] Found {count} that kept running ({which})."))
+        }
+        (Some((agents, which_agents)), Some((terminals, which_terminals))) => Some(format!(
+            "[cccc] Found {agents} ({which_agents}) and {terminals} ({which_terminals}) that kept running."
+        )),
+    }
+}
+
+fn group_terminal_count(count: usize) -> String {
+    if count == 1 {
+        "1 Group terminal".into()
+    } else {
+        format!("{count} Group terminals")
+    }
+}
+
+/// Group titles, one per terminal, falling back to the Group ID when the title cannot be read.
+fn describe_group_terminals(
+    home: &HomeLayout,
+    terminals: &[cccc_daemon::session_owner::GroupTerminalIdentity],
+) -> String {
+    let store = cccc_core::GroupStore::new(home.clone()).ok();
+    terminals
+        .iter()
+        .map(|terminal| {
+            let title = store
+                .as_ref()
+                .and_then(|store| store.load(&terminal.group_id).ok())
+                .map(|group| group.title)
+                .filter(|title| !title.trim().is_empty())
+                .unwrap_or_else(|| terminal.group_id.clone());
+            format!("in {title}")
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn agent_count(count: usize) -> String {

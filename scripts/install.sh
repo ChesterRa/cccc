@@ -95,11 +95,13 @@ download() {
 # Whether the reply of `cccc daemon stop` confirms that the agents stopped. A
 # CCCC whose agents can outlive its daemon adds the daemon's exit receipt to the
 # reply, or null when it has none, and its agents count as stopped only when the
-# receipt leaves none retained or unconfirmed. Earlier releases, whose agents
-# stop with their daemon, print exactly their daemon's acceptance; an earlier
-# CLI that stopped a newer daemon prints more keys and no receipt, which
-# confirms nothing. Whitespace is removed first; string values cannot forge
-# these keys because JSON escapes their quotes.
+# receipt leaves none retained or unconfirmed. A receipt that also lists Group
+# terminals, under names of their own, must leave none of them retained or
+# unconfirmed either. Earlier releases, whose agents stop with their daemon,
+# print exactly their daemon's acceptance; an earlier CLI that stopped a newer
+# daemon prints more keys and no receipt, which confirms nothing. Whitespace is
+# removed first; string values cannot forge these keys because JSON escapes
+# their quotes.
 stop_confirmed() {
   stop_compact=$(printf '%s' "$1" | tr -d '[:space:]')
   case "$stop_compact" in
@@ -118,6 +120,36 @@ stop_confirmed() {
   case "$stop_compact" in
     *'"unconfirmed":[]'*) ;;
     *) return 1 ;;
+  esac
+  # A version 2 receipt always carries its Group terminal lists; only version 1,
+  # which predates them, may leave them out.
+  case "$stop_compact" in
+    *'"v":2,'* | *'"v":2}'*)
+      case "$stop_compact" in
+        *'"retained_group_terminals":'*) ;;
+        *) return 1 ;;
+      esac
+      case "$stop_compact" in
+        *'"unconfirmed_group_terminals":'*) ;;
+        *) return 1 ;;
+      esac
+      ;;
+  esac
+  case "$stop_compact" in
+    *'"retained_group_terminals":'*)
+      case "$stop_compact" in
+        *'"retained_group_terminals":[]'*) ;;
+        *) return 1 ;;
+      esac
+      ;;
+  esac
+  case "$stop_compact" in
+    *'"unconfirmed_group_terminals":'*)
+      case "$stop_compact" in
+        *'"unconfirmed_group_terminals":[]'*) ;;
+        *) return 1 ;;
+      esac
+      ;;
   esac
 }
 
@@ -725,7 +757,7 @@ if [ -x "$INSTALL_DIR/cccc" ] && "$INSTALL_DIR/cccc" daemon status >/dev/null 2>
   # not see them if it started its own daemon, so CCCC stays stopped. Running
   # the installer again then has the staged program check them.
   stop_confirmed "$stop_reply" ||
-    fail "CCCC stopped, but it could not confirm that every agent stopped, so the update was not installed, the previous version is kept and CCCC stays stopped. Finish stopping CCCC with 'cccc daemon stop' from the CCCC installation that last ran the daemon, following what it reports, then run the installer again"
+    fail "CCCC stopped, but it could not confirm that every agent and Group terminal stopped, so the update was not installed, the previous version is kept and CCCC stays stopped. Finish stopping CCCC with 'cccc daemon stop' from the CCCC installation that last ran the daemon, following what it reports, then run the installer again"
   # Only after a confirmed stop does a failure below start the previous daemon
   # again, and a successful update start the new one.
   daemon_was_running=1

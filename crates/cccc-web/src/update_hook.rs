@@ -83,6 +83,12 @@ pub trait UpdateHost: Send + Sync {
         false
     }
 
+    /// Whether keeping agents through an update also keeps the Group terminals: this
+    /// host holds their shells in session owners. Names the keep choice; offers nothing.
+    fn keeps_group_terminals(&self) -> bool {
+        false
+    }
+
     /// Gives up a reserved update this Web did not hand over: a running
     /// preparation stops at once, and what it did is undone. Does nothing for
     /// another or an already finished one.
@@ -164,6 +170,38 @@ pub struct UpdateAgents {
     pub not_back: Vec<UpdateAgent>,
     /// Whether they run could not be told.
     pub unconfirmed: Vec<UpdateAgent>,
+    /// The Group terminals the update kept or stopped; left out when there were none. Their
+    /// unconfirmed ones count in `state` with the agents.
+    #[serde(default, skip_serializing_if = "UpdateGroupTerminals::is_empty")]
+    pub group_terminals: UpdateGroupTerminals,
+}
+
+/// What became of the Group terminals an update kept or stopped, as the host found them.
+/// One it stopped stays stopped; the next one opened is a new shell.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UpdateGroupTerminals {
+    /// Kept, and the same shell found running; a page reattaches once its pane opens.
+    pub retained: Vec<UpdateGroupTerminal>,
+    /// Stopped by the update, or kept and found not running.
+    pub not_back: Vec<UpdateGroupTerminal>,
+    /// Whether they run could not be told.
+    pub unconfirmed: Vec<UpdateGroupTerminal>,
+}
+
+impl UpdateGroupTerminals {
+    pub fn is_empty(&self) -> bool {
+        self.retained.is_empty() && self.not_back.is_empty() && self.unconfirmed.is_empty()
+    }
+}
+
+/// One Group terminal: its Group, the shell's generation, its session owner and the
+/// Group's current title.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UpdateGroupTerminal {
+    pub group_id: String,
+    pub generation: String,
+    pub owner_id: String,
+    pub title: Option<String>,
 }
 
 /// One agent: who it is, the launch the host saw, and its title.

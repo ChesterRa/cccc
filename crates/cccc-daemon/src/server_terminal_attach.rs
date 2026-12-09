@@ -19,6 +19,16 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     #[cfg(unix)]
+    if request.op == group_terminal::ATTACH_OP && crate::ops::group_terminal::uses_owner(&home) {
+        return crate::session_owner::runtime::proxy_group_terminal(
+            &mut stream,
+            &home,
+            &request,
+            shutdown,
+        )
+        .await;
+    }
+    #[cfg(unix)]
     if request.op == "term_attach"
         && crate::session_owner::runtime::proxy_attachment(&mut stream, &request, shutdown.clone())
             .await?
@@ -28,13 +38,13 @@ where
     handle_guarded(stream, home, request, shutdown, None).await
 }
 
-type AdmissionGuard = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
+pub(crate) type AdmissionGuard = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
 
 pub(crate) async fn handle_guarded<S>(
     mut stream: BufReader<S>,
     home: HomeLayout,
     request: DaemonRequest,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: watch::Receiver<bool>,
     guard: Option<AdmissionGuard>,
 ) -> Result<()>
 where
@@ -46,7 +56,7 @@ where
     let group_terminal_generation = group_input
         .then(|| crate::dispatch::string_arg(&request, "generation"))
         .flatten();
-    let mut attachment = match tokio::task::spawn_blocking(move || {
+    let attachment = match tokio::task::spawn_blocking(move || {
         if prepare_guard.as_ref().is_some_and(|guard| !guard()) {
             return Err(DaemonResponse::failure(
                 "stale_epoch",
@@ -70,6 +80,29 @@ where
             return Ok(());
         }
     };
+    send_attachment(
+        stream,
+        attachment,
+        shutdown,
+        guard,
+        size_updates,
+        group_terminal_generation,
+    )
+    .await
+}
+
+pub(crate) async fn send_attachment<S>(
+    mut stream: BufReader<S>,
+    mut attachment: TerminalAttachment,
+    mut shutdown: watch::Receiver<bool>,
+    guard: Option<AdmissionGuard>,
+    size_updates: bool,
+    group_terminal_generation: Option<String>,
+) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let group_input = group_terminal_generation.is_some();
     let mut response = attach_response(&attachment, size_updates);
     if let Some(generation) = group_terminal_generation {
         response.result.remove("actor_id");
@@ -99,7 +132,9 @@ fn prepare(
     request: &DaemonRequest,
 ) -> Result<TerminalAttachment, DaemonResponse> {
     if request.op == cccc_contracts::group_terminal::ATTACH_OP {
-        return crate::ops::group_terminal::attach(home, request)
+        let (group, generation) = crate::ops::group_terminal::attach_target(home, request)
+            .map_err(|error| DaemonResponse::failure(error.code, error.message))?;
+        return crate::ops::group_terminal::attach_local(&group, &generation, request)
             .map_err(|error| DaemonResponse::failure(error.code, error.message));
     }
     if request.op == "voice_secretary_terminal_attach" {
@@ -214,7 +249,7 @@ fn attach_response(attachment: &TerminalAttachment, size_updates: bool) -> Daemo
     DaemonResponse::success(result.as_object().cloned().unwrap_or_default())
 }
 
-async fn write_response<W>(write: &mut W, response: &DaemonResponse) -> Result<()>
+pub(crate) async fn write_response<W>(write: &mut W, response: &DaemonResponse) -> Result<()>
 where
     W: AsyncWrite + Unpin,
 {
@@ -273,13 +308,14 @@ where
         tokio::time::timeout(
             write_timeout,
             tokio::task::spawn_blocking(move || {
-                if guard.as_ref().is_some_and(|guard| !guard()) {
+                let current = || guard.as_ref().is_none_or(|guard| guard());
+                if !current() {
                     return Err(cccc_runtime::RuntimeError::Io(std::io::Error::new(
                         std::io::ErrorKind::PermissionDenied,
                         "terminal controller was replaced",
                     )));
                 }
-                writer.write(&data)
+                writer.write_guarded(&data, current)
             }),
         )
         .await

@@ -833,7 +833,11 @@ fn too_small(frame: &mut Frame, theme: Theme) {
 pub(super) fn receipt(report: &ShutdownReport) -> String {
     let agents_uncertain = match report.agents {
         AgentsResult::Unconfirmed => true,
-        AgentsResult::Confirmed { uncertain, .. } => uncertain > 0,
+        AgentsResult::Confirmed {
+            uncertain,
+            group_terminals,
+            ..
+        } => uncertain > 0 || group_terminals.uncertain > 0,
         AgentsResult::NotOwned => false,
     };
     let failed = matches!(report.web, StopResult::Failed { .. })
@@ -850,6 +854,9 @@ pub(super) fn receipt(report: &ShutdownReport) -> String {
     ];
     if let Some(agents) = agents_outcome(&report.agents) {
         lines.push(format!("  Agents  {agents}"));
+    }
+    if let Some(terminals) = group_terminals_outcome(&report.agents) {
+        lines.push(format!("  Terminals {terminals}"));
     }
     if failed {
         lines.push(format!("  Log     {}", report.log_path.display()));
@@ -875,6 +882,7 @@ fn agents_outcome(result: &AgentsResult) -> Option<String> {
             kept,
             uncertain,
             ref review_owners,
+            ..
         } => {
             let mut parts = Vec::new();
             if stopped > 0 {
@@ -908,6 +916,50 @@ fn agents_outcome(result: &AgentsResult) -> Option<String> {
             (!parts.is_empty()).then(|| parts.join("; "))
         }
     }
+}
+
+/// The Group terminals the receipt counted; with none, no line. The review command goes
+/// with the agents when some of them are uncertain too, so it is not given twice.
+fn group_terminals_outcome(result: &AgentsResult) -> Option<String> {
+    let &AgentsResult::Confirmed {
+        plain,
+        uncertain,
+        ref review_owners,
+        group_terminals,
+        ..
+    } = result
+    else {
+        return None;
+    };
+    let mut parts = Vec::new();
+    if group_terminals.stopped > 0 {
+        parts.push(format!("stopped {}", group_terminals.stopped));
+    }
+    if group_terminals.kept > 0 {
+        parts.push(format!(
+            "kept {} running; start CCCC again to return to them",
+            group_terminals.kept
+        ));
+    }
+    if group_terminals.uncertain > 0 {
+        let next = match (plain, review_owners.is_empty() || uncertain > 0) {
+            (true, true) => "; run `cccc daemon stop` to stop them".to_owned(),
+            (true, false) => format!(
+                "; run `cccc daemon stop` to stop them; if it cannot confirm them, run {}",
+                crate::daemon_lifecycle::review_commands(review_owners)
+            ),
+            (false, false) => format!(
+                "; to review, run {}",
+                crate::daemon_lifecycle::review_commands(review_owners)
+            ),
+            (false, true) => String::new(),
+        };
+        parts.push(format!(
+            "{} may still be running{next}",
+            group_terminals.uncertain
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 fn outcome(result: &StopResult) -> String {

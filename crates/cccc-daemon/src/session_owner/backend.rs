@@ -1,5 +1,6 @@
 use super::protocol::{
-    ActorRef, ActorSnapshot, Failure, Mutation, PreparedLaunch, TerminalAction, TerminalRead,
+    ActorRef, ActorSnapshot, Failure, GroupTerminalAction, Mutation, PreparedLaunch,
+    TerminalAction, TerminalRead,
 };
 use crate::ops::{actor_runtime, deepseek_runtime, local_headless};
 use cccc_contracts::event::DeliveryEvidence;
@@ -14,6 +15,7 @@ type Key = (String, String);
 #[derive(Default)]
 pub(super) struct Backend {
     pub(super) browsers: super::browser_backend::Browsers,
+    pub(super) group_terminals: super::group_terminals::GroupTerminals,
     mcp: Mutex<super::mcp::Registry>,
     actors: Mutex<BTreeMap<Key, ActorRef>>,
     cancelled: Mutex<BTreeMap<Key, Arc<AtomicBool>>>,
@@ -71,6 +73,7 @@ impl Backend {
         Ok(super::protocol::OwnerSnapshot {
             actors: self.snapshots()?,
             browsers: self.browsers.snapshots()?,
+            group_terminals: Some(self.group_terminals.snapshots()?),
         })
     }
 
@@ -141,6 +144,13 @@ impl Backend {
     }
 
     pub(super) fn validate(&self, mutation: &Mutation) -> Result<(), Failure> {
+        if let Mutation::GroupTerminal { action, .. } = mutation {
+            if self.stopping.load(Ordering::Acquire) && !matches!(action, GroupTerminalAction::Stop)
+            {
+                return Err(Failure::new("owner_stopping", "session owner is stopping"));
+            }
+            return Ok(());
+        }
         if matches!(
             mutation,
             Mutation::BrowserEnsure { .. }
@@ -261,6 +271,7 @@ impl Backend {
             | Mutation::BrowserEnsure { .. }
             | Mutation::BrowserPagesSet { .. }
             | Mutation::BrowserClose { .. }
+            | Mutation::GroupTerminal { .. }
             | Mutation::Acknowledge { .. }
             | Mutation::Retire
             | Mutation::Recovery { .. } => return Ok(()),
@@ -302,6 +313,10 @@ impl Backend {
     /// launches already own their member; StopAll closes their cancellation gate.
     pub(super) fn reserve(&self, mutation: &Mutation) -> Result<(), Failure> {
         match mutation {
+            Mutation::GroupTerminal {
+                target,
+                action: GroupTerminalAction::Start { .. },
+            } => self.group_terminals.reserve_start(target)?,
             Mutation::BrowserEnsure { .. }
             | Mutation::BrowserPagesSet { .. }
             | Mutation::BrowserClose { .. } => {
@@ -447,6 +462,9 @@ impl Backend {
         #[cfg(test)]
         tests::pause_validated_submit(&mutation);
         match mutation {
+            Mutation::GroupTerminal { target, action } => {
+                self.group_terminals.execute(home, target, action, epoch)
+            }
             Mutation::BrowserEnsure { spec, programs } => {
                 serde_json::to_value(self.browsers.ensure(spec, programs)?)
                     .map_err(serialization_failure)
@@ -575,7 +593,8 @@ impl Backend {
                 let mut unconfirmed = Vec::new();
                 let timeout = std::time::Duration::from_secs(10);
                 let deadline = std::time::Instant::now() + timeout;
-                let browsers = std::thread::scope(|scope| {
+                let (browsers, group_terminals) = std::thread::scope(|scope| {
+                    let terminals = scope.spawn(|| self.group_terminals.stop_all(timeout));
                     let workers = actors
                         .iter()
                         .map(|actor| {
@@ -593,7 +612,16 @@ impl Backend {
                             Err(member) => unconfirmed.push(member),
                         }
                     }
-                    report
+                    let terminals = terminals
+                        .join()
+                        .map_err(|_| {
+                            Failure::new(
+                                "owner_execution_failed",
+                                "Group terminal cleanup is unconfirmed",
+                            )
+                        })
+                        .and_then(|result| result);
+                    (report, terminals)
                 });
                 let browser_actor = |member: super::receipt::AgentIdentity| ActorRef {
                     group_id: member.group_id,
@@ -620,7 +648,7 @@ impl Backend {
                     }
                 };
                 Ok(
-                    json!({"stopped":stopped,"unconfirmed":unconfirmed,"browsers_stopped":browser_error.is_none(),"browser_error":browser_error}),
+                    json!({"stopped":stopped,"unconfirmed":unconfirmed,"browsers_stopped":browser_error.is_none(),"browser_error":browser_error,"group_terminals":group_terminals?}),
                 )
             }
             Mutation::Submit {
@@ -1118,7 +1146,9 @@ impl Backend {
     }
 
     pub(super) fn is_empty(&self) -> Result<bool, Failure> {
-        Ok(self.actors.lock().map_err(|_| poisoned())?.is_empty() && self.browsers.is_empty()?)
+        Ok(self.actors.lock().map_err(|_| poisoned())?.is_empty()
+            && self.browsers.is_empty()?
+            && self.group_terminals.is_empty()?)
     }
 
     pub(super) fn accepting_starts(&self) -> bool {
@@ -1129,7 +1159,7 @@ impl Backend {
         if !self.is_empty()? {
             return Err(Failure::new(
                 "owner_not_empty",
-                "owner still holds member resources",
+                "owner still holds member or Group terminal resources",
             ));
         }
         self.stopping.store(true, Ordering::Release);

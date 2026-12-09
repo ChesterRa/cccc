@@ -100,7 +100,11 @@ pub struct Session {
 pub(crate) enum PtyEnvironment {
     Inherited,
     Isolated,
-    GroupTerminal { home: PathBuf, generation: String },
+    GroupTerminal {
+        home: PathBuf,
+        generation: String,
+        variables: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    },
 }
 
 impl Session {
@@ -221,9 +225,13 @@ impl Session {
         command.cwd(working_directory);
         let started_at = utc_now();
         let group_terminal_generation = match environment {
-            PtyEnvironment::GroupTerminal { home, generation } => {
+            PtyEnvironment::GroupTerminal {
+                home,
+                generation,
+                variables,
+            } => {
                 command.env_clear();
-                for (name, value) in std::env::vars_os() {
+                for (name, value) in variables {
                     if !name
                         .as_encoded_bytes()
                         .get(..5)
@@ -458,6 +466,10 @@ impl Session {
         &self,
     ) -> Option<&Arc<crate::group_terminal::Collaboration>> {
         self.collaboration.as_ref()
+    }
+
+    pub(crate) fn revoke_terminal_attachments(&self) -> Result<(), RuntimeError> {
+        self.attachments.revoke_all()
     }
 
     pub(crate) fn group_terminal_observation(

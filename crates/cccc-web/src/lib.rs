@@ -45,8 +45,9 @@ pub use readonly::WebMode;
 pub use update_hook::{
     AutomaticUpdateAction, AutomaticUpdateStatus, KeepPreview, KeepRefusal, LastUpdate, LocalBuild,
     LocalCandidate, ReleaseNotice, UpdateAgent, UpdateAgents, UpdateCheck, UpdateCheckHook,
-    UpdateCheckScope, UpdateChecker, UpdateHook, UpdateHost, UpdateMode, UpdatePreparation,
-    UpdateRejection, UpdateRequest, UpdateServices, UpdateSource, UpdateStatus,
+    UpdateCheckScope, UpdateChecker, UpdateGroupTerminal, UpdateGroupTerminals, UpdateHook,
+    UpdateHost, UpdateMode, UpdatePreparation, UpdateRejection, UpdateRequest, UpdateServices,
+    UpdateSource, UpdateStatus,
 };
 pub use web_banner::print as print_listening_banner;
 

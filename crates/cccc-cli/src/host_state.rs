@@ -42,18 +42,28 @@ pub(crate) enum AgentsResult {
     /// The daemon is not this launch's, so neither are its agents.
     NotOwned,
     /// Counts from the receipt; `uncertain` agents may still be running. `review_owners`
-    /// are the session owners kept for review because they could not confirm one. `plain`
-    /// is a stop that kept nothing on purpose, so running it again is a retry; after a
-    /// kept stop, from this launch or another terminal, it would also stop the kept agents.
+    /// are the session owners kept for review because they could not confirm an agent or a
+    /// Group terminal. `plain` is a stop that kept nothing on purpose, so running it again
+    /// is a retry; after a kept stop, from this launch or another terminal, it would also
+    /// stop the kept agents.
     Confirmed {
         plain: bool,
         stopped: usize,
         kept: usize,
         uncertain: usize,
         review_owners: Vec<String>,
+        group_terminals: GroupTerminalCounts,
     },
     /// No receipt for this exit: nothing about the agents is confirmed.
     Unconfirmed,
+}
+
+/// The receipt's Group terminals, counted like the agents beside them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct GroupTerminalCounts {
+    pub stopped: usize,
+    pub kept: usize,
+    pub uncertain: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

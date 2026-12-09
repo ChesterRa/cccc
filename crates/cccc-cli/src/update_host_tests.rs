@@ -216,6 +216,30 @@ fn record(id: &str, source: Source) -> RelayRecord {
 }
 
 #[test]
+fn an_earlier_program_gets_a_receipt_it_reads_without_losing_a_kept_terminal() {
+    let terminal = GroupTerminalIdentity {
+        group_id: "g".into(),
+        generation: "s1".into(),
+        owner_id: "o1".into(),
+    };
+    let mut stopped = receipt(ShutdownMode::Stop, Vec::new(), Vec::new());
+    stopped.stopped_group_terminals = vec![terminal.clone()];
+    // This build and later ones read version 2 as it is.
+    let same = relay_receipt(Some(stopped.clone()), &[1, 2]).expect("v2 reader");
+    assert_eq!(same.as_ref(), Some(&stopped));
+    // An earlier build gets version 1 without the terminals the stop ended.
+    let earlier = relay_receipt(Some(stopped.clone()), &[1])
+        .expect("v1 reader")
+        .expect("receipt");
+    assert_eq!(earlier.v, 1);
+    assert!(earlier.stopped_group_terminals.is_empty());
+    // A kept terminal is never left out to suit it.
+    stopped.retained_group_terminals = vec![terminal];
+    assert!(relay_receipt(Some(stopped), &[1]).is_err());
+    assert!(relay_receipt(None, &[1]).expect("no receipt").is_none());
+}
+
+#[test]
 fn relay_records_round_trip_and_refuse_another_shape() {
     let (_temp, home) = home();
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -273,6 +297,36 @@ fn relay_records_round_trip_and_refuse_another_shape() {
         transaction.read_relay().expect("receipt read").stopped,
         applied.stopped
     );
+    // An earlier build's version 1 receipt has no Group terminal lists and still reads; a
+    // version 2 receipt must carry all three, and an unknown version is refused.
+    let lists = [
+        "stopped_group_terminals",
+        "retained_group_terminals",
+        "unconfirmed_group_terminals",
+    ];
+    let mut earlier = serde_json::to_value(&applied).expect("serialize record");
+    earlier["stopped"]["v"] = 1.into();
+    for list in lists {
+        earlier["stopped"]
+            .as_object_mut()
+            .expect("receipt")
+            .remove(list);
+    }
+    cccc_core::fs::write_secret_json(&transaction.relay_path(), &earlier).expect("v1 receipt");
+    let read = transaction.read_relay().expect("v1 receipt read");
+    assert_eq!(read.stopped.map(|stopped| stopped.v), Some(1));
+    let mut incomplete = serde_json::to_value(&applied).expect("serialize record");
+    incomplete["stopped"]
+        .as_object_mut()
+        .expect("receipt")
+        .remove("unconfirmed_group_terminals");
+    cccc_core::fs::write_secret_json(&transaction.relay_path(), &incomplete)
+        .expect("incomplete receipt");
+    assert!(transaction.read_relay().is_err());
+    let mut unknown = serde_json::to_value(&applied).expect("serialize record");
+    unknown["stopped"]["v"] = 3.into();
+    cccc_core::fs::write_secret_json(&transaction.relay_path(), &unknown).expect("v3 receipt");
+    assert!(transaction.read_relay().is_err());
     for (mode, outcome, stop) in [
         ("keep", RelayOutcome::Applied, ShutdownMode::Stop),
         (
@@ -467,21 +521,18 @@ fn receipt(
     unconfirmed: Vec<AgentIdentity>,
 ) -> ShutdownReport {
     let keep = mode == ShutdownMode::PreserveAgents;
-    ShutdownReport {
-        v: 1,
-        daemon_pid: 1,
-        request_id: "fixture".into(),
-        mode,
-        confirmed_stopped: if keep { Vec::new() } else { expected.clone() },
-        retained: if keep { expected } else { Vec::new() },
-        unconfirmed,
-    }
+    let mut report = ShutdownReport::new(1, "fixture".into(), mode);
+    report.confirmed_stopped = if keep { Vec::new() } else { expected.clone() };
+    report.retained = if keep { expected } else { Vec::new() };
+    report.unconfirmed = unconfirmed;
+    report
 }
 
 fn observed(running: Vec<AgentIdentity>, unavailable: &[&str]) -> AgentObservations {
     AgentObservations {
         running,
         unconfirmed: Vec::new(),
+        group_terminals: Default::default(),
         unavailable_owners: unavailable.iter().map(|owner| (*owner).into()).collect(),
     }
 }
@@ -626,6 +677,98 @@ fn the_terminal_names_agents_by_title_or_id() {
         "Could not be confirmed: peer-3. Kept running: Reviewer, peer-2."
     );
     assert_eq!(agents_line(&agents_not_observed()), "");
+}
+
+#[test]
+fn the_first_record_lists_the_group_terminals_before_anything_is_looked_for() {
+    let terminal = |group_id: &str| GroupTerminalIdentity {
+        group_id: group_id.into(),
+        generation: "s1".into(),
+        owner_id: "o1".into(),
+    };
+    // Kept and unconfirmed terminals are unconfirmed until seen again.
+    let mut kept = receipt(ShutdownMode::PreserveAgents, Vec::new(), Vec::new());
+    kept.retained_group_terminals = vec![terminal("g_kept")];
+    kept.unconfirmed_group_terminals = vec![terminal("g_unsure")];
+    let first = first_look(&kept);
+    assert_eq!(
+        first.terminals_unconfirmed,
+        [terminal("g_kept"), terminal("g_unsure")]
+    );
+    assert!(first.terminals_retained.is_empty() && first.terminals_not_back.is_empty());
+    // A terminal a plain update stopped is not running from the start.
+    let mut stopped = receipt(ShutdownMode::Stop, Vec::new(), Vec::new());
+    stopped.stopped_group_terminals = vec![terminal("g_closed")];
+    let first = first_look(&stopped);
+    assert_eq!(first.terminals_not_back, [terminal("g_closed")]);
+    assert!(first.terminals_unconfirmed.is_empty());
+}
+
+#[test]
+fn a_kept_group_terminal_is_back_only_as_the_same_shell_and_one_stopped_is_not_looked_for() {
+    use cccc_daemon::session_owner::{GroupTerminalIdentity, GroupTerminalObservations};
+    let terminal = |group: &str, generation: &str| GroupTerminalIdentity {
+        group_id: group.into(),
+        generation: generation.into(),
+        owner_id: "o1".into(),
+    };
+    let mut kept = receipt(ShutdownMode::PreserveAgents, Vec::new(), Vec::new());
+    kept.retained_group_terminals = vec![terminal("g_same", "s1"), terminal("g_gone", "s2")];
+    kept.unconfirmed_group_terminals = vec![terminal("g_unsure", "s3")];
+    let mut now = observed(Vec::new(), &[]);
+    // A new shell in the Group that kept s2 is not the kept one.
+    now.group_terminals = GroupTerminalObservations {
+        running: vec![terminal("g_same", "s1"), terminal("g_gone", "s9")],
+        unconfirmed: Vec::new(),
+    };
+    let found = reconcile(&kept, Some(&now), &Reconciled::default(), &[]);
+    assert_eq!(found.terminals_retained, [terminal("g_same", "s1")]);
+    assert_eq!(found.terminals_not_back, [terminal("g_gone", "s2")]);
+    assert_eq!(found.terminals_unconfirmed, [terminal("g_unsure", "s3")]);
+    assert!(!found.settled);
+    // A later look whose holder does not answer keeps what was proven.
+    let later = reconcile(&kept, Some(&observed(Vec::new(), &["o1"])), &found, &[]);
+    assert_eq!(later.terminals_retained, found.terminals_retained);
+    assert_eq!(
+        later.terminals_unconfirmed,
+        [terminal("g_gone", "s2"), terminal("g_unsure", "s3")]
+    );
+    // A plain update stopped its Group terminals: reported as not running at once.
+    let mut stopped = receipt(ShutdownMode::Stop, Vec::new(), Vec::new());
+    stopped.stopped_group_terminals = vec![terminal("g_same", "s1")];
+    let found = reconcile(
+        &stopped,
+        Some(&observed(Vec::new(), &[])),
+        &Reconciled::default(),
+        &[],
+    );
+    assert!(found.settled);
+    assert!(found.terminals_retained.is_empty());
+    assert_eq!(found.terminals_not_back, [terminal("g_same", "s1")]);
+    // The result names them by Group and counts their uncertainty in its state.
+    let agents = UpdateAgents {
+        state: "unconfirmed".into(),
+        group_terminals: UpdateGroupTerminals {
+            retained: vec![UpdateGroupTerminal {
+                group_id: "g_same".into(),
+                generation: "s1".into(),
+                owner_id: "o1".into(),
+                title: Some("Night shift".into()),
+            }],
+            unconfirmed: vec![UpdateGroupTerminal {
+                group_id: "g_unsure".into(),
+                generation: "s3".into(),
+                owner_id: "o1".into(),
+                title: None,
+            }],
+            ..UpdateGroupTerminals::default()
+        },
+        ..UpdateAgents::default()
+    };
+    assert_eq!(
+        agents_line(&agents),
+        "Group terminals that could not be confirmed: g_unsure. Group terminals kept running: Night shift."
+    );
 }
 
 #[test]

@@ -744,6 +744,23 @@ cat > "$receipt_replies/missing" <<'EOF'
   "shutting_down": true
 }
 EOF
+# A receipt that also lists Group terminals (version 2) under names of their own:
+# empty agent lists do not pass for a Group terminal that was kept or not confirmed.
+receipt_terminal='{"generation": "s1", "group_id": "g_c5b12c3808ff", "owner_id": "9bb7b1fba68d47368ae370ee8f841a35"}'
+receipt_v2() {
+  printf '{\n  "mode": "stop",\n  "receipt": {\n    "confirmed_stopped": [],\n    "daemon_pid": 21,\n    "mode": "stop",\n    "request_id": "e737eda3-1112-4f16-a7fc-0df927c2d402",\n    "retained": [],\n    "retained_group_terminals": [%s],\n    "stopped_group_terminals": [%s],\n    "unconfirmed": [],\n    "unconfirmed_group_terminals": [%s],\n    "v": 2\n  },\n  "request_id": "e737eda3-1112-4f16-a7fc-0df927c2d402",\n  "shutting_down": true\n}\n' "$1" "$2" "$3"
+}
+receipt_v2 "" "$receipt_terminal" "" > "$receipt_replies/confirmed-v2"
+# What a current daemon stop prints when it lists no Group terminal: version 1
+# with the Group terminal lists present and empty.
+receipt_v2 "" "" "" | sed 's/"v": 2/"v": 1/' > "$receipt_replies/confirmed-v1-lists"
+grep -q '"v": 1' "$receipt_replies/confirmed-v1-lists"
+receipt_v2 "" "" "$receipt_terminal" > "$receipt_replies/terminal-unconfirmed"
+receipt_v2 "$receipt_terminal" "" "" > "$receipt_replies/terminal-retained"
+# A version 2 receipt without its Group terminal lists confirms nothing.
+grep -v -e '"retained_group_terminals"' -e '"unconfirmed_group_terminals"' \
+  "$receipt_replies/confirmed-v2" > "$receipt_replies/terminal-lists-missing"
+grep -q '"v": 2' "$receipt_replies/terminal-lists-missing"
 printf '{\n  "shutting_down": true\n}\n' > "$receipt_replies/earlier"
 printf '{\n  "mode": "stop",\n  "request_id": "6f1d2c3b4a5e4f60a1b2c3d4e5f60718",\n  "shutting_down": true\n}\n' > "$receipt_replies/mixed"
 : > "$receipt_replies/empty"
@@ -777,12 +794,12 @@ receipt_install() {
 }
 
 receipt_kept() {
-  grep -Fq 'could not confirm that every agent stopped, so the update was not installed' "$receipt_dir/err"
+  grep -Fq 'could not confirm that every agent and Group terminal stopped, so the update was not installed' "$receipt_dir/err"
   [[ "$(checksum "$receipt_dir/bin/cccc")" == "$receipt_old_hash" ]]
   [[ "$(cd "$receipt_dir/bin" && LC_ALL=C ls -A)" == $'.cccc-standalone\ncccc' ]]
 }
 
-for receipt_reply in missing unconfirmed retained empty mixed; do
+for receipt_reply in missing unconfirmed retained empty mixed terminal-unconfirmed terminal-retained terminal-lists-missing; do
   receipt_setup "$receipt_reply"
   if receipt_install "$receipt_reply"; then
     echo "installer replaced CCCC after a '$receipt_reply' stop reply" >&2
@@ -793,7 +810,7 @@ for receipt_reply in missing unconfirmed retained empty mixed; do
   [[ ! -e "$receipt_dir/state.checked" ]]
 done
 
-for receipt_reply in confirmed earlier; do
+for receipt_reply in confirmed confirmed-v2 confirmed-v1-lists earlier; do
   receipt_setup "$receipt_reply"
   receipt_install "$receipt_reply"
   [[ "$("$receipt_dir/bin/cccc" --version)" == "cccc $receipt_version" ]]

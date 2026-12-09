@@ -1419,6 +1419,7 @@
     "confirmCurrent": "CCCC {{version}} 会用当前程序重启。页面会重新连到原地址并显示结果。",
     "confirmLocal": "CCCC 会停止，然后用磁盘上的新构建（{{version}}，构建于 {{time}}）在原地址重新启动。CCCC 回来之前这个页面会断开连接，回来后在这里显示结果。",
     "keepAgents": "保留智能体",
+    "keepAgentsAndTerminals": "保留智能体和 Group 终端",
     "restartAgents": "重启智能体",
     "keepUnavailable": "这次不能保留智能体：",
     "viewMember": "查看成员",
@@ -1435,7 +1436,8 @@
       "mcp_contract_mismatch": "智能体正在用的 CCCC 工具和新构建不兼容。",
       "preflight_timeout": "检查智能体状态超时，请稍后再试。",
       "runtime_not_covered": "这个智能体当前的启动方式还不支持在重启时保留；请选「重启智能体」。",
-      "remote_resource_unconfirmed": "CCCC 无法确认 Dots 或 Grok 成员的已保存连接或未完成工作。请查看连接和工作状态后再试。"
+      "remote_resource_unconfirmed": "CCCC 无法确认 Dots 或 Grok 成员的已保存连接或未完成工作。请查看连接和工作状态后再试。",
+      "group_terminal_unconfirmed": "Group 终端的状态无法确认，可能正在启动或停止；等它稳定后再试，或改选「重启智能体」。"
     },
     "preparingLocal": "正在检查程序。在此期间 CCCC 照常运行。",
     "restartingLocal": "正在重启 CCCC {{version}}。CCCC 回来后在这里显示结果。",
@@ -1491,6 +1493,9 @@
       "restarted": "已重新启动：{{names}}",
       "notBack": "没有在运行：{{names}}",
       "unconfirmed": "无法确认：{{names}}",
+      "terminalsRetained": "保留了终端的 Group：{{names}}",
+      "terminalsNotBack": "终端没有在运行的 Group：{{names}}",
+      "terminalsUnconfirmed": "终端无法确认的 Group：{{names}}",
       "separator": "、"
     }
   },

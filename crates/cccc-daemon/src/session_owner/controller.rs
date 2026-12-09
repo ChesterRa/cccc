@@ -1,8 +1,9 @@
 use super::client::{self, Client};
 use super::facade::OwnedTerminalExit;
 use super::protocol::{
-    ActorRef, ActorSnapshot, ExecutionFact, Failure, Mutation, OperationId, OperationSource,
-    OperationState, OwnerSnapshot, PreparedLaunch,
+    ActorRef, ActorSnapshot, ExecutionFact, Failure, GroupTerminalAction, GroupTerminalRead,
+    GroupTerminalRef, GroupTerminalState, Mutation, OperationId, OperationSource, OperationState,
+    OwnerSnapshot, PreparedLaunch,
 };
 use super::receipt::{AgentIdentity, ShutdownMode, ShutdownReport};
 use super::transport::Paths;
@@ -21,6 +22,7 @@ struct Controller {
     home: HomeLayout,
     clients: Mutex<OwnerClients>,
     members: Mutex<BTreeMap<(String, String), Arc<MemberRegistration>>>,
+    group_terminals: Mutex<BTreeMap<String, GroupTerminalRegistration>>,
     construction: Mutex<()>,
     revision: AtomicU64,
     deliveries: Mutex<BTreeMap<OperationSource, OperationId>>,
@@ -37,6 +39,13 @@ struct MemberRegistration {
     start: Option<OperationId>,
     start_pending: bool,
     terminal_exited: AtomicBool,
+}
+
+#[derive(Clone)]
+struct GroupTerminalRegistration {
+    client: Arc<Client>,
+    target: GroupTerminalRef,
+    start: Option<OperationId>,
 }
 
 impl MemberRegistration {
@@ -110,13 +119,36 @@ fn controllers() -> &'static Mutex<BTreeMap<PathBuf, Arc<Controller>>> {
 
 /// Discovery and takeover under the home lock. Incompatible or unavailable ownership is a
 /// startup failure, never an empty registry that permits duplicate restoration.
-pub(super) fn initialize(home: &HomeLayout) -> io::Result<Vec<AgentIdentity>> {
+pub(super) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained> {
     let clients = discover(home)?;
-    let mut retained = Vec::new();
+    let mut retained = super::StartupRetained::default();
     let mut members: BTreeMap<_, Arc<MemberRegistration>> = BTreeMap::new();
+    let mut group_terminals = BTreeMap::new();
     for client in clients.values() {
         client.take_control()?;
         let observed = client.owner_snapshot()?;
+        for terminal in observed.group_terminals.iter().flatten() {
+            let target = terminal.target.clone();
+            if terminal.state == GroupTerminalState::Running {
+                retained
+                    .group_terminals
+                    .push(target.identity(&client.address.owner_id));
+            }
+            let registration = GroupTerminalRegistration {
+                client: client.clone(),
+                target: target.clone(),
+                start: None,
+            };
+            if group_terminals
+                .insert(target.group_id.clone(), registration)
+                .is_some()
+            {
+                return Err(io::Error::other(format!(
+                    "Group {} has a terminal in multiple session owners",
+                    target.group_id
+                )));
+            }
+        }
         for snapshot in &observed.actors {
             let actor = snapshot.actor.clone();
             let key = member_key(&actor);
@@ -140,7 +172,7 @@ pub(super) fn initialize(home: &HomeLayout) -> io::Result<Vec<AgentIdentity>> {
                 }),
             );
         }
-        retained.extend(
+        retained.agents.extend(
             observed
                 .actors
                 .iter()
@@ -149,7 +181,7 @@ pub(super) fn initialize(home: &HomeLayout) -> io::Result<Vec<AgentIdentity>> {
         );
         // Startup takeover proves resource retention, not that Web has
         // reconnected. Its current-epoch PagesSet supplies that later fact.
-        retained.extend(
+        retained.agents.extend(
             observed
                 .browsers
                 .iter()
@@ -163,6 +195,7 @@ pub(super) fn initialize(home: &HomeLayout) -> io::Result<Vec<AgentIdentity>> {
         home: home.clone(),
         clients: Mutex::new(clients),
         members: Mutex::new(members),
+        group_terminals: Mutex::new(group_terminals),
         construction: Mutex::new(()),
         revision: AtomicU64::new(0),
         deliveries: Mutex::new(BTreeMap::new()),
@@ -200,6 +233,9 @@ fn retire_unused_factory(controller: &Controller, client: &Arc<Client>) {
         clients.remove(&client.address.owner_id);
         if let Ok(mut members) = controller.members.lock() {
             members.retain(|_, member| !Arc::ptr_eq(&member.client, client));
+        }
+        if let Ok(mut terminals) = controller.group_terminals.lock() {
+            terminals.retain(|_, terminal| !Arc::ptr_eq(&terminal.client, client));
         }
         controller.changed();
     }
@@ -386,7 +422,20 @@ pub(super) fn observe_owners_for_maintenance(home: &HomeLayout) -> io::Result<Ow
         ..Default::default()
     };
     for client in clients_for_observation(home)? {
-        let snapshots = client.snapshots();
+        let snapshots = client.owner_snapshot().map(|snapshot| {
+            for terminal in snapshot.group_terminals.into_iter().flatten() {
+                if terminal.state == GroupTerminalState::Exited
+                    && let Ok(Some(held)) =
+                        group_terminal_registration(&controller, &terminal.target.group_id)
+                    && held.target == terminal.target
+                    && Arc::ptr_eq(&held.client, &client)
+                    && let Err(error) = change_group_terminal(&controller, &held, GroupTerminalAction::Stop)
+                {
+                    tracing::debug!(kind = ?error.kind(), "Group terminal exit cleanup remains unconfirmed");
+                }
+            }
+            snapshot.actors
+        });
         match &snapshots {
             Ok(members) => {
                 let starts = controller
@@ -760,6 +809,246 @@ fn current_factory(controller: &Controller) -> io::Result<(Arc<Client>, bool)> {
         }
     };
     Ok((client, created_factory))
+}
+
+fn group_terminal_registration(
+    controller: &Controller,
+    group: &str,
+) -> io::Result<Option<GroupTerminalRegistration>> {
+    Ok(controller
+        .group_terminals
+        .lock()
+        .map_err(poisoned)?
+        .get(group)
+        .cloned())
+}
+
+fn remove_group_terminal(
+    controller: &Controller,
+    held: &GroupTerminalRegistration,
+) -> io::Result<()> {
+    let mut terminals = controller.group_terminals.lock().map_err(poisoned)?;
+    if terminals.get(&held.target.group_id).is_some_and(|current| {
+        current.target == held.target && Arc::ptr_eq(&current.client, &held.client)
+    }) {
+        terminals.remove(&held.target.group_id);
+        controller.changed();
+    }
+    Ok(())
+}
+
+fn group_terminal_error(code: &str, message: &str) -> io::Error {
+    io::Error::other(Failure::new(code, message))
+}
+
+fn group_terminal_status(
+    controller: &Controller,
+    held: &GroupTerminalRegistration,
+) -> io::Result<Option<cccc_contracts::group_terminal::GroupTerminalStatus>> {
+    match held
+        .client
+        .group_terminal_read(held.target.clone(), GroupTerminalRead::Status)
+    {
+        Ok(value) => serde_json::from_value(value)
+            .map(Some)
+            .map_err(io::Error::other),
+        Err(error) if super::runtime::failure_code(&error) == Some("group_terminal_closed") => {
+            if let Some(start) = held.start.as_ref() {
+                match held.client.query(start)? {
+                    OperationState::Pending | OperationState::Unknown => {
+                        return Err(group_terminal_error(
+                            "group_terminal_start_pending",
+                            "The original Group terminal start remains unconfirmed.",
+                        ));
+                    }
+                    OperationState::Finished { .. } | OperationState::NotAdmitted => {}
+                }
+            } else {
+                remove_group_terminal(controller, held)?;
+            }
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn read_group_terminal(
+    home: &HomeLayout,
+    group: &str,
+    generation: Option<&str>,
+    read: GroupTerminalRead,
+) -> io::Result<Option<serde_json::Value>> {
+    let controller = for_home(home)?;
+    let Some(held) = group_terminal_registration(&controller, group)? else {
+        return Ok(None);
+    };
+    check_group_terminal_generation(&held, generation)?;
+    if matches!(read, GroupTerminalRead::Status) {
+        return group_terminal_status(&controller, &held)
+            .map(|value| value.map(|status| serde_json::json!(status)));
+    }
+    held.client.group_terminal_read(held.target, read).map(Some)
+}
+
+fn check_group_terminal_generation(
+    held: &GroupTerminalRegistration,
+    generation: Option<&str>,
+) -> io::Result<()> {
+    if generation.is_some_and(|expected| expected != held.target.generation) {
+        return Err(group_terminal_error(
+            "group_terminal_changed",
+            "The Group terminal was reopened.",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn group_terminal_attachment(
+    home: &HomeLayout,
+    group: &str,
+    generation: &str,
+) -> io::Result<(Arc<Client>, GroupTerminalRef)> {
+    let controller = for_home(home)?;
+    let held = group_terminal_registration(&controller, group)?.ok_or_else(|| {
+        group_terminal_error("group_terminal_closed", "The Group terminal is closed.")
+    })?;
+    check_group_terminal_generation(&held, Some(generation))?;
+    Ok((held.client, held.target))
+}
+
+pub(crate) fn group_terminal_groups(home: &HomeLayout) -> io::Result<Vec<String>> {
+    let controller = for_home(home)?;
+    let terminals = controller.group_terminals.lock().map_err(poisoned)?;
+    Ok(terminals.keys().cloned().collect())
+}
+
+pub(crate) fn start_group_terminal(
+    home: &HomeLayout,
+    target: GroupTerminalRef,
+    launch: cccc_runtime::group_terminal::GroupTerminalLaunch,
+) -> io::Result<serde_json::Value> {
+    let controller = for_home(home)?;
+    let construction = controller.construction.lock().map_err(poisoned)?;
+    if let Some(previous) = group_terminal_registration(&controller, &target.group_id)? {
+        let status = group_terminal_status(&controller, &previous)?;
+        acknowledge_group_terminal_start(&controller, &previous)?;
+        if let Some(status) = status {
+            if status.running {
+                return Ok(serde_json::json!(status));
+            }
+            change_group_terminal(&controller, &previous, GroupTerminalAction::Stop)?;
+        } else {
+            remove_group_terminal(&controller, &previous)?;
+        }
+    }
+    let (client, _) = current_factory(&controller)?;
+    let mut pending = None;
+    let admission = client.mutate_tracked(
+        Mutation::GroupTerminal {
+            target: target.clone(),
+            action: GroupTerminalAction::Start { launch },
+        },
+        |operation| {
+            let held = GroupTerminalRegistration {
+                client: client.clone(),
+                target: target.clone(),
+                start: Some(operation.clone()),
+            };
+            controller
+                .group_terminals
+                .lock()
+                .map_err(poisoned)?
+                .insert(target.group_id.clone(), held.clone());
+            pending = Some(held);
+            controller.changed();
+            Ok(())
+        },
+    );
+    if let Err(error) = &admission
+        && super::runtime::failure_code(error).is_some()
+        && let Some(held) = pending.as_ref()
+    {
+        remove_group_terminal(&controller, held)?;
+    }
+    let operation = admission?;
+    drop(construction);
+    let result = client.wait(&operation, Duration::from_secs(60))?;
+    if let Some(held) = controller
+        .group_terminals
+        .lock()
+        .map_err(poisoned)?
+        .get_mut(&target.group_id)
+        .filter(|held| held.start.as_ref() == Some(&operation))
+    {
+        held.start = None;
+    }
+    let _ = client.acknowledge(&operation);
+    retire_unused_factories(&controller);
+    Ok(result)
+}
+
+fn acknowledge_group_terminal_start(
+    controller: &Controller,
+    held: &GroupTerminalRegistration,
+) -> io::Result<()> {
+    if let Some(operation) = held.start.as_ref()
+        && matches!(
+            held.client.query(operation)?,
+            OperationState::Finished { .. }
+        )
+    {
+        held.client.acknowledge(operation)?;
+        if let Some(current) = controller
+            .group_terminals
+            .lock()
+            .map_err(poisoned)?
+            .get_mut(&held.target.group_id)
+            .filter(|current| current.start.as_ref() == Some(operation))
+        {
+            current.start = None;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn perform_group_terminal(
+    home: &HomeLayout,
+    group: &str,
+    generation: Option<&str>,
+    action: GroupTerminalAction,
+) -> io::Result<Option<serde_json::Value>> {
+    let controller = for_home(home)?;
+    let Some(held) = group_terminal_registration(&controller, group)? else {
+        return Ok(None);
+    };
+    check_group_terminal_generation(&held, generation)?;
+    change_group_terminal(&controller, &held, action).map(Some)
+}
+
+fn change_group_terminal(
+    controller: &Controller,
+    held: &GroupTerminalRegistration,
+    action: GroupTerminalAction,
+) -> io::Result<serde_json::Value> {
+    let stopping = matches!(action, GroupTerminalAction::Stop);
+    let operation = held.client.mutate(Mutation::GroupTerminal {
+        target: held.target.clone(),
+        action,
+    })?;
+    let result = held.client.wait(&operation, Duration::from_secs(60));
+    if result
+        .as_ref()
+        .err()
+        .is_none_or(|error| super::runtime::failure_code(error).is_some())
+    {
+        let _ = held.client.acknowledge(&operation);
+    }
+    if stopping && result.is_ok() {
+        acknowledge_group_terminal_start(controller, held)?;
+        remove_group_terminal(controller, held)?;
+        retire_unused_factory(controller, &held.client);
+    }
+    result
 }
 
 pub(super) fn start(
@@ -1525,15 +1814,7 @@ fn finish_clients(
     request_id: String,
     held: &mut BTreeSet<super::remote::MemberKey>,
 ) -> io::Result<ShutdownReport> {
-    let mut report = ShutdownReport {
-        v: 1,
-        daemon_pid: std::process::id(),
-        request_id,
-        mode,
-        confirmed_stopped: Vec::new(),
-        retained: Vec::new(),
-        unconfirmed: Vec::new(),
-    };
+    let mut report = ShutdownReport::new(std::process::id(), request_id, mode);
     // Allow up to one owner's StopAll cleanup window for these checks together.
     // The ordinary stop and query paths keep their existing waits.
     let retirement_deadline = Instant::now() + Duration::from_secs(10);
@@ -1576,6 +1857,18 @@ fn finish_clients(
                             }
                             super::browser::BrowserResourceState::Exited => {}
                             _ => report.unconfirmed.extend(browser.identities()),
+                        }
+                    }
+                    for terminal in observed.group_terminals.into_iter().flatten() {
+                        let identity = terminal.target.identity(&client.address.owner_id);
+                        match terminal.state {
+                            GroupTerminalState::Running => {
+                                report.retained_group_terminals.push(identity)
+                            }
+                            GroupTerminalState::Exited => {}
+                            GroupTerminalState::Starting | GroupTerminalState::Unconfirmed => {
+                                report.unconfirmed_group_terminals.push(identity);
+                            }
                         }
                     }
                 }
@@ -1630,10 +1923,39 @@ fn finish_clients(
                                     "browser resources remain unconfirmed; the owner retains their handles",
                                 ));
                             }
+                            if client.address.contract == super::protocol::CONTRACT {
+                                let terminals: super::group_terminals::StoppedGroupTerminals =
+                                    serde_json::from_value(
+                                        result.get("group_terminals").cloned().ok_or_else(
+                                            || {
+                                                io::Error::other(
+                                                    "missing Group terminal stop result",
+                                                )
+                                            },
+                                        )?,
+                                    )
+                                    .map_err(io::Error::other)?;
+                                report.stopped_group_terminals.extend(
+                                    terminals
+                                        .stopped
+                                        .iter()
+                                        .map(|target| target.identity(&client.address.owner_id)),
+                                );
+                                report.unconfirmed_group_terminals.extend(
+                                    terminals
+                                        .unconfirmed
+                                        .iter()
+                                        .map(|target| target.identity(&client.address.owner_id)),
+                                );
+                            }
                             if let Err(error) = client.acknowledge(&operation) {
                                 tracing::debug!(pid = client.address.pid, kind = ?error.kind(), "stopped owner result acknowledgement is pending");
                             }
                             if unconfirmed.is_empty()
+                                && !report
+                                    .unconfirmed_group_terminals
+                                    .iter()
+                                    .any(|target| target.owner_id == client.address.owner_id)
                                 && let Err(error) = client.retire()
                             {
                                 tracing::warn!(pid = client.address.pid, kind = ?error.kind(), "members stopped; empty owner retirement is pending");
@@ -1696,7 +2018,9 @@ fn record_unconfirmed_stop(
         return Err(error);
     };
     // An empty result cannot describe a failed stop of a login-only browser.
-    if (before.actors.is_empty() && before.browsers.is_empty())
+    if (before.actors.is_empty()
+        && before.browsers.is_empty()
+        && before.group_terminals.as_ref().is_none_or(Vec::is_empty))
         || before.browsers.iter().any(|browser| {
             browser.resource.state != super::browser::BrowserResourceState::Exited
                 && browser.identities().next().is_none()
@@ -1705,6 +2029,9 @@ fn record_unconfirmed_stop(
         return Err(error);
     }
     report.unconfirmed.extend(observed_members(&before, client));
+    report
+        .unconfirmed_group_terminals
+        .extend(observed_group_terminals(&before, client));
     Ok(())
 }
 
@@ -1722,7 +2049,21 @@ fn record_retired_owner(
         report
             .confirmed_stopped
             .extend(observed_members(&before, client));
+        report
+            .stopped_group_terminals
+            .extend(observed_group_terminals(&before, client));
     }
+}
+
+fn observed_group_terminals<'a>(
+    snapshot: &'a OwnerSnapshot,
+    client: &'a Client,
+) -> impl Iterator<Item = super::GroupTerminalIdentity> + 'a {
+    snapshot
+        .group_terminals
+        .iter()
+        .flatten()
+        .map(|terminal| terminal.target.identity(&client.address.owner_id))
 }
 
 fn observed_members<'a>(
@@ -2618,16 +2959,10 @@ mod tests {
                 },
                 reattached: false,
             }],
+            group_terminals: None,
         };
-        let mut report = ShutdownReport {
-            v: 1,
-            daemon_pid: std::process::id(),
-            request_id: "request".into(),
-            mode: ShutdownMode::Stop,
-            confirmed_stopped: Vec::new(),
-            retained: Vec::new(),
-            unconfirmed: Vec::new(),
-        };
+        let mut report =
+            ShutdownReport::new(std::process::id(), "request".into(), ShutdownMode::Stop);
         record_retired_owner(&mut report, &client, Ok(before));
         assert_eq!(
             report.confirmed_stopped,

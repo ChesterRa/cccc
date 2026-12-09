@@ -2,7 +2,7 @@
 //! takes over contract 1 owners must read and write these messages unchanged:
 //! an owner kept from an earlier release keeps its own code until it stops.
 
-use super::protocol::{CONTRACT, Request, Response};
+use super::protocol::{ACCEPTED_CONTRACTS, CONTRACT, Request, Response};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -29,11 +29,13 @@ fn json(text: &str) -> Value {
 #[test]
 fn this_release_takes_over_contract_1_owners() {
     assert_eq!(
-        CONTRACT, 1,
+        ACCEPTED_CONTRACTS,
+        [1, CONTRACT],
         "a new owner contract decides what happens to owners kept from the previous release \
          (see Contract versions in docs/standards/CCCC_SESSION_OWNER_V1.md); keep \
          fixtures/contract1 as the sample of contract 1 instead of regenerating it"
     );
+    assert_eq!(CONTRACT, 2);
 }
 
 #[test]

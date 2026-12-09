@@ -928,20 +928,6 @@ export function ChatComposer({
         shortcut: sendShortcutLabel,
         defaultValue: "Send message ({{shortcut}})",
       });
-  const showTypingPlaceholder = Boolean(
-    !compactViewport &&
-    selectedGroupId &&
-    composerGroupSettled &&
-    busy !== "send" &&
-    composerText.length === 0 &&
-    !showSuggestedUserMessage,
-  );
-  const composerPlaceholder =
-    showSuggestedUserMessage || showTypingPlaceholder
-      ? ""
-      : compactViewport
-        ? t("messagePlaceholder")
-        : t("messagePlaceholderDesktop");
   const composerTextLayout = classNames(
     "whitespace-pre-wrap break-words",
     compactViewport ? "py-2" : "py-3",
@@ -971,6 +957,23 @@ export function ChatComposer({
     effectiveMessageMode === "send" &&
     (!destGroupId || destGroupId === selectedGroupId),
   );
+  // The typing hint covers the whole input box, so the collapsed row, which can hold the
+  // recipient chip beside the text, uses the text box's own placeholder instead.
+  const showTypingPlaceholder = Boolean(
+    !compactViewport &&
+    !compact &&
+    selectedGroupId &&
+    composerGroupSettled &&
+    busy !== "send" &&
+    composerText.length === 0 &&
+    !showSuggestedUserMessage,
+  );
+  const composerPlaceholder =
+    showSuggestedUserMessage || showTypingPlaceholder
+      ? ""
+      : compactViewport
+        ? t("messagePlaceholder")
+        : t("messagePlaceholderDesktop");
   useLayoutEffect(() => {
     onCompactChange?.({ groupId: selectedGroupId, compact });
   }, [compact, onCompactChange, selectedGroupId]);

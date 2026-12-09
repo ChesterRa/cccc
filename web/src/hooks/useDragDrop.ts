@@ -52,9 +52,7 @@ interface UseDragDropOptions {
 }
 
 export function useDragDrop({ selectedGroupId }: UseDragDropOptions) {
-  const { showError, setGroupWorkView } = useUIStore(
-    useShallow((s) => ({ showError: s.showError, setGroupWorkView: s.setGroupWorkView })),
-  );
+  const { showError } = useUIStore(useShallow((s) => ({ showError: s.showError })));
   const { appendComposerFiles, composerFiles } = useComposerStore(
     useShallow((s) => ({
       appendComposerFiles: s.appendComposerFiles,
@@ -81,12 +79,11 @@ export function useDragDrop({ selectedGroupId }: UseDragDropOptions) {
         showError(formatAttachmentsTooLargeError(tooLarge));
       }
 
-      if (ok.length > 0) {
-        appendComposerFiles(ok);
-        if (selectedGroupId) setGroupWorkView(selectedGroupId, "messages");
-      }
+      // Both work views show the composer, which stays expanded while it holds
+      // files, so adding them keeps the view the user is in.
+      if (ok.length > 0) appendComposerFiles(ok);
     },
-    [showError, appendComposerFiles, composerFiles, selectedGroupId, setGroupWorkView],
+    [showError, appendComposerFiles, composerFiles],
   );
 
   // Drag/drop event listeners.

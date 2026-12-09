@@ -13,13 +13,13 @@ use cccc_core::{
 };
 use cccc_runtime::{
     RuntimeError,
-    group_terminal::{self, GroupTerminalAgent, GroupTerminalControl, GroupTerminalInput},
+    group_terminal::{GroupTerminalAgent, GroupTerminalControl, GroupTerminalInput},
 };
 use serde_json::{Value, json};
 
 use crate::dispatch::{OpError, OpResult, object, required_arg, string_arg};
 
-use super::{chet::active_chet, group, runtime_error};
+use super::{chet::active_chet, group, runtime_error, storage};
 
 pub(super) fn invite(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = group(home, request)?;
@@ -33,7 +33,8 @@ pub(super) fn invite(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             .ok_or_else(|| OpError::new("actor_not_found", "The invited member is unavailable."))?,
         GroupTerminalInvitee::Chet => active_chet(home)?,
     };
-    let status = group_terminal::control(
+    let status = storage::control(
+        home,
         &group.group_id,
         &generation,
         GroupTerminalControl::Invite(agent.clone()),
@@ -42,7 +43,7 @@ pub(super) fn invite(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if agent.invitee == GroupTerminalInvitee::Chet
         && active_chet(home).ok().as_ref() != Some(&agent)
     {
-        group_terminal::revoke_invitation(&group.group_id, &agent);
+        storage::revoke_invitation(home, &group.group_id, &agent);
         return Err(OpError::new(
             "group_terminal_chet_unavailable",
             "Start Chet before inviting it to the terminal.",
@@ -52,13 +53,17 @@ pub(super) fn invite(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 }
 
 pub(crate) fn refresh_invitation(home: &HomeLayout, group: &GroupDoc) {
-    let Some(agent) = group_terminal::current_agent(&group.group_id) else {
+    let Some(agent) = storage::current_agent(home, &group.group_id) else {
         return;
     };
-    if let GroupTerminalInvitee::Member { actor_id } = &agent.invitee
-        && member(home, group, actor_id).is_none_or(|member| member.agent != agent)
-    {
-        group_terminal::revoke_invitation(&group.group_id, &agent);
+    let current = match &agent.invitee {
+        GroupTerminalInvitee::Member { actor_id } => {
+            member(home, group, actor_id).is_some_and(|member| member.agent == agent)
+        }
+        GroupTerminalInvitee::Chet => active_chet(home).ok().as_ref() == Some(&agent),
+    };
+    if !current {
+        storage::revoke_invitation(home, &group.group_id, &agent);
     }
 }
 
@@ -73,7 +78,8 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             let limit = integer(request, "max_output_bytes")?
                 .unwrap_or(20_000)
                 .clamp(1, 200_000) as usize;
-            group_terminal::read(
+            storage::read_as_agent(
+                home,
                 &group_id,
                 &agent,
                 cursor,
@@ -81,7 +87,6 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 limit,
                 new_id(),
             )
-            .map(|read| json!(read))
         }
         "run" | "keys" => {
             let id = write_id(request)?;
@@ -103,14 +108,15 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                         .map_err(|_| invalid("keys takes an array of key names or text."))?;
                 GroupTerminalInput::Keys(keys)
             };
-            group_terminal::write(&group_id, &agent, input, version, id).map(|receipt| {
+            storage::write(home, &group_id, &agent, input, version, id).map(|receipt| {
                 let refresh = matches!(
                     receipt.reason,
                     Some(GroupTerminalRejection::NoVersion | GroupTerminalRejection::InputChanged)
                 );
-                let mut value = receipt_value(receipt, &agent);
+                let mut value = receipt_value(home, receipt, &agent);
                 if refresh
-                    && let Ok(screen) = group_terminal::read(
+                    && let Ok(screen) = storage::read_as_agent(
+                        home,
                         &group_id,
                         &agent,
                         None,
@@ -119,15 +125,15 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                         new_id(),
                     )
                 {
-                    value["read"] = json!(screen);
+                    value["read"] = screen;
                 }
                 value
             })
         }
         "receipt" => {
             let id = write_id(request)?;
-            group_terminal::receipt(&group_id, &agent, &id).map(|receipt| match receipt {
-                Some(receipt) => receipt_value(receipt, &agent),
+            storage::receipt(home, &group_id, &agent, &id).map(|receipt| match receipt {
+                Some(receipt) => receipt_value(home, receipt, &agent),
                 None => json!({"request_id": id, "result": "uncertain", "receipt_found": false}),
             })
         }
@@ -139,12 +145,10 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                     "Give a reason up to 200 characters and 1–10 minutes.",
                 ));
             }
-            group_terminal::request_lock(&group_id, &agent, new_id(), reason, minutes as u8)
+            storage::request_lock(home, &group_id, &agent, new_id(), reason, minutes as u8)
                 .map(|lock| json!({"lock": lock}))
         }
-        "release" => {
-            group_terminal::release_lock(&group_id, &agent).map(|()| json!({"lock": null}))
-        }
+        "release" => storage::release_lock(home, &group_id, &agent).map(|()| json!({"lock": null})),
         _ => return Err(invalid("Unknown Group terminal action.")),
     };
     match result {
@@ -155,17 +159,20 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             | RuntimeError::NotFound(..),
         ) => Err(OpError::new(
             "not_invited",
-            rejection_text(GroupTerminalRejection::NotInvited, &agent),
+            rejection_text(home, GroupTerminalRejection::NotInvited, &agent),
         )),
         Err(error) => Err(runtime_error(error)),
     }
 }
 
 fn receipt_value(
+    home: &HomeLayout,
     receipt: cccc_contracts::group_terminal::GroupTerminalReceipt,
     agent: &GroupTerminalAgent,
 ) -> Value {
-    let message = receipt.reason.map(|reason| rejection_text(reason, agent));
+    let message = receipt
+        .reason
+        .map(|reason| rejection_text(home, reason, agent));
     let mut result = json!(receipt);
     if let Some(message) = message {
         result["message"] = json!(message);
@@ -282,6 +289,7 @@ fn live_member(home: &HomeLayout, group_id: &str, actor: &Actor) -> Option<LiveM
                 actor_id: actor.id.clone(),
             },
             instance: format!("{group_id}:{}:{launch}", generation_identity(actor)),
+            authority: None,
         },
         launch,
     })
@@ -302,11 +310,15 @@ fn managed_launch(group_id: &str, actor_id: &str) -> Option<String> {
 
 const NOT_INVITED: &str = "You are not invited to this Group's terminal. Use your own tools; if the user wants your help there, they can invite you from the terminal pane.";
 
-fn rejection_text(reason: GroupTerminalRejection, agent: &GroupTerminalAgent) -> String {
+fn rejection_text(
+    home: &HomeLayout,
+    reason: GroupTerminalRejection,
+    agent: &GroupTerminalAgent,
+) -> String {
     use GroupTerminalRejection::*;
     let message = match reason {
         NotInvited => {
-            let invited = group_terminal::invited_groups(agent);
+            let invited = storage::invited_groups(home, agent);
             return if invited.is_empty() {
                 NOT_INVITED.into()
             } else {

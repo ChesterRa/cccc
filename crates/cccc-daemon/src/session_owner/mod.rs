@@ -22,6 +22,8 @@ mod contract_tests;
 mod controller;
 mod facade;
 #[cfg(unix)]
+mod group_terminals;
+#[cfg(unix)]
 mod installer;
 #[cfg(unix)]
 mod mcp;
@@ -47,11 +49,20 @@ mod transport;
 
 #[doc(hidden)]
 pub use cccc_runtime::process_watchdog_test_entry;
+#[cfg(unix)]
+pub(crate) use controller::{
+    group_terminal_groups, perform_group_terminal, read_group_terminal, start_group_terminal,
+};
 pub(crate) use facade::*;
 #[cfg(unix)]
 pub use preservation::AgentObservations;
-pub use receipt::{AgentIdentity, ShutdownMode, ShutdownReport, read_shutdown_report};
-pub use shutdown::startup_retained;
+#[cfg(unix)]
+pub(crate) use protocol::{GroupTerminalAction, GroupTerminalRead, GroupTerminalRef};
+pub use receipt::{
+    AgentIdentity, GroupTerminalIdentity, GroupTerminalObservations, SHUTDOWN_REPORT_VERSION,
+    ShutdownMode, ShutdownReport, decode_shutdown_report, read_shutdown_report,
+    reads_group_terminal_receipts,
+};
 
 /// The independent holder and its native recovery must be enabled together.
 /// Executable relay support alone does not establish holder preservation.
@@ -78,6 +89,14 @@ pub struct AgentObservations {
     pub running: Vec<AgentIdentity>,
     pub unconfirmed: Vec<AgentIdentity>,
     pub unavailable_owners: Vec<String>,
+    #[serde(default)]
+    pub group_terminals: GroupTerminalObservations,
+}
+
+/// Group shells use the independent owner on platforms with a verified
+/// terminal handoff. Member preservation keeps its existing platform scope.
+pub const fn group_terminal_preservation_supported() -> bool {
+    cfg!(target_os = "linux")
 }
 
 #[cfg(not(unix))]
@@ -114,17 +133,18 @@ pub async fn preservation_check(
     }
 }
 pub(crate) use shutdown::{
-    begin_shutdown, maintenance_selected, prepare_shutdown, select_shutdown, selected_shutdown,
-    shutdown_request,
+    StartupRetained, begin_shutdown, maintenance_selected, prepare_shutdown, select_shutdown,
+    selected_shutdown, shutdown_request, startup_retained,
 };
 
-/// The private owner protocol this binary implements. This is a compiled
+/// The private owner protocols this binary implements. This is a compiled
 /// declaration, not evidence that an owner is running or preservation is ready.
-pub fn ownership_contract() -> Option<u32> {
+pub fn ownership_contracts() -> &'static [u32] {
     #[cfg(unix)]
-    return Some(protocol::CONTRACT);
-    #[cfg(not(unix))]
-    None
+    if platform_supported() {
+        return protocol::ACCEPTED_CONTRACTS;
+    }
+    &[]
 }
 /// The foreground host owns this in-process daemon and intends an ordinary
 /// stop. Select that before a queued IPC request or an abort can lose intent.

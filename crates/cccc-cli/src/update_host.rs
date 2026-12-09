@@ -23,10 +23,12 @@ use cccc_core::update_capabilities::{
     KeepDecision, KeepRefusal, UpdateCandidate, UpdateCapabilities,
 };
 use cccc_core::update_image::FileIdentity;
-use cccc_daemon::session_owner::{AgentIdentity, AgentObservations, ShutdownMode, ShutdownReport};
+use cccc_daemon::session_owner::{
+    AgentIdentity, AgentObservations, GroupTerminalIdentity, ShutdownMode, ShutdownReport,
+};
 use cccc_web::{
-    UpdateAgent, UpdateAgents, UpdateMode, UpdatePreparation, UpdateRejection, UpdateRequest,
-    UpdateSource,
+    UpdateAgent, UpdateAgents, UpdateGroupTerminal, UpdateGroupTerminals, UpdateMode,
+    UpdatePreparation, UpdateRejection, UpdateRequest, UpdateSource,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{oneshot, watch};
@@ -134,9 +136,7 @@ fn this_build() -> UpdateCapabilities {
         local_restart: cfg!(any(target_os = "linux", target_os = "macos")),
         preserve_agents: cccc_daemon::session_owner::platform_supported(),
         intent_schemas: vec![attended_update::INTENT_SCHEMA],
-        owner_contracts: cccc_daemon::session_owner::ownership_contract()
-            .into_iter()
-            .collect(),
+        owner_contracts: cccc_daemon::session_owner::ownership_contracts().to_vec(),
         mcp_registration_apis: vec![cccc_core::owned_mcp::REGISTRATION_API],
         mcp_daemon_contracts: cccc_contracts::MCP_DAEMON_ACCEPTED_CONTRACTS.to_vec(),
     }
@@ -197,8 +197,27 @@ pub(crate) struct RelayRecord {
     pub outcome: RelayOutcome,
     /// The receipt of the stop this update asked for, checked before the
     /// relay: the agents the program started next looks for. The daemon it
-    /// starts clears the receipt file, so the receipt travels here.
+    /// starts clears the receipt file, so the receipt travels here, read as
+    /// strictly as the file.
+    #[serde(default, deserialize_with = "trusted_stop_receipt")]
     pub stopped: Option<ShutdownReport>,
+}
+
+/// A relay's stop receipt, refused unless this build can trust it as a receipt file.
+fn trusted_stop_receipt<'de, D>(deserializer: D) -> Result<Option<ShutdownReport>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let Some(value) = Option::<serde_json::Value>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    match cccc_daemon::session_owner::decode_shutdown_report(value) {
+        Ok(Some(report)) => Ok(Some(report)),
+        Ok(None) => Err(serde::de::Error::custom(
+            "the stop receipt has a version this program does not read, or lacks a list",
+        )),
+        Err(error) => Err(serde::de::Error::custom(error)),
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -374,10 +393,7 @@ impl Transaction {
                 "keep" => ShutdownMode::PreserveAgents,
                 _ => ShutdownMode::Stop,
             };
-            if stopped.v != 1
-                || stopped.mode != asked
-                || matches!(record.outcome, RelayOutcome::Abandoned { .. })
-            {
+            if stopped.mode != asked || matches!(record.outcome, RelayOutcome::Abandoned { .. }) {
                 bail!("update relay stop receipt does not match its mode or outcome");
             }
         }
@@ -812,6 +828,10 @@ impl cccc_web::UpdateHost for Coordinator {
     /// agents over, offers to keep them; the release is checked once staged.
     fn release_keep(&self) -> bool {
         self.release_in_place() && this_build().preserve_agents
+    }
+
+    fn keeps_group_terminals(&self) -> bool {
+        cccc_daemon::session_owner::group_terminal_preservation_supported()
     }
 
     fn abandon(&self, transaction: &str) {
@@ -1681,10 +1701,31 @@ pub(crate) fn write_relay(
         source: prepared.source.clone(),
         launch: context.launch.clone(),
         outcome,
-        stopped,
+        stopped: relay_receipt(stopped, &prepared.capabilities.owner_contracts)?,
     };
     cccc_core::fs::write_secret_json(&prepared.transaction.relay_path(), &record)?;
     Ok(())
+}
+
+/// The stop receipt a relay carries, in a version the program it starts reads. A program
+/// that reads only version 1, such as an earlier build chosen for a local restart, gets the
+/// receipt without the Group terminals the stop ended; one that would lose a kept or
+/// unconfirmed Group terminal that way is refused.
+fn relay_receipt(
+    stopped: Option<ShutdownReport>,
+    owner_contracts: &[u32],
+) -> Result<Option<ShutdownReport>> {
+    let Some(report) = stopped else {
+        return Ok(None);
+    };
+    if cccc_daemon::session_owner::reads_group_terminal_receipts(owner_contracts) {
+        return Ok(Some(report));
+    }
+    report.for_version_1_reader().map(Some).ok_or_else(|| {
+        anyhow::anyhow!(
+            "the program this update starts cannot read the kept or unconfirmed Group terminals in the stop receipt"
+        )
+    })
 }
 
 /// A handed-over update on its way out of the host: `main` carries it out
@@ -2012,18 +2053,34 @@ fn record_first(home: &HomeLayout, record: &RelayRecord, result: &str) -> Option
         return None;
     };
     let observing = Observing::start();
-    let looking = Reconciled {
+    let mut agents = named(home, first_look(stopped));
+    agents.state = "observing".into();
+    record_result(home, record, result, agents);
+    Some(observing)
+}
+
+/// What a stop receipt alone says, recorded before anything is looked for, so that a host
+/// that exits before looking still leaves every agent and Group terminal on the record: what
+/// it kept is unconfirmed until seen again, and a Group terminal it stopped stays stopped.
+fn first_look(stopped: &ShutdownReport) -> Reconciled {
+    let kept_terminals: &[GroupTerminalIdentity] = match stopped.mode {
+        ShutdownMode::PreserveAgents => &stopped.retained_group_terminals,
+        ShutdownMode::Stop => &[],
+    };
+    Reconciled {
         unconfirmed: expected(stopped)
             .iter()
             .chain(&stopped.unconfirmed)
             .cloned()
             .collect(),
+        terminals_unconfirmed: kept_terminals
+            .iter()
+            .chain(&stopped.unconfirmed_group_terminals)
+            .cloned()
+            .collect(),
+        terminals_not_back: stopped.stopped_group_terminals.clone(),
         ..Reconciled::default()
-    };
-    let mut agents = named(home, looking);
-    agents.state = "observing".into();
-    record_result(home, record, result, agents);
-    Some(observing)
+    }
 }
 
 /// Look for the agents of a result just recorded and record what was found,
@@ -2104,14 +2161,18 @@ async fn observe_agents(home: &HomeLayout, stopped: &ShutdownReport) -> UpdateAg
     }
 }
 
-/// The agents a stop receipt names, as one observation found them.
+/// The agents and Group terminals a stop receipt names, as one observation found them.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Reconciled {
     reattached: Vec<AgentIdentity>,
     restarted: Vec<AgentIdentity>,
     not_back: Vec<AgentIdentity>,
     unconfirmed: Vec<AgentIdentity>,
-    /// Every agent the update kept or stopped was found running.
+    /// Kept Group terminals whose same shell was found running.
+    terminals_retained: Vec<GroupTerminalIdentity>,
+    terminals_not_back: Vec<GroupTerminalIdentity>,
+    terminals_unconfirmed: Vec<GroupTerminalIdentity>,
+    /// Every agent and Group terminal the update kept or stopped was found running.
     settled: bool,
 }
 
@@ -2216,10 +2277,45 @@ fn reconcile(
             }
         }
     }
+    // A kept Group terminal is back when the same shell runs under the same owner. One the
+    // update stopped stays stopped (the next one opened is a new shell): it is reported as
+    // not running at once, without being looked for.
+    if keep {
+        for terminal in &stopped.retained_group_terminals {
+            if earlier.terminals_retained.contains(terminal)
+                || observed
+                    .is_some_and(|observed| observed.group_terminals.running.contains(terminal))
+            {
+                found.terminals_retained.push(terminal.clone());
+                continue;
+            }
+            found.settled = false;
+            // As for a kept agent, only absence with every holder answering is evidence.
+            let unknown = observed.is_none_or(|observed| {
+                !observed.unavailable_owners.is_empty()
+                    || observed
+                        .group_terminals
+                        .unconfirmed
+                        .iter()
+                        .any(|other| other.group_id == terminal.group_id)
+            });
+            if unknown {
+                found.terminals_unconfirmed.push(terminal.clone());
+            } else {
+                found.terminals_not_back.push(terminal.clone());
+            }
+        }
+    }
+    found
+        .terminals_not_back
+        .extend(stopped.stopped_group_terminals.iter().cloned());
     // What the stop itself could not confirm stays unconfirmed.
     found
         .unconfirmed
         .extend(stopped.unconfirmed.iter().cloned());
+    found
+        .terminals_unconfirmed
+        .extend(stopped.unconfirmed_group_terminals.iter().cloned());
     found
 }
 
@@ -2312,17 +2408,44 @@ fn named(home: &HomeLayout, found: Reconciled) -> UpdateAgents {
     };
     let mut names = |list: Vec<AgentIdentity>| list.iter().map(&mut name).collect::<Vec<_>>();
     let unconfirmed = names(found.unconfirmed);
+    let reattached = names(found.reattached);
+    let restarted = names(found.restarted);
+    let not_back = names(found.not_back);
+    let mut terminal = |identity: GroupTerminalIdentity| UpdateGroupTerminal {
+        title: titles.group_title(&identity.group_id),
+        group_id: identity.group_id,
+        generation: identity.generation,
+        owner_id: identity.owner_id,
+    };
+    let group_terminals = UpdateGroupTerminals {
+        retained: found
+            .terminals_retained
+            .into_iter()
+            .map(&mut terminal)
+            .collect(),
+        not_back: found
+            .terminals_not_back
+            .into_iter()
+            .map(&mut terminal)
+            .collect(),
+        unconfirmed: found
+            .terminals_unconfirmed
+            .into_iter()
+            .map(&mut terminal)
+            .collect(),
+    };
     UpdateAgents {
-        state: if unconfirmed.is_empty() {
+        state: if unconfirmed.is_empty() && group_terminals.unconfirmed.is_empty() {
             "observed"
         } else {
             "unconfirmed"
         }
         .into(),
-        reattached: names(found.reattached),
-        restarted: names(found.restarted),
-        not_back: names(found.not_back),
+        reattached,
+        restarted,
+        not_back,
         unconfirmed,
+        group_terminals,
     }
 }
 
@@ -2340,15 +2463,33 @@ pub(crate) fn agents_line(agents: &UpdateAgents) -> String {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    let groups = |list: &[UpdateGroupTerminal]| {
+        list.iter()
+            .map(|terminal| {
+                terminal
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| terminal.group_id.clone())
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let terminals = &agents.group_terminals;
     [
-        ("Not running", &agents.not_back),
-        ("Could not be confirmed", &agents.unconfirmed),
-        ("Kept running", &agents.reattached),
-        ("Restarted", &agents.restarted),
+        ("Not running", names(&agents.not_back)),
+        ("Could not be confirmed", names(&agents.unconfirmed)),
+        ("Group terminals not running", groups(&terminals.not_back)),
+        (
+            "Group terminals that could not be confirmed",
+            groups(&terminals.unconfirmed),
+        ),
+        ("Kept running", names(&agents.reattached)),
+        ("Restarted", names(&agents.restarted)),
+        ("Group terminals kept running", groups(&terminals.retained)),
     ]
     .into_iter()
     .filter(|(_, list)| !list.is_empty())
-    .map(|(label, list)| format!("{label}: {}.", names(list)))
+    .map(|(label, list)| format!("{label}: {list}."))
     .collect::<Vec<_>>()
     .join(" ")
 }

@@ -6,6 +6,7 @@ use cccc_contracts::group_terminal::{
     GroupTerminalCollaborationStatus, GroupTerminalInvitee, GroupTerminalLockStatus,
     GroupTerminalReceipt, GroupTerminalRecentWrite,
 };
+use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::RuntimeError;
@@ -14,12 +15,21 @@ use super::input::{InputObservation, paste_body, printable_input, terminal_repor
 
 /// An invite binds the displayed participant to the instance checked by the
 /// daemon. The instance identifier is never part of the pane status.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupTerminalAgent {
     pub invitee: GroupTerminalInvitee,
     pub instance: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority: Option<GroupTerminalAuthority>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupTerminalAuthority {
+    pub generation: String,
+    pub epoch: u64,
+}
+
+#[derive(Serialize, Deserialize)]
 pub enum GroupTerminalControl {
     Invite(GroupTerminalAgent),
     End,

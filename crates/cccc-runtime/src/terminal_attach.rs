@@ -56,12 +56,22 @@ impl TerminalInput {
 
     /// Returns `false` when this attachment is not the current terminal writer.
     pub fn write(&self, data: &[u8]) -> Result<bool, RuntimeError> {
+        self.write_guarded(data, || true)
+    }
+
+    /// Also checks the controller lease while waiting for or writing to the PTY.
+    pub fn write_guarded(
+        &self,
+        data: &[u8],
+        current: impl Fn() -> bool,
+    ) -> Result<bool, RuntimeError> {
         crate::terminal_manager::write_from_attachment(
             &self.group_id,
             &self.actor_id,
             &self.registry,
             self.attachment_id,
             data,
+            current,
         )
     }
 }

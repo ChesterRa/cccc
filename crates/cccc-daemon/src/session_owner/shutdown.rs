@@ -1,4 +1,4 @@
-use super::{AgentIdentity, ShutdownMode};
+use super::{AgentIdentity, GroupTerminalIdentity, ShutdownMode};
 use cccc_core::HomeLayout;
 use std::collections::BTreeMap;
 use std::io;
@@ -14,7 +14,13 @@ pub(crate) struct ShutdownRequest {
 struct State {
     selected: Option<ShutdownRequest>,
     implicit_stop: bool,
-    retained: Vec<AgentIdentity>,
+    retained: StartupRetained,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct StartupRetained {
+    pub agents: Vec<AgentIdentity>,
+    pub group_terminals: Vec<GroupTerminalIdentity>,
 }
 
 fn states() -> &'static Mutex<BTreeMap<PathBuf, State>> {
@@ -24,7 +30,7 @@ fn states() -> &'static Mutex<BTreeMap<PathBuf, State>> {
 
 /// Called with the exclusive home lock, before publishing this daemon's PID.
 /// Clearing the previous receipt prevents a reused PID from reading an old exit.
-pub(crate) fn prepare_shutdown(home: &HomeLayout, retained: Vec<AgentIdentity>) -> io::Result<()> {
+pub(crate) fn prepare_shutdown(home: &HomeLayout, retained: StartupRetained) -> io::Result<()> {
     super::receipt::clear_shutdown_report(home)?;
     states()
         .lock()
@@ -115,7 +121,7 @@ pub(crate) fn maintenance_selected(home: &HomeLayout) -> bool {
     })
 }
 
-pub fn startup_retained(home: &HomeLayout) -> Option<Vec<AgentIdentity>> {
+pub(crate) fn startup_retained(home: &HomeLayout) -> Option<StartupRetained> {
     states()
         .lock()
         .ok()?
@@ -132,7 +138,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("isolated test directory");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("isolated home");
         home.initialize().expect("initialize home");
-        prepare_shutdown(&home, Vec::new()).expect("prepare shutdown");
+        prepare_shutdown(&home, StartupRetained::default()).expect("prepare shutdown");
         crate::session_owner::begin_owned_stop(&home);
         assert_eq!(shutdown_request(&home).mode, ShutdownMode::Stop);
         assert!(select_shutdown(&home, ShutdownMode::PreserveAgents, "keep".into()).is_err());
@@ -143,7 +149,7 @@ mod tests {
         assert!(select_shutdown(&home, ShutdownMode::Stop, "second-stop".into()).is_err());
         assert_eq!(shutdown_request(&home).request_id, "host-stop");
 
-        prepare_shutdown(&home, Vec::new()).expect("prepare another shutdown");
+        prepare_shutdown(&home, StartupRetained::default()).expect("prepare another shutdown");
         select_shutdown(&home, ShutdownMode::PreserveAgents, "maintenance".into())
             .expect("select maintenance");
         crate::session_owner::begin_owned_stop(&home);
@@ -156,7 +162,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("isolated test directory");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("resolve isolated home");
         home.initialize().expect("initialize fixture state");
-        prepare_shutdown(&home, Vec::new()).expect("prepare shutdown state");
+        prepare_shutdown(&home, StartupRetained::default()).expect("prepare shutdown state");
         assert_eq!(shutdown_request(&home).mode, ShutdownMode::PreserveAgents);
         assert!(!maintenance_selected(&home));
         select_shutdown(&home, ShutdownMode::PreserveAgents, "maintenance".into())

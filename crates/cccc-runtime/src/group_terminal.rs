@@ -1,11 +1,13 @@
-//! Daemon-owned user terminals, separate from member PTYs.
+//! Group workspace terminals, separate from member PTYs.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use cccc_contracts::{
     RunnerKind,
     group_terminal::{GroupTerminalCollaborationStatus, GroupTerminalInvitee, GroupTerminalStatus},
 };
+use serde::{Deserialize, Serialize};
 
 use crate::registry::with_session;
 use crate::session::{PtyEnvironment, Session};
@@ -15,13 +17,44 @@ mod agent;
 mod collaboration;
 mod input;
 pub use agent::{
-    GroupTerminalInput, GroupTerminalRead, read, receipt, release_lock, request_lock, write,
+    GroupTerminalInput, GroupTerminalRead, read, read_guarded, receipt, release_lock, request_lock,
+    write, write_guarded,
 };
 pub(crate) use collaboration::Collaboration;
-pub use collaboration::{GroupTerminalAgent, GroupTerminalControl};
+pub use collaboration::{GroupTerminalAgent, GroupTerminalAuthority, GroupTerminalControl};
 pub(crate) use input::{InputObservation, terminal_report};
 
 pub const SCOPE: &str = "group-terminal";
+
+#[derive(Serialize, Deserialize)]
+pub struct GroupTerminalLaunch {
+    command: Vec<String>,
+    cwd: PathBuf,
+    size: (u16, u16),
+    environment: Vec<(OsString, OsString)>,
+}
+
+impl GroupTerminalLaunch {
+    pub fn prepare(cwd: PathBuf, size: (u16, u16)) -> Result<Self, RuntimeError> {
+        Ok(Self {
+            command: shell_command()?,
+            cwd,
+            size,
+            environment: group_environment(),
+        })
+    }
+}
+
+fn group_environment() -> Vec<(OsString, OsString)> {
+    std::env::vars_os()
+        .filter(|(name, _)| {
+            !name
+                .as_encoded_bytes()
+                .get(..5)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"CCCC_"))
+        })
+        .collect()
+}
 
 pub fn start(
     group_id: &str,
@@ -30,20 +63,38 @@ pub fn start(
     cwd: PathBuf,
     size: (u16, u16),
 ) -> Result<GroupTerminalStatus, RuntimeError> {
+    start_prepared(
+        group_id,
+        generation,
+        home,
+        GroupTerminalLaunch::prepare(cwd, size)?,
+    )
+}
+
+pub fn start_prepared(
+    group_id: &str,
+    generation: String,
+    home: PathBuf,
+    launch: GroupTerminalLaunch,
+) -> Result<GroupTerminalStatus, RuntimeError> {
     let spec = LaunchSpec {
         group_id: SCOPE.into(),
         actor_id: group_id.into(),
         runner: RunnerKind::Pty,
-        command: shell_command()?,
-        cwd,
+        command: launch.command,
+        cwd: launch.cwd,
         env: Default::default(),
-        cols: size.0,
-        rows: size.1,
+        cols: launch.size.0,
+        rows: launch.size.1,
     };
     match manager::start_inner_environment(
         spec,
         None,
-        PtyEnvironment::GroupTerminal { home, generation },
+        PtyEnvironment::GroupTerminal {
+            home,
+            generation,
+            variables: launch.environment,
+        },
         None,
     ) {
         Ok(_) | Err(RuntimeError::AlreadyRunning(..)) => status(group_id),
@@ -142,6 +193,30 @@ pub fn control(
             generation,
             collaboration.control(control, cursor)?,
         ))
+    })
+}
+
+/// End the previous controller's input and collaboration on a kept shell.
+pub fn revoke_controller(group_id: &str, generation: &str) -> Result<(), RuntimeError> {
+    with_generation(group_id, generation, |session| {
+        session.revoke_terminal_attachments()?;
+        session
+            .group_terminal_collaboration()
+            .ok_or(RuntimeError::GroupTerminalChanged)?
+            .control(GroupTerminalControl::End, 0)?;
+        Ok(())
+    })
+}
+
+/// Check whether the shared input lane can accept a writer after takeover.
+pub fn input_idle(group_id: &str, generation: &str) -> Result<bool, RuntimeError> {
+    with_generation(group_id, generation, |session| {
+        let gate = session.input_gate();
+        match gate.try_lock() {
+            Ok(_) => Ok(true),
+            Err(std::sync::TryLockError::WouldBlock) => Ok(false),
+            Err(std::sync::TryLockError::Poisoned(_)) => Err(RuntimeError::Poisoned),
+        }
     })
 }
 
@@ -362,6 +437,7 @@ mod tests {
             PtyEnvironment::GroupTerminal {
                 home: workspace.path().into(),
                 generation: "fixture".into(),
+                variables: group_environment(),
             },
             None,
         )
@@ -394,6 +470,7 @@ mod tests {
                 actor_id: "fixture-agent".into(),
             },
             instance: "agent-launch".into(),
+            authority: None,
         };
         let read_as = |token: &str| read(group, &agent, None, Duration::ZERO, 4096, token.into());
         let run_as = |command: &str, token: &str, id: &str| {
@@ -575,6 +652,7 @@ mod tests {
             PtyEnvironment::GroupTerminal {
                 home: temp.path().into(),
                 generation: "fixture".into(),
+                variables: group_environment(),
             },
             None,
         )
@@ -686,6 +764,7 @@ mod tests {
                 PtyEnvironment::GroupTerminal {
                     home: home_path.clone(),
                     generation: generation.into(),
+                    variables: group_environment(),
                 },
                 None,
             )

@@ -1023,10 +1023,11 @@ async fn finish_handover(
             Some("the daemon did not stop the way this update asked".into()),
             None,
         ),
-        // Agents a stop that keeps them could not confirm are named in the
-        // result; a stop that ends them must confirm every one.
+        // Agents and Group terminals a stop that keeps them could not confirm are
+        // named in the result; a stop that ends them must confirm every one.
         (None, Ok(()), Ok(Some(report)))
-            if report.unconfirmed.is_empty() || mode == ShutdownMode::PreserveAgents =>
+            if (report.unconfirmed.is_empty() && !report.plain_stop_left_group_terminals())
+                || mode == ShutdownMode::PreserveAgents =>
         {
             (None, Some(report))
         }
@@ -1245,13 +1246,22 @@ async fn verify_daemon_stopped(home: &HomeLayout) -> Result<()> {
 /// owner's ID and reads its records only while no CCCC holds the home.
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn unconfirmed_stop_reason(report: &cccc_daemon::session_owner::ShutdownReport) -> String {
-    let count = report.unconfirmed.len();
-    let owners = daemon_lifecycle::review_owners(&report.unconfirmed);
+    // A plain stop never keeps a Group terminal on purpose: one it kept is not confirmed.
+    let mut terminals = report.unconfirmed_group_terminals.clone();
+    if report.mode == cccc_daemon::session_owner::ShutdownMode::Stop {
+        terminals.extend(report.retained_group_terminals.iter().cloned());
+    }
+    let what = match (report.unconfirmed.len(), terminals.len()) {
+        (agents, 0) => format!("{agents} agent(s)"),
+        (0, terminals) => format!("{terminals} Group terminal(s)"),
+        (agents, terminals) => format!("{agents} agent(s) and {terminals} Group terminal(s)"),
+    };
+    let owners = daemon_lifecycle::review_owners_of(&report.unconfirmed, &terminals);
     if owners.is_empty() {
-        format!("{count} agent(s) could not be confirmed stopped")
+        format!("{what} could not be confirmed stopped")
     } else {
         format!(
-            "{count} agent(s) could not be confirmed stopped; after CCCC is stopped, review the named session owner(s) with {}",
+            "{what} could not be confirmed stopped; after CCCC is stopped, review the named session owner(s) with {}",
             daemon_lifecycle::review_commands(&owners)
         )
     }
@@ -1263,7 +1273,9 @@ mod tests {
 
     #[test]
     fn an_unconfirmed_stop_names_the_owner_review_command() {
-        use cccc_daemon::session_owner::{AgentIdentity, ShutdownMode, ShutdownReport};
+        use cccc_daemon::session_owner::{
+            AgentIdentity, GroupTerminalIdentity, ShutdownMode, ShutdownReport,
+        };
         let agent = |owner: Option<&str>| AgentIdentity {
             group_id: "g_1".into(),
             actor_id: "a".into(),
@@ -1271,18 +1283,11 @@ mod tests {
             generation: None,
             owner_id: owner.map(Into::into),
         };
-        let mut report = ShutdownReport {
-            v: 1,
-            daemon_pid: 1,
-            request_id: "r".into(),
-            mode: ShutdownMode::Stop,
-            confirmed_stopped: Vec::new(),
-            retained: Vec::new(),
-            unconfirmed: vec![
-                agent(Some("6601de51-cf61-4faa-870e-4351abe7141c")),
-                agent(None),
-            ],
-        };
+        let mut report = ShutdownReport::new(1, "r".into(), ShutdownMode::Stop);
+        report.unconfirmed = vec![
+            agent(Some("6601de51-cf61-4faa-870e-4351abe7141c")),
+            agent(None),
+        ];
         assert_eq!(
             unconfirmed_stop_reason(&report),
             "2 agent(s) could not be confirmed stopped; after CCCC is stopped, review the named session owner(s) with \
@@ -1292,6 +1297,18 @@ mod tests {
         assert_eq!(
             unconfirmed_stop_reason(&report),
             "1 agent(s) could not be confirmed stopped"
+        );
+        // A Group terminal a plain stop kept or could not confirm counts, with its owner.
+        report.unconfirmed.clear();
+        report.retained_group_terminals = vec![GroupTerminalIdentity {
+            group_id: "g_1".into(),
+            generation: "gen-1".into(),
+            owner_id: "6601de51-cf61-4faa-870e-4351abe7141c".into(),
+        }];
+        assert_eq!(
+            unconfirmed_stop_reason(&report),
+            "1 Group terminal(s) could not be confirmed stopped; after CCCC is stopped, review the named session owner(s) with \
+             `cccc daemon process-recovery --owner session --owner-id 6601de51cf614faa870e4351abe7141c list`"
         );
     }
 

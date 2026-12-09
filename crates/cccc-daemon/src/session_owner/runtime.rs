@@ -124,7 +124,7 @@ fn runtime_error(error: std::io::Error, group: &str, actor: &str) -> RuntimeErro
 }
 
 #[cfg(unix)]
-fn failure_code(error: &std::io::Error) -> Option<&str> {
+pub(super) fn failure_code(error: &std::io::Error) -> Option<&str> {
     error
         .get_ref()
         .and_then(|cause| cause.downcast_ref::<super::protocol::Failure>())
@@ -132,15 +132,27 @@ fn failure_code(error: &std::io::Error) -> Option<&str> {
 }
 
 #[cfg(unix)]
+pub(crate) fn group_terminal_error(group: &str, error: std::io::Error) -> RuntimeError {
+    match failure_code(&error) {
+        Some("group_terminal_closed") => {
+            RuntimeError::NotRunning(::cccc_runtime::group_terminal::SCOPE.into(), group.into())
+        }
+        Some("group_terminal_changed") => RuntimeError::GroupTerminalChanged,
+        Some("group_terminal_control_changed") => RuntimeError::GroupTerminalControlChanged,
+        Some("not_invited") => RuntimeError::GroupTerminalNotInvited,
+        _ => RuntimeError::Io(error),
+    }
+}
+
+#[cfg(unix)]
 pub(crate) async fn proxy_attachment<S>(
     stream: &mut tokio::io::BufReader<S>,
     request: &cccc_contracts::DaemonRequest,
-    mut shutdown: tokio::sync::watch::Receiver<bool>,
+    shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> anyhow::Result<bool>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    use tokio::io::AsyncWriteExt;
     let Some(group) = request
         .args
         .get("group_id")
@@ -169,15 +181,83 @@ where
     let Some((address, actor, epoch)) = target else {
         return Ok(false);
     };
+    proxy_stream(
+        stream,
+        address,
+        super::protocol::Request::TerminalStream {
+            actor,
+            epoch,
+            request: request.clone(),
+        },
+        shutdown,
+    )
+    .await?;
+    Ok(true)
+}
+
+#[cfg(unix)]
+pub(crate) async fn proxy_group_terminal<S>(
+    stream: &mut tokio::io::BufReader<S>,
+    home: &cccc_core::HomeLayout,
+    request: &cccc_contracts::DaemonRequest,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let home = home.clone();
+    let attach_request = request.clone();
+    let target = tokio::task::spawn_blocking(move || {
+        let (group, generation) =
+            crate::ops::group_terminal::attach_target(&home, &attach_request)?;
+        let find = (|| {
+            let (client, target) =
+                super::controller::group_terminal_attachment(&home, &group, &generation)?;
+            let epoch = client.control_epoch()?;
+            Ok::<_, std::io::Error>((client.address.clone(), target, epoch))
+        })();
+        find.map_err(|error| {
+            crate::ops::group_terminal::runtime_error(group_terminal_error(&group, error))
+        })
+    })
+    .await?;
+    let (address, target, epoch) = match target {
+        Ok(target) => target,
+        Err(error) => {
+            let response = cccc_contracts::DaemonResponse::failure(error.code, error.message);
+            return crate::server_terminal_attach::write_response(stream.get_mut(), &response)
+                .await;
+        }
+    };
+    proxy_stream(
+        stream,
+        address,
+        super::protocol::Request::GroupTerminalStream {
+            target,
+            epoch,
+            request: request.clone(),
+        },
+        shutdown,
+    )
+    .await
+}
+
+#[cfg(unix)]
+async fn proxy_stream<S>(
+    stream: &mut tokio::io::BufReader<S>,
+    address: super::transport::Address,
+    request: super::protocol::Request,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::AsyncWriteExt;
     let mut owner = {
         let socket = super::transport::SocketPath::new(&address.socket)?;
         tokio::net::UnixStream::connect(&socket.path).await?
     };
-    let mut frame = serde_json::to_vec(&super::protocol::Request::TerminalStream {
-        actor,
-        epoch,
-        request: request.clone(),
-    })?;
+    let mut frame = serde_json::to_vec(&request)?;
     frame.push(b'\n');
     owner.write_all(&frame).await?;
     owner.flush().await?;
@@ -185,5 +265,5 @@ where
         copied = tokio::io::copy_bidirectional(stream, &mut owner) => { copied?; },
         _ = shutdown.changed() => {},
     }
-    Ok(true)
+    Ok(())
 }

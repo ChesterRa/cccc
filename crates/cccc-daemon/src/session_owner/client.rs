@@ -1,6 +1,7 @@
 use super::protocol::{
-    ActorSnapshot, CONTRACT, ExecutionFact, Failure, MAX_FRAME_BYTES, Mutation, OperationId,
-    OperationSource, OperationState, OwnerSnapshot, Request, Response,
+    ACCEPTED_CONTRACTS, ActorSnapshot, CONTRACT, ExecutionFact, Failure, GroupTerminalRead,
+    GroupTerminalRef, MAX_FRAME_BYTES, Mutation, OperationId, OperationSource, OperationState,
+    OwnerSnapshot, Request, Response,
 };
 use super::transport::{Address, Paths, SocketPath};
 use cccc_core::HomeLayout;
@@ -103,6 +104,9 @@ impl Client {
 
     /// A read never acquires or replaces the mutating stream.
     pub(super) fn current_start_factory(&self) -> io::Result<bool> {
+        if self.address.contract != CONTRACT {
+            return Ok(false);
+        }
         match self.read(Request::Hello { contract: CONTRACT })? {
             Response::Hello {
                 accepting_starts,
@@ -122,7 +126,7 @@ impl Client {
     pub(super) fn owner_snapshot(&self) -> io::Result<OwnerSnapshot> {
         match self.read(Request::Snapshot)? {
             Response::Snapshot { mut snapshot } => {
-                self.check_browser_holders(&snapshot)?;
+                self.check_snapshot(&snapshot)?;
                 for actor in &mut snapshot.actors {
                     if let Some(error) = &mut actor.observation_error {
                         error.message = format!(
@@ -153,7 +157,13 @@ impl Client {
         }
     }
 
-    fn check_browser_holders(&self, snapshot: &OwnerSnapshot) -> io::Result<()> {
+    fn check_snapshot(&self, snapshot: &OwnerSnapshot) -> io::Result<()> {
+        if snapshot.group_terminals.is_some() != (self.address.contract == CONTRACT) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Group terminal ownership is missing or inconsistent with the holder contract",
+            ));
+        }
         if snapshot.browsers.iter().any(|browser| {
             browser.resource.owner_id != self.address.owner_id
                 || browser.resource.instance != self.address.instance
@@ -190,7 +200,7 @@ impl Client {
             let (mut stream, registration) = verified_stream(&self.address).await?;
             match observe_exchange(&mut stream, &Request::Snapshot).await? {
                 Response::Snapshot { snapshot } => {
-                    self.check_browser_holders(&snapshot)?;
+                    self.check_snapshot(&snapshot)?;
                     Ok((registration, snapshot))
                 }
                 Response::Failed { error } => Err(failure(error)),
@@ -262,6 +272,18 @@ impl Client {
         read: super::protocol::TerminalRead,
     ) -> io::Result<serde_json::Value> {
         match self.read(Request::TerminalRead { actor, read })? {
+            Response::Terminal { value } => Ok(value),
+            Response::Failed { error } => Err(failure(error)),
+            _ => Err(invalid_response()),
+        }
+    }
+
+    pub(super) fn group_terminal_read(
+        &self,
+        target: GroupTerminalRef,
+        read: GroupTerminalRead,
+    ) -> io::Result<serde_json::Value> {
+        match self.read(Request::GroupTerminalRead { target, read })? {
             Response::Terminal { value } => Ok(value),
             Response::Failed { error } => Err(failure(error)),
             _ => Err(invalid_response()),
@@ -444,7 +466,7 @@ impl Client {
         connection.verify(&self.address)?;
         let epoch = match connection
             .exchange(&Request::Acquire {
-                contract: CONTRACT,
+                contract: self.address.contract,
                 instance: self.address.instance.clone(),
             })
             .map_err(|error| with_owner(&self.address, error))?
@@ -655,14 +677,17 @@ async fn verified_stream(
     let stream = tokio::net::UnixStream::connect(&socket.path).await?;
     drop(socket);
     let mut stream = tokio::io::BufReader::new(stream);
-    match observe_exchange(&mut stream, &Request::Hello { contract: CONTRACT }).await? {
+    let hello = Request::Hello {
+        contract: address.contract,
+    };
+    match observe_exchange(&mut stream, &hello).await? {
         Response::Hello {
             contract,
             instance,
             pid,
             mcp_registration,
             ..
-        } if contract == CONTRACT && instance == address.instance && pid == address.pid => {
+        } if contract == address.contract && instance == address.instance && pid == address.pid => {
             Ok((stream, mcp_registration))
         }
         Response::Failed { error } => Err(failure(error)),
@@ -774,7 +799,9 @@ impl Connection {
 
     fn verify(&mut self, address: &Address) -> io::Result<serde_json::Value> {
         match self
-            .exchange(&Request::Hello { contract: CONTRACT })
+            .exchange(&Request::Hello {
+                contract: address.contract,
+            })
             .map_err(|error| with_owner(address, error))?
         {
             Response::Hello {
@@ -783,7 +810,10 @@ impl Connection {
                 pid,
                 build,
                 ..
-            } if contract == CONTRACT && instance == address.instance && pid == address.pid => {
+            } if contract == address.contract
+                && instance == address.instance
+                && pid == address.pid =>
+            {
                 Ok(build)
             }
             Response::Failed { error } => Err(failure(error)),
@@ -916,8 +946,9 @@ fn start_with_source(
             && address.pid == child.id()
             && let Ok((client, build)) = Client::connect_with_build(address)
         {
-            if let Some(source) = expected_source
-                && !same_execution_source(Some(source), &build)
+            if client.address.contract != CONTRACT
+                || expected_source
+                    .is_some_and(|source| !same_execution_source(Some(source), &build))
             {
                 // The launch path can be replaced while this daemon runs. This
                 // direct child has not been handed any member or browser.
@@ -949,11 +980,17 @@ fn start_with_source(
 pub(super) fn load(home: &HomeLayout, owner_id: &str) -> io::Result<Address> {
     let paths = Paths::new(home, owner_id)?;
     let address: Address = cccc_core::fs::read_json(&paths.address)?;
-    if address.owner_id != paths.owner_id
-        || address.contract != CONTRACT
-        || address.socket != paths.socket
-    {
+    if address.owner_id != paths.owner_id || address.socket != paths.socket {
         return Err(io::Error::other("invalid session owner discovery record"));
+    }
+    if !ACCEPTED_CONTRACTS.contains(&address.contract) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!(
+                "session owner {} (PID {}, contract {}) is incompatible with this CCCC; stop it with `cccc daemon stop` from the CCCC installation that started it",
+                address.owner_id, address.pid, address.contract
+            ),
+        ));
     }
     Ok(address)
 }
@@ -1163,6 +1200,31 @@ mod control_tests {
     }
 
     #[test]
+    fn owner_discovery_distinguishes_an_unsupported_contract_from_absence() {
+        let temp = tempfile::tempdir().expect("private home");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let owner = uuid::Uuid::new_v4().simple().to_string();
+        let paths = Paths::new(&home, &owner).expect("owner paths");
+        paths.initialize().expect("owner directory");
+        let mut address = Address {
+            owner_id: owner.clone(),
+            instance: "fixture".into(),
+            contract: 1,
+            pid: std::process::id(),
+            socket: paths.socket,
+        };
+        cccc_core::fs::write_json(&paths.address, &address).expect("publish old owner");
+        assert_eq!(load(&home, &owner).expect("discover old owner").contract, 1);
+        address.contract = 999;
+        cccc_core::fs::write_json(&paths.address, &address).expect("publish unknown owner");
+        let error = load(&home, &owner).err().expect("reject unknown protocol");
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        let message = error.to_string();
+        assert!(message.contains(&owner) && message.contains("contract 999"));
+        assert!(message.contains("cccc daemon stop"));
+    }
+
+    #[test]
     fn an_unreachable_owner_keeps_unknown_and_exited_guidance_separate() {
         let mut address = Address {
             owner_id: "fixture-owner".into(),
@@ -1225,7 +1287,7 @@ mod control_tests {
         let address = Address {
             owner_id: uuid::Uuid::new_v4().simple().to_string(),
             instance: "live-instance".into(),
-            contract: CONTRACT,
+            contract: 1,
             pid: std::process::id(),
             socket,
         };
@@ -1257,11 +1319,14 @@ mod control_tests {
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .expect("set test socket timeout");
             let mut current = BufReader::new(stream);
-            assert!(matches!(request(&mut current), Request::Hello { .. }));
+            assert!(matches!(
+                request(&mut current),
+                Request::Hello { contract: 1 }
+            ));
             respond(
                 &mut current,
                 Response::Hello {
-                    contract: CONTRACT,
+                    contract: 1,
                     instance: server_address.instance.clone(),
                     pid: server_address.pid,
                     build: serde_json::Value::Null,
@@ -1269,7 +1334,10 @@ mod control_tests {
                     mcp_registration: cccc_core::owned_mcp::REGISTRATION_API,
                 },
             );
-            assert!(matches!(request(&mut current), Request::Acquire { .. }));
+            assert!(matches!(
+                request(&mut current),
+                Request::Acquire { contract: 1, instance } if instance == server_address.instance
+            ));
             respond(&mut current, Response::Acquired { epoch: 2 });
             assert!(matches!(
                 request(&mut current),

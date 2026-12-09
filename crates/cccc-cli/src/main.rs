@@ -280,7 +280,21 @@ async fn daemon(action: DaemonAction, home: HomeLayout, client: &DaemonClient) -
                     }
                 }
             }
-            print(response)
+            let left_group_terminals = matches!(
+                &receipt,
+                daemon_lifecycle::Receipt::Confirmed(report)
+                | daemon_lifecycle::Receipt::WithoutDaemon(report)
+                    if report.plain_stop_left_group_terminals()
+            );
+            print(response)?;
+            // An earlier installer checks only the agent lists of this reply: a failed exit keeps
+            // it from installing while a Group terminal this stop could not end may still run.
+            if left_group_terminals {
+                bail!(
+                    "CCCC stopped, but it could not confirm that every Group terminal stopped; see the receipt above"
+                );
+            }
+            Ok(())
         }
         DaemonAction::Status => {
             if daemon_lifecycle::ping(client).await {

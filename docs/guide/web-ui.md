@@ -308,6 +308,11 @@ the page, and while the connection is down; **Close the terminal** ends it. **Br
 a supported single-line command in an agent's or Chet's reply places it in a bar under the terminal;
 paste it when the shell is waiting for a command, then press Enter yourself.
 
+On Linux, **Keep agents and Group terminals running** preserves the same shell
+while CCCC restarts. Reopen the terminal to reconnect. For the first upgrade
+from a build with daemon-owned Group terminals, finish the work in those shells
+before restarting. See [Keeping agents across a restart](./operations.md#keeping-agents-across-a-restart).
+
 On a touch screen a key row adds Esc, Tab, Ctrl (applied to the next key), the arrow keys and
 Paste. Paste reads the clipboard where the browser allows it. Over plain http from another device,
 such as a LAN or Tailscale address, the page cannot read the clipboard, and you may also refuse the

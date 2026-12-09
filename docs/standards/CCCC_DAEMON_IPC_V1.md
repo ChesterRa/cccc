@@ -377,6 +377,9 @@ Result:
     group_id: string; actor_id: string; actor_created_at: string;
     generation: string | null; owner_id?: string;
   }>;
+  retained_group_terminals?: Array<{
+    group_id: string; generation: string; owner_id: string;
+  }>;
 }
 ```
 
@@ -430,6 +433,9 @@ Notes:
   startup result does not check current liveness.
   A missing field means that this startup result is unavailable, not that zero
   members were retained. Reads MUST NOT construct a session owner.
+- `retained_group_terminals`, when present, lists the same-generation shells
+  found in their owners at startup. The field records holder observations.
+  Attachment and current liveness are checked by the Group terminal operations.
 - Independent owners may supply `CCCC_MCP_BINDING_FILE` only in a managed
   member's controlled main MCP entry. Its stable absolute locator names a
   private, atomically replaced file containing canonical UUIDs `owner_id`,
@@ -669,14 +675,22 @@ Adding an ignorable preservation flag to `shutdown` is not equivalent.
 
 On implementations with independent session owners, the final exit report is
 written atomically to `${CCCC_HOME}/daemon/shutdown-result.json` before the
-daemon releases its home lock. The report has `v: 1`, `daemon_pid`, `request_id`,
-`mode` and three disjoint arrays: `confirmed_stopped`, `retained`, `unconfirmed`.
+daemon releases its home lock. The report has a version `v`, `daemon_pid`,
+`request_id`, `mode` and three disjoint member arrays (`confirmed_stopped`,
+`retained`, `unconfirmed`).
 Each item has the same identity fields as a `retained_agents` item. The
 session-owner UUID `owner_id`, when known, is taken from the actual holder for
 all three arrays and for startup observations; older records may omit it.
-Absence means the holder reference is unknown. This reference does not prove
-the member stopped. Readers
-MUST match the expected daemon PID and, when known, request UUID. A new daemon
+Absence means the holder reference is unknown. Version 2 also requires
+`stopped_group_terminals`, `retained_group_terminals` and
+`unconfirmed_group_terminals`. Each Group terminal entry has `group_id`,
+`generation` and `owner_id`. A receipt with no Group terminal entries uses
+version 1, which carries only the member results. Any Group terminal arrays
+it includes are empty. A plain stop can confirm completion only when neither
+kind of resource remains retained or unconfirmed.
+A retained terminal is the same running shell with its holder. Browser
+attachment is separately observed. Readers MUST match the expected daemon PID
+and, when known, request UUID. A new daemon
 MUST clear the old report under its home lock before publishing its PID. An
 offline ordinary stop MUST clear it under the home lock before it contacts any
 holder, so that a stop that fails leaves no earlier `preserve_agents` report.
@@ -685,7 +699,7 @@ With the home lock held, the report on disk therefore belongs to the last
 exit. The installer check of a staged program (`cccc update --installer-check`)
 relies on this instead of a PID: with no daemon running, it allows the program
 to be replaced only when no session owner holds its instance lock, or when that
-report has `v: 1` and `mode: preserve_agents` and every holding owner answers
+report has a supported version and `mode: preserve_agents` and every holding owner answers
 Hello within one deadline. It creates or changes no file under `CCCC_HOME`,
 registers and reconciles nothing, and its locks end with it.
 Counts MUST come only from verified sets. Independent ownership and its private
@@ -8786,8 +8800,12 @@ installation environment. The launch sets the daemon's `CCCC_HOME` and filters
 out other inherited `CCCC_*` settings. It carries no actor identity.
 
 Disconnecting a browser detaches that client. Exiting the shell, explicitly
-closing the terminal, deleting or resetting the Group, or shutting down the
-daemon ends the session. This includes shutdown that preserves actor sessions.
+closing the terminal, deleting or resetting the Group, or an ordinary daemon
+shutdown ends the session. On Linux, a terminal started under an independent
+owner keeps running during `shutdown_preserving_agents` and can be attached
+again at the same generation. A shell started by an earlier daemon with local
+ownership ends when that daemon stops. On platforms where Group terminals
+remain local, stopping the daemon ends the shell.
 On Unix, closing hangs up the shell so it can notify its jobs. Processes
 deliberately started to outlive the shell may continue to run.
 Stopping or pausing the Group's actors leaves its terminal open. Terminal input
@@ -8799,6 +8817,10 @@ generation. The invited session may read the screen and write to the same PTY.
 The user may pause its writes, end its access, or approve a temporary exclusive
 step. The invitation, receipts, and recent writes are in memory and end with
 the terminal. Removal, restart, or loss of the invited runtime ends its access.
+For a retained shell, the previous owner's controller epoch ends its
+invitations, read versions, approvals and attachments. Successors check that
+previous input has left the input lane before granting new writer access.
+The same shell keeps its input state and any interrupted-paste protection.
 
 #### `group_terminal_status`
 

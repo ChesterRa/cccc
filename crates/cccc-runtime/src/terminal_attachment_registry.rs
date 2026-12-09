@@ -58,6 +58,11 @@ impl AttachmentRegistry {
         });
     }
 
+    pub(crate) fn revoke_all(&self) -> Result<(), RuntimeError> {
+        *self.state.lock().map_err(|_| RuntimeError::Poisoned)? = AttachmentState::default();
+        Ok(())
+    }
+
     pub(crate) fn is_writer(&self, id: u64) -> Result<bool, RuntimeError> {
         self.state
             .lock()

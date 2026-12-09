@@ -480,6 +480,7 @@ fn sample(actors: Vec<ActorSnapshot>) -> (u32, OwnerSnapshot) {
         OwnerSnapshot {
             actors,
             browsers: Vec::new(),
+            group_terminals: None,
         },
     )
 }
@@ -525,6 +526,7 @@ fn browser_owner(browser: super::super::protocol::BrowserSnapshot) -> Vec<OwnerR
             OwnerSnapshot {
                 actors: Vec::new(),
                 browsers: vec![browser],
+                group_terminals: None,
             },
         )),
     }]
@@ -612,6 +614,7 @@ fn browser_exit_unknown_state_and_duplicate_members_are_not_interchangeable() {
                 OwnerSnapshot {
                     actors: vec![other.clone()],
                     browsers: vec![browser.clone()],
+                    group_terminals: None,
                 },
             )),
         }]

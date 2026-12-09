@@ -107,14 +107,14 @@ pub(crate) fn require_available(
     Ok(())
 }
 
-pub(crate) fn initialize(home: &HomeLayout) -> io::Result<Vec<super::AgentIdentity>> {
+pub(crate) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained> {
     #[cfg(unix)]
     if super::platform_supported() {
         return super::controller::initialize(home);
     }
     {
         let _ = home;
-        Ok(Vec::new())
+        Ok(super::StartupRetained::default())
     }
 }
 
@@ -327,15 +327,11 @@ pub(crate) fn finish(
     if enabled(home) {
         return super::controller::finish(home, mode, request_id);
     }
-    Ok(super::ShutdownReport {
-        v: 1,
-        daemon_pid: std::process::id(),
+    Ok(super::ShutdownReport::new(
+        std::process::id(),
         request_id,
         mode,
-        confirmed_stopped: Vec::new(),
-        retained: Vec::new(),
-        unconfirmed: Vec::new(),
-    })
+    ))
 }
 
 #[cfg(unix)]

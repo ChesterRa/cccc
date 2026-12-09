@@ -3,8 +3,8 @@
 
 use super::browser::BrowserResourceState;
 use super::controller;
-use super::protocol::{ActorSnapshot, OwnerSnapshot};
-use super::receipt::AgentIdentity;
+use super::protocol::{ActorSnapshot, GroupTerminalState, OwnerSnapshot};
+use super::receipt::{AgentIdentity, GroupTerminalObservations};
 use cccc_core::HomeLayout;
 use cccc_core::update_capabilities::{KeepDecision, KeepRefusal, UpdateCapabilities};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +18,8 @@ pub struct AgentObservations {
     pub running: Vec<AgentIdentity>,
     pub unconfirmed: Vec<AgentIdentity>,
     pub unavailable_owners: Vec<String>,
+    #[serde(default)]
+    pub group_terminals: GroupTerminalObservations,
 }
 
 struct OwnerRead {
@@ -87,11 +89,22 @@ fn observed_agents(owners: Vec<OwnerRead>, remote: Vec<AgentIdentity>) -> AgentO
         running: Vec::new(),
         unconfirmed: Vec::new(),
         unavailable_owners: Vec::new(),
+        group_terminals: GroupTerminalObservations::default(),
     };
     let mut members: BTreeMap<_, Vec<(AgentIdentity, bool)>> = BTreeMap::new();
+    let mut group_terminals: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for owner in owners {
         match owner.result {
             Ok((_, snapshot)) => {
+                for terminal in snapshot.group_terminals.into_iter().flatten() {
+                    if terminal.state != GroupTerminalState::Exited {
+                        let identity = terminal.target.identity(&owner.owner_id);
+                        group_terminals
+                            .entry(identity.group_id.clone())
+                            .or_default()
+                            .push((identity, terminal.state == GroupTerminalState::Running));
+                    }
+                }
                 for actor in snapshot.actors {
                     // A confirmed exit is absence, not an unknown observation.
                     // It must not make a current generation in another holder
@@ -161,6 +174,16 @@ fn observed_agents(owners: Vec<OwnerRead>, remote: Vec<AgentIdentity>) -> AgentO
             }
         }
     }
+    for observations in group_terminals.into_values() {
+        let unique = observations.len() == 1;
+        for (identity, running) in observations {
+            if unique && running {
+                result.group_terminals.running.push(identity);
+            } else {
+                result.group_terminals.unconfirmed.push(identity);
+            }
+        }
+    }
     result
 }
 
@@ -225,8 +248,24 @@ fn complete_decision(
             }
         }
     }
-    let decision = decide(candidate, owners);
+    let mut decision = decide(candidate, owners);
     if !decision.allowed {
+        for reason in &mut decision.refusals {
+            if reason.code == "group_terminal_unconfirmed"
+                && let Some(group_id) = &reason.group_id
+            {
+                let title = cccc_core::GroupStore::new(home.clone())
+                    .and_then(|store| store.load(group_id))
+                    .ok()
+                    .map(|group| group.title.trim().to_owned())
+                    .filter(|title| !title.is_empty())
+                    .unwrap_or_else(|| group_id.clone());
+                reason.message = format!(
+                    "The Group terminal for {title} could not be confirmed. Try again after it settles."
+                );
+                reason.display_name = Some(title);
+            }
+        }
         return decision;
     }
     let remote = match super::remote::read(home, deadline, &held) {
@@ -333,6 +372,7 @@ fn decide(candidate: &UpdateCapabilities, owners: Vec<OwnerRead>) -> KeepDecisio
     }
     let mut refusals = Vec::new();
     let mut members = BTreeSet::new();
+    let mut groups = BTreeSet::new();
     for owner in owners {
         if !candidate.owner_contracts.contains(&owner.contract) {
             refusals.push(refusal(
@@ -364,6 +404,22 @@ fn decide(candidate: &UpdateCapabilities, owners: Vec<OwnerRead>) -> KeepDecisio
                 continue;
             }
         };
+        for terminal in snapshot.group_terminals.into_iter().flatten() {
+            if terminal.state == GroupTerminalState::Exited {
+                continue;
+            }
+            let unique = groups.insert(terminal.target.group_id.clone());
+            if !unique || terminal.state != GroupTerminalState::Running {
+                refusals.push(KeepRefusal {
+                    code: "group_terminal_unconfirmed".into(),
+                    group_id: Some(terminal.target.group_id),
+                    actor_id: None,
+                    owner_id: Some(owner.owner_id.clone()),
+                    display_name: None,
+                    message: "The current Group terminal could not be confirmed. Try again after it settles.".into(),
+                });
+            }
+        }
         for actor in snapshot.actors {
             if positively_exited(&actor) {
                 continue;

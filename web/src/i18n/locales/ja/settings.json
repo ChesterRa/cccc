@@ -1422,6 +1422,7 @@
     "confirmCurrent": "現在のプログラムで CCCC {{version}} を再起動します。このページは同じアドレスに再接続し、結果を表示します。",
     "confirmLocal": "CCCC を停止し、ディスク上の新しいビルド（{{version}}、{{time}} にビルド）で同じアドレスに再起動します。CCCC が戻るまでこのページの接続は切れ、戻ったらここに結果が表示されます。",
     "keepAgents": "エージェントを維持",
+    "keepAgentsAndTerminals": "エージェントと Group ターミナルを維持",
     "restartAgents": "エージェントを再起動",
     "keepUnavailable": "今回はエージェントを維持できません：",
     "viewMember": "メンバーを表示",
@@ -1438,7 +1439,8 @@
       "mcp_contract_mismatch": "エージェントが使用中の CCCC ツールが新しいビルドと互換性がありません。",
       "preflight_timeout": "エージェントの確認がタイムアウトしました。しばらくしてから再試行してください。",
       "runtime_not_covered": "このエージェントの現在の起動方法は、再起動中の維持にまだ対応していません。「エージェントを再起動」を選んでください。",
-      "remote_resource_unconfirmed": "Dots または Grok のメンバーについて、保存済みの接続や未完了の作業を確認できませんでした。接続と作業の状態を確認してから再試行してください。"
+      "remote_resource_unconfirmed": "Dots または Grok のメンバーについて、保存済みの接続や未完了の作業を確認できませんでした。接続と作業の状態を確認してから再試行してください。",
+      "group_terminal_unconfirmed": "Group ターミナルの状態を確認できません。起動中か停止中の可能性があります。落ち着いてから再試行するか、「エージェントを再起動」を選んでください。"
     },
     "preparingLocal": "プログラムを確認しています。その間も CCCC は動き続けます。",
     "restartingLocal": "CCCC {{version}} を再起動しています。再接続後にここに結果が表示されます。",
@@ -1494,6 +1496,9 @@
       "restarted": "再起動：{{names}}",
       "notBack": "動いていない：{{names}}",
       "unconfirmed": "確認できない：{{names}}",
+      "terminalsRetained": "ターミナルを維持した Group：{{names}}",
+      "terminalsNotBack": "ターミナルが動いていない Group：{{names}}",
+      "terminalsUnconfirmed": "ターミナルを確認できない Group：{{names}}",
       "separator": "、"
     }
   },

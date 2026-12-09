@@ -109,6 +109,7 @@ pub(crate) fn write_from_attachment(
     registry: &AttachmentRegistry,
     attachment_id: u64,
     data: &[u8],
+    current: impl Fn() -> bool,
 ) -> Result<bool, RuntimeError> {
     if data.is_empty() {
         return Ok(true);
@@ -120,7 +121,7 @@ pub(crate) fn write_from_attachment(
         .input_gate();
     // Revocation is authoritative here too: a dropped or replaced attachment
     // must release the input lane even if its Actor has stopped reading.
-    let revoked = || !matches!(registry.is_writer(attachment_id), Ok(true));
+    let revoked = || !current() || !matches!(registry.is_writer(attachment_id), Ok(true));
     let Some(_guard) = crate::cancellation::lock_interruptibly(&gate, &revoked)? else {
         return Ok(false);
     };

@@ -10,8 +10,12 @@ use super::operation::{Operation, Policy};
 
 mod agent;
 mod chet;
+mod storage;
 pub(crate) use agent::refresh_invitation;
 pub(crate) use chet::ChetLease;
+#[cfg(unix)]
+pub(crate) use storage::owned as uses_owner;
+pub(crate) use storage::revoke_member;
 
 pub(crate) const START_BUSY: &str = "runtime_start_busy";
 
@@ -67,7 +71,7 @@ fn group(home: &HomeLayout, request: &DaemonRequest) -> Result<GroupDoc, OpError
 fn status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = group(home, request)?;
     agent::refresh_invitation(home, &group);
-    let terminal = group_terminal::status(&group.group_id).map_err(runtime_error)?;
+    let terminal = storage::status(home, &group.group_id).map_err(runtime_error)?;
     object(json!(GroupTerminalStatusResponse {
         terminal,
         chet_available: chet::active_chet(home).is_ok(),
@@ -92,7 +96,7 @@ fn control(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         _ => unreachable!("only Group terminal control operations use this handler"),
     };
     let status =
-        group_terminal::control(&group.group_id, &generation, action).map_err(runtime_error)?;
+        storage::control(home, &group.group_id, &generation, action).map_err(runtime_error)?;
     object(json!(status))
 }
 
@@ -107,7 +111,7 @@ fn required_bool(request: &DaemonRequest, key: &str) -> Result<bool, OpError> {
 fn start(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = group(home, request)?;
     let dimensions = super::terminal::checked_size(request)?.unwrap_or((120, 32));
-    let current = group_terminal::status(&group.group_id).map_err(runtime_error)?;
+    let current = storage::status(home, &group.group_id).map_err(runtime_error)?;
     if current.running {
         return object(json!(current));
     }
@@ -129,34 +133,38 @@ fn start(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             )
         })?;
     let generation = uuid::Uuid::new_v4().simple().to_string();
-    let status = group_terminal::start(
-        &group.group_id,
-        generation,
-        home.root().to_path_buf(),
-        cwd,
-        dimensions,
-    )
-    .map_err(runtime_error)?;
+    let status = storage::start(home, &group.group_id, generation, cwd, dimensions)
+        .map_err(runtime_error)?;
     object(json!(status))
 }
 
 fn stop(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = group(home, request)?;
     let generation = required_arg(request, "generation")?;
-    let status = group_terminal::stop(&group.group_id, &generation).map_err(runtime_error)?;
+    let status = storage::stop(home, &group.group_id, Some(&generation)).map_err(runtime_error)?;
     object(json!(status))
 }
 
-pub(super) fn retire(group_id: &str) -> Result<(), OpError> {
-    group_terminal::retire(group_id).map_err(runtime_error)
+pub(super) fn retire(home: &HomeLayout, group_id: &str) -> Result<(), OpError> {
+    storage::stop(home, group_id, None)
+        .map(drop)
+        .map_err(runtime_error)
 }
 
-pub(crate) fn attach(
+pub(crate) fn attach_target(
     home: &HomeLayout,
     request: &DaemonRequest,
-) -> Result<TerminalAttachment, OpError> {
+) -> Result<(String, String), OpError> {
     let group = group(home, request)?;
     let generation = required_arg(request, "generation")?;
+    Ok((group.group_id, generation))
+}
+
+pub(crate) fn attach_local(
+    group_id: &str,
+    generation: &str,
+    request: &DaemonRequest,
+) -> Result<TerminalAttachment, OpError> {
     let mode = if string_arg(request, "mode").as_deref() == Some("viewer") {
         TerminalAttachMode::Viewer
     } else {
@@ -170,13 +178,7 @@ pub(crate) fn attach(
     let snapshot = string_arg(request, "bootstrap").as_deref() == Some("snapshot_v1");
     let dimensions = super::terminal::checked_size(request)?;
     group_terminal::attach(
-        &group.group_id,
-        &generation,
-        mode,
-        takeover,
-        since,
-        snapshot,
-        dimensions,
+        group_id, generation, mode, takeover, since, snapshot, dimensions,
     )
     .map_err(runtime_error)
 }
@@ -196,7 +198,7 @@ fn attachment_status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let generation = required_arg(request, "generation")?;
     let id = attachment_id(request)?;
     let (writable, collaboration) =
-        group_terminal::attachment_status(&group.group_id, &generation, id)
+        storage::attachment_status(home, &group.group_id, &generation, id)
             .map_err(runtime_error)?;
     object(json!({ "terminal_writable": writable, "collaboration": collaboration }))
 }
@@ -207,7 +209,7 @@ fn resize(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let id = attachment_id(request)?;
     let (cols, rows) = super::terminal::checked_size(request)?
         .ok_or_else(|| OpError::new("invalid_args", "terminal cols and rows are required"))?;
-    let resized = group_terminal::resize(&group.group_id, &generation, id, cols, rows)
+    let resized = storage::resize(home, &group.group_id, &generation, id, cols, rows)
         .map_err(runtime_error)?;
     if !resized {
         return Err(OpError::new(
@@ -218,7 +220,7 @@ fn resize(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     object(json!({ "cols": cols, "rows": rows }))
 }
 
-fn runtime_error(error: RuntimeError) -> OpError {
+pub(crate) fn runtime_error(error: RuntimeError) -> OpError {
     match error {
         RuntimeError::NotFound(..) | RuntimeError::NotRunning(..) => {
             OpError::new("group_terminal_closed", "The Group terminal is closed.")

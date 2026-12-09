@@ -31,8 +31,10 @@ function Harness({
   unavailableRecipients = [],
   sendInFlight = false,
   actors = [],
+  files = [],
 }: {
   actors?: Actor[];
+  files?: File[];
   mode?: "send" | "request_reply" | "mail";
   initialTokens?: string[];
   replyTarget?: ReplyTarget;
@@ -71,7 +73,7 @@ function Harness({
         setTokens((current) => (current.includes(token) ? [] : [token]))
       }
       onClearRecipients={() => setTokens([])}
-      composerFiles={[]}
+      composerFiles={files}
       onRemoveComposerFile={noop}
       appendComposerFiles={noop}
       fileInputRef={fileInputRef}
@@ -145,9 +147,31 @@ it("expands when used, reports it, and collapses again after an outside tap", as
   expect(reports).toHaveBeenLastCalledWith({ groupId: "g", compact: true });
 });
 
+it("keeps the placeholder beside the recipient chip while collapsed, and the typing hint once open", async () => {
+  const peer = { id: "peer", title: "Claude_cccc_6039", role: "peer", runtime: "codex" } as Actor;
+  const host = await mount({ actors: [peer], initialTokens: ["peer"] });
+  const footer = host.querySelector("footer");
+  const textarea = host.querySelector("textarea")!;
+  expect(footer?.dataset.composerCompact).toBe("true");
+  expect(footer?.querySelector(".compact-composer-recipients")?.textContent).toBe(
+    "Claude_cccc_6039",
+  );
+  // The text box's own placeholder sits after the chip; the typing hint, which covers the
+  // whole input box, is not drawn over it.
+  expect(textarea.getAttribute("placeholder")).toBe("messagePlaceholderDesktop");
+  await act(async () => textarea.focus());
+  expect(footer?.dataset.composerCompact).toBeUndefined();
+  expect(textarea.getAttribute("placeholder")).toBe("");
+});
+
 it("stays expanded while it holds a draft", async () => {
   const host = await mount();
   await act(async () => useComposerStore.getState().setComposerText("half a message"));
+  expect(host.querySelector("footer")?.dataset.composerCompact).toBeUndefined();
+});
+
+it("stays expanded while it holds files, so pasted or dropped ones stay in view", async () => {
+  const host = await mount({ files: [new File(["x"], "notes.txt", { type: "text/plain" })] });
   expect(host.querySelector("footer")?.dataset.composerCompact).toBeUndefined();
 });
 

@@ -64,8 +64,10 @@ pub fn stop_every_runtime(home: &HomeLayout) -> Result<Vec<cccc_runtime::Session
         crate::session_owner::ShutdownMode::Stop,
         uuid::Uuid::new_v4().to_string(),
     )?;
-    if !report.unconfirmed.is_empty() {
-        return Err(anyhow::anyhow!("some agent stops could not be confirmed"));
+    if !report.unconfirmed.is_empty() || report.plain_stop_left_group_terminals() {
+        return Err(anyhow::anyhow!(
+            "some agent or Group terminal stops could not be confirmed"
+        ));
     }
     result
 }

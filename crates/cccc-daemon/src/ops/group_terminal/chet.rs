@@ -4,7 +4,7 @@ use std::sync::{Mutex, OnceLock};
 
 use cccc_contracts::{DaemonRequest, group_terminal::GroupTerminalInvitee};
 use cccc_core::HomeLayout;
-use cccc_runtime::group_terminal::{GroupTerminalAgent, revoke_agent};
+use cccc_runtime::group_terminal::GroupTerminalAgent;
 
 use crate::dispatch::{OpError, required_arg};
 
@@ -14,7 +14,7 @@ fn instances() -> &'static Mutex<HashMap<PathBuf, GroupTerminalAgent>> {
 }
 
 pub(crate) struct ChetLease {
-    home: PathBuf,
+    home: HomeLayout,
     instance: GroupTerminalAgent,
 }
 
@@ -28,36 +28,39 @@ impl ChetLease {
                 "Invalid Chet instance identifier.",
             ));
         }
-        let home = home.root().to_path_buf();
         let instance = GroupTerminalAgent {
             invitee: GroupTerminalInvitee::Chet,
             instance,
+            authority: None,
         };
         let previous = {
             let mut instances = instances().lock().map_err(|_| unavailable())?;
-            if instances.get(&home) == Some(&instance) {
+            if instances.get(home.root()) == Some(&instance) {
                 return Err(OpError::new(
                     "invalid_args",
                     "This Chet instance is already registered.",
                 ));
             }
-            instances.insert(home.clone(), instance.clone())
+            instances.insert(home.root().to_path_buf(), instance.clone())
         };
         if let Some(previous) = previous {
-            revoke_agent(&previous);
+            super::storage::revoke_agent(home.clone(), previous);
         }
-        Ok(Self { home, instance })
+        Ok(Self {
+            home: home.clone(),
+            instance,
+        })
     }
 }
 
 impl Drop for ChetLease {
     fn drop(&mut self) {
         if let Ok(mut instances) = instances().lock()
-            && instances.get(&self.home) == Some(&self.instance)
+            && instances.get(self.home.root()) == Some(&self.instance)
         {
-            instances.remove(&self.home);
+            instances.remove(self.home.root());
         }
-        revoke_agent(&self.instance);
+        super::storage::revoke_agent(self.home.clone(), self.instance.clone());
     }
 }
 

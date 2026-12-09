@@ -88,7 +88,7 @@ pub(super) fn apply_with_stop_target(
         .find(|actor| actor.id == actor_id)
         .ok_or_else(|| OpError::new("not_found", format!("actor not found: {actor_id}")))?;
     if matches!(kind, "actor.stop" | "actor.restart" | "actor.new_session") {
-        ::cccc_runtime::group_terminal::revoke_member(&group.group_id, actor_id);
+        super::group_terminal::revoke_member(home, &group.group_id, actor_id);
     }
     if !stored_actor.external_session_id.is_empty() {
         return apply_resolved(home, group, stored_actor, kind);
@@ -480,7 +480,7 @@ pub(super) fn stop_owner_confirmed(
     group: &GroupDoc,
     actor_id: &str,
 ) -> Result<bool, OpError> {
-    ::cccc_runtime::group_terminal::revoke_member(&group.group_id, actor_id);
+    super::group_terminal::revoke_member(home, &group.group_id, actor_id);
     // A Web Model has no process to stop: its authority is what ends. Old
     // credentials stop working here; cloud work already running does not.
     super::dots_events::invalidate(home, group, actor_id)?;

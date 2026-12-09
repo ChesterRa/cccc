@@ -16,7 +16,7 @@ function Harness({ groupId }: { groupId: string }) {
   return null;
 }
 
-describe("useDragDrop returns from terminals view when files are accepted", () => {
+describe("useDragDrop keeps the terminals view when files are added", () => {
   let host: HTMLDivElement;
   let root: Root;
 
@@ -43,12 +43,12 @@ describe("useDragDrop returns from terminals view when files are accepted", () =
     useComposerStore.setState({ composerFiles: [], composerText: "" });
   });
 
-  it("switches to messages and keeps the draft when a valid file is attached", async () => {
+  it("stays in the terminals view and keeps the draft when a valid file is attached", async () => {
     const file = new File(["hello"], "report.txt", { type: "text/plain" });
     await act(async () => {
       appendFiles!([file]);
     });
-    expect(useUIStore.getState().chatSessions.g1?.workView).toBe("messages");
+    expect(useUIStore.getState().chatSessions.g1?.workView).toBe("terminals");
     expect(useComposerStore.getState().composerText).toBe("existing draft");
     expect(useComposerStore.getState().composerFiles).toHaveLength(1);
   });

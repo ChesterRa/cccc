@@ -494,6 +494,50 @@ fn press(code: KeyCode) -> Event {
 }
 
 #[test]
+fn the_receipt_counts_group_terminals_on_their_own_line() {
+    let log = std::path::PathBuf::from("/home/me/.cccc/daemon/ccccd.log");
+    let with = |plain, group_terminals| ShutdownReport {
+        web: StopResult::Stopped,
+        daemon: StopResult::Stopped,
+        agents: AgentsResult::Confirmed {
+            plain,
+            stopped: 0,
+            kept: 0,
+            uncertain: 0,
+            review_owners: vec!["3d4d5d6d7d8d4d9d0d1d2d3d4d5d6d7d".into()],
+            group_terminals,
+        },
+        log_path: log.clone(),
+    };
+    let kept = receipt(&with(
+        false,
+        crate::host_state::GroupTerminalCounts {
+            stopped: 0,
+            kept: 1,
+            uncertain: 0,
+        },
+    ));
+    assert_eq!(
+        kept,
+        "CCCC stopped.\n  Web     stopped\n  Daemon  stopped\n  Terminals kept 1 running; start CCCC again to return to them"
+    );
+    // A Group terminal that may still run is a problem, with the owner's review after a retry.
+    let left = receipt(&with(
+        true,
+        crate::host_state::GroupTerminalCounts {
+            stopped: 0,
+            kept: 0,
+            uncertain: 1,
+        },
+    ));
+    assert!(left.starts_with("CCCC stopped with problems."), "{left}");
+    assert!(
+        left.contains("  Terminals 1 may still be running; run `cccc daemon stop` to stop them; if it cannot confirm them, run `cccc daemon process-recovery --owner session --owner-id 3d4d5d6d7d8d4d9d0d1d2d3d4d5d6d7d list`"),
+        "{left}"
+    );
+}
+
+#[test]
 fn the_receipt_reports_what_actually_stopped() {
     let log = std::path::PathBuf::from("/home/me/.cccc/daemon/ccccd.log");
     assert_eq!(
@@ -505,7 +549,8 @@ fn the_receipt_reports_what_actually_stopped() {
                 stopped: 3,
                 kept: 0,
                 uncertain: 0,
-                review_owners: vec![]
+                review_owners: vec![],
+                group_terminals: Default::default(),
             },
             log_path: log.clone(),
         }),
@@ -520,7 +565,8 @@ fn the_receipt_reports_what_actually_stopped() {
                 stopped: 0,
                 kept: 2,
                 uncertain: 0,
-                review_owners: vec![]
+                review_owners: vec![],
+                group_terminals: Default::default(),
             },
             log_path: log.clone(),
         }),
@@ -535,7 +581,8 @@ fn the_receipt_reports_what_actually_stopped() {
                 stopped: 0,
                 kept: 0,
                 uncertain: 0,
-                review_owners: vec![]
+                review_owners: vec![],
+                group_terminals: Default::default(),
             },
             log_path: log.clone(),
         }),
@@ -551,7 +598,8 @@ fn the_receipt_reports_what_actually_stopped() {
                 stopped: 1,
                 kept: 0,
                 uncertain: 2,
-                review_owners: vec![]
+                review_owners: vec![],
+                group_terminals: Default::default(),
             },
             log_path: log.clone(),
         }),
@@ -571,7 +619,8 @@ fn the_receipt_reports_what_actually_stopped() {
                 stopped: 1,
                 kept: 0,
                 uncertain: 1,
-                review_owners: vec!["2cabc7edcb3940eaa8e2c06dd258b4a1".into()]
+                review_owners: vec!["2cabc7edcb3940eaa8e2c06dd258b4a1".into()],
+                group_terminals: Default::default(),
             },
             log_path: log.clone(),
         }),
@@ -598,7 +647,8 @@ fn the_receipt_reports_what_actually_stopped() {
                     stopped: 1,
                     kept,
                     uncertain: 1,
-                    review_owners: vec![owner.into()]
+                    review_owners: vec![owner.into()],
+                    group_terminals: Default::default(),
                 },
                 log_path: log.clone(),
             }),
@@ -616,7 +666,8 @@ fn the_receipt_reports_what_actually_stopped() {
                     stopped: 1,
                     kept,
                     uncertain: 1,
-                    review_owners: vec![]
+                    review_owners: vec![],
+                    group_terminals: Default::default(),
                 },
                 log_path: log.clone(),
             }),

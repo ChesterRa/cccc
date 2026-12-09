@@ -3,7 +3,8 @@ use cccc_core::GroupDoc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub(super) const CONTRACT: u32 = 1;
+pub(super) const CONTRACT: u32 = 2;
+pub(super) const ACCEPTED_CONTRACTS: &[u32] = &[1, CONTRACT];
 pub(super) const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
 /// An operation belongs to one live owner instance and one control stream.
@@ -152,6 +153,10 @@ pub(super) enum Mutation {
         actor: ActorRef,
         action: TerminalAction,
     },
+    GroupTerminal {
+        target: GroupTerminalRef,
+        action: GroupTerminalAction,
+    },
     Retire,
     Recovery {
         action: super::RecoveryAction,
@@ -203,6 +208,15 @@ pub(super) enum Request {
     TerminalRead {
         actor: ActorRef,
         read: TerminalRead,
+    },
+    GroupTerminalRead {
+        target: GroupTerminalRef,
+        read: GroupTerminalRead,
+    },
+    GroupTerminalStream {
+        target: GroupTerminalRef,
+        epoch: u64,
+        request: cccc_contracts::DaemonRequest,
     },
     TerminalStream {
         actor: ActorRef,
@@ -314,6 +328,81 @@ pub(super) enum TerminalAction {
     Clear,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub(crate) struct GroupTerminalRef {
+    pub group_id: String,
+    pub generation: String,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum GroupTerminalState {
+    Starting,
+    Running,
+    Exited,
+    Unconfirmed,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct GroupTerminalSnapshot {
+    pub target: GroupTerminalRef,
+    pub state: GroupTerminalState,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum GroupTerminalRead {
+    Status,
+    CurrentAgent,
+    Attachment { attachment_id: u64 },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum GroupTerminalAction {
+    Start {
+        launch: cccc_runtime::group_terminal::GroupTerminalLaunch,
+    },
+    Stop,
+    Control {
+        control: cccc_runtime::group_terminal::GroupTerminalControl,
+    },
+    Revoke {
+        agent: cccc_runtime::group_terminal::GroupTerminalAgent,
+    },
+    Resize {
+        attachment_id: u64,
+        cols: u16,
+        rows: u16,
+    },
+    Read {
+        agent: cccc_runtime::group_terminal::GroupTerminalAgent,
+        cursor: Option<u64>,
+        wait_ms: u64,
+        limit: usize,
+        version: String,
+    },
+    Write {
+        agent: cccc_runtime::group_terminal::GroupTerminalAgent,
+        input: cccc_runtime::group_terminal::GroupTerminalInput,
+        version: String,
+        request_id: String,
+    },
+    Receipt {
+        agent: cccc_runtime::group_terminal::GroupTerminalAgent,
+        request_id: String,
+    },
+    Lock {
+        agent: cccc_runtime::group_terminal::GroupTerminalAgent,
+        request_id: String,
+        reason: String,
+        minutes: u8,
+    },
+    Release {
+        agent: cccc_runtime::group_terminal::GroupTerminalAgent,
+    },
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct ExecutionFact {
     pub operation: OperationId,
@@ -325,6 +414,8 @@ pub(super) struct ExecutionFact {
 pub(super) struct OwnerSnapshot {
     pub actors: Vec<ActorSnapshot>,
     pub browsers: Vec<BrowserSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_terminals: Option<Vec<GroupTerminalSnapshot>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
