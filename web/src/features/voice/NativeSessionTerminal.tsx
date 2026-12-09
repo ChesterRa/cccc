@@ -225,13 +225,32 @@ export function NativeSessionTerminal({
             </Button>
           </div>
         ) : null}
+        {/* After the first screen, a drop keeps that screen in view: say why the keys stopped,
+            and once retries give up, offer the way back that the overlay above gives at start.
+            The terminal is dark in both themes, so its notices keep light text. */}
+        {isRunning && terminalReady && connectionStatus !== "connected" ? (
+          <div
+            role="status"
+            className="absolute right-4 top-4 z-10 flex items-center rounded-lg border border-amber-500/30 bg-amber-500/12 px-3 py-2 text-xs font-medium text-amber-200 shadow-sm backdrop-blur"
+            data-terminal-connection-notice
+          >
+            {connectionStatus === "disconnected"
+              ? tActors("connectionLost")
+              : tActors("chat:workView.connecting")}
+            {connectionStatus === "disconnected" ? (
+              <button type="button" className="ml-2 underline" onClick={requestReconnect}>
+                {tActors("reconnect")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {!takeoverOnAttach &&
         !readOnly &&
         connectionStatus === "connected" &&
         terminalReady &&
         !terminalWritable ? (
           <div
-            className="absolute right-4 top-4 z-10 rounded-lg border border-amber-500/30 bg-amber-500/12 px-3 py-2 text-xs font-medium text-amber-700 shadow-sm backdrop-blur dark:text-amber-200"
+            className="absolute right-4 top-4 z-10 rounded-lg border border-amber-500/30 bg-amber-500/12 px-3 py-2 text-xs font-medium text-amber-200 shadow-sm backdrop-blur"
             data-terminal-notice
           >
             {tActors("terminalReadOnlyNotice")}

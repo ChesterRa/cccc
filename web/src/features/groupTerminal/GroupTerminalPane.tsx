@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ClipboardIcon, ExpandIcon, StopIcon, TerminalIcon } from "../../components/Icons";
+import {
+  ClipboardIcon,
+  CopyIcon,
+  ExpandIcon,
+  StopIcon,
+  TerminalIcon,
+} from "../../components/Icons";
 import { Button } from "../../components/ui/button";
+import { useModalA11y } from "../../hooks/useModalA11y";
 import { getGroupTerminalWebSocketUrl } from "../../services/api/groupTerminal";
+import { copyTextToClipboard } from "../../utils/copy";
 import { isTerminalReport } from "../../utils/terminalConnection";
 import { NativeSessionTerminal, type NativeTerminalControls } from "../voice/NativeSessionTerminal";
 import { controlCharacter, terminalKeySequence, type TerminalKey } from "./groupTerminalKeys";
@@ -12,6 +20,7 @@ import {
   headerButton,
 } from "./GroupTerminalCollaboration";
 import { inviteeName, type GroupTerminalMember } from "./groupTerminalCollaboration";
+import { terminalText } from "./groupTerminalText";
 import {
   EXITED_AT_START,
   useGroupTerminal,
@@ -81,6 +90,12 @@ export function GroupTerminalPane({
   const applyCollaboration = useGroupTerminalStore((state) => state.applyCollaboration);
   // The generation the user asked to close: a confirmation never reaches a reopened shell.
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
+  // Text for the paste box, shown when the page cannot read the clipboard itself.
+  const [pasteBox, setPasteBox] = useState<string | null>(null);
+  // The recent output laid out as plain text, for selecting on a phone; null when closed.
+  const [selectText, setSelectText] = useState<string | null>(null);
+  // The footer receives the live terminal; the header's select-text button reads it here.
+  const terminalRefHolder = useRef<NativeTerminalControls["terminalRef"] | null>(null);
   const [ctrlHeld, setCtrlHeld] = useState(false);
   const ctrlHeldRef = useRef(false);
   const lockHeldRef = useRef(false);
@@ -122,6 +137,8 @@ export function GroupTerminalPane({
 
   useEffect(() => {
     setConfirmClose(null);
+    setPasteBox(null);
+    setSelectText(null);
     releaseCtrl();
   }, [generation, releaseCtrl]);
 
@@ -138,6 +155,8 @@ export function GroupTerminalPane({
   );
 
   const renderFooter = ({ terminalRef, writable, connected }: NativeTerminalControls) => {
+    // The same ref object on every render, so keeping it here has no other effect.
+    terminalRefHolder.current = terminalRef;
     // Input typed while the connection is down would be lost; during the invited agent's
     // lock it would be dropped.
     const canType = writable && connected && !lockHeld;
@@ -154,13 +173,22 @@ export function GroupTerminalPane({
       terminal.paste(text);
       return true;
     };
+    // Plain http off this machine (a LAN or Tailscale address) has no clipboard API, and the
+    // user may refuse the permission: then the text is pasted into a box first.
     const pasteClipboard = () => {
       const readText = navigator.clipboard?.readText;
-      if (typeof readText !== "function") return;
+      if (typeof readText !== "function") {
+        setPasteBox("");
+        return;
+      }
       void readText
         .call(navigator.clipboard)
         .then(pasteText)
-        .catch(() => undefined);
+        .catch(() => setPasteBox(""));
+    };
+    const closePasteBox = () => {
+      setPasteBox(null);
+      terminalRef.current?.focus();
     };
     return (
       <>
@@ -184,6 +212,17 @@ export function GroupTerminalPane({
               if (pasteText(prepared)) discardPrepared(groupId);
             }}
             onDiscard={() => discardPrepared(groupId)}
+          />
+        ) : null}
+        {pasteBox !== null ? (
+          <PasteBox
+            value={pasteBox}
+            canPaste={canType}
+            onChange={setPasteBox}
+            onPaste={() => {
+              if (pasteText(pasteBox)) closePasteBox();
+            }}
+            onDiscard={closePasteBox}
           />
         ) : null}
         <div
@@ -288,6 +327,27 @@ export function GroupTerminalPane({
           />
         ) : null}
         {running && generation ? (
+          // Touch screens only: elsewhere the terminal's own text selects with the mouse.
+          <span className="hidden pointer-coarse:contents">
+            <button
+              type="button"
+              className={headerButton}
+              data-lcd-key
+              aria-pressed={selectText !== null}
+              onClick={() => {
+                const terminal = terminalRefHolder.current?.current;
+                if (selectText !== null) setSelectText(null);
+                else if (terminal) setSelectText(terminalText(terminal));
+              }}
+              title={t("groupTerminal.selectText")}
+              aria-label={t("groupTerminal.selectText")}
+              data-group-terminal-select-text
+            >
+              <CopyIcon size={14} />
+            </button>
+          </span>
+        ) : null}
+        {running && generation ? (
           <button
             type="button"
             className={headerButton}
@@ -381,6 +441,9 @@ export function GroupTerminalPane({
             onCollaboration={onCollaboration}
             renderFooter={renderFooter}
           />
+          {selectText !== null ? (
+            <SelectTextView text={selectText} onClose={() => setSelectText(null)} />
+          ) : null}
         </div>
       ) : (
         <div
@@ -471,6 +534,117 @@ function PreparedCommand({
         {t("groupTerminal.discard")}
       </Button>
       <p className="basis-full text-[11px] leading-4 text-slate-400">{t(hint)}</p>
+    </div>
+  );
+}
+
+/** Takes pasted text when the page cannot read the clipboard, laid out like a brought command. */
+function PasteBox({
+  value,
+  canPaste,
+  onChange,
+  onPaste,
+  onDiscard,
+}: {
+  value: string;
+  canPaste: boolean;
+  onChange: (value: string) => void;
+  onPaste: () => void;
+  onDiscard: () => void;
+}) {
+  const { t } = useTranslation("chat");
+  return (
+    <div
+      className="flex flex-none flex-wrap items-center gap-2 border-t border-white/10 bg-[#16181b] px-3 py-2 text-left text-xs text-slate-200"
+      data-group-terminal-paste-box
+    >
+      {/* 16px on a phone: a smaller field makes iOS zoom in when it takes focus. */}
+      <textarea
+        autoFocus
+        rows={2}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-label={t("groupTerminal.pasteClipboard")}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        className="max-h-24 min-w-0 flex-1 resize-none rounded-md border border-white/15 bg-black/30 px-2 py-1.5 font-mono text-base text-slate-100 focus-visible:outline-2 focus-visible:outline-white/60 sm:text-xs"
+      />
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={!canPaste || !value}
+        onClick={onPaste}
+        data-group-terminal-paste-box-submit
+      >
+        {t("groupTerminal.paste")}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="text-slate-200 hover:bg-white/10 hover:text-white"
+        onClick={onDiscard}
+      >
+        {t("groupTerminal.discard")}
+      </Button>
+      <p className="basis-full text-[11px] leading-4 text-slate-400">
+        {t("groupTerminal.pasteBoxHint")}
+      </p>
+    </div>
+  );
+}
+
+/** Recent output as plain text over the terminal, so a phone's own selection and Copy work. */
+function SelectTextView({ text, onClose }: { text: string; onClose: () => void }) {
+  const { t } = useTranslation("chat");
+  const textRef = useRef<HTMLPreElement | null>(null);
+  const [copied, setCopied] = useState(false);
+  // The top dialog: Escape closes this view rather than the terminal pane around it, and Tab
+  // stays out of the terminal it covers.
+  const { modalRef } = useModalA11y(true, onClose);
+  // Opens at the newest output, where the terminal was.
+  useLayoutEffect(() => {
+    const element = textRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, []);
+  return (
+    <div
+      ref={modalRef}
+      className="absolute inset-0 z-30 flex flex-col bg-[#111214] text-slate-100"
+      role="dialog"
+      aria-label={t("groupTerminal.selectText")}
+      data-group-terminal-select-view
+    >
+      <div className="flex flex-none flex-wrap items-center gap-2 border-b border-white/10 bg-[#16181b] px-3 py-2 text-xs">
+        <span className="min-w-0 flex-1 text-slate-300">{t("groupTerminal.selectTextNote")}</span>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={!text.trim()}
+          onClick={() => void copyTextToClipboard(text).then(setCopied)}
+          data-group-terminal-copy-all
+        >
+          {copied ? t("common:copied") : t("groupTerminal.copyAll")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="text-slate-200 hover:bg-white/10 hover:text-white"
+          onClick={onClose}
+        >
+          {t("common:done")}
+        </Button>
+      </div>
+      <pre
+        ref={textRef}
+        className="min-h-0 flex-1 select-text overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-[13px] leading-snug"
+      >
+        {text}
+      </pre>
     </div>
   );
 }

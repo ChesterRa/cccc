@@ -1,4 +1,4 @@
-use cccc_contracts::DaemonRequest;
+use cccc_contracts::{DaemonRequest, group_terminal::GroupTerminalStatusResponse};
 use cccc_core::{GroupDoc, GroupStore, HomeLayout, workspace};
 use cccc_runtime::group_terminal::GroupTerminalControl;
 use cccc_runtime::{RuntimeError, TerminalAttachMode, TerminalAttachment, group_terminal};
@@ -67,8 +67,11 @@ fn group(home: &HomeLayout, request: &DaemonRequest) -> Result<GroupDoc, OpError
 fn status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = group(home, request)?;
     agent::refresh_invitation(home, &group);
-    let status = group_terminal::status(&group.group_id).map_err(runtime_error)?;
-    object(json!(status))
+    let terminal = group_terminal::status(&group.group_id).map_err(runtime_error)?;
+    object(json!(GroupTerminalStatusResponse {
+        terminal,
+        chet_available: chet::active_chet(home).is_ok(),
+    }))
 }
 
 fn control(home: &HomeLayout, request: &DaemonRequest) -> OpResult {

@@ -104,16 +104,19 @@ export type GroupTerminalMember = {
 };
 
 /**
+ * Whether the member could work in the terminal once it runs: the terminal never takes a
+ * Web Model agent or another device's session.
+ */
+export function mayJoinGroupTerminal(member: GroupTerminalMember): boolean {
+  return member.external_session_kind !== "device" && !isWebModelRuntime(member.runtime);
+}
+
+/**
  * Whether the member can work in the terminal now: the daemon accepts only a running,
  * enabled member on this machine, never a Web Model agent or another device's session.
  */
 export function canJoinGroupTerminal(member: GroupTerminalMember): boolean {
-  return (
-    member.running === true &&
-    member.enabled !== false &&
-    member.external_session_kind !== "device" &&
-    !isWebModelRuntime(member.runtime)
-  );
+  return member.running === true && member.enabled !== false && mayJoinGroupTerminal(member);
 }
 
 /** The invited agent's name as the user knows it, or null when no one is invited. */

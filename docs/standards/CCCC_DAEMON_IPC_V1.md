@@ -8804,6 +8804,9 @@ the terminal. Removal, restart, or loss of the invited runtime ends its access.
 
 Args: `{ group_id: string, by: "user" }`. Returns
 `{ group_id: string, running: boolean, generation: string | null, collaboration?: GroupTerminalCollaboration }`.
+This read also returns `chet_available: boolean`, based on whether the daemon
+currently holds a live Group terminal lease for Chet. An invitation rechecks
+availability when the request is handled.
 When the Group has no running terminal, returns `running: false` and
 `generation: null`. Reading status never starts a shell.
 

@@ -290,6 +290,43 @@ agent to inspect the complete output. Restoring a Group or reconnecting its acti
 restores history without replaying it as new bubbles; ordinary message unread indicators are
 independent of these brief progress previews. The same rules apply to every managed Runtime.
 
+### Group terminal
+
+The terminal tile in the Runtime Dock opens the Group terminal pane, and **Open terminal** there
+starts a shell in the Group's workspace: the account's login shell, or PowerShell on Windows. Only
+the instance's administrators can open the pane. The shell keeps running when you close the view or
+the page, and while the connection is down; **Close the terminal** ends it. **Bring to terminal** on
+a supported single-line command in an agent's or Chet's reply places it in a bar under the terminal;
+paste it when the shell is waiting for a command, then press Enter yourself.
+
+On a touch screen a key row adds Esc, Tab, Ctrl (applied to the next key), the arrow keys and
+Paste. Paste reads the clipboard where the browser allows it. Over plain http from another device,
+such as a LAN or Tailscale address, the page cannot read the clipboard, and you may also refuse the
+permission: a box then opens where you paste with the system's own Paste, then choose **Paste**.
+Use a trusted HTTPS address for browser clipboard access and push notifications. **Select text** in
+the title bar lays out the latest 1,000 lines as plain text, for the phone's own selection and
+Copy, or **Copy all**; it shows the output as it was when opened.
+
+After a dropped connection the screen stays and shows **Connecting…**. When the browser reports
+that the network is back or the page becomes visible again, a disconnected terminal retries and
+resumes from the last available output. If retries keep failing it shows **Connection Lost** with
+**Reconnect**.
+
+**Invite** lets one running local member, or Chet, work in the same terminal; Web Model agents
+cannot join. Local members that are stopped or disabled, and Chet while it cannot join, are listed
+dimmed. The invited agent reads the screen before it types, and an input is refused, for example,
+when new input arrived after that read, when CCCC detects a command you have partly typed,
+or while it detects that the shell is waiting for hidden input such as a password. You can pause its
+input, see its recent inputs, end the collaboration, or invite someone else instead. It may ask to
+be the only one typing for a step: while you allow that, your own keys are ignored until the agent
+releases the step, the time runs out, or you choose **Unlock**.
+
+An invited member works through the `cccc_group_terminal` tool of its CCCC MCP server. A member that
+kept running through a CCCC update may still use its old MCP server without that tool: reload its
+MCP server as described in
+[Upgrade an existing integration](local-sessions.md#upgrade-an-existing-integration), then invite
+it. If the member's runtime restarts, invite it again.
+
 ### Right sidebar
 
 Files and Presentation share one resizable sidebar with matching header controls. Each Group remembers its expanded width and Presentation density. Files always opens at the expanded width; its file draft survives switching to Presentation and back.

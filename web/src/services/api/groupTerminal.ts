@@ -7,6 +7,8 @@ export type GroupTerminalStatus = {
   generation: string | null;
   /** Who works in it with the user; read with parseGroupTerminalCollaboration. */
   collaboration?: unknown;
+  /** Whether Chet could be invited when this status was read; an invitation checks again. */
+  chet_available?: boolean;
 };
 
 /** The agent the user works with in the terminal. */

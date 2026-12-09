@@ -569,3 +569,122 @@ it("keeps fitting its own window when the PTY owner does not report size changes
     unmount();
   }
 });
+
+it("retries at once when the network returns or the page is shown again, never after a refused close", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
+  const sockets: ResumeSocket[] = [];
+  class ResumeSocket {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 0;
+    onopen?: () => void;
+    onclose?: (event: { code: number }) => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor(public url: string) {
+      sockets.push(this);
+    }
+    send() {}
+    close() {
+      this.readyState = 3;
+    }
+  }
+  vi.stubGlobal("WebSocket", ResumeSocket);
+  const terminalRef = {
+    current: {
+      cols: 80,
+      rows: 24,
+      reset: vi.fn(),
+      write: (_data: unknown, done?: () => void) => done?.(),
+      onData: () => ({ dispose() {} }),
+      onResize: () => ({ dispose() {} }),
+    } as unknown as Terminal,
+  };
+  let controls: ReturnType<typeof useAgentTerminalConnection>;
+  function Probe() {
+    const [reconnectTrigger, setReconnectTrigger] = useState(0);
+    controls = useAgentTerminalConnection({
+      activated: true,
+      isRunning: true,
+      isHeadless: false,
+      groupId: "g1",
+      actorId: "a",
+      actorRuntime: "codex",
+      canControl: true,
+      termEpoch: 0,
+      reconnectTrigger,
+      setReconnectTrigger,
+      terminalRef,
+      inspectActorTail: false,
+      takeoverOnAttach: false,
+      setTerminalSignal: vi.fn(),
+      clearTerminalSignal: vi.fn(),
+    });
+    return null;
+  }
+  const open = (socket: ResumeSocket) =>
+    act(async () => {
+      socket.readyState = 1;
+      socket.onopen?.();
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: "terminal.attach",
+          ok: true,
+          result: { terminal_writable: true, replay_cursor: 42, replay_end_cursor: 42 },
+        }),
+      });
+    });
+  const drop = (socket: ResumeSocket, code = 1006) =>
+    act(async () => {
+      socket.readyState = 3;
+      socket.onclose?.({ code });
+    });
+  // Retrying from the delivered offset keeps the screen; a fresh attach would redraw it.
+  const since = (socket: ResumeSocket) => new URL(socket.url).searchParams.get("since");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Probe />));
+    expect(since(sockets[0])).toBeNull();
+    await open(sockets[0]);
+    expect(controls!.connectionStatus).toBe("connected");
+
+    // A drop waits a second for its first retry; the network coming back does not wait.
+    await drop(sockets[0]);
+    expect(controls!.connectionStatus).toBe("reconnecting");
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    expect(sockets).toHaveLength(2);
+    expect(since(sockets[1])).toBe("42");
+    await open(sockets[1]);
+
+    // Out of retries, the terminal stays down until the page is shown again.
+    await drop(sockets[1]);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await act(async () => vi.advanceTimersByTimeAsync(30000));
+      await drop(sockets[sockets.length - 1]);
+    }
+    expect(controls!.connectionStatus).toBe("disconnected");
+    const exhausted = sockets.length;
+    await act(async () => vi.advanceTimersByTimeAsync(120000));
+    expect(sockets).toHaveLength(exhausted);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(sockets).toHaveLength(exhausted + 1);
+    expect(since(sockets[exhausted])).toBe("42");
+    await open(sockets[exhausted]);
+
+    // A socket that is still open is left alone, and a refused close is not retried.
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    expect(sockets).toHaveLength(exhausted + 1);
+    await drop(sockets[exhausted], 4401);
+    expect(controls!.connectionStatus).toBe("disconnected");
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(sockets).toHaveLength(exhausted + 1);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

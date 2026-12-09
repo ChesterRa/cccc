@@ -207,7 +207,12 @@ mod tests {
                 ("generation".into(), json!("old-terminal-generation")),
             ]),
         };
-        let closed = json!({"group_id":group.group_id,"running":false,"generation":null});
+        let closed = json!({
+            "group_id": group.group_id,
+            "running": false,
+            "generation": null,
+            "chet_available": false,
+        });
         let status = request("group_terminal_status", "user");
         for op in [
             "group_terminal_status",

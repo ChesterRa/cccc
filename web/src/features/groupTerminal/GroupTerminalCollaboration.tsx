@@ -6,10 +6,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/pop
 import type { GroupTerminalInviteeRequest } from "../../services/api/groupTerminal";
 import {
   canJoinGroupTerminal,
+  mayJoinGroupTerminal,
   type GroupTerminalCollaboration,
   type GroupTerminalMember,
 } from "./groupTerminalCollaboration";
 import { useGroupTerminalStore } from "./groupTerminalStore";
+
+/** Where the guide tells a member that kept running through an update to reload its tools. */
+const RELOAD_TOOLS_GUIDE =
+  "https://chesterra.github.io/cccc/guide/local-sessions#upgrade-an-existing-integration";
 
 export const headerButton =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 pointer-coarse:h-10 pointer-coarse:w-10 aria-pressed:bg-[var(--glass-tab-bg-active)] aria-pressed:text-[var(--color-text-primary)]";
@@ -18,7 +23,7 @@ const labelledHeaderButton =
   "flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 pointer-coarse:h-10 pointer-coarse:px-3";
 
 const menuItem =
-  "flex w-full min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--glass-tab-bg)] focus-visible:outline-2 disabled:opacity-40";
+  "flex w-full min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--glass-tab-bg)] focus-visible:outline-2 disabled:opacity-40 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent";
 
 // How long the invitee's mark shows a new input, from when this page saw it.
 const RECENT_INPUT_MS = 15_000;
@@ -60,33 +65,64 @@ export function GroupTerminalCollaborationControls({
   const invite = useGroupTerminalStore((state) => state.invite);
   const endCollab = useGroupTerminalStore((state) => state.endCollab);
   const setAgentPaused = useGroupTerminalStore((state) => state.setAgentPaused);
+  const chetAvailable = useGroupTerminalStore(
+    (state) => state.byGroup[groupId]?.chetAvailable ?? null,
+  );
+  const refresh = useGroupTerminalStore((state) => state.refresh);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const recentInput = useUntil(inputSeenAt + RECENT_INPUT_MS);
-  // Only a member the daemon would accept is offered; the others would be refused.
-  const running = members.filter(canJoinGroupTerminal);
   const invited = collaboration?.invited ?? null;
+  const isInvited = (member: GroupTerminalMember) =>
+    invited?.kind === "member" && invited.actor_id === member.id;
+  type Choice = {
+    key: string;
+    label: string;
+    invitee: GroupTerminalInviteeRequest;
+    /** Why it cannot be invited now; it is shown dimmed and does nothing. */
+    unavailable?: string;
+  };
+  const memberChoice = (member: GroupTerminalMember, unavailable?: string): Choice => ({
+    // A member may be called "chet"; the prefix keeps it apart from Chet's row.
+    key: `member:${member.id}`,
+    label: member.title || member.id,
+    invitee: { kind: "member", actor_id: member.id },
+    unavailable,
+  });
+  // Only an explicit "not available" dims Chet: without a reading the daemon decides on invite.
+  const chet: Choice | null =
+    invited?.kind === "chet"
+      ? null
+      : {
+          key: "chet",
+          label: t("groupTerminal.chet"),
+          invitee: { kind: "chet" },
+          unavailable:
+            chetAvailable === false ? t("groupTerminal.collabChetUnavailable") : undefined,
+        };
   // Inviting someone else ends the current collaboration, so the same choices serve both.
-  const choices: Array<{ key: string; label: string; invitee: GroupTerminalInviteeRequest }> = [
-    ...running
-      .filter((member) => !(invited?.kind === "member" && invited.actor_id === member.id))
-      .map((member) => ({
-        key: member.id,
-        label: member.title || member.id,
-        invitee: { kind: "member" as const, actor_id: member.id },
-      })),
-    ...(invited?.kind === "chet"
-      ? []
-      : [{ key: "chet", label: t("groupTerminal.chet"), invitee: { kind: "chet" as const } }]),
+  // Who can be invited now comes first; who only has to start follows, dimmed. Members the
+  // terminal never takes (Web Model agents, other devices' sessions) are left out.
+  const choices: Choice[] = [
+    ...members.filter((m) => canJoinGroupTerminal(m) && !isInvited(m)).map((m) => memberChoice(m)),
+    ...(chet && !chet.unavailable ? [chet] : []),
+    ...members
+      .filter((m) => !canJoinGroupTerminal(m) && mayJoinGroupTerminal(m) && !isInvited(m))
+      .map((m) => memberChoice(m, t("groupTerminal.memberUnavailable"))),
+    ...(chet?.unavailable ? [chet] : []),
   ];
+  const someUnavailable = choices.some((choice) => choice.unavailable);
   const choiceButtons = (close: () => void) =>
     choices.map((choice) => (
       <button
         key={choice.key}
         type="button"
         className={menuItem}
-        disabled={busy}
+        disabled={busy && !choice.unavailable}
+        aria-disabled={choice.unavailable ? true : undefined}
+        title={choice.unavailable}
         onClick={() => {
+          if (choice.unavailable) return;
           close();
           void invite(groupId, choice.invitee);
         }}
@@ -94,10 +130,25 @@ export function GroupTerminalCollaborationControls({
         <span className="min-w-0 truncate">{choice.label}</span>
       </button>
     ));
+  // A phone shows no hover title, so one line says what the dimmed entries mean.
+  const unavailableHint = someUnavailable ? (
+    <p className="px-3 pb-1.5 pt-1 text-xs text-[var(--color-text-tertiary)]">
+      {t("groupTerminal.inviteStoppedHint")}
+    </p>
+  ) : null;
+  // Opening either menu reads the status again, so Chet's state is current.
+  const openInvite = (open: boolean) => {
+    setInviteOpen(open);
+    if (open) void refresh(groupId);
+  };
+  const openDetails = (open: boolean) => {
+    setDetailsOpen(open);
+    if (open) void refresh(groupId);
+  };
 
   if (!collaboration || !name) {
     return (
-      <Popover open={inviteOpen} onOpenChange={setInviteOpen}>
+      <Popover open={inviteOpen} onOpenChange={openInvite}>
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -117,11 +168,7 @@ export function GroupTerminalCollaborationControls({
             {t("groupTerminal.inviteMenu")}
           </div>
           {choiceButtons(() => setInviteOpen(false))}
-          {running.length < members.length ? (
-            <p className="px-3 pb-1.5 pt-1 text-xs text-[var(--color-text-tertiary)]">
-              {t("groupTerminal.inviteStoppedHint")}
-            </p>
-          ) : null}
+          {unavailableHint}
         </PopoverContent>
       </Popover>
     );
@@ -141,7 +188,7 @@ export function GroupTerminalCollaborationControls({
         className={`flex h-7 min-w-0 max-w-[9rem] shrink items-center rounded-full border border-[var(--glass-border-subtle)] text-xs pointer-coarse:h-9 ${collaboration.paused ? "opacity-60" : ""}`}
         data-group-terminal-invitee
       >
-        <Popover open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <Popover open={detailsOpen} onOpenChange={openDetails}>
           <PopoverTrigger asChild>
             <button
               type="button"
@@ -162,9 +209,29 @@ export function GroupTerminalCollaborationControls({
               {t("groupTerminal.recentInputs", { name })}
             </div>
             {writes.length === 0 ? (
-              <p className="text-xs text-[var(--color-text-tertiary)]">
-                {t("groupTerminal.noInputs")}
-              </p>
+              <>
+                <p className="text-xs text-[var(--color-text-tertiary)]">
+                  {t("groupTerminal.noInputs")}
+                </p>
+                {/* A member still on tools from before an update cannot see the terminal at
+                    all, and nothing here can tell; Chet runs inside CCCC and updates with it. */}
+                {invited?.kind === "member" ? (
+                  <p
+                    className="mt-1.5 text-xs text-[var(--color-text-tertiary)]"
+                    data-group-terminal-reload-hint
+                  >
+                    {t("groupTerminal.reloadToolsHint")}{" "}
+                    <a
+                      href={RELOAD_TOOLS_GUIDE}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[var(--color-text-secondary)] underline underline-offset-2 hover:text-[var(--color-text-primary)]"
+                    >
+                      {t("groupTerminal.reloadToolsLink")}
+                    </a>
+                  </p>
+                ) : null}
+              </>
             ) : (
               <ol className="flex flex-col gap-2">
                 {writes.map((write, index) => (
@@ -201,6 +268,7 @@ export function GroupTerminalCollaborationControls({
                   {t("groupTerminal.switchTo")}
                 </div>
                 {choiceButtons(() => setDetailsOpen(false))}
+                {unavailableHint}
               </div>
             ) : null}
           </PopoverContent>

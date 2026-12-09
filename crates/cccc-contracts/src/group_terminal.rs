@@ -22,6 +22,14 @@ pub struct GroupTerminalStatus {
     pub collaboration: Option<GroupTerminalCollaborationStatus>,
 }
 
+/// The terminal status read includes the daemon's current Chet availability.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupTerminalStatusResponse {
+    #[serde(flatten)]
+    pub terminal: GroupTerminalStatus,
+    pub chet_available: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GroupTerminalInvitee {

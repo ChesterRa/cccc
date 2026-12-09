@@ -44,6 +44,8 @@ export type GroupTerminalEntry = {
   collaborationFailure: { code: string; message: string } | null;
   /** When this page saw the invited agent send a new input (this page's clock). */
   inputSeenAt: number;
+  /** Whether Chet could be invited at the last status read; null when no read said. */
+  chetAvailable: boolean | null;
 };
 
 /** An open that answered with a shell that had already ended. */
@@ -60,6 +62,7 @@ export const EMPTY_GROUP_TERMINAL: GroupTerminalEntry = {
   collaborating: false,
   collaborationFailure: null,
   inputSeenAt: 0,
+  chetAvailable: null,
 };
 
 type GroupTerminalState = {
@@ -171,9 +174,17 @@ export const useGroupTerminalStore = create<GroupTerminalState>((set, get) => {
       const entry = get().byGroup[groupId] ?? EMPTY_GROUP_TERMINAL;
       if (response.ok) {
         applyStatus(groupId, response.result);
-        if (entry.failure?.action === "status") update(groupId, { failure: null });
+        // Only this read reports Chet. A reading without it says nothing, so Chet stays
+        // offered and the daemon decides on invite; open and close answers leave it alone.
+        const chet = response.result.chet_available;
+        update(groupId, {
+          chetAvailable: typeof chet === "boolean" ? chet : null,
+          ...(entry.failure?.action === "status" ? { failure: null } : {}),
+        });
         return;
       }
+      // A failed read leaves Chet unknown rather than keeping an old "unavailable".
+      update(groupId, { chetAvailable: null });
       // Later failed reads keep the last known state; without one, say so. Opening
       // stays possible: it returns the running terminal when there is one.
       if (!entry.loaded) {

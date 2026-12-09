@@ -81,6 +81,7 @@ fn unavailable() -> OpError {
 mod tests {
     use super::*;
     use cccc_contracts::{DaemonResponse, group_terminal::CHET_LEASE_OP};
+    use cccc_core::GroupStore;
     use serde_json::{Map, json};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
     use tokio::sync::watch;
@@ -121,12 +122,34 @@ mod tests {
     async fn replacement_and_disconnect_end_the_matching_chet_lease() {
         let temp = tempfile::tempdir().expect("isolated home");
         let home = HomeLayout::from_path(temp.path()).expect("home");
+        let group = GroupStore::new(home.clone())
+            .expect("group store")
+            .create("Chet availability", "")
+            .expect("group");
+        let status_request = DaemonRequest {
+            v: 1,
+            op: "group_terminal_status".into(),
+            args: Map::from_iter([
+                ("by".into(), json!("user")),
+                ("group_id".into(), json!(group.group_id)),
+            ]),
+        };
+        let chet_available = || {
+            let response = crate::dispatch::dispatch(&home, &status_request);
+            assert!(response.ok, "terminal status: {:?}", response.error);
+            assert_eq!(response.result["running"], json!(false));
+            response.result["chet_available"]
+                .as_bool()
+                .expect("Chet availability in terminal status")
+        };
         let first = uuid::Uuid::new_v4().simple().to_string();
         let replacement = uuid::Uuid::new_v4().simple().to_string();
         assert!(active_chet(&home).is_err());
+        assert!(!chet_available());
 
         let (old_connection, old_task) = open(&home, &first).await;
         assert_eq!(active_chet(&home).expect("initial lease").instance, first);
+        assert!(chet_available());
         let (connection, task) = open(&home, &replacement).await;
         drop(old_connection);
         old_task.await.expect("old connection closed");
@@ -134,8 +157,10 @@ mod tests {
             active_chet(&home).expect("replacement lease").instance,
             replacement
         );
+        assert!(chet_available());
         drop(connection);
         task.await.expect("new connection closed");
         assert!(active_chet(&home).is_err());
+        assert!(!chet_available());
     }
 }

@@ -1,13 +1,22 @@
 // @vitest-environment happy-dom
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { NativeTerminalControls } from "../voice/NativeSessionTerminal";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const api = vi.hoisted(() => {
+  type Status = {
+    group_id: string;
+    running: boolean;
+    generation: string;
+    chet_available?: boolean;
+  };
   const answer = () =>
-    Promise.resolve({ ok: true, result: { group_id: "g1", running: true, generation: "gen-1" } });
+    Promise.resolve({
+      ok: true,
+      result: { group_id: "g1", running: true, generation: "gen-1" } as Status,
+    });
   return {
     fetchGroupTerminalStatus: vi.fn(answer),
     startGroupTerminal: vi.fn(),
@@ -22,6 +31,8 @@ const api = vi.hoisted(() => {
   };
 });
 vi.mock("../../services/api/groupTerminal", () => api);
+const copy = vi.hoisted(() => ({ copyTextToClipboard: vi.fn(() => Promise.resolve(true)) }));
+vi.mock("../../utils/copy", () => copy);
 
 // What the terminal would send: everything goes through the pane's input transform, as
 // xterm's onData does for typing, terminal.input and terminal.paste alike.
@@ -41,7 +52,22 @@ vi.mock("../voice/NativeSessionTerminal", () => ({
     transform = transformInputRef;
     reportCollaboration = onCollaboration;
     const emit = (data: string) => sent.push(transform.current ? transform.current(data) : data);
-    const terminal = { paste: emit, input: emit, modes: { applicationCursorKeysMode: false } };
+    const rows = ["$ ls", "notes.txt"];
+    const terminal = {
+      paste: emit,
+      input: emit,
+      focus: () => undefined,
+      modes: { applicationCursorKeysMode: false },
+      buffer: {
+        active: {
+          length: rows.length,
+          getLine: (y: number) =>
+            rows[y] === undefined
+              ? undefined
+              : { isWrapped: false, translateToString: () => rows[y] },
+        },
+      },
+    };
     return renderFooter({
       terminalRef: { current: terminal } as unknown as NativeTerminalControls["terminalRef"],
       writable: true,
@@ -151,9 +177,94 @@ it("lets a system paste through unchanged while Ctrl is held", async () => {
   expect(ctrl().getAttribute("aria-pressed")).toBe("false");
 });
 
+describe("the paste key", () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const setClipboard = (value: unknown) =>
+    Object.defineProperty(navigator, "clipboard", { value, configurable: true });
+  afterEach(() => {
+    if (original) Object.defineProperty(navigator, "clipboard", original);
+    else delete (navigator as { clipboard?: unknown }).clipboard;
+  });
+  const pasteKey = () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="groupTerminal.pasteClipboard"]')!;
+  const box = () => host.querySelector<HTMLElement>("[data-group-terminal-paste-box]");
+  const fill = (text: string) =>
+    act(async () => {
+      const field = box()!.querySelector("textarea")!;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        field,
+        text,
+      );
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const submit = () =>
+    host.querySelector<HTMLButtonElement>("[data-group-terminal-paste-box-submit]")!;
+
+  it("pastes the clipboard straight in when the page can read it", async () => {
+    setClipboard({ readText: () => Promise.resolve("pwd") });
+    await act(async () => pasteKey().click());
+    expect(sent).toEqual(["pwd"]);
+    expect(box()).toBeNull();
+  });
+
+  it("asks for the text in a box when the page has no clipboard access", async () => {
+    setClipboard(undefined);
+    await act(async () => pasteKey().click());
+    expect(box()).not.toBeNull();
+    expect(submit().disabled).toBe(true);
+    await act(async () => ctrl().click());
+    await fill("ls -la");
+    await act(async () => submit().click());
+    // As written, though Ctrl was held: a held Ctrl is for typing.
+    expect(sent).toEqual(["ls -la"]);
+    expect(ctrl().getAttribute("aria-pressed")).toBe("false");
+    expect(box()).toBeNull();
+  });
+
+  it("falls back to the box when reading the clipboard is refused, and can be dismissed", async () => {
+    setClipboard({ readText: () => Promise.reject(new Error("denied")) });
+    await act(async () => pasteKey().click());
+    expect(box()).not.toBeNull();
+    await fill("echo hi");
+    const discard = [...box()!.querySelectorAll("button")].find(
+      (item) => item.textContent === "groupTerminal.discard",
+    )!;
+    await act(async () => discard.click());
+    expect(box()).toBeNull();
+    expect(sent).toEqual([]);
+    // The brought command beside it stays.
+    expect(useGroupTerminalStore.getState().byGroup.g1?.prepared).toBe("d");
+  });
+});
+
+it("lays the recent output out as text to select on a phone, and copies all of it", async () => {
+  const toggle = () => host.querySelector<HTMLButtonElement>("[data-group-terminal-select-text]")!;
+  const view = () => host.querySelector<HTMLElement>("[data-group-terminal-select-view]");
+  await act(async () => toggle().click());
+  expect(view()!.querySelector("pre")!.textContent).toBe("$ ls\nnotes.txt");
+  expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  const copyAll = host.querySelector<HTMLButtonElement>("[data-group-terminal-copy-all]")!;
+  await act(async () => copyAll.click());
+  expect(copy.copyTextToClipboard).toHaveBeenCalledWith("$ ls\nnotes.txt");
+  expect(copyAll.textContent).toBe("common:copied");
+  await act(async () => button("common:done")!.click());
+  expect(view()).toBeNull();
+  // The header button opens and closes it too, and Escape closes only this view.
+  await act(async () => toggle().click());
+  await act(async () => toggle().click());
+  expect(view()).toBeNull();
+  await act(async () => toggle().click());
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  await act(async () => void document.dispatchEvent(escape));
+  expect(view()).toBeNull();
+  expect(escape.defaultPrevented).toBe(true);
+  expect(sent).toEqual([]);
+});
+
 const members = [
   { id: "peer", title: "Reviewer", running: true },
   { id: "idle", title: "Stopped writer", running: false },
+  { id: "web", title: "Web helper", running: true, runtime: "grok_web_model" },
 ];
 const button = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -189,16 +300,88 @@ async function collaborate(state: Record<string, unknown>) {
 
 it("invites a member or Chet from the title bar", async () => {
   await collaborate({ invited: null });
+  api.fetchGroupTerminalStatus.mockClear();
   await act(async () => button("groupTerminal.invite").click());
-  expect(button("groupTerminal.chet")).toBeTruthy();
-  // A stopped member would be refused, so it is not offered.
-  expect(button("Stopped writer")).toBeUndefined();
+  // Opening the menu reads the status again, for Chet's current state.
+  expect(api.fetchGroupTerminalStatus).toHaveBeenCalledWith("g1");
+  expect(button("groupTerminal.chet").getAttribute("aria-disabled")).toBeNull();
+  // A stopped member is shown dimmed with the reason and does nothing; the terminal
+  // never takes a Web Model agent, so that one is not listed at all.
+  const stopped = button("Stopped writer");
+  expect(stopped.getAttribute("aria-disabled")).toBe("true");
+  expect(stopped.title).toBe("groupTerminal.memberUnavailable");
+  expect(button("Web helper")).toBeUndefined();
   expect(document.body.textContent).toContain("groupTerminal.inviteStoppedHint");
+  await act(async () => stopped.click());
+  expect(api.inviteToGroupTerminal).not.toHaveBeenCalled();
   await act(async () => button("Reviewer").click());
   expect(api.inviteToGroupTerminal).toHaveBeenCalledWith("g1", "gen-1", {
     kind: "member",
     actor_id: "peer",
   });
+});
+
+it("dims Chet when the status read says it cannot be invited", async () => {
+  await collaborate({ invited: null });
+  api.fetchGroupTerminalStatus.mockResolvedValueOnce({
+    ok: true,
+    result: { group_id: "g1", running: true, generation: "gen-1", chet_available: false },
+  });
+  await act(async () => button("groupTerminal.invite").click());
+  const chet = button("groupTerminal.chet");
+  expect(chet.getAttribute("aria-disabled")).toBe("true");
+  expect(chet.title).toBe("groupTerminal.collabChetUnavailable");
+  await act(async () => chet.click());
+  expect(api.inviteToGroupTerminal).not.toHaveBeenCalled();
+  // The usable choices come first.
+  const labels = [...document.querySelectorAll("[data-group-terminal-invite-menu] button")].map(
+    (item) => item.textContent,
+  );
+  expect(labels).toEqual(["Reviewer", "Stopped writer", "groupTerminal.chet"]);
+});
+
+it("offers Chet again when a later read fails or does not say", async () => {
+  await collaborate({ invited: null });
+  const chetDisabled = async () => {
+    await act(async () => button("groupTerminal.invite").click());
+    const state = button("groupTerminal.chet").getAttribute("aria-disabled");
+    await act(async () => button("groupTerminal.invite").click());
+    return state;
+  };
+  api.fetchGroupTerminalStatus.mockResolvedValueOnce({
+    ok: true,
+    result: { group_id: "g1", running: true, generation: "gen-1", chet_available: false },
+  });
+  expect(await chetDisabled()).toBe("true");
+  // A failed read leaves Chet unknown, so the daemon decides on invite.
+  api.fetchGroupTerminalStatus.mockResolvedValueOnce({
+    ok: false,
+    error: { code: "network", message: "offline" },
+  } as never);
+  expect(await chetDisabled()).toBeNull();
+  api.fetchGroupTerminalStatus.mockResolvedValueOnce({
+    ok: true,
+    result: { group_id: "g1", running: true, generation: "gen-1", chet_available: false },
+  });
+  expect(await chetDisabled()).toBe("true");
+  // So does a read that does not report it.
+  expect(await chetDisabled()).toBeNull();
+});
+
+it("points an invited member with no input yet to reloading its tools, not Chet", async () => {
+  await collaborate({ invited: { kind: "member", actor_id: "peer" }, recent_writes: [] });
+  const details = () =>
+    host.querySelector<HTMLButtonElement>("[data-group-terminal-invitee] button")!;
+  await act(async () => details().click());
+  const hint = document.querySelector("[data-group-terminal-reload-hint]")!;
+  expect(hint.textContent).toContain("groupTerminal.reloadToolsHint");
+  expect(hint.querySelector("a")?.getAttribute("href")).toContain(
+    "guide/local-sessions#upgrade-an-existing-integration",
+  );
+  await act(async () => details().click());
+  await collaborate({ invited: { kind: "chet" }, recent_writes: [] });
+  await act(async () => details().click());
+  expect(document.querySelector("[data-group-terminal-reload-hint]")).toBeNull();
 });
 
 it("shows who is invited, pauses its input and ends the collaboration", async () => {
@@ -232,9 +415,11 @@ it("invites someone else directly from the invitee's details", async () => {
   );
   const switchTo = document.querySelector("[data-group-terminal-switch]")!;
   expect(switchTo.textContent).toContain("groupTerminal.chet");
-  // The current invitee and stopped members are not offered.
+  // The current invitee is not offered; a stopped member is shown dimmed, with the same hint.
   expect(switchTo.textContent).not.toContain("Reviewer");
-  expect(switchTo.textContent).not.toContain("Stopped writer");
+  expect(button("Stopped writer").getAttribute("aria-disabled")).toBe("true");
+  expect(switchTo.textContent).toContain("groupTerminal.inviteStoppedHint");
+  expect(switchTo.textContent).not.toContain("Web helper");
   await act(async () => button("groupTerminal.chet").click());
   expect(api.inviteToGroupTerminal).toHaveBeenCalledWith("g1", "gen-1", { kind: "chet" });
 });

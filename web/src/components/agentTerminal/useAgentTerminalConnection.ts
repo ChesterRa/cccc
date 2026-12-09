@@ -207,6 +207,9 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     terminalAttachStartupRaceRef.current = false;
 
     let disposed = false;
+    // The socket closed for a reason worth retrying and has not come back yet, whether a
+    // retry is waiting or the retries ran out.
+    let resumable = false;
     let disposable: { dispose: () => void } | null = null;
     let resizeDisposable: { dispose: () => void } | null = null;
     // Absolute raw PTY offsets. A snapshot is committed only after xterm has
@@ -287,6 +290,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           setConnectionFailed(false);
           updateTerminalWritable(false);
           reconnectAttemptRef.current = 0;
+          resumable = false;
           terminalSignalBufferRef.current = "";
           // The first attach is rebuilt from either a negotiated snapshot or a
           // legacy raw replay. Tail-only reconnects keep the current viewport.
@@ -485,6 +489,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
             closeCode: event.code,
           });
 
+          resumable = shouldRetry;
           if (shouldRetry) {
             const startupRace = terminalAttachStartupRaceRef.current;
             const attempt = startupRace ? 0 : reconnectAttemptRef.current;
@@ -573,8 +578,30 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     setConnectionFailed(false);
     void connect();
 
+    // A phone back from its lock screen or a network that returns retries now, with a fresh
+    // budget, instead of waiting out the back-off or staying down after the last retry. It
+    // reconnects through connect(), so the delivered offset carries over and the screen and
+    // scroll position stay. A close not worth retrying, and a socket open or opening, are left.
+    const resume = () => {
+      if (disposed || document.visibilityState === "hidden" || !resumable) return;
+      const ws = wsRef.current;
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING))
+        return;
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
+      reconnectAttemptRef.current = 0;
+      setConnectionStatus("reconnecting");
+      void connect();
+    };
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
+
     return () => {
       disposed = true;
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
         reconnectTimeoutRef.current = null;
