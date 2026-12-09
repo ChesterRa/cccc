@@ -4,6 +4,7 @@ import {
   prepareCodexVoiceNotificationOutput,
   type CodexVoiceAnalystInfo,
   type CodexVoiceCallInfo,
+  type VoiceApplicationContext,
 } from "../../services/api";
 import type { CodexVoicePreferences } from "./codexVoicePreferences";
 import type { CodexVoiceSessionCallbacks } from "./codexVoiceTypes";
@@ -22,11 +23,13 @@ import {
   failure,
   failureCode,
   failureRecoveryOwners,
+  memberVoiceSpeechEvent,
   normalizedErrorCode,
   RealtimeTranscriptAccumulator,
   realtimeTranscriptUpdate,
   realtimeProviderError,
   shouldForwardProviderEvent,
+  type MemberVoiceSpeechEvent,
   type TranscriptFrame,
 } from "./codexVoiceProtocol";
 import { CodexVoiceProviderChannel } from "./codexVoiceProviderChannel";
@@ -44,11 +47,18 @@ export {
   shouldForwardProviderEvent,
 } from "./codexVoiceProtocol";
 export type { CodexVoicePhase, CodexVoiceSessionCallbacks } from "./codexVoiceTypes";
+export type { MemberVoiceSpeechEvent } from "./codexVoiceProtocol";
+
+type MemberVoiceTrial = {
+  applicationContext: VoiceApplicationContext;
+  onSpeech: (event: MemberVoiceSpeechEvent) => void;
+};
 
 export class CodexVoiceBrowserSession {
   private readonly audio: HTMLAudioElement;
   private readonly callbacks: CodexVoiceSessionCallbacks;
   private readonly preferences: CodexVoicePreferences;
+  private readonly memberTrial?: MemberVoiceTrial;
   private readonly clientSessionId = createClientSessionId();
   private stream: MediaStream | null = null;
   private peer: RTCPeerConnection | null = null;
@@ -65,10 +75,12 @@ export class CodexVoiceBrowserSession {
     audio: HTMLAudioElement;
     preferences: CodexVoicePreferences;
     callbacks: CodexVoiceSessionCallbacks;
+    memberTrial?: MemberVoiceTrial;
   }) {
     this.audio = args.audio;
     this.preferences = args.preferences;
     this.callbacks = args.callbacks;
+    this.memberTrial = args.memberTrial;
     const channelCallbacks: ConstructorParameters<typeof CodexVoiceProviderChannel> = [
       (data) => void this.handleProviderMessage(data),
       (code) => {
@@ -119,6 +131,9 @@ export class CodexVoiceBrowserSession {
   async start(): Promise<void> {
     this.callbacks.onPhase("preparing");
     try {
+      if (this.memberTrial && this.memberTrial.applicationContext.mode !== "persona") {
+        throw failure("invalid_server_event");
+      }
       if (!navigator.mediaDevices?.getUserMedia) {
         throw failure("microphone_unsupported");
       }
@@ -172,6 +187,7 @@ export class CodexVoiceBrowserSession {
         clientSessionId: this.clientSessionId,
         offerSdp,
         ...(this.preferences.provider ? { provider: this.preferences.provider } : {}),
+        ...(this.memberTrial ? { applicationContext: this.memberTrial.applicationContext } : {}),
         voice: this.preferences.voice,
         signal: requestAbort.signal,
       });
@@ -185,6 +201,7 @@ export class CodexVoiceBrowserSession {
         return;
       }
       this.call = response.result.call;
+      if (this.memberTrial && this.call.mode !== "persona") throw failure("invalid_server_event");
       this.transcripts.bindCall(this.call.generation, this.call.mode === "assistant");
       this.analyst = response.result.analyst;
       this.callbacks.onCall(this.call);
@@ -239,6 +256,32 @@ export class CodexVoiceBrowserSession {
 
   cancelInvestigation(): boolean {
     return this.sendServerMessage({ type: "cancel_current" });
+  }
+
+  readMemberTrialStatus(generation: string, text: string): boolean {
+    if (!this.memberTrialReady(generation) || !text.trim()) return false;
+    const { pending, queued } = this.providerChannel.receipt();
+    if (pending || queued) return false;
+    const command = {
+      type: "session.context.append",
+      channel: "speakable",
+      content: [{ type: "input_text", text: `CCCC status update\n${text.trim()}` }],
+    };
+    if (this.providerChannel instanceof GrokVoiceTransport)
+      return this.providerChannel.sendMemberTrialStatus(command);
+    this.providerChannel.send(command);
+    return true;
+  }
+
+  private memberTrialReady(generation: string): boolean {
+    return Boolean(
+      this.memberTrial &&
+      !this.stopping &&
+      this.call?.generation === generation &&
+      this.call.mode === "persona" &&
+      this.call.connected &&
+      this.providerChannel.readyState() === "open",
+    );
   }
 
   setMicrophoneMuted(muted: boolean): boolean {
@@ -310,6 +353,15 @@ export class CodexVoiceBrowserSession {
     switch (message.type) {
       case "ready": {
         const attachedCall = message.call as CodexVoiceCallInfo | undefined;
+        if (
+          this.memberTrial &&
+          (attachedCall?.mode !== "persona" ||
+            attachedCall.generation !== this.call?.generation ||
+            attachedCall.connected !== true)
+        ) {
+          void this.fail("invalid_server_event");
+          break;
+        }
         if (
           this.call &&
           attachedCall?.generation === this.call.generation &&
@@ -405,12 +457,15 @@ export class CodexVoiceBrowserSession {
     } catch {
       return;
     }
+    const provider = this.preferences.provider || "codex";
+    const delegation = shouldForwardProviderEvent(event, provider);
+    // Persona has no delegate to resolve Grok's pending-call gate.
+    if (this.memberTrial && delegation) return;
     if (this.providerChannel.observe(event)) {
       this.sendServerMessage({ type: "provider_receipt", ...this.providerChannel.receipt() });
     }
     if (this.stopping) return;
     this.transcripts.observeTurn(event);
-    const provider = this.preferences.provider || "codex";
     if (provider === "grok") {
       const value = asRecord(event);
       if (value?.type === "response.done") {
@@ -429,6 +484,11 @@ export class CodexVoiceBrowserSession {
         this.callbacks.onPhase("responding");
     }
     const transcript = realtimeTranscriptUpdate(event, provider);
+    const generation = this.call?.generation;
+    if (this.memberTrial && generation && this.memberTrialReady(generation)) {
+      const speech = memberVoiceSpeechEvent(event, provider, generation, transcript);
+      if (speech) this.memberTrial.onSpeech(speech);
+    }
     if (!transcript && provider === "codex") {
       const value = asRecord(event);
       const turn = asRecord(value?.turn);
@@ -454,7 +514,7 @@ export class CodexVoiceBrowserSession {
       }
     }
     this.sendTranscripts(this.transcripts.takeFinished());
-    if (shouldForwardProviderEvent(event, provider)) {
+    if (delegation) {
       const value = asRecord(event);
       const id = provider === "grok" ? value?.call_id : asRecord(value?.item)?.id;
       const key =

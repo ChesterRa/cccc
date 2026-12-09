@@ -24,6 +24,8 @@ mod analyst_terminal;
 mod chet_events;
 #[cfg(all(test, unix))]
 mod grok_tests;
+#[cfg(all(test, unix))]
+mod member_trial_browser_fixture;
 mod notifications;
 mod persistence;
 #[cfg(test)]

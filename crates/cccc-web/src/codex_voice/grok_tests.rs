@@ -440,6 +440,90 @@ for line in sys.stdin:
         .expect("Grok fixture");
     runtime.analyst.shutdown().await.expect("Grok fixture");
     socket.close(None).await.ok();
+
+    let mut persona = config;
+    persona.application_context = Some(
+        cccc_contracts::codex_voice::VoiceApplicationContext::new_with_mode(
+            "member-trial".into(),
+            "Wait for the user.".into(),
+            cccc_contracts::codex_voice::VoiceCallMode::Persona,
+        )
+        .expect("valid fixture context"),
+    );
+    let StartOutcome::Started(started) = state
+        .codex_voice
+        .start_with_realtime(&home, "grok-persona", "", persona)
+        .await
+        .expect("Grok Persona fixture")
+    else {
+        panic!("new Persona call")
+    };
+    let generation = started.session.info().generation;
+    assert!(started.session.analyst().is_none());
+    let connection = serde_json::to_value(
+        started
+            .provider_connection
+            .as_ref()
+            .expect("Grok Persona connection"),
+    )
+    .expect("serialized Persona connection");
+    assert_eq!(connection["session"]["tools"], json!([]));
+    assert_eq!(mint_count.load(Ordering::SeqCst), 2);
+
+    let mut request = format!("ws://{address}/api/v1/codex_voice/calls/{generation}/events")
+        .into_client_request()
+        .expect("Grok Persona request");
+    request.headers_mut().insert(
+        "Authorization",
+        format!("Bearer {}", owner.token)
+            .parse()
+            .expect("Grok Persona authorization"),
+    );
+    let (mut socket, _) = tokio_tungstenite::connect_async(request)
+        .await
+        .expect("Grok Persona control socket");
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let Some(Ok(Message::Text(text))) = socket.next().await else {
+            panic!("Persona ready frame")
+        };
+        let ready: Value = serde_json::from_str(&text).expect("Persona ready frame");
+        assert_eq!(ready["call"]["mode"], "persona");
+        assert_eq!(ready["call"]["generation"], generation);
+        let Some(Ok(Message::Text(text))) = socket.next().await else {
+            panic!("Persona opening frame")
+        };
+        let opening: Value = serde_json::from_str(&text).expect("Persona opening frame");
+        assert_eq!(opening["type"], "provider_command");
+        let Some(Ok(Message::Text(text))) = socket.next().await else {
+            panic!("initial Persona heartbeat")
+        };
+        let heartbeat: Value = serde_json::from_str(&text).expect("initial Persona heartbeat");
+        assert_eq!(heartbeat["type"], "heartbeat");
+        for payload in [
+            json!({"type":"provider_event","event":event}),
+            json!({"type":"heartbeat"}),
+        ] {
+            socket
+                .send(Message::Text(payload.to_string().into()))
+                .await
+                .expect("Persona control message");
+        }
+        let Some(Ok(Message::Text(text))) = socket.next().await else {
+            panic!("Persona control message was dropped")
+        };
+        let accepted: Value = serde_json::from_str(&text).expect("Persona heartbeat");
+        assert_eq!(accepted["type"], "heartbeat");
+    })
+    .await
+    .expect("Grok Persona ignores a valid delegation and stays attached");
+    assert!(state.codex_voice.current().await.analyst.is_none());
+    assert_eq!(mint_count.load(Ordering::SeqCst), 2);
+    state
+        .codex_voice
+        .stop(&generation)
+        .await
+        .expect("stop Persona fixture");
+    socket.close(None).await.ok();
     let _ = shutdown.send(());
     web.abort();
     provider.abort();

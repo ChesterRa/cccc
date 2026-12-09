@@ -78,6 +78,8 @@ function fixtureController(): CodexVoiceSessionController {
     toggleMicrophone: vi.fn(),
     resumeAudio: vi.fn(async () => undefined),
     startNewAnalyst: vi.fn(async () => true),
+    startMemberTrial: vi.fn(async () => undefined),
+    readMemberTrialStatus: vi.fn(() => false),
     clearError: vi.fn(),
   };
 }

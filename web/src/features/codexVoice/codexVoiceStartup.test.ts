@@ -26,12 +26,21 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function fixture(setSinkId = vi.fn(async () => {})) {
+function fixture(
+  setSinkId = vi.fn(async () => {}),
+  memberTrial?: ConstructorParameters<typeof CodexVoiceBrowserSession>[0]["memberTrial"],
+) {
   const track = { stop: vi.fn() };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   const getUserMedia = vi.fn(async () => stream);
   vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-  const wire = { close: vi.fn(), send: vi.fn(), readyState: "connecting", bufferedAmount: 0 };
+  const wire = {
+    close: vi.fn(),
+    send: vi.fn(),
+    onmessage: null as ((event: { data: string }) => void) | null,
+    readyState: "connecting",
+    bufferedAmount: 0,
+  };
   const peer = {
     addTrack: vi.fn(),
     createDataChannel: () => wire,
@@ -66,6 +75,7 @@ function fixture(setSinkId = vi.fn(async () => {})) {
     audio: audio as unknown as HTMLAudioElement,
     preferences: { voice: "cove", inputDeviceId: "", outputDeviceId: "" },
     callbacks,
+    memberTrial,
   });
   return { session, audio, callbacks, track, peer, wire, getUserMedia };
 }
@@ -142,6 +152,94 @@ describe("Voice startup cancellation", () => {
       }
     },
   );
+
+  it("reports intact user finals only to an attached member trial", async () => {
+    vi.stubGlobal("window", globalThis);
+    const socket = {
+      onmessage: null as ((event: { data: string }) => void) | null,
+      send: vi.fn(),
+      close: vi.fn(),
+      readyState: 1,
+    };
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        static OPEN = 1;
+        constructor() {
+          return socket;
+        }
+      },
+    );
+    const onSpeech = vi.fn();
+    const applicationContext = {
+      id: "member-trial-fixture",
+      mode: "persona" as const,
+      instructions: "Wait for the user.",
+    };
+    const f = fixture(undefined, { applicationContext, onSpeech });
+    const call = {
+      generation: "member-call",
+      connected: false,
+      mode: "persona",
+      analyst_generation: null,
+      voice: "cove",
+    };
+    mocks.start.mockResolvedValue({
+      ok: true,
+      result: { call, analyst: null, answer_sdp: "fixture-answer" },
+    });
+    const starting = f.session.start();
+    const emit = (event: unknown) => f.wire.onmessage?.({ data: JSON.stringify(event) });
+    try {
+      await vi.waitFor(() => expect(socket.onmessage).not.toBeNull());
+      expect(mocks.start).toHaveBeenCalledOnce();
+      expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ applicationContext }));
+      emit({ type: "turn.done", turn: { id: "early", role: "user", transcript: "too soon" } });
+      expect(onSpeech).not.toHaveBeenCalled();
+
+      f.wire.readyState = "open";
+      socket.onmessage?.({
+        data: JSON.stringify({ type: "ready", call: { ...call, connected: true } }),
+      });
+      await starting;
+      const longText = "字".repeat(2000);
+      emit({ type: "input_transcript.added", item: { text: "prefix before ID" } });
+      emit({ type: "turn.created", turn: { role: "user", id: "stable" } });
+      emit({ type: "turn.done", turn: { role: "user", id: "stable", transcript: longText } });
+      emit({ type: "turn.done", turn: { role: "user", transcript: "no ID" } });
+      emit({ type: "turn.done", turn: { role: "assistant", id: "answer", transcript: "ignore" } });
+      emit({
+        type: "turn.done",
+        turn: { role: "user", id: "oversize", transcript: "字".repeat(12_000) },
+      });
+      expect(onSpeech.mock.calls.map(([event]) => event)).toEqual([
+        { phase: "partial", generation: call.generation },
+        { phase: "started", generation: call.generation, turnId: "stable" },
+        { phase: "final", generation: call.generation, turnId: "stable", text: longText },
+        { phase: "final", generation: call.generation, text: "no ID" },
+        { phase: "final", generation: call.generation, turnId: "oversize", text: null },
+      ]);
+
+      expect(f.session.readMemberTrialStatus("old-call", "Submitted to Alpha.")).toBe(false);
+      expect(f.session.readMemberTrialStatus(call.generation, "Submitted to Alpha.")).toBe(true);
+      expect(f.session.readMemberTrialStatus(call.generation, "Submitted to Alpha.")).toBe(false);
+      await vi.waitFor(() => {
+        const commands = f.wire.send.mock.calls.map(([value]) => JSON.parse(value));
+        expect(commands).toContainEqual({
+          type: "session.context.append",
+          channel: "speakable",
+          content: [{ type: "input_text", text: "CCCC status update\nSubmitted to Alpha." }],
+        });
+      });
+
+      await f.session.stop();
+      emit({ type: "turn.done", turn: { id: "late", role: "user", transcript: "after stop" } });
+      expect(onSpeech).toHaveBeenCalledTimes(5);
+      expect(f.session.readMemberTrialStatus(call.generation, "late")).toBe(false);
+    } finally {
+      await f.session.stop();
+    }
+  });
 
   it.each([
     "codex_voice_setup_failed",

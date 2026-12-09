@@ -119,10 +119,19 @@ async fn persona_start_and_socket_ignore_analyst_and_notification_state() {
             .expect("persona fixture"),
         StartOutcome::Busy(_)
     ));
-    for event in [
-        json!({"type":"delegation.created"}),
-        json!({"type":"delegation.created","item":{"text":"private"}}),
-    ] {
+    let delegation = json!({
+        "type":"delegation.created",
+        "item":{
+            "type":"delegation","target":"client","id":"persona-probe",
+            "content":[{"type":"input_text","text":"Inspect the fixture"}],
+        },
+    });
+    assert!(
+        cccc_daemon::experimental_codex_voice::parse_provider_delegation(&delegation)
+            .expect("valid assistant delegation")
+            .is_some()
+    );
+    for event in [json!({"type":"delegation.created"}), delegation.clone()] {
         assert!(
             started
                 .session
@@ -298,8 +307,8 @@ async fn persona_start_and_socket_ignore_analyst_and_notification_state() {
         .expect("persona fixture");
     assert!(greeting.contains("whether to speak first or wait"));
     for event in [
-        json!({"type":"provider_event","event":{"type":"delegation.created"},
-            "context":{"messages":[{"role":"system","text":"ignored context"}],"by":"user"}}),
+        json!({"type":"provider_event","event":delegation,
+            "context":{"messages":[{"role":"user","text":"Inspect the fixture"}]}}),
         json!({"type":"notification_output_submitted","result_id":result_id}),
         json!({"type":"notification_output_not_submitted","result_ids":[result_id]}),
         json!({"type":"cancel_current"}),

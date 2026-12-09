@@ -13,6 +13,7 @@ import {
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { CodexVoiceBrowserSession, type CodexVoicePhase } from "./codexVoiceSession";
 import {
+  codexVoiceCallReadinessProblem,
   codexVoiceErrorText,
   codexVoiceReadinessProblem,
   codexVoiceWarningText,
@@ -25,6 +26,11 @@ import type { VoiceConversationTurn } from "./codexVoiceProtocol";
 import type { CodexVoiceOutputStatus } from "./codexVoiceProviderChannel";
 
 const ENGAGED_PHASES: CodexVoicePhase[] = ["preparing", "connecting", "stopping"];
+
+/** A member voice trial: Persona voice only, its speech reported to the trial panel. */
+export type MemberVoiceTrialStart = NonNullable<
+  ConstructorParameters<typeof CodexVoiceBrowserSession>[0]["memberTrial"]
+>;
 const NO_RECOVERY_OWNERS: ProcessRecoveryOwner[] = [];
 
 export function useCodexVoiceSessionController(enabled = true) {
@@ -181,87 +187,103 @@ export function useCodexVoiceSessionController(enabled = true) {
   useCodexVoiceWindowLifecycle({ refresh, mountedRef, refreshGenerationRef, sessionRef });
   useCodexVoicePolling({ enabled, analyst, owned, sessionRef, refresh });
 
-  const start = useCallback(async () => {
-    const audio = audioRef.current;
-    if (!audio || sessionRef.current) return;
-    if (call) {
-      setError(t("codexVoiceExistingCallStartBlocked"));
-      return;
-    }
-    const readinessProblem = codexVoiceReadinessProblem(t, readiness);
-    if (readinessProblem) {
-      setPhase("failed");
-      setError(readinessProblem);
-      return;
-    }
-
-    refreshGenerationRef.current += 1;
-    setChecking(false);
-    setError("");
-    setRefreshError("");
-    setConversation([]);
-    setNotificationPaused(false);
-    setMicrophoneMuted(false);
-    setPlaybackBlocked(false);
-    setOutputStatus({ queued: 0, blocked: null });
-
-    const session = new CodexVoiceBrowserSession({
-      audio,
-      preferences: { ...preferences, ...voiceAudioSnapshot() },
-      callbacks: {
-        onPhase: (next) => {
-          if (mountedRef.current) setPhase(next);
-        },
-        onCall: (next) => {
-          if (!mountedRef.current) return;
-          setCall(next);
-          if (!next) {
-            if (sessionRef.current === session) sessionRef.current = null;
-            setOwned(false);
-          }
-        },
-        onAnalyst: (next) => {
-          if (!mountedRef.current) return;
-          setAnalyst(next);
-        },
-        onUserTranscript: () => undefined,
-        onAssistantTranscript: () => undefined,
-        onConversation: (turns) => {
-          if (mountedRef.current) setConversation(turns);
-        },
-        onNotificationPaused: (paused) => {
-          if (mountedRef.current) setNotificationPaused(paused);
-        },
-        onAnalystProgress: () => undefined,
-        onAnalystResult: () => undefined,
-        onPlaybackBlocked: (blocked) => {
-          if (mountedRef.current) setPlaybackBlocked(blocked);
-        },
-        onOutputStatus: (status) => {
-          if (mountedRef.current) setOutputStatus(status);
-        },
-        onError: (code, providerCode, owners = NO_RECOVERY_OWNERS) => {
-          if (!mountedRef.current) return;
-          const text = owners.length
-            ? t("codexVoiceRecoveryRecordsPending")
-            : codexVoiceErrorText(t, code, providerCode);
-          setError(text);
-          setRecovery(owners.length ? { text, owners } : null);
-        },
-      },
-    });
-    sessionRef.current = session;
-    setOwned(true);
-    try {
-      await session.start();
-    } catch {
-      if (sessionRef.current === session) sessionRef.current = null;
-      if (mountedRef.current) {
-        setOwned(false);
-        void refresh();
+  const launch = useCallback(
+    async (memberTrial?: MemberVoiceTrialStart) => {
+      const audio = audioRef.current;
+      if (!audio || sessionRef.current) return;
+      if (call) {
+        setError(t("codexVoiceExistingCallStartBlocked"));
+        return;
       }
-    }
-  }, [call, preferences, readiness, refresh, t]);
+      // A trial call carries only voice: it needs the call channel, not Chet's runtime.
+      const readinessProblem = memberTrial
+        ? codexVoiceCallReadinessProblem(t, readiness)
+        : codexVoiceReadinessProblem(t, readiness);
+      if (readinessProblem) {
+        setPhase("failed");
+        setError(readinessProblem);
+        return;
+      }
+
+      refreshGenerationRef.current += 1;
+      setChecking(false);
+      setError("");
+      setRefreshError("");
+      setConversation([]);
+      setNotificationPaused(false);
+      setMicrophoneMuted(false);
+      setPlaybackBlocked(false);
+      setOutputStatus({ queued: 0, blocked: null });
+
+      const session = new CodexVoiceBrowserSession({
+        audio,
+        preferences: { ...preferences, ...voiceAudioSnapshot() },
+        ...(memberTrial ? { memberTrial } : {}),
+        callbacks: {
+          onPhase: (next) => {
+            if (mountedRef.current) setPhase(next);
+          },
+          onCall: (next) => {
+            if (!mountedRef.current) return;
+            setCall(next);
+            if (!next) {
+              if (sessionRef.current === session) sessionRef.current = null;
+              setOwned(false);
+            }
+          },
+          onAnalyst: (next) => {
+            if (!mountedRef.current) return;
+            setAnalyst(next);
+          },
+          onUserTranscript: () => undefined,
+          onAssistantTranscript: () => undefined,
+          onConversation: (turns) => {
+            if (mountedRef.current) setConversation(turns);
+          },
+          onNotificationPaused: (paused) => {
+            if (mountedRef.current) setNotificationPaused(paused);
+          },
+          onAnalystProgress: () => undefined,
+          onAnalystResult: () => undefined,
+          onPlaybackBlocked: (blocked) => {
+            if (mountedRef.current) setPlaybackBlocked(blocked);
+          },
+          onOutputStatus: (status) => {
+            if (mountedRef.current) setOutputStatus(status);
+          },
+          onError: (code, providerCode, owners = NO_RECOVERY_OWNERS) => {
+            if (!mountedRef.current) return;
+            const text = owners.length
+              ? t("codexVoiceRecoveryRecordsPending")
+              : codexVoiceErrorText(t, code, providerCode);
+            setError(text);
+            setRecovery(owners.length ? { text, owners } : null);
+          },
+        },
+      });
+      sessionRef.current = session;
+      setOwned(true);
+      try {
+        await session.start();
+      } catch {
+        if (sessionRef.current === session) sessionRef.current = null;
+        if (mountedRef.current) {
+          setOwned(false);
+          void refresh();
+        }
+      }
+    },
+    [call, preferences, readiness, refresh, t],
+  );
+
+  const start = useCallback(() => launch(), [launch]);
+  const startMemberTrial = useCallback((trial: MemberVoiceTrialStart) => launch(trial), [launch]);
+  const callGeneration = call?.generation ?? null;
+  const readMemberTrialStatus = useCallback(
+    (text: string) =>
+      !!callGeneration && !!sessionRef.current?.readMemberTrialStatus(callGeneration, text),
+    [callGeneration],
+  );
 
   const disconnect = useCallback(async () => {
     refreshGenerationRef.current += 1;
@@ -371,6 +393,8 @@ export function useCodexVoiceSessionController(enabled = true) {
       refresh,
       readiness,
       start,
+      startMemberTrial,
+      readMemberTrialStatus,
       disconnect,
       cancelInvestigation,
       toggleMicrophone,
@@ -403,6 +427,8 @@ export function useCodexVoiceSessionController(enabled = true) {
       readiness,
       resumeAudio,
       start,
+      startMemberTrial,
+      readMemberTrialStatus,
       startNewAnalyst,
       supportedVoices,
       toggleMicrophone,
