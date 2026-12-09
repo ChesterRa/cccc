@@ -571,7 +571,11 @@ const VirtualMessageListInner = function VirtualMessageListInner({
 
   // The viewport and the content both affect how far the reader can scroll.
   const [shortForHistory, setShortForHistory] = useState(false);
-  const previousScrollLayout = useRef<{ height: number; bottomInset: number } | null>(null);
+  const previousScrollLayout = useRef<{
+    height: number;
+    bottomInset: number;
+    hidden?: boolean;
+  } | null>(null);
   const followResizedLayout = useEffectEvent(() => {
     if (!contextWindow && didInitialScrollRef.current && followModeRef.current === "follow") {
       scheduleForceStickToBottom();
@@ -584,12 +588,19 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       const height = el.clientHeight;
       if (height > 0) {
         // Viewport height and the dock's measured tail room can change the end
-        // of the list without any change to the messages.
+        // of the list without any change to the messages. So can a list shown
+        // again after another view or a zoom hid it: messages that arrived
+        // meanwhile could not be followed while it had no height.
         const previous = previousScrollLayout.current;
-        if (previous && (previous.height !== height || previous.bottomInset !== bottomInset)) {
+        if (
+          previous &&
+          (previous.hidden || previous.height !== height || previous.bottomInset !== bottomInset)
+        ) {
           followResizedLayout();
         }
         previousScrollLayout.current = { height, bottomInset };
+      } else if (previousScrollLayout.current) {
+        previousScrollLayout.current = { ...previousScrollLayout.current, hidden: true };
       }
       setShortForHistory(height > 0 && el.scrollHeight - height <= HISTORY_TOP_REARM_PX);
     };

@@ -54,7 +54,7 @@ import {
   TerminalIcon,
   PlusIcon,
 } from "./Icons";
-import { ActorQuickControls } from "./agentTerminal/ActorQuickControls";
+import { ActorPaneSizeButton, ActorQuickControls } from "./agentTerminal/ActorQuickControls";
 import { SessionReplacedMark } from "./agentTerminal/SessionReplacedMark";
 import { ScrollFade } from "./ScrollFade";
 import { Button } from "./ui/button";
@@ -112,8 +112,10 @@ interface AgentTabProps {
   termEpoch?: number;
   agentState: AgentState | null;
   isVisible: boolean;
-  compact?: boolean;
-  onExpand?: () => void;
+  density?: "compact" | "full";
+  onMaximize?: () => void;
+  onRestoreLayout?: () => void;
+  restoreLayout?: 2 | 4;
   navigation?: ReactNode;
   onPage?: (direction: -1 | 1) => void;
   readOnly?: boolean;
@@ -138,8 +140,10 @@ export function AgentTab({
   termEpoch = 0,
   agentState,
   isVisible,
-  compact = false,
-  onExpand,
+  density = "full",
+  onMaximize,
+  onRestoreLayout,
+  restoreLayout,
   navigation,
   onPage,
   readOnly,
@@ -157,6 +161,7 @@ export function AgentTab({
   onStatusChange,
 }: AgentTabProps) {
   const { t, i18n } = useTranslation("actors");
+  const compact = density === "compact";
   // Derived state (must be defined before refs that use them)
   const { isRunning, workingState } = useActorDisplayState({
     groupId,
@@ -779,24 +784,24 @@ export function AgentTab({
     };
   }, [activated, actor.id, fitTerminalToContainer, groupId, isHeadless, isRunning, isVisible]);
 
-  // UX: when the user switches to an agent tab (ops mode), focus the terminal automatically.
-  // This avoids "typing into nowhere" if the chat composer was previously focused.
+  // A jump can focus the pane before its PTY is ready. Hand focus to the PTY
+  // once it connects only if that pane still has focus.
   useEffect(() => {
-    if (!canControl || compact) return;
+    if (!canControl) return;
     if (!isVisible) return;
     if (!terminalReady || !terminalWritable) return;
     if (isSmallScreen) return;
     const term = terminalRef.current;
     if (!term) return;
-    const t = setTimeout(() => {
+    const pane = termRef.current?.closest("[data-runtime-actor-id]");
+    if (pane && document.activeElement === pane) {
       try {
         term.focus();
       } catch {
         // ignore
       }
-    }, 0);
-    return () => clearTimeout(t);
-  }, [canControl, compact, isVisible, isSmallScreen, terminalReady, terminalWritable]);
+    }
+  }, [canControl, isVisible, isSmallScreen, terminalReady, terminalWritable]);
 
   const stateHeadline =
     String(agentState?.hot?.focus || agentState?.hot?.next_action || "").trim() ||
@@ -807,7 +812,10 @@ export function AgentTab({
     : 0;
   const stateNext = String(agentState?.hot?.next_action || "").trim();
   const actorGroupRole = normalizeActorGroupRole(actor.role);
-  const titlePaging = useTerminalTitlePaging(isVisible && compact ? onPage : undefined);
+  const pageFromTitle = isVisible ? onPage : undefined;
+  const titlePaging = useTerminalTitlePaging(pageFromTitle);
+  const titleTouchAction = pageFromTitle ? { touchAction: "pan-y pinch-zoom" } : undefined;
+  const actorTitle = actor.title || actor.id;
 
   const compactStatusText =
     actor.runtime_confirmation_required || startupWaiting || isNativeSession || isEventActor
@@ -842,7 +850,7 @@ export function AgentTab({
         <div
           {...titlePaging}
           data-terminal-title-bar
-          style={onPage ? { touchAction: "pan-y pinch-zoom" } : undefined}
+          style={titleTouchAction}
           className={classNames(
             "flex min-h-9 shrink-0 items-center border-b border-[var(--glass-border-subtle)] px-2 text-xs group-focus-within/runtime-pane:bg-[var(--glass-tab-bg-active)] [@media(pointer:coarse)]:min-h-11",
             navigation
@@ -884,7 +892,7 @@ export function AgentTab({
               className="min-w-0 flex-1 truncate font-semibold"
               title={compactIdentityTitle}
             >
-              {actor.title || actor.id}
+              {actorTitle}
             </span>
             {compactStatusText ? (
               <span
@@ -899,7 +907,7 @@ export function AgentTab({
           {navigation}
           <ActorQuickControls
             key={String(isVisible)}
-            actorTitle={actor.title || actor.id}
+            actorTitle={actorTitle}
             running={lifecycleActive}
             busy={isBusy}
             readOnly={!canControl}
@@ -922,17 +930,19 @@ export function AgentTab({
             onEdit={onEdit}
             onInbox={onInbox}
             onRemove={onRemove}
-            onExpand={onExpand}
+            onMaximize={onMaximize}
+            onRestoreLayout={onRestoreLayout}
+            restoreLayout={restoreLayout}
           />
         </div>
       ) : null}
       {/* Agent Header */}
       <div
+        {...titlePaging}
+        style={titleTouchAction}
         data-terminal-expanded-header
         className={classNames(
-          compact
-            ? "hidden"
-            : "border-b py-2 pl-4 pr-[calc(44px+1.25rem)] sm:pl-5 sm:pr-[calc(44px+1.5rem)]",
+          compact ? "hidden" : "border-b px-4 py-2 sm:px-5",
           isDark
             ? "border-white/8 bg-[linear-gradient(180deg,rgba(255,255,255,0.025),rgba(255,255,255,0.01))]"
             : "border-black/6 bg-[linear-gradient(180deg,rgba(255,255,255,0.96),rgba(248,250,252,0.88))]",
@@ -959,9 +969,9 @@ export function AgentTab({
                   <span
                     id={compact ? undefined : `runtime-inspector-${groupId}-${actor.id}`}
                     className="min-w-0 truncate font-semibold text-[var(--color-text-primary)]"
-                    title={actor.title || actor.id}
+                    title={actorTitle}
                   >
-                    {actor.title || actor.id}
+                    {actorTitle}
                   </span>
                   <span className={ACTOR_GROUP_ROLE_BADGE_CLASS} data-role-badge>
                     {actorGroupRole === "foreman"
@@ -1083,6 +1093,17 @@ export function AgentTab({
               )}
             </div>
           </div>
+          {!compact && (navigation || onMaximize || onRestoreLayout) ? (
+            <div className="flex shrink-0 items-center gap-2">
+              {navigation}
+              <ActorPaneSizeButton
+                actorTitle={actorTitle}
+                onMaximize={onMaximize}
+                onRestoreLayout={onRestoreLayout}
+                restoreLayout={restoreLayout}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -1127,8 +1148,7 @@ export function AgentTab({
                   isRunning={isRunning}
                   isVisible={isVisible && !settingsOpen}
                   readOnly={readOnly}
-                  compact={compact}
-                  onExpand={onExpand}
+                  compact={compact && Boolean(onMaximize)}
                   onSettings={() => openActorEditor(actor, "chatgpt")}
                   canAccessConnection={canAccessGlobalSettings}
                   onStateChange={receiveEventState}
@@ -1150,7 +1170,6 @@ export function AgentTab({
                   actorId={actor.id}
                   isVisible={isVisible && !settingsOpen}
                   compact={compact}
-                  onExpand={onExpand}
                   readOnly={readOnly}
                   onStateChange={receiveEventState}
                   canAccessConnection={canAccessGlobalSettings}

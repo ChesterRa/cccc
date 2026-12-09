@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ClipboardIcon,
-  CopyIcon,
-  ExpandIcon,
-  StopIcon,
-  TerminalIcon,
-} from "../../components/Icons";
+import { ClipboardIcon, CopyIcon, CloseIcon, StopIcon, TerminalIcon } from "../../components/Icons";
+import { ActorPaneSizeButton } from "../../components/agentTerminal/ActorQuickControls";
 import { Button } from "../../components/ui/button";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { getGroupTerminalWebSocketUrl } from "../../services/api/groupTerminal";
@@ -32,9 +27,11 @@ type Props = {
   groupId: string;
   titleId: string;
   isVisible: boolean;
-  /** In the terminal grid, beside the members' panes; otherwise expanded. */
-  compact: boolean;
-  onExpand: () => void;
+  density: "compact" | "full";
+  onMaximize?: () => void;
+  onRestoreLayout?: () => void;
+  restoreLayout?: 2 | 4;
+  onDismissPane?: () => void;
   navigation?: ReactNode;
   /** The Group's members the user can invite into the terminal. */
   members?: GroupTerminalMember[];
@@ -76,12 +73,16 @@ export function GroupTerminalPane({
   groupId,
   titleId,
   isVisible,
-  compact,
-  onExpand,
+  density,
+  onMaximize,
+  onRestoreLayout,
+  restoreLayout,
+  onDismissPane,
   navigation,
   members = NO_MEMBERS,
 }: Props) {
   const { t } = useTranslation("chat");
+  const compact = density === "compact";
   const entry = useGroupTerminal(groupId);
   const refresh = useGroupTerminalStore((state) => state.refresh);
   const start = useGroupTerminalStore((state) => state.start);
@@ -293,7 +294,7 @@ export function GroupTerminalPane({
       className={
         compact
           ? "flex min-h-9 shrink-0 items-center gap-2 border-b border-[var(--glass-border-subtle)] px-2 text-xs group-focus-within/runtime-pane:bg-[var(--glass-tab-bg-active)] [@media(pointer:coarse)]:min-h-11"
-          : "flex shrink-0 items-center gap-3 border-b border-[var(--glass-border-subtle)] py-2 pl-4 pr-[calc(44px+1.25rem)] sm:pl-5 sm:pr-[calc(44px+1.5rem)]"
+          : "flex shrink-0 items-center gap-3 border-b border-[var(--glass-border-subtle)] px-4 py-2 sm:px-5"
       }
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -361,18 +362,26 @@ export function GroupTerminalPane({
             <StopIcon size={13} />
           </button>
         ) : null}
-        {compact ? (
+        {!running && onDismissPane ? (
           <button
             type="button"
             className={headerButton}
             data-lcd-key
-            onClick={onExpand}
-            title={t("groupTerminal.maximize")}
-            aria-label={t("groupTerminal.maximize")}
+            disabled={pending !== null}
+            onClick={onDismissPane}
+            title={t("groupTerminal.hidePane")}
+            aria-label={t("groupTerminal.hidePane")}
           >
-            <ExpandIcon size={14} strokeWidth={2} absoluteStrokeWidth={false} />
+            <CloseIcon size={14} />
           </button>
         ) : null}
+        <ActorPaneSizeButton
+          actorTitle={t("groupTerminal.title")}
+          onMaximize={onMaximize}
+          onRestoreLayout={onRestoreLayout}
+          restoreLayout={restoreLayout}
+          className={headerButton}
+        />
       </div>
     </div>
   );

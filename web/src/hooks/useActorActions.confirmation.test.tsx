@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import * as api from "../services/api";
 import { useGroupStore, useUIStore } from "../stores";
+import { finishWorkspaceNavigation, useWorkspaceNavigation } from "../stores/workspaceNavigation";
 import { useActorActions } from "./useActorActions";
 import { i18nReady } from "../i18n";
 import type { Actor } from "../types";
@@ -21,7 +22,13 @@ beforeEach(async () => {
   originalGroup = useGroupStore.getState();
   originalUI = useUIStore.getState();
   useGroupStore.setState({ selectedGroupId: "g", actors: [actor], groups: [{ group_id: "g" }] });
-  useUIStore.setState({ activeTab: "chat", actorBusy: {}, chatSessions: {}, notice: null });
+  useUIStore.setState({
+    terminalReveal: null,
+    terminalRevealNonce: 0,
+    actorBusy: {},
+    chatSessions: {},
+    notice: null,
+  });
   vi.spyOn(api, "fetchActors").mockResolvedValue({ ok: true, result: { actors: [actor] } });
   vi.spyOn(api, "fetchGroups").mockResolvedValue({
     ok: true,
@@ -68,7 +75,8 @@ it.each(["start", "restart"] as const)(
       action === "start" ? actions.toggleActorEnabled(actor) : actions.relaunchActor(actor),
     );
     // The terminal's own notice says what to do; no pop-up repeats it.
-    expect(useUIStore.getState().activeTab).toBe(actor.id);
+    expect(useUIStore.getState().terminalReveal).toMatchObject({ groupId: "g", actorId: actor.id });
+    expect(useUIStore.getState().chatSessions.g.workView).toBe("terminals");
     expect(useUIStore.getState().notice).toBeNull();
     expect(useUIStore.getState().actorBusy).toEqual({});
     expect(useGroupStore.getState().actors[0].runtime_state_source).toBe("terminal");
@@ -81,13 +89,13 @@ it("recognizes the refreshed Actor flag when the action response omits it", asyn
     result: { actors: [{ ...actor, running: true, runtime_confirmation_required: true }] },
   });
   await act(async () => actions.toggleActorEnabled(actor));
-  expect(useUIStore.getState().activeTab).toBe(actor.id);
+  expect(useUIStore.getState().terminalReveal?.actorId).toBe(actor.id);
   expect(useUIStore.getState().notice).toBeNull();
 });
 
 it("keeps ordinary success and errors on their existing paths", async () => {
   await act(async () => actions.toggleActorEnabled(actor));
-  expect(useUIStore.getState().activeTab).toBe("chat");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
   expect(useUIStore.getState().notice).toBeNull();
   vi.mocked(api.startActor).mockResolvedValue({
     ok: false,
@@ -99,27 +107,27 @@ it("keeps ordinary success and errors on their existing paths", async () => {
   expect(useUIStore.getState().actorBusy).toEqual({});
 });
 
-it("offers the terminal when the user moved to another tab, and withdraws it once answered", async () => {
+it("offers the terminal after the user opens another pane, and withdraws it once answered", async () => {
   vi.mocked(api.fetchActors).mockResolvedValue({
     ok: true,
     result: { actors: [{ ...actor, running: true, runtime_confirmation_required: true }] },
   });
   vi.mocked(api.startActor).mockImplementation(async () => {
-    useUIStore.getState().setActiveTab("settings");
+    useUIStore.getState().revealTerminal("g", "another-actor");
     return { ok: true, result: { runtime_confirmation_required: true } };
   });
   await act(async () => actions.toggleActorEnabled(actor));
-  expect(useUIStore.getState().activeTab).toBe("settings");
+  expect(useUIStore.getState().terminalReveal?.actorId).toBe("another-actor");
   const notice = useUIStore.getState().notice!;
   expect(notice.message).toBe("Claude is waiting for your confirmation in its terminal.");
   expect(notice.actionLabel).toBe("Open confirmation terminal");
   // As the pop-up does: run the action, then close.
   await act(async () => notice.onAction!());
   useUIStore.getState().dismissNotice();
-  expect(useUIStore.getState().activeTab).toBe(actor.id);
+  expect(useUIStore.getState().terminalReveal?.actorId).toBe(actor.id);
 
   // Answered in the terminal, the Actor no longer waits and the offer goes with it.
-  useUIStore.getState().setActiveTab("chat");
+  useUIStore.getState().setGroupWorkView("g", "messages");
   await act(async () => actions.toggleActorEnabled(actor));
   const again = useUIStore.getState().notice!;
   expect(again).not.toBe(notice);
@@ -139,10 +147,69 @@ it("only names the Group and Actor when the user has moved to another Group", as
   });
   await act(async () => actions.toggleActorEnabled(actor));
   expect(useGroupStore.getState().selectedGroupId).toBe("other");
-  expect(useUIStore.getState().activeTab).toBe("chat");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
   const notice = useUIStore.getState().notice!;
   expect(notice.message).toBe("g / claude is waiting for your confirmation in its terminal.");
   expect(notice.onAction).toBeUndefined();
+});
+
+it.each(["view", "page", "pane"] as const)(
+  "offers the confirmation terminal after the user switches %s",
+  async (change) => {
+    if (change !== "view") useUIStore.getState().setGroupWorkView("g", "terminals");
+    vi.mocked(api.startActor).mockImplementation(async () => {
+      const ui = useUIStore.getState();
+      if (change === "view") ui.setGroupWorkView("g", "terminals");
+      if (change === "page") ui.setGroupTerminalPage("g", 1);
+      if (change === "pane") {
+        ui.revealTerminal("g", "another-actor");
+        ui.clearTerminalReveal(useUIStore.getState().terminalRevealNonce);
+      }
+      return { ok: true, result: { runtime_confirmation_required: true } };
+    });
+    await act(async () => actions.toggleActorEnabled(actor));
+    const ui = useUIStore.getState();
+    expect(ui.terminalReveal).toBeNull();
+    expect(ui.chatSessions.g.workView).toBe("terminals");
+    expect(ui.chatSessions.g.terminalPage).toBe(change === "page" ? 1 : 0);
+    expect(ui.notice?.actionLabel).toBe("Open confirmation terminal");
+    await act(async () => ui.notice!.onAction!());
+    expect(useUIStore.getState().terminalReveal?.actorId).toBe(actor.id);
+  },
+);
+
+it("offers the terminal instead of opening it if the user moves while navigation waits", async () => {
+  const originalNavigation = useWorkspaceNavigation.getState();
+  useWorkspaceNavigation.setState({ owners: new Set([Symbol("fixture edit")]), pending: null });
+  vi.mocked(api.startActor).mockResolvedValue({
+    ok: true,
+    result: { runtime_confirmation_required: true },
+  });
+  try {
+    await act(async () => actions.toggleActorEnabled(actor));
+    expect(useWorkspaceNavigation.getState().pending).not.toBeNull();
+    await act(async () => {
+      useUIStore.getState().setGroupWorkView("g", "terminals");
+      finishWorkspaceNavigation(true);
+    });
+    expect(useUIStore.getState().terminalReveal).toBeNull();
+    expect(useUIStore.getState().notice?.onAction).toBeTypeOf("function");
+  } finally {
+    useWorkspaceNavigation.setState(originalNavigation, true);
+  }
+});
+
+it("leaves the mobile files view on screen when confirmation arrives late", async () => {
+  useUIStore.setState({ isSmallScreen: true });
+  vi.mocked(api.startActor).mockImplementation(async () => {
+    useUIStore.getState().setChatMobileSurface("g", "files");
+    return { ok: true, result: { runtime_confirmation_required: true } };
+  });
+  await act(async () => actions.toggleActorEnabled(actor));
+  const ui = useUIStore.getState();
+  expect(ui.chatSessions.g.mobileSurface).toBe("files");
+  expect(ui.terminalReveal).toBeNull();
+  expect(ui.notice?.actionLabel).toBe("Open confirmation terminal");
 });
 
 it.each(["start", "restart"] as const)(
@@ -160,7 +227,7 @@ it.each(["start", "restart"] as const)(
       action === "start" ? actions.toggleActorEnabled(actor) : actions.relaunchActor(actor),
     );
     expect(useUIStore.getState().errorMsg).toBe("rollback_failed: Fixture persistence failure");
-    expect(useUIStore.getState().activeTab).toBe(actor.id);
+    expect(useUIStore.getState().terminalReveal?.actorId).toBe(actor.id);
     expect(useGroupStore.getState().actors[0].runtime_confirmation_required).toBe(true);
     expect(useUIStore.getState().actorBusy).toEqual({});
   },

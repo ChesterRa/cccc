@@ -25,7 +25,6 @@ type Props = {
   setup?: boolean;
   targetDirty?: boolean;
   targetEditor?: (state: GrokActorState | null, locked: boolean) => ReactNode;
-  onExpand?: () => void;
   onSettings?: () => void;
   onOpenSharedSettings?: () => void;
   onStateChange?: (state: GrokActorState | null) => void;
@@ -53,7 +52,6 @@ function Panel({
   setup = false,
   targetDirty = false,
   targetEditor,
-  onExpand,
   onSettings,
   onOpenSharedSettings,
   onStateChange,
@@ -319,11 +317,6 @@ function Panel({
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          {compact && onExpand && (
-            <Button variant="outline" onClick={onExpand}>
-              {t("dotsActor.openDetails")}
-            </Button>
-          )}
           {!setup &&
             !readOnly &&
             onSettings &&

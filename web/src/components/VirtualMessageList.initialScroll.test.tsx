@@ -75,10 +75,28 @@ vi.mock("./virtualMessageList/useReplyTargetNavigation", () => ({
   }),
 }));
 
+// Observers are kept so a test can report the viewport resized; nothing reports on its own.
+const observers: Array<{ callback: ResizeObserverCallback; targets: Element[] }> = [];
 class FakeResizeObserver {
-  observe() {}
-  disconnect() {}
+  private readonly record: { callback: ResizeObserverCallback; targets: Element[] };
+  constructor(callback: ResizeObserverCallback) {
+    this.record = { callback, targets: [] };
+    observers.push(this.record);
+  }
+  observe(target: Element) {
+    this.record.targets.push(target);
+  }
+  disconnect() {
+    this.record.targets.length = 0;
+  }
 }
+/** Reports a size change to the observers watching the scroller itself. */
+function resizeViewport(scroller: Element) {
+  for (const observer of observers) {
+    if (observer.targets.includes(scroller)) observer.callback([], {} as ResizeObserver);
+  }
+}
+let viewportHeight = 400;
 let host: HTMLDivElement;
 let root: Root;
 const frames = new Map<number, FrameRequestCallback>();
@@ -103,7 +121,10 @@ beforeEach(() => {
   });
   // A list taller than its view, read at the top: away from the bottom.
   const scroll = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(1000);
-  const client = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  viewportHeight = 400;
+  const client = vi
+    .spyOn(HTMLElement.prototype, "clientHeight", "get")
+    .mockImplementation(() => viewportHeight);
   restores.push(...[request, cancel, scroll, client].map((spy) => () => spy.mockRestore()));
   host = document.createElement("div");
   document.body.append(host);
@@ -113,6 +134,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   frames.clear();
+  observers.length = 0;
   virtualizerCalls.length = 0;
   for (const restore of restores.splice(0)) restore();
   vi.unstubAllGlobals();
@@ -189,6 +211,38 @@ it.each([false, true])(
       flushFrames();
     });
     expect(scrollToBottom).toHaveBeenCalledTimes(returned ? 1 : 0);
+  },
+);
+
+it.each([true, false])(
+  "follows messages that came while the list was hidden only for a reader at the latest (following=%s)",
+  async (following) => {
+    const values = { ...props(), initialScrollAnchorId: undefined, showScrollButton: !following };
+    await act(async () => root.render(<VirtualMessageList {...values} />));
+    const log = host.querySelector<HTMLElement>('[role="log"]')!;
+    await act(async () => {
+      flushFrames();
+      flushFrames();
+    });
+    if (!following) {
+      await act(async () => {
+        log.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -20 }));
+        log.scrollTop = 300;
+        log.dispatchEvent(new Event("scroll"));
+        flushFrames();
+      });
+    }
+    scrollToBottom.mockClear();
+    // Another view or a zoom hides the list; it comes back at the same size.
+    viewportHeight = 0;
+    await act(async () => resizeViewport(log));
+    viewportHeight = 400;
+    await act(async () => {
+      resizeViewport(log);
+      flushFrames();
+      flushFrames();
+    });
+    expect(scrollToBottom).toHaveBeenCalledTimes(following ? 1 : 0);
   },
 );
 

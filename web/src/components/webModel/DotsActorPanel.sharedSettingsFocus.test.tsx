@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { useModalStore } from "../../stores/useModalStore";
 import { useModalA11y } from "../../hooks/useModalA11y";
-import { RuntimeInspectorModal } from "../modals/RuntimeInspectorModal";
 import { ModalFrame } from "../modals/ModalFrame";
 
 const mocks = vi.hoisted(() => ({ update: vi.fn(), t: (key: string) => key }));
@@ -60,13 +59,8 @@ function Fixture() {
       <button id="inspect-dot" onClick={() => setOpen(true)}>
         Inspect Dot
       </button>
-      <RuntimeInspectorModal
-        isOpen={open}
-        isDark={false}
-        onClose={() => setOpen(false)}
-        titleId="dot-title"
-        closeAriaLabel="Restore workspace"
-      >
+      {/* A zoomed pane sits in the work area like any other pane. */}
+      <div hidden={!open} data-zoomed-dot>
         <span id="dot-title">Dot</span>
         <DotsActorPanel
           groupId="g_fixture"
@@ -82,7 +76,7 @@ function Fixture() {
               })
           }
         />
-      </RuntimeInspectorModal>
+      </div>
       {settingsOpen ? <SharedSettings /> : null}
     </>
   );
@@ -103,7 +97,7 @@ afterEach(async () => {
   host.remove();
   vi.useRealTimers();
 });
-it("keeps Settings keyboard focus and Escape above the runtime inspector, then returns to the shared-setup trigger", async () => {
+it("keeps Settings keyboard focus and Escape above a zoomed Dots pane, then returns to the shared-setup trigger", async () => {
   await act(async () => root.render(<Fixture />));
   const inspect = host.querySelector<HTMLButtonElement>("#inspect-dot")!;
   inspect.focus();
@@ -132,11 +126,7 @@ it("keeps Settings keyboard focus and Escape above the runtime inspector, then r
   );
   await act(async () => vi.advanceTimersByTimeAsync(20));
   expect(useModalStore.getState().modals.settings).toBe(false);
-  expect(host.querySelector('[aria-labelledby="dot-title"]')).not.toBeNull();
+  expect(host.querySelector<HTMLElement>("[data-zoomed-dot]")!.hidden).toBe(false);
   expect(document.activeElement).toBe(shared);
   expect(mocks.update).not.toHaveBeenCalled();
-  await act(async () =>
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })),
-  );
-  expect(document.activeElement).toBe(inspect);
 });

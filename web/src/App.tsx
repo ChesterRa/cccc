@@ -59,10 +59,6 @@ import { ConnectRemotePanel } from "./features/connect/ConnectRemotePanel";
 import { PendingReplyProvider } from "./features/pendingReplies/PendingReplyProvider";
 import { usePageSoundController } from "./features/pageSound/controller";
 import { useComposerDraftKeep } from "./hooks/useComposerDraftKeep";
-import {
-  GROUP_TERMINAL_TAB,
-  useGroupTerminalAvailable,
-} from "./features/groupTerminal/groupTerminalAccess";
 import { usePendingGroupTerminal } from "./features/groupTerminal/usePendingGroupTerminal";
 
 // Body already reserves the top safe area. Keep this flow box inside the
@@ -273,14 +269,6 @@ export default function App({
     setChatUnreadCount,
   });
 
-  const groupTerminalAvailable = useGroupTerminalAvailable();
-  useEffect(() => {
-    if (activeTab === "chat") return;
-    if (activeTab === GROUP_TERMINAL_TAB && groupTerminalAvailable) return;
-    if (visibleRuntimeActors.some((actor) => String(actor.id || "") === activeTab)) return;
-    setActiveTab("chat");
-  }, [activeTab, groupTerminalAvailable, setActiveTab, visibleRuntimeActors]);
-
   useEffect(() => {
     const gid = String(selectedGroupId || "").trim();
     if (!gid) {
@@ -486,8 +474,8 @@ export default function App({
     cleanupSSE,
   });
 
-  // The Group change resets the active tab. Wait for that Group's member list
-  // before opening a member, since IDs can repeat in different Groups.
+  // Wait for that Group's member list before locating a member, since IDs can
+  // repeat in different Groups.
   useEffect(() => {
     if (!pendingMember) return;
     const inTargetGroup = navigationGroupId === pendingMember.groupId;
@@ -498,9 +486,7 @@ export default function App({
       !selectedGroupActorStatusProvisional &&
       visibleRuntimeActors.some((actor) => actor.id === pendingMember.actorId)
     ) {
-      const ui = useUIStore.getState();
-      ui.setChatMobileSurface(pendingMember.groupId, "messages");
-      ui.setActiveTab(pendingMember.actorId);
+      useUIStore.getState().revealTerminal(pendingMember.groupId, pendingMember.actorId);
     }
   }, [
     navigationGroupId,
@@ -509,7 +495,7 @@ export default function App({
     selectedGroupActorsHydrating,
     visibleRuntimeActors,
   ]);
-  // A command brought from Chet's panel opens its Group's terminal, after the reset above.
+  // A command brought from Chet's panel opens its Group's terminal once that Group is visible.
   const openGroupTerminal = usePendingGroupTerminal(navigationGroupId, showLocalGroup);
 
   const voiceAllowed = !webReadOnly && canManageGroups && !connectEmbedded;
@@ -628,7 +614,6 @@ export default function App({
           recipientActors={recipientActors}
           recipientActorsBusy={recipientActorsBusy}
           destGroupScopeLabel={destGroupScopeLabel}
-          activeTab={activeTab}
           busy={busy}
           isTransitioning={isTransitioning}
           sidebarOpen={sidebarOpen}
@@ -705,7 +690,6 @@ export default function App({
           accountLabel={connectEmbedded ? embeddedAccountLabel : connect.accountLabel}
           onOpenAccount={() => openSettingsTarget({ scope: "global", tab: "account" })}
           onOpenMobileMenu={() => openModal("mobileMenu")}
-          onTabChange={handleTabChange}
           appendComposerFiles={handleAppendComposerFiles}
           setMentionFilter={setMentionFilter}
           setMentionKind={setMentionKind}

@@ -123,7 +123,7 @@ describe("AppModals returns from terminals view when quoting or replying into th
 
   it("switches from terminals to messages, keeps the draft, and focuses the composer when quoting from the presentation modal", async () => {
     const slot = () => host.querySelector<HTMLElement>("[data-work-view-composer]")!;
-    expect(slot().hidden).toBe(true);
+    expect(slot().dataset.workViewComposer).toBe("terminals");
     expect(captured.onQuoteInChat).not.toBeNull();
 
     await act(async () => {
@@ -134,7 +134,7 @@ describe("AppModals returns from terminals view when quoting or replying into th
     });
 
     expect(useUIStore.getState().chatSessions.g1?.workView).toBe("messages");
-    expect(slot().hidden).toBe(false);
+    expect(slot().dataset.workViewComposer).toBe("messages");
     expect(slot().hasAttribute("inert")).toBe(false);
     expect(composerRef.current?.value).toBe("kept draft");
     expect(document.activeElement).toBe(composerRef.current);

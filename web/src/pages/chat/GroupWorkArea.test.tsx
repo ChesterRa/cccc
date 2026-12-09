@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { act, useState } from "react";
+import { act, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { GroupWorkArea, type RuntimeActorView } from "./GroupWorkArea";
+import { GroupWorkArea, type ComposerCompactState, type RuntimeActorView } from "./GroupWorkArea";
 import type { Actor } from "../../types";
 import { terminalPageLayout } from "./groupWorkLayout";
 import { useUIStore } from "../../stores/useUIStore";
@@ -17,8 +17,29 @@ import {
 } from "../../features/groupTerminal/groupTerminalStore";
 
 vi.mock("../../features/groupTerminal/GroupTerminalPane", () => ({
-  GroupTerminalPane: ({ isVisible, compact }: { isVisible: boolean; compact: boolean }) => (
-    <div data-group-terminal-stub data-visible={String(isVisible)} data-compact={String(compact)} />
+  GroupTerminalPane: ({
+    isVisible,
+    density,
+    onMaximize,
+    onDismissPane,
+  }: {
+    isVisible: boolean;
+    density: string;
+    onMaximize?: () => void;
+    onDismissPane?: () => void;
+  }) => (
+    <div
+      data-group-terminal-stub
+      data-visible={String(isVisible)}
+      data-density={density}
+      data-maximize={String(Boolean(onMaximize))}
+    >
+      {onDismissPane ? (
+        <button data-dismiss-pane onClick={onDismissPane}>
+          dismiss
+        </button>
+      ) : null}
+    </div>
   ),
 }));
 
@@ -34,6 +55,9 @@ let controlsHost: HTMLDivElement;
 let panelsHost: HTMLDivElement;
 let width = 1200;
 let height = 860;
+// The chat column holds the work area and the composer; it keeps its height when the
+// composer grows and changes it when the window does.
+let outerHeight = 1000;
 let resize: () => void;
 const actors = Array.from({ length: 8 }, (_, index) => ({ id: `actor-${index + 1}` }));
 
@@ -41,16 +65,30 @@ function FixtureActor({
   id,
   groupId,
   isVisible,
-  onExpand,
+  density,
+  onMaximize,
+  onRestoreLayout,
+  restoreLayout,
 }: RuntimeActorView & { id: string; groupId: string }) {
   return (
-    <div>
+    <div data-pane-density={density}>
       <span id={`runtime-inspector-${groupId}-${id}`}>{id}</span>
-      <button data-expand={id} onClick={onExpand}>
-        expand
-      </button>
+      {onMaximize ? (
+        <button data-maximize={id} onClick={onMaximize}>
+          maximize
+        </button>
+      ) : null}
+      {onRestoreLayout ? (
+        <button data-restore-layout={id} data-restore-to={restoreLayout} onClick={onRestoreLayout}>
+          restore
+        </button>
+      ) : null}
       <div className="xterm">
-        <textarea data-terminal={id} data-visible={String(isVisible)} />
+        <textarea
+          className="xterm-helper-textarea"
+          data-terminal={id}
+          data-visible={String(isVisible)}
+        />
       </div>
     </div>
   );
@@ -64,35 +102,37 @@ function Fixture({
   errorActorId = "",
   webActorId = "",
   overrides = {} as Record<string, Partial<Actor>>,
+  composerState = undefined as RefObject<ComposerCompactState> | undefined,
+  smallScreen = false,
 }) {
-  const [active, setActive] = useState("chat");
   return (
-    <GroupWorkArea
-      groupId={groupId}
-      actors={actors
-        .slice(0, count)
-        .map((actor) =>
-          actor.id === errorActorId
-            ? { ...actor, effective_working_state: "error" }
-            : actor.id === webActorId
-              ? { ...actor, runtime: "web_model", runner: "headless" }
-              : { ...actor, ...overrides[actor.id] },
-        )}
-      availableGroupIds={["g1", "g2"]}
-      activeActorId={active === "chat" ? undefined : active}
-      isDark={false}
-      isVisible
-      covered={covered}
-      loading={loading}
-      workControlsHost={controlsHost}
-      sidePanelControlsHost={panelsHost}
-      isSmallScreen={false}
-      sidePanelControls={<button>presentation</button>}
-      onInspectActor={setActive}
-      renderActor={(id, view) => <FixtureActor id={id} groupId={groupId} {...view} />}
-    >
-      <div data-message>message history</div>
-    </GroupWorkArea>
+    <section data-chat-column>
+      <GroupWorkArea
+        groupId={groupId}
+        actors={actors
+          .slice(0, count)
+          .map((actor) =>
+            actor.id === errorActorId
+              ? { ...actor, effective_working_state: "error" }
+              : actor.id === webActorId
+                ? { ...actor, runtime: "web_model", runner: "headless" }
+                : { ...actor, ...overrides[actor.id] },
+          )}
+        availableGroupIds={["g1", "g2"]}
+        isDark={false}
+        isVisible
+        covered={covered}
+        loading={loading}
+        workControlsHost={controlsHost}
+        sidePanelControlsHost={panelsHost}
+        isSmallScreen={smallScreen}
+        sidePanelControls={<button>presentation</button>}
+        renderActor={(id, view) => <FixtureActor id={id} groupId={groupId} {...view} />}
+        composerState={composerState}
+      >
+        <div data-message>message history</div>
+      </GroupWorkArea>
+    </section>
   );
 }
 
@@ -105,6 +145,8 @@ async function render(
     errorActorId?: string;
     webActorId?: string;
     overrides?: Record<string, Partial<Actor>>;
+    composerState?: RefObject<ComposerCompactState>;
+    smallScreen?: boolean;
   } = {},
 ) {
   await act(async () => {
@@ -119,6 +161,9 @@ async function click(selector: string) {
 }
 
 beforeEach(() => {
+  // Four panes, with four as the layout a pane's restore key returns to.
+  setTerminalPaneLimit(4);
+  setTerminalPaneLimit(1);
   setTerminalPaneLimit(4);
   localStorage.clear();
   useUIStore.setState({
@@ -126,12 +171,18 @@ beforeEach(() => {
     activeTab: "chat",
     isWebAdmin: null,
     webReadOnly: false,
+    terminalReveal: null,
   });
   useGroupTerminalStore.setState({ byGroup: {} });
   width = 1200;
   height = 860;
+  outerHeight = 1000;
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.hasAttribute("data-chat-column") ? outerHeight : height;
+    },
+  );
   // Menus measure themselves with their own observers; resize() drives the work area's.
   vi.stubGlobal(
     "ResizeObserver",
@@ -407,24 +458,65 @@ describe("Group work area", () => {
     ).toEqual(["actor-1", "actor-2", "actor-3", "actor-4"]);
   });
 
-  it("maximizes and restores the same terminal, retaining input and terminal keys", async () => {
+  it("makes a pane's 「一屏 1 个」 the menu's layout on that member, and its restore key the way back", async () => {
     useUIStore.getState().setGroupWorkView("g1", "terminals");
-    await render({ count: 4 });
+    await render();
     const terminal = host.querySelector<HTMLTextAreaElement>('[data-terminal="actor-2"]')!;
     terminal.value = "unfinished input";
-    await click('[data-expand="actor-2"]');
-    expect(host.querySelector('[data-terminal="actor-2"]')).toBe(terminal);
-    expect(host.querySelector('[role="dialog"][aria-modal="true"]')).not.toBeNull();
+    await click('[data-maximize="actor-2"]');
+    // The real terminal view with one pane per page: the menu says 1, the pager pages members.
+    expect(localStorage.getItem(TERMINAL_PANE_LIMIT_STORAGE_KEY)).toBe("1");
+    expect(useUIStore.getState().chatSessions.g1.terminalPage).toBe(1);
+    expect(host.querySelector('[data-terminal="actor-2"][data-visible="true"]')).toBe(terminal);
+    expect(terminal.value).toBe("unfinished input");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(controlsHost.querySelector("[data-terminal-layout]")).not.toBeNull();
+    expect(controlsHost.querySelector('[aria-label="workView.pages"]')).not.toBeNull();
     terminal.focus();
     for (const key of ["Escape", "Tab"]) {
       const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
       terminal.dispatchEvent(event);
       expect(event.defaultPrevented).toBe(false);
     }
-    await click('[aria-label="workView.restore"]');
+    // Paging on, then back to four panes on the page that holds the member now shown.
+    await click('[aria-label="workView.next"]');
+    const restore = host.querySelector<HTMLButtonElement>('[data-restore-layout="actor-3"]')!;
+    expect(restore.dataset.restoreTo).toBe("4");
+    await act(async () => restore.click());
+    expect(localStorage.getItem(TERMINAL_PANE_LIMIT_STORAGE_KEY)).toBe("4");
+    expect(useUIStore.getState().chatSessions.g1.terminalPage).toBe(0);
     expect(host.querySelector('[data-terminal="actor-2"]')).toBe(terminal);
-    expect(terminal.value).toBe("unfinished input");
-    expect(host.querySelector('[aria-modal="true"]')).toBeNull();
+    expect(host.querySelectorAll('[data-terminal][data-visible="true"]')).toHaveLength(4);
+  });
+
+  it("gives a pane's 「一屏 1 个」 the same result as choosing it in the menu on that member", async () => {
+    const outcome = () => ({
+      limit: localStorage.getItem(TERMINAL_PANE_LIMIT_STORAGE_KEY),
+      page: useUIStore.getState().chatSessions.g1.terminalPage,
+      shown: [...host.querySelectorAll('[data-terminal][data-visible="true"]')].map((node) =>
+        node.getAttribute("data-terminal"),
+      ),
+    });
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    useUIStore.getState().setGroupTerminalPage("g1", 1);
+    await render();
+    host.querySelector<HTMLTextAreaElement>('[data-terminal="actor-7"]')!.focus();
+    await click("[data-terminal-layout]");
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="menuitemradio"][data-value="1"]')!.click();
+    });
+    const fromMenu = outcome();
+    expect(fromMenu).toEqual({ limit: "1", page: 6, shown: ["actor-7"] });
+
+    await act(async () => setTerminalPaneLimit(2));
+    useUIStore.getState().setGroupTerminalPage("g1", 3);
+    await render();
+    await click('[data-maximize="actor-7"]');
+    expect(outcome()).toEqual(fromMenu);
+    // The layout it replaced, two panes, is where its restore key goes.
+    expect(
+      host.querySelector<HTMLElement>('[data-restore-layout="actor-7"]')?.dataset.restoreTo,
+    ).toBe("2");
   });
 
   it("suspends hidden tiles and retains the current page DOM across view changes", async () => {
@@ -483,7 +575,11 @@ describe("Group terminal in the work area", () => {
       "actor-3",
       GROUP_TERMINAL_TAB,
     ]);
-    expect(stub()?.dataset).toMatchObject({ visible: "true", compact: "true" });
+    expect(stub()?.dataset).toMatchObject({
+      visible: "true",
+      density: "compact",
+      maximize: "true",
+    });
 
     await render({ count: 4 });
     expect(terminal()?.classList.contains("hidden")).toBe(true);
@@ -493,14 +589,29 @@ describe("Group terminal in the work area", () => {
     expect(stub()?.dataset.visible).toBe("true");
   });
 
-  it("stays out of the grid while closed and opens expanded from its tab", async () => {
+  it("joins the grid when its key asks while closed, can be put away, and leaves once it stops", async () => {
     useUIStore.setState({ isWebAdmin: true });
     useUIStore.getState().setGroupWorkView("g1", "terminals");
     await render({ count: 3 });
     expect(terminal()).toBeNull();
-    // The tab the dock key and a reply's command open.
-    await act(async () => root.render(<ExpandedTerminal />));
-    expect(stub()?.dataset).toMatchObject({ visible: "true", compact: "false" });
+    // The dock key and a reply's command reveal it: its panel, where starting stays a click.
+    await act(async () => useUIStore.getState().revealTerminal("g1", GROUP_TERMINAL_TAB));
+    expect(stub()?.dataset.visible).toBe("true");
+    expect(terminal()?.querySelector("[data-terminal-reveal]")).not.toBeNull();
+    await click("[data-dismiss-pane]");
+    expect(terminal()).toBeNull();
+
+    await act(async () => useUIStore.getState().revealTerminal("g1", GROUP_TERMINAL_TAB));
+    runTerminal();
+    await render({ count: 3 });
+    // Running, it is a pane like the members: no put-away key.
+    expect(host.querySelector("[data-dismiss-pane]")).toBeNull();
+    await act(async () =>
+      useGroupTerminalStore.setState({
+        byGroup: { g1: { ...EMPTY_GROUP_TERMINAL, loaded: true, running: false } },
+      }),
+    );
+    expect(terminal()).toBeNull();
   });
 
   it("is absent for anyone but this instance's administrator", async () => {
@@ -514,27 +625,6 @@ describe("Group terminal in the work area", () => {
   });
 });
 
-function ExpandedTerminal() {
-  return (
-    <GroupWorkArea
-      groupId="g1"
-      actors={actors.slice(0, 3)}
-      availableGroupIds={["g1"]}
-      activeActorId={GROUP_TERMINAL_TAB}
-      isDark={false}
-      isVisible
-      loading={false}
-      workControlsHost={controlsHost}
-      sidePanelControlsHost={panelsHost}
-      isSmallScreen={false}
-      onInspectActor={() => undefined}
-      renderActor={(id, view) => <FixtureActor id={id} groupId="g1" {...view} />}
-    >
-      <div data-message>message history</div>
-    </GroupWorkArea>
-  );
-}
-
 it("makes the covered work area inert while keeping portalled header controls usable", async () => {
   await render({ covered: true });
   const area = host.querySelector("[data-group-work-area]")!;
@@ -544,4 +634,275 @@ it("makes the covered work area inert while keeping portalled header controls us
   expect(panelsHost.querySelector("button")!.closest("[inert]")).toBeNull();
   await render({ covered: false });
   expect(area.hasAttribute("inert")).toBe(false);
+});
+
+describe("Terminal view with the message composer and member bar", () => {
+  const visiblePanes = () =>
+    [...host.querySelectorAll<HTMLElement>("[data-runtime-actor-id]")]
+      .filter((pane) => !pane.classList.contains("hidden"))
+      .map((pane) => pane.dataset.runtimeActorId);
+  const composerRef = () =>
+    ({ current: { groupId: "g1", compact: true } }) as { current: ComposerCompactState };
+  const nextFrame = () =>
+    act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    });
+
+  it("keeps the same panes and page while the composer is expanded, and restores after", async () => {
+    const state = composerRef();
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({ composerState: state });
+    expect(visiblePanes()).toEqual(["actor-1", "actor-2", "actor-3", "actor-4"]);
+
+    // The composer expands: the work area loses height while the chat column keeps it.
+    state.current = { groupId: "g1", compact: false };
+    height = 680;
+    await act(async () => resize());
+    expect(visiblePanes()).toEqual(["actor-1", "actor-2", "actor-3", "actor-4"]);
+
+    // Turning the page while typing is the user's choice; it stays after the composer closes.
+    await click('[aria-label="workView.next"]');
+    expect(visiblePanes()).toEqual(["actor-5", "actor-6", "actor-7", "actor-8"]);
+    state.current = { groupId: "g1", compact: true };
+    height = 860;
+    await act(async () => resize());
+    expect(visiblePanes()).toEqual(["actor-5", "actor-6", "actor-7", "actor-8"]);
+  });
+
+  it("re-pages for a real resize even while the composer is expanded", async () => {
+    const state = composerRef();
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({ composerState: state });
+    // The composer expands first: the anchor holds four panes.
+    state.current = { groupId: "g1", compact: false };
+    height = 680;
+    await act(async () => resize());
+    expect(visiblePanes()).toHaveLength(4);
+    // Then the window itself gets shorter at the same width: the anchor goes, the page re-forms.
+    height = 600;
+    outerHeight = 820;
+    await act(async () => resize());
+    expect(visiblePanes()).toHaveLength(2);
+
+    // A width change while typing re-forms it too.
+    state.current = { groupId: "g1", compact: true };
+    height = 860;
+    outerHeight = 1000;
+    await act(async () => resize());
+    state.current = { groupId: "g1", compact: false };
+    height = 680;
+    await act(async () => resize());
+    expect(visiblePanes()).toHaveLength(4);
+    width = 1000;
+    await act(async () => resize());
+    expect(visiblePanes()).toHaveLength(1);
+  });
+
+  it("takes no anchor from another Group or from a composer already open on arrival", async () => {
+    const state = composerRef();
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    useUIStore.getState().setGroupWorkView("g2", "terminals");
+    await render({ composerState: state });
+    expect(visiblePanes()).toHaveLength(4);
+    // Another Group whose composer holds a draft: the first measurement uses the real space.
+    state.current = { groupId: "g2", compact: false };
+    height = 680;
+    await render({ groupId: "g2", composerState: state });
+    await act(async () => resize());
+    expect(visiblePanes()).toHaveLength(2);
+  });
+
+  it("shows full content only in a pane whose real box is large enough", async () => {
+    setTerminalPaneLimit(1);
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({ count: 3 });
+    const density = () =>
+      host.querySelector<HTMLElement>('[data-runtime-actor-id="actor-1"] [data-pane-density]')
+        ?.dataset;
+    expect(density()).toMatchObject({ paneDensity: "full" });
+    height = 560;
+    await act(async () => resize());
+    expect(density()?.paneDensity).toBe("compact");
+
+    setTerminalPaneLimit(4);
+    height = 860;
+    await render({ count: 3 });
+    await act(async () => resize());
+    expect(density()?.paneDensity).toBe("compact");
+  });
+
+  it("shows a member from either bar within the current layout, framing its pane", async () => {
+    const reveal = (actorId: string) =>
+      act(async () => useUIStore.getState().revealTerminal("g1", actorId));
+    const framed = () =>
+      [...host.querySelectorAll("[data-terminal-reveal]")].map(
+        (frame) => frame.closest<HTMLElement>("[data-runtime-actor-id]")?.dataset.runtimeActorId,
+      );
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render();
+    expect(visiblePanes()).toEqual(["actor-1", "actor-2", "actor-3", "actor-4"]);
+
+    // On this page: the page stays, the pane is framed and its terminal takes focus.
+    await reveal("actor-3");
+    await nextFrame();
+    expect(useUIStore.getState().chatSessions.g1?.terminalPage ?? 0).toBe(0);
+    expect(framed()).toEqual(["actor-3"]);
+    expect(document.activeElement).toBe(host.querySelector('[data-terminal="actor-3"]'));
+    expect(useUIStore.getState().terminalReveal).toBeNull();
+
+    // On another page: the page turns; the layout stays four panes.
+    await reveal("actor-6");
+    await nextFrame();
+    expect(useUIStore.getState().chatSessions.g1.terminalPage).toBe(1);
+    expect(visiblePanes()).toEqual(["actor-5", "actor-6", "actor-7", "actor-8"]);
+    expect(framed()).toEqual(["actor-6"]);
+    expect(document.activeElement).toBe(host.querySelector('[data-terminal="actor-6"]'));
+
+    // The same member again starts its frame again.
+    const frame = host.querySelector("[data-terminal-reveal]");
+    await reveal("actor-6");
+    expect(host.querySelector("[data-terminal-reveal]")).not.toBe(frame);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 1300)));
+    expect(framed()).toEqual([]);
+  });
+
+  it("gives the focus to the latest of two reveals that arrive before a frame", async () => {
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render();
+    // Two members on this page, both placed before a frame: the first one's frame must not
+    // take the focus that the second one's guard would then keep.
+    act(() => useUIStore.getState().revealTerminal("g1", "actor-2"));
+    act(() => useUIStore.getState().revealTerminal("g1", "actor-3"));
+    await nextFrame();
+    expect(document.activeElement).toBe(host.querySelector('[data-terminal="actor-3"]'));
+  });
+
+  it("ends a member key from the messages in the state one from the terminal view gives", async () => {
+    const state = () => {
+      const { chatSessions, terminalReveal } = useUIStore.getState();
+      return {
+        view: chatSessions.g1.workView,
+        page: chatSessions.g1.terminalPage,
+        reveal: terminalReveal,
+        menu: Boolean(controlsHost.querySelector("[data-terminal-layout]")),
+        pager: Boolean(controlsHost.querySelector('[aria-label="workView.pages"]')),
+        shown: visiblePanes(),
+        framed: host
+          .querySelector("[data-terminal-reveal]")
+          ?.closest<HTMLElement>("[data-runtime-actor-id]")?.dataset.runtimeActorId,
+      };
+    };
+    await render();
+    expect(host.querySelector("[data-group-message-view]")?.classList.contains("hidden")).toBe(
+      false,
+    );
+    await act(async () => useUIStore.getState().revealTerminal("g1", "actor-6"));
+    const fromMessages = state();
+    expect(fromMessages).toEqual({
+      view: "terminals",
+      page: 1,
+      reveal: null,
+      menu: true,
+      pager: true,
+      shown: ["actor-5", "actor-6", "actor-7", "actor-8"],
+      framed: "actor-6",
+    });
+    expect(host.querySelector("[data-group-message-view]")?.classList.contains("hidden")).toBe(
+      true,
+    );
+
+    useUIStore.getState().setGroupTerminalPage("g1", 0);
+    await render();
+    await act(async () => useUIStore.getState().revealTerminal("g1", "actor-6"));
+    expect(state()).toEqual(fromMessages);
+    // Messages is the way back, and the lit Terminals key does nothing.
+    const [messages, terminals] = controlsHost.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="workView.label"] button',
+    );
+    await act(async () => terminals.click());
+    expect(useUIStore.getState().chatSessions.g1.workView).toBe("terminals");
+    await act(async () => messages.click());
+    expect(useUIStore.getState().chatSessions.g1.workView).toBe("messages");
+  });
+
+  it("places a reveal from the messages by the space the terminal view really has", async () => {
+    await render();
+    // Switching from the messages adds the terminal view's member bar: four panes no longer
+    // fit. The reveal waits for the observer instead of paging by the old size.
+    height = 690;
+    await act(async () => useUIStore.getState().revealTerminal("g1", "actor-3"));
+    expect(useUIStore.getState().terminalReveal?.actorId).toBe("actor-3");
+    await act(async () => resize());
+    expect(useUIStore.getState().chatSessions.g1.terminalPage).toBe(1);
+    expect(visiblePanes()).toEqual(["actor-3", "actor-4"]);
+    expect(
+      host.querySelector('[data-runtime-actor-id="actor-3"] [data-terminal-reveal]'),
+    ).not.toBeNull();
+  });
+
+  it("leaves focus with someone typing or in an open window when a reveal arrives late", async () => {
+    const draft = document.createElement("textarea");
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const close = document.createElement("button");
+    dialog.appendChild(close);
+    document.body.append(draft, dialog);
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render();
+    for (const [keeper, actorId, page] of [
+      [draft, "actor-6", 1],
+      [close, "actor-2", 0],
+    ] as const) {
+      keeper.focus();
+      await act(async () => useUIStore.getState().revealTerminal("g1", actorId));
+      await nextFrame();
+      expect(useUIStore.getState().chatSessions.g1.terminalPage).toBe(page);
+      expect(
+        host.querySelector(`[data-runtime-actor-id="${actorId}"] [data-terminal-reveal]`),
+      ).not.toBeNull();
+      expect(document.activeElement).toBe(keeper);
+    }
+    draft.remove();
+    dialog.remove();
+  });
+
+  it("waits for members still loading and drops a reveal of one that is gone", async () => {
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({ count: 4, loading: true });
+    await act(async () => useUIStore.getState().revealTerminal("g1", "actor-6"));
+    expect(useUIStore.getState().terminalReveal?.actorId).toBe("actor-6");
+    await render({ count: 8 });
+    expect(useUIStore.getState().terminalReveal).toBeNull();
+    expect(useUIStore.getState().chatSessions.g1.terminalPage).toBe(1);
+
+    // A member that is gone: the request ends, the view stays the terminals, the page stays.
+    await act(async () => useUIStore.getState().revealTerminal("g1", "actor-99"));
+    expect(useUIStore.getState().terminalReveal).toBeNull();
+    expect(useUIStore.getState().chatSessions.g1).toMatchObject({
+      workView: "terminals",
+      terminalPage: 1,
+    });
+  });
+
+  it("on a phone focuses the pane itself, and offers no layout keys where one pane fits", async () => {
+    width = 390;
+    height = 700;
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await render({ smallScreen: true });
+    expect(host.querySelector("[data-maximize]")).toBeNull();
+    expect(host.querySelector("[data-restore-layout]")).toBeNull();
+    await act(async () => useUIStore.getState().revealTerminal("g1", "actor-2"));
+    await nextFrame();
+    expect(document.activeElement).toBe(
+      host.querySelector('[data-runtime-group-id="g1"][data-runtime-actor-id="actor-2"]'),
+    );
+    // A wide area with one member on its page: nothing to show alone either.
+    width = 1200;
+    height = 860;
+    await render({ count: 5 });
+    await act(async () => resize());
+    await click('[aria-label="workView.next"]');
+    expect(visiblePanes()).toEqual(["actor-5"]);
+    expect(host.querySelector('[data-maximize="actor-5"]')).toBeNull();
+  });
 });

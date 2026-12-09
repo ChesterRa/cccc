@@ -8,10 +8,10 @@ import type { RuntimeDockTickerEntry } from "./runtimeDockTickerEntries";
 type RuntimeDockTickerProps = {
   groupId: string;
   entries: RuntimeDockTickerEntry[];
-  suppressed: boolean;
+  suppressed?: boolean;
 };
 
-function RuntimeDockTickerView({ groupId, entries, suppressed }: RuntimeDockTickerProps) {
+function RuntimeDockTickerView({ groupId, entries, suppressed = false }: RuntimeDockTickerProps) {
   const visibleEntries = useRuntimeDockTickerEntries(groupId, entries, suppressed);
 
   if (visibleEntries.length <= 0) return null;

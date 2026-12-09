@@ -7,8 +7,14 @@ export const RETAINED_TERMINAL_TTL_MS = 5 * 60 * 1000;
 
 export type RuntimeActorView = {
   isVisible: boolean;
-  compact: boolean;
-  onExpand: () => void;
+  /** Content density, from the box the grid gives the pane. */
+  density: "compact" | "full";
+  /** The layout's 「一屏 1 个」 with this pane kept in view; given while its page shows others. */
+  onMaximize?: () => void;
+  /** Back to the layout 「一屏 1 个」 replaced, this pane kept in view; given while the layout is 1. */
+  onRestoreLayout?: () => void;
+  /** The layout onRestoreLayout returns to, for its label. */
+  restoreLayout?: 2 | 4;
   navigation?: ReactNode;
   onPage?: (direction: -1 | 1) => void;
   isDark?: boolean;
@@ -38,7 +44,6 @@ type Inputs = {
   readOnly: boolean;
   renderActor: RuntimeActorRenderer;
 };
-const NOOP = () => {};
 
 function trim(entries: Entry[], now: number): Entry[] {
   const hidden = entries
@@ -61,7 +66,7 @@ function reconcile(previous: Entry[], inputs: Inputs, now: number): Entry[] {
       groupId: inputs.groupId,
       actorId: id,
       generation,
-      element: inputs.renderActor(id, { isVisible: false, compact: true, onExpand: NOOP }),
+      element: inputs.renderActor(id, { isVisible: false, density: "compact" }),
       retain: !!actor && actor.running !== false && getEffectiveActorRunner(actor) === "pty",
       hiddenAt,
     };

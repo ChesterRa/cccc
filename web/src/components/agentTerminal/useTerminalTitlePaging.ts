@@ -3,7 +3,7 @@ import { shouldHandleSwipeNavigation } from "../../hooks/useSwipeNavigation";
 
 export type TerminalPageAction = (direction: -1 | 1) => void;
 
-// Bind only to the compact title bar. The terminal owns all gestures in its body.
+// Bind to the grid pane's title bar. The terminal owns gestures in its body.
 export function useTerminalTitlePaging(onPage?: TerminalPageAction) {
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const clear = () => {

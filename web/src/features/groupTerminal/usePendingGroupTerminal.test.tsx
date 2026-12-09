@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useEffect, useState } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { useGroupStore, useUIStore } from "../../stores";
@@ -13,13 +13,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let open: ReturnType<typeof usePendingGroupTerminal> = () => undefined;
 
-// Stands in for App: selecting a Group resets the active tab, as useAppGroupLifecycle does,
-// in a hook called before the one under test. Like App.showLocalGroup, showing accepts any ID.
+// Like App.showLocalGroup, showing accepts any Group ID.
 function Harness({ reachable }: { reachable: boolean }) {
   const [shown, setShown] = useState("g1");
-  useEffect(() => {
-    useUIStore.getState().setActiveTab("chat");
-  }, [shown]);
   open = usePendingGroupTerminal(shown, (groupId) => {
     if (reachable) setShown(groupId);
   });
@@ -32,7 +28,7 @@ let root: Root;
 const editor = Symbol("editor");
 
 beforeEach(async () => {
-  useUIStore.setState({ activeTab: "chat", chatSessions: {} });
+  useUIStore.setState({ terminalReveal: null, terminalRevealNonce: 0, chatSessions: {} });
   useGroupStore.setState({ groups: [{ group_id: "g1" }, { group_id: "g2" }] as GroupMeta[] });
   useGroupTerminalStore.setState({ byGroup: {} });
   host = document.createElement("div");
@@ -55,7 +51,11 @@ it("opens the other Group's terminal with the command, after the Group change", 
   await act(async () => open("g2", "npm run release", leave));
   expect(leave).toHaveBeenCalledTimes(1);
   expect(prepared("g2")).toBe("npm run release");
-  expect(useUIStore.getState().activeTab).toBe(GROUP_TERMINAL_TAB);
+  expect(useUIStore.getState().terminalReveal).toMatchObject({
+    groupId: "g2",
+    actorId: GROUP_TERMINAL_TAB,
+  });
+  expect(useUIStore.getState().chatSessions.g2.workView).toBe("terminals");
 });
 
 it("leaves everything as it was when navigation is cancelled over unsaved edits", async () => {
@@ -66,7 +66,7 @@ it("leaves everything as it was when navigation is cancelled over unsaved edits"
   await act(async () => finishWorkspaceNavigation(false));
   expect(leave).not.toHaveBeenCalled();
   expect(prepared("g2")).toBeUndefined();
-  expect(useUIStore.getState().activeTab).toBe("chat");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
 });
 
 it("stops when the target Group is removed while navigation waits", async () => {
@@ -78,12 +78,12 @@ it("stops when the target Group is removed while navigation waits", async () => 
   await act(async () => finishWorkspaceNavigation(true));
   expect(leave).not.toHaveBeenCalled();
   expect(prepared("g2")).toBeUndefined();
-  expect(useUIStore.getState().activeTab).toBe("chat");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
 });
 
 it("places nothing when a listed Group cannot be shown", async () => {
   await act(async () => root.render(<Harness reachable={false} />));
   await act(async () => open("g2", "ls"));
   expect(prepared("g2")).toBeUndefined();
-  expect(useUIStore.getState().activeTab).toBe("chat");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
 });

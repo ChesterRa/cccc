@@ -15,8 +15,10 @@ export interface ActorTabProps {
   isDark: boolean;
   isSmallScreen: boolean;
   isVisible: boolean;
-  compact?: boolean;
-  onExpand?: () => void;
+  density?: "compact" | "full";
+  onMaximize?: () => void;
+  onRestoreLayout?: () => void;
+  restoreLayout?: 2 | 4;
   navigation?: ReactNode;
   onPage?: (direction: -1 | 1) => void;
   readOnly?: boolean;
@@ -40,8 +42,10 @@ export const ActorTab = memo(function ActorTab({
   isDark,
   isSmallScreen,
   isVisible,
-  compact,
-  onExpand,
+  density,
+  onMaximize,
+  onRestoreLayout,
+  restoreLayout,
   navigation,
   onPage,
   readOnly,
@@ -80,8 +84,10 @@ export const ActorTab = memo(function ActorTab({
         termEpoch={termEpoch}
         agentState={agentState}
         isVisible={isVisible}
-        compact={compact}
-        onExpand={onExpand}
+        density={density}
+        onMaximize={onMaximize}
+        onRestoreLayout={onRestoreLayout}
+        restoreLayout={restoreLayout}
         navigation={navigation}
         onPage={onPage}
         readOnly={readOnly}

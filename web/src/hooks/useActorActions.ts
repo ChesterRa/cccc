@@ -12,6 +12,7 @@ import i18n from "../i18n";
 import { formatDaemonError } from "../utils/daemonErrorText";
 import { isAcpAuthenticationCode } from "../utils/runtimeConfirmationKeys";
 import { revealRuntimeConfirmation } from "./runtimeConfirmation";
+import { readWorkAreaPosition } from "./workAreaPosition";
 import { noticeRuntimeSessionReplaced } from "./runtimeSessionReplacedNotice";
 
 function latestActorHasResumeFailure(groupId: string, actorId: string): boolean {
@@ -56,12 +57,8 @@ export function useActorActions(groupId: string) {
       clearStreamingEventsForActor: s.clearStreamingEventsForActor,
     })),
   );
-  const { changeActorBusy, setActiveTab, showError } = useUIStore(
-    useShallow((s) => ({
-      changeActorBusy: s.changeActorBusy,
-      setActiveTab: s.setActiveTab,
-      showError: s.showError,
-    })),
+  const { changeActorBusy, showError } = useUIStore(
+    useShallow((s) => ({ changeActorBusy: s.changeActorBusy, showError: s.showError })),
   );
   const { openModal, openActorEditor: editActor } = useModalStore(
     useShallow((s) => ({ openModal: s.openModal, openActorEditor: s.openActorEditor })),
@@ -81,7 +78,7 @@ export function useActorActions(groupId: string) {
       const isRunning = resolveActorLifecycleRunning(actor, runningOverride);
       const actionKey = JSON.stringify([groupId, actor.id]);
       if (!beginActorAction(actorActionInFlightRef, actionKey)) return;
-      const expectedTab = useUIStore.getState().activeTab;
+      const origin = readWorkAreaPosition();
       const starting = !isRunning && !actor.external_session_id;
       const signInError = starting ? signInErrorOf(groupId, actor.id) : null;
       changeActorBusy(groupId, actor.id, 1);
@@ -93,7 +90,7 @@ export function useActorActions(groupId: string) {
             : await api.startActor(groupId, actor.id);
         if (!resp.ok) {
           await Promise.all([refreshActors(groupId), refreshGroups()]);
-          const awaitingConfirmation = revealRuntimeConfirmation(groupId, actor.id, expectedTab);
+          const awaitingConfirmation = revealRuntimeConfirmation(groupId, actor.id, origin);
           if (
             awaitingConfirmation ||
             isRunning ||
@@ -110,7 +107,7 @@ export function useActorActions(groupId: string) {
         clearStreamingEventsForActor(actor.id, groupId);
         await Promise.all([refreshActors(groupId), refreshGroups()]);
         if (!isRunning) {
-          revealRuntimeConfirmation(groupId, actor.id, expectedTab, resp.result);
+          revealRuntimeConfirmation(groupId, actor.id, origin, resp.result);
           noticeRuntimeSessionReplaced(actor.title || actor.id, resp.result);
         }
       } finally {
@@ -134,14 +131,14 @@ export function useActorActions(groupId: string) {
       if (!groupId || !actor) return;
       const actionKey = JSON.stringify([groupId, actor.id]);
       if (!beginActorAction(actorActionInFlightRef, actionKey)) return;
-      const expectedTab = useUIStore.getState().activeTab;
+      const origin = readWorkAreaPosition();
       const signInError = signInErrorOf(groupId, actor.id);
       changeActorBusy(groupId, actor.id, 1);
       try {
         const resp = await api.restartActor(groupId, actor.id);
         if (!resp.ok) {
           await Promise.all([refreshActors(groupId), refreshGroups()]);
-          const awaitingConfirmation = revealRuntimeConfirmation(groupId, actor.id, expectedTab);
+          const awaitingConfirmation = revealRuntimeConfirmation(groupId, actor.id, origin);
           if (awaitingConfirmation || !latestActorHasResumeFailure(groupId, actor.id)) {
             showError(
               formatDaemonError(resp.error),
@@ -151,7 +148,7 @@ export function useActorActions(groupId: string) {
         } else {
           closeSignInError(signInError);
           await Promise.all([refreshActors(groupId), refreshGroups()]);
-          revealRuntimeConfirmation(groupId, actor.id, expectedTab, resp.result);
+          revealRuntimeConfirmation(groupId, actor.id, origin, resp.result);
           noticeRuntimeSessionReplaced(actor.title || actor.id, resp.result);
         }
         setTermEpochByActor((prev) => ({ ...prev, [actionKey]: (prev[actionKey] || 0) + 1 }));
@@ -169,18 +166,18 @@ export function useActorActions(groupId: string) {
       if (!groupId || !actor) return;
       const actionKey = JSON.stringify([groupId, actor.id]);
       if (!beginActorAction(actorActionInFlightRef, actionKey)) return;
-      const expectedTab = useUIStore.getState().activeTab;
+      const origin = readWorkAreaPosition();
       changeActorBusy(groupId, actor.id, 1);
       try {
         const resp = await api.newActorSession(groupId, actor.id);
         if (!resp.ok) {
           await Promise.all([refreshActors(groupId), refreshGroups()]);
-          revealRuntimeConfirmation(groupId, actor.id, expectedTab);
+          revealRuntimeConfirmation(groupId, actor.id, origin);
           showError(formatDaemonError(resp.error));
         } else {
           clearStreamingEventsForActor(actor.id, groupId);
           await Promise.all([refreshActors(groupId), refreshGroups()]);
-          revealRuntimeConfirmation(groupId, actor.id, expectedTab, resp.result);
+          revealRuntimeConfirmation(groupId, actor.id, origin, resp.result);
         }
         setTermEpochByActor((prev) => ({ ...prev, [actionKey]: (prev[actionKey] || 0) + 1 }));
       } finally {
@@ -200,7 +197,7 @@ export function useActorActions(groupId: string) {
 
   // Remove actor
   const removeActor = useCallback(
-    async (actor: Actor, currentActiveTab: string) => {
+    async (actor: Actor) => {
       if (!actor || !groupId) return;
       if (
         !window.confirm(
@@ -221,13 +218,6 @@ export function useActorActions(groupId: string) {
           return;
         }
         clearStreamingEventsForActor(actor.id, groupId);
-        if (
-          useGroupStore.getState().selectedGroupId === groupId &&
-          currentActiveTab === actor.id &&
-          useUIStore.getState().activeTab === actor.id
-        ) {
-          setActiveTab("chat");
-        }
         await Promise.all([refreshActors(groupId), refreshGroups()]);
         if (useGroupStore.getState().selectedGroupId === groupId) await loadGroup(groupId);
       } finally {
@@ -241,7 +231,6 @@ export function useActorActions(groupId: string) {
       refreshActors,
       refreshGroups,
       loadGroup,
-      setActiveTab,
       clearStreamingEventsForActor,
     ],
   );

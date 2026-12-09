@@ -103,15 +103,7 @@ beforeEach(async () => {
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () =>
-    root.render(
-      <GroupTerminalPane
-        groupId="g1"
-        titleId="title"
-        isVisible
-        compact={false}
-        onExpand={() => undefined}
-      />,
-    ),
+    root.render(<GroupTerminalPane groupId="g1" titleId="title" isVisible density="full" />),
   );
 });
 
@@ -125,6 +117,62 @@ const ctrl = () =>
     (button) => button.textContent === "Ctrl",
   )!;
 const typed = (data: string) => act(async () => void sent.push(transform.current?.(data) ?? data));
+
+it("offers the one-per-page layout in the full grid pane", async () => {
+  const onMaximize = vi.fn();
+  await act(async () =>
+    root.render(
+      <GroupTerminalPane
+        groupId="g1"
+        titleId="title"
+        isVisible
+        density="full"
+        onMaximize={onMaximize}
+      />,
+    ),
+  );
+  expect(host.textContent).toContain("groupTerminal.where");
+  await act(async () => button("workView.maximize").click());
+  expect(onMaximize).toHaveBeenCalledOnce();
+});
+
+it("restores the previous layout from a compact title bar", async () => {
+  const onRestoreLayout = vi.fn();
+  await act(async () =>
+    root.render(
+      <GroupTerminalPane
+        groupId="g1"
+        titleId="title"
+        isVisible
+        density="compact"
+        onRestoreLayout={onRestoreLayout}
+        restoreLayout={2}
+      />,
+    ),
+  );
+  await act(async () => button("workView.restore").click());
+  expect(onRestoreLayout).toHaveBeenCalledOnce();
+});
+
+it("dismisses an unopened pane without opening or stopping a shell", async () => {
+  const onDismissPane = vi.fn();
+  await act(async () => {
+    useGroupTerminalStore.setState({ byGroup: { g1: { ...EMPTY_GROUP_TERMINAL, loaded: true } } });
+    root.render(
+      <GroupTerminalPane
+        groupId="g1"
+        titleId="title"
+        isVisible
+        density="compact"
+        onDismissPane={onDismissPane}
+      />,
+    );
+  });
+  await act(async () => button("groupTerminal.hidePane").click());
+  expect(onDismissPane).toHaveBeenCalledOnce();
+  expect(api.startGroupTerminal).not.toHaveBeenCalled();
+  expect(api.stopGroupTerminal).not.toHaveBeenCalled();
+});
 
 it("turns only the next typed character into a control key", async () => {
   await act(async () => ctrl().click());
@@ -286,14 +334,7 @@ async function collaborate(state: Record<string, unknown>) {
   });
   await act(async () =>
     root.render(
-      <GroupTerminalPane
-        groupId="g1"
-        titleId="title"
-        isVisible
-        compact={false}
-        onExpand={() => undefined}
-        members={members}
-      />,
+      <GroupTerminalPane groupId="g1" titleId="title" isVisible density="full" members={members} />,
     ),
   );
 }

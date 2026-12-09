@@ -214,10 +214,11 @@ Use **Messages / Terminals** in the Group header to switch the current Group's w
 On narrow headers, the view icon switches between these views. Presentation also opens from
 the header through the bookmark icon, beside the **Files** folder icon on desktop, with its own update indicator. Tooltips and accessible names identify these controls. View, search and context controls align with the main work area as the side panel resizes. Files and Presentation
 share one side column: selecting the other swaps panels; selecting the active one closes it.
-The terminal view takes the whole work area: the message composer is hidden there and returns,
-with its draft, recipients and attachments, when you switch back to messages.
-Each Group remembers its view and terminal page in this browser, including after a page reload. Message drafts and
-the message reading position survive switching between views.
+In **Terminals**, an idle message composer collapses to a single row. Open it to type or use
+the microphone to dictate, then review the text before sending. Opening it shrinks the panes
+on the current page. Reading terminals or opening the composer leaves unread messages unread.
+Each Group remembers its usual view and terminal page in this browser, including after a
+page reload. Switching views keeps the draft, recipients, attachments and message reading position.
 
 The terminal view shows up to four agents per page, in the Group's existing order: a 2×2 grid
 when the work area is at least 1121 pixels wide and 721 pixels tall, two side by side when it is
@@ -234,12 +235,19 @@ Resizing keeps the focused agent visible,
 or preserves the first visible agent when no terminal has focus. Removing agents displays a
 valid page without discarding the saved preference during loading.
 Indicators can point to waiting or stuck agents on other pages without moving the current page.
+Selecting a member in the bar from **Messages** or **Terminals** shows that member's page
+in **Terminals** and briefly frames the pane. Both routes use your current layout. On a
+phone, tap inside the terminal when you want the keyboard. Select **Messages** to return
+to the conversation at your reading position.
 
 Each visible terminal accepts input directly. Click its content to choose the keyboard target;
-the focused pane is outlined, and new output does not take focus. The bottom composer still
-sends Group messages, independently of terminal input. Maximize opens the existing agent controls
-using the same terminal instance; close the expanded view to return to the grid. Escape and Tab
-remain terminal keys while the terminal has focus. Existing access and single-writer rules apply:
+the focused pane is outlined, and new output does not take focus. The composer sends Group
+messages independently of terminal input. The maximize key in a pane's title bar selects
+**1 per page**, the same choice as in the layout menu, and keeps that member on screen.
+In that layout, the pane's restore key returns to the last layout with more than one pane
+and keeps the current member on screen. Layout and
+page controls remain available. Escape and Tab go to the terminal while it has focus. Existing
+access and single-writer rules apply:
 a read-only user cannot type. Opening a view leaves any existing writer in control; use
 **Take control** to take over explicitly. When the session owner reports PTY size
 updates (`terminal_size_updates: true`), read-only terminal windows render at the
@@ -261,13 +269,13 @@ retained writer synchronizes the PTY with its visible dimensions, including when
 control returned while hidden. Another window can still use **Take control**. Expiry, a browser reload, or a replaced
 agent may require a fresh terminal view; retention does not start or stop agents.
 
-Each agent title bar keeps its status dot, common terminal actions and maximize control together.
+Each agent title bar keeps its status dot, common terminal actions and layout control together.
 Ordinary running/working states are available through the dot's label; stopped, waiting, stuck
 and terminal connection notices remain visible as short text, including in narrow panes.
 In narrow panes with pagination, the agent name and notice occupy their own row above the
 page and terminal controls, so touch targets do not crowd out the agent's identity.
 Use **More** for history, session, configuration, inbox and lifecycle actions. Unavailable
-actions are disabled; stopping and restarting use the same operations as the expanded view.
+actions are disabled.
 Different agents have independent pending-operation indicators.
 
 Once a retained view expires or is evicted, returning attaches to the agent's current output;
@@ -292,8 +300,9 @@ independent of these brief progress previews. The same rules apply to every mana
 
 ### Group terminal
 
-The terminal tile in the Runtime Dock opens the Group terminal pane, and **Open terminal** there
-starts a shell in the Group's workspace: the account's login shell, or PowerShell on Windows. Only
+The terminal tile in the Runtime Dock shows the Group terminal in the current **Terminals** layout.
+**Open terminal** starts a shell in the Group's workspace using the account's login shell or
+PowerShell on Windows. Before opening the shell, use **Close panel** to dismiss the pane. Only
 the instance's administrators can open the pane. The shell keeps running when you close the view or
 the page, and while the connection is down; **Close the terminal** ends it. **Bring to terminal** on
 a supported single-line command in an agent's or Chet's reply places it in a bar under the terminal;
@@ -1388,7 +1397,7 @@ environment overrides and the inherited environment.
 1. Type in the message input at the bottom
 2. Press `Ctrl+Enter` / `Cmd+Enter`, or click Send. You can switch the send key to `Enter` in the send button's menu (remembered per browser; `Shift+Enter` or `Alt+Enter` inserts a newline, `Ctrl+Enter` / `Cmd+Enter` still sends, and IME composition or open mention/slash menus keep `Enter`).
 
-On desktop, the input grows with its contents up to a compact height by default.
+In **Messages** on desktop, the input grows with its contents up to a compact height by default.
 Drag the separator above the composer to set its actual height, including for an
 empty draft. That manual height stays in place while typing or clearing the input.
 Double-click or press Enter on the focused separator to restore automatic sizing.

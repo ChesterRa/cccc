@@ -39,6 +39,7 @@ import {
 } from "./actorSecretManagerModel";
 import { commandOverrideForRuntime, formatRuntimeCommand } from "./runtimeProfileControlsModel";
 import { revealRuntimeConfirmation } from "../../hooks/runtimeConfirmation";
+import { isCurrentWorkAreaPosition, readWorkAreaPosition } from "../../hooks/workAreaPosition";
 import { noticeRuntimeSessionReplaced } from "../../hooks/runtimeSessionReplacedNotice";
 
 export function useAppModalActorActions(args: {
@@ -386,7 +387,7 @@ export function useAppModalActorActions(args: {
     }
 
     const targetGroupId = selectedGroupId;
-    const expectedTab = useUIStore.getState().activeTab;
+    const origin = readWorkAreaPosition();
     const visit = ++editActorVisitRef.current;
     const isCurrentEdit = () =>
       editActorVisitRef.current === visit &&
@@ -680,7 +681,7 @@ export function useAppModalActorActions(args: {
       const awaitingConfirmation = revealRuntimeConfirmation(
         targetGroupId,
         actorId,
-        expectedTab,
+        origin,
         confirmationResult,
         { noticePrefix: restartNotice },
       );
@@ -979,7 +980,7 @@ export function useAppModalActorActions(args: {
   ): Promise<boolean> => {
     if (!selectedGroupId) return false;
     const creationGroupId = selectedGroupId;
-    const creationActiveTab = useUIStore.getState().activeTab;
+    const origin = readWorkAreaPosition();
     const actorId = resolveNewActorId(newActorId, suggestedActorId);
     const secretsText = String(newActorSecretsSetText || "");
     const actorNotes = String(newActorNotes || "").trim();
@@ -1080,12 +1081,12 @@ export function useAppModalActorActions(args: {
       if (
         (createdRuntime === "chatgpt_dots" || createdRuntime === "grok_web_model") &&
         useGroupStore.getState().selectedGroupId === creationGroupId &&
-        useUIStore.getState().activeTab === creationActiveTab
+        isCurrentWorkAreaPosition(origin)
       ) {
         onNativeActorCreated?.({
           groupId: creationGroupId,
           actorId: createdActorId,
-          activeTab: creationActiveTab,
+          origin,
           runtime: createdRuntime,
         });
       }

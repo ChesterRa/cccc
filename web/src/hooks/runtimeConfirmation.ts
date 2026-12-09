@@ -3,6 +3,7 @@ import { useGroupStore, useUIStore } from "../stores";
 import { requestWorkspaceNavigation } from "../stores/workspaceNavigation";
 import type { Actor } from "../types";
 import { isAcpAuthenticationCode, runtimeConfirmationKeys } from "../utils/runtimeConfirmationKeys";
+import { isCurrentWorkAreaPosition, type WorkAreaPosition } from "./workAreaPosition";
 
 export const RUNTIME_CONFIRMATION_REFRESH_EVENTS = new Set([
   "headless.session.started",
@@ -43,7 +44,7 @@ export function runtimeConfirmationRequired(result: unknown, actor?: Actor): boo
 export function revealRuntimeConfirmation(
   groupId: string,
   actorId: string,
-  expectedTab: string,
+  origin: WorkAreaPosition,
   result?: unknown,
   options: { noticePrefix?: string } = {},
 ): boolean {
@@ -58,45 +59,53 @@ export function revealRuntimeConfirmation(
   );
   const ui = useUIStore.getState();
   const sameGroup = () => useGroupStore.getState().selectedGroupId === groupId;
-  const openTerminal = () =>
+  const openTerminal = (automatic: boolean) =>
     requestWorkspaceNavigation(() => {
+      if (automatic && !isCurrentWorkAreaPosition(origin)) {
+        showWaitingNotice();
+        return;
+      }
       const group = useGroupStore.getState();
       if (group.selectedGroupId !== groupId || !group.actors.some((item) => item.id === actorId))
         return;
-      const current = useUIStore.getState();
-      current.setChatMobileSurface(groupId, "messages");
-      current.setActiveTab(actorId);
+      useUIStore.getState().revealTerminal(groupId, actorId);
     });
-  if (sameGroup() && ui.activeTab === expectedTab) {
-    if (options.noticePrefix) ui.showNotice({ message: options.noticePrefix });
-    openTerminal();
-    return true;
+  function showWaitingNotice() {
+    const here = sameGroup();
+    const label = here
+      ? actor?.title || actorId
+      : `${state.groups.find((group) => group.group_id === groupId)?.title || groupId} / ${actor?.title || actorId}`;
+    const notice = {
+      message: [options.noticePrefix, i18n.t(`actors:${keys.required}`, { label })]
+        .filter(Boolean)
+        .join("\n"),
+      ...(here
+        ? {
+            actionLabel: i18n.t(`actors:${keys.openTerminal}`),
+            onAction: () => openTerminal(false),
+          }
+        : {}),
+    };
+    ui.showNotice(notice);
+    if (notice.onAction) {
+      // A notice with an action stays until used or the prompt is answered.
+      const stop = useGroupStore.subscribe((group) => {
+        if (useUIStore.getState().notice !== notice) return stop();
+        const current =
+          group.selectedGroupId === groupId
+            ? group.actors.find((item) => item.id === actorId)
+            : undefined;
+        if (current?.runtime_confirmation_required) return;
+        stop();
+        useUIStore.getState().dismissNotice();
+      });
+    }
   }
-  const label = sameGroup()
-    ? actor?.title || actorId
-    : `${state.groups.find((group) => group.group_id === groupId)?.title || groupId} / ${actor?.title || actorId}`;
-  const notice = {
-    message: [options.noticePrefix, i18n.t(`actors:${keys.required}`, { label })]
-      .filter(Boolean)
-      .join("\n"),
-    ...(sameGroup()
-      ? { actionLabel: i18n.t(`actors:${keys.openTerminal}`), onAction: openTerminal }
-      : {}),
-  };
-  ui.showNotice(notice);
-  if (notice.onAction) {
-    // A notice with an action stays until used; once the prompt is answered it has nothing
-    // left to offer, so it goes.
-    const stop = useGroupStore.subscribe((group) => {
-      if (useUIStore.getState().notice !== notice) return stop();
-      const current =
-        group.selectedGroupId === groupId
-          ? group.actors.find((item) => item.id === actorId)
-          : undefined;
-      if (current?.runtime_confirmation_required) return;
-      stop();
-      useUIStore.getState().dismissNotice();
-    });
+  if (sameGroup() && isCurrentWorkAreaPosition(origin)) {
+    if (options.noticePrefix) ui.showNotice({ message: options.noticePrefix });
+    openTerminal(true);
+  } else {
+    showWaitingNotice();
   }
   return true;
 }

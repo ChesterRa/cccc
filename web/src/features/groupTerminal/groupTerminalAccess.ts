@@ -3,7 +3,7 @@ import { useGroupStore, useUIStore } from "../../stores";
 import { readFrameProof } from "../connect/protocol";
 import { useGroupTerminalStore } from "./groupTerminalStore";
 
-/** The work area's tab for the Group terminal. No Actor ID can contain ":". */
+/** The work area's pane ID for the Group terminal. No Actor ID can contain ":". */
 export const GROUP_TERMINAL_TAB = "group:terminal";
 
 /**
@@ -30,7 +30,7 @@ export function useBringToGroupTerminal(groupId: string): ((command: string) => 
       available && onScreen && workAreaShown
         ? (command: string) => {
             useGroupTerminalStore.getState().prepare(groupId, command);
-            useUIStore.getState().setActiveTab(GROUP_TERMINAL_TAB);
+            useUIStore.getState().revealTerminal(groupId, GROUP_TERMINAL_TAB);
           }
         : undefined,
     [available, onScreen, workAreaShown, groupId],

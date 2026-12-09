@@ -11,6 +11,7 @@ import {
   useObservabilityStore,
   useUIStore,
 } from "./stores";
+import { getChatSession } from "./stores/useUIStore";
 import {
   deferredUnreadRefreshTimers,
   groupViewCache,
@@ -89,35 +90,45 @@ vi.mock("./components/SettingsModal", () => ({
   }) => <button onClick={() => onOpenMember?.(GROUP_B, "worker")}>View blocked member</button>,
 }));
 vi.mock("./pages/chat", () => ({
-  ChatTab: ({
+  // The work area is not rendered here: the pane on screen is the member last revealed while
+  // the terminal view shows, where GroupWorkArea would place it.
+  ChatTab: function ChatTabStub({
     selectedGroupId,
     runtimeActors,
-    activeRuntimeActorId,
-    onOpenRuntimeActor,
     renderRuntimeActor,
-  }: ComponentProps<typeof ChatTab>) => (
-    <div>
-      <button onClick={() => onOpenRuntimeActor?.("chat")}>Messages</button>
-      {runtimeActors?.map((actor) => (
-        <button key={actor.id} onClick={() => onOpenRuntimeActor?.(actor.id)}>
-          Open {actor.title}
+  }: ComponentProps<typeof ChatTab>) {
+    const shown = useUIStore((state) => {
+      const reveal = state.terminalReveal;
+      return getChatSession(selectedGroupId, state.chatSessions).workView === "terminals" &&
+        reveal?.groupId === selectedGroupId
+        ? reveal.actorId
+        : "";
+    });
+    return (
+      <div>
+        <button onClick={() => useUIStore.getState().setGroupWorkView(selectedGroupId, "messages")}>
+          Messages
         </button>
-      ))}
-      {runtimeActors?.map((actor) => (
-        <article
-          key={`${selectedGroupId}/${actor.id}`}
-          aria-label={`${selectedGroupId}/${actor.id}`}
-          hidden={activeRuntimeActorId !== actor.id}
-        >
-          {renderRuntimeActor?.(actor.id, {
-            isVisible: activeRuntimeActorId === actor.id,
-            compact: false,
-            onExpand: noop,
-          })}
-        </article>
-      ))}
-    </div>
-  ),
+        {runtimeActors?.map((actor) => (
+          <button
+            key={actor.id}
+            onClick={() => useUIStore.getState().revealTerminal(selectedGroupId, actor.id)}
+          >
+            Open {actor.title}
+          </button>
+        ))}
+        {runtimeActors?.map((actor) => (
+          <article
+            key={`${selectedGroupId}/${actor.id}`}
+            aria-label={`${selectedGroupId}/${actor.id}`}
+            hidden={shown !== actor.id}
+          >
+            {renderRuntimeActor?.(actor.id, { isVisible: shown === actor.id, density: "full" })}
+          </article>
+        ))}
+      </div>
+    );
+  },
 }));
 vi.mock("./components/agentTerminal/useAgentTerminalConnection", () => ({
   useAgentTerminalConnection: () => ({

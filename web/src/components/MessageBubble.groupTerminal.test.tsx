@@ -30,7 +30,9 @@ beforeEach(() => {
   useUIStore.setState({
     isWebAdmin: true,
     webReadOnly: false,
-    activeTab: "chat",
+    terminalReveal: null,
+    terminalRevealNonce: 0,
+    chatSessions: {},
     pendingInboxOpen: false,
   });
   useGroupStore.setState({ selectedGroupId: "g1" });
@@ -79,7 +81,11 @@ it("brings a single-line command from an agent's reply to the Group terminal", a
 
   await act(async () => buttons[0].click());
   expect(useGroupTerminalStore.getState().byGroup.g1?.prepared).toBe("echo hi");
-  expect(useUIStore.getState().activeTab).toBe(GROUP_TERMINAL_TAB);
+  expect(useUIStore.getState().terminalReveal).toMatchObject({
+    groupId: "g1",
+    actorId: GROUP_TERMINAL_TAB,
+  });
+  expect(useUIStore.getState().chatSessions.g1.workView).toBe("terminals");
 });
 
 it("offers nothing on the user's own message, in another Group, read-only or without admin", async () => {

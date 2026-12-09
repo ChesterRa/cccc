@@ -35,7 +35,13 @@ it.each([
       runtime_confirmation_required: waitingAt === "update" || waitingAt === "save_only",
     };
     useGroupStore.setState({ selectedGroupId: "g", actors: [actor], groups: [{ group_id: "g" }] });
-    useUIStore.setState({ activeTab: "chat", busy: "", notice: null });
+    useUIStore.setState({
+      terminalReveal: null,
+      terminalRevealNonce: 0,
+      chatSessions: {},
+      busy: "",
+      notice: null,
+    });
     useModalStore.getState().setEditingActor(actor);
     vi.spyOn(api, "fetchActors").mockResolvedValue({
       ok: true,
@@ -136,14 +142,16 @@ it.each([
         expect(failure).toEqual(new Error("rollback_failed: Fixture persistence failure"));
         // The editor keeps its draft: nothing closes it, navigates away or offers to.
         expect(setEditingActor).not.toHaveBeenCalled();
-        expect(useUIStore.getState().activeTab).toBe("chat");
+        expect(useUIStore.getState().terminalReveal).toBeNull();
         expect(useUIStore.getState().notice).toBeNull();
       } else {
         expect(failure).toBeUndefined();
         expect(setEditingActor).toHaveBeenLastCalledWith(null);
         // Waiting, the Actor's terminal opens and its own notice says what to do, so no
         // pop-up repeats it; a save for the next start still says so.
-        expect(useUIStore.getState().activeTab).toBe(waiting ? actor.id : "chat");
+        const ui = useUIStore.getState();
+        expect(ui.terminalReveal?.actorId ?? null).toBe(waiting ? actor.id : null);
+        if (waiting) expect(ui.chatSessions.g.workView).toBe("terminals");
         if (waitingAt === "save_only")
           expect(useUIStore.getState().notice?.message).toContain("Saved for the next start");
         else expect(useUIStore.getState().notice).toBeNull();

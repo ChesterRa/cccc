@@ -2,7 +2,44 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, MousePointer2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
-import { ExpandIcon, LcdIcon, PlayIcon, VoiceMoreIcon } from "../Icons";
+import { CollapseIcon, ExpandIcon, LcdIcon, PlayIcon, VoiceMoreIcon } from "../Icons";
+
+const button =
+  "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2";
+
+export function ActorPaneSizeButton({
+  actorTitle,
+  onMaximize,
+  onRestoreLayout,
+  restoreLayout = 4,
+  className = button,
+}: {
+  actorTitle: string;
+  onMaximize?: () => void;
+  onRestoreLayout?: () => void;
+  restoreLayout?: 2 | 4;
+  className?: string;
+}) {
+  const { t } = useTranslation("chat");
+  const onClick = onRestoreLayout ?? onMaximize;
+  if (!onClick) return null;
+  const Icon = onRestoreLayout ? CollapseIcon : ExpandIcon;
+  const label = onRestoreLayout
+    ? t("workView.restore", { layout: t(`workView.layoutLimit${restoreLayout}`) })
+    : t("workView.maximize", { actor: actorTitle });
+  return (
+    <button
+      type="button"
+      className={className}
+      data-lcd-key
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+    >
+      <Icon size={14} strokeWidth={2} absoluteStrokeWidth={false} />
+    </button>
+  );
+}
 
 export function ActorQuickControls({
   actorTitle,
@@ -28,7 +65,9 @@ export function ActorQuickControls({
   onEdit,
   onInbox,
   onRemove,
-  onExpand,
+  onMaximize,
+  onRestoreLayout,
+  restoreLayout,
 }: {
   actorTitle: string;
   running: boolean;
@@ -54,7 +93,9 @@ export function ActorQuickControls({
   onEdit: () => void;
   onInbox: () => void;
   onRemove: () => void;
-  onExpand?: () => void;
+  onMaximize?: () => void;
+  onRestoreLayout?: () => void;
+  restoreLayout?: 2 | 4;
 }) {
   const { t } = useTranslation("actors");
   const startLabel = pauseCcccAccess
@@ -65,8 +106,6 @@ export function ActorQuickControls({
   const [open, setOpen] = useState(false);
   const openingDialog = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const button =
-    "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2";
   const item =
     "flex min-h-8 w-full items-center rounded-md px-2 py-1.5 text-left text-xs hover:bg-[var(--glass-tab-bg)] disabled:opacity-35 focus-visible:outline-2";
   const run = (action: () => void, dialog = false) => {
@@ -223,15 +262,12 @@ export function ActorQuickControls({
           </PopoverContent>
         </Popover>
       ) : null}
-      <button
-        className={button}
-        data-lcd-key
-        onClick={onExpand}
-        title={t("chat:workView.maximize", { actor: actorTitle })}
-        aria-label={t("chat:workView.maximize", { actor: actorTitle })}
-      >
-        <ExpandIcon size={14} strokeWidth={2} absoluteStrokeWidth={false} />
-      </button>
+      <ActorPaneSizeButton
+        actorTitle={actorTitle}
+        onMaximize={onMaximize}
+        onRestoreLayout={onRestoreLayout}
+        restoreLayout={restoreLayout}
+      />
     </div>
   );
 }

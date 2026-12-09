@@ -192,6 +192,32 @@
   animation: none;
 }
 
+/* A pane a member key brought into view: an ink frame that blinks three times within the
+   1.2 s the work area keeps it. With motion off the frame stands still for that time. */
+:root[data-ui-style="lcd"] [data-terminal-reveal] {
+  border: 2px solid var(--lcd-ink);
+  animation: lcd-reveal-blink 1.2s steps(1, end) 1 both;
+}
+
+@keyframes lcd-reveal-blink {
+  0%,
+  33.333%,
+  66.667% {
+    opacity: 1;
+  }
+
+  16.667%,
+  50%,
+  83.333%,
+  100% {
+    opacity: 0;
+  }
+}
+
+:root[data-ui-style="lcd"][data-lcd-motion="off"] [data-terminal-reveal] {
+  animation: none;
+}
+
 /* Phones: the dock is one touch key tall. Its tiles are the 2rem member plates, so the
    ring has one geometry everywhere, and the strip adds no padding of its own. */
 :root[data-ui-style="lcd"] [data-lcd-scope] :is([data-lcd-dock-button], [data-lcd-dock-add]) {

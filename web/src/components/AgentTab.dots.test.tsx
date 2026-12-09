@@ -159,7 +159,7 @@ async function render(
         groupId={groupId}
         agentState={null}
         isVisible={isVisible}
-        compact={compact}
+        density={compact ? "compact" : "full"}
         readOnly={readOnly}
         actorStatusProvisional={false}
         onQuit={mocks.pause}

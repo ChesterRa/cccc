@@ -184,7 +184,8 @@ for (const nextView of ["same-actor-other-group", "other-actor-same-group", "unc
       refreshGroups: vi.fn().mockResolvedValue(undefined),
       clearStreamingEventsForActor: vi.fn(),
     });
-    useUIStore.setState({ activeTab: "a", actorBusy: {} });
+    useUIStore.setState({ actorBusy: {} });
+    useUIStore.getState().revealTerminal("g1", "a");
     vi.stubGlobal(
       "confirm",
       vi.fn(() => true),
@@ -208,17 +209,21 @@ for (const nextView of ["same-actor-other-group", "other-actor-same-group", "unc
     try {
       await act(async () => root.render(<Probe />));
       await act(async () => {
-        pending = actions.removeActor({ id: "a" } as Actor, "a");
+        pending = actions.removeActor({ id: "a" } as Actor);
       });
-      if (nextView === "same-actor-other-group") useGroupStore.setState({ selectedGroupId: "g2" });
-      if (nextView === "other-actor-same-group") useUIStore.setState({ activeTab: "b" });
+      if (nextView === "same-actor-other-group") {
+        useGroupStore.setState({ selectedGroupId: "g2" });
+        useUIStore.getState().revealTerminal("g2", "a");
+      }
+      if (nextView === "other-actor-same-group") useUIStore.getState().revealTerminal("g1", "b");
       await act(async () => {
         finish();
         await pending;
       });
-      expect(useUIStore.getState().activeTab).toBe(
-        nextView === "unchanged" ? "chat" : nextView === "other-actor-same-group" ? "b" : "a",
-      );
+      expect(useUIStore.getState().terminalReveal).toMatchObject({
+        groupId: nextView === "same-actor-other-group" ? "g2" : "g1",
+        actorId: nextView === "other-actor-same-group" ? "b" : "a",
+      });
       if (nextView === "same-actor-other-group") expect(loadGroup).not.toHaveBeenCalled();
       else expect(loadGroup).toHaveBeenCalledWith("g1");
       expect(refreshActors).toHaveBeenCalledWith("g1");
@@ -344,13 +349,13 @@ it.each([
     };
     try {
       await act(async () => root.render(<Probe />));
-      await act(async () => actions.removeActor(actor, actor.id));
+      await act(async () => actions.removeActor(actor));
       expect(confirm).toHaveBeenLastCalledWith(message);
       expect(remove).not.toHaveBeenCalled();
       expect(refreshActors).not.toHaveBeenCalled();
       expect(useUIStore.getState().activeTab).toBe("native");
       confirm.mockReturnValue(true);
-      await act(async () => actions.removeActor(actor, actor.id));
+      await act(async () => actions.removeActor(actor));
       expect(remove).toHaveBeenCalledExactlyOnceWith("g_native", "native");
       expect(clearStreamingEventsForActor).toHaveBeenCalledExactlyOnceWith("native", "g_native");
       expect(refreshActors).toHaveBeenCalledExactlyOnceWith("g_native");

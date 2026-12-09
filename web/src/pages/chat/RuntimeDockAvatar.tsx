@@ -8,14 +8,12 @@ export function RuntimeDockAvatar({
   item,
   isDark,
   isSmallScreen,
-  isInspectorOpen,
   isChip,
   lcdRing,
 }: {
   item: RuntimeDockItem;
   isDark: boolean;
   isSmallScreen: boolean;
-  isInspectorOpen: boolean;
   isChip: boolean;
   lcdRing: ReactNode;
 }) {
@@ -37,9 +35,6 @@ export function RuntimeDockAvatar({
             "relative z-10 border-transparent shadow-[0_18px_34px_-22px_rgba(15,23,42,0.68)]",
           !isChip && item.runner === "headless" && (isDark ? "bg-slate-900" : "bg-slate-50"),
         )}
-        accentRingClassName={
-          !isChip && isInspectorOpen ? (isDark ? "ring-white/10" : "ring-black/10") : null
-        }
       />
       {lcdRing}
     </>

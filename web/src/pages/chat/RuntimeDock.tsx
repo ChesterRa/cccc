@@ -198,7 +198,6 @@ function RuntimeDockActorButtonView({
   item,
   isDark,
   isSmallScreen,
-  isInspectorOpen,
   actorStatusProvisional,
   onOpenInspector,
   variant = "ring",
@@ -212,7 +211,6 @@ function RuntimeDockActorButtonView({
   item: RuntimeDockItem;
   isDark: boolean;
   isSmallScreen: boolean;
-  isInspectorOpen: boolean;
   actorStatusProvisional: boolean;
   onOpenInspector: (actorId: string) => void;
   /** "chip" is the LCD member row: a tile whose line and dimming show the state. */
@@ -346,7 +344,6 @@ function RuntimeDockActorButtonView({
       item={item}
       isDark={isDark}
       isSmallScreen={isSmallScreen}
-      isInspectorOpen={isInspectorOpen}
       isChip={variant === "chip"}
       lcdRing={lcdRing}
     />
@@ -375,7 +372,6 @@ function RuntimeDockActorButtonView({
               ref={setReference}
               type="button"
               className="lcd-member pointer-events-auto"
-              data-active={isInspectorOpen || undefined}
               data-tone={ringTone}
               data-listed={showName || undefined}
               data-attention-flash={attentionFlash || undefined}
@@ -427,11 +423,9 @@ function RuntimeDockActorButtonView({
         className={classNames(
           "group pointer-events-auto relative flex h-[50px] shrink-0 items-center justify-center rounded-full shadow-[0_14px_34px_-30px_rgba(15,23,42,0.52)] transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(143,163,187)]/40 focus-visible:ring-offset-0",
           "w-[50px] bg-transparent",
-          isInspectorOpen && "scale-[1.04] shadow-[0_18px_40px_-28px_rgba(62,80,103,0.32)]",
         )}
         data-lcd-dock-button
         data-tone={ringTone}
-        data-active={isInspectorOpen || undefined}
         data-attention-flash={attentionFlash || undefined}
         data-flourish={flourish || undefined}
         aria-label={
@@ -509,7 +503,6 @@ const RuntimeDockActorButton = memo(
     previous.item.unreadCount === next.item.unreadCount &&
     previous.isDark === next.isDark &&
     previous.isSmallScreen === next.isSmallScreen &&
-    previous.isInspectorOpen === next.isInspectorOpen &&
     previous.actorStatusProvisional === next.actorStatusProvisional &&
     previous.onOpenInspector === next.onOpenInspector &&
     previous.variant === next.variant &&
@@ -525,7 +518,6 @@ export interface RuntimeDockProps {
   runtimeActors: Actor[];
   liveWorkCards: LiveWorkCard[];
   runtimeEvents?: Record<string, HeadlessStreamEvent[]>;
-  activeRuntimeActorId?: string;
   isDark: boolean;
   isSmallScreen: boolean;
   readOnly?: boolean;
@@ -545,7 +537,6 @@ export function RuntimeDock({
   runtimeActors,
   liveWorkCards,
   runtimeEvents,
-  activeRuntimeActorId,
   isDark,
   isSmallScreen,
   readOnly,
@@ -577,7 +568,6 @@ export function RuntimeDock({
     <RuntimeDockTerminalButton
       variant={placement === "row" ? "chip" : "dock"}
       running={terminal.running}
-      active={activeRuntimeActorId === GROUP_TERMINAL_TAB}
       onOpen={() => onOpenRuntimeActor(GROUP_TERMINAL_TAB)}
     />
   ) : null;
@@ -588,7 +578,6 @@ export function RuntimeDock({
         key={groupId}
         groupId={groupId}
         items={items}
-        activeRuntimeActorId={activeRuntimeActorId}
         isDark={isDark}
         readOnly={readOnly}
         motionVisible={motionVisible}
@@ -638,12 +627,7 @@ export function RuntimeDock({
             isSmallScreen ? "w-full min-w-0 flex-col items-center" : "",
           )}
         >
-          <RuntimeDockTicker
-            key={groupId}
-            groupId={groupId}
-            entries={tickerEntries}
-            suppressed={Boolean(activeRuntimeActorId)}
-          />
+          <RuntimeDockTicker key={groupId} groupId={groupId} entries={tickerEntries} />
           <div className="flex min-w-0 max-w-full items-end gap-2" data-dock-plate>
             <div
               className={classNames(
@@ -660,7 +644,6 @@ export function RuntimeDock({
                     item={item}
                     isDark={isDark}
                     isSmallScreen={isSmallScreen}
-                    isInspectorOpen={activeRuntimeActorId === item.actorId}
                     actorStatusProvisional={actorStatusProvisional}
                     motionVisible={motionVisible}
                     onOpenInspector={onOpenRuntimeActor}
@@ -684,20 +667,16 @@ export function RuntimeDock({
 function RuntimeDockTerminalButton({
   variant,
   running,
-  active,
   onOpen,
 }: {
   variant: "chip" | "dock";
   running: boolean;
-  active: boolean;
   onOpen: () => void;
 }) {
   const { t } = useTranslation("chat");
   const label = t(running ? "groupTerminal.dockRunning" : "groupTerminal.dockClosed");
   const state = {
     "data-tone": running ? undefined : "stopped",
-    "data-active": active || undefined,
-    "aria-pressed": active,
     "aria-label": label,
     title: label,
     "data-group-terminal-key": running ? "running" : "closed",
@@ -739,7 +718,6 @@ function RuntimeDockTerminalButton({
 function RuntimeDockMemberRow({
   groupId,
   items,
-  activeRuntimeActorId,
   isDark,
   readOnly,
   actorStatusProvisional,
@@ -750,7 +728,6 @@ function RuntimeDockMemberRow({
 }: {
   groupId: string;
   items: RuntimeDockItem[];
-  activeRuntimeActorId?: string;
   isDark: boolean;
   readOnly?: boolean;
   actorStatusProvisional: boolean;
@@ -943,7 +920,6 @@ function RuntimeDockMemberRow({
             item={item}
             isDark={isDark}
             isSmallScreen={false}
-            isInspectorOpen={activeRuntimeActorId === item.actorId}
             actorStatusProvisional={actorStatusProvisional}
             motionVisible={motionVisible}
             onOpenInspector={onOpenRuntimeActor}
@@ -1007,7 +983,6 @@ function RuntimeDockMemberRow({
                   item={item}
                   isDark={isDark}
                   isSmallScreen={false}
-                  isInspectorOpen={activeRuntimeActorId === item.actorId}
                   actorStatusProvisional={actorStatusProvisional}
                   motionVisible={motionVisible}
                   onOpenInspector={(actorId) => {

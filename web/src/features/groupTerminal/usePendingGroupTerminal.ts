@@ -7,9 +7,7 @@ import { useGroupTerminalStore } from "./groupTerminalStore";
 type Pending = { groupId: string; command: string };
 
 /**
- * Opens a Group's terminal with a command beside it, from outside that Group's
- * conversation. Selecting a Group resets the active tab, so call this hook after the
- * hook that does (useAppGroupLifecycle): its effect then runs after the reset.
+ * Opens a Group's terminal with a command beside it once that Group is on screen.
  *
  * `beforeLeave` runs only once navigation may proceed, so a navigation cancelled
  * over unsaved edits leaves the caller open and prepares nothing.
@@ -40,9 +38,7 @@ export function usePendingGroupTerminal(
     // The Group could not be shown (for example, it is gone): nothing is placed.
     if (shownGroupId !== pending.groupId) return;
     useGroupTerminalStore.getState().prepare(pending.groupId, pending.command);
-    const ui = useUIStore.getState();
-    ui.setChatMobileSurface(pending.groupId, "messages");
-    ui.setActiveTab(GROUP_TERMINAL_TAB);
+    useUIStore.getState().revealTerminal(pending.groupId, GROUP_TERMINAL_TAB);
   }, [pending, shownGroupId]);
 
   return open;

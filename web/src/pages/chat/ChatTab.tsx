@@ -44,7 +44,11 @@ import { forgetAttachmentListReturns } from "../../hooks/chat/useAttachmentMessa
 import { TaskViewBanner } from "../../features/taskView/TaskViewBanner";
 import { useTaskView, useTaskViewStore } from "../../features/taskView/taskViewStore";
 import { usePinnedIds } from "../../features/pins/pinStore";
-import { GroupWorkArea, type RuntimeActorRenderer } from "./GroupWorkArea";
+import {
+  GroupWorkArea,
+  type ComposerCompactState,
+  type RuntimeActorRenderer,
+} from "./GroupWorkArea";
 import { WorkViewComposerSlot } from "./WorkViewComposerSlot";
 import { RuntimeDock } from "./RuntimeDock";
 import { ChatSenderFilter } from "./ChatSenderFilter";
@@ -181,7 +185,6 @@ export interface ChatTabProps {
   groupLabelById: Record<string, string>;
   actors: Actor[];
   runtimeActors: Actor[];
-  activeRuntimeActorId?: string;
   renderRuntimeActor: RuntimeActorRenderer;
   workControlsHost?: HTMLElement | null;
   sidePanelControlsHost?: HTMLElement | null;
@@ -207,7 +210,6 @@ export interface ChatTabProps {
 
   // Group actions (from useGroupActions)
   onStartGroup: () => void;
-  onOpenRuntimeActor: (actorId: string) => void;
 
   // Mention menu state (local state in App)
   showMentionMenu: boolean;
@@ -236,7 +238,6 @@ export function ChatTab({
   groupLabelById,
   actors,
   runtimeActors,
-  activeRuntimeActorId,
   renderRuntimeActor,
   workControlsHost = null,
   sidePanelControlsHost = null,
@@ -252,7 +253,6 @@ export function ChatTab({
   chatAtBottomRef,
   appendComposerFiles,
   onStartGroup,
-  onOpenRuntimeActor,
   showMentionMenu,
   setShowMentionMenu,
   mentionSelectedIndex,
@@ -438,8 +438,23 @@ export function ChatTab({
       ? getChatSession(selectedGroupId, state.chatSessions).mobileSurface
       : "messages",
   );
-  const workView = useUIStore((state) =>
+  // The view on screen, messages or terminals; a member key switches it for the Group.
+  const displayedView = useUIStore((state) =>
     selectedGroupId ? getChatSession(selectedGroupId, state.chatSessions).workView : "messages",
+  );
+  // The composer reports whether it is the collapsed row; the work area reads it while it
+  // measures, so typing keeps the terminal layout instead of re-paging it.
+  const composerStateRef = useRef<ComposerCompactState>({ groupId: "", compact: true });
+  const handleComposerCompact = useCallback((state: ComposerCompactState) => {
+    composerStateRef.current = state;
+  }, []);
+  // Both member bars, under the messages and under the terminals, show the member in the
+  // terminal view the same way: its page in the current layout, its pane framed.
+  const jumpToRuntimeActor = useCallback(
+    (actorId: string) => {
+      if (selectedGroupId) useUIStore.getState().revealTerminal(selectedGroupId, actorId);
+    },
+    [selectedGroupId],
   );
   const setChatMobileSurface = useUIStore((state) => state.setChatMobileSurface);
   const showError = useUIStore((state) => state.showError);
@@ -559,7 +574,7 @@ export function ChatTab({
   // without collapsing it. Maximized, it covers the messages wherever it is docked.
   const resourcePanelCoversChat =
     resourcePanelShown &&
-    workView !== "terminals" &&
+    displayedView !== "terminals" &&
     (resourcePanelDock === "left" || resourcePanel.maximized);
   const showSplitFiles = !isSmallScreen && activeSidePanel === "files" && !resourcePanelInColumn;
   const showSplitPresentation =
@@ -682,10 +697,15 @@ export function ChatTab({
     const choice = chooseWorkspaceTab();
     // Docked over the messages, the panel shows only in the message view: a file picked while
     // the terminals are up brings that view back now, not when a slow read finishes.
-    if (selectedGroupId && !isSmallScreen && resourceDock === "left" && workView === "terminals")
+    if (
+      selectedGroupId &&
+      !isSmallScreen &&
+      resourceDock === "left" &&
+      displayedView === "terminals"
+    )
       useUIStore.getState().setGroupWorkView(selectedGroupId, "messages");
     return choice;
-  }, [chooseWorkspaceTab, isSmallScreen, resourceDock, selectedGroupId, workView]);
+  }, [chooseWorkspaceTab, isSmallScreen, resourceDock, selectedGroupId, displayedView]);
   const { openFile: openWorkspaceFile, locatePath: locateWorkspaceFile } = workspaceFiles;
   const locateWorkspaceTab = useCallback(
     async (path: string) => {
@@ -737,14 +757,14 @@ export function ChatTab({
   // going back to the terminals afterwards stays possible.
   const searchWasOpen = useRef(false);
   useEffect(() => {
-    if (showSearch && !searchWasOpen.current && workView === "terminals")
+    if (showSearch && !searchWasOpen.current && displayedView === "terminals")
       setGroupWorkView(selectedGroupId, "messages");
     searchWasOpen.current = showSearch;
-  }, [selectedGroupId, setGroupWorkView, showSearch, workView]);
+  }, [selectedGroupId, setGroupWorkView, showSearch, displayedView]);
   // Docked over the messages, the panel is hidden in the terminal view without being collapsed;
   // the header entry then brings back the messages with it rather than collapsing it unseen.
   const resourcePanelVisible =
-    resourcePanelShown && (resourcePanelDock === "right" || workView !== "terminals");
+    resourcePanelShown && (resourcePanelDock === "right" || displayedView !== "terminals");
   // A message attachment opens in the panel only while the panel is on screen beside it.
   const setResourcePanelShown = useResourcePanelStore((state) => state.setShown);
   useEffect(() => {
@@ -757,7 +777,7 @@ export function ChatTab({
       setResourcePanelOpen(selectedGroupId, false);
       return;
     }
-    if (!isSmallScreen && resourcePanelDock === "left" && workView === "terminals") {
+    if (!isSmallScreen && resourcePanelDock === "left" && displayedView === "terminals") {
       setGroupWorkView(selectedGroupId, "messages");
     }
     setResourcePanelOpen(selectedGroupId, true);
@@ -768,7 +788,7 @@ export function ChatTab({
     selectedGroupId,
     setGroupWorkView,
     setResourcePanelOpen,
-    workView,
+    displayedView,
   ]);
   const closeResourcePanel = useCallback(() => {
     if (selectedGroupId) setResourcePanelOpen(selectedGroupId, false);
@@ -777,7 +797,7 @@ export function ChatTab({
   const restoreResourceEntry = useCallback(
     (entry: ClosedEntry) => {
       if (!selectedGroupId) return;
-      if (!isSmallScreen && resourceDock === "left" && workView === "terminals") {
+      if (!isSmallScreen && resourceDock === "left" && displayedView === "terminals") {
         setGroupWorkView(selectedGroupId, "messages");
       }
       useResourcePanelStore.getState().restore(selectedGroupId, entry.id);
@@ -789,7 +809,7 @@ export function ChatTab({
       )
         void workspaceFiles.openFile(last.path);
     },
-    [isSmallScreen, resourceDock, selectedGroupId, setGroupWorkView, workView, workspaceFiles],
+    [isSmallScreen, resourceDock, selectedGroupId, setGroupWorkView, displayedView, workspaceFiles],
   );
 
   const showMobilePresentationViewer =
@@ -813,7 +833,7 @@ export function ChatTab({
       const title =
         String(reference?.ref.title || slot?.card?.title || "").trim() ||
         t("resourcePanel.fromSlot", { slot: slotIndex });
-      if (!isSmallScreen && resourceDock === "left" && workView === "terminals") {
+      if (!isSmallScreen && resourceDock === "left" && displayedView === "terminals") {
         setGroupWorkView(selectedGroupId, "messages");
       }
       useResourcePanelStore
@@ -839,7 +859,7 @@ export function ChatTab({
       selectedGroupId,
       setGroupWorkView,
       t,
-      workView,
+      displayedView,
     ],
   );
 
@@ -1065,7 +1085,7 @@ export function ChatTab({
         setResourcePanelOpen(gid, false);
       }
       if (isSmallScreen) setChatMobileSurface(gid, "messages");
-      else if (workView === "terminals") setGroupWorkView(gid, "messages");
+      else if (displayedView === "terminals") setGroupWorkView(gid, "messages");
       void useGroupStore
         .getState()
         .openChatWindow(gid, eventId, { mode: "peek" })
@@ -1086,7 +1106,7 @@ export function ChatTab({
       setResourcePanelOpen,
       showError,
       t,
-      workView,
+      displayedView,
     ],
   );
 
@@ -1203,9 +1223,7 @@ export function ChatTab({
         !group.actors.some((actor) => actor.id === nativeResumeActorId)
       )
         return;
-      const ui = useUIStore.getState();
-      ui.setChatMobileSurface(selectedGroupId, "messages");
-      ui.setActiveTab(nativeResumeActorId);
+      useUIStore.getState().revealTerminal(selectedGroupId, nativeResumeActorId);
     });
   }, [nativeResumeActorId, selectedGroupId]);
   const notificationOffer = useNotificationPromptOffer(hasWaitingReplies);
@@ -1236,7 +1254,7 @@ export function ChatTab({
     needsScope &&
     !chatCovered &&
     (showSetupNotice ||
-      (workView === "messages" &&
+      (displayedView === "messages" &&
         isBusinessEmptyState &&
         showSetupCard &&
         !(showSearch && searchResultsShown)));
@@ -1345,8 +1363,7 @@ export function ChatTab({
     isSmallScreen &&
     !mobileAppHeaderReserved &&
     mobileSurface === "messages" &&
-    workView === "messages" &&
-    !activeRuntimeActorId &&
+    displayedView === "messages" &&
     !chatCovered &&
     !showSetupNotice &&
     !senderHistoryError &&
@@ -1381,7 +1398,7 @@ export function ChatTab({
   const [scrollLatestHost, setScrollLatestHost] = useState<HTMLDivElement | null>(null);
   const [memberDock, setMemberDock] = useState<HTMLDivElement | null>(null);
   const floatingMemberDock =
-    workView === "messages" &&
+    displayedView === "messages" &&
     !chatWindowProps &&
     (runtimeActors.length > 0 || groupTerminalAvailable);
   const memberDockHeight = useRuntimeDockHeight(
@@ -1525,12 +1542,11 @@ export function ChatTab({
                   readOnly={readOnly}
                   groupId={selectedGroupId}
                   actors={runtimeActors}
-                  activeActorId={activeRuntimeActorId}
                   isDark={isDark}
                   isVisible={!isSmallScreen || mobileSurface === "messages"}
                   loading={selectedGroupActorsHydrating}
-                  onInspectActor={onOpenRuntimeActor}
                   renderActor={renderRuntimeActor}
+                  composerState={composerStateRef}
                   workControlsHost={workControlsHost}
                   sidePanelControlsHost={sidePanelControlsHost}
                   isSmallScreen={isSmallScreen}
@@ -1901,13 +1917,12 @@ export function ChatTab({
                               groupId={selectedGroupId}
                               runtimeActors={runtimeActors}
                               liveWorkCards={liveWorkCards}
-                              activeRuntimeActorId={activeRuntimeActorId}
                               isDark={isDark}
                               isSmallScreen={isSmallScreen}
                               readOnly={readOnly}
                               actorStatusProvisional={selectedGroupActorStatusProvisional}
                               onAddAgent={!readOnly ? addAgent : undefined}
-                              onOpenRuntimeActor={onOpenRuntimeActor}
+                              onOpenRuntimeActor={jumpToRuntimeActor}
                               terminal={
                                 groupTerminalAvailable ? { running: groupTerminalRunning } : null
                               }
@@ -1948,6 +1963,37 @@ export function ChatTab({
                   </div>
                 ) : null}
               </div>
+              {displayedView === "terminals" &&
+              (runtimeActors.length > 0 || groupTerminalAvailable) ? (
+                <div
+                  className={classNames(
+                    "shrink-0 px-3 sm:px-4",
+                    // Like the messages bar: no jumps into terminals a panel is covering.
+                    (hideDockForKeyboard || chatCovered) && "hidden",
+                  )}
+                  data-terminal-member-dock
+                  data-runtime-dock-keyboard-hidden={hideDockForKeyboard || undefined}
+                >
+                  <div className="chat-reading-width flex min-w-0 items-end">
+                    <div className="min-w-0 flex-1 py-1">
+                      <RuntimeDock
+                        placement={isSmallScreen ? "dock" : "row"}
+                        motionVisible={!hideDockForKeyboard}
+                        groupId={selectedGroupId}
+                        runtimeActors={runtimeActors}
+                        liveWorkCards={liveWorkCards}
+                        isDark={isDark}
+                        isSmallScreen={isSmallScreen}
+                        readOnly={readOnly}
+                        actorStatusProvisional={selectedGroupActorStatusProvisional}
+                        onAddAgent={!readOnly ? addAgent : undefined}
+                        onOpenRuntimeActor={jumpToRuntimeActor}
+                        terminal={groupTerminalAvailable ? { running: groupTerminalRunning } : null}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : null}
               {!readOnly && (
                 <>
                   {showAppPermissionNotice ? (
@@ -1971,6 +2017,8 @@ export function ChatTab({
                         pathRoot={messagePaths?.rootPath}
                         isSmallScreen={isSmallScreen}
                         keepExpanded={mobileAppHeaderReserved}
+                        terminalCompact={displayedView === "terminals"}
+                        onCompactChange={handleComposerCompact}
                         selectedGroupId={selectedGroupId}
                         actors={actors}
                         recipientActorsBusy={recipientActorsBusy}
@@ -2119,7 +2167,7 @@ export function ChatTab({
                 key={selectedGroupId}
                 groupId={selectedGroupId}
                 dock={resourcePanelDock}
-                visible={resourcePanelDock === "right" || workView !== "terminals"}
+                visible={resourcePanelDock === "right" || displayedView !== "terminals"}
                 slot={resourcePanelDock === "right" ? resourceColumnSlot : chatWorkSurface}
                 container={splitLayoutRef}
                 files={panelWorkspaceFiles}

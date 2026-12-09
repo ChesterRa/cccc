@@ -116,7 +116,14 @@ beforeEach(() => {
     editingActor: null,
     existingSessionsGroupId: null,
   });
-  useUIStore.setState({ activeTab: "chat", chatSessions: {}, busy: "", isSmallScreen: true });
+  useUIStore.setState({
+    activeTab: "chat",
+    terminalReveal: null,
+    terminalRevealNonce: 0,
+    chatSessions: {},
+    busy: "",
+    isSmallScreen: true,
+  });
   useWorkspaceNavigation.setState({ owners: new Set(), pending: null });
   useFormStore.getState().resetAddActorForm();
   useFormStore.setState({ newActorRuntime: "chatgpt_dots", newActorId: "dot-created" });
@@ -209,7 +216,11 @@ it("opens the actual newly created enabled Dot's pane after Actors hydrate, with
     undefined,
     { capabilityAutoload: [], defaultScopeKey: "" },
   );
-  expect(useUIStore.getState().activeTab).toBe("dot-created");
+  expect(useUIStore.getState().terminalReveal).toMatchObject({
+    groupId: "g_a",
+    actorId: "dot-created",
+  });
+  expect(useUIStore.getState().chatSessions.g_a.workView).toBe("terminals");
   expect(getChatSession("g_a", useUIStore.getState().chatSessions).mobileSurface).toBe("messages");
   expect(useModalStore.getState().editingActor).toBeNull();
   expect(mocks.refresh).toHaveBeenCalledWith("g_a");
@@ -242,9 +253,9 @@ it("waits for the existing Actor refresh to publish the created identity rather 
   mocks.refresh.mockResolvedValue(undefined);
   await render();
   await submit();
-  expect(useUIStore.getState().activeTab).toBe("chat");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
   await act(async () => useGroupStore.setState({ actors: [created] }));
-  expect(useUIStore.getState().activeTab).toBe("dot-created");
+  expect(useUIStore.getState().terminalReveal?.actorId).toBe("dot-created");
 });
 
 it("takes a newly created Grok Bot to its required connection settings after hydration", async () => {
@@ -256,7 +267,7 @@ it("takes a newly created Grok Bot to its required connection settings after hyd
   await submit();
   expect(useModalStore.getState().editingActor).toBeNull();
   await act(async () => useGroupStore.setState({ actors: [grok] }));
-  expect(useUIStore.getState().activeTab).toBe(grok.id);
+  expect(useUIStore.getState().terminalReveal?.actorId).toBe(grok.id);
   expect(useModalStore.getState().editingActor?.id).toBe(grok.id);
   expect(useModalStore.getState().editingActorSection).toBe("chatgpt");
 });
@@ -272,25 +283,67 @@ it("does not navigate a different Group when an accepted creation response arriv
   await submit();
   await act(async () => useGroupStore.setState({ selectedGroupId: "g_b", actors: [] }));
   await act(async () => finish({ ok: true, result: { actor: created } }));
-  expect(useUIStore.getState().activeTab).toBe("chat");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
   expect(mocks.refresh).toHaveBeenCalledWith("g_a");
 });
 it("retires the creation hint if the user chooses another pane before Actor hydration", async () => {
+  useUIStore.getState().setGroupWorkView("g_a", "terminals");
   mocks.refresh.mockResolvedValue(undefined);
   await render();
   await submit();
-  await act(async () => useUIStore.getState().setActiveTab("another-actor"));
+  await act(async () => {
+    const ui = useUIStore.getState();
+    ui.revealTerminal("g_a", "another-actor");
+    ui.clearTerminalReveal(useUIStore.getState().terminalRevealNonce);
+  });
   await act(async () => useGroupStore.setState({ actors: [created] }));
-  expect(useUIStore.getState().activeTab).toBe("another-actor");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
+  expect(useUIStore.getState().chatSessions.g_a.terminalPage).toBe(0);
 });
+it("stays on the new terminal page when the created Actor arrives after a grid jump", async () => {
+  useUIStore.getState().setGroupWorkView("g_a", "terminals");
+  mocks.refresh.mockResolvedValue(undefined);
+  await render();
+  await submit();
+  await act(async () => useUIStore.getState().setGroupTerminalPage("g_a", 1));
+  await act(async () => useGroupStore.setState({ actors: [created] }));
+  expect(useUIStore.getState().terminalReveal).toBeNull();
+  expect(useUIStore.getState().chatSessions.g_a.terminalPage).toBe(1);
+  expect(useModalStore.getState().editingActor).toBeNull();
+});
+
+it("keeps a directly focused terminal when another Actor arrives after creation", async () => {
+  useUIStore.getState().setGroupWorkView("g_a", "terminals");
+  mocks.refresh.mockResolvedValue(undefined);
+  await render();
+  await submit();
+  const pane = document.createElement("div");
+  pane.dataset.runtimeGroupId = "g_a";
+  pane.dataset.runtimeActorId = "existing";
+  const terminal = document.createElement("div");
+  terminal.className = "xterm";
+  const input = document.createElement("textarea");
+  terminal.append(input);
+  pane.append(terminal);
+  document.body.append(pane);
+  try {
+    input.focus();
+    await act(async () => useGroupStore.setState({ actors: [created] }));
+    expect(document.activeElement).toBe(input);
+    expect(useUIStore.getState().terminalReveal).toBeNull();
+  } finally {
+    pane.remove();
+  }
+});
+
 it("retains the existing unsaved-work navigation guard and does not change Group or active pane before confirmation", async () => {
   useWorkspaceNavigation.setState({ owners: new Set([Symbol("unsaved-work")]), pending: null });
   await render();
   await submit();
-  expect(useUIStore.getState().activeTab).toBe("chat");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
   expect(useWorkspaceNavigation.getState().pending).not.toBeNull();
   await act(async () => finishWorkspaceNavigation(true));
-  expect(useUIStore.getState().activeTab).toBe("dot-created");
+  expect(useUIStore.getState().terminalReveal?.actorId).toBe("dot-created");
   expect(useGroupStore.getState().selectedGroupId).toBe("g_a");
 });
 it("resolves RecipientsModal metadata from the selected Group's chatByGroup bucket", async () => {
@@ -338,7 +391,7 @@ it("does not open stale Grok settings if the Actor changes while navigation awai
   expect(useWorkspaceNavigation.getState().pending).not.toBeNull();
   await act(async () => useGroupStore.setState({ actors: [{ ...grok, runtime: "codex" }] }));
   await act(async () => finishWorkspaceNavigation(true));
-  expect(useUIStore.getState().activeTab).toBe("chat");
+  expect(useUIStore.getState().terminalReveal).toBeNull();
   expect(useModalStore.getState().editingActor).toBeNull();
 });
 it("keeps Grok setup open after its Bot URL is saved so Routine setup can continue", async () => {

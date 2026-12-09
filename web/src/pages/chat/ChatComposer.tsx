@@ -7,7 +7,7 @@ import { useComposerHeightResize } from "./useComposerHeightResize";
 
 // ChatComposer renders the chat message composer.
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useId } from "react";
 import {
   Actor,
   GroupMeta,
@@ -147,6 +147,10 @@ export interface ChatComposerProps {
   isDark: boolean;
   isSmallScreen: boolean;
   keepExpanded?: boolean;
+  /** The terminal view shows the composer collapsed to one row until it is used. */
+  terminalCompact?: boolean;
+  /** Reports each change between the collapsed row and the full composer. */
+  onCompactChange?: (state: { groupId: string; compact: boolean }) => void;
   selectedGroupId: string;
   actors: Actor[];
   recipientActorsBusy?: boolean;
@@ -218,6 +222,8 @@ export function ChatComposer({
   isDark,
   isSmallScreen,
   keepExpanded = false,
+  terminalCompact = false,
+  onCompactChange,
   selectedGroupId,
   actors,
   recipientActorsBusy,
@@ -283,10 +289,20 @@ export function ChatComposer({
   const [mentionComposing, setMentionComposing] = useState(false);
   const sendKey = useComposerSendKey();
   const [composerFocused, setComposerFocused] = useState(false);
+  // A member key shows its terminal once its click has landed: the composer it took focus
+  // from collapses at once instead of after the tap delay, so the terminal view measures
+  // its final space before placing the member's pane.
+  const terminalRevealNonce = useUIStore((s) => s.terminalRevealNonce);
+  useLayoutEffect(() => {
+    if (!terminalRevealNonce) return;
+    setComposerFocused(document.activeElement === composerRef.current);
+  }, [terminalRevealNonce, composerRef]);
   const [expandedGroup, setExpandedGroup] = useState("");
   const [voiceBlocksCompact, setVoiceBlocksCompact] = useState(false);
   const shortTouchViewport = useShortTouchViewport();
   const compactViewport = isSmallScreen || shortTouchViewport;
+  // Phones always collapse an idle composer; the terminal view does it on any screen.
+  const compactMode = compactViewport || terminalCompact;
   const composerHelpId = useId();
   const [hintMinHeight, setHintMinHeight] = useState(0);
   const [showSlashMenu, setShowSlashMenu] = useState(false);
@@ -327,23 +343,24 @@ export function ChatComposer({
   const composerResize = useComposerHeightResize({
     footerRef,
     composerRef,
-    enabled: !compactViewport,
+    // A dragged height would fight the terminal layout, which keeps its panes while typing.
+    enabled: !compactMode,
     scale: rootFontScale,
   });
   const composerFontSize = (isSmallScreen ? 15 : 13) * rootFontScale;
   const composerLineHeight = (isSmallScreen ? 24 : 20) * rootFontScale;
-  const minComposerHeight = compactViewport
+  const minComposerHeight = compactMode
     ? Math.max(44, composerLineHeight + 16 * rootFontScale)
     : composerResize.minHeight;
-  const maxComposerHeight = compactViewport ? 128 * rootFontScale : composerResize.maxHeight;
-  const expandedMinHeight = compactViewport
+  const maxComposerHeight = compactMode ? 128 * rootFontScale : composerResize.maxHeight;
+  const expandedMinHeight = compactMode
     ? `${minComposerHeight}px`
     : `var(--composer-min-height, ${minComposerHeight}px)`;
-  const expandedMaxHeight = compactViewport
+  const expandedMaxHeight = compactMode
     ? `${maxComposerHeight}px`
     : `var(--composer-max-height, ${maxComposerHeight}px)`;
   useEffect(() => {
-    if (!compactViewport) return;
+    if (!compactMode) return;
     const closeWhenOutside = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Element) || footerRef.current?.contains(target)) return;
@@ -352,7 +369,7 @@ export function ChatComposer({
     };
     document.addEventListener("pointerdown", closeWhenOutside, true);
     return () => document.removeEventListener("pointerdown", closeWhenOutside, true);
-  }, [compactViewport]);
+  }, [compactMode]);
 
   const exitComposerHistory = useCallback(() => {
     composerHistoryRef.current = null;
@@ -931,7 +948,7 @@ export function ChatComposer({
     showSuggestedUserMessage ? "pl-11 pr-4" : "px-4",
   );
   const compact = Boolean(
-    compactViewport &&
+    compactMode &&
     selectedGroupId &&
     composerGroupSettled &&
     !keepExpanded &&
@@ -954,6 +971,9 @@ export function ChatComposer({
     effectiveMessageMode === "send" &&
     (!destGroupId || destGroupId === selectedGroupId),
   );
+  useLayoutEffect(() => {
+    onCompactChange?.({ groupId: selectedGroupId, compact });
+  }, [compact, onCompactChange, selectedGroupId]);
   const visibleUnavailableRecipients =
     selectedGroupActorsHydrating || recipientActorsBusy ? [] : unavailableRecipients;
   // Delivery to a member on a retired runtime is on hold; say so where the recipients are
@@ -1009,7 +1029,7 @@ export function ChatComposer({
       data-composer-compact={compact ? "true" : undefined}
       onPointerDownCapture={(event) => {
         if (
-          compactViewport &&
+          compactMode &&
           event.target instanceof Element &&
           event.currentTarget.contains(event.target) &&
           event.target.closest("button")
@@ -1044,7 +1064,7 @@ export function ChatComposer({
       }}
       className={classNames(
         "relative z-40 flex-shrink-0 px-2 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] sm:px-4 sm:pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]",
-        compactViewport ? "pt-1" : "pt-2",
+        compactMode ? "pt-1" : "pt-2",
         "bg-[var(--color-chat-bg)]",
       )}
     >
@@ -1053,7 +1073,7 @@ export function ChatComposer({
           <AppNoticeFeedback notice={composerNotice} dismissNotice={dismissNotice} nearComposer />
         </div>
       ) : null}
-      {!compactViewport ? (
+      {!compactMode ? (
         <ComposerResizeHandle {...composerResize} label={t("layout:resizeComposer")} />
       ) : null}
       <div

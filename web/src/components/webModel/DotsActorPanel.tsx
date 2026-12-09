@@ -24,7 +24,6 @@ type DotsActorPanelProps = {
   setup?: boolean;
   saving?: boolean;
   compact?: boolean;
-  onExpand?: () => void;
   onSettings?: () => void;
   onOpenSharedSettings?: () => void;
   onStateChange?: (state: DotsActorState | null) => void;
@@ -60,7 +59,6 @@ function ActorPanel({
   saving = false,
   compact = false,
   setup = false,
-  onExpand,
   onSettings,
   onOpenSharedSettings,
   onStateChange,
@@ -364,7 +362,7 @@ function ActorPanel({
         </Button>
       </div>
     ) : null;
-  if (compact && onExpand)
+  if (compact)
     return (
       <section
         className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 text-sm"
@@ -379,9 +377,6 @@ function ActorPanel({
               ? t(`dotsActor.phases.${state.phase}`)
               : t(readError ? "dotsActor.unavailable" : "common:loading")}
           </p>
-          <Button type="button" variant="outline" className="ml-auto" onClick={onExpand}>
-            {t("dotsActor.openDetails")}
-          </Button>
           {dotsLink}
         </div>
         {notices}

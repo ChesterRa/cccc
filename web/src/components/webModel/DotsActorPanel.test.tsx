@@ -343,7 +343,7 @@ it.each([
       active_turn_id: "stuck-turn",
     }),
   );
-  await render({ ...props, onExpand: vi.fn() });
+  await render(props);
   const end = button("nativeActor.endTurn");
   expect(end).toBeDefined();
   if (!props.setup)
@@ -1025,7 +1025,7 @@ it.each(["network", "api"])(
   },
 );
 
-it("opens full details from a compact completed task without mutating its connection", async () => {
+it("keeps completed-task details when the pane shows its full content", async () => {
   mocks.load.mockResolvedValue(
     state({
       connected: true,
@@ -1040,13 +1040,12 @@ it("opens full details from a compact completed task without mutating its connec
       },
     }),
   );
-  const onExpand = vi.fn();
-  await render({ compact: true, onExpand });
+  await render({ compact: true });
   expect(host.querySelectorAll("[data-step]")).toHaveLength(0);
   expect(host.textContent).toContain("dotsActor.lastExecution.done");
   expect(host.textContent).not.toContain("dotsActor.settings.instructionsHint");
-  await act(async () => button("dotsActor.openDetails").click());
-  expect(onExpand).toHaveBeenCalledOnce();
+  await render({ compact: false });
+  expect(host.textContent).toContain("dotsActor.lastExecution.done");
   expect(mocks.update).not.toHaveBeenCalled();
 });
 
@@ -1131,11 +1130,8 @@ it("keeps pairing and subscription feedback live in the connection editor withou
   expect(host.querySelector("dl,li[data-step]")).toBeNull();
   expect(mocks.update).not.toHaveBeenCalled();
 });
-it("keeps compact setup and interrupted task recovery reachable without automatic writes", async () => {
-  const onExpand = vi.fn();
-  await render({ compact: true, onExpand });
-  await act(async () => button("dotsActor.openDetails").click());
-  expect(onExpand).toHaveBeenCalledOnce();
+it("keeps interrupted task recovery available in a compact pane without automatic writes", async () => {
+  await render({ compact: true });
   expect(mocks.update).not.toHaveBeenCalled();
   mocks.load.mockResolvedValue(
     state({
