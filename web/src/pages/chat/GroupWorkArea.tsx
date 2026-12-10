@@ -696,6 +696,7 @@ export function GroupWorkArea({
                             : undefined
                         }
                         members={actors}
+                        keyboardFocus={!isSmallScreen}
                       />
                     </ErrorBoundary>
                     {framed && visible ? <RevealFrame key={revealed.nonce} /> : null}

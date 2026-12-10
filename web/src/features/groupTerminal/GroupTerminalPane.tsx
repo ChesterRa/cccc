@@ -43,6 +43,11 @@ type Props = {
   onPage?: TerminalPageAction;
   /** The Group's members the user can invite into the terminal. */
   members?: GroupTerminalMember[];
+  /**
+   * Opening the shell here moves the keyboard into it, as a member key does on a desktop. On a
+   * phone the soft keyboard waits for a tap into the terminal.
+   */
+  keyboardFocus?: boolean;
 };
 
 const NO_MEMBERS: GroupTerminalMember[] = [];
@@ -68,6 +73,25 @@ function failureText(t: Translate, failure: GroupTerminalFailure): string {
 // Pressing a key must not move focus out of the terminal, or a phone closes its keyboard.
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault();
 
+/**
+ * Once the shell the user opened is connected, the focus that fell to the page with the Open
+ * button goes into the terminal. A focus the user has put anywhere else meanwhile stays there.
+ */
+function FocusOnConnect({
+  terminalRef,
+  onDone,
+}: {
+  terminalRef: NativeTerminalControls["terminalRef"];
+  onDone: () => void;
+}) {
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) terminalRef.current?.focus();
+    onDone();
+  }, [terminalRef, onDone]);
+  return null;
+}
+
 const KEYS: Array<{ key: TerminalKey; label: string; name?: string }> = [
   { key: "escape", label: "Esc" },
   { key: "tab", label: "Tab" },
@@ -89,6 +113,7 @@ export function GroupTerminalPane({
   navigation,
   onPage,
   members = NO_MEMBERS,
+  keyboardFocus = false,
 }: Props) {
   const { t } = useTranslation("chat");
   const compact = density === "compact";
@@ -108,6 +133,10 @@ export function GroupTerminalPane({
   const [selectText, setSelectText] = useState<string | null>(null);
   // The footer receives the live terminal; the header's select-text button reads it here.
   const terminalRefHolder = useRef<NativeTerminalControls["terminalRef"] | null>(null);
+  // Set by the user's own Open: the button that held the focus gives way to the shell, and
+  // the focus would otherwise fall to the page.
+  const [focusOnConnect, setFocusOnConnect] = useState(false);
+  const focusDone = useCallback(() => setFocusOnConnect(false), []);
   const [ctrlHeld, setCtrlHeld] = useState(false);
   const ctrlHeldRef = useRef(false);
   const lockHeldRef = useRef(false);
@@ -122,6 +151,12 @@ export function GroupTerminalPane({
   useEffect(() => {
     if (isVisible) void refresh(groupId);
   }, [groupId, isVisible, refresh]);
+
+  // An Open that failed leaves no shell to move into; one the user left while it connected, or
+  // that is now on a phone's width, must not take the focus later.
+  useEffect(() => {
+    if (failure || !isVisible || !keyboardFocus) setFocusOnConnect(false);
+  }, [failure, isVisible, keyboardFocus]);
 
   // A held on-screen Ctrl applies to the next typed character only. The input hook reads
   // these refs, so they change together with the key's state, never a render later.
@@ -204,6 +239,9 @@ export function GroupTerminalPane({
     };
     return (
       <>
+        {focusOnConnect && isVisible && keyboardFocus && connected && writable ? (
+          <FocusOnConnect terminalRef={terminalRef} onDone={focusDone} />
+        ) : null}
         <GroupTerminalCollaborationBanners
           groupId={groupId}
           collaboration={collaboration}
@@ -488,7 +526,10 @@ export function GroupTerminalPane({
           <Button
             type="button"
             disabled={pending !== null || (!entry.loaded && !statusUnknown)}
-            onClick={() => void start(groupId)}
+            onClick={() => {
+              setFocusOnConnect(keyboardFocus);
+              void start(groupId);
+            }}
             data-group-terminal-open
           >
             {t(pending === "start" ? "groupTerminal.opening" : "groupTerminal.open")}

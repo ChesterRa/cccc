@@ -39,6 +39,10 @@ vi.mock("../../utils/copy", () => copy);
 const sent: string[] = [];
 let transform: { current: ((data: string) => string) | null } = { current: null };
 let reportCollaboration: (value: Record<string, unknown>) => void = () => undefined;
+// Whether the mocked terminal reports a live, writable connection, and its focus calls.
+let footerConnected = true;
+let footerWritable = true;
+const terminalFocus = vi.fn();
 vi.mock("../voice/NativeSessionTerminal", () => ({
   NativeSessionTerminal: ({
     transformInputRef,
@@ -56,7 +60,7 @@ vi.mock("../voice/NativeSessionTerminal", () => ({
     const terminal = {
       paste: emit,
       input: emit,
-      focus: () => undefined,
+      focus: terminalFocus,
       modes: { applicationCursorKeysMode: false },
       buffer: {
         active: {
@@ -70,8 +74,8 @@ vi.mock("../voice/NativeSessionTerminal", () => ({
     };
     return renderFooter({
       terminalRef: { current: terminal } as unknown as NativeTerminalControls["terminalRef"],
-      writable: true,
-      connected: true,
+      writable: footerWritable,
+      connected: footerConnected,
     });
   },
 }));
@@ -88,6 +92,8 @@ let root: Root;
 beforeEach(async () => {
   vi.clearAllMocks();
   sent.length = 0;
+  footerConnected = true;
+  footerWritable = true;
   useGroupTerminalStore.setState({
     byGroup: {
       g1: {
@@ -541,4 +547,118 @@ it("follows the collaboration state the connection reports", async () => {
   );
   await act(async () => reportCollaboration({ rev: 1, invited: null }));
   expect(host.querySelector("[data-group-terminal-invitee]")).toBeTruthy();
+});
+
+describe("opening the shell from the pane", () => {
+  const pane = (keyboardFocus: boolean, isVisible = true) => (
+    <GroupTerminalPane
+      groupId="g1"
+      titleId="title"
+      isVisible={isVisible}
+      density="full"
+      keyboardFocus={keyboardFocus}
+    />
+  );
+  const openButton = () => host.querySelector<HTMLButtonElement>("[data-group-terminal-open]")!;
+  const showClosed = async (keyboardFocus: boolean) => {
+    footerConnected = false;
+    api.fetchGroupTerminalStatus.mockResolvedValue({
+      ok: true,
+      result: { group_id: "g1", running: false, generation: "" },
+    });
+    useGroupTerminalStore.setState({ byGroup: { g1: { ...EMPTY_GROUP_TERMINAL, loaded: true } } });
+    await act(async () => root.render(pane(keyboardFocus)));
+  };
+  const connect = async (keyboardFocus: boolean) => {
+    footerConnected = true;
+    await act(async () => root.render(pane(keyboardFocus)));
+  };
+
+  it("moves the keyboard into the shell it opened, once, when that connects", async () => {
+    api.startGroupTerminal.mockResolvedValue({
+      ok: true,
+      result: { group_id: "g1", running: true, generation: "gen-2" },
+    });
+    await showClosed(true);
+    await act(async () => openButton().click());
+    expect(host.querySelector("[data-group-terminal-open]")).toBeNull();
+    expect(terminalFocus).not.toHaveBeenCalled();
+    await connect(true);
+    expect(terminalFocus).toHaveBeenCalledTimes(1);
+    await connect(true);
+    expect(terminalFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a focus the user has moved elsewhere meanwhile", async () => {
+    api.startGroupTerminal.mockResolvedValue({
+      ok: true,
+      result: { group_id: "g1", running: true, generation: "gen-2" },
+    });
+    await showClosed(true);
+    await act(async () => openButton().click());
+    const elsewhere = document.createElement("input");
+    document.body.appendChild(elsewhere);
+    elsewhere.focus();
+    await connect(true);
+    expect(terminalFocus).not.toHaveBeenCalled();
+    elsewhere.remove();
+  });
+
+  it("keeps a phone's soft keyboard down until the user taps the terminal", async () => {
+    api.startGroupTerminal.mockResolvedValue({
+      ok: true,
+      result: { group_id: "g1", running: true, generation: "gen-2" },
+    });
+    await showClosed(false);
+    await act(async () => openButton().click());
+    await connect(false);
+    expect(terminalFocus).not.toHaveBeenCalled();
+  });
+
+  it("drops the request when the user leaves the pane while it connects", async () => {
+    api.startGroupTerminal.mockResolvedValue({
+      ok: true,
+      result: { group_id: "g1", running: true, generation: "gen-2" },
+    });
+    await showClosed(true);
+    await act(async () => openButton().click());
+    api.fetchGroupTerminalStatus.mockResolvedValue({
+      ok: true,
+      result: { group_id: "g1", running: true, generation: "gen-2" },
+    });
+    await act(async () => root.render(pane(true, false)));
+    footerConnected = true;
+    await act(async () => root.render(pane(true, true)));
+    expect(useGroupTerminalStore.getState().byGroup.g1.running).toBe(true);
+    expect(terminalFocus).not.toHaveBeenCalled();
+  });
+
+  it("does not move the keyboard into a read-only attachment", async () => {
+    api.startGroupTerminal.mockResolvedValue({
+      ok: true,
+      result: { group_id: "g1", running: true, generation: "gen-2" },
+    });
+    await showClosed(true);
+    await act(async () => openButton().click());
+    footerWritable = false;
+    await connect(true);
+    expect(terminalFocus).not.toHaveBeenCalled();
+  });
+
+  it("drops the request when the open fails, so a later connection keeps its focus", async () => {
+    api.startGroupTerminal.mockResolvedValue({
+      ok: false,
+      error: { code: "group_workspace_unavailable", message: "no workspace" },
+    });
+    await showClosed(true);
+    await act(async () => openButton().click());
+    expect(useGroupTerminalStore.getState().byGroup.g1.failure).not.toBeNull();
+    useGroupTerminalStore.setState({
+      byGroup: {
+        g1: { ...EMPTY_GROUP_TERMINAL, loaded: true, running: true, generation: "gen-3" },
+      },
+    });
+    await connect(true);
+    expect(terminalFocus).not.toHaveBeenCalled();
+  });
 });
