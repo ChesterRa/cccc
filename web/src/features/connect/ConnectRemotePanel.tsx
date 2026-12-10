@@ -1,7 +1,8 @@
 import { requestWorkspaceNavigation, setWorkspaceDirty } from "../../stores/workspaceNavigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { apiJson } from "../../services/api/base";
+import { MobileSidebarKey } from "../../components/layout/MobileSidebarKey";
 import { Button } from "../../components/ui/button";
 import {
   acceptsFrameMessage,
@@ -15,9 +16,15 @@ import type { ConnectWorkbench } from "./useConnectWorkbench";
 export function ConnectRemotePanel({
   workbench,
   onOpenSidebar,
+  chetAttention,
+  voiceMenuKey,
+  voiceStatusBar,
 }: {
   workbench: ConnectWorkbench;
   onOpenSidebar: () => void;
+  chetAttention?: boolean;
+  voiceMenuKey?: ReactNode;
+  voiceStatusBar?: ReactNode;
 }) {
   const { t } = useTranslation("layout");
   const instance = workbench.retainedInstance;
@@ -332,17 +339,8 @@ export function ConnectRemotePanel({
   return (
     <div className="relative flex h-full min-h-0 flex-col" data-testid="connect-remote-panel">
       <div className="flex min-h-11 shrink-0 items-center gap-3 border-b border-[var(--glass-border-subtle)] px-3 py-1.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="md:hidden"
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true });
-            onOpenSidebar();
-          }}
-        >
-          {t("workingGroups")}
-        </Button>
+        <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
+        {voiceMenuKey}
         <div className="min-w-0 flex-1 truncate text-sm" title={origin || undefined}>
           {instance?.display_name || t("connect.unavailable")}
           {origin ? (
@@ -362,46 +360,49 @@ export function ConnectRemotePanel({
           </a>
         ) : null}
       </div>
-      {opened ? (
-        <iframe
-          ref={iframe}
-          src={opened.url}
-          allowFullScreen
-          title={instance?.display_name || "CCCC Connect"}
-          inert={paused || !workbench.available}
-          className={`min-h-0 w-full flex-1 border-0 ${ready && !paused && workbench.available ? "" : "invisible"}`}
-        />
-      ) : null}
-      {paused ? (
-        <div className="absolute inset-x-0 bottom-0 top-11 flex flex-col items-center justify-center gap-3 bg-[var(--color-bg-primary)] p-6 text-center text-sm">
-          <p role="status">{t("connect.reconnecting")}</p>
-          {lastAttempt ? (
-            <p className="text-xs text-[var(--color-text-tertiary)]">
-              {t("connect.lastAttempt", { time: new Date(lastAttempt).toLocaleTimeString() })}
-            </p>
-          ) : null}
-          <Button
-            ref={statusButton}
-            variant="secondary"
-            onClick={() => requestWorkspaceNavigation(() => workbench.selectLocal())}
-          >
-            {t("connect.closePage")}
-          </Button>
-        </div>
-      ) : !ready ? (
-        <div
-          className={`flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm ${opened ? "absolute inset-x-0 top-1/2" : ""}`}
-        >
-          <p role={error ? "alert" : "status"} data-status-tone={error ? "error" : "muted"}>
-            {error || t("connecting")}
-          </p>
-          {error ? (
-            <Button variant="secondary" onClick={() => setAttempt((v) => v + 1)}>
-              {t("connect.retry")}
+      {voiceStatusBar}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {opened ? (
+          <iframe
+            ref={iframe}
+            src={opened.url}
+            allowFullScreen
+            title={instance?.display_name || "CCCC Connect"}
+            inert={paused || !workbench.available}
+            className={`min-h-0 w-full flex-1 border-0 ${ready && !paused && workbench.available ? "" : "invisible"}`}
+          />
+        ) : null}
+        {paused ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--color-bg-primary)] p-6 text-center text-sm">
+            <p role="status">{t("connect.reconnecting")}</p>
+            {lastAttempt ? (
+              <p className="text-xs text-[var(--color-text-tertiary)]">
+                {t("connect.lastAttempt", { time: new Date(lastAttempt).toLocaleTimeString() })}
+              </p>
+            ) : null}
+            <Button
+              ref={statusButton}
+              variant="secondary"
+              onClick={() => requestWorkspaceNavigation(() => workbench.selectLocal())}
+            >
+              {t("connect.closePage")}
             </Button>
-          ) : null}
-        </div>
-      ) : null}
+          </div>
+        ) : !ready ? (
+          <div
+            className={`flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm ${opened ? "absolute inset-x-0 top-1/2" : ""}`}
+          >
+            <p role={error ? "alert" : "status"} data-status-tone={error ? "error" : "muted"}>
+              {error || t("connecting")}
+            </p>
+            {error ? (
+              <Button variant="secondary" onClick={() => setAttempt((v) => v + 1)}>
+                {t("connect.retry")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -5,34 +5,22 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { SettingsModal } from "./SettingsModal";
 import type { VoiceSettingsTab } from "./modals/settings/VoiceSettingsTab";
 import { useModalStore } from "../stores";
-import { writeSettingsLastLocation } from "./modals/settings/settingsLastLocation";
-import { CodexVoiceSettingsPanel } from "../features/codexVoice/CodexVoiceSettingsPanel";
+import {
+  readSettingsLastLocation,
+  writeSettingsLastLocation,
+} from "./modals/settings/settingsLastLocation";
 
 const voice = vi.hoisted(() => ({ props: null as ComponentProps<typeof VoiceSettingsTab> | null }));
+const setAnalystSettingsActive = vi.fn();
 vi.mock("./modals/settings/VoiceSettingsTab", () => ({
   VoiceSettingsTab: (props: ComponentProps<typeof VoiceSettingsTab>) => {
     voice.props = props;
-    return (
-      <CodexVoiceSettingsPanel
-        active={props.isActive && props.section === "realtime"}
-        analystRequest={props.analystRequest}
-        controller={{} as never}
-        analystSettings={{} as never}
-        onAnalystSettingsActive={() => {}}
-      />
-    );
+    return <div data-voice-settings={props.section} />;
   },
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("../features/codexVoice/useVoicePreferences", () => ({ useVoicePreferences: () => ({}) }));
-vi.mock("../features/codexVoice/CodexVoiceAudioSettings", () => ({
-  CodexVoiceAudioSettings: () => null,
-}));
-vi.mock("../features/codexVoice/CodexVoicePreferenceFields", () => ({
-  CodexVoicePreferenceFields: () => null,
-}));
-vi.mock("../features/codexVoice/CodexVoiceAnalystSettings", () => ({
-  CodexVoiceAnalystSettingsFields: () => <div>Analyst fields</div>,
+vi.mock("./modals/settings/ChetSettingsTab", () => ({
+  ChetSettingsTab: () => <div data-chet-settings />,
 }));
 vi.mock("../services/api", async (original) => ({
   ...(await original<typeof import("../services/api")>()),
@@ -55,6 +43,7 @@ beforeEach(() => {
   root = createRoot(host);
   HTMLElement.prototype.scrollIntoView = vi.fn();
   voice.props = null;
+  setAnalystSettingsActive.mockClear();
   writeSettingsLastLocation({ scope: "global", globalTab: "voice", groupTab: "guidance" });
 });
 afterEach(async () => {
@@ -64,63 +53,59 @@ afterEach(async () => {
   useModalStore.setState({ settingsTarget: null });
 });
 
-async function render(isOpen = true) {
+async function render(groupId?: string) {
   await act(async () =>
     root.render(
       <SettingsModal
-        codexVoice={{} as never}
-        isOpen={isOpen}
+        codexVoice={{ setAnalystSettingsActive } as never}
+        isOpen
         onClose={() => {}}
         settings={null}
         onUpdateSettings={async () => {}}
         busy={false}
         isDark={false}
-        groupId="g1"
+        groupId={groupId}
       />,
     ),
   );
 }
 
-it("forwards the Analyst destination through settings and clears it for a call problem", async () => {
-  useModalStore
-    .getState()
-    .openSettingsTarget({
-      scope: "global",
-      tab: "voice",
-      voiceSection: "realtime",
-      voiceAnalyst: true,
-    });
-  await render();
-  await vi.waitFor(() => expect(voice.props?.analystRequest).toBeGreaterThan(0));
-  expect(voice.props?.section).toBe("realtime");
+it("opens Chet's own settings and uses Voice for a realtime call problem", async () => {
+  useModalStore.getState().openSettingsTarget({ scope: "global", tab: "chet" });
+  await render("g1");
+  await vi.waitFor(() => expect(host.querySelector("[data-chet-settings]")).not.toBeNull());
+  expect(host.querySelector("[data-voice-settings]")).toBeNull();
+  expect(setAnalystSettingsActive).toHaveBeenLastCalledWith(true);
+
   await act(async () =>
     useModalStore
       .getState()
       .openSettingsTarget({ scope: "global", tab: "voice", voiceSection: "realtime" }),
   );
-  expect(voice.props?.analystRequest).toBe(0);
-  expect(voice.props?.section).toBe("realtime");
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-voice-settings="realtime"]')).not.toBeNull(),
+  );
+  expect(host.querySelector("[data-chet-settings]")).toBeNull();
+  expect(setAnalystSettingsActive).toHaveBeenLastCalledWith(false);
 });
 
-it("opens Chet's Runtime tab from its gear, and the call preferences for a call problem", async () => {
-  const visiblePanel = () => host.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
-  await act(async () => useModalStore.getState().openCodexVoiceSettings());
+it("restores Chet's settings and keeps the Voice Secretary audio deep link", async () => {
+  writeSettingsLastLocation({ scope: "global", globalTab: "chet", groupTab: "guidance" });
+  expect(readSettingsLastLocation(true).globalTab).toBe("chet");
   await render();
-  expect(voice.props?.section).toBe("realtime");
-  expect(voice.props?.analystRequest).toBeGreaterThan(0);
-  await vi.waitFor(() => expect(visiblePanel().id).toContain("analyst"));
-  await render(false);
+  await vi.waitFor(() => expect(host.querySelector("[data-chet-settings]")).not.toBeNull());
+
   await act(async () =>
     useModalStore
       .getState()
       .openSettingsTarget({
         scope: "global",
         tab: "voice",
-        voiceSection: "realtime",
-        voiceAnalyst: false,
+        voiceSection: "secretary",
+        voiceAudio: true,
       }),
   );
-  await render();
-  expect(voice.props?.analystRequest).toBe(0);
-  expect(visiblePanel().id).toContain("audio");
+  await vi.waitFor(() => expect(voice.props?.section).toBe("secretary"));
+  expect(voice.props?.audioRequest).toBeGreaterThan(0);
+  expect(voice.props?.featureRequest).toBe(0);
 });

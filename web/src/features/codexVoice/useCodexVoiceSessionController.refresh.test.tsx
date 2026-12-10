@@ -15,6 +15,7 @@ const fixture = vi.hoisted(() => ({
     callbacks: {
       onPhase(value: string): void;
       onCall(value: unknown): void;
+      onAnalystError(code: string): void;
       onError(code: string, providerCode?: string, recoveryOwners?: string[]): void;
       onAnalyst(value: unknown): void;
     };
@@ -182,14 +183,15 @@ afterEach(async () => {
 });
 const mount = () => act(async () => root.render(<App />));
 
-it("offers the process record review only beside the error that named its owners", async () => {
+it("keeps process recovery tied to its call error and out of the Chet console", async () => {
   await mount();
   await act(async () => current.start());
   const callbacks = fixture.sessions[0].callbacks;
   await act(async () => callbacks.onError("codex_voice_recovery_pending", undefined, ["web"]));
   expect(current.error).toBe("codexVoiceRecoveryRecordsPending");
   expect(current.recoveryOwners).toEqual(["web"]);
-  expect(host.textContent).toContain("codexVoiceReviewRecoveryRecords");
+  expect(host.textContent).not.toContain("codexVoiceRecoveryRecordsPending");
+  expect(host.textContent).not.toContain("codexVoiceReviewRecoveryRecords");
   await act(async () => callbacks.onError("provider_error"));
   expect(current.recoveryOwners).toEqual([]);
   expect(host.textContent).not.toContain("codexVoiceReviewRecoveryRecords");
@@ -237,17 +239,31 @@ it("retains a snapshot on a failed read and clears only that failure after recov
   expect(current.refreshError).toBe("");
 });
 
-it("does not clear a genuine cancel error when a status read succeeds", async () => {
+it("keeps Chet control errors across call errors and status refreshes", async () => {
   await mount();
   fixture.cancel.mockResolvedValue({
     ok: false,
     error: { code: "analyst_turn_failed", message: "fixture cancel failed" },
   });
   await act(async () => current.cancelInvestigation());
-  const operationError = current.error;
-  expect(operationError).not.toBe("");
+  expect(current.analystError).toBe("codexVoiceErrors.analyst_turn_failed");
+  expect(current.error).toBe("");
   await act(async () => current.refresh(false));
-  expect(current.error).toBe(operationError);
+  expect(current.analystError).toBe("codexVoiceErrors.analyst_turn_failed");
+
+  await act(async () => current.start());
+  const callbacks = fixture.sessions[0].callbacks;
+  await act(async () => callbacks.onError("event_stream_disconnected"));
+  expect(current.error).toBe("codexVoiceErrors.event_stream_disconnected");
+  expect(current.analystError).toBe("codexVoiceErrors.analyst_turn_failed");
+  await act(async () => callbacks.onAnalystError("cancel_failed"));
+  expect(current.analystError).toBe("codexVoiceErrors.cancel_failed");
+  expect(current.error).toBe("codexVoiceErrors.event_stream_disconnected");
+  await act(async () => current.clearError());
+  expect(current.error).toBe("");
+  expect(current.analystError).toBe("codexVoiceErrors.cancel_failed");
+  await act(async () => current.clearAnalystError());
+  expect(current.analystError).toBe("");
 });
 
 it("publishes slow reads during continuous focus and coalesces one subsequent read", async () => {
@@ -496,6 +512,7 @@ it("names an unconfirmed reset and refreshes the Voice status instead of retryin
   });
   expect(started).toBe(false);
   expect(fixture.reset).toHaveBeenCalledOnce();
-  expect(current.error).toBe("codexVoiceErrors.codex_voice_reset_recovery_pending");
+  expect(current.analystError).toBe("codexVoiceErrors.codex_voice_reset_recovery_pending");
+  expect(current.error).toBe("");
   expect(fixture.active.mock.calls.length).toBeGreaterThan(reads);
 });

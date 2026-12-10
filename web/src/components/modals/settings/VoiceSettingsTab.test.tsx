@@ -23,8 +23,8 @@ vi.mock("../../../services/api", () => ({
   updateProfilePrivateEnv: mocks.updateProfileEnv,
 }));
 vi.mock("../../../features/codexVoice/CodexVoiceSettingsPanel", () => ({
-  CodexVoiceSettingsPanel: ({ analystRequest }: { analystRequest?: number }) => (
-    <div data-analyst-settings data-analyst-request={analystRequest} />
+  CodexVoiceSettingsPanel: ({ active }: { active: boolean }) => (
+    <div data-realtime-settings data-active={String(active)} />
   ),
 }));
 vi.mock("./LocalAsrModels", () => ({ LocalAsrModels: () => null }));
@@ -193,9 +193,12 @@ describe("global voice configuration", () => {
       input.value = value;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
-  it("offers two feature tabs and keeps Secretary and Analyst drafts on the same surface", async () => {
+  it("offers Realtime calls first, then the Secretary, keeping the Secretary's draft across them", async () => {
     await render();
-    expect(host.querySelectorAll('[role="tab"]').length).toBe(2);
+    expect([...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual([
+      "voiceSettings.realtime",
+      "voiceSettings.secretary",
+    ]);
     expect(select("runtime").value).toBe("");
     await change("runtime", "claude");
     await render("realtime");
@@ -232,23 +235,13 @@ describe("global voice configuration", () => {
       );
     },
   );
-  it("keeps an Analyst settings destination when forwarding to the realtime editor", async () => {
-    await act(async () =>
-      root.render(
-        <VoiceSettingsTab
-          voice={voice}
-          section="realtime"
-          analystRequest={125}
-          onSectionChange={() => undefined}
-          isDark={false}
-          isActive
-          onBeforeLeaveChange={register}
-        />,
-      ),
+  it("shows Realtime calls with no Chet runtime in it", async () => {
+    await render("realtime");
+    expect(host.querySelector("[data-realtime-settings]")?.getAttribute("data-active")).toBe(
+      "true",
     );
-    expect(host.querySelector("[data-analyst-request]")?.getAttribute("data-analyst-request")).toBe(
-      "125",
-    );
+    // Chet's runtime has its own settings page; leaving Voice never waits on it.
+    expect(guard()).toBe(true);
   });
   it.each([
     ["owner_unavailable", "ownerUnavailable"],

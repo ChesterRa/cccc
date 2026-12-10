@@ -56,14 +56,17 @@ export function CodexVoiceMessageSources({
       <p
         role="status"
         data-status-tone="warning"
-        className="px-5 py-2 text-xs text-amber-700 dark:text-amber-300"
+        className="mx-4 mt-3 text-xs text-amber-700 dark:text-amber-300"
       >
         {t("voicePreferences.sourceError")}
       </p>
     );
   if (!snapshot?.messages.length) return null;
   return (
-    <details className="flex-none border-b border-[var(--glass-border-subtle)] px-5 py-2 text-xs text-[var(--color-text-secondary)]">
+    <details
+      className="mx-4 mt-3 flex-none border-t border-[var(--glass-border-subtle)] pt-2 text-xs text-[var(--color-text-secondary)]"
+      data-voice-message-sources
+    >
       <summary className="cursor-pointer">
         {t("voicePreferences.sources")}
         {snapshot.pending_count > 0

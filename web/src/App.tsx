@@ -9,6 +9,9 @@ import { ReleaseUpdateNotice, WebUpdateNotice } from "./components/app/WebUpdate
 import { AppFeedback } from "./components/app/AppFeedback";
 import { DaemonVersionNotice } from "./components/app/DaemonVersionNotice";
 import { useCodexVoiceShell } from "./features/codexVoice/useCodexVoiceShell";
+import { useChetAttention } from "./features/chet/useChetAttention";
+import { VoiceMenuKey } from "./features/codexVoice/VoiceMenuKey";
+import { VoiceStatusBar } from "./features/codexVoice/VoiceStatusBar";
 import { AppShell } from "./components/app/AppShell";
 import { useTextScale } from "./hooks/useTextScale";
 import { useTheme } from "./hooks/useTheme";
@@ -498,6 +501,22 @@ export default function App({
 
   const voiceAllowed = !webReadOnly && canManageGroups && !connectEmbedded;
   const codexVoice = useCodexVoiceShell(voiceAllowed, { openMessage: openMessageWindow });
+  const chetAttention = useChetAttention(
+    codexVoice.controller,
+    Boolean(codexVoice.chet.status?.start_problem),
+  );
+  const showChetAttention = voiceAllowed && chetAttention;
+  const voiceMenuKey = voiceAllowed ? (
+    <div className="shrink-0 border-r border-[var(--glass-border-subtle)] md:hidden">
+      <VoiceMenuKey controller={codexVoice.controller} onOpenPanel={codexVoice.openCallPanel} />
+    </div>
+  ) : null;
+  const voiceStatusBar =
+    voiceAllowed && codexVoice.controller.isEngaged ? (
+      <div className="shrink-0 md:hidden">
+        <VoiceStatusBar controller={codexVoice.controller} />
+      </div>
+    ) : null;
   // Whole-host figures are for a confirmed administrator of this private Web. Settings access
   // alone is not enough: a remote Web that still awaits its first administrator grants it.
   const hostStatusAllowed = webModeKnown && !webReadOnly && isWebAdmin === true && !connectEmbedded;
@@ -586,11 +605,19 @@ export default function App({
           connect={connectEmbedded ? undefined : connect}
           remoteWorkspace={
             remoteSelected ? (
-              <ConnectRemotePanel workbench={connect} onOpenSidebar={() => setSidebarOpen(true)} />
+              <ConnectRemotePanel
+                workbench={connect}
+                onOpenSidebar={() => setSidebarOpen(true)}
+                chetAttention={showChetAttention}
+                voiceMenuKey={voiceMenuKey}
+                voiceStatusBar={voiceStatusBar}
+              />
             ) : undefined
           }
-          canUseVoice={canManageGroups && !connectEmbedded}
-          onOpenVoiceSource={openMessageWindow}
+          canUseVoice={voiceAllowed}
+          chetAttention={showChetAttention}
+          voiceMenuKey={voiceMenuKey}
+          voiceStatusBar={voiceStatusBar}
           onOpenGroupTerminal={openGroupTerminal}
           onOpenMessage={openMessageWindow}
           orderedGroups={orderedGroups}

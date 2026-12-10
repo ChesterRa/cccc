@@ -75,6 +75,7 @@ function controller(): CodexVoiceSessionController {
     playbackBlocked: false,
     outputStatus: { queued: 0, blocked: null },
     error: "",
+    analystError: "",
     recoveryOwners: [],
     refreshError: "",
     isStarting: false,
@@ -109,6 +110,7 @@ function controller(): CodexVoiceSessionController {
     launchCount: 0,
     providers: [],
     clearError: vi.fn(),
+    clearAnalystError: vi.fn(),
   };
 }
 

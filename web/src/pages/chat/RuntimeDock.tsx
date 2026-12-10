@@ -33,6 +33,8 @@ import { webModelDeliveryAttention } from "../../utils/webModelDeliveryStatus";
 import type { LiveWorkCard } from "./liveWorkCards";
 import { RuntimeDockTicker } from "./RuntimeDockTicker";
 import { RuntimeDockAvatar } from "./RuntimeDockAvatar";
+import { useVoiceCallMarks } from "../../features/codexVoice/useVoiceCallTargetMarks";
+import { VoiceCallTargetBadge } from "../../features/codexVoice/voiceCallMark";
 import { buildRuntimeDockTickerEntries } from "./runtimeDockTickerEntries";
 import { buildRuntimeDockItems, type RuntimeDockItem } from "./runtimeDockItems";
 import { getRuntimeRingTone, type RuntimeRingTone } from "../../utils/runtimeRingTone";
@@ -236,6 +238,16 @@ function RuntimeDockActorButtonView({
     state.groupDoc?.group_id === groupId ? state.groupDoc.state : undefined,
   );
   const startupWaiting = useStartupInputWaiting(groupId, item.actor);
+  // The realtime voice is talking to this member: the same mark as its Group's row.
+  const inVoiceCall = useVoiceCallMarks(groupId, item.actorId);
+  const inVoiceCallLabel = inVoiceCall ? t("chat:voiceCall.inCall") : "";
+  const voiceCallBadge = inVoiceCall ? (
+    <VoiceCallTargetBadge
+      small
+      label={inVoiceCallLabel}
+      className="pointer-events-none absolute bottom-0 left-0 z-20"
+    />
+  ) : null;
   const ringTone = getRuntimeRingTone(item, isRunning, workingState, startupWaiting);
   // The existing active tone also covers queued tasks. A moving ring must
   // describe work actually in progress, not merely a pending item.
@@ -352,10 +364,24 @@ function RuntimeDockActorButtonView({
   if (variant === "chip") {
     // The tile itself shows the state (dimmed when stopped, its line for busy, idle
     // or needing attention); words live in the tooltip and names.
-    const tooltip = [item.actorLabel, statusLabel, queuedLabel, mailLabel, observationError]
+    const tooltip = [
+      item.actorLabel,
+      statusLabel,
+      inVoiceCallLabel,
+      queuedLabel,
+      mailLabel,
+      observationError,
+    ]
       .filter(Boolean)
       .join(" \u00B7 ");
-    const description = [item.actorLabel, item.runtime, statusLabel, queuedLabel, mailLabel]
+    const description = [
+      item.actorLabel,
+      item.runtime,
+      statusLabel,
+      inVoiceCallLabel,
+      queuedLabel,
+      mailLabel,
+    ]
       .filter(Boolean)
       .join(" \u00B7 ");
     return (
@@ -393,6 +419,7 @@ function RuntimeDockActorButtonView({
             >
               <span className="lcd-member-tile">
                 {avatar}
+                {voiceCallBadge}
                 {mailCount > 0 ? (
                   <span className="lcd-member-mark" data-mark="mail" aria-hidden="true">
                     {mailCount > 99 ? "99+" : mailCount}
@@ -440,11 +467,21 @@ function RuntimeDockActorButtonView({
               })
         }
         aria-describedby={`runtime-dock-status-${item.actorId}`}
-        title={[item.actorLabel, statusLabel, mailLabel, queuedLabel, observationError]
+        title={[
+          item.actorLabel,
+          statusLabel,
+          inVoiceCallLabel,
+          mailLabel,
+          queuedLabel,
+          observationError,
+        ]
           .filter(Boolean)
           .join("\n")}
       >
-        <span className="lcd-member-tile">{avatar}</span>
+        <span className="lcd-member-tile">
+          {avatar}
+          {voiceCallBadge}
+        </span>
         {queuedCount > 0 ? (
           <span
             className="pointer-events-none absolute -right-0.5 -bottom-0.5 z-20 flex h-[17px] min-w-[17px] items-center justify-center px-1 text-[9px] font-semibold leading-none"

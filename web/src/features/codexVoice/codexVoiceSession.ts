@@ -495,9 +495,16 @@ export class CodexVoiceBrowserSession {
         break;
       case "analyst_cancelling":
         break;
-      case "error":
-        this.callbacks.onError(normalizedErrorCode(message.code) || "unknown");
+      case "error": {
+        const code = normalizedErrorCode(message.code) || "unknown";
+        // These two replies come from cancelling Chet over the call's control socket.
+        if (code === "analyst_not_working" || code === "cancel_failed") {
+          this.callbacks.onAnalystError?.(code);
+        } else {
+          this.callbacks.onError(code);
+        }
         break;
+      }
       case "relay_outcome": {
         const entry = this.entry ? parseVoiceSendOutcome(message) : null;
         if (entry) this.entry?.onLog(entry);

@@ -59,10 +59,13 @@ Codex and Claude use dedicated MCP configurations; Copilot disables other config
 servers and built-in MCPs for the task process. Other providers may still expose
 user-configured services; this is not a filesystem or connected-service sandbox.
 All voice settings use **Settings → This instance → Voice**, with two tabs:
-**Voice Secretary** and **Chet**. Secretary has Runtime/model, capture and
-recognition, and document-processing sections. Chet has call preferences,
-message notifications and Runtime settings. Their runtime forms use the same direct/Profile
-choices, but credentials, contexts and results stay separate.
+**Realtime calls** and **Voice Secretary**. Realtime calls has the call's voice service and
+speaking voice, response detail and speaking style, and call announcements; they apply to every
+call, whoever it talks to. Secretary has Runtime/model, capture and recognition, and
+document-processing sections. Chet, the global assistant, has its own page,
+**Settings → This instance → Chet**, with its Runtime and Unattended mode. The Secretary's and
+Chet's runtime forms use the same direct/Profile choices, but credentials, contexts and results
+stay separate.
 The shared **Audio devices** section above the two tabs owns microphone and speaker
 choices for both workflows and all Groups in the current browser. The Secretary's
 **Adjust devices** shortcut and either workspace's settings open that same editor. Device
@@ -234,7 +237,7 @@ them. Grok's public realtime voice API takes a separate xAI API key
 ([ephemeral tokens](https://docs.grok.com/developers/model-capabilities/audio/ephemeral-tokens)),
 which CCCC does not use.
 
-Live voice is experimental. Choose Codex Voice in the realtime call preferences.
+Live voice is experimental. Choose Codex Voice in **Realtime calls** or in the call panel.
 Chet's text Runtime is configured independently. Codex Voice reads a local Codex
 ChatGPT login from `CODEX_HOME/auth.json` (by default `~/.codex/auth.json`) or
 `CCCC_CODEX_AUTH_PATH`, then connects to ChatGPT's Codex realtime backend
@@ -271,11 +274,11 @@ Realtime API integration.
 
 The subscription connection offers the 25 v3 voices listed by Codex 0.163.0's
 `thread/realtime/listVoices`, including Himari, Miko, Rindo and Rivage. Cove
-remains the default. Choose the service and speaking voice beside Chet's input on desktop,
-or in **Call preferences** (including on phones); type a name or language to filter
+remains the default. Choose the service and speaking voice in the call panel before a call,
+or in **Realtime calls**, on desktop and phones alike; type a name or language to filter
 the voice list. Each service's voice selection is remembered in this browser and
 applies to the next call. End the active call before switching service or voice.
-During a call the console shows its actual service and voice, including a call owned by
+During a call the panel shows its actual service and voice, including a call owned by
 another browser. Changing next-call preferences does not relabel that call.
 Web uses the host's advertised catalog, so a newly supported voice survives a page reload. Microphone and
 speaker preferences remain shared with Voice Secretary.

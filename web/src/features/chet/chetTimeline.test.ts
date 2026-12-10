@@ -4,7 +4,7 @@ import {
   buildChetTimeline,
   hasOpenRequests,
   missingRequestIds,
-  unsavedLiveTurns,
+  savedTurnsNotYetLoaded,
   type ChetLiveView,
   type ChetRequestItem,
 } from "./chetTimeline";
@@ -418,14 +418,59 @@ describe("buildChetTimeline", () => {
       view(),
     );
     const live = [
-      { id: "u1", role: "user" as const, text: "saved", final: true, callId: "c1" },
-      { id: "a1", role: "assistant" as const, text: "not yet", final: false, callId: "c1" },
-      { id: "u1", role: "user" as const, text: "other call", final: true, callId: "c2" },
+      // Already in history: shown once, from history.
+      {
+        id: "u1",
+        role: "user" as const,
+        text: "saved",
+        final: true,
+        callId: "c1",
+        save: "saved" as const,
+      },
+      // Saved by the host, not loaded yet: bridged until history has it.
+      {
+        id: "u1",
+        role: "user" as const,
+        text: "other call",
+        final: true,
+        callId: "c2",
+        save: "saved" as const,
+      },
+      // Still being spoken, spoken with a member, or unconfirmed: the call's own transcript only.
+      {
+        id: "a1",
+        role: "assistant" as const,
+        text: "not yet",
+        final: false,
+        callId: "c1",
+        save: "saved" as const,
+      },
+      {
+        id: "u2",
+        role: "user" as const,
+        text: "to a member",
+        final: true,
+        callId: "c1",
+        save: "not_saved" as const,
+      },
+      {
+        id: "u3",
+        role: "user" as const,
+        text: "unknown",
+        final: true,
+        callId: "c1",
+        save: "unconfirmed" as const,
+      },
+      {
+        id: "u4",
+        role: "user" as const,
+        text: "in flight",
+        final: true,
+        callId: "c1",
+        save: "pending" as const,
+      },
     ];
-    expect(unsavedLiveTurns(saved, live).map((turn) => turn.text)).toEqual([
-      "not yet",
-      "other call",
-    ]);
+    expect(savedTurnsNotYetLoaded(saved, live).map((turn) => turn.text)).toEqual(["other call"]);
   });
 
   it("shows a Group message as waiting until history or status shows it was submitted", () => {

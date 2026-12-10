@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, type ComponentProps } from "react";
+import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { GroupMeta } from "./types";
@@ -24,6 +24,11 @@ type RemoteSelection = { instanceId: string; groupId: string; epoch: number; rev
 const remote = vi.hoisted(() => ({
   select: (() => {}) as (selection: RemoteSelection | null) => void,
 }));
+const voice = vi.hoisted(() => ({
+  controller: { isEngaged: false, analystError: "" },
+  chet: { status: null },
+  openCallPanel: vi.fn(),
+}));
 // App, AppShell, the deep-link and drag-drop hooks, the pending-reply provider and the stores
 // are real. The list itself and the sidebar are reduced to the calls they make.
 vi.mock("./features/connect/useConnectWorkbench", async () => {
@@ -38,7 +43,17 @@ vi.mock("./features/connect/useConnectWorkbench", async () => {
   };
 });
 vi.mock("./features/connect/ConnectRemotePanel", () => ({
-  ConnectRemotePanel: () => <section aria-label="Remote Group" />,
+  ConnectRemotePanel: (props: {
+    voiceMenuKey?: ReactNode;
+    voiceStatusBar?: ReactNode;
+    chetAttention?: boolean;
+  }) => (
+    <section aria-label="Remote Group">
+      {props.voiceMenuKey}
+      {props.voiceStatusBar}
+      {props.chetAttention && <span data-chet-attention />}
+    </section>
+  ),
 }));
 vi.mock("./features/connect/GroupConnectionsControl", () => ({
   GroupConnectionsControl: () => null,
@@ -56,12 +71,16 @@ vi.mock("./hooks/useSSE", () => ({
   useSSE: () => ({ connectStream: sse.connect, fetchContext: noop, cleanup: sse.cleanup }),
 }));
 vi.mock("./hooks/useGlobalEvents", () => ({ useGlobalEvents: noop }));
-vi.mock("./features/codexVoice/useCodexVoiceShell", () => ({
-  useCodexVoiceShell: () => ({ controller: { isEngaged: false } }),
+vi.mock("./features/codexVoice/useCodexVoiceShell", () => ({ useCodexVoiceShell: () => voice }));
+vi.mock("./features/codexVoice/VoiceMenuKey", () => ({
+  VoiceMenuKey: ({ onOpenPanel }: { onOpenPanel: () => void }) => (
+    <button onClick={onOpenPanel}>Open call panel</button>
+  ),
+}));
+vi.mock("./features/codexVoice/VoiceStatusBar", () => ({
+  VoiceStatusBar: () => <div data-active-call />,
 }));
 vi.mock("./features/codexVoice/CodexVoiceShellSurfaces", () => ({
-  CodexVoiceMobileDock: () => null,
-  CodexVoiceHeaderKey: () => null,
   CodexVoiceOverlays: () => null,
 }));
 vi.mock("./features/codexVoice/useVoiceViewedMessages", () => ({ useVoiceViewedMessages: noop }));
@@ -88,10 +107,16 @@ vi.mock("./components/layout/GroupSidebar", () => ({
 }));
 vi.mock("./features/pendingReplies/PendingInbox", () => ({
   PendingInbox: (props: {
+    voiceMenuKey?: ReactNode;
+    voiceStatusBar?: ReactNode;
+    chetAttention?: boolean;
     onOpenGroup: (groupId: string) => void;
     onOpenMessage: (groupId: string, eventId: string) => void;
   }) => (
     <section data-waiting-list>
+      {props.voiceMenuKey}
+      {props.voiceStatusBar}
+      {props.chetAttention && <span data-chet-attention />}
       <button onClick={() => props.onOpenMessage("g_inbox_alpha", "evt_target")}>
         Open alpha request
       </button>
@@ -106,7 +131,14 @@ vi.mock("./components/modals/CreateGroupModal", () => ({
   CreateGroupModal: (props: { isOpen: boolean; onCreateGroup: () => void }) =>
     props.isOpen ? <button onClick={() => props.onCreateGroup()}>Create group</button> : null,
 }));
-vi.mock("./components/layout/AppHeader", () => ({ AppHeader: () => null }));
+vi.mock("./components/layout/AppHeader", () => ({
+  AppHeader: ({ voiceKey, chetAttention }: { voiceKey?: ReactNode; chetAttention?: boolean }) => (
+    <header>
+      {voiceKey}
+      {chetAttention && <span data-chet-attention />}
+    </header>
+  ),
+}));
 vi.mock("./pages/chat", () => ({
   ChatTab: ({ selectedGroupId }: ComponentProps<typeof ChatTab>) => (
     <section data-local-workspace={selectedGroupId} />
@@ -215,6 +247,9 @@ beforeEach(async () => {
   useWorkspaceNavigation.setState({ owners: new Set(), pending: null });
   sse.connect.mockReset();
   sse.cleanup.mockReset();
+  voice.controller.isEngaged = false;
+  voice.controller.analystError = "";
+  voice.openCallPanel.mockClear();
   opened = [];
   useGroupStore.setState({
     loadGroup: vi.fn(async () => {}),
@@ -283,6 +318,31 @@ it("keeps the Group behind the list loaded, its messages unread, and shows it ag
   expect(waitingList()).toBeNull();
   expect(localWorkspace()).toBe(`Local ${GROUP_A}`);
   expect(closeChatWindow).not.toHaveBeenCalled();
+});
+
+it("keeps one phone call entry and status through the local, waiting and remote workspaces", async () => {
+  voice.controller.isEngaged = true;
+  voice.controller.analystError = "An approval needs attention";
+  await start();
+  const expectOneCall = async () => {
+    const entries = [...host.querySelectorAll("button")].filter(
+      (node) => node.textContent === "Open call panel",
+    );
+    expect(entries).toHaveLength(1);
+    expect(host.querySelectorAll("[data-active-call]")).toHaveLength(1);
+    expect(host.querySelectorAll("[data-chet-attention]")).toHaveLength(1);
+    await act(async () => entries[0].click());
+  };
+  await expectOneCall();
+  await click("Waiting list");
+  expect(waitingList()).not.toBeNull();
+  await expectOneCall();
+  await act(async () =>
+    remote.select({ instanceId: "remote", groupId: "group", epoch: 1, revision: 1 }),
+  );
+  expect(remotePanel()).not.toBeNull();
+  await expectOneCall();
+  expect(voice.openCallPanel).toHaveBeenCalledTimes(3);
 });
 
 it.each(

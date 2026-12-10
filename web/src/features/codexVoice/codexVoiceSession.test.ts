@@ -380,6 +380,7 @@ describe("Codex Voice realtime event model", () => {
   it("surfaces paused notifications without interrupting audio or letting Analyst events overwrite voice state", async () => {
     const onPhase = vi.fn();
     const onNotificationPaused = vi.fn();
+    const onAnalystError = vi.fn();
     const onError = vi.fn();
     const session = new CodexVoiceBrowserSession({
       audio: {} as HTMLAudioElement,
@@ -387,6 +388,7 @@ describe("Codex Voice realtime event model", () => {
       callbacks: {
         onPhase,
         onNotificationPaused,
+        onAnalystError,
         onError,
         onCall: vi.fn(),
         onAnalyst: vi.fn(),
@@ -409,9 +411,12 @@ describe("Codex Voice realtime event model", () => {
     for (const type of ["analyst_working", "analyst_terminal", "analyst_cancelling"]) {
       transport.handleServerMessage({ type });
     }
+    transport.handleServerMessage({ type: "error", code: "analyst_not_working" });
+    transport.handleServerMessage({ type: "error", code: "cancel_failed" });
     transport.handleServerMessage({ type: "notification_status", paused: true });
     expect(onNotificationPaused).toHaveBeenCalledExactlyOnceWith(true);
     expect(onPhase).not.toHaveBeenCalled();
+    expect(onAnalystError.mock.calls).toEqual([["analyst_not_working"], ["cancel_failed"]]);
     expect(onError).not.toHaveBeenCalled();
   });
 

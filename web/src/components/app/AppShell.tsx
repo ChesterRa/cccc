@@ -9,11 +9,7 @@ import { useModalStore } from "../../stores/useModalStore";
 import { GroupSidebar } from "../layout/GroupSidebar";
 import { HostStatusLine } from "../../features/hostStatus/HostStatusLine";
 import type { GroupControl } from "../../utils/groupControls";
-import {
-  CodexVoiceHeaderKey,
-  CodexVoiceMobileDock,
-  CodexVoiceOverlays,
-} from "../../features/codexVoice/CodexVoiceShellSurfaces";
+import { CodexVoiceOverlays } from "../../features/codexVoice/CodexVoiceShellSurfaces";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
 import { useVoiceViewedMessages } from "../../features/codexVoice/useVoiceViewedMessages";
 import { useUIStore } from "../../stores";
@@ -43,7 +39,9 @@ type AppShellProps = {
   connect?: ConnectWorkbench;
   remoteWorkspace?: React.ReactNode;
   canUseVoice?: boolean;
-  onOpenVoiceSource?: (groupId: string, eventId: string) => void;
+  chetAttention?: boolean;
+  voiceMenuKey?: React.ReactNode;
+  voiceStatusBar?: React.ReactNode;
   onOpenGroupTerminal?: (groupId: string, command: string, beforeLeave?: () => void) => void;
   /** Opens a message in its Group's conversation, as a notification does. */
   onOpenMessage?: (groupId: string, eventId: string) => void;
@@ -138,7 +136,9 @@ export function AppShell({
   connect,
   remoteWorkspace,
   canUseVoice = false,
-  onOpenVoiceSource,
+  chetAttention,
+  voiceMenuKey,
+  voiceStatusBar,
   onOpenGroupTerminal,
   onOpenMessage,
   orderedGroups,
@@ -336,6 +336,9 @@ export function AppShell({
               isDark={isDark}
               groupLabelById={groupLabelById}
               onOpenSidebar={onOpenSidebar}
+              chetAttention={chetAttention}
+              voiceMenuKey={voiceMenuKey}
+              voiceStatusBar={voiceStatusBar}
               onOpenGroup={openGroupFromInbox}
               onOpenMessage={onOpenMessage}
             />
@@ -368,14 +371,10 @@ export function AppShell({
                 onOpenAccount={onOpenAccount}
                 onOpenMobileMenu={onOpenMobileMenu}
                 hostStatusAllowed={hostStatusAllowed}
-                voiceKey={
-                  !webReadOnly && canUseVoice ? <CodexVoiceHeaderKey voice={codexVoice} /> : null
-                }
+                voiceKey={voiceMenuKey}
+                chetAttention={chetAttention}
               />
-
-              {!webReadOnly && canUseVoice ? (
-                <CodexVoiceMobileDock voice={codexVoice} isDark={isDark} />
-              ) : null}
+              {voiceStatusBar && <div className="mt-12 shrink-0 md:hidden">{voiceStatusBar}</div>}
 
               <div
                 ref={contentRef}
@@ -396,7 +395,7 @@ export function AppShell({
                       isSmallScreen={isSmallScreen}
                       readOnly={webReadOnly}
                       canCreateGroup={!!onCreateGroup}
-                      mobileAppHeaderReserved={!webReadOnly && codexVoice.controller.isEngaged}
+                      mobileAppHeaderReserved={!!voiceStatusBar}
                       voiceHeaderKey={!webReadOnly && canUseVoice}
                       selectedGroupId={selectedGroupId}
                       selectedGroupRunning={selectedGroupRunning}
@@ -490,7 +489,6 @@ export function AppShell({
         voice={codexVoice}
         isDark={isDark}
         isSmallScreen={isSmallScreen}
-        onOpenSource={onOpenVoiceSource}
         onOpenGroupTerminal={onOpenGroupTerminal}
       />
     </div>

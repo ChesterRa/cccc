@@ -1,11 +1,7 @@
-import { useEffect, useMemo, type ReactElement } from "react";
+import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "../../components/ActorAvatar";
-import {
-  GroupCombobox,
-  GroupComboboxList,
-  type GroupComboboxItem,
-} from "../../components/GroupCombobox";
+import { GroupComboboxList, type GroupComboboxItem } from "../../components/GroupCombobox";
 import type { VoiceTarget, VoiceTargetView } from "../../services/api/codexVoice";
 import { useGroupStore } from "../../stores/useGroupStore";
 import { CHET_TARGET, useVoiceTargetStore } from "../../stores/useVoiceTargetStore";
@@ -79,46 +75,7 @@ type PickerProps = {
   isDark: boolean;
 };
 
-/**
- * The voice target list in a popover; the roster is read again each time it opens. A trigger
- * of the caller's own (e.g. the dock's key) replaces the default label and caret.
- */
-export function VoiceTargetPicker({
-  value,
-  onChange,
-  isDark,
-  disabled,
-  trigger,
-}: PickerProps & { disabled?: boolean; trigger?: ReactElement }) {
-  const { t } = useTranslation("chat");
-  const refresh = useVoiceTargetStore((state) => state.refresh);
-  const { items, views, notice } = useVoiceTargetOptions(isDark);
-  return (
-    <GroupCombobox
-      items={items}
-      value={voiceTargetKey(value)}
-      onChange={(key) => {
-        const view = views.get(key);
-        if (view) onChange(view);
-      }}
-      onOpenChange={(open) => {
-        if (open) void refresh();
-      }}
-      disabled={disabled}
-      placeholder={t("voiceTarget.pick")}
-      searchPlaceholder={t("voiceTarget.search")}
-      emptyText={t("voiceTarget.empty")}
-      ariaLabel={t("voiceTarget.pick")}
-      trigger={trigger}
-      contentClassName="min-w-[16rem]"
-      // Long names wrap, so two that differ only at the end can be told apart.
-      wrapOptionLabels
-      notice={notice}
-    />
-  );
-}
-
-/** The same list placed in a sheet; the roster is read again when it appears. */
+/** The voice's list in the call panel; the roster is read again each time it appears. */
 export function VoiceTargetList({ value, onChange, isDark }: PickerProps) {
   const { t } = useTranslation("chat");
   const refresh = useVoiceTargetStore((state) => state.refresh);

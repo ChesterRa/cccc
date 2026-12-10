@@ -31,11 +31,10 @@ vi.mock("./hooks/useSSE", () => ({
 }));
 vi.mock("./hooks/useGlobalEvents", () => ({ useGlobalEvents: noop }));
 vi.mock("./features/codexVoice/useCodexVoiceShell", () => ({
-  useCodexVoiceShell: () => ({ controller: { isEngaged: false } }),
+  useCodexVoiceShell: () => ({ controller: { isEngaged: false }, chet: { status: null } }),
 }));
+vi.mock("./features/codexVoice/VoiceMenuKey", () => ({ VoiceMenuKey: () => null }));
 vi.mock("./features/codexVoice/CodexVoiceShellSurfaces", () => ({
-  CodexVoiceMobileDock: () => null,
-  CodexVoiceHeaderKey: () => null,
   CodexVoiceOverlays: () => null,
 }));
 vi.mock("./features/codexVoice/useVoiceViewedMessages", () => ({ useVoiceViewedMessages: noop }));

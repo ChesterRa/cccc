@@ -1325,6 +1325,22 @@
     "close": "Hide",
     "waiting": "A draft or attachment is waiting"
   },
+  "voiceCall": {
+    "entry": "Realtime voice",
+    "cardLabel": "{{target}}, {{state}}. Open call details",
+    "failed": "Voice call failed",
+    "failedOpen": "Open for details",
+    "failedLabel": "Voice call failed. Open for details",
+    "endCall": "End call",
+    "voiceSettings": "Voice settings",
+    "thisCall": "This call: {{provider}} · {{voice}}",
+    "talkTo": "Talk to",
+    "switchTo": "Switch to",
+    "keepsGoing": "Closing this panel keeps the call going.",
+    "transcriptLocal": "Lines not saved to Chet's history are kept only on this page.",
+    "transcriptUnconfirmed": "Whether some lines reached Chet's history is not yet confirmed.",
+    "inCall": "In a realtime call"
+  },
   "voiceTarget": {
     "pick": "Choose who the voice talks to",
     "search": "Search Groups or members",
@@ -1332,7 +1348,6 @@
     "stale": "Could not refresh the list; showing the last one read.",
     "unavailable": "Could not read the list; only Chet is available now.",
     "member": "{{group}} / {{name}}",
-    "line": "Voice to {{target}}",
     "switching": "Switching to {{target}}",
     "start": "Start voice · {{target}}",
     "switched": "Switched to {{target}}",
@@ -1342,7 +1357,6 @@
     "sheetTitle": "Realtime voice"
   },
   "voiceRelay": {
-    "title": "Voice relay",
     "recorded": "Sent to {{name}}: {{asked}}",
     "recordedName": "Sent to {{name}}",
     "rejected": "Not sent to {{name}}",

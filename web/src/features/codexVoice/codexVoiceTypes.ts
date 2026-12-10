@@ -26,6 +26,7 @@ export type CodexVoiceSessionCallbacks = {
   onOutputStatus?(status: CodexVoiceOutputStatus): void;
   onConversation?(turns: VoiceConversationTurn[]): void;
   onNotificationPaused?(paused: boolean): void;
+  onAnalystError?(code: string): void;
   /** `recoveryOwners` names whose process records to review when a start is blocked. */
   onError(code: string, providerCode?: string, recoveryOwners?: ProcessRecoveryOwner[]): void;
 };

@@ -3,13 +3,19 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { VoiceTargetView } from "../../services/api/codexVoice";
 
 const controller = vi.hoisted(() => ({
   analyst: null as { generation: string; group_id?: string } | null,
   owned: false,
   isEngaged: false,
+  phase: "idle",
   launchCount: 0,
-  call: null as { analyst_generation: string | null } | null,
+  call: null as {
+    analyst_generation: string | null;
+    connected?: boolean;
+    target?: VoiceTargetView;
+  } | null,
   canChooseTarget: true,
   syncUnboundAnalyst: vi.fn(async () => undefined),
   start: vi.fn(async () => undefined),
@@ -52,6 +58,7 @@ vi.mock("../chet/useChetConversation", async () => {
 
 import { useCodexVoiceShell } from "./useCodexVoiceShell";
 import { useGroupStore, useModalStore } from "../../stores";
+import { useVoiceTargetStore } from "../../stores/useVoiceTargetStore";
 
 describe("useCodexVoiceShell", () => {
   let host: HTMLDivElement;
@@ -62,8 +69,10 @@ describe("useCodexVoiceShell", () => {
     controller.analyst = null;
     controller.owned = false;
     controller.isEngaged = false;
+    controller.phase = "idle";
     controller.launchCount = 0;
     controller.call = null;
+    controller.canChooseTarget = true;
     controller.syncUnboundAnalyst.mockClear();
     controller.disconnect.mockReset();
     controller.start.mockClear();
@@ -87,9 +96,14 @@ describe("useCodexVoiceShell", () => {
       controller.isEngaged = true;
       controller.owned = true;
       const openMessage = vi.fn();
-      const seen: { open?: (groupId: string, eventId: string) => void } = {};
+      const seen: {
+        open?: (groupId: string, eventId: string) => void;
+        openSource?: (groupId: string, eventId: string) => void;
+      } = {};
       function Probe() {
-        seen.open = useCodexVoiceShell(true, { openMessage }).openCallMessage;
+        const voice = useCodexVoiceShell(true, { openMessage });
+        seen.open = voice.openCallMessage;
+        seen.openSource = voice.openSourceMessage;
         return null;
       }
       await act(async () => root.render(<Probe />));
@@ -105,6 +119,8 @@ describe("useCodexVoiceShell", () => {
       controller.owned = false;
       await act(async () => root.render(<Probe />));
       expect(seen.open).toBeUndefined();
+      seen.openSource?.("g9", "source-2");
+      expect(openMessage).toHaveBeenLastCalledWith("g9", "source-2");
     } finally {
       useGroupStore.setState({ selectedGroupId: "" });
     }
@@ -144,22 +160,61 @@ describe("useCodexVoiceShell", () => {
     expect(controller.syncUnboundAnalyst).toHaveBeenCalledTimes(1);
   });
 
-  it("starts voice directly without opening the details surface", async () => {
-    function Probe() {
-      const voice = useCodexVoiceShell(true);
-      return (
-        <button type="button" data-open={String(voice.detailsOpen)} onClick={voice.start}>
-          start
-        </button>
-      );
+  it("keeps call details available while target selection is unavailable", async () => {
+    let voice!: ReturnType<typeof useCodexVoiceShell>;
+    function Probe({ enabled }: { enabled: boolean }) {
+      voice = useCodexVoiceShell(enabled);
+      return null;
     }
 
-    await act(async () => root.render(<Probe />));
-    const button = host.querySelector<HTMLButtonElement>("button");
-    await act(async () => button?.click());
+    await act(async () => root.render(<Probe enabled />));
+    await act(async () => voice.openCallPanel());
+    expect(voice.callPanelOpen).toBe(true);
+    expect(voice.detailsOpen).toBe(false);
+    expect(controller.start).not.toHaveBeenCalled();
 
-    expect(controller.start).toHaveBeenCalledWith();
-    expect(button?.dataset.open).toBe("false");
+    controller.canChooseTarget = false;
+    await act(async () => root.render(<Probe enabled />));
+    expect(voice.callPanelOpen).toBe(true);
+    await act(async () => voice.openDetails());
+    expect(voice.callPanelOpen).toBe(false);
+    expect(voice.detailsOpen).toBe(true);
+    await act(async () => voice.openCallPanel());
+    await act(async () => root.render(<Probe enabled={false} />));
+    await act(async () => root.render(<Probe enabled />));
+    expect(voice.callPanelOpen).toBe(false);
+    expect(controller.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("marks the confirmed member only while the page can see a connected call", async () => {
+    const target = { kind: "member" as const, group_id: "g1", actor_id: "review", name: "Review" };
+    function Probe({ enabled }: { enabled: boolean }) {
+      useCodexVoiceShell(enabled);
+      return null;
+    }
+    const live = () => useVoiceTargetStore.getState().live;
+    controller.isEngaged = true;
+    controller.owned = true;
+    controller.phase = "connecting";
+    controller.call = { analyst_generation: null, connected: false, target };
+    await act(async () => root.render(<Probe enabled />));
+    expect(live()).toBeNull();
+
+    // The owning page gets media readiness first. Its original call snapshot may still say
+    // connected=false, but the target came from the accepted call and is already confirmed.
+    controller.phase = "listening";
+    await act(async () => root.render(<Probe enabled />));
+    expect(live()).toEqual(target);
+
+    controller.owned = false;
+    controller.phase = "idle";
+    controller.call = { analyst_generation: null, connected: true, target };
+    await act(async () => root.render(<Probe enabled />));
+    expect(live()).toEqual(target);
+
+    // Loss of access hides the mark immediately, even with an older call snapshot in memory.
+    await act(async () => root.render(<Probe enabled={false} />));
+    expect(live()).toBeNull();
   });
   it("opens the same settings editor from global management without starting a call", async () => {
     let voice!: ReturnType<typeof useCodexVoiceShell>;
@@ -169,15 +224,12 @@ describe("useCodexVoiceShell", () => {
     }
     await act(async () => root.render(<Probe />));
     await act(async () => voice.openDetails());
-    await act(async () => useModalStore.getState().openCodexVoiceSettings());
+    await act(async () =>
+      useModalStore.getState().openSettingsTarget({ scope: "global", tab: "chet" }),
+    );
     expect(voice.detailsOpen).toBe(true);
     expect(useModalStore.getState().modals.settings).toBe(true);
-    expect(useModalStore.getState().settingsTarget).toMatchObject({
-      scope: "global",
-      tab: "voice",
-      voiceSection: "realtime",
-      voiceAnalyst: true,
-    });
+    expect(useModalStore.getState().settingsTarget).toMatchObject({ scope: "global", tab: "chet" });
     expect(controller.start).not.toHaveBeenCalled();
     await act(async () => useModalStore.getState().closeModal("settings"));
     expect(voice.detailsOpen).toBe(true);

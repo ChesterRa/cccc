@@ -151,6 +151,13 @@ export function CodexVoiceCallLog({
   const { t: errorT } = useTranslation("modals");
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const shown = lines(t, errorT, log).slice(-limit);
+  // One plain note for the transcript as a whole. A line spoken with a member never goes to
+  // Chet's history, so "not saved" is ordinary use, not a failure; only Chet's own lines are kept.
+  const transcriptNote = transcript.some((turn) => turn.save === "unconfirmed")
+    ? t("chat:voiceCall.transcriptUnconfirmed")
+    : transcript.some((turn) => turn.save === "not_saved")
+      ? t("chat:voiceCall.transcriptLocal")
+      : "";
   if (shown.length === 0 && transcript.length === 0) return null;
   return (
     <div className="min-w-0" data-voice-call-log>
@@ -201,12 +208,20 @@ export function CodexVoiceCallLog({
               className="mt-1 block max-h-48 overflow-y-auto text-xs text-[var(--color-text-secondary)]"
               data-voice-call-transcript
             >
+              {transcriptNote ? (
+                <span
+                  className="mb-1 block text-[var(--color-text-muted)]"
+                  data-voice-transcript-note
+                >
+                  {transcriptNote}
+                </span>
+              ) : null}
               {transcript.map((turn) => (
                 <span key={turn.id} className="mt-0.5 block whitespace-pre-wrap break-words">
                   <span className="font-semibold">
                     {turn.role === "user"
                       ? t("chat:voiceRelay.transcriptYou")
-                      : t("chat:voiceRelay.title")}
+                      : t("modals:chet.realtimeVoice")}
                   </span>
                   {"："}
                   {turn.text}

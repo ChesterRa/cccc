@@ -1325,6 +1325,22 @@
     "close": "閉じる",
     "waiting": "未送信の下書きや添付があります"
   },
+  "voiceCall": {
+    "entry": "リアルタイム音声",
+    "cardLabel": "{{target}}、{{state}}。通話の詳細を開く",
+    "failed": "通話に失敗しました",
+    "failedOpen": "開いて詳細を確認",
+    "failedLabel": "通話に失敗しました。開いて詳細を確認",
+    "endCall": "通話を終了",
+    "voiceSettings": "音声設定",
+    "thisCall": "この通話：{{provider}} · {{voice}}",
+    "talkTo": "話す相手",
+    "switchTo": "切り替え先",
+    "keepsGoing": "このパネルを閉じても通話は続きます。",
+    "transcriptLocal": "Chet の履歴に入らなかった発言は、このページにだけ残ります。",
+    "transcriptUnconfirmed": "一部の発言が Chet の履歴に入ったかは、まだ確認できていません。",
+    "inCall": "リアルタイム通話中"
+  },
   "voiceTarget": {
     "pick": "音声で話す相手を選ぶ",
     "search": "Group やメンバーを検索",
@@ -1332,7 +1348,6 @@
     "stale": "リストを更新できません。前回読み込んだものを表示しています。",
     "unavailable": "リストを読み込めません。今は Chet だけ選べます。",
     "member": "{{group}} / {{name}}",
-    "line": "{{target}} につないでいます",
     "switching": "{{target}} に切り替えています",
     "start": "音声を開始 · {{target}}",
     "switched": "{{target}} に切り替えました",
@@ -1342,7 +1357,6 @@
     "sheetTitle": "リアルタイム音声"
   },
   "voiceRelay": {
-    "title": "音声伝言",
     "recorded": "{{name}} に送信：{{asked}}",
     "recordedName": "{{name}} に送信",
     "rejected": "{{name}} には送信されていません",

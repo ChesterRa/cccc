@@ -10,7 +10,7 @@ import { useVoiceViewedChetResults } from "../codexVoice/useVoiceViewedMessages"
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import { ChetComposer } from "./ChetComposer";
 import { ChetTimeline } from "./ChetTimelineView";
-import { unsavedLiveTurns } from "./chetTimeline";
+import { savedTurnsNotYetLoaded } from "./chetTimeline";
 import type { ChetConversation } from "./useChetConversation";
 
 /** Stops the shared Analyst's current work and its queue, whichever request started it. */
@@ -49,9 +49,6 @@ export function ChetConversationPane({
   analystExpanded,
   onToggleAnalyst,
   analystBar,
-  sources,
-  voiceStatus,
-  voiceActions,
   onReviewRecovery,
   onOpenGroupMessage,
   onBringToTerminal,
@@ -63,9 +60,6 @@ export function ChetConversationPane({
   analystExpanded: boolean;
   onToggleAnalyst(): void;
   analystBar?: ReactNode;
-  sources?: ReactNode;
-  voiceStatus?: ReactNode;
-  voiceActions?: ReactNode;
   onReviewRecovery(owners: ProcessRecoveryOwner[]): void;
   /** Opens a message in its Group; without it, Group messages offer no way there. */
   onOpenGroupMessage?: (groupId: string, eventId: string) => void;
@@ -121,7 +115,6 @@ export function ChetConversationPane({
           </Button>
         </div>
       ) : null}
-      {sources}
       {/* Above the scrolling timeline, so a reader at its end still sees them. */}
       {notices.length ? (
         <div
@@ -139,7 +132,7 @@ export function ChetConversationPane({
       ) : null}
       <ChetTimeline
         items={chet.items}
-        liveTurns={unsavedLiveTurns(chet.items, controller.conversation)}
+        liveTurns={savedTurnsNotYetLoaded(chet.items, controller.conversation)}
         liveCallId={controller.call?.generation ?? null}
         loaded={chet.loaded}
         hasOlder={chet.hasOlder}
@@ -192,8 +185,6 @@ export function ChetConversationPane({
         onSend={chet.send}
         onDismissProblem={chet.clearComposerProblem}
         onReviewRecovery={onReviewRecovery}
-        voiceStatus={voiceStatus}
-        voiceActions={voiceActions}
       />
     </section>
   );

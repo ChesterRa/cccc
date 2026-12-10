@@ -4,16 +4,25 @@ import type { ChetGroupContext } from "../../services/api/chet";
 import { useChetConversation } from "../chet/useChetConversation";
 import { useCodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import { useCodexVoiceAnalystSettings } from "./useCodexVoiceAnalystSettings";
+import { usePublishVoiceCallTarget } from "./useVoiceCallTargetMarks";
 
 export function useCodexVoiceShell(
   enabled: boolean,
   options: { openMessage?: (groupId: string, eventId: string) => void } = {},
 ) {
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  // The phone's voice list sheet, opened from the header key or the call bar.
-  const [targetsOpen, setTargetsOpen] = useState(false);
+  const [openPanel, setOpenPanel] = useState<"chet" | "call" | null>(null);
+  const detailsOpen = enabled && openPanel === "chet";
+  const callPanelOpen = enabled && openPanel === "call";
   const [analystSettingsActive, setAnalystSettingsActive] = useState(false);
   const controller = useCodexVoiceSessionController(enabled);
+  const { call, owned: controllerOwned, phase } = controller;
+  // The owning page reaches a media phase locally. The host's connected flag comes from
+  // the status read on other pages; the target in both cases is the host's call target.
+  const mediaConnected =
+    controllerOwned && ["listening", "responding", "speaking", "analysing"].includes(phase);
+  const confirmedTarget =
+    enabled && (call?.connected || mediaConnected) ? (call?.target ?? null) : null;
+  usePublishVoiceCallTarget(confirmedTarget);
   const analystSettings = useCodexVoiceAnalystSettings(
     enabled && analystSettingsActive,
     controller,
@@ -49,7 +58,6 @@ export function useCodexVoiceShell(
   const syncRefreshInFlightRef = useRef(false);
   const chetStatus = chet.status;
   const chetStatusSeq = chet.appliedStatusSeq;
-  const controllerOwned = controller.owned;
   const analystGeneration = controller.analyst?.generation ?? null;
   const refreshController = controller.refresh;
   // This page's call with no Chet attached (it started with a member) takes Chet's own snapshot on
@@ -87,12 +95,9 @@ export function useCodexVoiceShell(
     });
   }, [analystGeneration, chetStatus, chetStatusSeq, controllerOwned, enabled, refreshController]);
 
-  // The phone sheet closes when choosing stops being possible (a start, stop or switch began, or
-  // another tab took the call), so a list left open cannot act on a call in flight.
-  const canChooseTarget = controller.canChooseTarget;
   useEffect(() => {
-    if (!canChooseTarget || !enabled) setTargetsOpen(false);
-  }, [canChooseTarget, enabled]);
+    if (!enabled) setOpenPanel(null);
+  }, [enabled]);
   // A call's results open in the Group each message was recorded in, never in whichever Group
   // is shown, and only on the page that holds the call: another tab's call has no results here.
   const openMessage = options.openMessage;
@@ -106,15 +111,12 @@ export function useCodexVoiceShell(
     setAnalystSettingsActive,
     chet,
     detailsOpen,
-    start: () => {
-      if (!controller.isEngaged) void controller.start();
-    },
-    openDetails: () => setDetailsOpen(true),
-    closeDetails: () => setDetailsOpen(false),
-    // Voice may stop being allowed while the sheet is open (a permission change); it then closes.
-    targetsOpen: targetsOpen && enabled,
-    setTargetsOpen,
-    openTargets: () => setTargetsOpen(true),
+    openDetails: () => setOpenPanel("chet"),
+    closeDetails: () => setOpenPanel((current) => (current === "chet" ? null : current)),
+    callPanelOpen,
+    openCallPanel: () => setOpenPanel("call"),
+    closeCallPanel: () => setOpenPanel((current) => (current === "call" ? null : current)),
+    openSourceMessage: openMessage,
     openCallMessage,
   };
 }

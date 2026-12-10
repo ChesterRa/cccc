@@ -47,8 +47,6 @@ export function ChetComposer({
   onSend,
   onDismissProblem,
   onReviewRecovery,
-  voiceStatus,
-  voiceActions,
 }: {
   draft: string;
   storageAvailable: boolean;
@@ -58,10 +56,6 @@ export function ChetComposer({
   onSend(): void;
   onDismissProblem(): void;
   onReviewRecovery(owners: ProcessRecoveryOwner[]): void;
-  /** Voice choices and call state, shown at the start of the action row. */
-  voiceStatus?: ReactNode;
-  /** Voice controls placed beside Send. */
-  voiceActions?: ReactNode;
 }) {
   const sendKey = useComposerSendKey();
   const { t } = useTranslation("modals");
@@ -134,9 +128,7 @@ export function ChetComposer({
             }}
           />
           <div className="flex min-w-0 flex-wrap items-center gap-2" data-chet-composer-actions>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{voiceStatus}</div>
             <div className="ml-auto flex flex-none flex-wrap items-center justify-end gap-2">
-              {voiceActions}
               <Button type="submit" size="sm" className="max-sm:min-h-11" disabled={!draft.trim()}>
                 <SendIcon size={15} aria-hidden="true" />
                 {t("chet.composer.send")}

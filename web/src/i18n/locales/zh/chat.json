@@ -1321,6 +1321,22 @@
     "contextIncomplete": "部分更早的上下文未加载。"
   },
   "terminalComposer": { "open": "写消息", "close": "收起", "waiting": "有草稿或附件还没发送" },
+  "voiceCall": {
+    "entry": "实时语音",
+    "cardLabel": "{{target}}，{{state}}。打开通话详情",
+    "failed": "通话失败",
+    "failedOpen": "点开看详情",
+    "failedLabel": "通话失败，点开看详情",
+    "endCall": "结束通话",
+    "voiceSettings": "语音设置",
+    "thisCall": "本通：{{provider}} · {{voice}}",
+    "talkTo": "对接",
+    "switchTo": "切换到",
+    "keepsGoing": "关掉这个面板，通话会继续。",
+    "transcriptLocal": "没存进 Chet 记录的句子只留在本页。",
+    "transcriptUnconfirmed": "有几句是否已存进 Chet 的记录，还未确认。",
+    "inCall": "实时通话中"
+  },
   "voiceTarget": {
     "pick": "选择语音对接谁",
     "search": "搜索 Group 或成员",
@@ -1328,17 +1344,15 @@
     "stale": "名单暂时刷新不了，显示的是上次读到的。",
     "unavailable": "名单暂时读不到，现在只能选 Chet。",
     "member": "{{group}} / {{name}}",
-    "line": "对接 {{target}}",
     "switching": "正在切换到 {{target}}",
     "start": "开始语音 · 对接 {{target}}",
     "switched": "已切换到 {{target}}",
     "switchFailed": "没能切换到 {{target}}：{{reason}}",
     "spanNotice": "刚才说话时正在切换对接对象。要交办的话，请再说一遍。",
     "reset": "{{target}} 不在名单里了，下次通话改为对接 Chet",
-    "sheetTitle": "实时语音对接"
+    "sheetTitle": "实时语音"
   },
   "voiceRelay": {
-    "title": "语音传话",
     "recorded": "已发给 {{name}}：{{asked}}",
     "recordedName": "已发给 {{name}}",
     "rejected": "没有发给 {{name}}",

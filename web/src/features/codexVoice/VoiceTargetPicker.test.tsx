@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { VoiceTarget, VoiceTargetRoster } from "../../services/api/codexVoice";
 import { CHET_TARGET, useVoiceTargetStore } from "../../stores/useVoiceTargetStore";
-import { VoiceTargetPicker } from "./VoiceTargetPicker";
+import { VoiceTargetList } from "./VoiceTargetPicker";
 import { voiceTargetKey } from "./voiceTargetText";
 
 const mocks = vi.hoisted(() => ({ fetchVoiceTargets: vi.fn(), groupOrder: [] as string[] }));
@@ -61,18 +61,18 @@ const roster: VoiceTargetRoster = {
 
 async function open(value: VoiceTarget = { kind: "chet" }, onChange = vi.fn()) {
   await act(async () =>
-    root.render(<VoiceTargetPicker value={value} onChange={onChange} isDark={false} />),
+    root.render(<VoiceTargetList value={value} onChange={onChange} isDark={false} />),
   );
-  const trigger = host.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
-  await act(async () => trigger.click());
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
   return onChange;
 }
 
+// The panel mounts the list each time it opens; a new mount reads the roster again.
 async function reopen() {
-  const trigger = host.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
-  await act(async () => trigger.click());
-  await act(async () => trigger.click());
+  await act(async () => root.render(<div />));
+  await act(async () =>
+    root.render(<VoiceTargetList value={{ kind: "chet" }} onChange={vi.fn()} isDark={false} />),
+  );
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
 }
 
@@ -82,7 +82,7 @@ const headings = () =>
   [...document.querySelectorAll<HTMLElement>('[cmdk-group-heading=""]')].map((h) => h.textContent);
 const notice = () => document.querySelector("[data-voice-roster-stale]")?.textContent ?? null;
 
-it("reads the roster on open and lists Chet first, then Groups in the sidebar's order", async () => {
+it("reads the roster when shown and lists Chet first, then Groups in the sidebar's order", async () => {
   mocks.fetchVoiceTargets.mockResolvedValue({ ok: true, result: roster });
   mocks.groupOrder = ["g_release", "g_sample"];
   await open();

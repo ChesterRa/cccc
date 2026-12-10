@@ -1,9 +1,8 @@
-import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageBubble } from "../../components/MessageBubble";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
-import { MenuIcon } from "../../components/Icons";
-import { IconButton } from "../../components/ui/icon-button";
+import { MobileSidebarKey } from "../../components/layout/MobileSidebarKey";
 import { useAttachmentPreviewStore } from "../../stores/useAttachmentPreviewStore";
 import { useUIStore } from "../../stores/useUIStore";
 import type { Actor, GroupMeta, Task } from "../../types";
@@ -168,6 +167,9 @@ export function PendingInbox({
   isDark,
   groupLabelById,
   onOpenSidebar,
+  chetAttention,
+  voiceMenuKey,
+  voiceStatusBar,
   onOpenGroup,
   onOpenMessage,
 }: {
@@ -176,6 +178,9 @@ export function PendingInbox({
   isDark: boolean;
   groupLabelById: Record<string, string>;
   onOpenSidebar: () => void;
+  chetAttention?: boolean;
+  voiceMenuKey?: ReactNode;
+  voiceStatusBar?: ReactNode;
   onOpenGroup: (groupId: string) => void;
   onOpenMessage: (groupId: string, eventId: string) => void;
 }) {
@@ -251,15 +256,8 @@ export function PendingInbox({
   return (
     <div className="flex h-full min-h-0 flex-col" data-pending-inbox>
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--glass-border-subtle)] px-3">
-        <IconButton
-          type="button"
-          variant="ghost"
-          className="-ml-1 h-[44px] w-[44px] text-[var(--color-text-secondary)] md:hidden"
-          onClick={onOpenSidebar}
-          label={t("openSidebar")}
-        >
-          <MenuIcon size={18} />
-        </IconButton>
+        <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
+        {voiceMenuKey}
         <h1
           ref={headingRef}
           tabIndex={-1}
@@ -269,6 +267,7 @@ export function PendingInbox({
         </h1>
         {total ? <PendingIndicatorText indicator={total} /> : null}
       </div>
+      {voiceStatusBar}
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {/* The conversation's column, so cards measure it as they do there: their rules end at
             its edge and their actions keep its places (lcd.css). */}

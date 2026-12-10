@@ -87,8 +87,14 @@ interface VoiceTargetState {
   rosterFailed: boolean;
   /** The remembered member was no longer in a fresh roster, so the next call starts with Chet. */
   idleReset: VoiceTargetView | null;
+  /**
+   * The confirmed target of the call in progress, on this page or another, for the marks on
+   * its member and Group. Written only by the voice shell; null with no call.
+   */
+  live: VoiceTarget | null;
   refresh: () => Promise<void>;
   choose: (target: VoiceTargetView) => void;
+  setLive: (target: VoiceTarget | null) => void;
 }
 
 let readSequence = 0;
@@ -99,6 +105,7 @@ export const useVoiceTargetStore = create<VoiceTargetState>((set, get) => ({
   roster: null,
   rosterFailed: false,
   idleReset: null,
+  live: null,
   refresh: async () => {
     const sequence = ++readSequence;
     const response = await fetchVoiceTargets();
@@ -123,5 +130,10 @@ export const useVoiceTargetStore = create<VoiceTargetState>((set, get) => ({
     const next = normalizeVoiceTarget(target);
     save(next);
     set({ idle: next, idleReset: null });
+  },
+  setLive: (target) => {
+    const live = get().live;
+    const same = target && live ? sameVoiceTarget(target, live) : target === live;
+    if (!same) set({ live: target });
   },
 }));

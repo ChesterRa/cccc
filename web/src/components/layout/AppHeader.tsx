@@ -4,7 +4,7 @@ import { type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { GROUP_STATUS_LABEL_KEYS, getSelectedGroupStatus } from "../../utils/groupStatus";
 import { GroupDoc, GroupRuntimeStatus, TextScale, Theme } from "../../types";
-import { ChevronDownIcon, ClipboardIcon, EditIcon, SearchIcon, MoreIcon, MenuIcon } from "../Icons";
+import { ChevronDownIcon, ClipboardIcon, EditIcon, SearchIcon, MoreIcon } from "../Icons";
 import { IconButton } from "../ui/icon-button";
 import { GroupStatusIndicator } from "./GroupStatusIndicator";
 import { useSseErrorDetailText } from "../../hooks/useSseErrorDetailText";
@@ -13,11 +13,8 @@ import { useGroupMenu } from "./useGroupMenu";
 import type { GroupControl } from "../../utils/groupControls";
 import { AppSettingsMenu } from "./AppSettingsMenu";
 import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
-import {
-  aggregatePendingIndicator,
-  pendingIndicatorSummaryLabel,
-} from "../../features/pendingReplies/indicator";
-import { PendingIndicatorText } from "../../features/pendingReplies/PendingIndicator";
+import { aggregatePendingIndicator } from "../../features/pendingReplies/indicator";
+import { MobileSidebarKey } from "./MobileSidebarKey";
 
 export interface AppHeaderProps {
   theme: Theme;
@@ -51,6 +48,7 @@ export interface AppHeaderProps {
   mobileReadingOverlay?: boolean;
   /** The realtime voice's key on phones, in the same place on every page. */
   voiceKey?: ReactNode;
+  chetAttention?: boolean;
 }
 
 export function AppHeader({
@@ -81,6 +79,7 @@ export function AppHeader({
   mobileReadingHidden = false,
   mobileReadingOverlay = false,
   voiceKey,
+  chetAttention,
 }: AppHeaderProps) {
   const { t } = useTranslation("layout");
   const presentationAttention = useModalStore((state) =>
@@ -188,29 +187,12 @@ export function AppHeader({
           className="flex min-w-0 flex-1 basis-0 items-center gap-1 md:gap-2"
           data-group-header-identity
         >
-          <IconButton
-            type="button"
-            variant="ghost"
-            className="relative -ml-1 h-[44px] w-[44px] text-[var(--color-text-secondary)] md:hidden"
-            onClick={(event) => {
-              // A tapped button does not always get focus before the drawer opens.
-              event.currentTarget.focus({ preventScroll: true });
-              onOpenSidebar();
-            }}
-            data-sidebar-toggle="true"
-            label={
-              totalPending
-                ? `${t("openSidebar")} · ${pendingIndicatorSummaryLabel(t, totalPending)}`
-                : t("openSidebar")
-            }
-          >
-            <MenuIcon size={18} />
-            {totalPending && (
-              <span className="absolute -right-1 -top-1">
-                <PendingIndicatorText indicator={totalPending} />
-              </span>
-            )}
-          </IconButton>
+          <MobileSidebarKey
+            onOpenSidebar={onOpenSidebar}
+            pending={totalPending}
+            chetAttention={chetAttention}
+          />
+          {!webReadOnly && voiceKey}
           <div className="min-w-0">
             <h1
               className="min-w-0 truncate text-base font-semibold leading-tight text-[var(--color-text-primary)]"
@@ -310,7 +292,6 @@ export function AppHeader({
         />
         {!webReadOnly && (
           <>
-            {voiceKey}
             <div className="hidden shrink-0 border-l border-[var(--glass-border-subtle)] pl-2 @min-[760px]/group-header:block">
               <AppSettingsMenu
                 key={selectedGroupId}

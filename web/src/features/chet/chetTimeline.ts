@@ -425,14 +425,25 @@ function orderTranscriptRuns(items: ChetTimelineItem[]): ChetTimelineItem[] {
   return ordered;
 }
 
-/** The call's turns that history does not hold yet; a saved turn shows once, from history. */
-export function unsavedLiveTurns(
+/**
+ * Turns the host confirmed it saved to Chet's history but the loaded history does not show yet,
+ * so Chet's conversation holds only its own record. Only a turn spoken with Chet is saved: a line
+ * still being spoken, one spoken with a member, or one whose saving is unconfirmed stays in the
+ * call's own transcript. A saved turn shows once, from history, as soon as history has it.
+ */
+export function savedTurnsNotYetLoaded(
   items: readonly ChetTimelineItem[],
   turns: readonly VoiceConversationTurn[],
 ): readonly VoiceConversationTurn[] {
   if (!turns.length) return turns;
-  const saved = new Set(items.filter((item) => item.kind === "transcript").map((item) => item.id));
-  return turns.filter((turn) => !turn.callId || !saved.has(`${turn.callId}\n${turn.id}`));
+  const loaded = new Set(items.filter((item) => item.kind === "transcript").map((item) => item.id));
+  return turns.filter(
+    (turn) =>
+      Boolean(turn.callId) &&
+      turn.final &&
+      turn.save === "saved" &&
+      !loaded.has(`${turn.callId}\n${turn.id}`),
+  );
 }
 
 /** Requests that live status may still change. */

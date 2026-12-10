@@ -5,12 +5,19 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { CodexVoiceSettingsPanel } from "./CodexVoiceSettingsPanel";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-// Section bodies have their own tests; this file covers the panel's navigation contract.
-vi.mock("./useVoicePreferences", () => ({ useVoicePreferences: () => ({}) }));
-vi.mock("./CodexVoiceAudioSettings", () => ({ CodexVoiceAudioSettings: () => null }));
-vi.mock("./CodexVoicePreferenceFields", () => ({ CodexVoicePreferenceFields: () => null }));
-vi.mock("./CodexVoiceAnalystSettings", () => ({
-  CodexVoiceAnalystSettingsFields: () => <div>Analyst fields</div>,
+// Section bodies have their own tests; this file covers what Realtime calls holds.
+const preferences = vi.hoisted(() => ({ active: [] as boolean[] }));
+vi.mock("./useVoicePreferences", () => ({
+  useVoicePreferences: (active: boolean) => {
+    preferences.active.push(active);
+    return {};
+  },
+}));
+vi.mock("./CodexVoiceAudioSettings", () => ({
+  CodexVoiceAudioSettings: () => <div data-section="service-and-voice" />,
+}));
+vi.mock("./CodexVoicePreferenceFields", () => ({
+  CodexVoicePreferenceFields: ({ section }: { section: string }) => <div data-section={section} />,
 }));
 
 let host: HTMLDivElement;
@@ -20,74 +27,25 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  HTMLElement.prototype.scrollIntoView = vi.fn();
+  preferences.active = [];
 });
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
 
-const visiblePanel = () => host.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
-
-it("switches shared settings tabs without recreating the Analyst form", () => {
-  const onAnalystSettingsActive = vi.fn();
-  act(() =>
-    root.render(
-      <CodexVoiceSettingsPanel
-        active
-        controller={{} as never}
-        analystSettings={{} as never}
-        onAnalystSettingsActive={onAnalystSettingsActive}
-      />,
-    ),
-  );
-
-  const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-  expect(tabs.map((tab) => tab.textContent)).toEqual([
-    "codexVoiceSettingsVoiceAudio",
-    "voicePreferences.notifications",
-    "chet.runtime",
-  ]);
-  for (const tab of tabs) {
-    act(() => tab.click());
-    expect(tab.getAttribute("aria-selected")).toBe("true");
-    expect(visiblePanel().id).toBe(tab.getAttribute("aria-controls"));
-    expect(visiblePanel().getAttribute("aria-labelledby")).toBe(tab.id);
-  }
-
-  expect(onAnalystSettingsActive).toHaveBeenLastCalledWith(true);
-  act(() => tabs[0].click());
-  expect(onAnalystSettingsActive).toHaveBeenLastCalledWith(false);
+it("lays out the call's service and voice, its preferences and announcements on one page", () => {
+  act(() => root.render(<CodexVoiceSettingsPanel active controller={{} as never} />));
+  expect(
+    [...host.querySelectorAll<HTMLElement>("[data-section]")].map((s) => s.dataset.section),
+  ).toEqual(["service-and-voice", "audio", "notifications"]);
+  // No tabs inside: Chet's runtime has its own settings page.
+  expect(host.querySelector('[role="tab"]')).toBeNull();
+  expect(host.textContent).not.toContain("chet.runtime");
+  expect(preferences.active.at(-1)).toBe(true);
 });
 
-it("consumes an Analyst settings destination once and focuses its tab", async () => {
-  const onAnalystSettingsActive = vi.fn();
-  const render = async (request: number, active = true) =>
-    act(async () =>
-      root.render(
-        <CodexVoiceSettingsPanel
-          active={active}
-          analystRequest={request}
-          controller={{} as never}
-          analystSettings={{} as never}
-          onAnalystSettingsActive={onAnalystSettingsActive}
-        />,
-      ),
-    );
-  await render(125, false);
-  expect(visiblePanel().id).toContain("audio");
-  await render(125);
-  await vi.waitFor(() => {
-    expect(visiblePanel().id).toContain("analyst");
-    expect(document.activeElement?.id).toBe("codex-voice-settings-tab-analyst");
-  });
-  const notifications = host.querySelector<HTMLButtonElement>(
-    "#codex-voice-settings-tab-notifications",
-  )!;
-  act(() => notifications.click());
-  await render(125, false);
-  await render(125);
-  expect(visiblePanel().id).toContain("notifications");
-  await render(126);
-  await vi.waitFor(() => expect(visiblePanel().id).toContain("analyst"));
+it("reads preferences only while the page is shown", () => {
+  act(() => root.render(<CodexVoiceSettingsPanel active={false} controller={{} as never} />));
+  expect(preferences.active.at(-1)).toBe(false);
 });

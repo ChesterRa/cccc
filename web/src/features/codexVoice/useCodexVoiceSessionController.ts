@@ -71,6 +71,7 @@ export function useCodexVoiceSessionController(enabled = true) {
   const [microphoneMuted, setMicrophoneMuted] = useState(false);
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [error, setError] = useState("");
+  const [analystError, setAnalystError] = useState("");
   // Owners belong to the message that named them; any other error hides the review entry.
   const [recovery, setRecovery] = useState<{ text: string; owners: ProcessRecoveryOwner[] } | null>(
     null,
@@ -285,6 +286,9 @@ export function useCodexVoiceSessionController(enabled = true) {
           onOutputStatus: (status) => {
             if (mountedRef.current) setOutputStatus(status);
           },
+          onAnalystError: (code) => {
+            if (mountedRef.current) setAnalystError(codexVoiceErrorText(t, code));
+          },
           onError: (code, providerCode, owners = NO_RECOVERY_OWNERS) => {
             if (!mountedRef.current) return;
             const text = owners.length
@@ -393,7 +397,7 @@ export function useCodexVoiceSessionController(enabled = true) {
     if (!analyst || !analystWorking) return false;
     refreshGenerationRef.current += 1;
     setChecking(false);
-    setError("");
+    setAnalystError("");
     // The call's socket cancels only the Chet attached to it; a Chet the call does not carry (a
     // call that started with a member) is cancelled through its own control, as outside a call.
     if (
@@ -404,7 +408,7 @@ export function useCodexVoiceSessionController(enabled = true) {
     const response = await cancelCodexVoiceAnalyst(analyst.generation);
     if (!mountedRef.current) return false;
     if (!response.ok) {
-      setError(codexVoiceErrorText(t, response.error.code));
+      setAnalystError(codexVoiceErrorText(t, response.error.code));
       return false;
     }
     if (!response.result.cancelled) {
@@ -428,12 +432,12 @@ export function useCodexVoiceSessionController(enabled = true) {
     if (!analyst || call || analystWorking) return false;
     refreshGenerationRef.current += 1;
     setChecking(false);
-    setError("");
+    setAnalystError("");
     const response = await resetCodexVoiceAnalyst(analyst.generation);
     if (!mountedRef.current) return false;
     if (!response.ok) {
       // A failed reset may still have stopped the old session, so read the state again.
-      setError(
+      setAnalystError(
         codexVoiceErrorText(
           t,
           response.error.code === "codex_voice_recovery_pending"
@@ -452,6 +456,7 @@ export function useCodexVoiceSessionController(enabled = true) {
     setError("");
     setPhase((current) => (current === "failed" ? "idle" : current));
   }, []);
+  const clearAnalystError = useCallback(() => setAnalystError(""), []);
 
   return useMemo(
     () => ({
@@ -467,6 +472,7 @@ export function useCodexVoiceSessionController(enabled = true) {
       playbackBlocked,
       outputStatus,
       error,
+      analystError,
       recoveryOwners,
       refreshError,
       preferences,
@@ -497,9 +503,11 @@ export function useCodexVoiceSessionController(enabled = true) {
       updatePreferences,
       updateAnalystSnapshot,
       clearError,
+      clearAnalystError,
     }),
     [
       analyst,
+      analystError,
       analystWorking,
       conversation,
       notificationPaused,
@@ -507,6 +515,7 @@ export function useCodexVoiceSessionController(enabled = true) {
       checking,
       cancelInvestigation,
       clearError,
+      clearAnalystError,
       disconnect,
       error,
       recoveryOwners,

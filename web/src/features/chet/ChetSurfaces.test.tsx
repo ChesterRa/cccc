@@ -494,21 +494,21 @@ it("shows a voice request as the voice model's, with a neutral pending state", (
   expect(buttonByText("chet.sendAgain")).toBeUndefined();
 });
 
-it("says when a call's turn was not saved, or its saving is unconfirmed", () => {
-  const turn = (id: string, save?: VoiceConversationTurn["save"]): VoiceConversationTurn => ({
+it("names the voice's saved lines as the realtime voice, with no save notes of their own", () => {
+  const turn = (id: string, role: VoiceConversationTurn["role"]): VoiceConversationTurn => ({
     id,
-    role: "user",
+    role,
     text: id,
     final: true,
     callId: "c",
-    ...(save ? { save } : {}),
+    save: "saved",
   });
-  timeline([], {}, [turn("a", "pending"), turn("b", "saved"), turn("c")]);
-  expect(host.textContent).not.toContain("chet.transcriptNotSaved");
-  expect(host.textContent).not.toContain("chet.transcriptSaveUnconfirmed");
-  timeline([], {}, [turn("d", "not_saved"), turn("e", "unconfirmed")]);
-  expect(host.textContent).toContain("chet.transcriptNotSaved");
-  expect(host.textContent).toContain("chet.transcriptSaveUnconfirmed");
+  timeline([], {}, [turn("a", "user"), turn("b", "assistant")]);
+  // The voice is its own speaker, not Chet; lines that did not reach Chet's history stay with
+  // the call's own transcript.
+  expect(host.textContent).toContain("chet.realtimeVoice");
+  expect(host.textContent).toContain("chet.you");
+  expect(host.textContent).not.toContain("transcriptNotSaved");
 });
 
 it("lets a shown answer say the request finished, and says it when nothing is shown", () => {

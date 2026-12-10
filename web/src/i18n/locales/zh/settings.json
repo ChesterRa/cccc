@@ -48,6 +48,7 @@
     "webAccess": "Web 访问",
     "webModels": "Web 模型",
     "update": "更新",
+    "chet": "Chet",
     "voice": "语音",
     "sessionAccess": "会话接入"
   },
@@ -2037,6 +2038,9 @@
     },
     "deliveryHint": "Webhook 通知成功后，仍需等待 Bot 领取任务。"
   },
+  "chetSettings": {
+    "description": "你的全局助手，跨所有组工作。实时通话可以对接 Chet，也可以对接名单里的组员；通话的设置在「语音」页。"
+  },
   "voiceSettings": {
     "claudeTrustHint": "首次使用 Claude 前，请用对应的 CLAUDE_CONFIG_DIR 信任一次 $CCCC_HOME/voice-secretary/jobs。后续任务沿用父目录信任；设置时无需发送模型任务。",
     "nativePermissionHint": "一个常驻对话处理各工作组任务，CCCC 固定每项结果的去向。原生文件和网络访问遵循运行时权限。",
@@ -2061,8 +2065,8 @@
     "saveFailed": "无法保存语音设置。",
     "asr": "识别服务",
     "sharedAsrHint": "识别属于语音秘书；供应商凭据和本地模型全局共享。",
-    "realtime": "Chet",
-    "realtimeHint": "实时语音通话可以对接 Chet 或各组运行中的成员；通话偏好与通话播报对每通通话都生效。偏好自动保存，运行环境的更改需手动保存。",
+    "realtime": "实时通话",
+    "realtimeHint": "实时通话可以对接 Chet 或各组运行中的成员。通话偏好与通话播报对每通通话都生效，自动保存。Chet 自己的设置在「Chet」页。",
     "discardChanges": "放弃尚未保存的语音设置？",
     "waitForSave": "请等待当前保存或检查完成。",
     "groupHint": "本组保留文档、转写和工作规则；任务由全局语音秘书处理，运行时与模型统一配置。",

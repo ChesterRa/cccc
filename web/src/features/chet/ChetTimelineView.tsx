@@ -792,7 +792,7 @@ export function ChetTimeline({
                       item.role === "user" && "text-[var(--color-text-primary)]",
                     )}
                   >
-                    {item.role === "user" ? t("chet.you") : "Chet"}
+                    {item.role === "user" ? t("chet.you") : t("chet.realtimeVoice")}
                   </span>
                   <VoiceMark label={t("chet.sourceTranscript")} />
                   <Time value={item.createdAt} />
@@ -806,23 +806,16 @@ export function ChetTimeline({
             key={`live:${turn.id}`}
             role={turn.role}
             text={turn.text}
-            note={
-              turn.save === "not_saved"
-                ? t("chet.transcriptNotSaved")
-                : turn.save === "unconfirmed"
-                  ? t("chet.transcriptSaveUnconfirmed")
-                  : undefined
-            }
             meta={
               <>
-                {/* Chet's spoken line is named as quietly as a saved run of its turns. */}
+                {/* The voice's spoken line is its own speaker, not Chet. */}
                 <span
                   className={classNames(
                     "font-semibold",
                     turn.role === "user" && "text-[var(--color-text-primary)]",
                   )}
                 >
-                  {turn.role === "user" ? t("chet.you") : "Chet"}
+                  {turn.role === "user" ? t("chet.you") : t("chet.realtimeVoice")}
                 </span>
                 <VoiceMark label={t("chet.sourceTranscript")} />
               </>

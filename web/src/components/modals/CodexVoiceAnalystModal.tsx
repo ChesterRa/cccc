@@ -7,17 +7,7 @@ import {
 } from "../../features/codexVoice/CodexVoiceConsolePanes";
 import { CodexVoiceSplitLayout } from "../../features/codexVoice/CodexVoiceSplitLayout";
 import { useGroupStore, useModalStore } from "../../stores";
-import { CodexVoiceMessageSources } from "../../features/codexVoice/CodexVoiceMessageSources";
-import {
-  voicePhaseDotState,
-  voicePhaseHasLocalActivity,
-} from "../../features/codexVoice/codexVoicePhase";
-import {
-  codexVoiceAnalystReadinessProblem,
-  codexVoiceCallReadinessProblem,
-  codexVoiceCallStatus,
-  codexVoiceDisplayIdentity,
-} from "../../features/codexVoice/codexVoiceControllerText";
+import { codexVoiceAnalystReadinessProblem } from "../../features/codexVoice/codexVoiceControllerText";
 import type { CodexVoiceSessionController } from "../../features/codexVoice/useCodexVoiceSessionController";
 import { ChetHead } from "../../features/chet/ChetHead";
 import { ChetReadinessRows } from "../../features/chet/ChetReadinessRows";
@@ -25,15 +15,7 @@ import { ChetConversationPane, ChetStopWorkButton } from "../../features/chet/Ch
 import type { ChetConversation } from "../../features/chet/useChetConversation";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { useModalA11y } from "../../hooks/useModalA11y";
-import {
-  ChevronDownIcon,
-  MicrophoneIcon,
-  MicrophoneOffIcon,
-  SettingsIcon,
-  StopIcon,
-  VoiceWaveformIcon,
-  VolumeIcon,
-} from "../Icons";
+import { ChevronDownIcon, SettingsIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Switch } from "../ui/switch";
@@ -44,9 +26,6 @@ import { ProcessRecoveryDialog } from "./ProcessRecoveryDialog";
 import { useGroupTerminalAvailable } from "../../features/groupTerminal/groupTerminalAccess";
 import { GroupTerminalTargetDialog } from "../../features/groupTerminal/GroupTerminalTargetDialog";
 import { SettingsNotice } from "./settings/SettingsKit";
-import { VoiceProviderSelect } from "../../features/codexVoice/VoiceProviderSelect";
-import { SpeakingVoiceSelect } from "../../features/codexVoice/SpeakingVoiceSelect";
-import { CHET_TARGET } from "../../stores/useVoiceTargetStore";
 
 type Props = {
   isOpen: boolean;
@@ -62,7 +41,6 @@ type Props = {
 
 type MobilePane = "conversation" | "analyst";
 const VOICE_CONSOLE_SPLIT_MEDIA_QUERY = "(min-width: 1024px)";
-const IN_CALL_PHASES = new Set(["listening", "responding", "speaking", "analysing"]);
 const NOTICE_ROW_CLASS =
   "flex flex-none flex-wrap items-center justify-between gap-3 border-b border-[var(--glass-border-subtle)] px-5 py-2.5 sm:px-6";
 
@@ -73,8 +51,9 @@ function analystResultSignature(analyst: CodexVoiceSessionController["analyst"])
 }
 
 /**
- * Chet, the global assistant: typed and spoken requests in one conversation, with the
- * shared Analyst beside it. Closing only hides the dialog; work and calls keep running.
+ * Chet, the global assistant: its conversation, with the shared Analyst beside it. The realtime
+ * voice is not here: it has its own entry and call panel, whoever it talks to. Closing only
+ * hides the dialog; Chet's work and any call keep running.
  */
 export function CodexVoiceAnalystModal({
   isOpen,
@@ -111,7 +90,6 @@ export function CodexVoiceAnalystModal({
         else setBringing(command);
       }
     : undefined;
-  const openSettings = useModalStore((state) => state.openCodexVoiceSettings);
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
   const [mobilePane, setMobilePane] = useState<MobilePane>("conversation");
   const unattended = useUnattendedStore((state) => state.unattended);
@@ -131,30 +109,13 @@ export function CodexVoiceAnalystModal({
     return window.matchMedia(VOICE_CONSOLE_SPLIT_MEDIA_QUERY).matches;
   });
   const analyst = controller.analyst;
-  // A call needs only the voice connection; a problem with Chet's runtime shows in its rows.
-  const callStatus = codexVoiceCallStatus(controller);
-  const phaseLabel = t(callStatus.labelKey);
-  const identity = codexVoiceDisplayIdentity(controller);
-  const providerLabel = t(`codexVoiceProviders.${identity.provider}`);
   const analystPhase = analyst ? t(`codexVoiceAnalystPhase.${analyst.phase}`) : "";
   const analystVisible = isOpen && (splitLayout ? analystExpanded : mobilePane === "analyst");
   const terminalVisible = analystVisible && Boolean(analyst?.structured || analyst?.tui_ready);
-  const callProblem = codexVoiceCallReadinessProblem(t, controller.readiness);
   const analystProblem = codexVoiceAnalystReadinessProblem(t, controller.readiness);
-  const callBlocked = callStatus.blocked;
-  // A call that is not ready yet is noted beside the voice controls; the full readiness
-  // list is for an Analyst problem, which stops Chet's work and text even when a call can start.
-  const showReadiness =
-    Boolean(analystProblem) &&
-    (!controller.error ||
-      (callProblem !== controller.error && analystProblem !== controller.error));
-  const openProblemSettings = () =>
-    openSettingsTarget({
-      scope: "global",
-      tab: "voice",
-      voiceSection: "realtime",
-      voiceAnalyst: !!analystProblem,
-    });
+  // Chet's runtime problem gets its readiness row unless the same words already show as the error.
+  const showReadiness = Boolean(analystProblem) && analystProblem !== controller.analystError;
+  const openChetSettings = () => openSettingsTarget({ scope: "global", tab: "chet" });
   const attentionCount = analyst?.permissions?.length || 0;
   const analystErrorText =
     analyst?.phase === "needs_attention" ? analyst.last_error || controller.analystWarning : "";
@@ -169,14 +130,6 @@ export function CodexVoiceAnalystModal({
     resultSignature !== seenResultSignature;
   const analystNeedsLook =
     Boolean(analystProblem) || attentionCount > 0 || Boolean(analystErrorText) || hasNewResult;
-  const callAnnouncement = controller.externalCall
-    ? phaseLabel
-    : IN_CALL_PHASES.has(controller.phase)
-      ? t("codexVoiceInCall")
-      : controller.phase === "failed" || controller.checking
-        ? ""
-        : phaseLabel;
-  const touchTarget = "max-sm:min-h-11 pointer-coarse:min-h-11";
   // A message opens in its Group, behind this dialog, so the dialog steps aside.
   const openSource = onOpenSource
     ? (groupId: string, eventId: string) => {
@@ -193,122 +146,6 @@ export function CodexVoiceAnalystModal({
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
-
-  const dotState = callBlocked
-    ? "attention"
-    : voicePhaseDotState(controller.phase, controller.externalCall);
-  const callDot = (
-    <span
-      data-status-motion={
-        !callBlocked &&
-        voicePhaseHasLocalActivity(controller.phase, {
-          microphoneMuted: controller.microphoneMuted,
-          externalCall: controller.externalCall,
-          playbackBlocked: controller.playbackBlocked,
-        })
-          ? "working"
-          : undefined
-      }
-      data-status-dot={dotState}
-      className={`h-2 w-2 flex-none ${!callBlocked && dotState === "attention" ? "animate-pulse" : ""}`}
-      aria-hidden="true"
-    />
-  );
-
-  // Before a call: what the next call uses. During one: who is speaking and how it goes.
-  const voiceStatus = controller.isEngaged ? (
-    <div className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
-      {callDot}
-      <span
-        className="min-w-0 truncate"
-        title={[providerLabel, identity.voice, phaseLabel].filter(Boolean).join(" · ")}
-      >
-        {[providerLabel, identity.voice, phaseLabel].filter(Boolean).join(" · ")}
-      </span>
-    </div>
-  ) : (
-    <>
-      {/* Phones keep these choices in Settings, so the composer stays one row. */}
-      <VoiceProviderSelect
-        controller={controller}
-        className={`min-h-9 max-w-full text-xs max-sm:hidden ${touchTarget}`}
-      />
-      <SpeakingVoiceSelect
-        controller={controller}
-        className={`min-h-9 max-w-full rounded-lg border border-[var(--color-border-secondary)] bg-[var(--color-bg-primary)] px-2 text-xs text-[var(--color-text-primary)] max-sm:hidden ${touchTarget}`}
-      />
-      {callBlocked ? (
-        <button
-          type="button"
-          className="flex min-w-0 items-center gap-1.5 rounded text-left text-xs text-amber-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] dark:text-amber-300"
-          data-status-tone="warning"
-          title={callProblem || phaseLabel}
-          onClick={openProblemSettings}
-        >
-          {callDot}
-          {/* On phones the buttons beside it leave less than one line; two lines fit the row. */}
-          <span className="max-sm:line-clamp-2 sm:truncate">{phaseLabel}</span>
-        </button>
-      ) : controller.checking ? (
-        <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
-          {callDot}
-          <span className="truncate">{phaseLabel}</span>
-        </span>
-      ) : null}
-    </>
-  );
-
-  const voiceActions = controller.isEngaged ? (
-    <>
-      {controller.owned ? (
-        <IconButton
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-lcd-key
-          className="max-sm:h-11 max-sm:w-11"
-          onClick={controller.toggleMicrophone}
-          disabled={controller.isStarting || controller.phase === "stopping"}
-          label={controller.microphoneMuted ? t("codexVoiceUnmute") : t("codexVoiceMute")}
-          aria-pressed={controller.microphoneMuted}
-        >
-          {controller.microphoneMuted ? (
-            <MicrophoneOffIcon size={17} />
-          ) : (
-            <MicrophoneIcon size={17} />
-          )}
-        </IconButton>
-      ) : null}
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        data-lcd-key
-        onClick={() => void controller.disconnect()}
-        disabled={controller.phase === "stopping"}
-        className="text-rose-500 max-sm:min-h-11"
-      >
-        <StopIcon size={15} aria-hidden="true" />
-        {controller.externalCall ? t("codexVoiceStopExisting") : t("codexVoiceStop")}
-      </Button>
-    </>
-  ) : (
-    <Button
-      type="button"
-      variant="secondary"
-      size="sm"
-      data-lcd-key
-      className="max-sm:min-h-11"
-      // Chet's console calls Chet, whoever the sidebar's voice key would call.
-      onClick={() => void controller.start(CHET_TARGET)}
-      disabled={controller.checking || controller.isStarting}
-    >
-      <VoiceWaveformIcon size={15} aria-hidden="true" />
-      {controller.isStarting
-        ? t("codexVoiceStarting")
-        : t("chat:voiceTarget.start", { target: "Chet" })}
-    </Button>
-  );
 
   return (
     <ModalFrame
@@ -334,9 +171,6 @@ export function CodexVoiceAnalystModal({
           <h2 className="text-base font-semibold text-[var(--color-text-primary)]">Chet</h2>
           <span className="truncate text-sm text-[var(--color-text-secondary)]">
             {t("chet.subtitle")}
-          </span>
-          <span className="sr-only" aria-live="polite" aria-atomic="true">
-            {isOpen ? callAnnouncement : ""}
           </span>
         </div>
       }
@@ -367,7 +201,7 @@ export function CodexVoiceAnalystModal({
             size="sm"
             data-lcd-key
             className="max-sm:h-11 max-sm:w-11"
-            onClick={openSettings}
+            onClick={openChetSettings}
             label={t("codexVoiceSettings")}
           >
             <SettingsIcon size={17} />
@@ -393,56 +227,27 @@ export function CodexVoiceAnalystModal({
             </Button>
           </div>
         ) : null}
-        {controller.error ? (
+        {controller.analystError ? (
           <div className={NOTICE_ROW_CLASS} role="alert">
             <SettingsNotice tone="error" role={null} className="flex-1 basis-60 break-words">
-              {controller.error}
+              {controller.analystError}
             </SettingsNotice>
             <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
               {analystProblem && !showReadiness && (
-                <Button type="button" variant="secondary" size="sm" onClick={openProblemSettings}>
+                <Button type="button" variant="secondary" size="sm" onClick={openChetSettings}>
                   {t("codexVoiceOpenSettings")}
                 </Button>
               )}
-              {controller.recoveryOwners.length > 0 ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  data-lcd-key
-                  onClick={() => setRecoveryOwners(controller.recoveryOwners)}
-                >
-                  {t("codexVoiceReviewRecoveryRecords")}
-                </Button>
-              ) : null}
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 data-lcd-key
-                onClick={controller.clearError}
+                onClick={controller.clearAnalystError}
               >
                 {t("codexVoiceDismissError")}
               </Button>
             </div>
-          </div>
-        ) : null}
-
-        {controller.playbackBlocked && controller.owned ? (
-          <div className={NOTICE_ROW_CLASS}>
-            <SettingsNotice tone="warning" className="flex-1 basis-60">
-              {t("codexVoicePlaybackBlocked")}
-            </SettingsNotice>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-lcd-key
-              onClick={controller.resumeAudio}
-            >
-              <VolumeIcon size={15} />
-              {t("codexVoiceResumeAudio")}
-            </Button>
           </div>
         ) : null}
 
@@ -451,11 +256,7 @@ export function CodexVoiceAnalystModal({
             data-codex-voice-readiness
             className="flex flex-none flex-wrap items-start gap-x-4 gap-y-2 border-b border-[var(--glass-border-subtle)] px-4 py-2.5 text-sm sm:px-6"
           >
-            <ChetReadinessRows
-              readiness={controller.readiness}
-              callProblem={callProblem}
-              analystProblem={analystProblem}
-            />
+            <ChetReadinessRows analystProblem={analystProblem} />
             <Button
               type="button"
               variant="ghost"
@@ -471,18 +272,13 @@ export function CodexVoiceAnalystModal({
               variant="secondary"
               size="sm"
               className="flex-none"
-              onClick={openProblemSettings}
+              onClick={openChetSettings}
             >
               {t("codexVoiceOpenSettings")}
             </Button>
           </div>
         ) : null}
 
-        {controller.notificationPaused && controller.isEngaged ? (
-          <div role="status" className={NOTICE_ROW_CLASS}>
-            <SettingsNotice tone="warning">{t("voicePreferences.paused")}</SettingsNotice>
-          </div>
-        ) : null}
         <div className="flex min-h-0 flex-1 flex-col" data-codex-voice-console="true">
           <UnderlineTabs
             className="flex-none lg:hidden"
@@ -533,8 +329,6 @@ export function CodexVoiceAnalystModal({
                 onReviewRecovery={setRecoveryOwners}
                 onOpenGroupMessage={openSource}
                 onBringToTerminal={bringToTerminal}
-                voiceStatus={voiceStatus}
-                voiceActions={voiceActions}
                 analystBar={
                   analystExpanded ? null : (
                     <CodexVoiceAnalystSummaryBar
@@ -552,13 +346,6 @@ export function CodexVoiceAnalystModal({
                       }
                     />
                   )
-                }
-                sources={
-                  <CodexVoiceMessageSources
-                    active={isOpen}
-                    outputStatus={controller.owned ? controller.outputStatus : undefined}
-                    onOpenSource={openSource}
-                  />
                 }
               />
             }

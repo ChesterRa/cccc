@@ -52,18 +52,24 @@ vi.mock("./hooks/useSSE", () => ({
 }));
 vi.mock("./hooks/useGlobalEvents", () => ({ useGlobalEvents: noop }));
 vi.mock("./features/codexVoice/useCodexVoiceShell", () => ({
-  useCodexVoiceShell: () => ({ controller: { isEngaged: false } }),
+  useCodexVoiceShell: (
+    _enabled: boolean,
+    options: { openMessage: (groupId: string, eventId: string) => void },
+  ) => ({
+    controller: { isEngaged: false },
+    chet: { status: null },
+    openSourceMessage: options.openMessage,
+  }),
 }));
+vi.mock("./features/codexVoice/VoiceMenuKey", () => ({ VoiceMenuKey: () => null }));
 // The voice details list of message sources, reduced to one source link.
 vi.mock("./features/codexVoice/CodexVoiceShellSurfaces", () => ({
-  CodexVoiceMobileDock: () => null,
-  CodexVoiceHeaderKey: () => null,
   CodexVoiceOverlays: ({
-    onOpenSource,
+    voice,
   }: {
-    onOpenSource?: (groupId: string, eventId: string) => void;
+    voice: { openSourceMessage?: (groupId: string, eventId: string) => void };
   }) => (
-    <button onClick={() => onOpenSource?.("g_notify_alpha", "evt_target")}>
+    <button onClick={() => voice.openSourceMessage?.("g_notify_alpha", "evt_target")}>
       Open voice source
     </button>
   ),

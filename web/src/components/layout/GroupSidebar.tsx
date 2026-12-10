@@ -36,7 +36,10 @@ import {
   groupSidebarRowClass,
   groupSidebarScrollClass,
 } from "./groupSidebarModel";
-import { CodexVoiceSidebarDock } from "../../features/codexVoice/CodexVoiceShellSurfaces";
+import { CodexVoiceCallSurface } from "../../features/codexVoice/CodexVoiceShellSurfaces";
+import { voiceCallState } from "../../features/codexVoice/voiceCallView";
+import { ChetDockEntry } from "./ChetDockEntry";
+import { VoiceDockZone } from "./VoiceDockZone";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
 import { SidebarMobileOverlay } from "./SidebarMobileOverlay";
@@ -629,7 +632,7 @@ export function GroupSidebar({
         ) : null}
 
         {!readOnly && codexVoice ? (
-          <CodexVoiceSidebarDock voice={codexVoice} collapsed={isCollapsed} isDark={isDark} />
+          <SidebarToolRow voice={codexVoice} collapsed={isCollapsed} isDark={isDark} />
         ) : null}
 
         {/* System readings sit on the bottom edge, below the controls. */}
@@ -649,5 +652,71 @@ export function GroupSidebar({
 
       <SidebarMobileOverlay open={drawerOpen} onClose={onClose} />
     </>
+  );
+}
+
+/**
+ * The sidebar's bottom tool row: Chet on the left, the realtime voice on the right, each with its
+ * own state. During a call Chet gives its width to the call card. On phones the voice's entry is
+ * the key beside the menu, so the drawer shows Chet alone.
+ */
+function SidebarToolRow({
+  voice,
+  collapsed,
+  isDark,
+}: {
+  voice: CodexVoiceShellState;
+  collapsed: boolean;
+  isDark: boolean;
+}) {
+  const isSmallScreen = useUIStore((state) => state.isSmallScreen);
+  const controller = voice.controller;
+  const callShown = controller.isEngaged || voiceCallState(controller) === "failed";
+  const togglePanel = () => (voice.callPanelOpen ? voice.closeCallPanel() : voice.openCallPanel());
+  const chet = (compact: boolean) => (
+    <ChetDockEntry
+      controller={controller}
+      chetWorking={voice.chet.working}
+      chetAttention={Boolean(voice.chet.status?.start_problem)}
+      chetUnread={voice.chet.unread}
+      compact={compact}
+      onOpen={voice.openDetails}
+    />
+  );
+  if (isSmallScreen) {
+    return (
+      <div className="flex h-16 shrink-0 items-center border-t border-[var(--glass-border-subtle)] bg-[var(--color-sidebar-bg)] px-2">
+        {chet(false)}
+      </div>
+    );
+  }
+  return (
+    <CodexVoiceCallSurface voice={voice} isDark={isDark} presentation="anchored">
+      {collapsed ? (
+        <div
+          className="flex shrink-0 flex-col items-center gap-1.5 border-t border-[var(--glass-border-subtle)] px-2 py-2"
+          data-sidebar-tool-row="collapsed"
+        >
+          {chet(true)}
+          <VoiceDockZone controller={controller} variant="collapsed" onOpenPanel={togglePanel} />
+        </div>
+      ) : (
+        <div
+          // The right padding keeps the voice entry clear of the sidebar's resize handle, which
+          // reaches 8px into the row; the divider gets the approved sample's 4px on each side.
+          className="flex h-16 shrink-0 items-center gap-1 border-t border-[var(--glass-border-subtle)] pl-2 pr-2.5"
+          data-sidebar-tool-row="row"
+        >
+          {chet(callShown)}
+          {/* Two entries side by side, not one with an attached action. */}
+          <span
+            aria-hidden="true"
+            data-sidebar-tool-divider
+            className="h-6 w-px flex-none bg-[var(--glass-border-subtle)]"
+          />
+          <VoiceDockZone controller={controller} variant="row" onOpenPanel={togglePanel} />
+        </div>
+      )}
+    </CodexVoiceCallSurface>
   );
 }

@@ -36,12 +36,12 @@ the administrator. Stopping the daemon can interrupt work still in progress.
 The Web UI has these main areas:
 
 - **Header**: Group title and controls, work view switch, and settings menu
-- **Sidebar**: Group list, navigation, and the persistent Voice control
+- **Sidebar**: Group list, navigation, and a bottom row with Chet and the realtime voice
 - **Main Area**: Group message history or a paginated terminal view
 - **Input**: Message composer with @mention support
 
 The local Group list scrolls independently from the collapsible **CCCC Connect**
-section and the Voice dock below it. CCCC Connect starts collapsed; click its heading
+section and the Chet and voice row below it. CCCC Connect starts collapsed; click its heading
 to expand or collapse the instance list. The product name in the sidebar header shows
 the local instance card with its full name and copyable public address (hover on
 desktop, or tap / press Enter or Space to toggle). Running, idle, paused and unknown
@@ -50,7 +50,7 @@ Groups stay on one line with a faded name. Each row ends with its pending-reply 
 only when present, and its **⋮** menu; menus are visible on touchscreens.
 A Group's connection count is in its **⋮** menu, on the **Group connections** entry.
 
-At the bottom of the sidebar, below the Voice dock, a private Web administrator sees the
+At the bottom of the sidebar, below the Chet and voice row, a private Web administrator sees the
 CCCC host's readings, one per row: available memory, CPU use, and available space on the
 file system that holds the CCCC data directory (not every disk on the computer). Click them
 for the details the platform reports, such as total memory, a cgroup memory limit with the
@@ -759,14 +759,17 @@ PDF the reader cannot open, **Copy URL/path** copies its URL or workspace path.
 
 ### Chet global assistant (Experimental)
 
-The **Chet** control below the Group list opens the global assistant, which is not a Group roster
-item. It shows Chet's pixel head, or an alert mark when something needs a look. The head blinks
+**Chet**, on the left of the row at the bottom of the sidebar, opens the global assistant, which is
+not a Group roster item. It shows Chet's pixel head, or an alert mark when Chet itself needs a look,
+such as an approval or a failed Chet action; a call's own problems show on the call. The head blinks
 now and then and moves while Chet has work being sent, queued or carried out; with **Motion** off
-under Appearance, or the system's reduced-motion setting, it holds still. You can write a message
-without starting a voice call. Chet uses its configured, signed-in
+under Appearance, or the system's reduced-motion setting, it holds still. During a call, Chet's
+part of the row narrows to its head, which keeps its marks. On a phone, Chet is in the menu, and the
+menu key shows a mark while Chet needs a look. Calls start from the realtime voice beside Chet, where
+Chet is first in the list (see **Choosing who the voice talks to**); Chet's console has no call
+controls. Chet uses its configured, signed-in
 Runtime; if a Group is selected when you send, it is included as context, not as a permission boundary.
-The adjacent microphone/square control (**Start voice** / **Stop voice**) starts or stops live audio. Minimizing Chet does not stop its
-work or an active call. Sending text does not start a call. If a native Runtime combines that text
+Minimizing Chet does not stop its work or an active call. Sending text does not start a call. If a native Runtime combines that text
 with work already underway for a voice conversation or a background notification, the combined
 answer may also be returned through voice.
 
@@ -779,14 +782,15 @@ finished; if the outcome cannot be confirmed, Chet says so and does not automati
 Voice transcripts record what this browser received and can be incomplete. There is no history-clear
 action in this version.
 
-Spoken entries carry a voice icon instead of a text label, and Chet's spoken lines appear as lighter
-captions without the rule that marks its written results. A written result for a voice request has a
+Spoken entries carry a voice icon instead of a text label, and the voice's spoken lines, named
+**Realtime voice**, appear as lighter captions without the rule that marks Chet's written results. A written result for a voice request has a
 quote icon, with an arrow, after its time; it expands the **Voice request**, Chet's task wording
 rather than a verbatim quotation of your speech. Adjacent saved Chet voice transcripts from the same call are
 grouped in an expandable row. The most recent loaded group for an active call starts open unless
 you change it; other groups show a preview. A folded group is marked if any transcript is unfinished
-or incomplete. While available, live transcripts and warnings that a transcript was not saved or
-its saving is unconfirmed appear outside these grouped rows. Voice transcripts and written results
+or incomplete. Only lines spoken with Chet that CCCC confirms it saved appear here; a line still being
+spoken, one spoken with a member, or one whose saving is unconfirmed stays in the call's own
+transcript in the call panel. Voice transcripts and written results
 arrive independently, so their display order does not establish a one-to-one relationship.
 
 #### Messages from Groups
@@ -894,14 +898,13 @@ the divider to adjust the pane widths; focus it and use Left/Right or Home/End f
 Double-click the divider to restore the default ratio. This browser remembers the chosen ratio,
 while both panes retain a readable minimum width. Resizing does not reconnect the terminal. On narrow screens,
 **Conversation** and **Activity** switch between the two panes.
-Chet's gear opens **Settings → Voice → Chet** on its **Runtime** tab. A call warning opens
-**Call preferences** when only the call is affected, and **Runtime** when Chet itself is not ready.
-Runtime drafts survive tab changes and closing Settings until explicitly saved or discarded.
-The minimize control keeps the call running; **Stop voice** ends live audio.
-Its settings tabs are **Call preferences**, **Call announcements**, and **Runtime**. The first two
-apply only to voice calls; **Runtime** is what runs Chet for typed and spoken requests alike.
-Microphone and supported speaker choices are shared with Voice Secretary in the global audio section.
-Call preferences contain the voice service and speaking voice, alongside response detail
+Chet's gear, and a warning that Chet itself is not ready, open **Settings → Chet**: Chet's
+**Runtime** and **Unattended** mode. **Runtime** is what runs Chet for typed and spoken requests
+alike. Runtime drafts survive tab changes and closing Settings until explicitly saved or discarded.
+The realtime voice's settings are in **Settings → Voice → Realtime calls**, which the call panel's
+**Voice settings** link opens; they apply to every call, whoever it talks to. Microphone and
+supported speaker choices are shared with Voice Secretary in Voice's audio section.
+Realtime calls contain the voice service and speaking voice, alongside response detail
 (concise / standard / detailed) and speaking style (natural / direct / patient). Expression defaults
 save automatically for the instance and apply to the next call, without restarting Chet.
 Detail applies to incoming agent notifications as well as answers. Voice is instructed to identify
@@ -911,15 +914,15 @@ For completed investigations, concise and standard ask Voice to prefer a brief s
 reading a long formatted result aloud; detailed keeps the requested detail. Your spoken request can
 override these defaults. These are instructions to the voice provider, so its output may still differ
 from the saved result.
-Choose the voice service beside the input on desktop, or in **Call preferences**.
-On a phone the choices are in settings. The service
-and its speaking voice are fixed during a call; end it before changing them. This browser remembers
+Choose the voice service and speaking voice in the call panel before a call, or in **Realtime
+calls**. The service and its speaking voice are fixed during a call: the panel names the ones in
+use, and you end the call before changing them. This browser remembers
 the selected service and each service's voice independently. Microphone and speaker choices stay
 shared with Voice Secretary. Switching service does not change the independent Chet runtime or
 its retained conversation. Spoken instructions can override expression defaults.
 
 On the CCCC host, **Codex Voice** uses `codex login` and needs no extra API key.
-You can close the ChatGPT voice login reminder; this browser remembers your choice, and the login instructions remain available on Chet's call control.
+When the chosen service needs a login, the call panel says so before a call, beside its **Voice settings** link.
 **Grok Voice** is currently unavailable: Grok Build 2.0 signs in with a Cursor account, and CCCC
 cannot connect Grok Voice with that login. The menu does not offer it and says why; a saved Grok Voice
 choice stays shown until you choose **Codex Voice**; while it is shown, a start explains why before
@@ -935,24 +938,31 @@ limits remain provider-owned; CCCC does not promise free or unlimited voice usag
 
 #### Choosing who the voice talks to
 
-The voice entry at the bottom of the sidebar keeps Chet's entry, with its console, attention and
-unread marks, and adds two keys beside it: **▾** chooses who the realtime voice talks to, and the
-waveform key starts the call. The list shows Chet first, then the running local members the voice
-can reach, in sections by Group in the sidebar's order; search finds a Group or a member. Members
-with the same name are told apart by their Group, and long names wrap. When you choose a member,
-a line under Chet's name shows `Group / member`, and the start key's label names them. This
-browser remembers the choice for the next call. If that member is no longer listed when the list
-is read again, the next call goes to Chet and a note under the entry says so. The start key in
-Chet's console always calls Chet.
+The realtime voice has one entry on desktop: **Realtime voice**, on the right of the row at the
+bottom of the sidebar, beside Chet. It opens the call panel, which rises from the row over the main
+area. Before a call, the panel lists who the voice can talk to: Chet first, then the running local
+members the voice can reach, in sections by Group in the sidebar's order; search finds a Group or a
+member. Members with the same name are told apart by their Group, and long names wrap. Below the
+list are the voice service and speaking voice for the call and the start key, which names who the
+call starts with. This browser remembers the choice for the next call. If that member is no longer
+listed when the list is read again, the next call goes to Chet and the panel says so.
 
-During a call, **▾** switches who the call talks to without hanging up. Only you choose the agent:
-the voice does not switch when you ask it to. The entry shows **Switching to** the new name
-until CCCC confirms the switch, then changes, and the call notes it. A switch waits up to 8 seconds
+During a call, the entry becomes a card: who the call talks to on the first line, the Group on the
+second, and an end key. Listening and speaking show in the card's mark, with the words in its
+tooltip. A call that needs a look, such as one whose playback the browser blocked, turns the card
+amber without ending; a call that failed, at the start or later, leaves **Voice call failed** in
+the entry. The panel says why in both cases. The member's tile in its Group and the Group's row in the sidebar carry the same small
+green mark. In the panel, the call's full target and state, mute and **End call** come first,
+then **Switch to** and the list: choosing another name switches who the call talks to without
+hanging up. Only you choose the agent: the voice does not switch when you ask it to. The card keeps
+the confirmed name, with a dashed outline, and the panel shows **Switching to** the new name until
+CCCC confirms the switch; then the card changes and the call notes it. A switch waits up to 8 seconds
 for you and the voice to finish speaking; if no pause comes, the call keeps its agent and you can
 try again. If a switch that was sent cannot be confirmed within 5 seconds, the call ends and asks
 you to start again, so an unconfirmed switch never decides where your requests go. While a start, a
-stop or a switch is settling, or while another tab holds the call, the list waits. Opening another
-Group does not affect the call.
+stop or a switch is settling, the list can be read but not used. A call held by another tab or
+browser shows its target and Group with a dashed outline and can be ended here, but not switched.
+Opening another Group, or closing the panel, does not affect the call.
 
 The voice is instructed to answer greetings, small talk and questions about the call itself. When
 you give a complete request, CCCC sends the transcript of that sentence, once you finish it, to the
@@ -960,28 +970,30 @@ agent you chose. The agent's copy starts with a short note that it is your speec
 voice, while the Group shows the transcript. The voice does not rewrite your words, and there is no
 confirmation step. A complete question that needs facts, tools or work goes to the agent too: to Chet
 as before, and to a member as your message in its Group, which the Group can see. Requests always go
-to the chosen agent: naming someone else in a sentence does not send it to them, so choose them with
-**▾** first. To change a request, say the new one. It is sent as another message. A member receives a
+to the chosen agent: naming someone else in a sentence does not send it to them, so choose them in
+the panel first. To change a request, say the new one. It is sent as another message. A member receives a
 request as your ordinary Group message, marked **Via voice relay**. A request for Chet goes to Chet,
 which works on it as your assistant. CCCC checks which sentence each request came from: a sentence
 spoken across the moment of a switch, or one whose full transcript CCCC cannot confirm, is not sent,
 and the call log asks you to say it again. If you go on speaking before a request is sent and CCCC
 cannot confirm that the rest belongs to it, nothing is sent and the call log asks you to say the
 whole request again. Test calls showed that the voice can still take a question about earlier
-results, or a request withdrawn mid-sentence, for a request and send it. Below the entry, the call
-lists what was handed to whom, who replied about what, and switches; a line with a message opens it in
-that message's own Group, and a request that was not sent says why. **Call transcript** folds out
-beneath them, so you can compare what you said with what was sent. Complete turns CCCC confirms were
-spoken with Chet also go to Chet's history; what you said to a member stays in this page. One voice
-call runs at a time; a call running in another tab shows here only with its state, and stopping it
+results, or a request withdrawn mid-sentence, for a request and send it. The panel lists what the
+call handed to whom, who replied about what, and switches; a line with a message opens it in that
+message's own Group, and a request that was not sent says why. **Call transcript** folds out beneath
+them, so you can compare what you said with what was sent. Complete turns CCCC confirms were spoken
+with Chet also go to Chet's history; what you said to a member stays in this page, and the
+transcript says so in one note. One voice call runs at a time; ending a call held by another tab
 from here is the same recovery as stopping any call held elsewhere. Only CCCC writes the **Via voice
 relay** mark.
 
-On a phone, the header's waveform key opens the same list as a sheet, with **Start voice** and
-the chosen name at its foot. During a call, the bar under the header keeps Chet's key beside the
-name of who the call talks to; tap the name to switch, and the square key hangs up. On screens
-narrower than 360 px the Presentation key moves into the **⋮** menu to leave the voice key its
-place, and **⋮** carries Presentation's attention mark.
+With the sidebar collapsed, the row becomes Chet's key above the voice key, and during a call an
+end key below them. On a phone, the voice key sits beside the menu key on every page, including
+**Waiting for you** and a remote workspace, and opens the same panel as a sheet from the bottom.
+During a call, a bar under the header names who the call talks to and the Group; its only key ends
+the call, and the voice key opens the panel. On screens narrower than 360 px the Presentation key
+moves into the **⋮** menu to leave the voice key its place, and **⋮** carries Presentation's
+attention mark.
 
 #### Call announcements and source links
 
@@ -1003,7 +1015,7 @@ Hidden, covered, folded, partially visible and virtual-list overscan rows do not
 not change agent Mail unread state or reply obligations. A viewed reply is not read again. A
 user's explicit request to read or explain a message still takes priority.
 
-The console's compact **Message sources** section opens the original chat without stopping voice.
+The call panel's compact **Message sources** section opens the original chat without stopping voice.
 Pending and unconfirmed counts describe delivery observations, not task completion or proof that
 you heard a result. During your call, queued output is shown as **waiting for Voice delivery**;
 expand the section to see whether it is waiting for the connection or a notification check.
@@ -1113,7 +1125,7 @@ The host instructions do not override the provider's own system rules.
 
 CCCC reads the existing Codex credential only in the native process that creates the provider call;
 the browser receives the WebRTC answer and bounded session events, not the credential. Use the
-console to mute the microphone, resume browser-blocked playback, or stop the call.
+call panel to mute the microphone, resume browser-blocked playback, or end the call.
 Chet uses the configured Runtime under the same local user authority as CCCC. Its
 authentication and model provider are independent from the Realtime login: the default launch
 inherits the normal Codex configuration, while Custom or Runtime Profile settings can select Codex,
@@ -1152,7 +1164,7 @@ choose ACP. When using a saved Runtime Profile, choose an Antigravity ACP Profil
 Chet has its own conversation in agy's default store and uses the Antigravity sign-in
 from your agy terminal on that host.
 It shows structured progress, results, queued input and one-time permission requests.
-The Voice console checks whether the CLI is available. When agy requires sign-in, run
+Chet's console checks whether the CLI is available. When agy requires sign-in, run
 `cccc setup --runtime antigravity --runtime-mode acp --login` on the CCCC host, then retry. An explicit
 `--model` is reapplied on resume; `--dangerously-skip-permissions` selects unrestricted operation,
 otherwise permissions require Allow once / Deny. ACP serializes additional inputs in a visible
@@ -1261,7 +1273,8 @@ Pre-submission checks have a 10-second deadline and retry transient connection f
 three times with increasing delays. A failed check never permits unchecked content to be spoken.
 If checking still fails, the call stops with an explanation and positively unsent results remain
 available for a later call. A successfully suppressed result stays suppressed if its check is retried.
-If Realtime does not confirm receipt within 30 seconds, the console shows a notice without
+If Realtime does not confirm receipt within 30 seconds, the call panel shows a notice, and the voice
+entry asks for a look, without
 disconnecting or replaying the update. Results exceeding the 32 KiB Voice limit are reported
 explicitly: use Chet's terminal for the full output or ask for a shorter summary. Neither
 notice stops Chet. Provider receipts confirm receipt, not that every detail was spoken.
@@ -1294,7 +1307,7 @@ Web host. The normal launcher permits one such Web process per `CCCC_HOME`, whil
 the existing daemon-owned global recording lease shared with Voice Secretary. Hiding the details
 panel, switching Groups, or leaving the tab in the background does not stop or retarget the call.
 Application-level heartbeats keep the otherwise idle event WebSocket alive through ordinary proxies.
-Explicit cross-Group CCCC queries do not retarget the neutral Chet workspace. Use **Stop voice**
+Explicit cross-Group CCCC queries do not retarget the neutral Chet workspace. Use **End call**
 to disconnect explicitly.
 Closing or reloading the owning page or losing its browser transport ends only the live call and
 releases the recording lease. Stopping Web also stops the warm Chet process and embedded TUI while

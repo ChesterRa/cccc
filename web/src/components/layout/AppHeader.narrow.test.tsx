@@ -54,6 +54,12 @@ it("marks ⋮ when Presentation needs a look, for the phones that keep Presentat
   await act(async () =>
     root.render(<AppHeader {...headerProps} voiceKey={<span data-voice-header-key />} />),
   );
+  const identity = host.querySelector("[data-group-header-identity]")!;
+  expect(
+    identity
+      .querySelector("[data-sidebar-toggle]")
+      ?.nextElementSibling?.hasAttribute("data-voice-header-key"),
+  ).toBe(true);
   const menu = () => host.querySelector("[data-group-header-menu]")!;
   expect(menu().querySelector("[data-status-dot]")).toBeNull();
   await act(async () =>
@@ -73,6 +79,14 @@ it("leaves ⋮ unmarked where no voice key took Presentation's place", async () 
   useModalStore.setState({ presentationAttention: { "group-1": { "slot-1": true } } });
   await act(async () => root.render(<AppHeader {...headerProps} />));
   expect(host.querySelector("[data-group-header-menu] [data-status-dot]")).toBeNull();
+});
+
+it("marks Chet attention on the phone's sidebar key", async () => {
+  await act(async () => root.render(<AppHeader {...headerProps} chetAttention />));
+  const sidebarKey = host.querySelector("[data-sidebar-toggle]")!;
+  expect(sidebarKey.querySelector("[data-chet-attention]")).not.toBeNull();
+  expect(sidebarKey.getAttribute("aria-label")).toContain("Chet · codexVoiceAttention");
+  expect(host.querySelector("[data-voice-header-key]")).toBeNull();
 });
 
 it("lists Presentation in the phone menu below 360 px, opening it and closing the menu", async () => {

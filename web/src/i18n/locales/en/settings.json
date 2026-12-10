@@ -51,6 +51,7 @@
     "webAccess": "Web Access",
     "webModels": "Web Models",
     "update": "Update",
+    "chet": "Chet",
     "voice": "Voice",
     "sessionAccess": "Session access"
   },
@@ -2040,6 +2041,9 @@
     },
     "deliveryHint": "A successful Webhook notification waits for the Bot to claim the task."
   },
+  "chetSettings": {
+    "description": "Your global assistant across Groups. Realtime calls can talk to Chet or to any listed member; their settings are under Voice."
+  },
   "voiceSettings": {
     "claudeTrustHint": "Before using Claude, trust $CCCC_HOME/voice-secretary/jobs once with the configured CLAUDE_CONFIG_DIR. New tasks then share that parent trust; no model prompt is needed for setup.",
     "nativePermissionHint": "One persistent conversation handles tasks across Groups. CCCC fixes each result’s destination. Native file and network access follows the Runtime’s permissions.",
@@ -2064,8 +2068,8 @@
     "saveFailed": "Could not save voice settings.",
     "asr": "Recognition services",
     "sharedAsrHint": "Recognition is part of Voice Secretary; provider credentials and local models are shared.",
-    "realtime": "Chet",
-    "realtimeHint": "Realtime voice calls can reach Chet or the running members of your Groups; call preferences and call announcements apply to every call. Preferences save automatically; save runtime changes explicitly.",
+    "realtime": "Realtime calls",
+    "realtimeHint": "Realtime calls can talk to Chet or to the running members of your Groups. Call preferences and announcements apply to every call and save automatically. Chet's own settings are under Chet.",
     "discardChanges": "Discard unsaved voice settings?",
     "waitForSave": "Wait for the current save or check to finish.",
     "groupHint": "This Group owns its documents, transcripts and work rules. A single global Voice Secretary handles its tasks; runtime and model settings are shared.",

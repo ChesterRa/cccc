@@ -54,6 +54,7 @@ function fixtureController(): CodexVoiceSessionController {
     playbackBlocked: false,
     outputStatus: { queued: 0, blocked: null },
     error: "",
+    analystError: "",
     recoveryOwners: [],
     refreshError: "",
     isStarting: false,
@@ -88,6 +89,7 @@ function fixtureController(): CodexVoiceSessionController {
     launchCount: 0,
     providers: [],
     clearError: vi.fn(),
+    clearAnalystError: vi.fn(),
   };
 }
 
@@ -171,7 +173,8 @@ describe("Voice ACP console in the complete modal", () => {
       "hidden",
     );
     expect(fetchActiveCodexVoiceCall).toHaveBeenCalledTimes(1);
-    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("codexVoiceInCall");
+    // The call's own state is announced by the voice entry, not by Chet's console.
+    expect(host.textContent).not.toContain("codexVoiceInCall");
 
     await act(async () => button("codexVoiceShowAnalyst").click());
     expect(host.querySelector("[data-codex-voice-analyst-bar]")).toBeNull();

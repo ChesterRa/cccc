@@ -203,7 +203,8 @@ describe("GroupSidebarItem mobile actions", () => {
       expect(button.classList.contains("md:min-h-[2.125rem]")).toBe(true);
       expect(name.classList.contains("text-[0.9375rem]")).toBe(true);
       expect(name.classList.contains("leading-[1.3333]")).toBe(true);
-      expect(name.parentElement?.classList.contains("gap-0.5")).toBe(true);
+      // The name may share its line with a call mark; the name/sub-line column keeps its gap.
+      expect(name.closest(".flex-col")?.classList.contains("gap-0.5")).toBe(true);
       expect(row.querySelector(".lcd-group-symbol")).toBeNull();
       expect(button.getAttribute("title")).toBe(item.expectedTitle);
       expect(name.getAttribute("title")).toBe(item.expectedTitle);
@@ -236,6 +237,46 @@ describe("GroupSidebarItem mobile actions", () => {
       );
     }
   });
+  it("marks the Group a realtime call talks to, beside its name and on its collapsed key", async () => {
+    const { useVoiceTargetStore } = await import("../../stores/useVoiceTargetStore");
+    const render = (isCollapsed: boolean) =>
+      act(async () =>
+        root.render(
+          <GroupSidebarItem
+            group={{ group_id: "g_alpha", title: "Alpha" } as GroupMeta}
+            isActive={false}
+            isCollapsed={isCollapsed}
+            onSelect={vi.fn()}
+          />,
+        ),
+      );
+    try {
+      await act(async () =>
+        useVoiceTargetStore
+          .getState()
+          .setLive({ kind: "member", group_id: "g_alpha", actor_id: "dev" }),
+      );
+      await render(false);
+      expect(host.querySelector("[data-voice-call-target]")).not.toBeNull();
+      expect(host.querySelector('[role="button"]')?.getAttribute("title")).toContain(
+        "chat:voiceCall.inCall",
+      );
+      await render(true);
+      const key = host.querySelector<HTMLButtonElement>("[data-sidebar-group-row=collapsed]")!;
+      expect(key.querySelector("[data-voice-call-target]")?.className).toContain("right-0.5");
+      expect(key.getAttribute("aria-label")).toContain("chat:voiceCall.inCall");
+      // Another Group's member, or no call, marks nothing here.
+      await act(async () =>
+        useVoiceTargetStore
+          .getState()
+          .setLive({ kind: "member", group_id: "g_beta", actor_id: "dev" }),
+      );
+      expect(host.querySelector("[data-voice-call-target]")).toBeNull();
+    } finally {
+      await act(async () => useVoiceTargetStore.getState().setLive(null));
+    }
+  });
+
   it("names the Group list for screen readers only and draws no empty row", async () => {
     await act(async () => root.render(<GroupSidebarSectionHeader />));
     // Only the hidden name: no row of padding above the list.
