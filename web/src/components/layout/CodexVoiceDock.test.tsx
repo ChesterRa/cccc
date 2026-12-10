@@ -253,6 +253,11 @@ describe("CodexVoiceDock", () => {
         expect(lines()[0].className).toContain("text-amber-700");
         expect(lines()[2].className).not.toContain("text-amber-700");
         expect(lines()[3].className).toContain("text-amber-700");
+        // Why something was not sent is read in full, as a phone shows no hover title; other
+        // lines stay on one line.
+        expect(lines()[1].className).not.toContain("truncate");
+        expect(lines()[1].className).toContain("break-words");
+        expect(lines()[2].className).toContain("truncate");
 
         // A sentence spoken across a switch gets one plain note to say it again.
         await render([{ kind: "switch_notice", revision: 2 }]);

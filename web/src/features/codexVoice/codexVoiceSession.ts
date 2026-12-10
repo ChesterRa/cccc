@@ -536,7 +536,7 @@ export class CodexVoiceBrowserSession {
       case "target_rejected": {
         const requestId = typeof message.request_id === "string" ? message.request_id : "";
         const target = this.switchRequests.get(requestId);
-        // The voice speaks a refusal of a spoken switch; the page answers only its own clicks.
+        // Only the picker asks for a switch, so the page answers only the requests it sent.
         if (!this.entry || !target) break;
         this.switchRequests.delete(requestId);
         const reason = normalizedErrorCode(message.reason) || "unknown";
@@ -641,7 +641,13 @@ export class CodexVoiceBrowserSession {
       this.sendServerMessage({
         type: "provider_event",
         event,
-        context: this.transcripts.handoffContext(key),
+        // What is relayed is the finished turn's own words. Chet may also get the call's bounded
+        // excerpt, so it goes along while Chet is the confirmed agent, or when the call has no
+        // voice entry; the host keeps it only for a call that stayed with Chet alone. A member's
+        // delegation never carries it.
+        ...(!this.entry || this.call?.target?.kind === "chet"
+          ? { context: this.transcripts.handoffContext(key) }
+          : {}),
       });
     }
     const providerError = realtimeProviderError(event);
@@ -697,7 +703,7 @@ export class CodexVoiceBrowserSession {
     if (switched && requestId && this.switchRequests.delete(requestId))
       this.entry.onSwitchSettled(requestId);
     const shown = this.call.target_revision ?? -1;
-    // A late answer to an earlier click must not cover a newer switch, spoken or clicked.
+    // A late answer to an earlier click must not cover a newer switch.
     if (confirmed.revision < shown) return;
     const previous = this.call.target;
     if (confirmed.revision === shown && previous && !sameVoiceTarget(confirmed.target, previous)) {

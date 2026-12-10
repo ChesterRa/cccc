@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import { RefreshCw, MousePointer2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { CollapseIcon, ExpandIcon, LcdIcon, PlayIcon, VoiceMoreIcon } from "../Icons";
+import { framedTouchIconKey, framedTouchKeyGap } from "../ui/toolbarKey";
 
-const button =
-  "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2";
+const button = `flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 ${framedTouchIconKey}`;
 
 export function ActorPaneSizeButton({
   actorTitle,
@@ -117,7 +117,7 @@ export function ActorQuickControls({
   };
   return (
     <div
-      className="ml-auto flex shrink-0 items-center @min-[480px]/actor-view:gap-0.5"
+      className={`ml-auto flex shrink-0 items-center @min-[480px]/actor-view:gap-0.5 ${framedTouchKeyGap}`}
       data-actor-quick-controls
     >
       {!readOnly && !running && !retired ? (
@@ -145,7 +145,9 @@ export function ActorQuickControls({
           </button>
         ) : connected && !writable ? (
           <button
-            className={`${button} @min-[480px]/actor-view:w-auto @min-[480px]/actor-view:px-1 text-xs`}
+            // Its text shows in a wide pane; on touch screens the 32px frame width would win
+            // over the container query, so the stacked variant restores the automatic width.
+            className={`${button} @min-[480px]/actor-view:w-auto pointer-coarse:@min-[480px]/actor-view:w-auto @min-[480px]/actor-view:px-1 text-xs`}
             data-lcd-key
             onClick={onTakeover}
             title={t("takeControl")}

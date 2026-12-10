@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AccountIcon, CloseIcon, PauseIcon, PlayIcon } from "../../components/Icons";
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
+import { framedTouchIconKey, framedTouchTextKey } from "../../components/ui/toolbarKey";
 import type { GroupTerminalInviteeRequest } from "../../services/api/groupTerminal";
 import {
   canJoinGroupTerminal,
@@ -16,11 +17,9 @@ import { useGroupTerminalStore } from "./groupTerminalStore";
 const RELOAD_TOOLS_GUIDE =
   "https://chesterra.github.io/cccc/guide/local-sessions#upgrade-an-existing-integration";
 
-export const headerButton =
-  "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 pointer-coarse:h-10 pointer-coarse:w-10 aria-pressed:bg-[var(--glass-tab-bg-active)] aria-pressed:text-[var(--color-text-primary)]";
+export const headerButton = `flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 aria-pressed:bg-[var(--glass-tab-bg-active)] aria-pressed:text-[var(--color-text-primary)] ${framedTouchIconKey}`;
 
-const labelledHeaderButton =
-  "flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 pointer-coarse:h-10 pointer-coarse:px-3";
+const labelledHeaderButton = `flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 pointer-coarse:px-3 ${framedTouchTextKey}`;
 
 const menuItem =
   "flex w-full min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--glass-tab-bg)] focus-visible:outline-2 disabled:opacity-40 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent";

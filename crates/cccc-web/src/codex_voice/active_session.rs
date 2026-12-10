@@ -110,12 +110,14 @@ impl ActiveSession {
 
 impl RealtimeTarget {
     pub(crate) fn new(target: SelectedVoiceTarget, principal: VoiceRelayPrincipal) -> Self {
+        let group_context = matches!(target.view.identity, VoiceTarget::Member { .. });
         Self {
             principal,
             admission: Mutex::new(()),
             cancelled: Arc::new(AtomicBool::new(false)),
             initial: target.view.identity.clone(),
             current: StdMutex::new((target, 1)),
+            group_context: AtomicBool::new(group_context),
         }
     }
 
@@ -127,10 +129,21 @@ impl RealtimeTarget {
     }
 
     pub(crate) fn confirm(&self, target: SelectedVoiceTarget, revision: u64) {
+        if matches!(target.view.identity, VoiceTarget::Member { .. }) {
+            self.note_group_context();
+        }
         *self
             .current
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = (target, revision);
+    }
+
+    pub(crate) fn note_group_context(&self) {
+        self.group_context.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn allows_private_context(&self) -> bool {
+        !self.group_context.load(Ordering::Acquire)
     }
 }
 

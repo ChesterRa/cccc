@@ -8,7 +8,11 @@ export type TerminalPageAction = (direction: -1 | 1) => void;
 // terminal panes keep one header shape while the user pages between them.
 export function compactTitleBarClass(paged: boolean): string {
   return `flex min-h-9 shrink-0 items-center border-b border-[var(--glass-border-subtle)] px-2 text-xs group-focus-within/runtime-pane:bg-[var(--glass-tab-bg-active)] [@media(pointer:coarse)]:min-h-11 ${
-    paged ? "flex-wrap @min-[480px]/actor-view:flex-nowrap @min-[480px]/actor-view:gap-2" : "gap-2"
+    paged
+      ? // Wrapped onto two rows, the keys sit on the bottom edge: touch screens keep 6px below
+        // them so their touch pad stays inside the bar instead of under the terminal.
+        "flex-wrap gap-y-1 @min-[480px]/actor-view:flex-nowrap @min-[480px]/actor-view:gap-2 pointer-coarse:pb-1.5 pointer-coarse:@min-[480px]/actor-view:pb-0"
+      : "gap-2"
   }`;
 }
 

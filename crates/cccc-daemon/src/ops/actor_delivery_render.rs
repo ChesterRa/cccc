@@ -1,6 +1,6 @@
 use cccc_contracts::{
     Event,
-    codex_voice::relay::{ORIGIN_FIELD, VOICE_RELAY_ORIGIN},
+    codex_voice::relay::{ORIGIN_FIELD, VOICE_RELAY_ORIGIN, with_source_note},
 };
 use cccc_core::{GroupDoc, HomeLayout};
 use serde_json::Value;
@@ -185,6 +185,9 @@ fn is_connect_message(event: &Event) -> bool {
 }
 
 fn format_envelope(group: &GroupDoc, event: &Event, body: &str) -> String {
+    let voice_relay = event.kind == "chat.message"
+        && event.by == "user"
+        && event.data.get(ORIGIN_FIELD).and_then(Value::as_str) == Some(VOICE_RELAY_ORIGIN);
     let source = ["source_platform", "source_user_name", "source_user_id"]
         .into_iter()
         .map(|key| text(event, key))
@@ -203,15 +206,8 @@ fn format_envelope(group: &GroupDoc, event: &Event, body: &str) -> String {
         )
     } else if cccc_core::actors::has_current_chet_provenance(group, event) {
         "Chet".to_owned()
-    } else if event.by == "user"
-        && event.data.get(ORIGIN_FIELD).and_then(Value::as_str) == Some(VOICE_RELAY_ORIGIN)
-    {
-        let purpose = if event.data.get("reply_to").is_some_and(Value::is_string) {
-            "correction organized by voice relay"
-        } else {
-            "organized by voice relay"
-        };
-        format!("user [{purpose}]")
+    } else if voice_relay {
+        "user [delivered by voice relay]".to_owned()
     } else if source.is_empty() {
         event.by.clone()
     } else {
@@ -248,6 +244,12 @@ fn format_envelope(group: &GroupDoc, event: &Event, body: &str) -> String {
             .unwrap_or_default();
         format!(" [event_id={}{sent}{reply_required}]", event.id)
     };
+    if voice_relay {
+        return format!(
+            "[cccc] {sender} → {targets}{reply}{metadata}{quote}:\n{}",
+            with_source_note(body)
+        );
+    }
     if body.contains(['\r', '\n']) {
         format!("[cccc] {sender} → {targets}{reply}{metadata}{quote}:\n{body}")
     } else {

@@ -946,6 +946,7 @@ function RuntimeDockMemberRow({
               ref={moreRef}
               type="button"
               className="lcd-member lcd-member-more pointer-events-auto"
+              data-more-marks={hiddenWithMail > 0 || hiddenWithQueued > 0 || undefined}
               data-tone={hiddenWithAttention > 0 ? "attention" : undefined}
               data-attention-flash={moreAttentionFlash || undefined}
               aria-label={moreLabel}

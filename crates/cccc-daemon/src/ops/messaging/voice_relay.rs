@@ -1,14 +1,12 @@
 use cccc_contracts::codex_voice::relay::{
-    MAX_ACTION_BYTES, MAX_RECIPIENTS, ORIGIN_FIELD, VOICE_RELAY_ORIGIN, VoiceRelayGroup,
-    VoiceRelayMember, VoiceRelayReceipt, VoiceRelayReply, VoiceRelayState, VoiceRelayTarget,
-    VoiceTargetGroup, VoiceTargetMember, VoiceTargetRoster,
+    MAX_TRANSCRIPT_BYTES, ORIGIN_FIELD, VOICE_RELAY_ORIGIN, VoiceRelayGroup, VoiceRelayMember,
+    VoiceRelayReceipt, VoiceRelayState, VoiceRelayTarget, VoiceTargetGroup, VoiceTargetMember,
+    VoiceTargetRoster,
 };
 use cccc_contracts::{Actor, DaemonRequest, Event, GroupState};
 use cccc_core::{GroupDoc, HomeLayout, actors, connect_groups, ledger, voice_recording_lease};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
 
 use super::super::{actor_delivery, actor_runtime};
 use crate::dispatch::{OpError, OpResult, object, required_arg, store};
@@ -77,294 +75,90 @@ pub(super) fn group(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 pub(super) fn record(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = super::load(home, request)?;
     let proposal_id = required_arg(request, "proposal_id")?;
-    let corrects: Vec<String> = request
-        .args
-        .get("corrects")
-        .map(|value| serde_json::from_value(value.clone()))
-        .transpose()
-        .map_err(|_| OpError::new("invalid_args", "Invalid Voice relay correction sources"))?
-        .unwrap_or_default();
-    let targets = targets(request)?;
-    let inspect_only = request.args.get("inspect_only") == Some(&Value::Bool(true));
-    if proposal_id.len() > 256
-        || corrects
-            .iter()
-            .any(|id| id.is_empty() || id.len() > 256 || id == &proposal_id)
-    {
-        return Err(OpError::new(
-            "invalid_args",
-            "Voice relay proposal ID is oversized",
-        ));
+    if proposal_id.len() > 256 || request.args.contains_key("corrects") {
+        return Err(OpError::new("invalid_args", "Invalid Voice relay proposal"));
     }
+    let target = target(request)?;
+    let inspect_only = request.args.get("inspect_only") == Some(&Value::Bool(true));
     let path = store(home)?
         .ledger_path(&group.group_id)
         .map_err(OpError::io)?;
-    let mut recorded = Vec::new();
-    let record = |call_prefix: &str, lease: &Value, revision| {
+    let mut recorded = None;
+    let record = |call_prefix: &str, revision| {
         let proposal = proposal_prefix(call_prefix, &proposal_id);
-        let payload = serde_json::to_vec(&(&group.active_scope_key, revision, &targets, &corrects))
-            .expect("serializable Voice relay targets");
+        let payload = serde_json::to_vec(&(&group.active_scope_key, revision, &target))
+            .expect("serializable Voice relay target");
         let version = format!("{proposal}{:.32x}:", Sha256::digest(payload));
-        // Use the unmodified source key for replay. A provider reusing an ID
-        // for a different recipient set must not append any further messages.
-        let earlier: Vec<_> = corrects
-            .iter()
-            .map(|id| proposal_prefix(call_prefix, id))
-            .collect();
-        let (conflict, prior) = ledger::inspect(&path, |events, _| {
-            let conflict = events.iter().rev().any(|event| {
+        // A reused proposal ID with a different payload must never append again.
+        let conflict = ledger::inspect(&path, |events, _| {
+            events.iter().rev().any(|event| {
                 relay_source(event, &proposal)
                     && !event
                         .data
                         .get("client_id")
                         .and_then(Value::as_str)
                         .is_some_and(|id| id.starts_with(&version))
-            });
-            let prior = events
-                .iter()
-                .rev()
-                .filter(|event| earlier.iter().any(|prefix| relay_source(event, prefix)))
-                .cloned()
-                .collect::<Vec<_>>();
-            (conflict, prior)
+            })
         })
         .map_err(OpError::io)?;
-        let mut receipts = Vec::with_capacity(targets.len());
-        for target in &targets {
-            if conflict {
-                receipts.push(rejected(target, "relay_conflict"));
-                continue;
-            }
-            let client_id = format!(
-                "{version}{:.16x}",
-                Sha256::digest(target.member.id.as_bytes())
-            );
-            match ledger::find_idempotent(&path, "chat.message", "user", &client_id) {
-                Ok(Some(event))
-                    if original_for(&event, call_prefix, &group.active_scope_key, target) =>
-                {
-                    receipts.push(receipt(
-                        target,
-                        VoiceRelayState::Recorded,
-                        Some(event.id),
-                        None,
-                    ));
-                    continue;
-                }
-                Ok(Some(_)) => {
-                    receipts.push(rejected(target, "relay_conflict"));
-                    continue;
-                }
-                Err(_) => {
-                    receipts.push(receipt(target, VoiceRelayState::Unconfirmed, None, None));
-                    continue;
-                }
-                Ok(None) if inspect_only => {
-                    receipts.push(receipt(target, VoiceRelayState::Unconfirmed, None, None));
-                    continue;
-                }
-                Ok(None) => {}
-            }
-            if !current_member(&group, &target.member).is_some_and(|actor| {
-                actor_runtime::local_receiver_launch(home, &group.group_id, actor).is_some()
-            }) {
-                receipts.push(rejected(target, "recipient_unavailable"));
-                continue;
-            }
-            if was_superseded(lease, &proposal_id, &target.member.id) {
-                receipts.push(rejected(target, "relay_superseded"));
-                continue;
-            }
-            let parent = if !corrects.is_empty() {
-                if let Some(original) = prior
-                    .iter()
-                    .find(|event| original_for(event, call_prefix, &group.active_scope_key, target))
-                {
-                    Some(
-                        original
-                            .data
-                            .get("reply_to")
-                            .and_then(Value::as_str)
-                            .unwrap_or(&original.id)
-                            .to_owned(),
-                    )
-                } else if corrects
-                    .iter()
-                    .all(|previous_id| was_superseded(lease, previous_id, &target.member.id))
-                {
-                    target.reply_to.clone()
-                } else {
-                    receipts.push(rejected(target, "relay_reference_unknown"));
-                    continue;
-                }
-            } else {
-                target.reply_to.clone()
-            };
-            if let Some(parent) = &parent {
-                match ledger::find_event(&path, parent) {
-                    Ok(Some(event))
-                        if original_for(&event, call_prefix, &group.active_scope_key, target) => {}
-                    Ok(_) => {
-                        receipts.push(rejected(target, "relay_reference_unknown"));
-                        continue;
-                    }
-                    Err(_) => {
-                        receipts.push(receipt(target, VoiceRelayState::Unconfirmed, None, None));
-                        continue;
-                    }
-                }
-            }
-            let mut event = Event::new("chat.message", &group.group_id);
-            event.by = "user".into();
-            event.scope_key.clone_from(&group.active_scope_key);
-            event.data = object(json!({
-                "text": target.text, "message_mode":"send", "to":[target.member.id],
-                "reply_to": parent, "client_id": client_id,
-                (ORIGIN_FIELD): VOICE_RELAY_ORIGIN,
-            }))?;
-            match ledger::append(&path, &event) {
-                Ok(()) => {
-                    receipts.push(receipt(
-                        target,
-                        VoiceRelayState::Recorded,
-                        Some(event.id.clone()),
-                        None,
-                    ));
-                    recorded.push(event);
-                }
-                // Even an I/O failure can happen after appending the record.
-                Err(_) => receipts.push(receipt(target, VoiceRelayState::Unconfirmed, None, None)),
-            }
+        if conflict {
+            return Ok(rejected(&target, "relay_conflict"));
         }
-        Ok(receipts)
+        let client_id = format!(
+            "{version}{:.16x}",
+            Sha256::digest(target.member.id.as_bytes())
+        );
+        let unconfirmed = || receipt(&target, VoiceRelayState::Unconfirmed, None, None);
+        match ledger::find_idempotent(&path, "chat.message", "user", &client_id) {
+            Ok(Some(event))
+                if original_for(&event, call_prefix, &group.active_scope_key, &target) =>
+            {
+                return Ok(receipt(
+                    &target,
+                    VoiceRelayState::Recorded,
+                    Some(event.id),
+                    None,
+                ));
+            }
+            Ok(Some(_)) => return Ok(rejected(&target, "relay_conflict")),
+            Err(_) => return Ok(unconfirmed()),
+            Ok(None) if inspect_only => return Ok(unconfirmed()),
+            Ok(None) => {}
+        }
+        if !current_member(&group, &target.member).is_some_and(|actor| {
+            actor_runtime::local_receiver_launch(home, &group.group_id, actor).is_some()
+        }) {
+            return Ok(rejected(&target, "recipient_unavailable"));
+        }
+        let mut event = Event::new("chat.message", &group.group_id);
+        event.by = "user".into();
+        event.scope_key.clone_from(&group.active_scope_key);
+        event.data = object(json!({
+            "text": target.text, "message_mode":"send", "to":[target.member.id],
+            "reply_to": null, "client_id": client_id,
+            (ORIGIN_FIELD): VOICE_RELAY_ORIGIN,
+        }))?;
+        match ledger::append(&path, &event) {
+            Ok(()) => {
+                let saved = receipt(
+                    &target,
+                    VoiceRelayState::Recorded,
+                    Some(event.id.clone()),
+                    None,
+                );
+                recorded = Some(event);
+                Ok(saved)
+            }
+            // Even an I/O failure can happen after appending the record.
+            Err(_) => Ok(unconfirmed()),
+        }
     };
-    let receipts = admitted(home, request, &group, !inspect_only, record)?;
-    // Delivery can enqueue work for the Runtime. Admission never wakes a
-    // stopped Group or member, and no delivery holds the recording lease lock.
-    for event in recorded {
+    let receipt = admitted(home, request, &group, !inspect_only, record)?;
+    // Delivery can enqueue work for the running Runtime after releasing the recording lease.
+    if let Some(event) = recorded {
         let _ = actor_delivery::dispatch(home, &group, &event);
     }
-    object(json!({"recipients":receipts}))
-}
-
-pub(super) fn replies(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    let group = super::load(home, request)?;
-    let targets = targets(request)?;
-    let path = store(home)?
-        .ledger_path(&group.group_id)
-        .map_err(OpError::io)?;
-    let (replies, partial) = admitted(home, request, &group, false, |call_prefix, _, _| {
-        let current: Vec<_> = targets
-            .iter()
-            .filter(|target| {
-                target.reply_to.is_some() && current_member(&group, &target.member).is_some()
-            })
-            .collect();
-        if current.is_empty() {
-            return Err(OpError::new(
-                "relay_reference_unknown",
-                "The original recipient changed",
-            ));
-        }
-        let partial = current.len() < targets.len();
-        Ok((
-            read_replies(&path, call_prefix, &group.active_scope_key, &current)?,
-            partial,
-        ))
-    })?;
-    object(json!({"replies":replies,"partial":partial}))
-}
-
-fn read_replies(
-    path: &Path,
-    call_prefix: &str,
-    scope_key: &str,
-    targets: &[&VoiceRelayTarget],
-) -> Result<Vec<VoiceRelayReply>, OpError> {
-    ledger::inspect(path, |events, positions| {
-        let mut roots = Vec::with_capacity(targets.len());
-        for target in targets {
-            let original = target.reply_to.as_ref().and_then(|id| positions.get(id));
-            let Some(original) = original
-                .filter(|index| original_for(&events[**index], call_prefix, scope_key, target))
-            else {
-                return Err(OpError::new(
-                    "relay_reference_unknown",
-                    "No matching relay message in this call",
-                ));
-            };
-            let root = events[*original]
-                .data
-                .get("reply_to")
-                .and_then(Value::as_str)
-                .and_then(|root| positions.get(root))
-                .filter(|index| original_for(&events[**index], call_prefix, scope_key, target))
-                .copied()
-                .unwrap_or(*original);
-            roots.push((root, *target));
-        }
-        let first = roots
-            .iter()
-            .map(|(index, _)| *index)
-            .min()
-            .unwrap_or(events.len());
-        let sources: HashMap<_, _> = events[first..]
-            .iter()
-            .filter_map(|event| {
-                let (_, target) = roots.iter().find(|(index, target)| {
-                    let root = &events[*index].id;
-                    (event.id == *root
-                        || event.data.get("reply_to").and_then(Value::as_str)
-                            == Some(root.as_str()))
-                        && original_for(event, call_prefix, scope_key, target)
-                })?;
-                Some((event.id.as_str(), &target.member))
-            })
-            .collect();
-        let mut replies = events[first..]
-            .iter()
-            .rev()
-            .filter_map(|event| {
-                // A Group-wide reply can omit a workspace path. Its original event fixes the scope.
-                if event.kind != "chat.message"
-                    || (!event.scope_key.is_empty() && event.scope_key != scope_key)
-                    || !event
-                        .data
-                        .get("to")?
-                        .as_array()?
-                        .iter()
-                        .any(|to| to == "user")
-                    || event.data.contains_key("src_group_id")
-                    || event.data.contains_key("dst_group_id")
-                {
-                    return None;
-                }
-                let reply_to = event.data.get("reply_to")?.as_str()?;
-                let member = sources.get(reply_to)?;
-                if event.by != member.id {
-                    return None;
-                }
-                let text: String = event
-                    .data
-                    .get("text")?
-                    .as_str()?
-                    .chars()
-                    .take(900)
-                    .collect();
-                Some(VoiceRelayReply {
-                    from: member.name.clone(),
-                    text,
-                    event_id: event.id.clone(),
-                    actor_id: event.by.clone(),
-                    reply_to: reply_to.to_owned(),
-                })
-            })
-            .take(6)
-            .collect::<Vec<_>>();
-        replies.reverse();
-        Ok(replies)
-    })
-    .map_err(OpError::io)?
+    object(json!({"recipients":[receipt]}))
 }
 
 fn original_for(
@@ -402,12 +196,6 @@ fn proposal_prefix(call_prefix: &str, proposal_id: &str) -> String {
     )
 }
 
-fn was_superseded(lease: &Value, proposal_id: &str, target: &str) -> bool {
-    lease["relay_superseded"][proposal_id]
-        .as_array()
-        .is_some_and(|members| members.iter().any(|member| member == target))
-}
-
 fn active(group: &GroupDoc) -> bool {
     group.running && group.state == GroupState::Active
 }
@@ -443,7 +231,7 @@ fn admitted<T>(
     request: &DaemonRequest,
     group: &GroupDoc,
     writes: bool,
-    apply: impl FnOnce(&str, &Value, u64) -> Result<T, OpError>,
+    apply: impl FnOnce(&str, u64) -> Result<T, OpError>,
 ) -> Result<T, OpError> {
     let generation = required_arg(request, "call_generation")?;
     let lease_id = required_arg(request, "lease_id")?;
@@ -472,7 +260,7 @@ fn admitted<T>(
         home,
         &owner,
         &lease_id,
-        |lease, current_revision| {
+        |_, current_revision| {
             if writes && target_revision < current_revision {
                 return Err(OpError::new(
                     "previous_target_superseded",
@@ -495,7 +283,7 @@ fn admitted<T>(
                 "{SOURCE_PREFIX}{generation}:{:.32x}:",
                 Sha256::digest(group_generation.as_bytes()),
             );
-            apply(&prefix, lease, target_revision)
+            apply(&prefix, target_revision)
         },
     )
     .map_err(|error| match error.code {
@@ -505,28 +293,20 @@ fn admitted<T>(
     })?
 }
 
-fn targets(request: &DaemonRequest) -> Result<Vec<VoiceRelayTarget>, OpError> {
-    let targets: Vec<VoiceRelayTarget> =
+fn target(request: &DaemonRequest) -> Result<VoiceRelayTarget, OpError> {
+    let [target]: [VoiceRelayTarget; 1] =
         serde_json::from_value(request.args.get("targets").cloned().unwrap_or_default())
-            .map_err(|_| OpError::new("invalid_args", "Invalid Voice relay targets"))?;
-    let mut seen = HashSet::new();
-    if targets.is_empty()
-        || targets.len() > MAX_RECIPIENTS
-        || targets
-            .iter()
-            .map(|target| target.text.len())
-            .sum::<usize>()
-            > MAX_ACTION_BYTES
-        || targets
-            .iter()
-            .any(|target| target.text.trim().is_empty() || !seen.insert(target.member.id.as_str()))
+            .map_err(|_| OpError::new("invalid_args", "Voice relay requires one recipient"))?;
+    if target.text.trim().is_empty()
+        || target.text.len() > MAX_TRANSCRIPT_BYTES
+        || target
+            .text
+            .chars()
+            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
     {
-        return Err(OpError::new(
-            "invalid_args",
-            "Voice relay requires bounded, distinct recipients with a message",
-        ));
+        return Err(OpError::new("invalid_args", "Invalid Voice relay message"));
     }
-    Ok(targets)
+    Ok(target)
 }
 
 fn receipt(
@@ -556,7 +336,7 @@ fn rejected(target: &VoiceRelayTarget, reason: &str) -> VoiceRelayReceipt {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use cccc_contracts::codex_voice::relay::VoiceRelayPrincipal;
+    use cccc_contracts::codex_voice::relay::{VoiceRelayPrincipal, with_source_note};
     use cccc_contracts::local_session::LocalSessionRuntime;
     use cccc_core::local_sessions::{self, NativeHost, NativeSession};
 
@@ -638,7 +418,7 @@ mod tests {
             json!({"group_id":self.group.group_id,"call_generation":"call-1","lease_id":self.lease,
                 "group_generation":connect_groups::generation(&self.group),
                 "scope_key":self.group.active_scope_key,"target_revision":1,
-                "proposal_id":id,"targets":[{"member":self.member,"text":text,"reply_to":null}]})
+                "proposal_id":id,"targets":[{"member":self.member,"text":text}]})
         }
 
         fn record(&self, args: Value) -> Value {
@@ -713,6 +493,10 @@ mod tests {
         let mut args = f.args("first", "Look without changing files");
         let first = f.record(args.clone());
         assert_eq!(first["recipients"][0]["state"], "recorded");
+        assert_eq!(
+            first["recipients"][0]["asked"],
+            "Look without changing files"
+        );
         args["inspect_only"] = json!(true);
         assert_eq!(f.record(args.clone()), first);
         args["targets"][0]["text"] = json!("Change files");
@@ -724,11 +508,10 @@ mod tests {
         assert_eq!(original.data[ORIGIN_FIELD], VOICE_RELAY_ORIGIN);
         assert_eq!(original.data["text"], "Look without changing files");
         assert_eq!(original.data["to"], json!(["review"]));
-        assert!(
-            super::super::super::actor_delivery_render::render_batch(&f.group, &events)
-                .expect("member delivery")
-                .contains("organized by voice relay")
-        );
+        let delivered = super::super::super::actor_delivery_render::render_batch(&f.group, &events)
+            .expect("member delivery");
+        assert!(delivered.contains("delivered by voice relay"));
+        assert!(delivered.contains(&with_source_note("Look without changing files")));
 
         let forged = crate::dispatch::dispatch(
             &f.home,
@@ -744,140 +527,22 @@ mod tests {
     }
 
     #[test]
-    fn relay_replaces_unadmitted_text_then_corrects_the_recorded_thread() {
+    fn voice_relay_admits_only_one_recipient_and_no_correction_fields() {
         let f = Fixture::new();
-        voice_recording_lease::supersede_realtime_voice(
-            &f.home,
-            "codex-voice:call-1",
-            &f.lease,
-            1,
-            &["old".into()],
-            &["review".into()],
-        )
-        .expect("replace pending proposal");
-        assert!(
-            voice_recording_lease::renew(&f.home, "", "", "codex-voice:call-1", &f.lease)
-                .expect("heartbeat")
-        );
+        let mut args = f.args("multiple", "Check the log.");
+        let other = args["targets"][0].clone();
+        args["targets"].as_array_mut().expect("targets").push(other);
+        let multiple = crate::dispatch::dispatch(&f.home, &request("voice_relay_record", args));
         assert_eq!(
-            f.record(f.args("old", "Do it at 6"))["recipients"][0]["reason"],
-            "relay_superseded"
+            multiple.error.expect("multiple recipients").code,
+            "invalid_args"
         );
-        let mut revised = f.args("new", "Do it at 7");
-        revised["corrects"] = json!(["old"]);
-        let result = f.record(revised);
-        let first = result["recipients"][0]["event_id"]
-            .as_str()
-            .expect("recorded version");
-        assert_eq!(f.entries().len(), 1);
-
-        let mut correction = f.args("newest", "Do it at 8");
-        correction["corrects"] = json!(["old", "new"]);
-        assert_eq!(f.record(correction)["recipients"][0]["state"], "recorded");
-        let entries = f.entries();
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[1].data["reply_to"], first);
-        assert_eq!(entries[1].data["text"], "Do it at 8");
-    }
-
-    #[test]
-    fn relay_readback_includes_replies_to_earlier_corrections_of_the_same_message() {
-        let mut f = Fixture::new();
-        f.group.active_scope_key = "relay-scope".into();
-        let groups = store(&f.home).expect("fixture group store");
-        groups.save(&f.group).expect("active relay scope");
-        let path = groups
-            .ledger_path(&f.group.group_id)
-            .expect("fixture group ledger path");
-        let mut ordinary = Event::new("chat.message", &f.group.group_id);
-        ordinary.by = "user".into();
-        ordinary.data = object(json!({"text":"Earlier ordinary message"})).expect("ordinary data");
-        ledger::append(&path, &ordinary).expect("fixture ordinary message");
-
-        f.record(f.args("original", "Do it at 6"));
-        let mut correction = f.args("second", "Do it at 7");
-        correction["corrects"] = json!(["original"]);
-        let first_correction = f.record(correction)["recipients"][0]["event_id"].clone();
-        let mut correction = f.args("third", "Do it at 8");
-        correction["corrects"] = json!(["original", "second"]);
-        let latest = f.record(correction)["recipients"][0]["event_id"].clone();
-
-        let mut unthreaded = Event::new("chat.message", &f.group.group_id);
-        unthreaded.by = "review".into();
-        unthreaded.data = object(json!({"text":"A separate thought","to":["user"]}))
-            .expect("unthreaded reply data");
-        ledger::append(&path, &unthreaded).expect("fixture unthreaded message");
-        let mut actual_reply = Event::new("chat.message", &f.group.group_id);
-        actual_reply.by = "review".into();
-        actual_reply.data = object(json!({
-            "text":"The earlier time was recorded","to":["user"],"reply_to":first_correction,
-            "message_mode":"send"
-        }))
-        .expect("ordinary unscoped reply to the relay's scoped message");
-        ledger::append(&path, &actual_reply).expect("fixture reply");
-        let mut attachment_reply = Event::new("chat.message", &f.group.group_id);
-        attachment_reply.by = "review".into();
-        attachment_reply.data = object(json!({
-            "text":"","to":["user"],"reply_to":latest,"message_mode":"send",
-            "attachments":[{"name":"report.pdf","path":"fixture-private"}]
-        }))
-        .expect("attachment-only reply");
-        ledger::append(&path, &attachment_reply).expect("fixture attachment reply");
-        for (by, parent, scope, text) in [
-            ("stopped", first_correction.clone(), "", "Wrong author"),
-            (
-                "review",
-                json!("another-conversation"),
-                "",
-                "Unrelated reply",
-            ),
-            (
-                "review",
-                first_correction.clone(),
-                "another-scope",
-                "Outside the original scope",
-            ),
-        ] {
-            let mut reply = Event::new("chat.message", &f.group.group_id);
-            reply.by = by.into();
-            reply.scope_key = scope.into();
-            reply.data =
-                object(json!({"text":text,"to":["user"],"reply_to":parent,"message_mode":"send"}))
-                    .expect("fixture reply data");
-            ledger::append(&path, &reply).expect("fixture reply");
-        }
-        let mut read = f.args("read", "Do it at 8");
-        read["targets"][0]["reply_to"] = latest.clone();
-        voice_recording_lease::advance_voice_target(
-            &f.home,
-            "codex-voice:call-1",
-            &f.lease,
-            1,
-            2,
-            std::time::Instant::now() + std::time::Duration::from_secs(5),
-        )
-        .expect("switch after recording");
-        assert_eq!(
-            response(&f.home, "voice_relay_replies", read)["replies"],
-            json!([
-                {"from":"Review","text":"The earlier time was recorded",
-                    "event_id":actual_reply.id,"actor_id":"review","reply_to":first_correction},
-                {"from":"Review","text":"", "event_id":attachment_reply.id,
-                    "actor_id":"review","reply_to":latest},
-            ]),
-        );
-        let mut correction = f.args("after-switch", "Do it at 9");
-        correction["target_revision"] = json!(2);
-        correction["corrects"] = json!(["original", "second", "third"]);
-        assert_eq!(f.record(correction)["recipients"][0]["state"], "recorded");
-        let entries = f.entries();
-        let original = entries
-            .iter()
-            .find(|event| event.data["text"] == "Do it at 6");
-        assert_eq!(
-            entries.last().expect("correction").data["reply_to"],
-            original.expect("original").id.as_str()
-        );
+        let mut correction = f.args("correction", "Do a different task.");
+        correction["corrects"] = json!(["prior"]);
+        let correction =
+            crate::dispatch::dispatch(&f.home, &request("voice_relay_record", correction));
+        assert_eq!(correction.error.expect("correction").code, "invalid_args");
+        assert!(f.entries().is_empty());
     }
 
     #[test]

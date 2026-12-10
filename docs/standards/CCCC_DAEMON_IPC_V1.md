@@ -913,9 +913,10 @@ and rejects exhibit access.
   A missing, unreadable, or changed Group or source is unavailable. These are
   current read-only projections of the Group ledger, not additional durable
   message copies or evidence of Runtime admission.
-- `chet_history_voice_delegation` records the request produced by a Realtime
-  Voice provider. This is neither the user's verbatim transcript nor proof
-  that an Analyst received it.
+- `chet_history_voice_delegation` records the request submitted to Chet by a
+  Realtime Voice call. Formal calls use the matching completed user turn's
+  transcript as the request. Legacy calls use the provider's delegation text.
+  This record describes input and does not prove that an Analyst received it.
 - `chet_history_receipt`, `chet_history_result`, and
   `chet_history_not_started` append, respectively, a Runtime admission receipt,
   an observed Runtime terminal result, or a host-confirmed failure before the
@@ -5305,8 +5306,8 @@ Notes:
 - Managed runtime startup MAY synchronously enumerate the injected actor-scoped CCCC MCP tools before its provider session becomes ready. That catalog discovery MUST use `capability_state` with `view="mcp_catalog"` so it cannot wait on the same Group lifecycle lock held by `actor_start`; ordinary capability reads remain serialized normally.
 - OpenCode Actor delivery submits each delivery batch to its bound HTTP session without a delivery override. OpenCode chooses the mode; its acknowledgement identifies the accepted inbox item. Its native TUI is a view of that owned backend. For Codex, Claude, Grok, and Kilo Actors, CCCC MUST hand an incoming Actor delivery to the writable native TUI as soon as that terminal is ready. CCCC MUST NOT inspect provider busy state to choose `steer` versus `queue`, and MUST NOT hold the delivery until the current turn settles. The receiving Runtime owns that policy according to its own configuration. For these terminal-written runtimes, `runtime.delivery=accepted` means the canonical input and submit sequence were written successfully to the Runtime terminal; it does not claim that the provider completed or semantically accepted the work. For the first delivery through each Kilo viewer, including after reattachment, CCCC checks for an empty, focused native chat input before writing. The displayed editor can belong to a different session if the user navigated away. The bound session must then report a native user message whose stored text equals the submitted text apart from outer whitespace and line-ending normalization. This receipt confirms delivery even if a later submit key failed. If bytes may have reached the viewer, CCCC waits up to five seconds after the write returns for this receipt. An unconfirmed result is ambiguous and requires an explicit retry. Structured protocols remain authoritative for session identity, lifecycle, progress, completion, cancellation, and Voice Analyst delegation.
 - OpenCode-backed Chet MUST send all its inputs to the bound HTTP session and MUST NOT fall back to typing into the visible TUI, whose selected chat may have changed. Private Chet text is submitted without a delivery override, as an Actor delivery is. The host retains private text when queued work, exclusive admission or execution, or inbox capacity prevents direct submission. Group inputs and Actor-result notifications use the host FIFO with explicit queue delivery, each with its own correlation and turn. A Group input is not handed over while private Chet text admitted by this owner, or found in the inbox of a resumed session, is unconsumed. Its deadline is 600 seconds after its source `chat.message` time, and whether such text held it back is decided once, at that deadline: if so, it is never submitted, and the Web owner settles it through `chet_group_wait_expired`; otherwise it keeps its place, and text admitted later MUST NOT expire it. Waiting behind a running turn does not count as being held back. Once a Group input is in the host queue, later user input queues after it, unless a Group input is admitted or running, in which case user input goes before the next waiting Group input. Queue acceptance is not provider completion. An admission that loses the OpenCode connection invalidates the owner, and Chet inputs already waiting for that owner are not started; uncertain input is never replayed. This policy does not remove the native terminal or change Realtime Voice delegation admission or other runtimes.
-- In assistant mode, Realtime Voice owns the intent decision to create a Voice Analyst delegation; it does not own provider scheduling. For a Runtime with a native terminal or verified steering surface, once `delegation.created` exists, CCCC MUST immediately hand the exact correlated input to the managed Runtime and MUST NOT hide it in a server-side wait-for-idle queue. An active Runtime with a verified exact-turn steer operation MAY receive the input through that operation; otherwise CCCC MUST write the exact payload and submit sequence to the same verified native terminal session, after which the Runtime owns the steer-versus-queue decision. CCCC MUST register correlation before the write, project whichever authoritative turn consumes it, and report success only after the Runtime control operation or complete terminal submit sequence was accepted. A missing, closed, or rejecting Runtime input path MUST return an explicit delivery error; busy state alone MUST NOT drop, delay, merge, or reject the delegation.
-- Voice instructions MUST ask for a concise, self-contained handoff preserving confirmed targets, outcomes, explicit limits, uncertainty and latest corrections. A missing essential reference calls for a focused clarification; a clear request needs no cosmetic rewrite. The browser's explicit `provider_event` frame MAY attach `context: {messages: [{role: "user" | "assistant", text: string, incomplete?: boolean}], truncated?: boolean}`. This is an immutable excerpt from the same audio call, bounded to 12 nonempty messages and 8,192 total UTF-8 text bytes, independent of the provider request's existing limit. Unknown fields/roles and oversized or malformed context MUST be rejected before Analyst admission, with a negative Grok tool receipt when applicable; private text MUST NOT enter diagnostics. The browser retains bounded recent snapshots so late ASR changes do not alter a pending delegation's repeated frame. Context is quoted evidence for understanding that request, never extra tasks, a tool grant, a selected Group, or user authorization from assistant/Actor speech. CCCC MUST preserve the provider request and its identity, apply existing call-generation fencing, admission, steering, queuing and cancellation, and retain server-owned host application context. Transcript updates alone MUST NOT start work. Mark clipped history and drafts; the Analyst MUST preserve relevant user constraints and ask when missing essential intent changes the work. Neither a new model call nor a second task system is implied. Persona ignores the entire frame before parsing context.
+- In assistant mode, Realtime Voice signals the intent to hand off a request. The receiving Runtime owns its scheduling. An assistant call with a selected target first verifies the completed user turn and its destination as described below. An assistant call without a selected target takes its input from the provider delegation when it arrives. For a Runtime with a native terminal or verified steering surface, once the input is eligible, CCCC MUST immediately hand the exact correlated input to the managed Runtime and MUST NOT hide it in a server-side wait-for-idle queue. An active Runtime with a verified exact-turn steer operation MAY receive the input through that operation; otherwise CCCC MUST write the exact payload and submit sequence to the same verified native terminal session, after which the Runtime owns the steer-versus-queue decision. CCCC MUST register correlation before the write, project whichever authoritative turn consumes it, and report success only after the Runtime control operation or complete terminal submit sequence was accepted. A missing, closed, or rejecting Runtime input path MUST return an explicit delivery error; busy state alone MUST NOT drop, delay, merge, or reject the delegation.
+- For an assistant call without a selected target, voice instructions MUST ask for a concise, self-contained handoff preserving confirmed targets, outcomes, explicit limits, uncertainty and latest corrections. A missing essential reference calls for a focused clarification; a clear request needs no cosmetic rewrite. The browser's explicit `provider_event` frame MAY attach `context: {messages: [{role: "user" | "assistant", text: string, incomplete?: boolean}], truncated?: boolean}`. This is an immutable excerpt from the same audio call, bounded to 12 nonempty messages and 8,192 total UTF-8 text bytes, independent of the provider request's existing limit. Unknown fields/roles and oversized or malformed context MUST be rejected before Analyst admission, with a negative Grok tool receipt when applicable; private text MUST NOT enter diagnostics. The browser retains bounded recent snapshots so late ASR changes do not alter a pending delegation's repeated frame. Context is quoted evidence for understanding that request, never extra tasks, a tool grant, a selected Group, or user authorization from assistant/Actor speech. CCCC MUST preserve the provider request and its identity, apply existing call-generation fencing, admission, steering, queuing and cancellation, and retain server-owned host application context. Transcript updates alone MUST NOT start work. Mark clipped history and drafts; the Analyst MUST preserve relevant user constraints and ask when missing essential intent changes the work. Neither a new model call nor a second task system is implied. Persona ignores the entire frame before parsing context.
 - The Web Voice start contract MAY carry optional immutable `application_context` with a validated 1–128-byte ASCII identifier and nonempty UTF-8 instructions up to 24 KiB (24,576 bytes) in both assistant and persona modes. This is a local input size limit, not a provider token budget. CCCC MUST reject oversized instructions without truncating them and MUST preserve accepted text exactly; provider limits still apply. In assistant mode, CCCC MUST include it in Realtime startup instructions and each Voice delegation delivered to the Analyst, without changing the provider delegation ID or at-most-once admission. Start idempotence MUST include the entire validated context, including mode; changed context MUST NOT reuse an active call. Context MUST NOT be interpreted as authentication, a selected Group, or a tool grant, and MUST NOT implicitly reset the persistent Analyst. Embedded assistant expression (language, length, tone, and user-facing attribution labels) MUST follow the host instructions without appending global expression preferences. Assistant calls, including embedded calls, retain provider automatic acknowledgement filler and client delegation. A brief receipt acknowledges hearing the request without waiting for Analyst completion; it MUST NOT claim execution succeeded. Host expression policy governs wording and avoids repeated receipt narration. Omission preserves global Voice behavior. Arbitrary context text MUST NOT appear in startup diagnostics.
 - Antigravity ACP Voice Analyst shares the Actor adapter, has no terminal, and MAY hold up to 32 inputs in an explicit FIFO because official ACP does not accept concurrent session/prompt calls. Its empty persisted command MUST resolve to the Actor default `agy --dangerously-skip-permissions`, which starts `agy acp` with that flag and automatically selects only a one-time allow option for any remaining permission request. After both new and resumed sessions CCCC sets the session mode to `default`, because agy rejects an ACP `yolo` mode. The Analyst and Secretary use agy's default sign-in and conversation store with the same session worker mode. CCCC MUST use the Analyst's launch environment without adding `GEMINI_HOME`. A saved identity that no longer matches after removal of the earlier injected value starts a new session with `analyst_configuration_started_new_session`. Explicit custom commands and linked Profile commands MUST retain their configured permission policy. Web MUST display the same default without materializing it into saved settings. Admission MUST distinguish host queue acceptance (`Queued`, event `analyst_queued`) from provider turn acceptance (`Started`). Each input keeps its correlation and completion association; no merge, eviction, auto-replay after an uncertain outcome, or terminal fallback is permitted. Cancellation MUST remain available before the first provider admission receipt, correlate with that exact pending input in the protocol command loop, and cancel both current and queued inputs. Confirmed cancellation retains the warm session; failure to settle uses the existing bounded invalidation/stop path. A terminal outcome without a provider receipt MUST use a distinct host-generated turn_id per input, shared by both Web consumers for idempotent notification persistence. Stop/reset retires the queue. Actor stop/restart and daemon shutdown MUST also interrupt pending ACP admission waits without automatically replaying the unconfirmed batch. Settings replacement and rollback MUST resume only a genuinely resumable session; execution surface alone does not imply materialization. Disconnect or admission failure MUST expose an unconfirmed/failed outcome. Read-only status reports `structured`, `queued_inputs`, `permissions`, bounded `progress` and `last_error`; it MUST NOT start work. Terminal failure MUST retain a bounded diagnostic message (at most 4096 UTF-8 bytes, no raw RPC envelope), including pre-admission rejection, in the warm Analyst snapshot outside a call. The structured console MUST label partial output as incomplete. The next task or successful/cancelled terminal outcome clears this error. The generation-bound interactive control endpoint accepts manual input, a one-time permission answer. Auggie, Copilot, Devin, Kimi Code, Kiro, Hermes and Droid ACP and Pi RPC use this same host FIFO, cancellation and unconfirmed-delivery boundary, without a native terminal. Existing native Runtime admission remains unchanged. The structured Web console MUST publish same-generation authoritative read/control snapshots to its call controller. Cancellation availability MUST cover executing, queued and pending-admission manual inputs, including the interval after a previous turn completes but before the next provider receipt. A terminal event for the previous turn MUST NOT hide cancellation for remaining work.
 - Pure ACP Analyst manual investigations use the existing generation-bound control endpoint with `action="input"`, a stable `input_id`, complete `text` and optional nullable `call_generation`. Omitted/null call identity is standalone; CCCC MUST NOT infer it from an active microphone session. An explicit identity MUST match the attached assistant call and that exact Analyst generation, otherwise admission fails without changing the draft or starting work. Retries preserve both input ID and original call scope; reusing an ID with changed content/scope MUST fail. Admission remains the existing FIFO and at-most-once lifecycle, distinct from provider acceptance. The Web snapshot includes `manual_tasks` (`id`, `text`, nullable `call_generation`, `status`, `result`, `error`) and nullable `manual_task_id` identifying its current/last manual output; these are read-only, generation-local console projections, not a persistent chat or another scheduler. Keep all unsettled tasks and final results awaiting the original call's output; retain at most eight settled disposable rows, with a 64-record total bound that rejects new input rather than discarding unsettled or awaiting-output work. Eviction MUST NOT erase lifecycle deduplication or permit replay. An explicit call-bound investigation receives the call's immutable host context. Only its settled outcome returns through `session.context.append`, with a bounded task label, authoritative final and non-execution instructions; it MUST NOT invent a provider delegation identity. Failed/cancelled work MUST NOT return partial output as a successful answer. Completed rows and failures remain visible outside a call. Call retirement prevents queued/late outcomes from entering a replacement call, while the warm Analyst may finish independent work. Independent native-TUI tasks remain Terminal-originated and are not newly opted into automatic voice projection. Persona calls neither admit call-bound investigations nor consume their results. Context submission does not prove speech; no automatic retry of uncertain task execution or context delivery is added.
@@ -5328,6 +5329,9 @@ Notes:
   interactive administrator. The request MUST NOT combine a target with
   `application_context`. The former `relay_group_id` Web start and relay
   call mode are retired. Chet and member calls both use `mode:"assistant"`.
+  Formal calls request `gpt-live-1.1-codex` with the formal handoff instructions.
+  The shared provider path for assistant calls without a target and Persona
+  retains its own `gpt-live-1-codex` request.
   The start, active and `ready` projections include the host-confirmed
   `target` (identity plus `name`, optional `group_title` and `runtime`) and
   `target_revision`, initially 1. Persona omits these fields. A legacy
@@ -5338,61 +5342,87 @@ Notes:
   MUST NOT end the formal call. A start replay keeps the original principal,
   initial selection and media offer. The call WebSocket belongs to that same
   principal. Browsing to another Group does not change or end the call.
-- Clicks send `{type:"switch_target",target,request_id}` on the holding socket.
-  Speech requests and clicks share one pending switch. On acceptance the host
+- The Web picker sends `{type:"switch_target",target,request_id}` on the holding
+  socket. Only the picker can request a switch. On acceptance the host
   publishes `target_switching` with verified display data. It waits at most
   eight seconds for an observed quiet boundary and acknowledged prior
-  context. The host issues one bounded `session.context.append` in a
+  context. Each dispatch is one bounded `session.context.append` in a
   `provider_command` tagged with the request ID. The browser forwards
-  `provider_turn` with `turn.created` or `turn.done` and only the observed
-  turn ID, role and audio range. It preserves the ordered provider frames on
-  the holding control socket, including `provider_event` and the actual
+  `provider_turn` with `turn.created` or `turn.done` and the observed turn ID,
+  role and audio range. A `turn.done` with its own provider ID and `role:"user"`
+  may also carry its own final text as `turn.transcript`, at most 32 KiB in
+  UTF-8. The browser omits an oversized transcript and sets
+  `turn.transcript_oversize:true` instead. It preserves the ordered provider
+  frames on the holding control socket, including `provider_event` and the actual
   appended range in `provider_receipt.context_ack`. Counters alone do not
   prove provider acceptance. The browser holds same-kind context while a
-  dispatched switch awaits host confirmation. A positive `switch_not_sent`
-  or expiry before dispatch yields `target_rejected` with
+  dispatched switch awaits host confirmation. A `switch_not_sent` for the
+  dispatched request proves it was not forwarded when received within the
+  confirmation deadline. With a positive `pending` count in that receipt,
+  the host waits again for quiet and acknowledged context under the same
+  request ID and original eight-second dispatch deadline. A receipt with
+  no pending context or expiry while waiting yields `target_rejected` with
   `target_switch_busy` and leaves the current target. If dispatch cannot be
   ruled out and the confirmation cannot be placed within five seconds, the
   call ends with `target_switch_unconfirmed`. A confirmed switch advances
   the lease revision and emits `target_changed {call,request_id}` before
   releasing held context. A same-target acknowledgement can settle its
   own click without advancing the revision.
-- A complete provider delegation proposes exactly one structured switch,
-  submission, correction or readback. A submission includes recipient
-  labels and instructions and MAY include a requested lasting switch.
-  The host resolves exact local Group and member names or IDs before
-  considering unique runtime aliases. The model does not supply authorization
-  or lifecycle identities. The host matches the provider's delegation turn
-  identifier to a complete observed user audio range within one confirmed
-  target interval. Incomplete evidence remains pending for a bounded time.
-  A turn crossing the switch is never admitted; a switch notice and the
-  proven action refusal share the crossed `target_revision`. Unknown
-  origin, superseded revisions and submitted actions have distinct results.
-  Quoted instructions, response text and transcripts grant no authority.
-  Only a complete confirmed Chet turn can enter the formal Chet transcript.
+- A client delegation signals that one user turn needs a handoff. The host
+  matches its `user_bidi_turn_id` to the same completed user turn with an
+  observed audio range wholly within one confirmed target interval. It waits
+  at most five seconds for the evidence, then rejects an unresolved origin.
+  Each provider delegation ID may be processed once per call. Only a
+  proposal taken for processing reserves its user turn ID. The confirmed
+  selection supplies the sole recipient.
+  The host submits the completed turn's final text, subject to the input
+  size and character limits. Missing, oversized, invalid or conflicting text
+  observed before the host prepares the submission yields `turn_text_unavailable`.
+  Before preparing a submission, the host observes incoming frames for two
+  seconds after the first completed frame. User audio within 1.5 seconds in
+  the same revision may be another part of the request even when an assistant
+  acknowledgement is between the parts. When the observed user turns cannot be
+  verified as separate, no part is submitted and a delegation for either part
+  yields `turn_text_unavailable`. The observation window and the audio ranges
+  are bounds on the host's evidence.
+  Only a delegation can start a handoff. Delegation content and earlier
+  transcripts do not substitute for final text. A turn crossing a switch is
+  refused, and the switch notice and refusal share the crossed
+  `target_revision`. A proposal tied to a prior revision cannot be admitted
+  after a switch. Only a complete turn confirmed for Chet can enter the
+  formal Chet transcript. A user history update must also match the
+  completed provider turn's own final text.
+- The browser MAY attach the same bounded `context` excerpt as an assistant
+  call without a target when the confirmed target is Chet. The host validates
+  and may include the immutable excerpt as quoted background for Chet. The
+  excerpt is eligible only while the call has selected Chet exclusively and
+  the host has supplied no Group message content to the provider channel.
+  The host checks this again at Chet admission. It does not use the excerpt
+  for a member handoff or for source or recipient verification. A Chet handoff
+  contains the source note, the validated transcript and any eligible excerpt.
 - The daemon admits a member append under the current administrator's
   protected call lease and Group permit. The immutable prepared admission
   includes the call and target revisions, Group lifetime and scope, and
-  member creation identities. It verifies a running local recipient before
+  member creation identity. It verifies a running local recipient before
   append, applies ordinary Runtime delivery, and never starts a stopped
   Group or member. It marks the message `origin:"voice_relay"` and
-  `by:"user"`. The lease orders switch, append and stop. An old target's
+  `by:"user"`. The ledger stores the transcript as `text`. The actor delivery
+  envelope adds the source note before the transcript. The lease orders switch,
+  append and stop. An old target's
   unrecorded proposal cannot migrate to the new target. Confirmed appends
   and recovered receipts retain their original Group. A retry of an
   uncertain write may only look up its exact original proposal and payload;
-  absence of a reliable lookup leaves the result unconfirmed. Same-Group
-  multi-recipient submissions preserve per-member outcomes. Corrections
-  supersede an admitted pending write or link to the original recorded
-  message. Readback never admits work and follows the original sources.
+  absence of a reliable lookup leaves the result unconfirmed.
 - The control socket publishes `relay_outcome` with concrete recipient
   states `recorded`, `accepted`, `rejected` or `unconfirmed`, where
   acceptance describes Chet task admission and recording describes a
-  durable member message. A member receipt includes the original
+  durable member message. `asked` retains the checked transcript. A member receipt includes the original
   `group_id`, `group_title` and recorded `event_id` when present.
   `reply_received` includes the reply identity, source, topic and original
-  message link when there is a Group event. It does not expose reply text.
-  The host resolves on-demand replies against the call's original records.
-  Reply text or private source IDs are not inferred from the selected page.
+  message link when there is a Group event. The topic draws from the transcript.
+  The projection does not expose reply text.
+  The host follows the recorded request and reply sources even when the
+  selected Group has changed.
 - The existing Web Voice endpoints under `/api/v1/codex_voice` support an optional `provider: "codex" | "grok"`, defaulting to `codex`. The selected provider is immutable and MUST participate in Start idempotence alongside voice, client session ID, offer and application context. A call payload includes `provider`; switching foreground providers MUST NOT implicitly replace the independent global Voice Analyst. Codex requires `offer_sdp` and returns `answer_sdp`; Grok rejects a nonempty offer and returns an empty answer plus a transient `provider_connection` (`transport="websocket_pcm"`, URL, short-lived client secret, expiry and session configuration). Connection secrets MUST NOT appear in active status, persistence, diagnostics or the ledger. An identical accepted Start MAY return the same connection; expiry MUST require an explicit new call, never a hidden credential refresh or second provider session.
 - `GET /calls/active` MAY include `providers` with each provider's server-owned
   `voices`, `default_voice`, `credentials_available`, `native_runtime_available`

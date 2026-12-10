@@ -149,6 +149,7 @@ pub(crate) struct RealtimeTarget {
     pub cancelled: Arc<AtomicBool>,
     initial: VoiceTarget,
     current: StdMutex<(SelectedVoiceTarget, u64)>,
+    group_context: AtomicBool,
 }
 
 #[derive(Clone, PartialEq, Eq)]

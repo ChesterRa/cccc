@@ -23,6 +23,7 @@ import {
   WorkMessagesIcon,
 } from "../../components/Icons";
 import { SelectMenu } from "../../components/ui/select-menu";
+import { framedTouchIconKey, framedTouchTextKey } from "../../components/ui/toolbarKey";
 import {
   setTerminalPaneLimit,
   TERMINAL_PANE_LIMITS,
@@ -439,9 +440,9 @@ export function GroupWorkArea({
   const otherAttention = actors.filter((actor) => !pageIds.has(actor.id) && needsAttention(actor));
   const controlClass =
     "inline-flex h-8 shrink-0 items-center justify-center rounded-md hover:bg-[var(--glass-tab-bg)] disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-text-secondary)]";
-  const buttonClass = `${controlClass} px-2`;
-  // Same size as the other header keys; touch screens get the larger target they use.
-  const pageButtonClass = `${controlClass} w-8 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] md:pointer-coarse:min-h-10 md:pointer-coarse:min-w-10`;
+  const buttonClass = `${controlClass} px-2 ${framedTouchTextKey}`;
+  // Same size as the other header keys, including their touch-screen frame and pad.
+  const pageButtonClass = `${controlClass} w-8 ${framedTouchIconKey}`;
 
   const chooseLimit = (next: TerminalPaneLimit) => {
     if (next === paneLimit) return;

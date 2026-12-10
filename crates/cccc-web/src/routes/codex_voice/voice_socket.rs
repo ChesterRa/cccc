@@ -423,7 +423,7 @@ pub(super) async fn serve(
                         if let Some(part) = valid {
                             let id = part.id;
                             let may_save = realtime.as_ref().map_or(analyst.is_some(), |voice| {
-                                voice.can_save_transcript(&part.turn_id, &part.role)
+                                voice.can_save_transcript(&part.turn_id, &part.role, &part.text, part.complete)
                             });
                             let record = Transcript {
                                 call_id: generation.clone(), turn_id: part.turn_id, seq: part.seq,
@@ -447,7 +447,6 @@ pub(super) async fn serve(
                         {
                             tracing::warn!(%error, "invalid Voice output submission observation");
                         } else if let Some(id) = value["result_id"].as_str().filter(|id| id.len() <= 256) {
-                            if let Some(realtime) = realtime.as_mut() { realtime.notification_submitted(id); }
                             tracing::info!(%generation, result_id = id, "Voice notification submitted to provider");
                         }
                     }

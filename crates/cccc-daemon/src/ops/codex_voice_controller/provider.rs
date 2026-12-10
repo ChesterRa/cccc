@@ -236,6 +236,7 @@ pub async fn create_realtime_answer_with_instructions(
     }
     let mut session = realtime_session(config);
     if let Some(instructions) = instructions {
+        session["model"] = json!("gpt-live-1.1-codex");
         session["instructions"] = json!(instructions);
     }
     let mut response = builder

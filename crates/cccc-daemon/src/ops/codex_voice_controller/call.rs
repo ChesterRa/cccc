@@ -110,6 +110,13 @@ impl CodexVoiceCall {
     }
 
     fn delegation_input(&self, request: &str, conversation: &VoiceHandoffContext) -> String {
+        let relayed;
+        let request = if self.realtime {
+            relayed = cccc_contracts::codex_voice::relay::with_source_note(request);
+            relayed.as_str()
+        } else {
+            request
+        };
         let request = conversation.analyst_input(request);
         match &self.application_context {
             Some(context) => context.analyst_input(&request),

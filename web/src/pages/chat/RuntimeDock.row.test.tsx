@@ -368,10 +368,19 @@ it("moves members that do not fit behind +N and says which have unread Mail or q
   expect(more()?.getAttribute("aria-label")).toBe(
     "runtimeDockMoreMembers:2 · runtimeDockMoreMembersMail:1 · runtimeDockMoreMembersQueued:1",
   );
+  // Its marks need room, so its box spans the key instead of the tile size.
+  expect(more()?.hasAttribute("data-more-marks")).toBe(true);
 
   await relayout(99);
   expect(more()).toBeNull();
   expect(chips().some((chip) => chip.hasAttribute("inert"))).toBe(false);
+});
+
+it("keeps +N's box tile-sized when its hidden members carry no marks", async () => {
+  await render([actor("alpha"), actor("beta"), actor("gamma")]);
+  await relayout(1);
+  expect(more()?.textContent).toBe("+2");
+  expect(more()?.hasAttribute("data-more-marks")).toBe(false);
 });
 
 it("lists the hidden members in +N and opens the chosen one", async () => {

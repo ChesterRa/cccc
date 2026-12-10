@@ -16,6 +16,23 @@ const refusal = (revision: number): VoiceCallLogEntry => ({
   revision,
 });
 
+describe("what a request sent", () => {
+  it("keeps the whole request, including a limit in its last sentence", () => {
+    const asked = `${"Check the release build and list the failing tests. ".repeat(12)}Do not push.`;
+    expect(asked.length).toBeGreaterThan(500);
+    expect(
+      parseVoiceSendOutcome({
+        recipients: [{ name: "Review", state: "recorded", asked, group_id: "g1", event_id: "e1" }],
+      }),
+    ).toEqual({
+      kind: "outcome",
+      recipients: [
+        { name: "Review", state: "recorded", asked, message: { groupId: "g1", eventId: "e1" } },
+      ],
+    });
+  });
+});
+
 describe("a sentence spoken across a switch", () => {
   it("is noted only with the host's code and a confirmed revision", () => {
     expect(parseSwitchNotice({ reason: "turn_spans_switch", target_revision: 3 })).toEqual(

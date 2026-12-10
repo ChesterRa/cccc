@@ -4,6 +4,7 @@ use serde::Deserialize;
 
 use crate::AppState;
 
+mod delegation_diagnostics;
 mod handlers;
 mod payload;
 mod realtime;

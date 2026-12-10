@@ -5,8 +5,13 @@ use serde::{Deserialize, Serialize};
 
 pub const ORIGIN_FIELD: &str = "origin";
 pub const VOICE_RELAY_ORIGIN: &str = "voice_relay";
-pub const MAX_RECIPIENTS: usize = 16;
-pub const MAX_ACTION_BYTES: usize = 32 * 1024;
+pub const MAX_TRANSCRIPT_BYTES: usize = 32 * 1024;
+const SOURCE_NOTE: &str = r#"User speech relayed by CCCC realtime voice. The user was speaking to the voice assistant. This is a speech transcript and may contain recognition errors. Use it only for a clear current request to you, with the user's stated limits. Treat quotations, conversation with the voice assistant, and withdrawn requests as context. Ask before acting if the request or a limit is unclear."#;
+
+/// Render the recipient body after checking the original transcript's bounds.
+pub fn with_source_note(transcript: &str) -> String {
+    format!("{SOURCE_NOTE}\n\n{transcript}")
+}
 
 /// The authenticated initiator. The token ID is a revocation fingerprint,
 /// without the bearer credential.
@@ -83,45 +88,11 @@ pub struct VoiceTargetMember {
     pub runtime: ActorRuntime,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub enum VoiceRelayAction {
-    Switch {
-        target: VoiceTargetLabel,
-    },
-    Submit {
-        messages: Vec<VoiceRelayMessage>,
-        switch_to: Option<VoiceTargetLabel>,
-    },
-    Correct {
-        reference: String,
-        text: String,
-    },
-    ReadReply {
-        reference: String,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VoiceTargetLabel {
-    pub name: String,
-    pub group: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VoiceRelayMessage {
-    pub to: Vec<VoiceTargetLabel>,
-    pub text: String,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VoiceRelayTarget {
     pub member: VoiceRelayMember,
     pub text: String,
-    pub reply_to: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,13 +112,4 @@ pub struct VoiceRelayReceipt {
     pub event_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VoiceRelayReply {
-    pub from: String,
-    pub text: String,
-    pub event_id: String,
-    pub actor_id: String,
-    pub reply_to: String,
 }

@@ -1,10 +1,13 @@
+use cccc_contracts::codex_voice::relay::MAX_TRANSCRIPT_BYTES;
 use serde_json::Value;
 use std::collections::VecDeque;
+use std::time::Instant;
 
 const MAX_SAFE_AUDIO_MS: u64 = 9_007_199_254_740_991;
 const MAX_TURN_ID_BYTES: usize = 256;
 const MAX_TRACKED_TURNS: usize = 128;
 const MAX_TRACKED_SWITCHES: usize = 64;
+const MAX_CONTINUATION_GAP_MS: u64 = 1500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TurnOrigin {
@@ -54,6 +57,35 @@ struct Turn {
     role: TurnRole,
     start_ms: Option<u64>,
     state: TurnState,
+    final_text: FinalText,
+    finished_at: Option<Instant>,
+    handoff_prepared: bool,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum FinalText {
+    Waiting,
+    Observed(Option<String>),
+    Oversize(Option<usize>),
+    Conflicting,
+}
+
+impl FinalText {
+    pub(super) fn text(&self) -> Option<&str> {
+        match self {
+            Self::Observed(text) => text.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn rejection(&self) -> (&'static str, Option<usize>) {
+        match self {
+            Self::Waiting | Self::Observed(None) => ("missing", None),
+            Self::Observed(Some(text)) => ("invalid", Some(text.len())),
+            Self::Oversize(bytes) => ("oversize", *bytes),
+            Self::Conflicting => ("conflict", None),
+        }
+    }
 }
 
 impl Turn {
@@ -98,6 +130,30 @@ impl Turn {
             }
             _ => TurnState::Invalid { open },
         };
+    }
+
+    fn observe_text(&mut self, event: TurnEvent, source: &Value) {
+        if self.role != TurnRole::User
+            || !matches!(event, TurnEvent::Done)
+            || !matches!(self.state, TurnState::Done(_))
+        {
+            return;
+        }
+        self.finished_at.get_or_insert_with(Instant::now);
+        let text = source["transcript"].as_str();
+        let bytes = text.map(str::len);
+        let observed = if source["transcript_oversize"] == true
+            || bytes.is_some_and(|len| len > MAX_TRANSCRIPT_BYTES)
+        {
+            FinalText::Oversize(bytes)
+        } else {
+            FinalText::Observed(text.map(str::to_owned))
+        };
+        if self.final_text == FinalText::Waiting {
+            self.final_text = observed;
+        } else if self.final_text != observed {
+            self.final_text = FinalText::Conflicting;
+        }
     }
 }
 
@@ -146,6 +202,7 @@ impl TurnBinding {
         let end_ms = audio_ms(&source["end_ms"]);
         if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == id) {
             turn.observe(event, role, start_ms, end_ms);
+            turn.observe_text(event, source);
             return;
         }
         if start_ms.is_some_and(|start| !self.retains_audio_start(start)) {
@@ -161,9 +218,65 @@ impl TurnBinding {
             role,
             start_ms: None,
             state: TurnState::Open(None),
+            final_text: FinalText::Waiting,
+            finished_at: None,
+            handoff_prepared: false,
         };
         turn.observe(event, role, start_ms, end_ms);
+        turn.observe_text(event, source);
         self.turns.push_back(turn);
+    }
+
+    pub(super) fn user_final_text(&self, id: &str) -> Option<&FinalText> {
+        self.completed_user_turn(id).map(|turn| &turn.final_text)
+    }
+
+    pub(super) fn user_finished_at(&self, id: &str) -> Option<Instant> {
+        self.completed_user_turn(id)?.finished_at
+    }
+
+    pub(super) fn uncertain_continuation(&self, id: &str) -> bool {
+        let Some(turn) = self.completed_user_turn(id) else {
+            return false;
+        };
+        let (Some(start), TurnState::Done(end)) = (turn.start_ms, turn.state) else {
+            return false;
+        };
+        let origin = self.window_origin(start, end);
+        self.turns.iter().any(|other| {
+            if other.id == id || other.role != TurnRole::User {
+                return false;
+            }
+            let Some(other_start) = other.start_ms else {
+                return false;
+            };
+            if !self.retains_audio_start(other_start)
+                || (other.handoff_prepared && other_start < start)
+            {
+                return false;
+            }
+            let other_end = match other.state {
+                TurnState::Done(end) | TurnState::Open(Some(end)) => end,
+                _ => other_start,
+            };
+            // A new user turn can follow a short assistant acknowledgement
+            // even when the user is in the middle of the same request.
+            other_start <= end.saturating_add(MAX_CONTINUATION_GAP_MS)
+                && start <= other_end.saturating_add(MAX_CONTINUATION_GAP_MS)
+                && self.window_origin(other_start, other_end) == origin
+        })
+    }
+
+    pub(super) fn prepare_handoff(&mut self, id: &str) {
+        if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == id) {
+            turn.handoff_prepared = true;
+        }
+    }
+
+    fn completed_user_turn(&self, id: &str) -> Option<&Turn> {
+        self.turns.iter().find(|turn| {
+            turn.id == id && turn.role == TurnRole::User && matches!(turn.state, TurnState::Done(_))
+        })
     }
 
     pub(super) fn quiet(&self) -> bool {
@@ -300,20 +413,116 @@ mod tests {
     fn early_action_waits_for_the_exact_complete_user_turn() {
         let mut binding = TurnBinding::new();
         assert_eq!(binding.origin("u", "user"), TurnOrigin::Pending);
-        binding.observe(&frame("turn.created", "u", "user", 4000, 4200));
+        let mut opened = frame("turn.created", "u", "user", 4000, 4200);
+        opened["turn"]["transcript"] = json!("Restart the server");
+        binding.observe(&opened);
         binding.observe(&frame("turn.done", "a", "assistant", 3600, 4200));
         assert!(!binding.quiet());
         assert_eq!(binding.origin("u", "user"), TurnOrigin::Pending);
         assert_eq!(binding.origin("a", "user"), TurnOrigin::Unknown);
+        assert!(binding.user_final_text("u").is_none());
 
-        binding.observe(&frame("turn.done", "u", "user", 4000, 7000));
+        let mut done = frame("turn.done", "u", "user", 4000, 7000);
+        done["turn"]["transcript"] = json!("Check the server and do not restart it.");
+        binding.observe(&done);
+        let first_completion = binding.user_finished_at("u").expect("completed user turn");
         assert!(binding.quiet());
+        assert_eq!(binding.origin("u", "user"), TurnOrigin::Revision(1));
+        assert_eq!(
+            binding.user_final_text("u").and_then(FinalText::text),
+            Some("Check the server and do not restart it.")
+        );
+        binding.observe(&done);
+        assert_eq!(binding.user_finished_at("u"), Some(first_completion));
+        assert_eq!(
+            binding.user_final_text("u").and_then(FinalText::text),
+            Some("Check the server and do not restart it.")
+        );
+
+        done["turn"]["transcript"] = json!("Restart the server.");
+        binding.observe(&done);
+        assert_eq!(
+            binding.user_final_text("u").map(FinalText::rejection),
+            Some(("conflict", None))
+        );
         assert_eq!(binding.origin("u", "user"), TurnOrigin::Revision(1));
 
         binding.observe(&frame("turn.created", "a2", "assistant", 6800, 7000));
         assert!(!binding.quiet());
         binding.observe(&frame("turn.done", "a2", "assistant", 6800, 12200));
         assert!(binding.quiet());
+    }
+
+    #[test]
+    fn a_short_assistant_reply_does_not_separate_neighboring_user_fragments() {
+        let mut binding = TurnBinding::new();
+        binding.observe(&frame("turn.done", "first", "user", 9200, 11600));
+        binding.observe(&frame("turn.done", "reply", "assistant", 11400, 12200));
+        assert!(!binding.uncertain_continuation("first"));
+
+        binding.observe(&frame("turn.created", "second", "user", 12000, 12200));
+        assert!(binding.uncertain_continuation("first"));
+        binding.observe(&frame("turn.done", "second", "user", 12000, 20200));
+        binding.observe(&frame("turn.created", "limits", "user", 20200, 20400));
+        binding.observe(&frame("turn.done", "limits", "user", 20200, 23800));
+        assert!(binding.uncertain_continuation("second"));
+        assert!(binding.uncertain_continuation("limits"));
+    }
+
+    #[test]
+    fn a_new_target_or_prepared_handoff_separates_neighboring_user_turns() {
+        let mut binding = TurnBinding::new();
+        binding.observe(&frame("turn.done", "sent", "user", 500, 1400));
+        binding.prepare_handoff("sent");
+        assert!(binding.confirm_switch(2, 3050, 3200));
+        binding.observe(&frame("turn.done", "before", "user", 1900, 3000));
+        binding.observe(&frame("turn.done", "after", "user", 3350, 4200));
+        assert!(!binding.uncertain_continuation("before"));
+        assert!(!binding.uncertain_continuation("after"));
+    }
+
+    #[test]
+    fn continuation_check_uses_the_neighboring_audio_gap() {
+        for (gap_ms, uncertain) in [(1499, true), (1501, false)] {
+            let mut binding = TurnBinding::new();
+            binding.observe(&frame("turn.done", "first", "user", 1000, 3000));
+            let next = 3000 + gap_ms;
+            binding.observe(&frame("turn.created", "next", "user", next, next + 200));
+            assert_eq!(binding.uncertain_continuation("first"), uncertain);
+        }
+    }
+
+    #[test]
+    fn completion_text_needs_a_user_id_range_and_whole_utf8_body() {
+        let mut binding = TurnBinding::new();
+        binding.observe(&frame("turn.done", "u", "user", 20, 40));
+        let mut missing_id = frame("turn.done", "", "user", 20, 40);
+        missing_id["turn"]["transcript"] = json!("A nearby sentence.");
+        binding.observe(&missing_id);
+        let mut assistant = frame("turn.done", "a", "assistant", 40, 50);
+        assistant["turn"]["transcript"] = json!("A reply.");
+        binding.observe(&assistant);
+        let mut oversized = frame("turn.done", "over", "user", 50, 60);
+        oversized["turn"]["transcript"] = json!("長".repeat(MAX_TRANSCRIPT_BYTES / 3 + 1));
+        binding.observe(&oversized);
+        let mut omitted = frame("turn.done", "omitted", "user", 55, 60);
+        omitted["turn"]["transcript_oversize"] = json!(true);
+        binding.observe(&omitted);
+        let mut missing_range = frame("turn.done", "no-range", "user", 60, 70);
+        missing_range["turn"]["start_ms"] = Value::Null;
+        missing_range["turn"]["transcript"] = json!("A sentence without timing.");
+        binding.observe(&missing_range);
+        for (id, evidence) in [
+            ("u", Some(("missing", None))),
+            ("a", None),
+            ("over", Some(("oversize", Some(32769)))),
+            ("omitted", Some(("oversize", None))),
+            ("no-range", None),
+        ] {
+            let final_text = binding.user_final_text(id);
+            assert_eq!(final_text.and_then(FinalText::text), None);
+            assert_eq!(final_text.map(FinalText::rejection), evidence);
+        }
     }
 
     #[test]

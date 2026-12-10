@@ -1635,12 +1635,26 @@
   transition: none;
 }
 
-:root[data-ui-style="lcd"]
-  [data-lcd-scope]
-  [data-lcd-key]:hover:not(:disabled, :where([data-resource-panel] .toolbar-icon-key)) {
-  border-color: var(--lcd-sel-bg);
-  background: var(--lcd-sel-bg);
-  color: var(--lcd-sel-fg);
+/* A key reverses under a real pointer. A touch screen leaves the hover state on whatever
+   lies under the last tap, so there a key reverses only while a finger presses it. */
+@media (hover: hover) {
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    [data-lcd-key]:hover:not(:disabled, :where([data-resource-panel] .toolbar-icon-key)) {
+    border-color: var(--lcd-sel-bg);
+    background: var(--lcd-sel-bg);
+    color: var(--lcd-sel-fg);
+  }
+}
+
+@media (hover: none) {
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    [data-lcd-key]:active:not(:disabled, :where([data-resource-panel] .toolbar-icon-key)) {
+    border-color: var(--lcd-sel-bg);
+    background: var(--lcd-sel-bg);
+    color: var(--lcd-sel-fg);
+  }
 }
 
 /* Open documents use the same quiet icon keys for window actions and document tools.
@@ -1767,18 +1781,23 @@
   cursor: pointer;
 }
 
-:root[data-ui-style="lcd"] .lcd-member:hover {
-  background: var(--lcd-sel-soft);
-}
+/* Hover shades only under a real pointer: a touch screen would keep the shade on the member
+   it just opened. */
+@media (hover: hover) {
+  :root[data-ui-style="lcd"] .lcd-member:hover {
+    background: var(--lcd-sel-soft);
+  }
 
-/* In the row a key is larger than its drawing, so the hover shade keeps to the 2rem box
-   (under a member's tile it stays hidden, as before; "+N" spans its own width). */
-:root[data-ui-style="lcd"] .lcd-member:not([data-listed]):hover {
-  background: linear-gradient(var(--lcd-sel-soft), var(--lcd-sel-soft)) center / 2rem 2rem no-repeat;
-}
+  /* In the row a key is larger than its drawing, so the hover shade keeps to the 2rem box
+     (under a member's tile it stays hidden, as before; "+N" with marks spans its own width). */
+  :root[data-ui-style="lcd"] .lcd-member:not([data-listed]):hover {
+    background: linear-gradient(var(--lcd-sel-soft), var(--lcd-sel-soft)) center / 2rem 2rem
+      no-repeat;
+  }
 
-:root[data-ui-style="lcd"] .lcd-member-more:hover {
-  background-size: 100% 2rem;
+  :root[data-ui-style="lcd"] .lcd-member-more[data-more-marks]:hover {
+    background-size: 100% 2rem;
+  }
 }
 
 /* A member key is 2.5rem with its 2rem tile in the middle, leaving room for the state
@@ -1791,10 +1810,12 @@
 
 /* The tile covers the key's hover background, so its thin line darkens instead;
    busy and attention keep their own lines. */
-:root[data-ui-style="lcd"]
-  .lcd-member:not([data-listed]):is([data-tone="idle"], [data-tone="stopped"]):hover
-  .lcd-tile {
-  border-color: var(--lcd-ink);
+@media (hover: hover) {
+  :root[data-ui-style="lcd"]
+    .lcd-member:not([data-listed]):is([data-tone="idle"], [data-tone="stopped"]):hover
+    .lcd-tile {
+    border-color: var(--lcd-ink);
+  }
 }
 
 :root[data-ui-style="lcd"] .lcd-member-tile {
@@ -1892,8 +1913,9 @@
   padding: 0 0.5ch;
 }
 
-/* "+N" can carry its Mail and queue marks, so its box spans the button's width. */
-:root[data-ui-style="lcd"] .lcd-member-more::before {
+/* With its Mail or queue marks, "+N" widens its box to the button's width; without them it
+   keeps the tile-sized box, so the gaps between boxes stay even. */
+:root[data-ui-style="lcd"] .lcd-member-more[data-more-marks]::before {
   left: 0;
   width: auto;
   right: 0;

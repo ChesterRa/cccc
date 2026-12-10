@@ -36,6 +36,7 @@ import { NotificationPrompt } from "../../features/pushNotifications/Notificatio
 import { useNotificationPromptOffer } from "../../features/pushNotifications/useNotificationPromptOffer";
 import { classNames } from "../../utils/classNames";
 import { buttonVariants } from "../../components/ui/button-variants";
+import { framedTouchTextKey } from "../../components/ui/toolbarKey";
 import { ChatComposer } from "./ChatComposer";
 import { ComposerFailedSends } from "./ComposerFailedSends";
 import { ChatFilterTabs } from "./ChatFilterTabs";
@@ -2096,7 +2097,9 @@ export function ChatTab({
                           // Centred on the member keys, measured from the bottom so the phone's
                           // ticker above the row cannot move it: the dock's py-1, the row's 0.375rem
                           // wrap gap, and half of what the 2.5rem key box adds to this 2rem key.
-                          "mb-3.5 h-8 [@media(pointer:coarse)]:mb-2.5 [@media(pointer:coarse)]:h-[max(2.5rem,44px)]",
+                          // Touch screens keep the 2rem frame, padded to 44px like the member tiles,
+                          // whose taller touch box puts their centre 2rem above the row's bottom.
+                          `mb-3.5 h-8 [@media(pointer:coarse)]:mb-4 ${framedTouchTextKey}`,
                         )}
                       >
                         {composerHidden ? (

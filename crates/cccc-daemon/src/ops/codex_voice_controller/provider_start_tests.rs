@@ -33,8 +33,16 @@ async fn new_voice_uses_the_subscription_call_and_existing_client_delegation() {
                 assert_eq!(headers["authorization"], "Bearer fixture-credential");
                 assert_eq!(headers["chatgpt-account-id"], "fixture-account");
                 assert_eq!(headers["openai-alpha"], "quicksilver=v2");
-                assert_eq!(body["sdp"], "fixture-offer\r\n");
-                assert_eq!(body["session"]["model"], "gpt-live-1-codex");
+                match body["sdp"].as_str() {
+                    Some("fixture-offer\r\n") => {
+                        assert_eq!(body["session"]["model"], "gpt-live-1-codex");
+                    }
+                    Some("formal-offer\r\n") => {
+                        assert_eq!(body["session"]["model"], "gpt-live-1.1-codex");
+                        assert_eq!(body["session"]["instructions"], "Formal handoff fixture");
+                    }
+                    _ => panic!("unexpected Voice offer"),
+                }
                 assert_eq!(body["session"]["audio"]["output"]["voice"], "himari");
                 assert_eq!(body["session"]["delegation"]["type"], "client");
                 (StatusCode::CREATED, "fixture-answer\r\n")
@@ -54,8 +62,15 @@ async fn new_voice_uses_the_subscription_call_and_existing_client_delegation() {
         application_context: None,
     };
     let answer = create_realtime_answer(&config, "fixture-offer\r\n").await;
+    let formal = create_realtime_answer_with_instructions(
+        &config,
+        "formal-offer\r\n",
+        Some("Formal handoff fixture"),
+    )
+    .await;
     server.abort();
     assert_eq!(answer.expect("new voice call"), "fixture-answer\r\n");
+    assert_eq!(formal.expect("formal voice call"), "fixture-answer\r\n");
 }
 
 #[tokio::test]

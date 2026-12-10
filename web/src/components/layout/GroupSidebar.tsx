@@ -28,6 +28,7 @@ import { useBrandingStore } from "../../stores";
 import { resolveThemeAwareLogoUrl } from "../../utils/branding";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
+import { framedTouchIconKey } from "../ui/toolbarKey";
 import {
   getSidebarReorderActivation,
   groupSidebarButtonClass,
@@ -437,13 +438,13 @@ export function GroupSidebar({
                 >
                   <ChevronLeftIcon size={16} />
                 </IconButton>
-                {/* Close button - mobile only */}
+                {/* Close button - mobile only, the same framed key as the Chet row's keys */}
                 <IconButton
                   ref={drawerCloseRef}
                   type="button"
                   variant="secondary"
-                  size="touch"
-                  className="text-[var(--color-text-primary)] md:hidden"
+                  size="sm"
+                  className={`text-[var(--color-text-primary)] md:hidden ${framedTouchIconKey}`}
                   onClick={onClose}
                   label={t("closeSidebar")}
                 >

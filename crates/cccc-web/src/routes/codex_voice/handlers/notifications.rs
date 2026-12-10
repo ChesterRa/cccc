@@ -89,22 +89,34 @@ pub(crate) async fn prepare_output(
                 &state.home,
                 &owner,
                 &lease,
-                |_, _| prepare_reserved_output(&state.home, &generation, &id),
+                |_, _| prepare_reserved_output(&state.home, &generation, &id, session.realtime()),
             )
             .map_err(|_| ApiError::forbidden("Voice call ownership was lost"))?
         })
         .await
         .map_err(|_| ApiError::bad("Voice output preparation failed"))?;
     }
-    prepare_reserved_output(&state.home, &generation, id)
+    prepare_reserved_output(&state.home, &generation, id, None)
 }
 
-fn prepare_reserved_output(home: &cccc_core::HomeLayout, generation: &str, id: &str) -> ApiResult {
+fn prepare_reserved_output(
+    home: &cccc_core::HomeLayout,
+    generation: &str,
+    id: &str,
+    realtime: Option<&crate::codex_voice::RealtimeTarget>,
+) -> ApiResult {
     let text = cccc_core::voice_notifications::prepare_output(home, id, generation)
         .map_err(|error| ApiError::bad(error.to_string()))?;
     let Some(text) = text else {
         return Ok(success(json!({"message":null})));
     };
+    // After letting Group text reach the provider channel, this call cannot
+    // supply a private Chet excerpt. Do not wait for the browser receipt.
+    if id.starts_with("group-message:")
+        && let Some(realtime) = realtime
+    {
+        realtime.note_group_context();
+    }
     Ok(success(
         json!({"message":{"type":"session.context.append","channel":"speakable","content":[{"type":"input_text","text":text}]}}),
     ))
@@ -157,16 +169,16 @@ mod tests {
             .id
             .clone();
         store::reserve_output(&home, &id, "call").expect("reserve output");
-        assert!(prepare_reserved_output(&home, "wrong-call", &id).is_err());
+        assert!(prepare_reserved_output(&home, "wrong-call", &id, None).is_err());
         assert!(
-            prepare_reserved_output(&home, "call", &id)
+            prepare_reserved_output(&home, "call", &id, None)
                 .expect("allowed")
                 .0["result"]["message"]
                 .is_object()
         );
         store::mark_viewed(&home, &[source]).expect("viewed before retry");
         assert!(
-            prepare_reserved_output(&home, "call", &id)
+            prepare_reserved_output(&home, "call", &id, None)
                 .expect("suppress")
                 .0["result"]["message"]
                 .is_null()
@@ -175,12 +187,12 @@ mod tests {
         preferences.suppress_viewed = false;
         store::save_preferences(&home, preferences).expect("policy changed");
         assert!(
-            prepare_reserved_output(&home, "call", &id)
+            prepare_reserved_output(&home, "call", &id, None)
                 .expect("retry lost response")
                 .0["result"]["message"]
                 .is_null()
         );
-        assert!(prepare_reserved_output(&home, "wrong-call", &id).is_err());
+        assert!(prepare_reserved_output(&home, "wrong-call", &id, None).is_err());
         let result = &store::snapshot(&home).expect("retained").results[0];
         assert!(result.output_suppressed);
         assert!(!result.output_submitted);

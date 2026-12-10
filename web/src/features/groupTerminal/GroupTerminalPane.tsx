@@ -9,6 +9,7 @@ import {
   type TerminalPageAction,
 } from "../../components/agentTerminal/useTerminalTitlePaging";
 import { Button } from "../../components/ui/button";
+import { framedTouchKeyGap } from "../../components/ui/toolbarKey";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { getGroupTerminalWebSocketUrl } from "../../services/api/groupTerminal";
 import { copyTextToClipboard } from "../../utils/copy";
@@ -357,7 +358,7 @@ export function GroupTerminalPane({
       >
         <span
           aria-hidden="true"
-          className={`lcd-tile flex shrink-0 items-center justify-center ${compact ? "h-7 w-7" : "h-9 w-9"}`}
+          className={`lcd-tile flex shrink-0 items-center justify-center ${compact ? "h-7 w-7 pointer-coarse:h-8 pointer-coarse:w-8" : "h-9 w-9"}`}
         >
           <TerminalIcon size={compact ? 15 : 18} />
         </span>
@@ -374,7 +375,7 @@ export function GroupTerminalPane({
         ) : null}
       </div>
       {navigation}
-      <div className="ml-auto flex min-w-0 shrink items-center gap-0.5">
+      <div className={`ml-auto flex min-w-0 shrink items-center gap-0.5 ${framedTouchKeyGap}`}>
         {running && generation ? (
           <GroupTerminalCollaborationControls
             groupId={groupId}

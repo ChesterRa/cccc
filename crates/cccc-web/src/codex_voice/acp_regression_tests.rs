@@ -80,7 +80,7 @@ async fn fixture_with_source(
     (temp, home, sessions, settings, env)
 }
 
-fn cold_fixture_with_source(
+pub(super) fn cold_fixture_with_source(
     source: &str,
 ) -> (
     tempfile::TempDir,

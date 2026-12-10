@@ -1,7 +1,7 @@
 use super::start_error::StartStage;
 use super::*;
 use anyhow::{Context, Result, anyhow, bail};
-use cccc_contracts::codex_voice::VoiceCallMode;
+use cccc_contracts::codex_voice::{VoiceCallMode, VoiceHandoffContext};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
@@ -224,10 +224,10 @@ impl CodexVoiceSessions {
         session: &Arc<ActiveSession>,
         revision: u64,
         request: &cccc_daemon::experimental_codex_voice::ProviderDelegation,
-        context: &cccc_contracts::codex_voice::VoiceHandoffContext,
+        context: &VoiceHandoffContext,
     ) -> std::result::Result<(uuid::Uuid, bool), RealtimeChetSubmitError> {
         use RealtimeChetSubmitError::{NotStarted, Unconfirmed};
-        use cccc_contracts::codex_voice::{VoiceProvider, relay::MAX_ACTION_BYTES};
+        use cccc_contracts::codex_voice::{VoiceProvider, relay::MAX_TRANSCRIPT_BYTES};
         use cccc_daemon::experimental_codex_voice::{ProviderDelegation, VoiceDelegationAdmission};
 
         let unavailable = |error| NotStarted {
@@ -240,7 +240,7 @@ impl CodexVoiceSessions {
         };
         if request.id.is_empty()
             || request.text.trim().is_empty()
-            || request.text.len() > MAX_ACTION_BYTES
+            || request.text.len() > MAX_TRANSCRIPT_BYTES
         {
             return Err(NotStarted {
                 reason: "relay_invalid_action",
@@ -336,6 +336,12 @@ impl CodexVoiceSessions {
             "item":{"id":local.id,"type":"delegation","target":"client",
                     "content":[{"type":"input_text","text":local.text}]},
         });
+        let empty_context = VoiceHandoffContext::default();
+        let context = if binding.allows_private_context() {
+            context
+        } else {
+            &empty_context
+        };
         let accepted = match call
             .route_provider_event(call_generation, &event, context)
             .await

@@ -347,11 +347,6 @@ pub fn advance_voice_target(
         require_target_revision(revision, expected_revision)?;
         let mut lease = lease.clone();
         lease["relay_target_revision"] = json!(next_revision);
-        // Pending corrections from the old target cannot admit new records after a switch.
-        lease
-            .as_object_mut()
-            .expect("valid lease")
-            .remove("relay_superseded");
         save(home, Some(&lease))
     })?
 }
@@ -364,42 +359,6 @@ fn require_target_revision(actual: u64, expected: u64) -> Result<(), LeaseError>
         ));
     }
     Ok(())
-}
-
-/// An explicit correction can replace an admission still waiting for the
-/// Group permit. If admission has already appended, the correction writer
-/// inspects that record under the same lease and Group permit.
-pub fn supersede_realtime_voice(
-    home: &HomeLayout,
-    owner_id: &str,
-    lease_id: &str,
-    target_revision: u64,
-    proposal_ids: &[String],
-    targets: &[String],
-) -> Result<(), LeaseError> {
-    with_realtime_voice_lease(home, owner_id, lease_id, |lease, revision| {
-        require_target_revision(revision, target_revision)?;
-        let mut lease = lease.clone();
-        let mut superseded = lease["relay_superseded"]
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
-        for proposal_id in proposal_ids {
-            let mut replaced = superseded
-                .get(proposal_id)
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            for id in targets {
-                if !replaced.iter().any(|member| member == id) {
-                    replaced.push(json!(id));
-                }
-            }
-            superseded.insert(proposal_id.clone(), Value::Array(replaced));
-        }
-        lease["relay_superseded"] = Value::Object(superseded);
-        save(home, Some(&lease))
-    })?
 }
 
 pub fn renew(

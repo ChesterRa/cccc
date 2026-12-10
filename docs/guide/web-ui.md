@@ -945,8 +945,8 @@ browser remembers the choice for the next call. If that member is no longer list
 is read again, the next call goes to Chet and a note under the entry says so. The start key in
 Chet's console always calls Chet.
 
-During a call, **▾** switches who the call talks to without hanging up, and so does saying "switch
-to" a member, naming the Group when names repeat. The entry shows **Switching to** the new name
+During a call, **▾** switches who the call talks to without hanging up. Only you choose the agent:
+the voice does not switch when you ask it to. The entry shows **Switching to** the new name
 until CCCC confirms the switch, then changes, and the call notes it. A switch waits up to 8 seconds
 for you and the voice to finish speaking; if no pause comes, the call keeps its agent and you can
 try again. If a switch that was sent cannot be confirmed within 5 seconds, the call ends and asks
@@ -954,16 +954,22 @@ you to start again, so an unconfirmed switch never decides where your requests g
 stop or a switch is settling, or while another tab holds the call, the list waits. Opening another
 Group does not affect the call.
 
-When you give a complete, explicit request, the voice writes it for its recipient in the language
-you spoke, unless you ask for another, and sends it at once; there is no confirmation step. A
-complete question that needs facts, tools or work goes to the agent too: to Chet as before, and to a
-member as your message in its Group, which the Group can see. "Tell" someone names a recipient for
-that one request; "switch to" changes who later requests go to. A member receives a request as your
-ordinary Group message, marked **Via voice relay**; a request for Chet goes to Chet, which works on
-it as your assistant. If a recipient or condition is unclear, the voice asks one short question
-first. CCCC checks which sentence each request came from: a sentence spoken across the moment of a
-switch is not handed off, and the call log asks you to say it again. Below the entry, the call lists
-what was handed to whom, who replied about what, and switches; a line with a message opens it in
+The voice is instructed to answer greetings, small talk and questions about the call itself. When
+you give a complete request, CCCC sends the transcript of that sentence, once you finish it, to the
+agent you chose. The agent's copy starts with a short note that it is your speech relayed by realtime
+voice, while the Group shows the transcript. The voice does not rewrite your words, and there is no
+confirmation step. A complete question that needs facts, tools or work goes to the agent too: to Chet
+as before, and to a member as your message in its Group, which the Group can see. Requests always go
+to the chosen agent: naming someone else in a sentence does not send it to them, so choose them with
+**▾** first. To change a request, say the new one. It is sent as another message. A member receives a
+request as your ordinary Group message, marked **Via voice relay**. A request for Chet goes to Chet,
+which works on it as your assistant. CCCC checks which sentence each request came from: a sentence
+spoken across the moment of a switch, or one whose full transcript CCCC cannot confirm, is not sent,
+and the call log asks you to say it again. If you go on speaking before a request is sent and CCCC
+cannot confirm that the rest belongs to it, nothing is sent and the call log asks you to say the
+whole request again. Test calls showed that the voice can still take a question about earlier
+results, or a request withdrawn mid-sentence, for a request and send it. Below the entry, the call
+lists what was handed to whom, who replied about what, and switches; a line with a message opens it in
 that message's own Group, and a request that was not sent says why. **Call transcript** folds out
 beneath them, so you can compare what you said with what was sent. Complete turns CCCC confirms were
 spoken with Chet also go to Chet's history; what you said to a member stays in this page. One voice

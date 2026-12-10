@@ -79,7 +79,6 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         "voice_relay_group" => Operation::new(Read, voice_relay::group),
         "voice_relay_targets" => Operation::new(Read, |home, _request| voice_relay::roster(home)),
         "voice_relay_record" => Operation::new(Write, voice_relay::record),
-        "voice_relay_replies" => Operation::new(Read, voice_relay::replies),
         _ => return None,
     })
 }

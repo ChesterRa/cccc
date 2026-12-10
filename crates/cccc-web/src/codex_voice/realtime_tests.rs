@@ -23,6 +23,14 @@ impl Fixture {
     async fn start(target: SelectedVoiceTarget) -> Self {
         let directory = tempfile::tempdir().expect("fixture home");
         let home = HomeLayout::from_path(directory.path()).expect("home");
+        Self::start_in(directory, home, target).await
+    }
+
+    async fn start_in(
+        directory: tempfile::TempDir,
+        home: HomeLayout,
+        target: SelectedVoiceTarget,
+    ) -> Self {
         home.initialize().expect("home layout");
         let tokens = AccessTokenStore::new(home.clone()).expect("access store");
         let owner = tokens
@@ -106,6 +114,24 @@ impl Fixture {
             .await
             .map(|(socket, _)| socket)
     }
+
+    async fn start_daemon(&self) -> (cccc_client::DaemonClient, JoinHandle<anyhow::Result<()>>) {
+        let daemon = tokio::spawn(cccc_daemon::run(self.home.clone()));
+        let client = cccc_client::DaemonClient::new(self.home.clone());
+        let ping = cccc_contracts::DaemonRequest {
+            v: 1,
+            op: "ping".into(),
+            args: Default::default(),
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !client.call(&ping).await.is_ok_and(|response| response.ok) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("isolated daemon ready");
+        (client, daemon)
+    }
 }
 
 impl Drop for Fixture {
@@ -149,6 +175,12 @@ fn provider_action(id: &str, turn: Option<&str>) -> Value {
                 "content":[{"type":"input_text","text":json!({
                     "action":"submit", "messages":[{"to":[{"name":"Chet"}],"text":"Check this."}],
                 }).to_string()}]},
+    }})
+}
+
+fn final_turn(id: &str, start_ms: u64, end_ms: u64, transcript: &str) -> Value {
+    json!({"type":"provider_turn","event":"turn.done","turn":{
+        "id":id,"role":"user","start_ms":start_ms,"end_ms":end_ms,"transcript":transcript,
     }})
 }
 
@@ -243,9 +275,7 @@ async fn formal_socket_rejects_an_action_spanning_an_acknowledged_switch() {
     assert_eq!(changed["call"]["target"]["name"], "Chet");
     send(
         &mut socket,
-        json!({"type":"provider_turn","event":"turn.done","turn":{
-            "id":"user-1","role":"user","start_ms":900,"end_ms":1200,
-        }}),
+        final_turn("user-1", 900, 1200, "Check the logs."),
     )
     .await;
     let receipt = next_event(&mut socket, "relay_outcome").await;
@@ -256,24 +286,348 @@ async fn formal_socket_rejects_an_action_spanning_an_acknowledged_switch() {
     send(&mut socket, json!({"type":"stop"})).await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
-async fn formal_notification_preflight_uses_the_owner_and_exact_viewed_result() {
-    use cccc_core::chet_history::{Outcome, Store, TextRequest};
+async fn formal_socket_records_and_delivers_only_to_the_selected_member() {
+    use super::acp_regression_tests::isolated_child;
+    use cccc_contracts::{Actor, ActorRuntime, DaemonRequest, GroupState};
+    use cccc_core::{GroupStore, actors, group_scope, ledger, scope};
+
+    if isolated_child(
+        "codex_voice::realtime_tests::formal_socket_records_and_delivers_only_to_the_selected_member",
+    ) {
+        return;
+    }
     let fixture = Fixture::start(chet()).await;
-    let daemon = tokio::spawn(cccc_daemon::run(fixture.home.clone()));
-    let client = cccc_client::DaemonClient::new(fixture.home.clone());
-    let ping = cccc_contracts::DaemonRequest {
+    let (client, daemon) = fixture.start_daemon().await;
+    let workspace = fixture._directory.path().join("members");
+    std::fs::create_dir(&workspace).expect("member workspace");
+    let store = GroupStore::new(fixture.home.clone()).expect("group store");
+    let created = store.create("Voice relay fixture", "").expect("group");
+    let mut group = group_scope::attach(
+        &store,
+        &created.group_id,
+        scope::detect(&workspace).expect("scope"),
+    )
+    .expect("scope attached");
+    let selected = workspace.join("selected.txt");
+    let other = workspace.join("other.txt");
+    const CAPTURE: &str = "import sys\nwith open(sys.argv[1], 'a', buffering=1) as output:\n print('ready', file=output)\n for line in sys.stdin: output.write(line)\n";
+    for (id, path) in [("selected", &selected), ("other", &other)] {
+        let mut actor = Actor::new(id);
+        actor.title = "Same name".into();
+        actor.runtime = ActorRuntime::Custom;
+        actor.command = vec![
+            "python3".into(),
+            "-I".into(),
+            "-B".into(),
+            "-c".into(),
+            CAPTURE.into(),
+            path.display().to_string(),
+        ];
+        actors::add(&mut group, actor).expect("fixture actor");
+    }
+    group.state = GroupState::Active;
+    group.running = true;
+    store.save(&group).expect("active group");
+    let actor_request = |op: &str, id| DaemonRequest {
         v: 1,
-        op: "ping".into(),
-        args: Default::default(),
+        op: op.into(),
+        args: json!({"by":"user","group_id":group.group_id,"actor_id":id})
+            .as_object()
+            .expect("actor arguments")
+            .clone(),
     };
+    for id in ["selected", "other"] {
+        let response = client
+            .call(&actor_request("actor_start", id))
+            .await
+            .expect("actor start");
+        assert!(response.ok, "actor start: {:?}", response.error);
+    }
     tokio::time::timeout(Duration::from_secs(5), async {
-        while !client.call(&ping).await.is_ok_and(|response| response.ok) {
+        while !selected.is_file() || !other.is_file() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
-    .expect("isolated daemon ready");
+    .expect("fixture readers started");
+
+    let mut socket = fixture.connect(&fixture.owner).await.expect("owner");
+    next_event(&mut socket, "ready").await;
+    send(&mut socket, json!({"type":"media_ready"})).await;
+    next_event(&mut socket, "preferences_changed").await;
+    send(
+        &mut socket,
+        provider_action("old-request", Some("old-turn")),
+    )
+    .await;
+    send(
+        &mut socket,
+        json!({"type":"switch_target","request_id":"pick-member","target":{
+            "kind":"member","group_id":group.group_id,"actor_id":"selected",
+        }}),
+    )
+    .await;
+    next_event(&mut socket, "target_switching").await;
+    loop {
+        if next_event(&mut socket, "provider_command").await["switch_request_id"] == "pick-member" {
+            break;
+        }
+    }
+    send(&mut socket, json!({"type":"provider_receipt","pending":0,"context_ack":{
+        "type":"session.context.appended","start_ms":1000,"end_ms":1100,"switch_request_id":"pick-member",
+    }})).await;
+    let changed = next_event(&mut socket, "target_changed").await;
+    assert_eq!(changed["call"]["target"]["actor_id"], "selected");
+    send(
+        &mut socket,
+        final_turn("old-turn", 100, 900, "This belonged to Chet."),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut socket, "relay_outcome").await["reason"],
+        "previous_target_superseded"
+    );
+
+    let transcript = "Read the build log. Do not modify any files.";
+    let mut request = provider_action("member-request", Some("member-turn"));
+    request["context"] =
+        json!({"messages":[{"role":"assistant","text":"Private context sentinel"}]});
+    send(&mut socket, request).await;
+    send(
+        &mut socket,
+        provider_action("duplicate-member-request", Some("member-turn")),
+    )
+    .await;
+    send(
+        &mut socket,
+        final_turn("member-turn", 3100, 5200, transcript),
+    )
+    .await;
+    let receipt = next_event(&mut socket, "relay_outcome").await;
+    assert_eq!(receipt["recipients"][0]["state"], "recorded");
+    assert_eq!(receipt["recipients"][0]["asked"], transcript);
+    assert_eq!(receipt["recipients"][0]["group_id"], group.group_id);
+    let path = store.ledger_path(&group.group_id).expect("group ledger");
+    let messages: Vec<_> = ledger::read_all(&path)
+        .expect("ledger")
+        .into_iter()
+        .filter(|event| event.kind == "chat.message")
+        .collect();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].data["to"], json!(["selected"]));
+    assert_eq!(messages[0].data["origin"], "voice_relay");
+    assert_eq!(messages[0].data["text"], transcript);
+    assert_eq!(receipt["recipients"][0]["event_id"], messages[0].id);
+
+    let captured = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let text = std::fs::read_to_string(&selected).expect("selected receiver");
+            if text.contains(transcript) {
+                break text;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("selected member actually received the transcript");
+    assert!(captured.contains("User speech relayed by CCCC realtime voice."));
+    assert!(!captured.contains("Private context sentinel"));
+    assert!(!captured.contains("This belonged to Chet."));
+    assert!(!captured.contains("Check this."));
+    assert!(
+        !std::fs::read_to_string(&other)
+            .expect("other receiver")
+            .contains(transcript)
+    );
+
+    send(&mut socket, json!({"type":"stop"})).await;
+    for id in ["selected", "other"] {
+        let response = client
+            .call(&actor_request("actor_stop", id))
+            .await
+            .expect("actor stop");
+        assert!(response.ok, "actor stop: {:?}", response.error);
+    }
+    daemon.abort();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn formal_chet_relays_the_verified_turn_and_only_private_context() {
+    use super::acp_regression_tests::{cold_fixture_with_source, isolated_child};
+    use cccc_contracts::voice_notifications::NotificationScope;
+    use cccc_contracts::{Actor, Event, codex_voice::relay::with_source_note};
+    use cccc_core::{GroupStore, ledger};
+
+    if isolated_child(
+        "codex_voice::realtime_tests::formal_chet_relays_the_verified_turn_and_only_private_context",
+    ) {
+        return;
+    }
+    let (directory, home, _, _, _) = cold_fixture_with_source(include_str!(
+        "../../../cccc-daemon/src/ops/codex_voice_analyst/tests/native_acp_fixture.py"
+    ));
+    let fixture = Fixture::start_in(directory, home, chet()).await;
+    let mut socket = fixture.connect(&fixture.owner).await.expect("owner");
+    next_event(&mut socket, "ready").await;
+    send(&mut socket, json!({"type":"media_ready"})).await;
+    next_event(&mut socket, "preferences_changed").await;
+
+    send(&mut socket, provider_action("first-fragment", Some("u1"))).await;
+    send(
+        &mut socket,
+        final_turn("u1", 9200, 11600, "The build stopped again."),
+    )
+    .await;
+    send(
+        &mut socket,
+        json!({"type":"provider_turn","event":"turn.done","turn":{
+            "id":"a1","role":"assistant","start_ms":11400,"end_ms":12200,
+        }}),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(603)).await;
+    send(
+        &mut socket,
+        json!({"type":"provider_turn","event":"turn.created","turn":{
+            "id":"u2","role":"user","start_ms":12000,"end_ms":12200,
+        }}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut socket, "relay_outcome").await["reason"],
+        "turn_text_unavailable"
+    );
+    send(&mut socket, provider_action("second-fragment", Some("u2"))).await;
+    send(
+        &mut socket,
+        final_turn("u2", 12000, 20200, "Read only. Do not change files."),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut socket, "relay_outcome").await["reason"],
+        "turn_text_unavailable"
+    );
+
+    let first = "Check yesterday's log. Do not restart the service.";
+    let private = "Earlier private context";
+    let mut request = provider_action("private-request", Some("private-turn"));
+    request["context"] = json!({"messages":[{"role":"user","text":private}]});
+    send(&mut socket, request).await;
+    send(
+        &mut socket,
+        provider_action("duplicate-request", Some("private-turn")),
+    )
+    .await;
+    send(&mut socket, final_turn("private-turn", 24000, 28200, first)).await;
+    let accepted = next_event(&mut socket, "relay_outcome").await;
+    assert_eq!(accepted["recipients"][0]["state"], "accepted");
+    assert_eq!(accepted["recipients"][0]["asked"], first);
+
+    let groups = GroupStore::new(fixture.home.clone()).expect("group store");
+    let mut group = groups.create("Voice reporting fixture", "").expect("group");
+    group.actors.push(Actor::new("reporter"));
+    groups.save(&group).expect("group actor");
+    let mut prefs = voice_notifications::preferences(&fixture.home).expect("preferences");
+    prefs
+        .groups
+        .insert(group.group_id.clone(), NotificationScope::AllChat);
+    voice_notifications::save_preferences(&fixture.home, prefs).expect("enable reports");
+    let mut report = Event::new("chat.message", &group.group_id);
+    report.by = "reporter".into();
+    report.data = json!({"to":["user"],"message_mode":"send","text":"This is Group context."})
+        .as_object()
+        .expect("report")
+        .clone();
+    ledger::append(
+        &groups.ledger_path(&group.group_id).expect("ledger"),
+        &report,
+    )
+    .expect("Group report");
+    let result_id = loop {
+        let command = next_event(&mut socket, "provider_command").await;
+        if let Some(id) = command["result_id"]
+            .as_str()
+            .filter(|id| id.starts_with("group-message:"))
+        {
+            break id.to_owned();
+        }
+    };
+    let prepared = reqwest::Client::new()
+        .post(format!(
+            "http://{}/api/v1/codex_voice/calls/{}/notification-output",
+            fixture.address, fixture.generation
+        ))
+        .bearer_auth(&fixture.owner)
+        .json(&json!({"result_id":result_id}))
+        .send()
+        .await
+        .expect("prepare Group notification")
+        .error_for_status()
+        .expect("prepared")
+        .json::<Value>()
+        .await
+        .expect("Group context command");
+    assert!(prepared.to_string().contains("This is Group context."));
+
+    // The browser has not acknowledged output submission. The host already
+    // made Group text available for injection into the conversation.
+    let second = "Check whether the tests passed. Keep the files as they are.";
+    let mut request = provider_action("mixed-request", Some("mixed-turn"));
+    request["context"] = json!({"messages":[{"role":"assistant","text":"This is Group context."}]});
+    send(&mut socket, request).await;
+    send(&mut socket, final_turn("mixed-turn", 35000, 38800, second)).await;
+    let accepted = next_event(&mut socket, "relay_outcome").await;
+    assert_eq!(accepted["recipients"][0]["state"], "accepted");
+    assert_eq!(accepted["recipients"][0]["asked"], second);
+
+    let requests = cccc_core::codex_voice_settings::workdir(&fixture.home)
+        .expect("fixture workdir")
+        .join("fixture_requests.jsonl");
+    let prompts = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let prompts: Vec<_> = std::fs::read_to_string(&requests)
+                .expect("fixture requests")
+                .lines()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter(|frame| frame["method"] == "session/prompt")
+                .map(|frame| {
+                    frame["params"]["prompt"][0]["text"]
+                        .as_str()
+                        .expect("prompt")
+                        .to_owned()
+                })
+                .collect();
+            if prompts.len() >= 2 {
+                break prompts;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("both admitted requests reached Chet");
+    assert_eq!(prompts.len(), 2);
+    // The ACP host also sends its existing instructions on the first request.
+    let excerpt = prompts[0]
+        .split_once(&format!(
+            "\n\n{}\n\n<voice_conversation_context>\n",
+            with_source_note(first)
+        ))
+        .and_then(|(_, excerpt)| excerpt.strip_suffix("\n</voice_conversation_context>"))
+        .expect("source note and current transcript before the excerpt");
+    let excerpt: Value = serde_json::from_str(excerpt).expect("bounded context JSON");
+    assert_eq!(excerpt["messages"][0]["text"], private);
+    assert_eq!(prompts[1], with_source_note(second));
+    send(&mut socket, json!({"type":"stop"})).await;
+}
+
+#[tokio::test]
+async fn formal_notification_preflight_uses_the_owner_and_exact_viewed_result() {
+    use cccc_core::chet_history::{Outcome, Store, TextRequest};
+    let fixture = Fixture::start(chet()).await;
+    let (_, daemon) = fixture.start_daemon().await;
     let mut socket = fixture
         .connect(&fixture.owner)
         .await

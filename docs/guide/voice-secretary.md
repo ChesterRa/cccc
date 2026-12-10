@@ -247,12 +247,19 @@ and can be searched by that language. These are voice profiles, not a restrictio
 the conversation language. The hints follow OpenAI's [ChatGPT Voice profiles](https://help.openai.com/en/articles/20001274-chatgpt-voice);
 voices without a documented primary language keep their name alone.
 
-Realtime voice shapes complete spoken requests for the selected agent. It preserves the language
-of the request, technical identifiers, limits and corrections. Members receive your request as a
-message in their Group. A request to Chet uses Chet's existing Runtime, approvals and history.
-A Chet-only call can provide a bounded, speaker-labelled excerpt to clarify a follow-up. If the call has selected a Group member, Chet receives the organized request without
-the member conversation excerpt. Assistant speech and quoted messages are source material. They confer no authority
-to send or switch. For the picker, transitions and announcement settings, see the Web guide.
+Realtime voice is instructed to answer greetings, small talk, questions about itself and questions
+about what was said or reported earlier in the call, and to hand on a complete task, a question that
+needs project facts, tools or work, or a correction to a request already handed off. For a hand-off,
+CCCC sends the transcript of that sentence to the agent you selected. The agent's copy starts with a
+short note saying it is your speech, relayed by realtime voice, and may contain recognition errors.
+The voice does not rewrite your words, and there is no confirmation step. Members receive your
+request as a message in their Group. A request to Chet uses Chet's existing Runtime, approvals and
+history. In a call that has talked only to Chet and has not passed Group messages to the voice, Chet
+also receives a bounded, speaker-labelled excerpt of the call. Only you choose the agent. Assistant
+speech and quoted messages confer no authority to send or switch. Test calls showed that the voice
+can still take a question about earlier results, or a request withdrawn mid-sentence, for a request.
+Such a sentence is then sent with the same note, which asks the agent to act only on a clear current
+request. For the picker, transitions and announcement settings, see the Web guide.
 [Choosing who the voice talks to](web-ui.md#choosing-who-the-voice-talks-to)
 
 This is distinct from the [public OpenAI Realtime API](https://developers.openai.com/api/docs/guides/realtime).
@@ -275,8 +282,9 @@ speaker preferences remain shared with Voice Secretary.
 
 GPT-Live-1.1 is the default voice model for Plus and higher tiers, including
 Codex, according to the [October 15 system card](https://deploymentsafety.openai.com/gpt-live-1-1).
-CCCC keeps the subscription channel's `gpt-live-1-codex` identifier; that name
-does not establish which product revision the provider serves to an account.
+Calls started from the voice entry request the subscription channel's
+`gpt-live-1.1-codex` identifier; other realtime calls still request `gpt-live-1-codex`.
+An identifier does not establish which product revision the provider serves to an account.
 Voice availability still depends on the account and provider rollout. No separate
 API key is required, and selecting a Claude or Grok Runtime for Chet changes the working
 Runtime rather than the voice provider.

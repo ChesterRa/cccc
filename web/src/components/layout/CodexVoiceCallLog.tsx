@@ -156,8 +156,11 @@ export function CodexVoiceCallLog({
     <div className="min-w-0" data-voice-call-log>
       {shown.map((line) => {
         const className = classNames(
-          "mt-0.5 block w-full truncate text-left text-xs",
-          line.warn ? "text-amber-700 dark:text-amber-300" : "text-[var(--color-text-secondary)]",
+          "mt-0.5 block w-full text-left text-xs",
+          // Why a request was not sent is read in full: a phone has no hover title.
+          line.warn
+            ? "whitespace-normal break-words text-amber-700 dark:text-amber-300"
+            : "truncate text-[var(--color-text-secondary)]",
         );
         const message = line.message;
         return message && onOpenMessage ? (

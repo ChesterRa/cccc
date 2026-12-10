@@ -1,5 +1,6 @@
-use super::targets::{self, ResolveProblem};
-use super::turn_binding::{TurnBinding, TurnOrigin};
+use super::delegation_diagnostics;
+use super::targets;
+use super::turn_binding::{FinalText, TurnBinding, TurnOrigin};
 use super::voice_relay::{Invocation, RelayWork, checked_text};
 use super::voice_socket::{send_error, send_json};
 use crate::AppState;
@@ -9,39 +10,41 @@ use crate::codex_voice::{
 use axum::extract::ws::WebSocket;
 use cccc_contracts::codex_voice::VoiceHandoffContext;
 use cccc_contracts::codex_voice::relay::{
-    MAX_RECIPIENTS, VoiceRelayAction, VoiceRelayMessage, VoiceRelayReceipt, VoiceRelayState,
-    VoiceRelayTarget, VoiceTarget, VoiceTargetView,
+    VoiceRelayGroup, VoiceRelayMember, VoiceRelayTarget, VoiceTarget, VoiceTargetView,
 };
 use cccc_core::chet_history::{Record, Store, TranscriptRole};
 use cccc_core::{voice_notifications, voice_recording_lease};
-use cccc_daemon::experimental_codex_voice::{
-    ProviderDelegation, parse_provider_delegation, realtime_notice_commands,
-};
+use cccc_daemon::experimental_codex_voice::{ProviderDelegation, realtime_notice_commands};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const WAIT_TO_SEND: Duration = Duration::from_secs(8);
 const WAIT_TO_CONFIRM: Duration = Duration::from_secs(5);
 const WAIT_FOR_TURN: Duration = Duration::from_secs(5);
+// Allow some transport skew in addition to the 1.5-second audio gap.
+const WAIT_FOR_CONTINUATION: Duration = Duration::from_secs(2);
 const MAX_PENDING: usize = 8;
-const MAX_ACTIONS: usize = 4096;
+const MAX_DELEGATIONS: usize = 4096;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 type SocketResult = Result<(), &'static str>;
+
+fn waiting_for_continuation(finished_at: Instant, now: Instant) -> bool {
+    now < finished_at + WAIT_FOR_CONTINUATION
+}
 
 pub(super) struct Realtime {
     turns: TurnBinding,
     chet_revisions: HashSet<u64>,
     shown_crossings: HashSet<u64>,
-    seen_actions: HashSet<String>,
-    admitted_turns: HashSet<String>,
+    seen_delegations: HashSet<String>,
+    delegated_turns: HashSet<String>,
     proposals: VecDeque<Proposal>,
     switching: Option<Switch>,
     ready: bool,
-    has_group_context: bool,
     context_end: u64,
     context_pending: u64,
     next_report_scan: Instant,
@@ -56,7 +59,6 @@ pub(super) struct Realtime {
 struct Proposal {
     id: String,
     turn_id: String,
-    action: VoiceRelayAction,
     context: VoiceHandoffContext,
     until: Instant,
 }
@@ -66,33 +68,81 @@ struct Switch {
     target: SelectedVoiceTarget,
     command: Value,
     phase: SwitchPhase,
-    task: Option<Submission>,
 }
 
+#[derive(Clone, Copy)]
 enum SwitchPhase {
     Waiting(Instant),
-    Sent(Instant),
+    Sent {
+        send_by: Instant,
+        confirm_by: Instant,
+    },
 }
 
-struct Submission {
-    id: String,
-    messages: Vec<VoiceRelayMessage>,
-    context: VoiceHandoffContext,
+#[derive(Debug, PartialEq, Eq)]
+enum SwitchPoll {
+    Keep,
+    Dispatch(Instant),
+    RejectBusy,
+    EndUnconfirmed,
+}
+
+impl SwitchPhase {
+    fn poll(self, now: Instant, may_dispatch: impl FnOnce() -> bool) -> SwitchPoll {
+        match self {
+            Self::Waiting(send_by) if now >= send_by => SwitchPoll::RejectBusy,
+            Self::Waiting(send_by) if may_dispatch() => SwitchPoll::Dispatch(send_by),
+            Self::Sent { confirm_by, .. } if now >= confirm_by => SwitchPoll::EndUnconfirmed,
+            _ => SwitchPoll::Keep,
+        }
+    }
+
+    fn dispatched(send_by: Instant, sent_at: Instant) -> Self {
+        Self::Sent {
+            send_by,
+            confirm_by: sent_at + WAIT_TO_CONFIRM,
+        }
+    }
+
+    fn confirmation_deadline(self, now: Instant) -> Option<Instant> {
+        match self {
+            Self::Sent { confirm_by, .. } if now < confirm_by => Some(confirm_by),
+            _ => None,
+        }
+    }
+
+    fn note_unsent(&mut self, now: Instant, pending: Option<u64>) -> bool {
+        let Self::Sent {
+            send_by,
+            confirm_by,
+        } = *self
+        else {
+            return false;
+        };
+        if now >= confirm_by {
+            return false;
+        }
+        // The browser proved this dispatch never reached the provider. A context backlog can
+        // drain within the original wait. With nothing to wait for, the next poll rejects it.
+        *self = Self::Waiting(if pending.is_some_and(|count| count > 0) {
+            send_by
+        } else {
+            now
+        });
+        true
+    }
 }
 
 pub(super) struct ChetSubmission {
     previous: Option<String>,
     request: ProviderDelegation,
-    corrects: Option<usize>,
     result: Result<(uuid::Uuid, bool), RealtimeChetSubmitError>,
 }
 
 struct ChetTask {
     input: uuid::Uuid,
-    id: String,
     asked: String,
-    correction: bool,
-    reply: Option<(uuid::Uuid, String)>,
+    replied: bool,
 }
 
 impl Realtime {
@@ -105,12 +155,11 @@ impl Realtime {
                 HashSet::new()
             },
             shown_crossings: HashSet::new(),
-            seen_actions: HashSet::new(),
-            admitted_turns: HashSet::new(),
+            seen_delegations: HashSet::new(),
+            delegated_turns: HashSet::new(),
             proposals: VecDeque::new(),
             switching: None,
             ready: false,
-            has_group_context: matches!(&target.identity, VoiceTarget::Member { .. }),
             context_end: 0,
             context_pending: 0,
             next_report_scan: Instant::now(),
@@ -127,16 +176,26 @@ impl Realtime {
         self.ready && self.switching.is_none() && self.turns.quiet()
     }
 
-    pub(super) fn notification_submitted(&mut self, id: &str) {
-        self.has_group_context |= id.starts_with("group-message:");
-    }
-
-    pub(super) fn can_save_transcript(&self, id: &str, role: &TranscriptRole) -> bool {
+    pub(super) fn can_save_transcript(
+        &self,
+        id: &str,
+        role: &TranscriptRole,
+        text: &str,
+        complete: bool,
+    ) -> bool {
         if !self.ready || self.switch_sent() {
             return false;
         }
         let role = match role {
-            TranscriptRole::User => "user",
+            TranscriptRole::User => {
+                // A history frame can inherit a turn ID in the browser. The
+                // user text must also match that provider turn's own final.
+                let final_text = self.turns.user_final_text(id).and_then(FinalText::text);
+                if !complete || final_text.map(str::trim) != Some(text) {
+                    return false;
+                }
+                "user"
+            }
             TranscriptRole::Assistant => "assistant",
         };
         matches!(self.turns.origin(id, role), TurnOrigin::Revision(revision)
@@ -175,7 +234,7 @@ impl Realtime {
                 let target = serde_json::from_value::<VoiceTarget>(message["target"].clone());
                 match target {
                     Ok(target) => match targets::by_id(conn.state, &target).await {
-                        Ok(target) => self.switch(conn, id, target, None).await?,
+                        Ok(target) => self.switch(conn, id, target).await?,
                         Err(problem) => conn.reject_switch(&id, problem.reason).await?,
                     },
                     Err(_) => conn.reject_switch(&id, "target_unknown").await?,
@@ -189,7 +248,7 @@ impl Realtime {
 
     pub(super) async fn poll(&mut self, conn: &mut Connection<'_>) -> SocketResult {
         self.poll_switch(conn).await?;
-        if self.ready && !self.switch_sent() {
+        if self.ready {
             self.admit_ready(conn).await?;
         }
         for revision in self.turns.crossings() {
@@ -258,7 +317,7 @@ impl Realtime {
     }
 
     async fn chet_replies(&mut self, conn: &mut Connection<'_>) -> SocketResult {
-        if self.chet_tasks.iter().all(|task| task.reply.is_some()) {
+        if self.chet_tasks.iter().all(|task| task.replied) {
             return Ok(());
         }
         let history = Store::new(conn.state.home.root());
@@ -282,8 +341,8 @@ impl Realtime {
                 if !input_ids.contains(&task.input) {
                     continue;
                 }
-                task.reply = Some((id, format_chet_reply(&outcome)));
-                topic = Some(task.asked.chars().take(160).collect::<String>());
+                task.replied = true;
+                topic = Some(task.asked.clone());
             }
             if let Some(topic) = topic
                 && seen_turns.insert((outcome.generation, outcome.turn_id))
@@ -299,260 +358,182 @@ impl Realtime {
 
     async fn receive(&mut self, conn: &mut Connection<'_>, message: &Value) -> SocketResult {
         let event = &message["event"];
-        let delegation = match parse_provider_delegation(event) {
-            Ok(Some(delegation)) => delegation,
-            Ok(None) => return Ok(()),
-            Err(_) => return conn.reject_action("relay_invalid_action", None, &[]).await,
-        };
-        if self.seen_actions.contains(&delegation.id) {
+        if event["type"] != "delegation.created" {
             return Ok(());
         }
-        if self.seen_actions.len() >= MAX_ACTIONS {
-            return conn.reject_action("relay_busy", None, &[]).await;
+        let item = &event["item"];
+        if item.is_object() && (item["type"] != "delegation" || item["target"] != "client") {
+            return Ok(());
         }
-        self.seen_actions.insert(delegation.id.clone());
-        let Some(turn_id) = valid_identifier(&event["item"]["user_bidi_turn_id"]) else {
-            return conn
-                .reject_action("turn_origin_unconfirmed", None, &[])
-                .await;
+        let Some(id) = valid_identifier(&item["id"]) else {
+            delegation_diagnostics::invalid_envelope(conn.session.call().generation(), event);
+            return conn.reject_action("relay_invalid_action", None).await;
         };
-        let Ok(action) = serde_json::from_str::<VoiceRelayAction>(&delegation.text) else {
-            return conn.reject_action("relay_invalid_action", None, &[]).await;
+        if self.seen_delegations.contains(id) {
+            return Ok(());
+        }
+        if self.seen_delegations.len() >= MAX_DELEGATIONS {
+            return conn.reject_action("relay_busy", None).await;
+        }
+        self.seen_delegations.insert(id.to_owned());
+        let Some(turn_id) = valid_identifier(&item["user_bidi_turn_id"]) else {
+            return conn.reject_action("turn_origin_unconfirmed", None).await;
         };
-        let context = message
-            .get("context")
-            .cloned()
-            .map(serde_json::from_value)
-            .transpose();
-        let Ok(context) = context else {
-            return conn.reject_action("relay_invalid_action", None, &[]).await;
-        };
+        if self.delegated_turns.contains(turn_id) {
+            return Ok(());
+        }
         if !self.ready || self.proposals.len() >= MAX_PENDING {
-            return conn.reject_action("relay_busy", None, &[]).await;
+            return conn.reject_action("relay_busy", None).await;
         }
-        if !self.admitted_turns.insert(turn_id.to_owned()) {
-            return conn
-                .reject_action("relay_one_proposal_per_turn", None, &[])
-                .await;
-        }
+        let context = if conn
+            .session
+            .realtime()
+            .is_some_and(|binding| binding.allows_private_context())
+            && let Some(context) = message.get("context")
+        {
+            match serde_json::from_value(context.clone()) {
+                Ok(context) => context,
+                Err(_) => {
+                    delegation_diagnostics::invalid_content(
+                        conn.session.call().generation(),
+                        "private_context",
+                        "invalid",
+                        None,
+                    );
+                    return conn.reject_action("relay_invalid_action", None).await;
+                }
+            }
+        } else {
+            VoiceHandoffContext::default()
+        };
+        self.delegated_turns.insert(turn_id.to_owned());
         self.proposals.push_back(Proposal {
-            id: delegation.id,
-            turn_id: turn_id.into(),
-            action,
-            context: context.unwrap_or_default(),
+            id: id.to_owned(),
+            turn_id: turn_id.to_owned(),
+            context,
             until: Instant::now() + WAIT_FOR_TURN,
         });
         Ok(())
     }
 
     async fn admit_ready(&mut self, conn: &mut Connection<'_>) -> SocketResult {
-        let now = Instant::now();
+        let switch_sent = self.switch_sent();
         for _ in 0..self.proposals.len() {
             let proposal = self.proposals.pop_front().expect("queued proposal");
+            let now = Instant::now();
+            let finished_at = self.turns.user_finished_at(&proposal.turn_id);
+            if now >= proposal.until
+                && (switch_sent || finished_at.is_none_or(|finished| finished > proposal.until))
+            {
+                conn.reject_action("turn_origin_unconfirmed", None).await?;
+                continue;
+            }
+            if switch_sent {
+                self.proposals.push_back(proposal);
+                continue;
+            }
             let origin = self.turns.origin(&proposal.turn_id, "user");
+            let (current, revision) = conn.target();
             match origin {
-                TurnOrigin::Pending if proposal.until > now => self.proposals.push_back(proposal),
-                TurnOrigin::Pending | TurnOrigin::Unknown => {
-                    conn.reject_action("turn_origin_unconfirmed", None, &[])
+                TurnOrigin::Pending => self.proposals.push_back(proposal),
+                TurnOrigin::Unknown => {
+                    conn.reject_action("turn_origin_unconfirmed", None).await?;
+                }
+                TurnOrigin::Crossing(crossed) => {
+                    conn.reject_action("turn_spans_switch", Some(crossed))
                         .await?;
                 }
-                TurnOrigin::Crossing(revision) => {
-                    conn.reject_action("turn_spans_switch", Some(revision), &[])
+                TurnOrigin::Revision(origin_revision) if origin_revision != revision => {
+                    conn.reject_action("previous_target_superseded", None)
                         .await?;
                 }
-                TurnOrigin::Revision(revision) => {
-                    if revision != conn.target().1 {
-                        conn.reject_action("previous_target_superseded", None, &[])
-                            .await?;
-                    } else {
-                        self.apply_action(conn, proposal).await?;
+                TurnOrigin::Revision(_) => {
+                    let final_text = self.turns.user_final_text(&proposal.turn_id);
+                    let Some(text) = final_text.and_then(FinalText::text).and_then(checked_text)
+                    else {
+                        let (evidence, bytes) =
+                            final_text.map_or(("missing", None), FinalText::rejection);
+                        delegation_diagnostics::invalid_content(
+                            conn.session.call().generation(),
+                            "turn_transcript",
+                            evidence,
+                            bytes,
+                        );
+                        conn.reject_action("turn_text_unavailable", None).await?;
+                        continue;
+                    };
+                    if self.turns.uncertain_continuation(&proposal.turn_id) {
+                        delegation_diagnostics::invalid_content(
+                            conn.session.call().generation(),
+                            "turn_transcript",
+                            "uncertain_continuation",
+                            None,
+                        );
+                        conn.reject_action("turn_text_unavailable", None).await?;
+                        continue;
                     }
+                    if finished_at.is_some_and(|finished| waiting_for_continuation(finished, now)) {
+                        self.proposals.push_back(proposal);
+                        continue;
+                    }
+                    self.turns.prepare_handoff(&proposal.turn_id);
+                    self.submit(conn, current, revision, proposal, text).await?;
                 }
             }
         }
         Ok(())
     }
 
-    async fn apply_action(
-        &mut self,
-        conn: &mut Connection<'_>,
-        proposal: Proposal,
-    ) -> SocketResult {
-        let revision = conn.target().1;
-        match proposal.action {
-            VoiceRelayAction::Switch { target } => {
-                match Self::resolve_switch(conn, &target).await {
-                    Ok(target) => self.switch(conn, switch_id(), target, None).await,
-                    Err(problem) => {
-                        conn.reject_action(problem.reason, None, &problem.candidates)
-                            .await
-                    }
-                }
-            }
-            VoiceRelayAction::Submit {
-                messages,
-                switch_to,
-            } => {
-                let task = Submission {
-                    id: proposal.id,
-                    messages,
-                    context: proposal.context,
-                };
-                if let Some(label) = switch_to {
-                    match Self::resolve_switch(conn, &label).await {
-                        Ok(target) => self.switch(conn, switch_id(), target, Some(task)).await,
-                        Err(problem) => {
-                            conn.reject_action(problem.reason, None, &problem.candidates)
-                                .await
-                        }
-                    }
-                } else {
-                    self.submit(conn, task, None).await
-                }
-            }
-            VoiceRelayAction::Correct { reference, text } => {
-                let chet = self.chet_reference(&reference);
-                // A vague reference must not accidentally select a different agent's task.
-                let member = conn.relay.has_reference(&reference);
-                match (chet, member) {
-                    (Some(_), true) => {
-                        conn.reject_action("relay_reference_ambiguous", None, &[])
-                            .await
-                    }
-                    (Some(index), false) => {
-                        let Ok(text) = checked_text(&text) else {
-                            return conn.reject_action("relay_invalid_action", None, &[]).await;
-                        };
-                        let original = &self.chet_tasks[index];
-                        let corrected = format!(
-                            "Correction to the earlier request: {}\n\n{}",
-                            original.asked, text
-                        );
-                        if corrected.len() > cccc_contracts::codex_voice::relay::MAX_ACTION_BYTES {
-                            return conn.reject_action("relay_invalid_action", None, &[]).await;
-                        }
-                        self.submit_chet(
-                            conn,
-                            proposal.id,
-                            corrected,
-                            &proposal.context,
-                            Some(index),
-                        )
-                        .await
-                    }
-                    (None, _) => {
-                        match conn
-                            .relay
-                            .correct(
-                                conn.state,
-                                conn.session.call(),
-                                revision,
-                                proposal.id,
-                                &reference,
-                                &text,
-                            )
-                            .await
-                        {
-                            Ok(()) => Ok(()),
-                            Err(reason) => conn.reject_action(reason, None, &[]).await,
-                        }
-                    }
-                }
-            }
-            VoiceRelayAction::ReadReply { reference } => {
-                self.chet_replies(conn).await?;
-                let chet = self.chet_reference(&reference);
-                match (chet, conn.relay.has_reference(&reference)) {
-                    (Some(_), true) => {
-                        conn.reject_action("relay_reference_ambiguous", None, &[])
-                            .await
-                    }
-                    (Some(index), false) => match &self.chet_tasks[index].reply {
-                        Some((_, text)) => {
-                            conn.speak(format!(
-                                "CCCC requested replies\n{}",
-                                json!({
-                                    "replies":[{"name":"Chet","text":text}],
-                                })
-                            ))
-                            .await
-                        }
-                        None => {
-                            conn.reject_action("relay_reference_pending", None, &[])
-                                .await
-                        }
-                    },
-                    (None, _) => {
-                        match conn
-                            .relay
-                            .read_replies(conn.state, conn.session.call(), &reference)
-                        {
-                            Ok(()) => Ok(()),
-                            Err(reason) => conn.reject_action(reason, None, &[]).await,
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    async fn resolve_switch(
-        conn: &mut Connection<'_>,
-        label: &cccc_contracts::codex_voice::relay::VoiceTargetLabel,
-    ) -> Result<SelectedVoiceTarget, ResolveProblem> {
-        let current = conn.target().0.view;
-        let target = targets::resolve_one(conn.state, label, &current).await?;
-        targets::bind(conn.state, target).await
-    }
-
     async fn submit(
         &mut self,
         conn: &mut Connection<'_>,
-        task: Submission,
-        switched_to: Option<&VoiceTarget>,
+        current: SelectedVoiceTarget,
+        revision: u64,
+        proposal: Proposal,
+        text: String,
     ) -> SocketResult {
-        let (current, revision) = conn.target();
-        let prepared = prepare_submission(conn.state, &current, task.messages, switched_to).await;
-        match prepared {
-            Ok(Delivery::Chet(text)) => {
-                self.submit_chet(conn, task.id, text, &task.context, None)
-                    .await
-            }
-            Ok(Delivery::Members(group, recipients, rejected)) => {
-                let outcome = Invocation::new(conn.state, conn.session.call(), group, revision)
-                    .and_then(|invocation| {
-                        conn.relay.record(invocation, task.id, recipients, rejected)
-                    });
-                match outcome {
-                    Ok(()) => Ok(()),
-                    Err(reason) => conn.reject_action(reason, None, &[]).await,
-                }
-            }
-            Err(problem) => {
-                conn.reject_action(problem.reason, None, &problem.candidates)
-                    .await
-            }
+        let VoiceTarget::Member { group_id, actor_id } = current.view.identity else {
+            return self.submit_chet(conn, revision, proposal, text).await;
+        };
+        let (Some(binding), Some(group_title)) = (current.member, current.view.group_title) else {
+            return conn.reject_action("target_unavailable", None).await;
+        };
+        let member = VoiceRelayMember {
+            id: actor_id,
+            name: current.view.name,
+            generation: binding.member_generation,
+        };
+        let group = VoiceRelayGroup {
+            group_id,
+            group_title,
+            group_generation: binding.group_generation,
+            scope_key: binding.scope_key,
+            members: vec![member.clone()],
+        };
+        let target = VoiceRelayTarget { member, text };
+        let outcome = Invocation::new(conn.state, conn.session.call(), group, revision)
+            .and_then(|invocation| conn.relay.record(invocation, proposal.id, target));
+        match outcome {
+            Ok(()) => Ok(()),
+            Err(reason) => conn.reject_action(reason, None).await,
         }
     }
 
     async fn submit_chet(
         &mut self,
         conn: &mut Connection<'_>,
-        id: String,
+        revision: u64,
+        proposal: Proposal,
         text: String,
-        context: &VoiceHandoffContext,
-        corrects: Option<usize>,
     ) -> SocketResult {
         if self.chet_submissions.len() + self.waiting_chet_submissions.len() >= MAX_PENDING {
-            return conn.reject_action("relay_busy", None, &[]).await;
+            return conn.reject_action("relay_busy", None).await;
         }
-        let (_, revision) = conn.target();
-        let request = ProviderDelegation { id, text };
-        let context = if self.has_group_context {
-            VoiceHandoffContext::default()
-        } else {
-            context.clone()
+        let request = ProviderDelegation {
+            id: proposal.id,
+            text,
         };
+        let context = proposal.context;
         let session = Arc::clone(conn.session);
         let state = conn.state.clone();
         self.waiting_chet_submissions
@@ -565,7 +546,6 @@ impl Realtime {
                 ChetSubmission {
                     previous,
                     request,
-                    corrects,
                     result,
                 }
             }));
@@ -611,7 +591,6 @@ impl Realtime {
         let ChetSubmission {
             previous,
             request,
-            corrects,
             result: admission,
         } = finished;
         let current = conn.session.info();
@@ -623,21 +602,16 @@ impl Realtime {
             }
             conn.send(update).await?;
         }
-        let mut task = |input, accepted| {
-            if accepted && let Some(index) = corrects {
-                self.chet_tasks[index].correction = true;
-            }
+        let mut task = |input| {
             self.chet_tasks.push(ChetTask {
                 input,
-                id: request.id.clone(),
-                asked: request.text.clone(),
-                correction: false,
-                reply: None,
+                asked: request.text.chars().take(160).collect(),
+                replied: false,
             });
         };
         let (status, reason) = match admission {
             Ok((input, accepted)) => {
-                task(input, accepted);
+                task(input);
                 if accepted {
                     ("accepted", None)
                 } else {
@@ -645,11 +619,20 @@ impl Realtime {
                 }
             }
             Err(RealtimeChetSubmitError::NotStarted { reason, error }) => {
-                tracing::warn!(
-                    reason,
-                    cause_count = error.chain().count(),
-                    "Chet could not start a realtime Voice submission"
-                );
+                if reason == "relay_invalid_action" {
+                    delegation_diagnostics::invalid_content(
+                        conn.session.call().generation(),
+                        "chet_admission",
+                        "invalid",
+                        Some(request.text.len()),
+                    );
+                } else {
+                    tracing::warn!(
+                        reason,
+                        cause_count = error.chain().count(),
+                        "Chet could not start a realtime Voice submission"
+                    );
+                }
                 ("rejected", Some(reason))
             }
             Err(RealtimeChetSubmitError::Unconfirmed { input_id, error }) => {
@@ -657,7 +640,7 @@ impl Realtime {
                     cause_count = error.chain().count(),
                     "Could not confirm Chet admission"
                 );
-                task(input_id, false);
+                task(input_id);
                 ("unconfirmed", Some("relay_result_unknown"))
             }
         };
@@ -672,37 +655,10 @@ impl Realtime {
             .await
     }
 
-    fn chet_reference(&self, reference: &str) -> Option<usize> {
-        let label = reference.trim().trim_start_matches('@').to_lowercase();
-        let latest = matches!(
-            label.as_str(),
-            "chet"
-                | "last task"
-                | "latest task"
-                | "previous task"
-                | "刚才那条"
-                | "刚才那件事"
-                | "直前の依頼"
-        );
-        let mut matches = self
-            .chet_tasks
-            .iter()
-            .enumerate()
-            .rev()
-            .filter(|(_, task)| {
-                !task.correction
-                    && (latest
-                        || task.id.to_lowercase() == label
-                        || task.asked.to_lowercase() == label)
-            });
-        let first = matches.next()?.0;
-        (latest || matches.next().is_none()).then_some(first)
-    }
-
     fn switch_sent(&self) -> bool {
         self.switching
             .as_ref()
-            .is_some_and(|change| matches!(change.phase, SwitchPhase::Sent(_)))
+            .is_some_and(|change| matches!(change.phase, SwitchPhase::Sent { .. }))
     }
 
     async fn switch(
@@ -710,28 +666,18 @@ impl Realtime {
         conn: &mut Connection<'_>,
         id: String,
         target: SelectedVoiceTarget,
-        task: Option<Submission>,
     ) -> SocketResult {
         if !self.ready || self.switching.is_some() {
-            return conn
-                .reject_switch_with_task(&id, "target_switch_busy", task.is_some())
-                .await;
+            return conn.reject_switch(&id, "target_switch_busy").await;
         }
         let current = conn.target().0;
         if current == target {
-            conn.confirmed(&id).await?;
-            return if let Some(task) = task {
-                self.submit(conn, task, Some(&current.view.identity)).await
-            } else {
-                Ok(())
-            };
+            return conn.confirmed(&id).await;
         }
         let cue = format!("CCCC current target\n{}", target_label(&target.view));
         let mut frames = realtime_notice_commands(&cue);
         if frames.len() != 1 {
-            return conn
-                .reject_switch_with_task(&id, "target_unavailable", task.is_some())
-                .await;
+            return conn.reject_switch(&id, "target_unavailable").await;
         }
         let command = frames.pop().expect("one target context frame");
         conn.send(json!({"type":"target_switching","request_id":id,"target":target.view}))
@@ -741,7 +687,6 @@ impl Realtime {
             target,
             command,
             phase: SwitchPhase::Waiting(Instant::now() + WAIT_TO_SEND),
-            task,
         });
         Ok(())
     }
@@ -750,26 +695,22 @@ impl Realtime {
         let Some(change) = self.switching.as_mut() else {
             return Ok(());
         };
-        let now = Instant::now();
-        match change.phase {
-            SwitchPhase::Waiting(until) if until <= now => {
+        match change.phase.poll(Instant::now(), || {
+            self.context_pending == 0 && self.turns.quiet()
+        }) {
+            SwitchPoll::RejectBusy => {
                 let change = self.switching.take().expect("waiting switch");
-                conn.reject_switch_with_task(
-                    &change.id,
-                    "target_switch_busy",
-                    change.task.is_some(),
-                )
-                .await
+                conn.reject_switch(&change.id, "target_switch_busy").await
             }
-            SwitchPhase::Waiting(_) if self.turns.quiet() && self.context_pending == 0 => {
+            SwitchPoll::Dispatch(send_by) => {
                 conn.send(json!({
                     "type":"provider_command","switch_request_id":change.id,"message":change.command,
                 })).await?;
-                change.phase = SwitchPhase::Sent(Instant::now() + WAIT_TO_CONFIRM);
+                change.phase = SwitchPhase::dispatched(send_by, Instant::now());
                 Ok(())
             }
-            SwitchPhase::Sent(until) if until <= now => conn.unconfirmed().await,
-            _ => Ok(()),
+            SwitchPoll::EndUnconfirmed => conn.unconfirmed().await,
+            SwitchPoll::Keep => Ok(()),
         }
     }
 
@@ -778,20 +719,18 @@ impl Realtime {
         conn: &mut Connection<'_>,
         message: &Value,
     ) -> SocketResult {
-        if let Some(pending) = message["pending"].as_u64() {
-            self.context_pending = pending;
+        let pending = message["pending"].as_u64();
+        if let Some(count) = pending {
+            self.context_pending = count;
         }
         if !self.ready {
             return Ok(());
         }
-        if let Some(change) = self.switching.as_ref()
-            && matches!(change.phase, SwitchPhase::Sent(until) if until > Instant::now())
+        if let Some(change) = self.switching.as_mut()
             && message["switch_not_sent"].as_str() == Some(&change.id)
+            && change.phase.note_unsent(Instant::now(), pending)
         {
-            let change = self.switching.take().expect("switch confirmed not sent");
-            return conn
-                .reject_switch_with_task(&change.id, "target_switch_busy", change.task.is_some())
-                .await;
+            return Ok(());
         }
         let ack = &message["context_ack"];
         if ack["type"] != "session.context.appended" {
@@ -803,14 +742,15 @@ impl Realtime {
         if start > end || end > MAX_SAFE_INTEGER {
             return Ok(());
         }
-        let candidate = self.switching.as_ref().is_some_and(|change| {
-            matches!(change.phase, SwitchPhase::Sent(until) if until > Instant::now())
-                && ack["switch_request_id"].as_str() == Some(&change.id)
-        });
-        if !candidate {
+        let Some(until) = self
+            .switching
+            .as_ref()
+            .filter(|change| ack["switch_request_id"].as_str() == Some(&change.id))
+            .and_then(|change| change.phase.confirmation_deadline(Instant::now()))
+        else {
             self.context_end = self.context_end.max(end);
             return Ok(());
-        }
+        };
         if start < self.context_end {
             return Ok(());
         }
@@ -825,9 +765,6 @@ impl Realtime {
             return Ok(());
         }
         let change = self.switching.take().expect("matched switch");
-        let SwitchPhase::Sent(until) = change.phase else {
-            unreachable!("sent switch matched")
-        };
         let live = tokio::time::timeout(
             until.saturating_duration_since(Instant::now()),
             targets::by_id(conn.state, &change.target.view.identity),
@@ -841,8 +778,6 @@ impl Realtime {
         self.context_end = end;
         if matches!(change.target.view.identity, VoiceTarget::Chet {}) {
             self.chet_revisions.insert(next);
-        } else {
-            self.has_group_context = true;
         }
         conn.session
             .realtime()
@@ -862,12 +797,7 @@ impl Realtime {
             "CCCC target changed\n{}",
             target_label(&change.target.view)
         ))
-        .await?;
-        if let Some(task) = change.task {
-            self.submit(conn, task, Some(&change.target.view.identity))
-                .await?;
-        }
-        Ok(())
+        .await
     }
 }
 
@@ -911,46 +841,22 @@ impl Connection<'_> {
         Ok(())
     }
 
-    async fn reject_action(
-        &mut self,
-        reason: &'static str,
-        revision: Option<u64>,
-        candidates: &[VoiceTargetView],
-    ) -> SocketResult {
+    async fn reject_action(&mut self, reason: &'static str, revision: Option<u64>) -> SocketResult {
         let mut browser = json!({"type":"relay_outcome","reason":reason,"recipients":[]});
         if let Some(revision) = revision {
             browser["target_revision"] = json!(revision);
         }
         self.send(browser).await?;
-        let options = candidates
-            .iter()
-            .take(MAX_RECIPIENTS)
-            .map(target_label)
-            .collect::<Vec<_>>();
         self.speak(format!(
             "CCCC submission outcome\n{}",
-            json!({
-                "state":"rejected","reason":reason,"candidates":options,
-            })
+            json!({"state":"rejected","reason":reason})
         ))
         .await
     }
 
     async fn reject_switch(&mut self, id: &str, reason: &'static str) -> SocketResult {
-        self.reject_switch_with_task(id, reason, false).await
-    }
-
-    async fn reject_switch_with_task(
-        &mut self,
-        id: &str,
-        reason: &'static str,
-        task: bool,
-    ) -> SocketResult {
         self.send(json!({"type":"target_rejected","request_id":id,"reason":reason}))
             .await?;
-        if task {
-            return self.reject_action(reason, None, &[]).await;
-        }
         self.speak(format!(
             "CCCC target switch rejected\n{}",
             json!({"reason":reason})
@@ -1047,176 +953,6 @@ impl Connection<'_> {
     }
 }
 
-enum Delivery {
-    Chet(String),
-    Members(
-        cccc_contracts::codex_voice::relay::VoiceRelayGroup,
-        Vec<VoiceRelayTarget>,
-        Vec<VoiceRelayReceipt>,
-    ),
-}
-
-async fn prepare_submission(
-    state: &AppState,
-    current: &SelectedVoiceTarget,
-    messages: Vec<VoiceRelayMessage>,
-    switched_to: Option<&VoiceTarget>,
-) -> Result<Delivery, ResolveProblem> {
-    let bad = |reason| ResolveProblem {
-        reason,
-        candidates: vec![],
-    };
-    let mut labels = Vec::new();
-    let mut texts = Vec::new();
-    for message in messages {
-        let text = checked_text(&message.text).map_err(bad)?;
-        if message.to.is_empty() || labels.len() + message.to.len() > MAX_RECIPIENTS {
-            return Err(bad("relay_invalid_action"));
-        }
-        texts.extend(std::iter::repeat_n(text, message.to.len()));
-        labels.extend(message.to);
-    }
-    if labels.is_empty() {
-        return Err(bad("recipient_unknown"));
-    }
-    let resolved = targets::resolve_recipients(state, &labels, &current.view)
-        .await
-        .map_err(recipient_problem)?;
-    let mut targets = Vec::new();
-    let mut failures = Vec::new();
-    for ((label, target), text) in labels.into_iter().zip(resolved).zip(texts) {
-        match target {
-            Ok(target) => targets.push((target, text)),
-            Err(problem) => failures.push((label, text, recipient_problem(problem))),
-        }
-    }
-    if targets.is_empty() {
-        return Err(failures
-            .into_iter()
-            .next()
-            .ok_or_else(|| bad("recipient_unknown"))?
-            .2);
-    }
-    if let Some(required) = switched_to
-        && (!failures.is_empty()
-            || targets
-                .iter()
-                .any(|(target, _)| &target.identity != required))
-    {
-        return Err(bad("recipient_unknown"));
-    }
-    let (first, _) = &targets[0];
-    let VoiceTarget::Member { group_id, .. } = &first.identity else {
-        if !failures.is_empty()
-            || targets
-                .iter()
-                .any(|(target, _)| !matches!(target.identity, VoiceTarget::Chet {}))
-        {
-            return Err(bad("relay_one_destination"));
-        }
-        let text = targets
-            .into_iter()
-            .map(|(_, text)| text)
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        return checked_text(&text).map(Delivery::Chet).map_err(bad);
-    };
-    if targets.iter().any(|(target, _)| {
-        !matches!(&target.identity, VoiceTarget::Member { group_id: group, .. } if group == group_id)
-    }) {
-        return Err(bad("relay_one_destination"));
-    }
-    let group = targets::group(state, group_id)
-        .await
-        .map_err(|_| bad("recipient_unavailable"))?;
-    let mut rejected = Vec::new();
-    for (label, text, problem) in failures {
-        if !targets::label_in_group(&label, &group, &current.view) {
-            return Err(problem);
-        }
-        let reason = if problem.reason == "recipient_unknown"
-            && targets::known_group_member(state, &group, &label)
-        {
-            "recipient_unavailable"
-        } else {
-            problem.reason
-        };
-        rejected.push(rejected_recipient(label.name, text, reason));
-    }
-    let current_member = current.member.as_ref().filter(|_| {
-        matches!(&current.view.identity, VoiceTarget::Member { group_id, .. } if group_id == &group.group_id)
-    });
-    if current_member.is_some_and(|binding| {
-        binding.group_generation != group.group_generation || binding.scope_key != group.scope_key
-    }) {
-        return Err(bad("recipient_unavailable"));
-    }
-    let mut recipients = BTreeMap::<String, VoiceRelayTarget>::new();
-    for (target, text) in targets {
-        let VoiceTarget::Member { actor_id, .. } = &target.identity else {
-            unreachable!("member group checked")
-        };
-        let member = group.members.iter().find(|member| {
-            &member.id == actor_id
-                && member.name == target.name
-                && !current_member.is_some_and(|binding| {
-                    target.identity == current.view.identity
-                        && binding.member_generation != member.generation
-                })
-        });
-        let Some(member) = member.cloned() else {
-            rejected.push(rejected_recipient(
-                target.name,
-                text,
-                "recipient_unavailable",
-            ));
-            continue;
-        };
-        if recipients
-            .get(actor_id)
-            .is_some_and(|target| target.text != text)
-        {
-            return Err(bad("relay_conflict"));
-        }
-        recipients.insert(
-            actor_id.clone(),
-            VoiceRelayTarget {
-                member,
-                text,
-                reply_to: None,
-            },
-        );
-    }
-    if recipients.is_empty() {
-        return Err(bad("recipient_unavailable"));
-    }
-    Ok(Delivery::Members(
-        group,
-        recipients.into_values().collect(),
-        rejected,
-    ))
-}
-
-fn recipient_problem(mut problem: ResolveProblem) -> ResolveProblem {
-    problem.reason = match problem.reason {
-        "target_unknown" => "recipient_unknown",
-        "target_unavailable" => "recipient_unavailable",
-        "target_ambiguous" => "recipient_ambiguous",
-        reason => reason,
-    };
-    problem
-}
-
-fn rejected_recipient(name: String, asked: String, reason: &str) -> VoiceRelayReceipt {
-    VoiceRelayReceipt {
-        name,
-        asked,
-        reason: Some(reason.into()),
-        event_id: None,
-        state: VoiceRelayState::Rejected,
-    }
-}
-
 fn notification_source(target: &VoiceTarget) -> Option<&str> {
     match target {
         VoiceTarget::Chet {} => None,
@@ -1230,17 +966,141 @@ fn valid_identifier(value: &Value) -> Option<&str> {
         .filter(|id| !id.is_empty() && id.len() <= 256 && id.trim() == *id)
 }
 
-fn switch_id() -> String {
-    format!("voice-{}", uuid::Uuid::new_v4().simple())
+#[cfg(test)]
+mod transcript_tests {
+    use super::*;
+
+    #[test]
+    fn formal_chet_history_requires_the_user_turns_own_final_text() {
+        let mut voice = Realtime::new(&VoiceTargetView::chet());
+        voice.ready = true;
+        voice.turns.observe(&json!({
+            "type":"provider_turn", "event":"turn.done",
+            "turn":{"id":"chet-blank","role":"user","start_ms":20,"end_ms":100},
+        }));
+        assert_eq!(
+            voice.turns.origin("chet-blank", "user"),
+            TurnOrigin::Revision(1)
+        );
+        assert!(!voice.can_save_transcript(
+            "chet-blank",
+            &TranscriptRole::User,
+            "member words",
+            true
+        ));
+
+        voice.turns.observe(&json!({
+            "type":"provider_turn", "event":"turn.done",
+            "turn":{"id":"chet-full","role":"user","start_ms":110,"end_ms":150,
+                    "transcript":"  the Chet request  "},
+        }));
+        assert!(voice.can_save_transcript(
+            "chet-full",
+            &TranscriptRole::User,
+            "the Chet request",
+            true
+        ));
+        assert!(!voice.can_save_transcript(
+            "chet-full",
+            &TranscriptRole::User,
+            "member words",
+            true
+        ));
+        assert!(!voice.can_save_transcript(
+            "chet-full",
+            &TranscriptRole::User,
+            "the Chet request",
+            false
+        ));
+    }
 }
 
-fn format_chet_reply(outcome: &cccc_core::chet_history::Outcome) -> String {
-    let body = &outcome.text;
-    if body.chars().count() > 1800 {
-        format!("{} (excerpt)", body.chars().take(1800).collect::<String>())
-    } else if body.is_empty() {
-        format!("Result status: {}", outcome.status)
-    } else {
-        body.clone()
+#[cfg(test)]
+mod continuation_tests {
+    use super::*;
+
+    #[test]
+    fn observation_allows_transport_skew_beyond_the_audio_gap() {
+        let finished_at = Instant::now();
+        assert!(waiting_for_continuation(
+            finished_at,
+            finished_at + Duration::from_millis(1999)
+        ));
+        assert!(!waiting_for_continuation(
+            finished_at,
+            finished_at + Duration::from_millis(2000)
+        ));
+    }
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::{SwitchPhase, SwitchPoll, WAIT_TO_CONFIRM, WAIT_TO_SEND};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn unsent_switch_waits_for_context_and_dispatches_at_the_next_quiet_point() {
+        let started = Instant::now();
+        let send_by = started + WAIT_TO_SEND;
+        let mut phase = SwitchPhase::dispatched(send_by, started);
+        let unsent_at = started + Duration::from_millis(100);
+        assert!(phase.note_unsent(unsent_at, Some(1)));
+        assert!(phase.confirmation_deadline(unsent_at).is_none());
+        assert_eq!(phase.poll(unsent_at, || false), SwitchPoll::Keep);
+
+        let drained_at = started + Duration::from_secs(1);
+        assert_eq!(phase.poll(drained_at, || false), SwitchPoll::Keep);
+        let SwitchPoll::Dispatch(original_deadline) = phase.poll(drained_at, || true) else {
+            panic!("quiet and acknowledged context should dispatch again");
+        };
+        assert_eq!(original_deadline, send_by);
+        phase = SwitchPhase::dispatched(original_deadline, drained_at);
+        assert_eq!(
+            phase.confirmation_deadline(drained_at),
+            Some(drained_at + WAIT_TO_CONFIRM)
+        );
+    }
+
+    #[test]
+    fn unsent_switch_without_a_reported_backlog_rejects_immediately() {
+        let started = Instant::now();
+        let unsent_at = started + Duration::from_millis(100);
+        for pending in [Some(0), None] {
+            let mut phase = SwitchPhase::dispatched(started + WAIT_TO_SEND, started);
+            assert!(phase.note_unsent(unsent_at, pending));
+            assert_eq!(phase.poll(unsent_at, || true), SwitchPoll::RejectBusy);
+        }
+    }
+
+    #[test]
+    fn repeated_unsent_dispatches_cannot_extend_the_original_wait() {
+        let started = Instant::now();
+        let send_by = started + WAIT_TO_SEND;
+        let mut phase = SwitchPhase::Waiting(send_by);
+        for seconds in [0, 3, 7] {
+            let now = started + Duration::from_secs(seconds);
+            let SwitchPoll::Dispatch(deadline) = phase.poll(now, || true) else {
+                panic!("the original dispatch window is still open");
+            };
+            assert_eq!(deadline, send_by);
+            phase = SwitchPhase::dispatched(deadline, now);
+            assert!(phase.note_unsent(now + Duration::from_millis(100), Some(1)));
+        }
+        assert_eq!(phase.poll(send_by, || false), SwitchPoll::RejectBusy);
+        assert_eq!(phase.poll(send_by, || true), SwitchPoll::RejectBusy);
+    }
+
+    #[test]
+    fn late_unsent_receipt_cannot_revive_an_unconfirmed_dispatch() {
+        let started = Instant::now();
+        let retry_at = started + Duration::from_secs(7);
+        let confirm_by = retry_at + WAIT_TO_CONFIRM;
+        let mut phase = SwitchPhase::dispatched(started + WAIT_TO_SEND, retry_at);
+        let just_before = confirm_by - Duration::from_millis(1);
+        assert_eq!(phase.poll(just_before, || true), SwitchPoll::Keep);
+        assert_eq!(phase.confirmation_deadline(just_before), Some(confirm_by));
+        assert!(!phase.note_unsent(confirm_by, Some(1)));
+        assert_eq!(phase.poll(confirm_by, || true), SwitchPoll::EndUnconfirmed);
+        assert!(phase.confirmation_deadline(confirm_by).is_none());
     }
 }

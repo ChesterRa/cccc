@@ -44,9 +44,12 @@ export const VOICE_CALL_LOG_LIMIT = 8;
 
 const STATES: readonly VoiceSendState[] = ["recorded", "accepted", "rejected", "unconfirmed"];
 const MAX_TEXT = 500;
+// What was sent stays whole up to the host's own limit: a request's last sentence often carries
+// its limits. 32 KiB of UTF-8 never exceeds this many UTF-16 units.
+const MAX_ASKED = 32 * 1024;
 
-function text(value: unknown): string {
-  return typeof value === "string" ? value.trim().slice(0, MAX_TEXT) : "";
+function text(value: unknown, max = MAX_TEXT): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
 /** A host reason code, or nothing when it is not one. */
@@ -86,7 +89,7 @@ export function parseVoiceSendOutcome(message: Record<string, unknown>): VoiceCa
           name,
           ...(groupTitle ? { groupTitle } : {}),
           state,
-          asked: text(entry.asked),
+          asked: text(entry.asked, MAX_ASKED),
           ...(ref ? { message: ref } : {}),
           ...(reason ? { reason } : {}),
         },

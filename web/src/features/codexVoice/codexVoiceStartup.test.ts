@@ -309,8 +309,8 @@ describe("Voice startup cancellation", () => {
         });
         emit({ type: "turn.done", turn: { id: "turn_late", role: "assistant", start_ms: "x" } });
         emit({ type: "turn.delta", turn_id: "turn_late" });
-        // Only ids, roles and audio ranges go to the host; the words stay out, and a missing or
-        // mistyped value is left for the host to judge.
+        // A turn's start and an unfinished turn carry no words; a missing or mistyped value is
+        // left for the host to judge.
         expect(sent().filter((message) => message.type === "provider_turn")).toEqual([
           {
             type: "provider_turn",
@@ -392,6 +392,106 @@ describe("Voice startup cancellation", () => {
       }
     });
 
+    it("sends a finished user turn's own words with that turn, and no other turn's", async () => {
+      const { f, socket } = await started();
+      const emit = (event: unknown) => f.wire.onmessage?.({ data: JSON.stringify(event) });
+      const turns = () =>
+        socket.send.mock.calls
+          .map(([value]) => JSON.parse(value as string) as Record<string, unknown>)
+          .filter((message) => message.type === "provider_turn")
+          .map((message) => message.turn);
+      try {
+        emit({ type: "turn.created", turn: { id: "t1", role: "user", transcript: "Run the" } });
+        emit({
+          type: "turn.done",
+          turn: { id: "t1", role: "user", start_ms: 0, end_ms: 900, transcript: "Run the tests." },
+        });
+        // Without the provider's own id there is nothing to bind the words to.
+        emit({ type: "turn.done", turn: { role: "user", transcript: "No id." } });
+        emit({ type: "turn.done", turn: { id: "t2", role: "assistant", transcript: "On it." } });
+        emit({ type: "turn.done", turn: { id: "t3", role: "user", transcript: 42 } });
+        // The limit counts UTF-8 bytes; words over it are left out rather than cut, and marked.
+        emit({
+          type: "turn.done",
+          turn: { id: "t4", role: "user", transcript: "x".repeat(32768) },
+        });
+        emit({
+          type: "turn.done",
+          turn: { id: "t5", role: "user", transcript: "x".repeat(32769) },
+        });
+        emit({
+          type: "turn.done",
+          turn: { id: "t6", role: "user", transcript: "長".repeat(10923) },
+        });
+        // A second, different final for the same turn goes as it came; the host refuses both.
+        emit({
+          type: "turn.done",
+          turn: { id: "t1", role: "user", transcript: "Stop the tests." },
+        });
+        expect(turns()).toEqual([
+          { id: "t1", role: "user" },
+          { id: "t1", role: "user", start_ms: 0, end_ms: 900, transcript: "Run the tests." },
+          { role: "user" },
+          { id: "t2", role: "assistant" },
+          { id: "t3", role: "user" },
+          { id: "t4", role: "user", transcript: "x".repeat(32768) },
+          { id: "t5", role: "user", transcript_oversize: true },
+          { id: "t6", role: "user", transcript_oversize: true },
+          { id: "t1", role: "user", transcript: "Stop the tests." },
+        ]);
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it("sends the call excerpt with a delegation only while Chet is the agent", async () => {
+      const { f, socket, server, call } = await started();
+      const emit = (event: unknown) => f.wire.onmessage?.({ data: JSON.stringify(event) });
+      const events = () =>
+        socket.send.mock.calls
+          .map(([value]) => JSON.parse(value as string) as Record<string, unknown>)
+          .filter((message) => message.type === "provider_event");
+      const delegation = (id: string, turn: string) => ({
+        type: "delegation.created",
+        item: { id, type: "delegation", target: "client", user_bidi_turn_id: turn },
+      });
+      try {
+        emit({ type: "turn.done", turn: { id: "u1", role: "user", transcript: "Run the tests." } });
+        emit(delegation("d1", "u1"));
+        // A member gets the finished turn's words alone, never the call excerpt.
+        expect(events()).toEqual([{ type: "provider_event", event: delegation("d1", "u1") }]);
+
+        server({
+          type: "target_changed",
+          call: {
+            ...call,
+            connected: true,
+            target: { kind: "chet", name: "Chet" },
+            target_revision: 2,
+          },
+        });
+        emit({
+          type: "turn.done",
+          turn: { id: "u2", role: "user", transcript: "Check the logs." },
+        });
+        emit(delegation("d2", "u2"));
+        const toChet = events().at(-1) as {
+          event: unknown;
+          context?: { messages: { text: string }[]; truncated: boolean };
+        };
+        // While Chet is the agent the bounded excerpt goes along; the host decides whether to
+        // keep it.
+        expect(toChet.event).toEqual(delegation("d2", "u2"));
+        expect(toChet.context?.messages.map((message) => message.text)).toEqual([
+          "Run the tests.",
+          "Check the logs.",
+        ]);
+        expect(toChet.context?.truncated).toBe(false);
+      } finally {
+        await f.session.stop();
+      }
+    });
+
     it("keeps held context back when a switch's confirmation is invalid", async () => {
       const { f, server, call } = await started();
       const emit = (event: unknown) => f.wire.onmessage?.({ data: JSON.stringify(event) });
@@ -445,18 +545,18 @@ describe("Voice startup cancellation", () => {
       }
     });
 
-    it("shows a spoken switch as pending until the host answers it", async () => {
+    it("shows a switch the host announces as pending until the host answers it", async () => {
       const { f, server, handlers } = await started();
       try {
         const chet = { kind: "chet", name: "Chet" };
-        server({ type: "target_switching", request_id: "spoken-1", target: chet });
-        server({ type: "target_switching", request_id: "spoken-1", target: chet });
+        server({ type: "target_switching", request_id: "host-1", target: chet });
+        server({ type: "target_switching", request_id: "host-1", target: chet });
         server({ type: "target_switching", request_id: "", target: chet });
-        server({ type: "target_switching", request_id: "spoken-2", target: { kind: "robot" } });
-        expect(handlers.onSwitchStarted).toHaveBeenCalledExactlyOnceWith("spoken-1", chet);
-        server({ type: "target_rejected", request_id: "spoken-1", reason: "target_switch_busy" });
+        server({ type: "target_switching", request_id: "host-2", target: { kind: "robot" } });
+        expect(handlers.onSwitchStarted).toHaveBeenCalledExactlyOnceWith("host-1", chet);
+        server({ type: "target_rejected", request_id: "host-1", reason: "target_switch_busy" });
         expect(handlers.onSwitchRejected).toHaveBeenCalledExactlyOnceWith(
-          "spoken-1",
+          "host-1",
           "target_switch_busy",
         );
         expect(handlers.onLog).toHaveBeenLastCalledWith({
@@ -529,7 +629,7 @@ describe("Voice startup cancellation", () => {
         });
         f.callbacks.onCall.mockClear();
 
-        // A spoken switch to Chet lands first, at a newer revision than the click's answer.
+        // A newer switch to Chet lands first, at a newer revision than the click's answer.
         server({
           type: "target_changed",
           call: {
@@ -548,7 +648,7 @@ describe("Voice startup cancellation", () => {
         expect(f.callbacks.onCall).toHaveBeenLastCalledWith(
           expect.objectContaining({ target: { kind: "chet", name: "Chet" }, target_revision: 3 }),
         );
-        // The click is settled even though the newer spoken switch covers it.
+        // The click is settled even though the newer switch covers it.
         expect(handlers.onSwitchSettled).toHaveBeenCalledExactlyOnceWith(requestId);
         expect(handlers.onLog.mock.calls.map(([logged]) => logged)).toEqual([
           { kind: "switched", target: { kind: "chet", name: "Chet" } },
@@ -683,7 +783,7 @@ describe("Voice startup cancellation", () => {
       try {
         const nightDev = { kind: "member" as const, group_id: "g2", actor_id: "dev", name: "Dev" };
         const requestId = f.session.switchTarget(nightDev)!;
-        server({ type: "target_rejected", request_id: "spoken", reason: "target_unknown" });
+        server({ type: "target_rejected", request_id: "other", reason: "target_unknown" });
         expect(handlers.onSwitchRejected).not.toHaveBeenCalled();
         server({ type: "target_rejected", request_id: requestId, reason: "Target_Unavailable" });
         expect(handlers.onSwitchRejected).toHaveBeenCalledExactlyOnceWith(

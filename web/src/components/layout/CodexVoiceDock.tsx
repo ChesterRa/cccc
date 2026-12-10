@@ -10,6 +10,7 @@ import { classNames } from "../../utils/classNames";
 import { ChetHead } from "../../features/chet/ChetHead";
 import { AlertIcon, ChevronDownIcon, StopIcon, VoiceWaveformIcon } from "../Icons";
 import { IconButton } from "../ui/icon-button";
+import { framedTouchIconKey, framedTouchKeyGap } from "../ui/toolbarKey";
 import type { CodexVoiceDockProps } from "./codexVoiceDockTypes";
 import { CodexVoiceCallLog } from "./CodexVoiceCallLog";
 import { voiceTargetLabel } from "../../features/codexVoice/voiceTargetText";
@@ -107,7 +108,7 @@ export function CodexVoiceDock({
       size="sm"
       onClick={() => void controller.disconnect()}
       disabled={controller.phase === "stopping"}
-      className={classNames("flex-none text-rose-500", collapsed && "w-full")}
+      className={classNames("flex-none text-rose-500", collapsed ? "w-full" : framedTouchIconKey)}
       data-lcd-key
       label={stopLabel}
     >
@@ -120,7 +121,10 @@ export function CodexVoiceDock({
       size="sm"
       onClick={onStart}
       disabled={startDisabled}
-      className={classNames("flex-none text-[var(--color-text-secondary)]", collapsed && "w-full")}
+      className={classNames(
+        "flex-none text-[var(--color-text-secondary)]",
+        collapsed ? "w-full" : framedTouchIconKey,
+      )}
       data-lcd-key
       data-codex-voice-start
       label={startLabel}
@@ -146,7 +150,7 @@ export function CodexVoiceDock({
           disabled={pickerDisabled}
           className={classNames(
             "flex-none text-[var(--color-text-secondary)]",
-            collapsed && "w-full",
+            collapsed ? "w-full" : framedTouchIconKey,
           )}
           data-lcd-key
           data-voice-target-key
@@ -283,7 +287,7 @@ export function CodexVoiceDock({
 
   return (
     <div className="shrink-0 border-t border-[var(--glass-border-subtle)] bg-[var(--color-sidebar-bg)] px-2 py-2 md:py-1 md:bg-transparent">
-      <div className="flex items-center gap-1">
+      <div className={`flex items-center gap-1 ${framedTouchKeyGap}`}>
         <ConsoleButton
           onOpen={onOpen}
           attention={attention}
