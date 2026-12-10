@@ -78,6 +78,19 @@ pub struct ChatMessageData {
     pub client_id: Option<String>,
     #[serde(default)]
     pub suggested_user_message: Option<String>,
+    /// On the first message of a follow-up sequence: the later parts, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follow_ups: Vec<crate::follow_ups::FollowUpPart>,
+    /// On the first message of a sequence sent as `request_reply`: the mode of
+    /// the final part. Only the final part carries the reply obligation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_up_final_mode: Option<MessageMode>,
+    /// On a released later part: the id of the first message of its sequence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_up_of: Option<String>,
+    /// On a released later part: its place in the sequence, starting at 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

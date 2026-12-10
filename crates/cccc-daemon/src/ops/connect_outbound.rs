@@ -57,6 +57,16 @@ fn send_with_reply(
             "remote messages accept text and attachments; local resource refs and composer suggestions are not shared",
         ));
     }
+    if request
+        .args
+        .get("follow_ups")
+        .is_some_and(|value| !value.is_null())
+    {
+        return Err(OpError::new(
+            "invalid_follow_ups",
+            "follow_ups cannot be sent across groups",
+        ));
+    }
     if request.op == "connect_send" && request.args.contains_key("paths") {
         return Err(OpError::new(
             "invalid_paths",

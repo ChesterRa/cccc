@@ -775,6 +775,9 @@ fn dispatch_with_origin(
         .actors
         .iter()
         .filter(|actor| event_targets_actor(group, event, &actor.id))
+        // An intermediate follow-up reply never wakes the sequence sender;
+        // it stays readable in history and Inbox.
+        .filter(|actor| !super::messaging::follow_ups::suppresses_wake_for(event, &actor.id))
         .filter(|actor| {
             if configured_for_push(actor) {
                 return true;
@@ -1364,6 +1367,9 @@ pub fn dispatch_unread(home: &HomeLayout, group: &GroupDoc, actor_id: &str) -> u
     let mut interrupted = false;
     let mut held = false;
     for event in events {
+        if super::messaging::follow_ups::suppresses_wake_for(&event, actor_id) {
+            continue;
+        }
         let outcome = dispatch_to_inner_outcome(
             home,
             group,

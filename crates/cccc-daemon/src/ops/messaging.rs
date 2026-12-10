@@ -14,6 +14,7 @@ mod cancellation;
 pub(crate) mod cross_group_attachments;
 mod cross_group_preflight;
 pub(super) mod files;
+pub(super) mod follow_ups;
 pub(crate) mod install_command;
 mod message_validation;
 mod message_wake;
@@ -138,6 +139,16 @@ fn send_cross_group_with_reply(
 ) -> OpResult {
     reject_chet_provenance(&request.args)?;
     reply_questions::reject_fields(&request.args, "a cross-group message")?;
+    if request
+        .args
+        .get("follow_ups")
+        .is_some_and(|value| !value.is_null())
+    {
+        return Err(OpError::new(
+            "invalid_follow_ups",
+            "follow_ups cannot be sent across groups",
+        ));
+    }
     let source = load(home, request)?;
     let destination_id = required_arg(request, "dst_group_id")?;
     let by = string_arg(request, "by")
@@ -513,6 +524,8 @@ fn send_with_audience_policy(
                 return duplicate_send(event);
             }
         }
+        follow_ups::prepare(&mut data)?;
+        follow_ups::mark_intermediate_reply(home, &group.group_id, &by, &mut data);
         if let Some(InPlace::Structured(answer)) = &in_place {
             data.insert("answer".into(), answer.clone());
         }
@@ -584,13 +597,26 @@ fn send_with_audience_policy(
     if kind == "chat.message"
         && event.data.get("message_mode").and_then(Value::as_str) == Some("mail")
     {
-        super::automation_runtime::notify_idle_mail_recipients(home, &group, &event);
+        // An intermediate follow-up reply waits in the sender's Inbox
+        // without the idle Mail notice; the final reply notifies normally.
+        if !follow_ups::suppresses_recipient_wake(&event) {
+            super::automation_runtime::notify_idle_mail_recipients(home, &group, &event);
+        }
         advisories = super::mail_advisory::advisories(home, &group, &event);
     } else {
         let _ = actor_delivery::dispatch(home, &group, &event);
         if kind == "chat.message" && authority_by != "user" {
             send_advisories = super::mail_advisory::send_advisories(home, &group, &event);
         }
+    }
+    // Only appends that can move a sequence re-run the release pass here;
+    // the automation tick covers delivery facts that land later.
+    if kind == "chat.message"
+        && (event.data.contains_key("follow_ups")
+            || event.data.contains_key("follow_up_of")
+            || event.data.contains_key("reply_to"))
+    {
+        follow_ups::release_due(home, &group);
     }
     if kind == "chat.message" {
         let message_mode = event
@@ -599,6 +625,9 @@ fn send_with_audience_policy(
             .and_then(Value::as_str)
             .unwrap_or_default();
         let mut result = json!({"event": event, "message_mode": message_mode});
+        if event.data.get("follow_ups").is_some_and(Value::is_array) {
+            result["sequence_id"] = json!(event.id);
+        }
         if !advisories.is_empty() {
             result["mail_recipient_advisories"] = json!(advisories);
             result["mail_advisory"] = json!(super::mail_advisory::NOTE);
@@ -1153,10 +1182,16 @@ fn reply_request_cancel(home: &HomeLayout, request: &DaemonRequest) -> OpResult 
         .get("dst_message_mode")
         .or_else(|| source.data.get("message_mode"))
         .and_then(Value::as_str);
-    if source.kind != "chat.message" || source_message_mode != Some("request_reply") {
+    // Any part of a follow-up sequence may be cancelled the same way, even
+    // though parts before the last travel as ordinary sends.
+    let is_follow_up_part = source.data.get("follow_ups").is_some_and(Value::is_array)
+        || source.data.contains_key("follow_up_of");
+    if source.kind != "chat.message"
+        || (source_message_mode != Some("request_reply") && !is_follow_up_part)
+    {
         return Err(OpError::new(
             "invalid_source_event",
-            "source_event_id must identify a request_reply message",
+            "source_event_id must identify a request_reply message or a follow-up part",
         ));
     }
     let by = string_arg(request, "by").unwrap_or_else(|| "user".into());

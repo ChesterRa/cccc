@@ -177,6 +177,9 @@ fn run_tick(
             tracing::warn!(diagnostic_action = "automation_group_tick", diagnostic_code = crate::diagnostic_log::io_code(&error), %error, %group_id, "automation group tick failed")
         }
     }
+    if !cancelled.load(Ordering::Acquire) {
+        super::messaging::follow_ups::tick(home, group_id);
+    }
 }
 
 /// Actors whose managed session or native lifecycle hooks report idle. Waiting
