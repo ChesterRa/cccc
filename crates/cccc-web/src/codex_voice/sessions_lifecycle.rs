@@ -2,6 +2,18 @@ use super::*;
 use anyhow::{Context, Result, anyhow, bail};
 
 impl CodexVoiceSessions {
+    pub(crate) async fn connected_call(&self, generation: &str) -> Option<Arc<ActiveSession>> {
+        let state = self.state.lock().await;
+        state
+            .active
+            .as_ref()
+            .filter(|session| {
+                session.call.generation() == generation
+                    && session.connection_state.load(Ordering::Acquire) == CONNECTION_ATTACHED
+            })
+            .cloned()
+    }
+
     pub(crate) async fn heartbeat_if_unattached(&self, generation: &str) -> Result<bool> {
         let session = {
             let state = self.state.lock().await;
@@ -84,8 +96,11 @@ impl CodexVoiceSessions {
             {
                 current.active = None;
             }
+            let analyst = session
+                .analyst()
+                .or_else(|| session.realtime().and_then(|_| current.analyst.clone()));
             drop(current);
-            if let Some(analyst) = session.analyst.as_ref() {
+            if let Some(analyst) = analyst {
                 analyst.retire_manual_call(&generation);
             }
             pending.armed = false;

@@ -268,21 +268,7 @@ fn member(home: &HomeLayout, group: &GroupDoc, actor_id: &str) -> Option<LiveMem
 }
 
 fn live_member(home: &HomeLayout, group_id: &str, actor: &Actor) -> Option<LiveMember> {
-    if !actor.enabled
-        || actor.runtime.is_web_model()
-        || cccc_core::session_nodes::is_remote_source(&actor.external_session_id)
-    {
-        return None;
-    }
-    let launch = if actor.external_session_id.is_empty() {
-        managed_launch(group_id, &actor.id)?
-    } else {
-        let session = cccc_core::local_sessions::read(home, &actor.external_session_id).ok()?;
-        if !session.host_alive() {
-            return None;
-        }
-        session.revision
-    };
+    let launch = super::super::actor_runtime::local_receiver_launch(home, group_id, actor)?;
     Some(LiveMember {
         agent: GroupTerminalAgent {
             invitee: GroupTerminalInvitee::Member {
@@ -293,19 +279,6 @@ fn live_member(home: &HomeLayout, group_id: &str, actor: &Actor) -> Option<LiveM
         },
         launch,
     })
-}
-
-fn managed_launch(group_id: &str, actor_id: &str) -> Option<String> {
-    use super::super::actor_runtime::{OwnerIdentity, OwnerState, registered_owner};
-    let owner = registered_owner(group_id, actor_id).ok()??;
-    if owner.state != OwnerState::Running {
-        return None;
-    }
-    match owner.identity {
-        OwnerIdentity::Managed { generation } => generation,
-        OwnerIdentity::DeepSeek { generation } => Some(generation),
-        OwnerIdentity::Pty { started_at, .. } => Some(started_at),
-    }
 }
 
 const NOT_INVITED: &str = "You are not invited to this Group's terminal. Use your own tools; if the user wants your help there, they can invite you from the terminal pane.";

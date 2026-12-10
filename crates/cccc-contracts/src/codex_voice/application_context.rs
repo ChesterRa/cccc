@@ -55,6 +55,14 @@ impl VoiceApplicationContext {
         instructions: String,
         mode: VoiceCallMode,
     ) -> Result<Self, &'static str> {
+        Self::checked(id, instructions, mode)
+    }
+
+    fn checked(
+        id: String,
+        instructions: String,
+        mode: VoiceCallMode,
+    ) -> Result<Self, &'static str> {
         if id.is_empty()
             || id.len() > 128
             || !id
@@ -136,7 +144,7 @@ mod tests {
             serde_json::to_value(persona).expect("valid context"),
             explicit
         );
-        for mode in [json!(null), json!("other"), json!(true)] {
+        for mode in [json!(null), json!("relay"), json!("other"), json!(true)] {
             explicit["mode"] = mode;
             assert!(serde_json::from_value::<VoiceApplicationContext>(explicit.clone()).is_err());
         }

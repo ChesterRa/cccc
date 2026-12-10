@@ -22,6 +22,7 @@ const SCOPES = ["off", "to_user", "all_chat"] as const;
 export function CodexVoicePreferenceFields({ preferences, section }: Props) {
   const { t } = useTranslation("modals");
   const suppressLabel = useId();
+  const chetLabel = useId();
   const groups = useGroupStore((state) => state.groups);
   const [search, setSearch] = useState("");
   const { value, saving, saved, error, change } = preferences;
@@ -118,6 +119,19 @@ export function CodexVoicePreferenceFields({ preferences, section }: Props) {
           </span>
         }
       >
+        {/* Chet is one more source in the same list, above the searchable Groups. */}
+        <SettingsRow
+          label={t("voicePreferences.chetRow")}
+          help={t("voicePreferences.chetRowHint")}
+          labelId={chetLabel}
+        >
+          <SettingsSwitch
+            labelledBy={chetLabel}
+            checked={value.chet_enabled ?? true}
+            disabled={saving}
+            onChange={(checked) => void change({ chet_enabled: checked })}
+          />
+        </SettingsRow>
         <div className="py-3">
           <input
             type="search"

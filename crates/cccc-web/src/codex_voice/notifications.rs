@@ -11,7 +11,7 @@ impl ActiveSession {
         events: LedgerEventHub,
         principal: crate::auth::Principal,
     ) {
-        if self.analyst.is_none() {
+        if self.analyst().is_none() {
             return;
         }
         let weak = Arc::downgrade(self);
@@ -49,7 +49,7 @@ impl ActiveSession {
         home: &HomeLayout,
         principal: &crate::auth::Principal,
     ) -> Result<()> {
-        let Some(analyst) = self.analyst.as_ref() else {
+        let Some(analyst) = self.analyst() else {
             return Ok(());
         };
         if !principal.current_admin(home)? {

@@ -8,8 +8,13 @@ const controller = vi.hoisted(() => ({
   analyst: null as { generation: string; group_id?: string } | null,
   owned: false,
   isEngaged: false,
+  launchCount: 0,
+  call: null as { analyst_generation: string | null } | null,
+  canChooseTarget: true,
+  syncUnboundAnalyst: vi.fn(async () => undefined),
   start: vi.fn(async () => undefined),
   refresh: vi.fn(async () => undefined),
+  disconnect: vi.fn(async () => undefined),
 }));
 
 const chetState = vi.hoisted(() => ({
@@ -46,7 +51,7 @@ vi.mock("../chet/useChetConversation", async () => {
 });
 
 import { useCodexVoiceShell } from "./useCodexVoiceShell";
-import { useModalStore } from "../../stores";
+import { useGroupStore, useModalStore } from "../../stores";
 
 describe("useCodexVoiceShell", () => {
   let host: HTMLDivElement;
@@ -57,6 +62,10 @@ describe("useCodexVoiceShell", () => {
     controller.analyst = null;
     controller.owned = false;
     controller.isEngaged = false;
+    controller.launchCount = 0;
+    controller.call = null;
+    controller.syncUnboundAnalyst.mockClear();
+    controller.disconnect.mockReset();
     controller.start.mockClear();
     controller.refresh.mockClear();
     chetState.status = null;
@@ -70,6 +79,69 @@ describe("useCodexVoiceShell", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
+  });
+
+  it("keeps a call when another Group is shown, and opens its messages only on the page that holds it", async () => {
+    try {
+      useGroupStore.setState({ selectedGroupId: "g1" });
+      controller.isEngaged = true;
+      controller.owned = true;
+      const openMessage = vi.fn();
+      const seen: { open?: (groupId: string, eventId: string) => void } = {};
+      function Probe() {
+        seen.open = useCodexVoiceShell(true, { openMessage }).openCallMessage;
+        return null;
+      }
+      await act(async () => root.render(<Probe />));
+      // A message opens in its own Group, whichever Group is shown.
+      seen.open?.("g9", "e1");
+      expect(openMessage).toHaveBeenCalledWith("g9", "e1");
+
+      await act(async () => useGroupStore.setState({ selectedGroupId: "g2" }));
+      await act(async () => root.render(<Probe />));
+      expect(controller.disconnect).not.toHaveBeenCalled();
+
+      // Another tab's call has no results on this page to open.
+      controller.owned = false;
+      await act(async () => root.render(<Probe />));
+      expect(seen.open).toBeUndefined();
+    } finally {
+      useGroupStore.setState({ selectedGroupId: "" });
+    }
+  });
+
+  it("reads Chet's own snapshot on status reads during a call with no Chet attached", async () => {
+    const status = (generation: string | null) => ({
+      generation,
+      preparing: [],
+      queued: [],
+      working: [],
+      history_write_failed: false,
+      start_problem: null,
+      owner_busy: false,
+    });
+    controller.owned = true;
+    controller.isEngaged = true;
+    controller.call = { analyst_generation: null };
+    function Probe() {
+      useCodexVoiceShell(true);
+      return null;
+    }
+    // No Chet on either side: nothing to read.
+    chetState.status = status(null);
+    chetState.appliedStatusSeq = 1;
+    await act(async () => root.render(<Probe />));
+    expect(controller.syncUnboundAnalyst).not.toHaveBeenCalled();
+    // Chet starts during the call: its snapshot is read on the next status read.
+    chetState.status = status("chet-1");
+    chetState.appliedStatusSeq = 2;
+    await act(async () => root.render(<Probe />));
+    expect(controller.syncUnboundAnalyst).toHaveBeenCalledTimes(1);
+    // Once a request attached Chet to the call, the call's socket carries it.
+    controller.call = { analyst_generation: "chet-1" };
+    chetState.appliedStatusSeq = 3;
+    await act(async () => root.render(<Probe />));
+    expect(controller.syncUnboundAnalyst).toHaveBeenCalledTimes(1);
   });
 
   it("starts voice directly without opening the details surface", async () => {

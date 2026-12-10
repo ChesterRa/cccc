@@ -4,17 +4,18 @@ use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use cccc_contracts::codex_voice::VoiceProvider;
+use cccc_contracts::codex_voice::relay::VoiceTarget;
 use cccc_daemon::experimental_codex_voice::{
     DEFAULT_REALTIME_VOICE, REALTIME_VOICES, default_realtime_voice,
 };
 use serde_json::{Value, json};
 
 use crate::AppState;
-use crate::api::{ApiError, ApiResult, success};
-use crate::codex_voice::StartOutcome;
+use crate::api::{ApiError, ApiResult, call, success};
 use crate::codex_voice::start_error::{
     StartDiagnostic, authentication_api_error, retired_runtime_api_error,
 };
+use crate::codex_voice::{RealtimeTarget, StartOutcome};
 
 mod attach_deadline;
 pub(super) mod notifications;
@@ -102,7 +103,24 @@ pub(super) async fn active(State(state): State<AppState>) -> ApiResult {
     })))
 }
 
-pub(super) async fn start(State(state): State<AppState>, Json(body): Json<Value>) -> ApiResult {
+pub(super) async fn targets(
+    State(state): State<AppState>,
+    axum::Extension(principal): axum::Extension<crate::auth::Principal>,
+) -> ApiResult {
+    require_interactive_web(&state)?;
+    if !principal.current_admin(&state.home).unwrap_or(false) {
+        return Err(ApiError::forbidden(
+            "An administrator must open the Voice target roster",
+        ));
+    }
+    call(&state, "voice_relay_targets", Default::default()).await
+}
+
+pub(super) async fn start(
+    State(state): State<AppState>,
+    axum::Extension(principal): axum::Extension<crate::auth::Principal>,
+    Json(body): Json<Value>,
+) -> ApiResult {
     require_interactive_web(&state)?;
     let provider: VoiceProvider = match body.get("provider") {
         None => VoiceProvider::Codex,
@@ -133,10 +151,72 @@ pub(super) async fn start(State(state): State<AppState>, Json(body): Json<Value>
             "application_context must contain a valid id, mode and nonempty instructions up to 24576 UTF-8 bytes",
         )
     })?;
+    let target = body
+        .get("target")
+        .map(|value| serde_json::from_value::<VoiceTarget>(value.clone()))
+        .transpose()
+        .map_err(|_| ApiError::bad("target must contain only kind and the selected member IDs"))?;
+    if target.is_some() && application_context.is_some() {
+        return Err(ApiError::bad(
+            "target cannot be combined with application_context",
+        ));
+    }
+    if target
+        .as_ref()
+        .is_some_and(|target| !super::targets::valid_identity(target))
+    {
+        return Err(ApiError::bad("target must contain a Group and member ID"));
+    }
+    if provider == VoiceProvider::Grok {
+        return Err(ApiError::unavailable(
+            settings::GROK_VOICE_UNAVAILABLE_REASON,
+            "Grok Voice is unavailable with Grok Build 2.0 sign-in. Select Codex Voice in Voice settings.",
+        ));
+    }
+    if body.get("relay_group_id").is_some() {
+        return Err(ApiError::bad("Use target to select the Voice agent"));
+    }
+    if target.is_some() && !principal.current_admin(&state.home).unwrap_or(false) {
+        return Err(ApiError::forbidden(
+            "An administrator must start a call with a selected Voice target",
+        ));
+    }
     super::super::process_recovery::ensure_voice_start_allowed(&state).await?;
     let started = std::time::Instant::now();
-    let outcome = match provider {
-        VoiceProvider::Codex => {
+    let outcome = match target {
+        Some(identity) => {
+            let initiator = principal.voice_relay_principal();
+            let repeated = state
+                .codex_voice
+                .replay_realtime_start(client_session_id, offer_sdp, voice, &identity, &initiator)
+                .await
+                .map_err(|error| {
+                    crate::codex_voice::restart::api_error(&error)
+                        .unwrap_or_else(|| ApiError::bad("Invalid Voice call start"))
+                })?;
+            if let Some(outcome) = repeated {
+                return start_response(&state, outcome);
+            }
+            let target = super::targets::by_id(&state, &identity)
+                .await
+                .map_err(|error| {
+                    ApiError::unavailable(
+                        error.reason,
+                        "The Voice call cannot start with this member",
+                    )
+                })?;
+            state
+                .codex_voice
+                .start_realtime(
+                    &state.home,
+                    client_session_id,
+                    offer_sdp,
+                    voice,
+                    RealtimeTarget::new(target, initiator),
+                )
+                .await
+        }
+        None => {
             state
                 .codex_voice
                 .start(
@@ -146,12 +226,6 @@ pub(super) async fn start(State(state): State<AppState>, Json(body): Json<Value>
                     voice,
                     application_context,
                 )
-                .await
-        }
-        VoiceProvider::Grok => {
-            state
-                .codex_voice
-                .start_grok(&state.home, client_session_id, voice, application_context)
                 .await
         }
     }
@@ -171,6 +245,10 @@ pub(super) async fn start(State(state): State<AppState>, Json(body): Json<Value>
         ));
         diagnostic.into_api_error()
     })?;
+    start_response(&state, outcome)
+}
+
+fn start_response(state: &AppState, outcome: StartOutcome) -> ApiResult {
     match outcome {
         StartOutcome::Busy(info) => Err(ApiError::conflict(
             "codex_voice_busy",
@@ -281,6 +359,14 @@ pub(super) async fn upgrade(
                 json!({"generation":generation}),
             )
         })?;
+    if let Some(realtime) = attachment.session().realtime()
+        && (realtime.principal != principal.voice_relay_principal()
+            || !principal.current_admin(&state.home).unwrap_or(false))
+    {
+        return Err(ApiError::forbidden(
+            "This Voice call requires its initiating administrator",
+        ));
+    }
     Ok(ws.on_upgrade(move |socket| voice_socket::serve(socket, state, attachment, principal)))
 }
 

@@ -46,6 +46,10 @@ const paths = {
   send: [
     "M4 19h4v2H2v-8h2v6Zm8 0H8v-2h4v2Zm4-2h-4v-2h4v2Zm4-2h-4v-2h4v2Zm-10-2H4v-2h6v2Zm12 0h-2v-2h2v2ZM8 5H4v6H2V3h6v2Zm12 6h-4V9h4v2Zm-4-2h-4V7h4v2Zm-4-2H8V5h4v2Z",
   ],
+  // The chevron-down glyph turned upside down.
+  "chevron-up": [
+    "M11 8h2v2h-2zM9 10h2v2H9zm4 0h2v2h-2zM7 12h2v2H7zm8 0h2v2h-2zM5 14h2v2H5zm12 0h2v2h-2z",
+  ],
   "chevron-down": [
     "M13 16h-2v-2h2v2Zm-2-2H9v-2h2v2Zm4 0h-2v-2h2v2Zm-6-2H7v-2h2v2Zm8 0h-2v-2h2v2ZM7 10H5V8h2v2Zm12 0h-2V8h2v2Z",
   ],

@@ -13,6 +13,7 @@ export function PresentationTrigger({
   onOpen,
   isOpen = false,
   mobile = false,
+  className,
 }: {
   ref?: Ref<HTMLButtonElement>;
   presentation: GroupPresentation | null;
@@ -21,6 +22,8 @@ export function PresentationTrigger({
   onOpen: () => void;
   isOpen?: boolean;
   mobile?: boolean;
+  /** Extra classes for the key itself, e.g. to hide it at a width. */
+  className?: string;
 }) {
   const { t } = useTranslation("chat");
   const highlightedSlot = useMemo(() => {
@@ -58,6 +61,7 @@ export function PresentationTrigger({
           (isDark
             ? "presentation-slot-attention presentation-slot-attention-dark"
             : "presentation-slot-attention presentation-slot-attention-light"),
+        className,
       )}
       aria-label={accessibleLabel}
       title={accessibleLabel}

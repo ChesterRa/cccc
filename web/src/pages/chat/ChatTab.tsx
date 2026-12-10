@@ -13,7 +13,7 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
-import { ChevronDownIcon, EditIcon, InfoIcon } from "../../components/Icons";
+import { ChevronDownIcon, ChevronUpIcon, InfoIcon } from "../../components/Icons";
 import {
   Actor,
   GroupRuntimeStatus,
@@ -172,6 +172,8 @@ export interface ChatTabProps {
   /** The viewer may create a Group, so the empty chat can offer it. */
   canCreateGroup?: boolean;
   mobileAppHeaderReserved?: boolean;
+  /** The app header shows the realtime voice key, so narrow phones move Presentation into ⋮. */
+  voiceHeaderKey?: boolean;
   onMobileReadingHiddenChange?: (hidden: boolean) => void;
   onMobileReadingOverlayChange?: (overlay: boolean) => void;
 
@@ -228,6 +230,7 @@ export function ChatTab({
   readOnly,
   canCreateGroup = false,
   mobileAppHeaderReserved = false,
+  voiceHeaderKey = false,
   onMobileReadingHiddenChange,
   onMobileReadingOverlayChange,
   selectedGroupId,
@@ -1658,10 +1661,12 @@ export function ChatTab({
                       </>
                     ) : !chatWindowProps ? (
                       // A phone's header keeps room for the Group title; its open resources
-                      // are listed in the menu instead.
+                      // are listed in the menu instead. Below 360 px, when the header carries the
+                      // realtime voice key, the Presentation key moves there too.
                       <>
                         <PresentationTrigger
                           mobile
+                          className={voiceHeaderKey ? "max-[360px]:hidden" : undefined}
                           presentation={groupPresentation}
                           attentionSlots={presentationAttention}
                           isDark={isDark}
@@ -1995,7 +2000,7 @@ export function ChatTab({
                             data-runtime-dock-keyboard-hidden={hideDockForKeyboard || undefined}
                           >
                             <RuntimeDock
-                              placement={isSmallScreen ? "dock" : "row"}
+                              placement="row"
                               motionVisible={!hideMemberDock}
                               groupId={selectedGroupId}
                               runtimeActors={runtimeActors}
@@ -2060,7 +2065,7 @@ export function ChatTab({
                   <div className="chat-reading-width flex min-w-0 items-end">
                     <div className="min-w-0 flex-1 py-1">
                       <RuntimeDock
-                        placement={isSmallScreen ? "dock" : "row"}
+                        placement="row"
                         motionVisible={!hideDockForKeyboard}
                         groupId={selectedGroupId}
                         runtimeActors={runtimeActors}
@@ -2086,9 +2091,19 @@ export function ChatTab({
                             : undefined
                         }
                         onClick={toggleTerminalComposer}
-                        className="mb-1 ml-2 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-3 text-[13px] text-[var(--color-text-primary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] disabled:opacity-50"
+                        className={classNames(
+                          "ml-2 inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] px-3 text-[13px] text-[var(--color-text-primary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] disabled:opacity-50",
+                          // Centred on the member keys, measured from the bottom so the phone's
+                          // ticker above the row cannot move it: the dock's py-1, the row's 0.375rem
+                          // wrap gap, and half of what the 2.5rem key box adds to this 2rem key.
+                          "mb-3.5 h-8 [@media(pointer:coarse)]:mb-2.5 [@media(pointer:coarse)]:h-[max(2.5rem,44px)]",
+                        )}
                       >
-                        {composerHidden ? <EditIcon size={14} /> : <ChevronDownIcon size={14} />}
+                        {composerHidden ? (
+                          <ChevronUpIcon size={14} />
+                        ) : (
+                          <ChevronDownIcon size={14} />
+                        )}
                         <span>
                           {composerHidden
                             ? t("terminalComposer.open")

@@ -46,12 +46,23 @@ impl AnalystRuntime {
     }
 
     pub(crate) async fn submit_native_voice_input(&self, text: &str) -> Result<bool> {
+        self.submit_native_voice_input_interruptible(text, Arc::new(AtomicBool::new(false)))
+            .await
+    }
+
+    pub(super) async fn submit_native_voice_input_interruptible(
+        &self,
+        text: &str,
+        cancelled: Arc<AtomicBool>,
+    ) -> Result<bool> {
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(false);
+        }
         self.ensure_terminal(None).await?;
         let (scope_id, session_id) = self.terminal_runtime_key();
         let runtime = self.launch_runtime.runtime;
         let text = text.to_owned();
         tokio::task::spawn_blocking(move || {
-            let cancelled = AtomicBool::new(false);
             if !cccc_runtime::wait_for_input_ready(
                 &scope_id,
                 &session_id,

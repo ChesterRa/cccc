@@ -16,6 +16,9 @@ use uuid::Uuid;
 
 use crate::AppState;
 
+use super::realtime::{Connection, Realtime};
+use super::voice_relay::RelayWork;
+
 const MAX_BROWSER_EVENT_BYTES: usize = 128 * 1024;
 const RECORDING_LEASE_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
 type TranscriptWrite = (Uuid, Transcript);
@@ -167,8 +170,19 @@ pub(super) async fn serve(
     let info = session.info();
     let generation = info.generation.clone();
     let call = Arc::clone(session.call());
-    let analyst = call.analyst();
-    let mut lifecycle_events = analyst.map(|analyst| analyst.subscribe_lifecycle());
+    if !principal.current_admin(&state.home).unwrap_or(false) {
+        finish(&state, attachment).await;
+        return;
+    }
+    let mut realtime = session
+        .realtime()
+        .map(|binding| Realtime::new(&binding.current().0.view));
+    let mut relay = RelayWork::new();
+    let mut ledger = realtime
+        .as_ref()
+        .map(|_| state.ledger_events.subscribe_global());
+    let mut lifecycle_events = None;
+    let mut lifecycle_generation = None;
     let mut shutdown = state.shutdown.subscribe();
     // Analyst admission can outlast the recording TTL, so renewal must not share its event loop.
     let mut lease_heartbeat = RecordingLeaseHeartbeat::start(Arc::clone(&call), generation.clone());
@@ -218,7 +232,12 @@ pub(super) async fn serve(
         finish(&state, attachment).await;
         return;
     }
-    for command in realtime_greeting_commands(call.application_context()) {
+    let greeting = if realtime.is_some() {
+        realtime_notice_commands(crate::codex_voice::realtime::GREETING)
+    } else {
+        realtime_greeting_commands(call.application_context())
+    };
+    for command in greeting {
         if !send_provider_command(&mut socket, command).await {
             log_disconnect(
                 &generation,
@@ -233,15 +252,73 @@ pub(super) async fn serve(
         }
     }
 
-    session.start_notifications(
-        state.home.clone(),
-        state.ledger_events.clone(),
-        principal.clone(),
-    );
+    if realtime.is_none() {
+        session.start_notifications(
+            state.home.clone(),
+            state.ledger_events.clone(),
+            principal.clone(),
+        );
+    }
     let mut end_reason = "browser_write_failed";
     let mut close_code = None;
     'session: loop {
+        let analyst = call.analyst();
+        let bound_generation = analyst.as_ref().map(|analyst| analyst.generation());
+        if lifecycle_generation.as_deref() != bound_generation {
+            lifecycle_events = analyst
+                .as_ref()
+                .map(|analyst| analyst.subscribe_lifecycle());
+            lifecycle_generation = bound_generation.map(str::to_owned);
+        }
         tokio::select! {
+            output = relay.next() => {
+                if !principal.current_admin(&state.home).unwrap_or(false) || !session.info().connected {
+                    end_reason = "authorization_lost";
+                    break;
+                }
+                if !send_json(&mut socket, output.browser).await { break; }
+                for command in realtime_notice_commands(&output.provider) {
+                    if !send_provider_command(&mut socket, command).await { break 'session; }
+                }
+                if let Some(realtime) = realtime.as_mut() {
+                    let mut conn = Connection { socket: &mut socket, state: &state, session: &session, relay: &mut relay, principal: &principal };
+                    if let Err(reason) = realtime.flush_replies(&mut conn).await { end_reason = reason; break; }
+                }
+            }
+            finished = async {
+                match realtime.as_mut() {
+                    Some(realtime) => realtime.next_chet().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let mut conn = Connection { socket: &mut socket, state: &state, session: &session, relay: &mut relay, principal: &principal };
+                if let Err(reason) = realtime.as_mut().expect("formal Chet submission").settle_chet(&mut conn, finished).await {
+                    end_reason = reason;
+                    break;
+                }
+            }
+            event = async {
+                match ledger.as_mut() {
+                    Some(ledger) => ledger.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match event {
+                    Ok(event) => {
+                        if !principal.current_admin(&state.home).unwrap_or(false) || !session.info().connected {
+                            end_reason = "authorization_lost";
+                            break;
+                        }
+                        let mut conn = Connection { socket: &mut socket, state: &state, session: &session, relay: &mut relay, principal: &principal };
+                        if let Err(reason) = realtime.as_mut().expect("formal reply observer").observe_reply(&mut conn, event).await {
+                            end_reason = reason;
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => { ledger = None; }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                }
+            }
             Some((id, result)) = transcript_receipts.recv() => {
                 if !send_json(&mut socket, json!({"type":"transcript_receipt","id":id,"result":result})).await { break; }
             }
@@ -253,18 +330,30 @@ pub(super) async fn serve(
             _ = control_tick.tick() => {
                 if !principal.current_admin(&state.home).unwrap_or(false) { end_reason = "authorization_lost"; break; }
                 if !session.info().connected { end_reason = "call_stopped"; break; }
-                if analyst.is_none() { continue; }
-                let runtime = session.analyst().expect("assistant call");
-                for (id, mut command) in runtime.manual_results_for_call(&generation) {
-                    // Manual tasks have no provider tool call, but their completed
-                    // outcomes still need the same per-report Grok announcement.
-                    if info.provider == VoiceProvider::Grok {
-                        command["_cccc_report_id"] = Value::String(id.clone());
+                let formal = realtime.is_some();
+                if let Some(realtime) = realtime.as_mut() {
+                    let mut conn = Connection { socket: &mut socket, state: &state, session: &session, relay: &mut relay, principal: &principal };
+                    if let Err(reason) = realtime.poll(&mut conn).await {
+                        end_reason = reason;
+                        break;
                     }
-                    if !send_provider_command(&mut socket, command).await { break 'session; }
-                    runtime.manual_result_projected(&id);
+                    if let Err(reason) = realtime.scan_reports(&mut conn).await {
+                        end_reason = reason;
+                        break;
+                    }
+                    if !realtime.can_report() || *notification_status.borrow() { continue; }
+                } else if let Some(runtime) = session.analyst() {
+                    for (id, mut command) in runtime.manual_results_for_call(&generation) {
+                        if info.provider == VoiceProvider::Grok {
+                            command["_cccc_report_id"] = Value::String(id.clone());
+                        }
+                        if !send_provider_command(&mut socket, command).await { break 'session; }
+                        runtime.manual_result_projected(&id);
+                    }
+                } else {
+                    continue;
                 }
-                match send_notification_results(&mut socket, &state.home, &generation).await {
+                match send_notification_results(&mut socket, &state.home, &generation, formal).await {
                     Ok(()) => output_failed = false,
                     Err(error) if !output_failed => {
                         output_failed = true;
@@ -286,7 +375,7 @@ pub(super) async fn serve(
                 if !send_json(&mut socket, json!({"type":"heartbeat"})).await { break; }
             }
             browser = socket.recv() => {
-                if !principal.current_admin(&state.home).unwrap_or(false) { end_reason = "authorization_lost"; break; }
+                if !principal.current_admin(&state.home).unwrap_or(false) || !session.info().connected { end_reason = "authorization_lost"; break; }
                 let browser = match browser {
                     Some(Ok(browser)) => browser,
                     Some(Err(_)) => { end_reason = "browser_read_failed"; break; },
@@ -313,6 +402,16 @@ pub(super) async fn serve(
                         continue;
                     }
                 };
+                if let Some(realtime) = realtime.as_mut()
+                    && matches!(value["type"].as_str(), Some("media_ready" | "switch_target" | "provider_turn" | "provider_receipt" | "provider_event"))
+                {
+                    let mut conn = Connection { socket: &mut socket, state: &state, session: &session, relay: &mut relay, principal: &principal };
+                    if let Err(reason) = realtime.browser(&mut conn, &value).await {
+                        end_reason = reason;
+                        break;
+                    }
+                    continue;
+                }
                 match value["type"].as_str().unwrap_or_default() {
                     "transcript" => {
                         let parsed = serde_json::from_value::<BrowserTranscript>(value.clone());
@@ -323,32 +422,36 @@ pub(super) async fn serve(
                         });
                         if let Some(part) = valid {
                             let id = part.id;
+                            let may_save = realtime.as_ref().map_or(analyst.is_some(), |voice| {
+                                voice.can_save_transcript(&part.turn_id, &part.role)
+                            });
                             let record = Transcript {
                                 call_id: generation.clone(), turn_id: part.turn_id, seq: part.seq,
                                 role: part.role, text: part.text, final_update: part.final_update,
                                 complete: part.complete,
                             };
-                            if analyst.is_none() || transcripts.try_send((id, record)).is_err() {
-                                if analyst.is_some() { state.codex_voice.mark_chet_history_write_failed(); }
+                            if !may_save || transcripts.try_send((id, record)).is_err() {
+                                if may_save { state.codex_voice.mark_chet_history_write_failed(); }
                                 if !send_json(&mut socket, json!({"type":"transcript_receipt","id":id,"result":"not_saved"})).await { break; }
                             }
                         } else {
-                            if analyst.is_some() { state.codex_voice.mark_chet_history_write_failed(); }
+                            if realtime.is_none() && analyst.is_some() { state.codex_voice.mark_chet_history_write_failed(); }
                             if let Some(id) = value["id"].as_str() {
                                 if !send_json(&mut socket, json!({"type":"transcript_receipt","id":id,"result":"not_saved"})).await { break; }
                             } else if !send_error(&mut socket, "invalid_transcript", "Voice transcript could not be recorded.").await { break; }
                         }
                     }
-                    "notification_output_submitted" if analyst.is_some() => {
+                    "notification_output_submitted" if analyst.is_some() || realtime.is_some() => {
                         if let Some(id) = value["result_id"].as_str().filter(|id| id.len() <= 256)
                             && let Err(error) = cccc_core::voice_notifications::output_submitted(&state.home, id, &generation)
                         {
                             tracing::warn!(%error, "invalid Voice output submission observation");
                         } else if let Some(id) = value["result_id"].as_str().filter(|id| id.len() <= 256) {
+                            if let Some(realtime) = realtime.as_mut() { realtime.notification_submitted(id); }
                             tracing::info!(%generation, result_id = id, "Voice notification submitted to provider");
                         }
                     }
-                    "notification_output_not_submitted" if analyst.is_some() => {
+                    "notification_output_not_submitted" if analyst.is_some() || realtime.is_some() => {
                         if let Ok(ids) = serde_json::from_value::<Vec<String>>(value["result_ids"].clone())
                             && let Err(error) = cccc_core::voice_notifications::output_not_submitted(&state.home, &ids, &generation)
                         {
@@ -374,7 +477,7 @@ pub(super) async fn serve(
                             "Codex Voice provider delivery receipt"
                         );
                     }
-                    "notification_output_submitted" | "notification_output_not_submitted" => {},
+                    "notification_output_submitted" | "notification_output_not_submitted" | "provider_turn" | "media_ready" => {},
                     "provider_event" => {
                         if analyst.is_none() {
                             // No payload parsing, logging or execution in a persona call.
@@ -494,7 +597,37 @@ pub(super) async fn serve(
                     Some(events) => events.recv().await,
                     None => std::future::pending().await,
                 }
-            } => match lifecycle {
+            } => {
+                if !principal.current_admin(&state.home).unwrap_or(false) || !session.info().connected {
+                    end_reason = "authorization_lost";
+                    break;
+                }
+                if realtime.is_some() {
+                    let lost: Option<(&str, &str)> = match &lifecycle {
+                        Ok(AnalystLifecycleEvent::NeedsAttention { code }) => Some((
+                            code, "Chet encountered an incompatible approval or protocol request.",
+                        )),
+                        Ok(AnalystLifecycleEvent::Disconnected)
+                        | Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                            Some(("analyst_disconnected", "Chet disconnected."))
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => Some((
+                            "analyst_event_gap", "Chet's activity stream lost state.",
+                        )),
+                        _ => None,
+                    };
+                    if let Some((code, message)) = lost {
+                        if let Some(analyst) = &analyst {
+                            session.detach_realtime_analyst(analyst.generation());
+                        }
+                        lifecycle_events = None;
+                        if !send_json(&mut socket, json!({
+                            "type":"call_updated", "call":super::payload::info_value(session.info()),
+                        })).await || !send_error(&mut socket, code, message).await { break; }
+                        continue;
+                    }
+                }
+                match lifecycle {
                 Ok(AnalystLifecycleEvent::Queued{delegation_id,position})=>{
                     if !send_json(&mut socket,json!({"type":"analyst_queued","delegation_id":delegation_id,"position":position})).await { break; }
                 }
@@ -513,6 +646,7 @@ pub(super) async fn serve(
                 Ok(AnalystLifecycleEvent::Progress { turn_id, text, speakable }) => {
                     if speakable {
                         if !send_json(&mut socket, json!({"type":"analyst_progress","text":text})).await { break; }
+                        if realtime.is_some() { continue; }
                         match call.project_analyst_delta(&generation, &turn_id, &text).await {
                             Ok(commands) => for command in commands {
                                 if !send_provider_command(&mut socket, command).await { break 'session; }
@@ -540,7 +674,10 @@ pub(super) async fn serve(
                         }
                         let _ = call.settle_without_projection(&generation, &turn_id).await;
                     }
-                    let speakable = speakable && !has_sources;
+                    let speakable = speakable && !has_sources && realtime.is_none();
+                    if realtime.is_some() {
+                        let _ = call.settle_without_projection(&generation, &turn_id).await;
+                    }
                     if status == "completed" && !result.trim().is_empty() {
                         if speakable {
                             match call.take_final_projection(
@@ -608,9 +745,20 @@ pub(super) async fn serve(
                     break;
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => { end_reason = "analyst_stream_closed"; break; },
+                }
             }
         }
     }
+    if let Some(binding) = session.realtime() {
+        binding
+            .cancelled
+            .store(true, std::sync::atomic::Ordering::Release);
+        // The active native writer observes this cancellation even while
+        // blocked on the terminal. Settle its admission before releasing the lease.
+        drop(binding.admission.lock().await);
+    }
+    drop(realtime);
+    drop(relay);
     log_disconnect(
         &generation,
         info.analyst_generation.as_deref(),
@@ -650,7 +798,7 @@ async fn finish(state: &AppState, attachment: crate::codex_voice::SessionAttachm
     drop(attachment);
 }
 
-async fn send_provider_command(socket: &mut WebSocket, command: Value) -> bool {
+pub(super) async fn send_provider_command(socket: &mut WebSocket, command: Value) -> bool {
     send_json(socket, json!({"type":"provider_command","message":command})).await
 }
 
@@ -674,19 +822,25 @@ async fn send_notification_results(
     socket: &mut WebSocket,
     home: &cccc_core::HomeLayout,
     generation: &str,
+    formal: bool,
 ) -> anyhow::Result<()> {
     use cccc_core::voice_notifications as store;
     for result in store::snapshot(home)?.results {
-        if result.output_call.is_some() {
+        if result.output_call.is_some() || formal != result.direct_source.is_some() {
             continue;
         }
         let Some(result) = store::reserve_output(home, &result.id, generation)? else {
             continue;
         };
-        let Some(text) = store::prepare_output(home, &result.id, generation)? else {
+        let text = if formal {
+            // The browser pulls the current, authorized excerpt at actual submission time.
+            "CCCC message to report".into()
+        } else if let Some(text) = store::prepare_output(home, &result.id, generation)? {
+            text
+        } else {
             continue;
         };
-        if !send_json(socket, json!({"type":"provider_command","result_id":result.id,
+        if !send_json(socket, json!({"type":"provider_command","result_id":result.id,"wait_for_idle":formal,
             "message":{"type":"session.context.append","channel":"speakable","content":[{"type":"input_text","text":text}]}})).await {
             anyhow::bail!("browser did not accept Voice output command");
         }
@@ -722,7 +876,7 @@ fn provider_error_identifier(value: &Value) -> &str {
     }
 }
 
-async fn send_error(socket: &mut WebSocket, code: &str, message: &str) -> bool {
+pub(super) async fn send_error(socket: &mut WebSocket, code: &str, message: &str) -> bool {
     send_json(
         socket,
         json!({"type":"error","code":code,"message":message}),
@@ -730,7 +884,7 @@ async fn send_error(socket: &mut WebSocket, code: &str, message: &str) -> bool {
     .await
 }
 
-async fn send_json(socket: &mut WebSocket, value: Value) -> bool {
+pub(super) async fn send_json(socket: &mut WebSocket, value: Value) -> bool {
     socket
         .send(Message::Text(value.to_string().into()))
         .await

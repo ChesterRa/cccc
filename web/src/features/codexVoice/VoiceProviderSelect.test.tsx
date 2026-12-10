@@ -12,6 +12,8 @@ vi.mock("react-i18next", () => ({
         codexVoiceProviderLabel: "Voice source",
         "codexVoiceProviders.codex": "Codex Voice",
         "codexVoiceProviders.grok": "Grok Voice",
+        codexVoiceProviderUnavailable: "Unavailable provider",
+        "codexVoiceErrors.grok_voice_build_login_unsupported": "Grok login not usable",
       })[key] || key,
   }),
 }));
@@ -84,4 +86,36 @@ it("shows the actual call provider and keeps switching disabled during a call", 
   act(() => trigger.click());
   expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(controller.updatePreferences).not.toHaveBeenCalled();
+});
+
+it("does not offer a provider the host cannot use, but keeps a saved choice of it visible with the reason", () => {
+  controller.providers = [
+    {
+      id: "codex",
+      voices: [],
+      default_voice: "",
+      credentials_available: true,
+      native_runtime_available: true,
+    },
+    {
+      id: "grok",
+      voices: [],
+      default_voice: "",
+      credentials_available: false,
+      native_runtime_available: true,
+      unavailable_reason: "grok_voice_build_login_unsupported",
+    },
+  ];
+  controller.preferences = { provider: "grok" } as CodexVoiceSessionController["preferences"];
+  const trigger = render();
+  expect(trigger.textContent).toContain("Unavailable provider");
+  act(() => trigger.click());
+  const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+  expect(items.map((item) => item.querySelector("span")?.textContent)).toEqual(["Codex Voice"]);
+  expect(menu.textContent).toContain("Grok login not usable");
+  // Nothing changes the saved choice until the user picks another provider.
+  expect(controller.updatePreferences).not.toHaveBeenCalled();
+  act(() => items[0].click());
+  expect(controller.updatePreferences).toHaveBeenCalledExactlyOnceWith({ provider: "codex" });
 });

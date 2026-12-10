@@ -11,21 +11,26 @@ export function codexVoiceDisplayIdentity(
   return { provider: selection.provider || "codex", voice: formatCodexVoiceName(selection.voice) };
 }
 
-/** One call-status projection for the dock, visible header and accessibility announcement. */
+/**
+ * One call-status projection for the dock, visible header and accessibility announcement. A
+ * call that starts with a member needs only the voice service; one with Chet also needs Chet's
+ * runtime. `startsWith` is the call's first agent, the controller's own choice by default.
+ */
 export function codexVoiceCallStatus(
   controller: Pick<
     CodexVoiceSessionController,
     "externalCall" | "checking" | "isEngaged" | "readiness" | "phase" | "error" | "refreshError"
   >,
 ) {
+  // A call needs only the voice connection, whoever it starts with: Chet's runtime starts when
+  // the call first hands Chet a request, and a problem there fails only that request.
   const blocked =
     !controller.isEngaged &&
     Boolean(
       controller.readiness &&
-      (!controller.readiness.realtime_credentials_available ||
-        controller.readiness.realtime_runtime_available === false ||
-        !controller.readiness.analyst_runtime_available ||
-        controller.readiness.runtime_retired === true),
+      (Boolean(controller.readiness.realtime_unavailable_reason) ||
+        !controller.readiness.realtime_credentials_available ||
+        controller.readiness.realtime_runtime_available === false),
     );
   const labelKey = controller.externalCall
     ? "codexVoiceActiveElsewhere"
@@ -45,15 +50,6 @@ export function codexVoiceCallStatus(
   return { blocked, labelKey };
 }
 
-export function codexVoiceReadinessProblem(
-  t: (key: string, options?: Record<string, unknown>) => string,
-  readiness: CodexVoiceReadiness | null,
-): string {
-  return (
-    codexVoiceAnalystReadinessProblem(t, readiness) || codexVoiceCallReadinessProblem(t, readiness)
-  );
-}
-
 export function codexVoiceAnalystReadinessProblem(
   t: (key: string, options?: Record<string, unknown>) => string,
   readiness: CodexVoiceReadiness | null,
@@ -68,6 +64,9 @@ export function codexVoiceCallReadinessProblem(
   readiness: CodexVoiceReadiness | null,
 ): string {
   if (!readiness) return "";
+  // The host cannot use this provider at all: say why before any login hint.
+  if (readiness.realtime_unavailable_reason)
+    return codexVoiceErrorText(t, readiness.realtime_unavailable_reason);
   if (readiness.realtime_provider === "grok") {
     if (readiness.realtime_runtime_available === false) return t("codexVoiceGrokRuntimeRequired");
     return readiness.realtime_credentials_available ? "" : t("codexVoiceGrokLoginRequired");

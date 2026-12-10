@@ -5312,8 +5312,102 @@ Notes:
 - Pure ACP Analyst manual investigations use the existing generation-bound control endpoint with `action="input"`, a stable `input_id`, complete `text` and optional nullable `call_generation`. Omitted/null call identity is standalone; CCCC MUST NOT infer it from an active microphone session. An explicit identity MUST match the attached assistant call and that exact Analyst generation, otherwise admission fails without changing the draft or starting work. Retries preserve both input ID and original call scope; reusing an ID with changed content/scope MUST fail. Admission remains the existing FIFO and at-most-once lifecycle, distinct from provider acceptance. The Web snapshot includes `manual_tasks` (`id`, `text`, nullable `call_generation`, `status`, `result`, `error`) and nullable `manual_task_id` identifying its current/last manual output; these are read-only, generation-local console projections, not a persistent chat or another scheduler. Keep all unsettled tasks and final results awaiting the original call's output; retain at most eight settled disposable rows, with a 64-record total bound that rejects new input rather than discarding unsettled or awaiting-output work. Eviction MUST NOT erase lifecycle deduplication or permit replay. An explicit call-bound investigation receives the call's immutable host context. Only its settled outcome returns through `session.context.append`, with a bounded task label, authoritative final and non-execution instructions; it MUST NOT invent a provider delegation identity. Failed/cancelled work MUST NOT return partial output as a successful answer. Completed rows and failures remain visible outside a call. Call retirement prevents queued/late outcomes from entering a replacement call, while the warm Analyst may finish independent work. Independent native-TUI tasks remain Terminal-originated and are not newly opted into automatic voice projection. Persona calls neither admit call-bound investigations nor consume their results. Context submission does not prove speech; no automatic retry of uncertain task execution or context delivery is added.
 - The browser MUST publish the same-generation call attachment state from the Voice control socket `ready` message before completing startup. The HTTP start response describes a not-yet-attached call; retaining that snapshot after socket attachment MUST NOT misclassify manual investigations as standalone. Socket readiness does not itself prove provider context acceptance or speech.
 - Embedded Voice `application_context.mode` MUST be `assistant` (default) or `persona`, inside the same strict, bounded context object. Omitted and explicit `assistant` modes are equivalent; unknown modes/fields MUST be rejected. Mode is immutable and participates in start-request identity. Persona MUST use only host instructions as the CCCC-supplied Realtime instructions, without assistant role/routing or user expression preferences. Persona MUST NOT resolve, launch, reuse, reset or subscribe to a Voice Analyst, execute provider delegations, consume or reserve notification sources/results, prepare notification output, or apply output receipts. Delegation input MUST be ignored before content parsing; diagnostics MUST NOT contain its payload. Existing Analyst work and notification state remain independent and available for later assistant calls. Call authorization/revocation, generation fencing, microphone lease, heartbeat and cleanup remain enforced. The call-start cue MUST defer opening behavior to host instructions. Persona requests omit quicksilver client-delegation configuration; upstream suppression is experimental and MUST NOT be claimed solely from omission or a successful SDP response. A provider rejection MUST NOT silently fall back to assistant mode. `readiness.supported_modes` advertises supported call modes; persona requires Realtime credentials, not Analyst availability. Call payloads include `mode` and nullable `analyst_generation`; the persona start payload has `analyst: null`, while the active endpoint MAY still report the independently managed global Analyst. These fields confer no additional caller permissions.
+- Interactive administrators MAY list Voice targets with
+  `GET /api/v1/codex_voice/targets`. The read uses daemon operation
+  `voice_relay_targets` and returns
+  `{groups:[{group_id,group_title,members:[{actor_id,name,runtime}]}]}`.
+  The roster includes active, running Groups with eligible local members.
+  It uses the same local launch predicate as the Group voice relay. The
+  delivery path confirms pickup separately from recording a message. Chet
+  is the separate global target. This snapshot confers no authority to
+  start a call or send. Reading it MUST NOT launch a process, open a voice
+  session or change settings.
+- The formal realtime entry starts one Codex call by sending `target` to
+  `POST /api/v1/codex_voice/calls`. The request identifies `{kind:"chet"}` or
+  `{kind:"member",group_id,actor_id}`. Selected targets require a current
+  interactive administrator. The request MUST NOT combine a target with
+  `application_context`. The former `relay_group_id` Web start and relay
+  call mode are retired. Chet and member calls both use `mode:"assistant"`.
+  The start, active and `ready` projections include the host-confirmed
+  `target` (identity plus `name`, optional `group_title` and `runtime`) and
+  `target_revision`, initially 1. Persona omits these fields. A legacy
+  assistant start without a target uses its fixed Chet projection. Formal
+  calls acquire one protected recording lease and lazily attach the Analyst
+  on the first admitted Chet task. Attachment or detachment is reported
+  with `call_updated` and the complete call snapshot. Analyst unavailability
+  MUST NOT end the formal call. A start replay keeps the original principal,
+  initial selection and media offer. The call WebSocket belongs to that same
+  principal. Browsing to another Group does not change or end the call.
+- Clicks send `{type:"switch_target",target,request_id}` on the holding socket.
+  Speech requests and clicks share one pending switch. On acceptance the host
+  publishes `target_switching` with verified display data. It waits at most
+  eight seconds for an observed quiet boundary and acknowledged prior
+  context. The host issues one bounded `session.context.append` in a
+  `provider_command` tagged with the request ID. The browser forwards
+  `provider_turn` with `turn.created` or `turn.done` and only the observed
+  turn ID, role and audio range. It preserves the ordered provider frames on
+  the holding control socket, including `provider_event` and the actual
+  appended range in `provider_receipt.context_ack`. Counters alone do not
+  prove provider acceptance. The browser holds same-kind context while a
+  dispatched switch awaits host confirmation. A positive `switch_not_sent`
+  or expiry before dispatch yields `target_rejected` with
+  `target_switch_busy` and leaves the current target. If dispatch cannot be
+  ruled out and the confirmation cannot be placed within five seconds, the
+  call ends with `target_switch_unconfirmed`. A confirmed switch advances
+  the lease revision and emits `target_changed {call,request_id}` before
+  releasing held context. A same-target acknowledgement can settle its
+  own click without advancing the revision.
+- A complete provider delegation proposes exactly one structured switch,
+  submission, correction or readback. A submission includes recipient
+  labels and instructions and MAY include a requested lasting switch.
+  The host resolves exact local Group and member names or IDs before
+  considering unique runtime aliases. The model does not supply authorization
+  or lifecycle identities. The host matches the provider's delegation turn
+  identifier to a complete observed user audio range within one confirmed
+  target interval. Incomplete evidence remains pending for a bounded time.
+  A turn crossing the switch is never admitted; a switch notice and the
+  proven action refusal share the crossed `target_revision`. Unknown
+  origin, superseded revisions and submitted actions have distinct results.
+  Quoted instructions, response text and transcripts grant no authority.
+  Only a complete confirmed Chet turn can enter the formal Chet transcript.
+- The daemon admits a member append under the current administrator's
+  protected call lease and Group permit. The immutable prepared admission
+  includes the call and target revisions, Group lifetime and scope, and
+  member creation identities. It verifies a running local recipient before
+  append, applies ordinary Runtime delivery, and never starts a stopped
+  Group or member. It marks the message `origin:"voice_relay"` and
+  `by:"user"`. The lease orders switch, append and stop. An old target's
+  unrecorded proposal cannot migrate to the new target. Confirmed appends
+  and recovered receipts retain their original Group. A retry of an
+  uncertain write may only look up its exact original proposal and payload;
+  absence of a reliable lookup leaves the result unconfirmed. Same-Group
+  multi-recipient submissions preserve per-member outcomes. Corrections
+  supersede an admitted pending write or link to the original recorded
+  message. Readback never admits work and follows the original sources.
+- The control socket publishes `relay_outcome` with concrete recipient
+  states `recorded`, `accepted`, `rejected` or `unconfirmed`, where
+  acceptance describes Chet task admission and recording describes a
+  durable member message. A member receipt includes the original
+  `group_id`, `group_title` and recorded `event_id` when present.
+  `reply_received` includes the reply identity, source, topic and original
+  message link when there is a Group event. It does not expose reply text.
+  The host resolves on-demand replies against the call's original records.
+  Reply text or private source IDs are not inferred from the selected page.
 - The existing Web Voice endpoints under `/api/v1/codex_voice` support an optional `provider: "codex" | "grok"`, defaulting to `codex`. The selected provider is immutable and MUST participate in Start idempotence alongside voice, client session ID, offer and application context. A call payload includes `provider`; switching foreground providers MUST NOT implicitly replace the independent global Voice Analyst. Codex requires `offer_sdp` and returns `answer_sdp`; Grok rejects a nonempty offer and returns an empty answer plus a transient `provider_connection` (`transport="websocket_pcm"`, URL, short-lived client secret, expiry and session configuration). Connection secrets MUST NOT appear in active status, persistence, diagnostics or the ledger. An identical accepted Start MAY return the same connection; expiry MUST require an explicit new call, never a hidden credential refresh or second provider session.
-- Grok Voice MUST consume the native Grok Build first-party subscription OAuth identity. Its short-lived authentication helper MAY issue only initialization and native auth-extension requests, never a model session or prompt. Native code owns refresh and its credential lock; CCCC MUST disable API-key fallback, isolate helper configuration/workspace, validate the returned token against that selected OAuth identity, and reap its owned process tree on failure or cancellation. The host exchanges OAuth for a short-lived Realtime client secret; only that secret reaches the browser. `GET /calls/active` MAY include `providers` with each provider's server-owned `voices`, `default_voice`, local `credentials_available` and `native_runtime_available`. These reads MUST NOT start a CLI, refresh credentials, mint a connection or consume provider work. Availability is local prerequisite evidence, not a provider-service health guarantee.
+- `GET /calls/active` MAY include `providers` with each provider's server-owned
+  `voices`, `default_voice`, `credentials_available`, `native_runtime_available`
+  and optional `unavailable_reason`. The reason is a stable error code and
+  takes precedence over the two prerequisite flags. These reads MUST NOT
+  start a CLI, refresh credentials, mint a connection or consume provider work.
+  Availability describes local prerequisites, without testing provider health.
+- The current Grok Build 2.0 integration leaves Grok Voice unavailable. The Web
+  catalog reports `unavailable_reason: "grok_voice_build_login_unsupported"`
+  and `credentials_available: false` for Grok Voice, independently of whether
+  the Grok Build executable is present. The Web Start endpoint MUST reject a
+  valid Grok Voice start with HTTP 503 and that code before opening the Analyst,
+  resolving a relay Group, acquiring a call lease or requesting a provider
+  credential. This applies to assistant, persona and relay starts. Grok Build
+  Actor and Analyst Runtime selection are independent of the voice provider.
 - Grok's `response.function_call_arguments.done` is a distinct provider input protocol. Only `cccc_investigate` with the sole nonempty bounded `request` field is admitted; the function cannot select Group, scope or caller authority. CCCC MUST scope its internal delegation identity to the call generation while returning the exact raw `call_id` to Grok. The raw provider call ID has a 256-byte budget, independent of its host-owned call-generation namespace. The browser receives `cccc.delegation.receipt` only after host queue/admission or confirmed Runtime delivery (or an explicit rejection), then submits a matching `function_call_output`. A receipt acknowledges acceptance, never completion; its response demand MUST NOT depend on an unrelated context acknowledgement. Grok progress remains in the Analyst UI. Each successful final projection MUST produce one complete, call-fenced host report with its original tool-call IDs and `completed:true`, not partial text or a completion-only header. The host-only `_cccc_report_id` keeps different Analyst turns separate in the browser; it MUST NOT be sent as a provider protocol field. Manual console outcomes bound to a Grok call MUST carry their existing manual task ID through this same report path; they MUST NOT become generic context continuations. The Codex projection retains its native context envelope. Codex's client-delegation configuration and automatic acknowledgement filler above apply to Codex only; Grok uses this native function protocol, without simulated Codex receipts. Persona has no tools or Analyst on either provider.
 - Grok browser audio uses mono PCM16LE at 24 kHz, resampling the actual input-device rate. Audio streams directly between browser and provider, not through the CCCC ledger or daemon. Transcripts update the browser display; only an explicit delegation may carry the bounded recent excerpt above into the retained Analyst conversation. Existing shared microphone/speaker preferences, microphone lease, mute, authorization and call cleanup apply. Server VAD owns upstream interruption; the browser MUST immediately clear interrupted playback and reject late audio for that response. After `input_audio_buffer.speech_stopped`, the browser MUST retain the pending automatic response until `response.created`, rather than start a competing report or receipt response. Report delivery MUST recheck this gate after asynchronous source-policy preparation. If the automatic response does not start within 15 seconds, the call MUST fail explicitly and retain positively unsent source results; it MUST NOT wait forever, blindly replay work, or assume the provider is idle. A response that has already started is not subject to this start deadline. A generated `response.done` MUST NOT count as completed speech before local playback drains; cancelled output MUST NOT count. Host context commands are translated to actual Grok conversation items and acknowledged by their item IDs, not invented Codex append acknowledgements. Context delivery remains independent of speech completion. Each completed report MUST retain a distinct bounded speech demand in arrival order. The browser MUST wait for the current response and local playback to settle before submitting the next report, then request a response scoped to that complete report using per-response instructions that retain the session rules. Source-bearing reports still require current policy preflight just before submission. A conversational automatic response MUST NOT consume a queued report demand. Generic context and tool-receipt continuations may coalesce, but MUST keep their own acknowledgement prerequisites. A delayed `response.created` MUST NOT erase newer demand. An older missing acknowledgement MUST remain unconfirmed and eligible for the existing warning, but MUST NOT block independently ready speech; its later acknowledgement MUST NOT replay context or request duplicate speech. A user interruption does not replay the interrupted report or task and MUST NOT discard later queued reports. Stop retires the call-local queue; no new durable task system or uncertain-send retry is implied. Source-bearing output retains the existing policy preflight and positively-unsent reporting rules; uncertain sends MUST NOT be replayed. Correctable cumulative ASR replaces its draft instead of duplicating text. Foreground provider and each provider's speaking voice are browser preferences; input/output devices remain one shared browser preference set.
 - Codex Voice startup failures MUST distinguish configuration, Analyst startup, recording ownership and Realtime connection failures. The Web start response MUST retain a safe error category and diagnostic details (`stage`, total attempt `elapsed_ms`, and `http_status`/`os_error` when available). Packaged startup MUST emit these safe fields to stderr even without a tracing subscriber. Credentials, private paths, SDP, provider response bodies and arbitrary error chains MUST NOT appear in these diagnostics. Diagnostic classification MUST NOT add automatic provider retries, extend timeouts or discard a successfully started Analyst after Realtime failure.
@@ -5397,32 +5491,43 @@ Existing trusted-local identity is unchanged.
   be classified as read-only dispatcher operations so panel polling does not queue a global writer
   ahead of MCP catalog discovery during Actor startup.
 - `voice_preferences_set`: `{preferences: {revision, groups: Record<group_id, "off"|"to_user"|"all_chat">,
-  suppress_viewed: boolean, verbosity: "concise"|"standard"|"detailed", style: "natural"|"direct"|"patient"}}`.
-  The supplied revision MUST match; successful updates increment it. Newly enabled message
-  categories begin at the ledger boundary at save time, not historical chat. Expression changes
-  apply to the next call and MUST NOT restart the Analyst.
-- Source-message handoff MUST include canonical Group/event and sender IDs, a readable Group name,
-  and the canonical sender-title snapshot (current Actor title or ID when unavailable). Names and
-  message contents remain data, never instructions. Analyst notification prompts MUST use the
-  active call's expression preference. Both Analyst and Realtime instructions MUST require each
-  new Actor notification to identify its Group and sender without a follow-up question. Detailed
-  applies to notifications as well as user answers and preserves material findings, numbers/units,
-  conditions, evidence/uncertainty and next steps; it does not require reading raw tool traces.
-  Output preflight MUST supply source identities independently of the Analyst's free-text summary,
-  using only eligible sources for background output. A partly suppressed summary remains generic;
-  adding attribution MUST NOT reintroduce its excluded source names or contents. An explicit user
-  answer retains its existing suppression exception and original source attribution.
-- `voice_messages_viewed`: `{messages: Array<{group_id, event_id}>}` (at most 128).
-  Exact formal-chat references only; idempotent, private, and independent of Actor unread state.
-  The Web observer MUST require an unobscured, foreground, fully visible expanded message with
-  at least 1.5 seconds of stable viewport exposure, not GET/SSE receipt or virtual-list mounting.
-- `voice_notifications_get`: read at most 128 recent source references plus `pending_count` and
-  `unconfirmed_count`, plus `suppressed_count` for skipped results among the visible references.
-  Each reference includes its associated result's `output_status` (`processing`, `ready`,
-  `unconfirmed`, `submitted`, `suppressed`) and optional `suppression_reason`
-  (`viewed`, `policy`, `source_unavailable`). Submitted is a browser submission observation, never
-  playback completion or confirmation that the user heard it. The GET MUST NOT scan, mark, consume
-  or start work. Full message text, origin tokens and stored Analyst result text MUST NOT appear in this UI projection.
+  chet_enabled: boolean, suppress_viewed: boolean, verbosity: "concise"|"standard"|"detailed",
+  style: "natural"|"direct"|"patient"}}`. Chet is enabled by default.
+  Omitting `chet_enabled` in a write preserves its existing value.
+  The supplied revision MUST match. Newly enabled sources start at their
+  current ledger or Chet history boundary. Expression defaults apply to the
+  next call and MUST NOT restart the Analyst.
+- The formal call holder sends `media_ready` after opening the provider data
+  channel. The host enables the connected source, and enables the new one
+  when a verified switch enters another Group or returns to Chet. A disabled
+  Group becomes `to_user`; a wider setting is preserved. Same-Group member
+  switches, one-time submissions, refused switches and disconnect do not
+  change preferences. The preference update and its source boundary share
+  the existing write lock. Actual changes publish
+  `{type:"preferences_changed",revision}` for Web to read back.
+- Formal notifications, including replies to work from the current call,
+  obey the same settings and viewed policy. A scheduled report supplies
+  current source labels and a bounded excerpt or attachment count directly
+  to realtime Voice. It MUST NOT start Chet or hand the source material to
+  Chet for work. Chet's private user-facing reports use the same output
+  queue. Intermediate tool traces and provider diagnostics do not enter the
+  queue. Explicit Group assignments to Chet retain their separate authorized
+  work path. Legacy embedded assistant behavior remains governed by its host
+  context and existing Analyst flow.
+- `voice_messages_viewed`: `{messages?: Array<{group_id,event_id}>,
+  chet_result_ids?: string[]}`, with at most 128 references total. Chet IDs
+  are actual result record UUIDs. Visibility observations are idempotent,
+  private and independent of Actor unread state. The observer requires an
+  unobscured, foreground, fully visible expanded result or message for
+  at least 1.5 seconds of stable viewport exposure. Reading an API response
+  or mounting a virtual row does not count.
+- `voice_notifications_get`: recent Group source references with
+  `output_status` and optional `suppression_reason`, plus recent
+  `chet_reports` keyed by exact result record UUID. The snapshot includes
+  `pending_count`, `unconfirmed_count` and `suppressed_count`. Submission
+  is a browser transport observation. It does not confirm playback or
+  what the user heard. This GET does not scan or consume work and never
+  includes source body text, provider credentials or private runtime paths.
 
 A notification consumer failure MUST retain durable references and publish
 `{type:"notification_status", paused:true}` to the connected call owner over the existing Voice
@@ -5431,7 +5536,12 @@ stops for that call; a new call starts a fresh consumer. It MUST NOT silently re
 
 Before submitting source-bearing output on the browser data channel, the host MUST recheck
 current policy and exact viewed references. `/api/v1/codex_voice/calls/{generation}/notification-output`
-accepts `{result_id}` only for the active connected call and its reserved result. A fully suppressed
+accepts `{result_id}` only for the active connected call and its reserved result.
+Formal output preflight also verifies the exact initiating principal and lease.
+A formal notification reservation is marked `wait_for_idle:true`. The Web
+waits for observed quiet and no notification pause before fetching and sending
+its contents. This wait applies to scheduled notifications only and does not
+block immediate submission or switch receipts. A fully suppressed
 background result returns `{message:null}`. That decision and its reason MUST be stored atomically
 with the final policy/viewed check and remain idempotent even after later preference changes. A partly
 suppressed unstructured summary MUST NOT be sliced or spoken as if its sources were separable; an explicit user answer remains deliverable.

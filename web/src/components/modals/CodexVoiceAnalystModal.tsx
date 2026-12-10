@@ -46,6 +46,7 @@ import { GroupTerminalTargetDialog } from "../../features/groupTerminal/GroupTer
 import { SettingsNotice } from "./settings/SettingsKit";
 import { VoiceProviderSelect } from "../../features/codexVoice/VoiceProviderSelect";
 import { SpeakingVoiceSelect } from "../../features/codexVoice/SpeakingVoiceSelect";
+import { CHET_TARGET } from "../../stores/useVoiceTargetStore";
 
 type Props = {
   isOpen: boolean;
@@ -85,7 +86,7 @@ export function CodexVoiceAnalystModal({
   onOpenSource,
   onOpenGroupTerminal,
 }: Props) {
-  const { t } = useTranslation("modals");
+  const { t } = useTranslation(["modals", "chat"]);
   const [analystExpanded, setAnalystExpanded] = useState(false);
   const [recoveryOwners, setRecoveryOwners] = useState<ProcessRecoveryOwner[] | null>(null);
   // A command from an answer that names no Group waits here while the reader picks one.
@@ -130,6 +131,7 @@ export function CodexVoiceAnalystModal({
     return window.matchMedia(VOICE_CONSOLE_SPLIT_MEDIA_QUERY).matches;
   });
   const analyst = controller.analyst;
+  // A call needs only the voice connection; a problem with Chet's runtime shows in its rows.
   const callStatus = codexVoiceCallStatus(controller);
   const phaseLabel = t(callStatus.labelKey);
   const identity = codexVoiceDisplayIdentity(controller);
@@ -141,9 +143,8 @@ export function CodexVoiceAnalystModal({
   const analystProblem = codexVoiceAnalystReadinessProblem(t, controller.readiness);
   const callBlocked = callStatus.blocked;
   // A call that is not ready yet is noted beside the voice controls; the full readiness
-  // list is for an Analyst problem, which stops text as well.
+  // list is for an Analyst problem, which stops Chet's work and text even when a call can start.
   const showReadiness =
-    callBlocked &&
     Boolean(analystProblem) &&
     (!controller.error ||
       (callProblem !== controller.error && analystProblem !== controller.error));
@@ -298,11 +299,14 @@ export function CodexVoiceAnalystModal({
       size="sm"
       data-lcd-key
       className="max-sm:min-h-11"
-      onClick={() => void controller.start()}
+      // Chet's console calls Chet, whoever the sidebar's voice key would call.
+      onClick={() => void controller.start(CHET_TARGET)}
       disabled={controller.checking || controller.isStarting}
     >
       <VoiceWaveformIcon size={15} aria-hidden="true" />
-      {controller.isStarting ? t("codexVoiceStarting") : t("codexVoiceStart")}
+      {controller.isStarting
+        ? t("codexVoiceStarting")
+        : t("chat:voiceTarget.start", { target: "Chet" })}
     </Button>
   );
 
@@ -395,7 +399,7 @@ export function CodexVoiceAnalystModal({
               {controller.error}
             </SettingsNotice>
             <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-              {callBlocked && analystProblem && !showReadiness && (
+              {analystProblem && !showReadiness && (
                 <Button type="button" variant="secondary" size="sm" onClick={openProblemSettings}>
                   {t("codexVoiceOpenSettings")}
                 </Button>

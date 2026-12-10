@@ -654,6 +654,8 @@ export const MessageBubble = memo(
       msgData?.src_instance_id,
     ]);
     const remoteBadgeLabel = isRemoteSource ? t("remoteBadge", { defaultValue: "Remote" }) : "";
+    // Only the host writes this: ordinary sends that carry it are refused.
+    const voiceRelayOrigin = isUserMessage && msgData?.origin === "voice_relay";
 
     const readPreviewEntries = visibleReadStatusEntries.slice(0, 3);
     const readPreviewOverflow = Math.max(
@@ -929,6 +931,11 @@ export const MessageBubble = memo(
             </span>
           )}
           {remoteBadgeLabel ? <span className="lcd-tag">{remoteBadgeLabel}</span> : null}
+          {voiceRelayOrigin ? (
+            <span className="lcd-tag" title={t("voiceRelay.originTitle")} data-voice-relay-origin>
+              {t("voiceRelay.origin")}
+            </span>
+          ) : null}
           <span className="lcd-row-route">
             {routingMetadata}
             {/* The reply card below already shows the request and its state. */}

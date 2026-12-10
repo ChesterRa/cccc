@@ -60,8 +60,15 @@ function controller(
     toggleMicrophone: vi.fn(),
     resumeAudio: vi.fn(async () => undefined),
     startNewAnalyst: vi.fn(async () => true),
-    startMemberTrial: vi.fn(async () => undefined),
-    readMemberTrialStatus: vi.fn(() => false),
+    target: { kind: "chet", name: "Chet" },
+    idleTarget: { kind: "chet", name: "Chet" },
+    switching: null,
+    canChooseTarget: true,
+    syncUnboundAnalyst: vi.fn(async () => undefined),
+    switchTarget: vi.fn(),
+    callLog: [],
+    launchCount: 0,
+    providers: [],
     clearError: vi.fn(),
     ...overrides,
   };
@@ -292,7 +299,8 @@ describe("CodexVoiceAnalystModal", () => {
     expect(html).toContain("chet.conversation");
     expect(html).toContain("chet.activity");
     expect(html).toContain('aria-label="codexVoiceSettings"');
-    expect(html).toContain("codexVoiceStart");
+    // Chet's console calls Chet, and its start key says so.
+    expect(html).toContain("chat:voiceTarget.start");
     expect(html).toContain("lucide-audio-lines");
     expect(html).not.toContain("Alpha");
     expect(html).not.toContain("codexVoiceScope");

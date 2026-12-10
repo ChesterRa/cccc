@@ -98,6 +98,23 @@ it("names you as the recipient of a message to you, and the user in a read-only 
   expect(host.querySelector(".lcd-row-route [title]")?.getAttribute("title")).toBe("senderUser");
 });
 
+it("tags a user message that the Group voice relay composed, and only that", async () => {
+  const relayed: LedgerEvent = {
+    ...event,
+    by: "user",
+    data: { ...event.data, to: ["claude"], origin: "voice_relay" },
+  };
+  await render(relayed);
+  const tag = host.querySelector<HTMLElement>("[data-voice-relay-origin]");
+  expect(tag?.textContent).toBe("voiceRelay.origin");
+  expect(tag?.title).toBe("voiceRelay.originTitle");
+  // An agent's message cannot carry the relay's origin, nor can another origin value.
+  await render({ ...event, data: { ...event.data, origin: "voice_relay" } });
+  expect(host.querySelector("[data-voice-relay-origin]")).toBeNull();
+  await render({ ...relayed, data: { ...relayed.data, origin: "other" } });
+  expect(host.querySelector("[data-voice-relay-origin]")).toBeNull();
+});
+
 it("sets the user's own messages on the reader's side, except in a read-only exhibit", async () => {
   const fromUser: LedgerEvent = { ...event, by: "user", data: { ...event.data, to: ["claude"] } };
   await render(fromUser);

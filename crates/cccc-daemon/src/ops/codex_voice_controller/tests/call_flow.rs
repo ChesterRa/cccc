@@ -29,7 +29,8 @@ async fn call_generation_coalesces_delegations_and_projects_progress_once() {
         provider: cccc_contracts::codex_voice::VoiceProvider::Codex,
         application_context: None,
         generation: "call-a".into(),
-        analyst: Some(Arc::new(CodexVoiceAnalyst::from_session(analyst))),
+        analyst: Mutex::new(Some(Arc::new(CodexVoiceAnalyst::from_session(analyst)))),
+        realtime: false,
         lease,
         state: tokio::sync::Mutex::new(CallState::default()),
     };
@@ -244,7 +245,7 @@ async fn call_generation_coalesces_delegations_and_projects_progress_once() {
         call.follow_analyst_turn(&TurnReceipt {
             turn_id: "shared-no-progress".into(),
             delegation_id: delegation_id.into(),
-            thread_id: call.analyst_thread_id().into(),
+            thread_id: call.analyst_thread_id(),
         })
         .await;
     }
@@ -271,7 +272,7 @@ async fn call_generation_coalesces_delegations_and_projects_progress_once() {
         let receipt = TurnReceipt {
             turn_id: format!("burst-turn-{index}"),
             delegation_id: format!("burst-delegation-{index}"),
-            thread_id: call.analyst_thread_id().into(),
+            thread_id: call.analyst_thread_id(),
         };
         call.follow_analyst_turn(&receipt).await;
         call.project_analyst_delta(

@@ -6,9 +6,13 @@ use crate::AppState;
 
 mod handlers;
 mod payload;
+mod realtime;
+mod targets;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod turn_binding;
+mod voice_relay;
 mod voice_socket;
 
 pub fn routes() -> Router<AppState> {
@@ -30,6 +34,7 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/codex_voice/calls/{generation}/notification-output",
             post(handlers::notifications::prepare_output),
         )
+        .route("/api/v1/codex_voice/targets", get(handlers::targets))
         .route("/api/v1/codex_voice/calls/active", get(handlers::active))
         .route("/api/v1/codex_voice/calls", post(handlers::start))
         .route(

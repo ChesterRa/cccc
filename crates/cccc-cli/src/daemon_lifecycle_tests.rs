@@ -1006,9 +1006,31 @@ fn receipt_lines_and_counts_name_group_terminals_beside_the_agents() {
     );
     let line = super::receipt_line(&home, super::StopIntent::KeepAgents, &kept).expect("line");
     assert!(
-        line.contains("kept 1 Group terminal running (in Night shift)")
-            && !line.contains("no agents were running"),
+        line.contains(
+            "kept 1 Group terminal running (in Night shift); start CCCC again to return to them"
+        ) && !line.contains("no agents were running"),
         "{line}"
+    );
+    // Agents and a Group terminal kept together share one restart hint.
+    let super::Receipt::Confirmed(mut both) = report(
+        ShutdownMode::PreserveAgents,
+        vec![],
+        vec![agent(&group.group_id, "a1"), agent(&group.group_id, "b2")],
+        vec![],
+    ) else {
+        unreachable!()
+    };
+    both.retained_group_terminals = vec![terminal(owner)];
+    let line = super::receipt_line(
+        &home,
+        super::StopIntent::KeepAgents,
+        &super::Receipt::Confirmed(both),
+    )
+    .expect("line");
+    assert_eq!(
+        line,
+        "[cccc] CCCC stopped: kept 2 agents (a1, b2 in Night shift) and 1 Group terminal \
+         (in Night shift) running; start CCCC again to return to them."
     );
     // A plain stop that kept or could not confirm one names it, with its owner's review.
     let left = with_terminals(ShutdownMode::Stop, vec![], vec![], vec![terminal(owner)]);

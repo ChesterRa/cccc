@@ -35,6 +35,7 @@ pub enum VoiceStyle {
 pub struct VoicePreferences {
     pub revision: u64,
     pub groups: BTreeMap<String, NotificationScope>,
+    pub chet_enabled: bool,
     pub suppress_viewed: bool,
     pub verbosity: VoiceVerbosity,
     pub style: VoiceStyle,
@@ -45,6 +46,7 @@ impl Default for VoicePreferences {
         Self {
             revision: 0,
             groups: BTreeMap::new(),
+            chet_enabled: true,
             suppress_viewed: true,
             verbosity: VoiceVerbosity::Standard,
             style: VoiceStyle::Natural,
@@ -111,6 +113,23 @@ pub struct VoiceNotificationResult {
     pub output_suppressed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suppression_reason: Option<VoiceSuppressionReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_source: Option<VoiceDirectSource>,
+    /// A source was disabled after the result was queued.
+    #[serde(default)]
+    pub output_policy_revoked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VoiceDirectSource {
+    Group {
+        group_generation: String,
+    },
+    Chet {
+        result_id: uuid::Uuid,
+        history_after: u64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

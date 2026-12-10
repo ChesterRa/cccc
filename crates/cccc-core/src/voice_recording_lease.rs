@@ -1,3 +1,4 @@
+use cccc_contracts::codex_voice::relay::VoiceRelayPrincipal;
 use chrono::Utc;
 use serde_json::{Map, Value, json};
 use std::io;
@@ -8,6 +9,14 @@ const DEFAULT_TTL_SECONDS: i64 = 30;
 const MIN_TTL_SECONDS: i64 = 5;
 const MAX_TTL_SECONDS: i64 = 120;
 const STATE_FILE: &str = "state/voice_secretary_recording_lease.json";
+const RELAY_PRIVATE_FIELDS: &[&str] = &[
+    // Keep the previous Group lease metadata private until its owner releases it or it expires.
+    "relay_group_generation",
+    "relay_scope_key",
+    "relay_principal",
+    "relay_target_revision",
+    "relay_superseded",
+];
 
 #[derive(Debug, Clone)]
 pub struct LeaseError {
@@ -51,6 +60,41 @@ pub fn update(
     group_title: &str,
     body: &Value,
 ) -> Result<Value, LeaseError> {
+    if body["dispatch_target"] == "voice_relay" {
+        return Err(LeaseError::new(
+            "permission_denied",
+            "Voice relay recording is owned by the Voice host",
+        ));
+    }
+    update_inner(home, group_id, group_title, body, None)
+}
+
+pub fn acquire_realtime_voice(
+    home: &HomeLayout,
+    principal: &VoiceRelayPrincipal,
+    owner_id: &str,
+    ttl_seconds: i64,
+) -> Result<Value, LeaseError> {
+    update_inner(
+        home,
+        "",
+        "",
+        &json!({
+            "action":"acquire", "owner_id":owner_id, "ttl_seconds":ttl_seconds,
+            "capture_mode":"codex_voice", "recognition_backend":"codex_realtime",
+            "dispatch_target":"voice_relay", "by":"user",
+        }),
+        Some(principal),
+    )
+}
+
+fn update_inner(
+    home: &HomeLayout,
+    group_id: &str,
+    group_title: &str,
+    body: &Value,
+    relay_principal: Option<&VoiceRelayPrincipal>,
+) -> Result<Value, LeaseError> {
     let action = body["action"].as_str().unwrap_or("status").trim();
     let owner_id = body["owner_id"].as_str().unwrap_or("").trim();
     let lease_id = body["lease_id"].as_str().unwrap_or("").trim();
@@ -67,12 +111,12 @@ pub fn update(
         return Err(LeaseError::new("missing_lease_id", "missing lease_id"));
     }
 
-    let now_ms = Utc::now().timestamp_millis();
     let ttl_seconds = body["ttl_seconds"]
         .as_i64()
         .unwrap_or(DEFAULT_TTL_SECONDS)
         .clamp(MIN_TTL_SECONDS, MAX_TTL_SECONDS);
     with_lock(home, || {
+        let now_ms = Utc::now().timestamp_millis();
         let mut active = active_lease_locked(home, now_ms)?;
         let mut acquired = false;
         let mut released = false;
@@ -91,7 +135,9 @@ pub fn update(
             }
             "acquire" => {
                 if active.as_ref().is_some_and(|lease| {
-                    lease["owner_id"] != owner_id || lease["group_id"] != group_id
+                    (lease["dispatch_target"] == "voice_relay" && relay_principal.is_none())
+                        || lease["owner_id"] != owner_id
+                        || lease["group_id"] != group_id
                 }) {
                     return Err(LeaseError::new(
                         "assistant_voice_recording_busy",
@@ -117,8 +163,15 @@ pub fn update(
                     "service_model_id": preferences.service_model_id,
                     "service_diarization_model_id": preferences.service_diarization_model_id,
                 });
+                if let Some(principal) = relay_principal {
+                    let lease = active.as_mut().expect("new lease");
+                    lease["relay_principal"] = json!(principal);
+                    lease["relay_target_revision"] = json!(1);
+                    with_relay_administrator(home, principal, || save(home, Some(lease)))??;
+                } else {
+                    save(home, active.as_ref())?;
+                }
                 acquired = true;
-                save(home, active.as_ref())?;
             }
             "heartbeat" => {
                 if active
@@ -194,6 +247,18 @@ pub fn validate(
     owner_id: &str,
     lease_id: &str,
 ) -> Result<Value, LeaseError> {
+    with_valid_lease(home, group_id, owner_id, lease_id, public_lease)
+}
+
+/// Perform a local admission while release, replacement and heartbeat wait.
+/// The callback must not renew the lease or run an external side effect.
+pub fn with_valid_lease<T>(
+    home: &HomeLayout,
+    group_id: &str,
+    owner_id: &str,
+    lease_id: &str,
+    operation: impl FnOnce(&Value) -> T,
+) -> Result<T, LeaseError> {
     with_lock(home, || {
         let active = active_lease_locked(home, Utc::now().timestamp_millis())?;
         if let Some(lease) = active.as_ref().filter(|lease| {
@@ -201,7 +266,7 @@ pub fn validate(
                 && lease["owner_id"] == owner_id
                 && lease["lease_id"] == lease_id
         }) {
-            return Ok(public_lease(lease));
+            return Ok(operation(lease));
         }
         Err(LeaseError::new(
             "assistant_voice_recording_lease_lost",
@@ -211,6 +276,130 @@ pub fn validate(
             "active_lease": active.as_ref().map(public_lease).unwrap_or_else(||json!({}))
         })))
     })
+}
+
+fn with_relay_administrator<T>(
+    home: &HomeLayout,
+    principal: &VoiceRelayPrincipal,
+    operation: impl FnOnce() -> T,
+) -> Result<T, LeaseError> {
+    match principal {
+        VoiceRelayPrincipal::Local => Ok(operation()),
+        VoiceRelayPrincipal::Administrator { user_id, token_id } => {
+            crate::access_tokens::AccessTokenStore::new(home.clone())?
+                .with_administrator(token_id, user_id, operation)?
+                .ok_or_else(|| {
+                    LeaseError::new(
+                        "permission_denied",
+                        "The Voice relay administrator no longer has access",
+                    )
+                })
+        }
+    }
+}
+
+/// Run a local admission against the same lease and administrator locks used to switch targets.
+/// The callback must not renew the lease or run an external side effect.
+pub fn with_realtime_voice_lease<T>(
+    home: &HomeLayout,
+    owner_id: &str,
+    lease_id: &str,
+    operation: impl FnOnce(&Value, u64) -> T,
+) -> Result<T, LeaseError> {
+    with_valid_lease(home, "", owner_id, lease_id, |lease| {
+        let lost = || {
+            LeaseError::new(
+                "assistant_voice_recording_lease_lost",
+                "No active Voice relay recording belongs to this call",
+            )
+        };
+        let revision = lease["relay_target_revision"]
+            .as_u64()
+            .filter(|revision| *revision > 0 && lease["dispatch_target"] == "voice_relay")
+            .ok_or_else(lost)?;
+        let principal =
+            serde_json::from_value(lease["relay_principal"].clone()).map_err(|_| lost())?;
+        with_relay_administrator(home, &principal, || operation(lease, revision))
+    })?
+}
+
+pub fn advance_voice_target(
+    home: &HomeLayout,
+    owner_id: &str,
+    lease_id: &str,
+    expected_revision: u64,
+    next_revision: u64,
+    deadline: std::time::Instant,
+) -> Result<(), LeaseError> {
+    if expected_revision.checked_add(1) != Some(next_revision) {
+        return Err(LeaseError::new(
+            "invalid_args",
+            "A Voice target can only advance by one revision",
+        ));
+    }
+    with_realtime_voice_lease(home, owner_id, lease_id, |lease, revision| {
+        if std::time::Instant::now() >= deadline {
+            return Err(LeaseError::new(
+                "target_switch_unconfirmed",
+                "Voice switch confirmation expired",
+            ));
+        }
+        require_target_revision(revision, expected_revision)?;
+        let mut lease = lease.clone();
+        lease["relay_target_revision"] = json!(next_revision);
+        // Pending corrections from the old target cannot admit new records after a switch.
+        lease
+            .as_object_mut()
+            .expect("valid lease")
+            .remove("relay_superseded");
+        save(home, Some(&lease))
+    })?
+}
+
+fn require_target_revision(actual: u64, expected: u64) -> Result<(), LeaseError> {
+    if actual != expected {
+        return Err(LeaseError::new(
+            "previous_target_superseded",
+            "The Voice target has changed",
+        ));
+    }
+    Ok(())
+}
+
+/// An explicit correction can replace an admission still waiting for the
+/// Group permit. If admission has already appended, the correction writer
+/// inspects that record under the same lease and Group permit.
+pub fn supersede_realtime_voice(
+    home: &HomeLayout,
+    owner_id: &str,
+    lease_id: &str,
+    target_revision: u64,
+    proposal_ids: &[String],
+    targets: &[String],
+) -> Result<(), LeaseError> {
+    with_realtime_voice_lease(home, owner_id, lease_id, |lease, revision| {
+        require_target_revision(revision, target_revision)?;
+        let mut lease = lease.clone();
+        let mut superseded = lease["relay_superseded"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        for proposal_id in proposal_ids {
+            let mut replaced = superseded
+                .get(proposal_id)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for id in targets {
+                if !replaced.iter().any(|member| member == id) {
+                    replaced.push(json!(id));
+                }
+            }
+            superseded.insert(proposal_id.clone(), Value::Array(replaced));
+        }
+        lease["relay_superseded"] = Value::Object(superseded);
+        save(home, Some(&lease))
+    })?
 }
 
 pub fn renew(
@@ -286,7 +475,7 @@ fn next_lease(
         .and_then(Value::as_str)
         .or_else(|| active.and_then(|lease| lease["by"].as_str()))
         .unwrap_or("user");
-    json!({
+    let mut lease = json!({
         "lease_id": lease_id,
         "owner_id": owner_id,
         "group_id": group_id,
@@ -300,7 +489,13 @@ fn next_lease(
         "updated_at": cccc_contracts::utc_now(),
         "expires_at": iso_from_millis(expires_at_ms),
         "expires_at_ms": expires_at_ms,
-    })
+    });
+    for &field in RELAY_PRIVATE_FIELDS {
+        if let Some(value) = generation.and_then(|current| current.get(field)) {
+            lease[field] = value.clone();
+        }
+    }
+    lease
 }
 
 fn lease_field(active: Option<&Value>, body: &Value, key: &str) -> Value {
@@ -325,6 +520,9 @@ fn public_lease(lease: &Value) -> Value {
     if let Some(value) = public.as_object_mut() {
         value.remove("lease_id");
         value.remove("expires_at_ms");
+        for &field in RELAY_PRIVATE_FIELDS {
+            value.remove(field);
+        }
         value.retain(|_, item| !item.is_null() && item.as_str() != Some(""));
     }
     public
@@ -474,5 +672,97 @@ mod tests {
         assert!(!release(&home, "g_one", "tab-1", &first_id).expect("stale release"));
         assert!(validate(&home, "g_one", "tab-1", &second_id).is_ok());
         assert!(release(&home, "g_one", "tab-1", &second_id).expect("active release"));
+    }
+
+    #[test]
+    fn realtime_heartbeat_keeps_the_private_target_revision_and_initiating_administrator() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let credentials = crate::access_tokens::AccessTokenStore::new(home.clone()).expect("store");
+        credentials
+            .ensure_administrator()
+            .expect("other administrator");
+        let credential = credentials
+            .create("Voice administrator", Vec::new(), true, None)
+            .expect("initiating administrator");
+        let principal = VoiceRelayPrincipal::Administrator {
+            user_id: credential.user_id.clone(),
+            token_id: credential.token_id(),
+        };
+        let owner = "codex-voice:call-1";
+        let acquired = acquire_realtime_voice(&home, &principal, owner, 30).expect("acquire");
+        let lease_id = acquired["lease_id"].as_str().expect("private lease ID");
+        assert_eq!(acquired["group_id"], "");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(advance_voice_target(&home, owner, "wrong-lease", 1, 2, deadline).is_err());
+        let expired = advance_voice_target(&home, owner, lease_id, 1, 2, std::time::Instant::now())
+            .expect_err("expired acknowledgement must not advance the lease");
+        assert_eq!(expired.code, "target_switch_unconfirmed");
+        advance_voice_target(&home, owner, lease_id, 1, 2, deadline).expect("switch target");
+        assert!(renew(&home, "", "", owner, lease_id).expect("heartbeat"));
+        let public = current(&home).expect("public lease");
+        assert!(public.get("relay_target_revision").is_none());
+        assert!(public.get("relay_principal").is_none());
+        assert_eq!(
+            advance_voice_target(&home, owner, lease_id, 1, 2, deadline)
+                .expect_err("stale revision")
+                .code,
+            "previous_target_superseded",
+        );
+        credentials
+            .delete(&credential.token_id())
+            .expect("revoke")
+            .expect("removed credential");
+        assert_eq!(
+            advance_voice_target(&home, owner, lease_id, 2, 3, deadline)
+                .expect_err("initiating administrator was revoked")
+                .code,
+            "permission_denied",
+        );
+        assert!(release(&home, "", owner, lease_id).expect("release revoked call"));
+    }
+
+    #[test]
+    fn a_persisted_group_relay_lease_can_still_be_released_by_its_exact_owner() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let group = "g_previous";
+        let owner = "codex-voice:previous";
+        let mut lease = next_lease(
+            None,
+            group,
+            "Previous Group",
+            owner,
+            &json!({"action":"acquire", "dispatch_target":"voice_relay"}),
+            DEFAULT_TTL_SECONDS,
+            Utc::now().timestamp_millis(),
+        );
+        lease["relay_group_generation"] = json!("previous-generation");
+        lease["relay_scope_key"] = json!("previous-scope");
+        lease["relay_principal"] = json!(VoiceRelayPrincipal::Local);
+        let lease_id = lease["lease_id"].as_str().expect("private lease ID");
+        save(&home, Some(&lease)).expect("persist previous lease format");
+
+        let public = current(&home).expect("status");
+        for &field in RELAY_PRIVATE_FIELDS {
+            assert!(public.get(field).is_none());
+        }
+        assert!(with_realtime_voice_lease(&home, owner, lease_id, |_, _| ()).is_err());
+        assert_eq!(
+            update(
+                &home,
+                group,
+                "Previous Group",
+                &json!({"action":"acquire", "owner_id":owner})
+            )
+            .expect_err("a generic recorder cannot replace the earlier Voice lease")
+            .code,
+            "assistant_voice_recording_busy",
+        );
+        assert!(renew(&home, group, "Previous Group", owner, lease_id).expect("heartbeat"));
+        assert!(!release(&home, "", owner, lease_id).expect("wrong group"));
+        assert!(release(&home, group, owner, lease_id).expect("exact release"));
+        assert_eq!(current(&home).expect("released lease"), json!({}));
     }
 }

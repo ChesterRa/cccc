@@ -101,8 +101,15 @@ function controller(): CodexVoiceSessionController {
     toggleMicrophone: vi.fn(),
     resumeAudio: vi.fn(async () => undefined),
     startNewAnalyst: vi.fn(async () => true),
-    startMemberTrial: vi.fn(async () => undefined),
-    readMemberTrialStatus: vi.fn(() => false),
+    target: { kind: "chet", name: "Chet" },
+    idleTarget: { kind: "chet", name: "Chet" },
+    switching: null,
+    canChooseTarget: true,
+    syncUnboundAnalyst: vi.fn(async () => undefined),
+    switchTarget: vi.fn(),
+    callLog: [],
+    launchCount: 0,
+    providers: [],
     clearError: vi.fn(),
   };
 }

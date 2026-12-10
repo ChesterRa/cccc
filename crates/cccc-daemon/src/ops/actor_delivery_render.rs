@@ -1,4 +1,7 @@
-use cccc_contracts::Event;
+use cccc_contracts::{
+    Event,
+    codex_voice::relay::{ORIGIN_FIELD, VOICE_RELAY_ORIGIN},
+};
 use cccc_core::{GroupDoc, HomeLayout};
 use serde_json::Value;
 
@@ -200,6 +203,15 @@ fn format_envelope(group: &GroupDoc, event: &Event, body: &str) -> String {
         )
     } else if cccc_core::actors::has_current_chet_provenance(group, event) {
         "Chet".to_owned()
+    } else if event.by == "user"
+        && event.data.get(ORIGIN_FIELD).and_then(Value::as_str) == Some(VOICE_RELAY_ORIGIN)
+    {
+        let purpose = if event.data.get("reply_to").is_some_and(Value::is_string) {
+            "correction organized by voice relay"
+        } else {
+            "organized by voice relay"
+        };
+        format!("user [{purpose}]")
     } else if source.is_empty() {
         event.by.clone()
     } else {

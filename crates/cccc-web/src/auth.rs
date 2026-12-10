@@ -58,6 +58,20 @@ impl Principal {
             .filter(|token| token.user_id == self.user_id)
             .map(Self::from_token))
     }
+
+    pub(crate) fn voice_relay_principal(
+        &self,
+    ) -> cccc_contracts::codex_voice::relay::VoiceRelayPrincipal {
+        use cccc_contracts::codex_voice::relay::VoiceRelayPrincipal;
+        if self.raw_token.is_empty() {
+            VoiceRelayPrincipal::Local
+        } else {
+            VoiceRelayPrincipal::Administrator {
+                user_id: self.user_id.clone(),
+                token_id: cccc_core::access_tokens::token_id(&self.raw_token),
+            }
+        }
+    }
 }
 
 pub async fn authorize(

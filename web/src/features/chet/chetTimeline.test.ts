@@ -240,6 +240,9 @@ describe("buildChetTimeline", () => {
     ]);
     expect(first).toMatchObject({ state: "completed", outcomeShownLater: true });
     expect(second).toMatchObject({ state: "completed", outcomeShownLater: false });
+    // The answer shown once stands for both result records, so reading it covers both.
+    expect(first.kind === "request" && first.shownResultIds).toBeFalsy();
+    expect(second).toMatchObject({ resultId: "rb", shownResultIds: ["ra", "rb"] });
   });
 
   it("keeps a result whose request is on an earlier page", () => {

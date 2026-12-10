@@ -10,35 +10,28 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub(super) const GROK_VOICE_UNAVAILABLE_REASON: &str = "grok_voice_build_login_unsupported";
+
 pub(super) async fn voice_provider_metadata() -> Vec<Value> {
     use cccc_contracts::codex_voice::VoiceProvider;
-    use cccc_daemon::experimental_codex_voice::{
-        default_realtime_voice, grok_credentials_available, realtime_voices,
+    use cccc_daemon::experimental_codex_voice::{default_realtime_voice, realtime_voices};
+
+    let codex = VoiceProvider::Codex;
+    let codex_voice = default_realtime_voice(codex);
+    let codex_credentials = match RealtimeCallConfig::from_environment_with_voice(codex_voice) {
+        Ok(config) => read_realtime_credentials_available(&config.auth_path).await,
+        Err(_) => false,
     };
-    let mut providers = Vec::new();
-    for provider in [VoiceProvider::Codex, VoiceProvider::Grok] {
-        let config =
-            RealtimeCallConfig::from_environment_for(provider, default_realtime_voice(provider))
-                .ok();
-        let native_available = provider == VoiceProvider::Codex
-            || config
-                .as_ref()
-                .is_some_and(|config| config.grok_executable.is_some());
-        let credentials_available = if let Some(config) = &config {
-            match provider {
-                VoiceProvider::Codex => {
-                    read_realtime_credentials_available(&config.auth_path).await
-                }
-                VoiceProvider::Grok => grok_credentials_available(&config.auth_path).await,
-            }
-        } else {
-            false
-        };
-        providers.push(json!({"id":provider,"voices":realtime_voices(provider),
-            "default_voice":default_realtime_voice(provider),
-            "credentials_available":credentials_available,"native_runtime_available":native_available}));
-    }
-    providers
+    let grok = VoiceProvider::Grok;
+    let grok_installed = cccc_runtime::resolve_executable_in_path("grok", None).is_some();
+
+    vec![
+        json!({"id":codex,"voices":realtime_voices(codex),"default_voice":codex_voice,
+            "credentials_available":codex_credentials,"native_runtime_available":true}),
+        json!({"id":grok,"voices":realtime_voices(grok),"default_voice":default_realtime_voice(grok),
+            "credentials_available":false,"native_runtime_available":grok_installed,
+            "unavailable_reason":GROK_VOICE_UNAVAILABLE_REASON}),
+    ]
 }
 
 pub(super) async fn codex_voice_readiness(home: &cccc_core::HomeLayout) -> Value {

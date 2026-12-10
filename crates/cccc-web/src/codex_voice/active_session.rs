@@ -1,5 +1,6 @@
 use super::*;
 use anyhow::{Result, anyhow};
+use cccc_contracts::codex_voice::VoiceCallMode;
 
 impl ActiveSession {
     pub(super) fn matches_start(
@@ -21,25 +22,74 @@ impl ActiveSession {
         self.notification_paused.subscribe()
     }
 
+    pub(crate) fn pause_notifications(&self) {
+        self.notification_paused.send_replace(true);
+    }
+
     pub(crate) fn call(&self) -> &Arc<CodexVoiceCall> {
         &self.call
     }
 
-    pub(crate) fn analyst(&self) -> Option<&Arc<AnalystRuntime>> {
-        self.analyst.as_ref()
+    pub(crate) fn analyst(&self) -> Option<Arc<AnalystRuntime>> {
+        self.analyst
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    pub(super) fn bind_realtime_analyst(&self, analyst: Arc<AnalystRuntime>) -> Result<()> {
+        let mut attachment = self
+            .analyst
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if attachment.is_some() {
+            anyhow::bail!("The Voice call already has an Analyst");
+        }
+        self.call.bind_realtime_analyst(analyst.analyst())?;
+        *attachment = Some(analyst);
+        Ok(())
+    }
+
+    pub(crate) fn detach_realtime_analyst(&self, expected_generation: &str) -> bool {
+        let mut attachment = self
+            .analyst
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if attachment
+            .as_ref()
+            .is_none_or(|analyst| analyst.analyst.generation() != expected_generation)
+            || !self.call.detach_realtime_analyst(expected_generation)
+        {
+            return false;
+        }
+        *attachment = None;
+        true
+    }
+
+    pub(crate) fn realtime(&self) -> Option<&RealtimeTarget> {
+        self.realtime.as_ref()
     }
 
     pub(crate) fn info(&self) -> SessionInfo {
+        let mode = self.call.mode();
         SessionInfo {
             provider: self.call.provider(),
             generation: self.call.generation().to_owned(),
             analyst_generation: self
-                .analyst
-                .as_ref()
+                .analyst()
                 .map(|analyst| analyst.analyst.generation().to_owned()),
-            mode: self.call.mode(),
+            mode,
             voice: self.voice.clone(),
             connected: self.connection_state.load(Ordering::Acquire) == CONNECTION_ATTACHED,
+            target: self
+                .realtime()
+                .map(|binding| {
+                    let (target, revision) = binding.current();
+                    (target.view, revision)
+                })
+                .or_else(|| {
+                    (mode == VoiceCallMode::Assistant).then(|| (VoiceTargetView::chet(), 1))
+                }),
         }
     }
 
@@ -55,6 +105,32 @@ impl ActiveSession {
         Ok(SessionAttachment {
             session: Arc::clone(self),
         })
+    }
+}
+
+impl RealtimeTarget {
+    pub(crate) fn new(target: SelectedVoiceTarget, principal: VoiceRelayPrincipal) -> Self {
+        Self {
+            principal,
+            admission: Mutex::new(()),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            initial: target.view.identity.clone(),
+            current: StdMutex::new((target, 1)),
+        }
+    }
+
+    pub(crate) fn current(&self) -> (SelectedVoiceTarget, u64) {
+        self.current
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn confirm(&self, target: SelectedVoiceTarget, revision: u64) {
+        *self
+            .current
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = (target, revision);
     }
 }
 

@@ -80,6 +80,8 @@ const NO_ACTORS: Actor[] = [];
 
 interface AppModalsProps {
   codexVoice: import("../features/codexVoice/useCodexVoiceShell").CodexVoiceShellState;
+  /** The app header shows the realtime voice key, so narrow phones list Presentation in ⋮. */
+  voiceHeaderKey?: boolean;
   isDark: boolean;
   theme: Theme;
   textScale: TextScale;
@@ -139,6 +141,7 @@ function findChatMessageInLists(
 
 export function AppModals({
   codexVoice,
+  voiceHeaderKey = false,
   isDark,
   theme,
   textScale,
@@ -275,6 +278,7 @@ export function AppModals({
     })),
   );
   const editingActorSection = useModalStore((state) => state.editingActorSection);
+  const presentationAttention = useModalStore((state) => state.presentationAttention);
   const existingSessionsGroupId = useModalStore((state) => state.existingSessionsGroupId);
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
   const contextTaskId = useModalStore((state) => state.contextTaskId);
@@ -1498,6 +1502,14 @@ export function AppModals({
                   else if (lastClosedResources)
                     store.restore(selectedGroupId, lastClosedResources.id);
                 },
+              }
+            : undefined
+        }
+        presentation={
+          isSmallScreen && selectedGroupId && voiceHeaderKey
+            ? {
+                attention: Object.keys(presentationAttention[selectedGroupId] || {}).length > 0,
+                onOpen: () => setChatMobileSurface(selectedGroupId, "presentation"),
               }
             : undefined
         }

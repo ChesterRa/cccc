@@ -10,6 +10,11 @@ export type CodexVoiceDockProps = {
   chetUnread?: boolean;
   collapsed?: boolean;
   variant?: "sidebar" | "mobile";
+  isDark: boolean;
   onOpen: () => void;
   onStart: () => void;
+  /** Opens a message this page's call recorded or was answered with, in that message's Group. */
+  onOpenMessage?: (groupId: string, eventId: string) => void;
+  /** Opens the phone sheet that switches who the call talks to. */
+  onOpenTargets?: () => void;
 };

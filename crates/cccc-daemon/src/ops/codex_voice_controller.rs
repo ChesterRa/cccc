@@ -5,7 +5,7 @@ use super::codex_voice_lifecycle::{
     AnalystLifecycle, AnalystLifecycleEvent, VoiceDelegationAdmission,
 };
 use cccc_core::HomeLayout;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
 mod analyst;
@@ -25,9 +25,10 @@ use projection::CallState;
 pub use projection::FinalProjection;
 pub use provider::{
     DEFAULT_REALTIME_VOICE, GrokRealtimeConnection, REALTIME_VOICES, RealtimeCallConfig,
-    RealtimeCallError, create_grok_connection, create_realtime_answer, default_realtime_voice,
-    grok_credentials_available, realtime_greeting_commands, realtime_notice_commands,
-    realtime_voices, validate_provider_voice, validate_realtime_voice,
+    RealtimeCallError, create_grok_connection, create_realtime_answer,
+    create_realtime_answer_with_instructions, default_realtime_voice, grok_credentials_available,
+    realtime_greeting_commands, realtime_notice_commands, realtime_voices, validate_provider_voice,
+    validate_realtime_voice,
 };
 
 /// One globally scoped, resumable Codex analysis runtime behind the Voice surface.
@@ -50,7 +51,8 @@ pub struct CodexVoiceCall {
     provider: cccc_contracts::codex_voice::VoiceProvider,
     generation: String,
     application_context: Option<cccc_contracts::codex_voice::VoiceApplicationContext>,
-    analyst: Option<Arc<CodexVoiceAnalyst>>,
+    analyst: Mutex<Option<Arc<CodexVoiceAnalyst>>>,
+    realtime: bool,
     lease: CallLease,
     state: tokio::sync::Mutex<CallState>,
 }

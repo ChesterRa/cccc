@@ -108,7 +108,7 @@ fn prepare_answer(
     via_chet: bool,
     stage: Stage,
 ) -> Result<Prepared, OpError> {
-    super::messaging::reject_chet_provenance(&request.args)?;
+    super::messaging::reject_host_provenance(&request.args)?;
     require_user(request)?;
     if let Some(key) = request.args.keys().find(|key| {
         let key = key.as_str();

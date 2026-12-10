@@ -68,10 +68,36 @@ function sameEnvelope(left: unknown, right: unknown): boolean {
   );
 }
 
+/** A context receipt as the host needs it to place a confirmed switch in the provider's audio. */
+export type ContextAck = {
+  type: string;
+  start_ms?: number;
+  end_ms?: number;
+  switch_request_id?: string;
+};
+
+/** The provider's audio position as it reported it; the host judges the range. */
+function audioMs(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
 export class CodexVoiceProviderChannel {
   private channel: RTCDataChannel | null = null;
   private pending: unknown[] = [];
-  private unconfirmed: { type: string; sentAt: number }[] = [];
+  private unconfirmed: { type: string; sentAt: number; switchRequestId?: string }[] = [];
+  private contextAck: ContextAck | null = null;
+  /** A switch sent and not yet confirmed by the host; context of its kind waits for it. */
+  private switchHold: string | null = null;
+  /**
+   * The latest open turn of each speaker, with its start in the provider's audio. A later turn of
+   * the same speaker takes an unfinished one's place, so a turn the provider never closes holds a
+   * notification only until the next one starts.
+   */
+  private openTurns = new Map<"user" | "assistant", { key: string; startMs?: number }>();
+  /** Open turns without an audio start: nothing can prove them superseded, so each waits for its end. */
+  private rangelessTurns = new Set<string>();
+  private notificationsPaused = false;
+  private heldContext: unknown[] = [];
   private sent = 0;
   private acknowledged = 0;
   private speechTurnsCompleted = 0;
@@ -104,6 +130,8 @@ export class CodexVoiceProviderChannel {
 
   bind(channel: RTCDataChannel): void {
     this.channel = channel;
+    // Binary frames decode synchronously, so every frame keeps its arrival order.
+    channel.binaryType = "arraybuffer";
     channel.bufferedAmountLowThreshold = MAX_BUFFERED_BYTES;
     channel.onbufferedamountlow = () => this.scheduleOutput();
     channel.onopen = () => {
@@ -125,9 +153,11 @@ export class CodexVoiceProviderChannel {
     return this.channel?.readyState || "closed";
   }
 
-  send(command: unknown, resultId?: string): void {
+  /** waitForIdle: the host marked a notification to go out only in a quiet moment. */
+  send(command: unknown, resultId?: string, waitForIdle = false): void {
     if (this.stopping()) return;
     if (resultId) command = { ...asRecord(command), _cccc_result_id: resultId };
+    if (waitForIdle) command = { ...asRecord(command), _cccc_wait_for_idle: true };
     if (speakableText(command) !== null) {
       if (this.output.length >= MAX_UNCONFIRMED_CONTEXTS) {
         this.rejectOverflow(command);
@@ -138,10 +168,59 @@ export class CodexVoiceProviderChannel {
       this.onStateChange();
       return;
     }
+    if (this.heldBySwitch(command)) {
+      if (this.heldContext.length >= MAX_PENDING_PROVIDER_COMMANDS) this.rejectOverflow(command);
+      else this.heldContext.push(command);
+      return;
+    }
     this.sendNow(command);
   }
 
-  private sendNow(command: unknown): void {
+  /**
+   * Sends the host's switch context at once: the host already waited for a quiet moment, so it
+   * skips the speech pacing. False means nothing went out, and the call keeps its agent.
+   */
+  sendSwitchContext(command: unknown, switchRequestId: string): boolean {
+    // One frame with the only open receipt of its kind, or the host could not place the switch:
+    // a split switch could change what the voice knows before its last part is confirmed.
+    if (
+      this.stopping() ||
+      this.channel?.readyState !== "open" ||
+      this.switchHold !== null ||
+      asRecord(command)?.type !== "session.context.append" ||
+      contextFrames(command).length !== 1 ||
+      this.unconfirmed.some((slot) => slot.type === "session.context.appended")
+    )
+      return false;
+    this.switchHold = switchRequestId;
+    this.sendNow(command, switchRequestId);
+    return true;
+  }
+
+  /**
+   * The host confirmed this switch: context that waited for it goes out in its original order.
+   * The provider's receipt alone does not release it, and a call that ends drops what waited.
+   */
+  releaseSwitch(switchRequestId: string): void {
+    if (this.switchHold !== switchRequestId) return;
+    this.switchHold = null;
+    for (const command of this.heldContext.splice(0)) this.send(command);
+    this.scheduleOutput();
+  }
+
+  /** While a switch waits for the host, other context of its kind waits too. */
+  private heldBySwitch(command: unknown): boolean {
+    return this.switchHold !== null && asRecord(command)?.type === "session.context.append";
+  }
+
+  /** The receipt matched last, taken once, for the host to place a confirmed switch. */
+  takeContextAck(): ContextAck | null {
+    const ack = this.contextAck;
+    this.contextAck = null;
+    return ack;
+  }
+
+  private sendNow(command: unknown, switchRequestId?: string): void {
     const channel = this.channel;
     if (!channel || channel.readyState !== "open") {
       if (this.pending.length >= MAX_PENDING_PROVIDER_COMMANDS) {
@@ -160,7 +239,10 @@ export class CodexVoiceProviderChannel {
       const envelope = asRecord(command);
       const resultId = envelope?._cccc_result_id;
       const wireCommand = envelope ? { ...envelope } : command;
-      if (asRecord(wireCommand)) delete (wireCommand as Record<string, unknown>)._cccc_result_id;
+      if (asRecord(wireCommand)) {
+        delete (wireCommand as Record<string, unknown>)._cccc_result_id;
+        delete (wireCommand as Record<string, unknown>)._cccc_wait_for_idle;
+      }
       const frames = contextFrames(wireCommand);
       // Reserve receipt capacity for the entire output before sending any part.
       if (contextCommand && this.unconfirmed.length + frames.length > MAX_UNCONFIRMED_CONTEXTS) {
@@ -169,12 +251,18 @@ export class CodexVoiceProviderChannel {
       }
       // Deliver context independently of speech. The provider owns conversation
       // timing and interruptions; its next turn may need this very result.
-      for (const frame of frames) {
+      for (const [index, frame] of frames.entries()) {
         channel.send(JSON.stringify(frame));
         submitted = true;
         if (contextCommand) {
           this.sent += 1;
-          this.unconfirmed.push({ type: `${type}ed`, sentAt: Date.now() });
+          // A switch counts as appended once its last fragment is.
+          const last = index === frames.length - 1;
+          this.unconfirmed.push({
+            type: `${type}ed`,
+            sentAt: Date.now(),
+            ...(last && switchRequestId ? { switchRequestId } : {}),
+          });
           this.scheduleAckCheck();
         }
       }
@@ -207,17 +295,100 @@ export class CodexVoiceProviderChannel {
       // Count matching receipts only; a receipt is not evidence of spoken output.
       const index = this.unconfirmed.findIndex((entry) => entry.type === type);
       if (index < 0) return false;
-      this.unconfirmed.splice(index, 1);
+      const [slot] = this.unconfirmed.splice(index, 1);
       this.acknowledged += 1;
+      const start = audioMs(record?.start_ms);
+      const end = audioMs(record?.end_ms);
+      this.contextAck = {
+        type,
+        ...(start !== undefined ? { start_ms: start } : {}),
+        ...(end !== undefined ? { end_ms: end } : {}),
+        ...(slot.switchRequestId ? { switch_request_id: slot.switchRequestId } : {}),
+      };
       if (this.unconfirmed.length === 0) this.warned = false;
       this.scheduleAckCheck();
       return true;
     }
-    if (type === "turn.done" && asRecord(record?.turn)?.role === "assistant") {
+    const turn = asRecord(record?.turn);
+    if (
+      (type === "turn.created" || type === "turn.done") &&
+      (turn?.role === "user" || turn?.role === "assistant")
+    ) {
+      const key = typeof turn.id === "string" ? turn.id : `role:${turn.role}`;
+      const start = turn.start_ms;
+      const startMs =
+        typeof start === "number" && Number.isSafeInteger(start) && start >= 0 ? start : undefined;
+      const open = this.openTurns.get(turn.role);
+      if (type === "turn.created") {
+        // Only a provably later start replaces an open turn; one without a range waits for its end.
+        const later =
+          open !== undefined &&
+          open.key !== key &&
+          startMs !== undefined &&
+          open.startMs !== undefined &&
+          startMs > open.startMs;
+        if (open === undefined || later) this.openTurns.set(turn.role, { key, startMs });
+        if (startMs === undefined) this.rangelessTurns.add(key);
+      } else {
+        let ended = this.rangelessTurns.delete(key);
+        if (open?.key === key) {
+          this.openTurns.delete(turn.role);
+          ended = true;
+        }
+        // The conversation went quiet: a notification that waited for it may go out now.
+        if (ended && this.openTurns.size === 0 && this.rangelessTurns.size === 0)
+          this.scheduleOutput();
+      }
+    }
+    if (type === "turn.done" && turn?.role === "assistant") {
       this.speechTurnsCompleted += 1;
       return true;
     }
     return false;
+  }
+
+  /** The host paused notification output; it resumes, in order, when the pause lifts. */
+  setNotificationsPaused(paused: boolean): void {
+    this.notificationsPaused = paused;
+    if (!paused) this.scheduleOutput();
+  }
+
+  /**
+   * A notification the host marked to wait for quiet goes out only once the latest user and
+   * assistant turns have ended and output is not paused: the host booked it in a quiet moment,
+   * but a turn can start before its preflight returns. Only an ended turn proves quiet; a long one
+   * may simply be a user still speaking. Everything else keeps its own pace and may pass it.
+   */
+  private outputWaits(command: unknown): boolean {
+    return (
+      asRecord(command)?._cccc_wait_for_idle === true &&
+      (this.notificationsPaused || this.openTurns.size > 0 || this.rangelessTurns.size > 0)
+    );
+  }
+
+  /** The first output that may go now: none held by a switch or waiting for quiet. */
+  private nextOutputIndex(): number {
+    // One notification check at a time; while it is out or retrying, other output goes ahead.
+    const checking = this.preparingOutput !== null || this.retryTimer !== null;
+    return this.output.findIndex(
+      (command) =>
+        !this.heldBySwitch(command) &&
+        !this.outputWaits(command) &&
+        !(checking && this.needsCheck(command)),
+    );
+  }
+
+  /** A host result is checked against the current policy right before it goes out. */
+  private needsCheck(command: unknown): boolean {
+    return (
+      typeof asRecord(command)?._cccc_result_id === "string" && this.prepareOutput !== undefined
+    );
+  }
+
+  /** A checked result that must wait again keeps its place ahead of later results. */
+  private requeueResult(command: unknown): void {
+    const at = this.output.findIndex((queued) => this.needsCheck(queued));
+    this.output.splice(at < 0 ? this.output.length : at, 0, command);
   }
 
   receipt(): {
@@ -268,8 +439,7 @@ export class CodexVoiceProviderChannel {
   }
 
   private scheduleOutput(): void {
-    if (this.preparingOutput || this.retryTimer !== null || !this.output.length || this.stopping())
-      return;
+    if (!this.output.length || this.stopping() || this.nextOutputIndex() < 0) return;
     if (this.transportBlock()) {
       this.waitForTransport();
       this.onStateChange();
@@ -284,22 +454,29 @@ export class CodexVoiceProviderChannel {
         this.scheduleOutput();
         return;
       }
-      const first = this.output.shift();
-      if (!first) return;
+      const index = this.nextOutputIndex();
+      if (index < 0) return;
+      const [first] = this.output.splice(index, 1);
       let text = speakableText(first)!;
-      while (this.output.length && sameEnvelope(first, this.output[0])) {
-        const next = speakableText(this.output[0])!;
+      while (
+        this.output.length > index &&
+        sameEnvelope(first, this.output[index]) &&
+        !this.outputWaits(this.output[index])
+      ) {
+        const next = speakableText(this.output[index])!;
         if (text.length + next.length > MAX_OUTPUT_BATCH_CHARS) break;
         // Projection fragments may split inside a word or a UTF-8 sentence.
         // Preserve the exact text rather than inserting punctuation/whitespace.
         text += next;
-        this.output.shift();
+        this.output.splice(index, 1);
       }
       let command: unknown = { ...asRecord(first), content: [{ type: "input_text", text }] };
       const resultId = asRecord(first)?._cccc_result_id;
       const channel = this.channel;
       if (typeof resultId === "string" && this.prepareOutput) {
         this.preparingOutput = command;
+        // Output already queued behind this result goes on while the check is out.
+        this.scheduleOutput();
         const abort = new AbortController();
         this.prepareAbort = abort;
         let onAbort: () => void = () => {};
@@ -325,7 +502,12 @@ export class CodexVoiceProviderChannel {
             return;
           }
           if (speakableText(prepared) === null) throw new Error("invalid prepared Voice output");
-          command = { ...asRecord(prepared), _cccc_result_id: resultId };
+          // The host's prepared text keeps the queued output's wait for a quiet moment.
+          command = {
+            ...asRecord(prepared),
+            _cccc_result_id: resultId,
+            ...(asRecord(first)?._cccc_wait_for_idle === true ? { _cccc_wait_for_idle: true } : {}),
+          };
         } catch (error) {
           if (this.channel === channel && !this.stopping()) {
             this.output.unshift(command);
@@ -363,6 +545,13 @@ export class CodexVoiceProviderChannel {
           this.onStateChange();
           return;
         }
+      }
+      // A switch sent meanwhile, or a turn that started during the preflight, holds this until
+      // the host confirms the switch or the conversation goes quiet.
+      if (this.heldBySwitch(command) || this.outputWaits(command)) {
+        this.requeueResult(command);
+        this.onStateChange();
+        return;
       }
       this.sendNow(command);
       this.scheduleOutput();
@@ -423,6 +612,11 @@ export class CodexVoiceProviderChannel {
     if (this.ackTimer !== null) clearTimeout(this.ackTimer);
     this.ackTimer = null;
     this.unconfirmed = [];
+    this.contextAck = null;
+    this.switchHold = null;
+    this.heldContext = [];
+    this.openTurns.clear();
+    this.rangelessTurns.clear();
     if (this.channel) {
       this.channel.onopen = null;
       this.channel.onmessage = null;

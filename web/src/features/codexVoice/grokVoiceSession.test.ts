@@ -120,9 +120,7 @@ const result = {
 };
 let session: CodexVoiceBrowserSession;
 const track = { enabled: true, stop: vi.fn() };
-function createSession(
-  memberTrial?: ConstructorParameters<typeof CodexVoiceBrowserSession>[0]["memberTrial"],
-) {
+function createSession() {
   return new CodexVoiceBrowserSession({
     audio: { pause: vi.fn() } as unknown as HTMLAudioElement,
     preferences: {
@@ -142,7 +140,6 @@ function createSession(
       onAnalystResult: vi.fn(),
       onPlaybackBlocked: vi.fn(),
     },
-    memberTrial,
   });
 }
 beforeEach(() => {
@@ -160,59 +157,6 @@ beforeEach(() => {
 afterEach(async () => {
   await session.stop();
   vi.unstubAllGlobals();
-});
-
-it("keeps Grok trial speech and playback on one call when a stray delegation arrives", async () => {
-  const onSpeech = vi.fn();
-  session = createSession({
-    applicationContext: { id: "member-trial", mode: "persona", instructions: "Fixture." },
-    onSpeech,
-  });
-  const call = { ...result.call, mode: "persona", analyst_generation: null };
-  fixture.start.mockResolvedValue({ ok: true, result: { ...result, call } });
-  await session.start();
-  const socket = Socket.latest;
-  socket.emit({
-    type: "response.function_call_arguments.done",
-    name: "cccc_investigate",
-    call_id: "unexpected",
-    arguments: '{"request":"Fixture only."}',
-  });
-  socket.emit({
-    type: "conversation.item.input_audio_transcription.updated",
-    item_id: "item-a",
-    transcript: "Part of A",
-  });
-  socket.emit({
-    type: "conversation.item.input_audio_transcription.completed",
-    item_id: "item-a",
-    transcript: "One for Alpha",
-  });
-  socket.emit({
-    type: "conversation.item.input_audio_transcription.completed",
-    item_id: "item-b",
-    transcript: "One for Beta",
-  });
-  expect(onSpeech.mock.calls.map(([event]) => event)).toEqual([
-    { phase: "partial", generation: call.generation, turnId: "item-a" },
-    { phase: "final", generation: call.generation, turnId: "item-a", text: "One for Alpha" },
-    { phase: "final", generation: call.generation, turnId: "item-b", text: "One for Beta" },
-  ]);
-  expect(fixture.capture).toHaveBeenCalledOnce();
-  expect(fixture.start).toHaveBeenCalledOnce();
-  expect(Socket.latest).toBe(socket);
-  expect(fixture.sent).not.toContainEqual(expect.objectContaining({ type: "provider_event" }));
-
-  expect(session.readMemberTrialStatus(call.generation, "Submitted to Alpha.")).toBe(true);
-  const frames = () => socket.frames as { type: string; item?: { id: string } }[];
-  await vi.waitFor(() => {
-    expect(frames().some((frame) => frame.type === "conversation.item.create")).toBe(true);
-  });
-  const item = frames().find((frame) => frame.type === "conversation.item.create")!.item!;
-  socket.emit({ type: "conversation.item.added", item: { id: item.id } });
-  await vi.waitFor(() => {
-    expect(frames().some((frame) => frame.type === "response.create")).toBe(true);
-  });
 });
 
 it("uses the existing call owner, shared devices and control socket without requiring WebRTC", async () => {

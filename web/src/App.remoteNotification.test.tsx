@@ -57,6 +57,7 @@ vi.mock("./features/codexVoice/useCodexVoiceShell", () => ({
 // The voice details list of message sources, reduced to one source link.
 vi.mock("./features/codexVoice/CodexVoiceShellSurfaces", () => ({
   CodexVoiceMobileDock: () => null,
+  CodexVoiceHeaderKey: () => null,
   CodexVoiceOverlays: ({
     onOpenSource,
   }: {

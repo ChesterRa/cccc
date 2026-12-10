@@ -1,6 +1,7 @@
 use super::start_error::StartStage;
 use super::*;
 use anyhow::{Context, Result, anyhow, bail};
+use cccc_contracts::codex_voice::VoiceCallMode;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
@@ -32,36 +33,86 @@ impl CodexVoiceSessions {
             .await
     }
 
-    pub(crate) async fn start_grok(
-        &self,
-        home: &HomeLayout,
-        client_session_id: &str,
-        voice: &str,
-        application_context: Option<cccc_contracts::codex_voice::VoiceApplicationContext>,
-    ) -> Result<StartOutcome> {
-        let mut realtime = RealtimeCallConfig::from_environment_for(
-            cccc_contracts::codex_voice::VoiceProvider::Grok,
-            voice,
-        )?;
-        realtime.application_context = application_context;
-        self.start_with_realtime(home, client_session_id, "", realtime)
-            .await
-    }
-
     pub(super) async fn start_with_realtime(
         &self,
         home: &HomeLayout,
         client_session_id: &str,
         offer_sdp: &str,
+        realtime: RealtimeCallConfig,
+    ) -> Result<StartOutcome> {
+        self.start_bound(home, client_session_id, offer_sdp, realtime, None)
+            .await
+    }
+
+    pub(crate) async fn start_realtime(
+        &self,
+        home: &HomeLayout,
+        client_session_id: &str,
+        offer_sdp: &str,
+        voice: &str,
+        target: RealtimeTarget,
+    ) -> Result<StartOutcome> {
+        let realtime = RealtimeCallConfig::from_environment_with_voice(voice)?;
+        self.start_bound(home, client_session_id, offer_sdp, realtime, Some(target))
+            .await
+    }
+
+    /// A retry of a lost HTTP response belongs to the initial selection and
+    /// the original caller, even if the call has since changed its target.
+    pub(crate) async fn replay_realtime_start(
+        &self,
+        client_session_id: &str,
+        offer_sdp: &str,
+        voice: &str,
+        target: &VoiceTarget,
+        principal: &VoiceRelayPrincipal,
+    ) -> Result<Option<StartOutcome>> {
+        self.ensure_open()?;
+        let client_session_id = persistence::validate_client_session_id(client_session_id)?;
+        let voice = cccc_daemon::experimental_codex_voice::validate_realtime_voice(voice)?;
+        let offer_digest: [u8; 32] = Sha256::digest(offer_sdp.as_bytes()).into();
+        let state = self.state.lock().await;
+        self.ensure_open()?;
+        let Some(session) = &state.active else {
+            return Ok(None);
+        };
+        if session.connection_state.load(Ordering::Acquire) == CONNECTION_CLOSING {
+            return Err(restart::VoiceGateError::Restarting.into());
+        }
+        let same_binding = session
+            .realtime()
+            .is_some_and(|binding| &binding.initial == target && &binding.principal == principal);
+        Ok(Some(
+            if same_binding
+                && session.matches_start(
+                    &client_session_id,
+                    &offer_digest,
+                    cccc_contracts::codex_voice::VoiceProvider::Codex,
+                    &voice,
+                    None,
+                )
+            {
+                reusable_start(session)
+            } else {
+                StartOutcome::Busy(session.info())
+            },
+        ))
+    }
+
+    pub(super) async fn start_bound(
+        &self,
+        home: &HomeLayout,
+        client_session_id: &str,
+        offer_sdp: &str,
         mut realtime: RealtimeCallConfig,
+        target: Option<RealtimeTarget>,
     ) -> Result<StartOutcome> {
         let client_session_id = persistence::validate_client_session_id(client_session_id)?;
-        let persona = realtime
-            .application_context
-            .as_ref()
-            .is_some_and(|context| {
-                context.mode() == cccc_contracts::codex_voice::VoiceCallMode::Persona
-            });
+        let needs_analyst = target.is_none()
+            && realtime
+                .application_context
+                .as_ref()
+                .is_none_or(|context| context.mode() == VoiceCallMode::Assistant);
         let offer_digest: [u8; 32] = Sha256::digest(offer_sdp.as_bytes()).into();
         self.ensure_open()?;
         // The manager lock intentionally serializes the slow launch. Releasing it would require a
@@ -74,64 +125,86 @@ impl CodexVoiceSessions {
             if session.connection_state.load(Ordering::Acquire) == CONNECTION_CLOSING {
                 return Err(restart::VoiceGateError::Restarting.into());
             }
-            if session.matches_start(
-                &client_session_id,
-                &offer_digest,
-                realtime.provider,
-                &realtime.voice,
-                realtime.application_context.as_ref(),
-            ) {
-                return Ok(StartOutcome::Started(StartedSession {
-                    session: Arc::clone(session),
-                    answer_sdp: session.answer_sdp.clone(),
-                    provider_connection: session.provider_connection.clone(),
-                    newly_created: false,
-                }));
+            let same_binding = match (session.realtime(), target.as_ref()) {
+                (None, None) => true,
+                (Some(active), Some(requested)) => {
+                    active.principal == requested.principal && active.initial == requested.initial
+                }
+                _ => false,
+            };
+            if same_binding
+                && session.matches_start(
+                    &client_session_id,
+                    &offer_digest,
+                    realtime.provider,
+                    &realtime.voice,
+                    realtime.application_context.as_ref(),
+                )
+            {
+                return Ok(reusable_start(session));
             }
             return Ok(StartOutcome::Busy(session.info()));
         }
 
-        let analyst = if persona {
-            None
-        } else {
+        if needs_analyst || target.is_some() {
             realtime.preferences = cccc_core::voice_notifications::preferences(home)?;
+        }
+        let analyst = if needs_analyst {
             let (next_state, analyst) = self.prepare_analyst_locked(home, state).await?;
             state = next_state;
             // Apply may have reserved the restart while the task held state.
             self.ensure_open()?;
             Some(analyst)
+        } else {
+            None
         };
 
-        let call = Arc::new(
-            CodexVoiceCall::start_with_provider(
-                home,
-                analyst.as_ref().map(|analyst| analyst.analyst()),
-                realtime.application_context.clone(),
-                realtime.provider,
-            )
-            .await
-            .context(StartStage::Recording)?,
-        );
+        let call_analyst = analyst.as_ref().map(|analyst| analyst.analyst());
+        let started = match &target {
+            Some(target) => {
+                CodexVoiceCall::start_realtime(home, call_analyst, &target.principal).await
+            }
+            None => {
+                CodexVoiceCall::start_with_provider(
+                    home,
+                    call_analyst,
+                    realtime.application_context.clone(),
+                    realtime.provider,
+                )
+                .await
+            }
+        };
+        let instructions = target
+            .as_ref()
+            .map(|target| realtime::instructions(&target.current().0.view, &realtime.preferences));
+        let call = Arc::new(started.context(StartStage::Recording)?);
         let generation = call.generation().to_owned();
-        let (answer_sdp, provider_connection) =
-            match create_realtime_answer_with_heartbeat(&call, &realtime, offer_sdp).await {
-                Ok(answer) => answer,
-                Err(error) => {
-                    let _ = call.stop_for_web(&generation).await;
-                    return Err(error);
-                }
-            };
+        let (answer_sdp, provider_connection) = match create_realtime_answer_with_heartbeat(
+            &call,
+            &realtime,
+            offer_sdp,
+            instructions.as_deref(),
+        )
+        .await
+        {
+            Ok(answer) => answer,
+            Err(error) => {
+                let _ = call.stop_for_web(&generation).await;
+                return Err(error);
+            }
+        };
         let session = Arc::new(ActiveSession {
             verbosity: realtime.preferences.verbosity,
             notification_paused: tokio::sync::watch::channel(false).0,
             call,
-            analyst,
+            analyst: StdMutex::new(analyst),
             client_session_id,
             offer_digest,
             answer_sdp: answer_sdp.clone(),
             provider_connection: provider_connection.clone(),
             voice: realtime.voice,
             connection_state: AtomicU8::new(CONNECTION_UNATTACHED),
+            realtime: target,
         });
         state.active = Some(Arc::clone(&session));
         Ok(StartOutcome::Started(StartedSession {
@@ -140,6 +213,158 @@ impl CodexVoiceSessions {
             provider_connection,
             newly_created: true,
         }))
+    }
+
+    /// Admit an explicit Chet task from the holder of a formal call. Keep the
+    /// manager guard through admission so a concurrent Stop cannot retire the
+    /// call between its check and the attempt to hand the input to Chet.
+    pub(crate) async fn submit_realtime_chet(
+        &self,
+        home: &HomeLayout,
+        session: &Arc<ActiveSession>,
+        revision: u64,
+        request: &cccc_daemon::experimental_codex_voice::ProviderDelegation,
+        context: &cccc_contracts::codex_voice::VoiceHandoffContext,
+    ) -> std::result::Result<(uuid::Uuid, bool), RealtimeChetSubmitError> {
+        use RealtimeChetSubmitError::{NotStarted, Unconfirmed};
+        use cccc_contracts::codex_voice::{VoiceProvider, relay::MAX_ACTION_BYTES};
+        use cccc_daemon::experimental_codex_voice::{ProviderDelegation, VoiceDelegationAdmission};
+
+        let unavailable = |error| NotStarted {
+            reason: "target_unavailable",
+            error,
+        };
+        let superseded = || NotStarted {
+            reason: "previous_target_superseded",
+            error: anyhow!("The Voice target changed before Chet admission"),
+        };
+        if request.id.is_empty()
+            || request.text.trim().is_empty()
+            || request.text.len() > MAX_ACTION_BYTES
+        {
+            return Err(NotStarted {
+                reason: "relay_invalid_action",
+                error: anyhow!("Invalid realtime Voice task"),
+            });
+        }
+        self.ensure_open().map_err(unavailable)?;
+        let mut state = Arc::clone(&self.state).lock_owned().await;
+        self.ensure_open().map_err(unavailable)?;
+        let binding = session
+            .realtime()
+            .ok_or_else(|| unavailable(anyhow!("Expected a realtime Voice owner")))?;
+        if state
+            .active
+            .as_ref()
+            .is_none_or(|active| !Arc::ptr_eq(active, session))
+            || !session.info().connected
+        {
+            return Err(unavailable(anyhow!(
+                "The original Voice call is no longer active"
+            )));
+        }
+        let call = session.call();
+        let call_generation = call.generation();
+        let lease_id = call.relay_lease_id().map_err(unavailable)?;
+        let owner = format!("codex-voice:{call_generation}");
+        let check = || {
+            let current = cccc_core::voice_recording_lease::with_realtime_voice_lease(
+                home,
+                &owner,
+                &lease_id,
+                |_, actual| actual == revision,
+            )
+            .map_err(|error| NotStarted {
+                reason: if error.code == "permission_denied" {
+                    "permission_denied"
+                } else {
+                    "target_unavailable"
+                },
+                error: error.into(),
+            })?;
+            if current { Ok(()) } else { Err(superseded()) }
+        };
+        check()?;
+        let attached = session.analyst().filter(|analyst| {
+            if analyst.reusable_for_call() {
+                return true;
+            }
+            session.detach_realtime_analyst(analyst.analyst.generation());
+            false
+        });
+        let analyst = match attached {
+            Some(analyst) => analyst,
+            None => {
+                let (next, analyst) = self
+                    .prepare_analyst_locked(home, state)
+                    .await
+                    .map_err(unavailable)?;
+                state = next;
+                self.ensure_open().map_err(unavailable)?;
+                if !session.info().connected {
+                    return Err(unavailable(anyhow!(
+                        "The original Voice call is no longer connected"
+                    )));
+                }
+                analyst
+            }
+        };
+        let _admission = binding.admission.lock().await;
+        check()?;
+        if binding.cancelled.load(Ordering::Acquire) {
+            return Err(unavailable(anyhow!("The original Voice call is closing")));
+        }
+        if session.analyst().is_none() {
+            session
+                .bind_realtime_analyst(Arc::clone(&analyst))
+                .map_err(unavailable)?;
+        }
+        let local = ProviderDelegation {
+            id: format!(
+                "realtime:{call_generation}:{:.32x}",
+                Sha256::digest(request.id.as_bytes())
+            ),
+            text: request.text.clone(),
+        };
+        let input_id = chet_events::voice_input_id(analyst.analyst.generation(), &local.id);
+        let unconfirmed = |error| Unconfirmed { input_id, error };
+        if !analyst.record_voice_delegation(VoiceProvider::Codex, call_generation, &local) {
+            self.mark_chet_history_write_failed();
+        }
+        let event = serde_json::json!({
+            "type":"delegation.created",
+            "item":{"id":local.id,"type":"delegation","target":"client",
+                    "content":[{"type":"input_text","text":local.text}]},
+        });
+        let accepted = match call
+            .route_provider_event(call_generation, &event, context)
+            .await
+            .map_err(unconfirmed)?
+        {
+            Some(VoiceDelegationAdmission::NativeInput {
+                delegation_id,
+                text,
+            }) => {
+                matches!(
+                    analyst
+                        .submit_native_voice_input_interruptible(
+                            &text,
+                            Arc::clone(&binding.cancelled)
+                        )
+                        .await,
+                    Ok(true)
+                ) || !call
+                    .reject_native_delegation(call_generation, &delegation_id)
+                    .await
+                    .map_err(unconfirmed)?
+            }
+            Some(VoiceDelegationAdmission::Turn(_) | VoiceDelegationAdmission::Queued { .. }) => {
+                true
+            }
+            Some(VoiceDelegationAdmission::NativeInputPending) | None => false,
+        };
+        drop(state);
+        Ok((input_id, accepted))
     }
 
     /// Prepare the shared Analyst without opening a recording or Realtime call.
@@ -175,7 +400,7 @@ impl CodexVoiceSessions {
                 if state
                     .active
                     .as_ref()
-                    .and_then(|session| session.analyst.as_ref())
+                    .and_then(|session| session.analyst())
                     .is_some()
                 {
                     bail!("Stop the active Voice call before replacing its Analyst");
@@ -720,9 +945,8 @@ impl CodexVoiceSessions {
                                 session.call.generation() == generation
                                     && session.info().connected
                                     && session
-                                        .analyst
-                                        .as_ref()
-                                        .is_some_and(|current| Arc::ptr_eq(current, &analyst))
+                                        .analyst()
+                                        .is_some_and(|current| Arc::ptr_eq(&current, &analyst))
                             })
                             .ok_or_else(|| {
                                 anyhow!(
@@ -771,6 +995,15 @@ pub(crate) struct ChetPreparation {
     id: uuid::Uuid,
 }
 
+fn reusable_start(session: &Arc<ActiveSession>) -> StartOutcome {
+    StartOutcome::Started(StartedSession {
+        session: Arc::clone(session),
+        answer_sdp: session.answer_sdp.clone(),
+        provider_connection: session.provider_connection.clone(),
+        newly_created: false,
+    })
+}
+
 impl Drop for ChetPreparation {
     fn drop(&mut self) {
         self.pending
@@ -795,13 +1028,17 @@ async fn create_realtime_answer_with_heartbeat(
     call: &Arc<CodexVoiceCall>,
     realtime: &RealtimeCallConfig,
     offer_sdp: &str,
+    instructions: Option<&str>,
 ) -> Result<(String, Option<GrokRealtimeConnection>)> {
     let generation = call.generation().to_owned();
     let answer = async {
         if realtime.provider == cccc_contracts::codex_voice::VoiceProvider::Grok {
             Ok((String::new(), Some(create_grok_connection(realtime).await?)))
         } else {
-            Ok::<_, anyhow::Error>((create_realtime_answer(realtime, offer_sdp).await?, None))
+            Ok::<_, anyhow::Error>((
+                create_realtime_answer_with_instructions(realtime, offer_sdp, instructions).await?,
+                None,
+            ))
         }
     };
     tokio::pin!(answer);

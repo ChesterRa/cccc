@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StopIcon } from "../../components/Icons";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/button";
 import type { ChetStartProblem } from "../../services/api/chet";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
+import { useVoiceViewedChetResults } from "../codexVoice/useVoiceViewedMessages";
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import { ChetComposer } from "./ChetComposer";
 import { ChetTimeline } from "./ChetTimelineView";
@@ -72,6 +73,8 @@ export function ChetConversationPane({
   onBringToTerminal?: (command: string, groupId: string | null) => void;
 }) {
   const { t } = useTranslation("modals");
+  const paneRef = useRef<HTMLElement | null>(null);
+  useVoiceViewedChetResults(paneRef, true);
   const hasUnknownSend = chet.items.some(
     (item) => item.kind === "request" && item.state === "send_unknown",
   );
@@ -98,6 +101,7 @@ export function ChetConversationPane({
   ].filter(Boolean);
   return (
     <section
+      ref={paneRef}
       className={`${visible ? "flex" : "hidden"} min-h-0 min-w-0 flex-col lg:flex`}
       id="codex-voice-conversation-pane"
       aria-label={t("chet.conversation")}

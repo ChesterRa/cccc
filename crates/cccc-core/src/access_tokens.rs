@@ -114,6 +114,24 @@ impl AccessTokenStore {
         Ok(self.load()?.tokens.get(raw.trim()).cloned())
     }
 
+    /// Serialize a local admission with changes to its initiating credential.
+    /// A matching fingerprint never grants permission to log in.
+    pub fn with_administrator<T>(
+        &self,
+        id: &str,
+        user_id: &str,
+        admit: impl FnOnce() -> T,
+    ) -> io::Result<Option<T>> {
+        let lock = self.lock()?;
+        lock.lock_exclusive()?;
+        Ok(self
+            .load()?
+            .tokens
+            .values()
+            .any(|token| token.is_admin && token.user_id == user_id && token.token_id() == id)
+            .then(admit))
+    }
+
     /// Initialize only from an already authorized local administration action.
     /// The store lock makes concurrent setup attempts reuse the same credential.
     pub fn ensure_administrator(&self) -> io::Result<AccessToken> {

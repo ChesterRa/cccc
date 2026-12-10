@@ -10,6 +10,7 @@ import { GroupSidebar } from "../layout/GroupSidebar";
 import { HostStatusLine } from "../../features/hostStatus/HostStatusLine";
 import type { GroupControl } from "../../utils/groupControls";
 import {
+  CodexVoiceHeaderKey,
   CodexVoiceMobileDock,
   CodexVoiceOverlays,
 } from "../../features/codexVoice/CodexVoiceShellSurfaces";
@@ -367,9 +368,14 @@ export function AppShell({
                 onOpenAccount={onOpenAccount}
                 onOpenMobileMenu={onOpenMobileMenu}
                 hostStatusAllowed={hostStatusAllowed}
+                voiceKey={
+                  !webReadOnly && canUseVoice ? <CodexVoiceHeaderKey voice={codexVoice} /> : null
+                }
               />
 
-              {!webReadOnly && canUseVoice ? <CodexVoiceMobileDock voice={codexVoice} /> : null}
+              {!webReadOnly && canUseVoice ? (
+                <CodexVoiceMobileDock voice={codexVoice} isDark={isDark} />
+              ) : null}
 
               <div
                 ref={contentRef}
@@ -391,6 +397,7 @@ export function AppShell({
                       readOnly={webReadOnly}
                       canCreateGroup={!!onCreateGroup}
                       mobileAppHeaderReserved={!webReadOnly && codexVoice.controller.isEngaged}
+                      voiceHeaderKey={!webReadOnly && canUseVoice}
                       selectedGroupId={selectedGroupId}
                       selectedGroupRunning={selectedGroupRunning}
                       selectedGroupRuntimeStatus={selectedGroupRuntimeStatus}

@@ -59,7 +59,8 @@ pub mod experimental_codex_voice {
     pub use crate::ops::codex_voice_controller::{
         CodexVoiceAnalyst, CodexVoiceCall, DEFAULT_REALTIME_VOICE, FinalProjection,
         GrokRealtimeConnection, ProviderDelegation, REALTIME_VOICES, RealtimeCallConfig,
-        RealtimeCallError, create_grok_connection, create_realtime_answer, default_realtime_voice,
+        RealtimeCallError, create_grok_connection, create_realtime_answer,
+        create_realtime_answer_with_instructions, default_realtime_voice,
         grok_credentials_available, parse_provider_delegation, parse_provider_delegation_for,
         realtime_greeting_commands, realtime_notice_commands, realtime_voices,
         validate_provider_voice, validate_realtime_voice,

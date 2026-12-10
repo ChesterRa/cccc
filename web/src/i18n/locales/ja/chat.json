@@ -1320,49 +1320,43 @@
     "truncated": "最近のメッセージのみ表示しています。",
     "contextIncomplete": "以前の文脈の一部は読み込まれていません。"
   },
-  "memberVoiceTrial": {
-    "title": "メンバー音声（試験）",
-    "intro": "1 回の通話でメンバーを選んで話しかけます。確認した発話ごとに、あなたの名前でそのメンバーへ送ります。",
-    "start": "試験通話を開始",
-    "pendingInstructions": "試験用の音声指示がまだ確認されていないため、まだ開始できません。",
-    "stop": "通話を終了",
-    "targets": "話す相手",
-    "noMembers": "この Group に実行中のローカルメンバーがいません。",
-    "draftTo": "{{name}} へ",
-    "choose": {
-      "switched": "話している途中で相手を変えました。送り先を確認してください。",
-      "unseen": "この発話の始まりが聞き取れませんでした。送り先を確認してください。",
-      "no_target": "話し始めたときに相手が選ばれていませんでした。メンバーを選んでください。"
-    },
-    "send": "送信",
-    "cancel": "キャンセル",
-    "memberChanged": "{{name}} が変わったか使えません。選び直してください。",
-    "away": "試験を始めた Group から離れました。その Group に戻ってから続けてください。",
-    "groupInactive": "先にこの Group を開始または再開してから続けてください。",
-    "notAllowed": "通話が切れたか権限が変わったため、ここからは送れません。",
-    "note": {
-      "no_id": "この発話には識別子がないため、ここからは送れません。チャットにコピーして送ってください。",
-      "too_long": "この発話は長すぎるため、ここからは送れません。分けて話すか、チャットで送ってください。",
-      "busy": "前の発話がまだ確認待ちのため、これは表示だけです。"
-    },
-    "receipts": "確認した発話",
-    "readStatus": "状態を読む",
-    "readStatusUnavailable": "今は読み上げられません。上の状態を見てください。",
-    "status": {
-      "submitting": "{{name}} に送信中です。",
-      "submitted": "{{name}} に送信しました。",
-      "channel": "{{name}} のランタイムが受け取りました。",
-      "terminal": "{{name}} のターミナルに入力しました。",
-      "replied": "{{name}} が返信しました。詳細は Group にあります。",
-      "unknown": "{{name}} へのメッセージは、送信できたかまだ確認できません。",
-      "failed": "{{name}} へのメッセージは送信に失敗しました。",
-      "deliveryUnconfirmed": "{{name}} へのメッセージは送信済みですが、配信は未確認です。",
-      "deliveryFailed": "{{name}} へのメッセージは送信済みですが、配信に失敗しました。"
-    }
-  },
   "terminalComposer": {
     "open": "メッセージ",
     "close": "閉じる",
     "waiting": "未送信の下書きや添付があります"
+  },
+  "voiceTarget": {
+    "pick": "音声で話す相手を選ぶ",
+    "search": "Group やメンバーを検索",
+    "empty": "見つかりません",
+    "stale": "リストを更新できません。前回読み込んだものを表示しています。",
+    "unavailable": "リストを読み込めません。今は Chet だけ選べます。",
+    "member": "{{group}} / {{name}}",
+    "line": "{{target}} につないでいます",
+    "switching": "{{target}} に切り替えています",
+    "start": "音声を開始 · {{target}}",
+    "switched": "{{target}} に切り替えました",
+    "switchFailed": "{{target}} に切り替えられませんでした：{{reason}}",
+    "spanNotice": "話している途中で対応相手を切り替えました。依頼する場合は、もう一度話してください。",
+    "reset": "{{target}} はリストにいなくなりました。次の通話は Chet につなぎます",
+    "sheetTitle": "リアルタイム音声"
+  },
+  "voiceRelay": {
+    "title": "音声伝言",
+    "recorded": "{{name}} に送信：{{asked}}",
+    "recordedName": "{{name}} に送信",
+    "rejected": "{{name}} には送信されていません",
+    "unconfirmed": "{{name}}：結果不明",
+    "transcript": "通話の書き起こし",
+    "transcriptYou": "あなた",
+    "open": "このメッセージを開く",
+    "origin": "音声伝言で整理",
+    "originTitle": "音声伝言があなたの話をもとに書いたメッセージです",
+    "accepted": "{{name}} に渡しました：{{asked}}",
+    "acceptedName": "{{name}} に渡しました",
+    "replied": "{{name}} が返信しました：{{topic}}",
+    "repliedName": "{{name}} が返信しました",
+    "rejectedReason": "{{name}} には送っていません：{{reason}}",
+    "notSentReason": "これは送られていません：{{reason}}"
   }
 }

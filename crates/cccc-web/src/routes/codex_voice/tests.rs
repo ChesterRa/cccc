@@ -9,6 +9,161 @@ use cccc_core::access_tokens::AccessTokenStore;
 use serde_json::json;
 use tower::ServiceExt;
 
+#[tokio::test]
+async fn grok_voice_reports_unsupported_login_and_refuses_every_start_mode() {
+    let temp = tempfile::tempdir().expect("temp");
+    let home = HomeLayout::from_path(temp.path().join("cccc")).expect("home");
+    home.initialize().expect("initialize");
+    let token = AccessTokenStore::new(home.clone())
+        .expect("tokens")
+        .create("admin", vec![], true, None)
+        .expect("admin");
+    let router = app_with_mode(home.clone(), WebMode::Normal);
+    let authorization = format!("Bearer {}", token.token);
+
+    for params in [
+        json!({"provider":"grok", "client_session_id":"ordinary"}),
+        json!({"provider":"grok", "client_session_id":"selected-chet", "target":{"kind":"chet"}}),
+        json!({"provider":"grok", "client_session_id":"selected-member",
+            "target":{"kind":"member","group_id":"g_relay","actor_id":"review"}}),
+        json!({"provider":"grok", "client_session_id":"persona",
+            "application_context":{"id":"voice-fixture", "mode":"persona", "instructions":"Listen quietly."}}),
+        json!({"provider":"grok", "client_session_id":"relay", "relay_group_id":"fixture-group"}),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/codex_voice/calls")
+                    .header(header::AUTHORIZATION, authorization.as_str())
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(params.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024)
+            .await
+            .expect("body");
+        let body: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
+        assert_eq!(body["error"]["code"], "grok_voice_build_login_unsupported");
+    }
+
+    let response = router
+        .oneshot(
+            Request::get("/api/v1/codex_voice/calls/active")
+                .header(header::AUTHORIZATION, authorization.as_str())
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024)
+        .await
+        .expect("body");
+    let body: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
+    let provider = |id: &str| {
+        body["result"]["providers"]
+            .as_array()
+            .expect("providers")
+            .iter()
+            .find(|provider| provider["id"] == id)
+            .expect("provider metadata")
+    };
+    let grok = provider("grok");
+    assert_eq!(
+        grok["unavailable_reason"],
+        "grok_voice_build_login_unsupported"
+    );
+    assert_eq!(grok["credentials_available"], false);
+    assert!(provider("codex").get("unavailable_reason").is_none());
+    assert!(body["result"]["call"].is_null());
+    assert!(body["result"]["analyst"].is_null());
+    assert_eq!(
+        cccc_core::voice_recording_lease::current(&home).expect("voice lease state"),
+        json!({})
+    );
+}
+
+#[tokio::test]
+async fn invalid_or_unavailable_voice_target_does_not_start_a_call() {
+    let temp = tempfile::tempdir().expect("temp");
+    let home = HomeLayout::from_path(temp.path().join("cccc")).expect("home");
+    home.initialize().expect("initialize");
+    let token = AccessTokenStore::new(home.clone())
+        .expect("tokens")
+        .create("admin", vec![], true, None)
+        .expect("admin");
+    let router = app_with_mode(home.clone(), WebMode::Normal);
+    let authorization = format!("Bearer {}", token.token);
+    for (params, status, code) in [
+        (
+            json!({"target":null}),
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+        ),
+        (
+            json!({"target":{"kind":"chet","name":"fake identity"}}),
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+        ),
+        (
+            json!({"target":{"kind":"member","group_id":"g_relay"}}),
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+        ),
+        (
+            json!({"target":{"kind":"member","group_id":"g_relay","actor_id":" review "}}),
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+        ),
+        (
+            json!({"target":{"kind":"chet"}, "relay_group_id":"g_relay"}),
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+        ),
+        (
+            json!({"target":{"kind":"chet"}, "application_context":{
+                "mode":"persona","id":"test","instructions":"Listen."}}),
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+        ),
+        (
+            json!({"target":{"kind":"member","group_id":"g_relay","actor_id":"review"}}),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "target_unavailable",
+        ),
+    ] {
+        let mut request = json!({"client_session_id":"selected-target", "offer_sdp":"fixture"});
+        request
+            .as_object_mut()
+            .expect("start request")
+            .extend(params.as_object().expect("target fields").clone());
+        let response = router
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/codex_voice/calls")
+                    .header(header::AUTHORIZATION, authorization.as_str())
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(request.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), status, "{params}");
+        let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024)
+            .await
+            .expect("body");
+        let body: serde_json::Value = serde_json::from_slice(&bytes).expect("JSON");
+        assert_eq!(body["error"]["code"], code);
+    }
+    assert_eq!(
+        cccc_core::voice_recording_lease::current(&home).expect("voice lease state"),
+        json!({})
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn antigravity_voice_readiness_finds_agy_without_starting_it_or_creating_state() {
@@ -336,6 +491,10 @@ fn public_voice_payloads_do_not_expose_local_paths_or_codex_commands() {
         mode: Default::default(),
         voice: "cove".into(),
         connected: true,
+        target: Some((
+            cccc_contracts::codex_voice::relay::VoiceTargetView::chet(),
+            1,
+        )),
     });
     let analyst = analyst_info_value(AnalystInfo {
         structured: false,
@@ -353,6 +512,8 @@ fn public_voice_payloads_do_not_expose_local_paths_or_codex_commands() {
     });
 
     assert!(value.get("group_id").is_none());
+    assert_eq!(value["target"], json!({"kind":"chet","name":"Chet"}));
+    assert_eq!(value["target_revision"], 1);
     assert_eq!(analyst["tui_ready"], true);
     for forbidden in ["root", "analyst_thread_id", "analyst_tui_command"] {
         assert!(value.get(forbidden).is_none());

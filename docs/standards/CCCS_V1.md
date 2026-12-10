@@ -235,6 +235,7 @@ data: {
   to?: string[]                                // recipient tokens (see §5)
   reply_to?: string | null                     // replied-to event_id
   quote_text?: string | null                   // display hint
+  origin?: "voice_relay"                       // host-authored attribution
 
   // Cross-group provenance (relay/forward)
   src_group_id?: string | null
@@ -274,6 +275,12 @@ data: {
 - `insight` shares the message's recipients and retention boundary. It is not a private reasoning channel and SHOULD contain only a concise, shareable judgment summary rather than hidden chain-of-thought or secrets.
 - A profile MAY require non-empty `insight` for selected Agent-to-Agent sends, but the core `chat.message` contract MUST remain valid without it for human clients, automation, legacy events, and other profiles.
 - `message_mode="send"` requests prompt delivery through the recipient runtime.
+- `origin="voice_relay"` attests that the Voice host organized an explicit user
+  request to a Group member during a realtime call. The message uses `by="user"` and ordinary
+  `send` routing, including ordinary reply behavior. The host MUST set this field
+  only after verifying the call, Group and concrete recipients. Ordinary message
+  writers MUST NOT set it. Consumers MUST treat it as attribution only. A relay
+  correction uses `reply_to` to identify the previously recorded message.
 - `message_mode="request_reply"` requests the same prompt delivery and creates
   a reply obligation for each explicitly addressed concrete recipient.
 - `message_mode="mail"` persists the message in the recipient Inbox without

@@ -366,3 +366,16 @@
   border-radius: 0;
   background: transparent;
 }
+
+/* Phones give the member row the whole width, and members that do not fit go behind "+N",
+   instead of keeping gutters empty on both sides. The return key floats over the row's end, so
+   its gutters come back while it shows and the row folds one more member behind "+N". */
+@media (max-width: 767px) {
+  [data-chat-bottom-controls] {
+    --chat-latest-gutter: 0px;
+  }
+
+  [data-chat-bottom-controls]:has([data-scroll-latest]) {
+    --chat-latest-gutter: 3.25rem;
+  }
+}

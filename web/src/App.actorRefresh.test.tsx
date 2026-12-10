@@ -57,6 +57,7 @@ vi.mock("./features/codexVoice/useCodexVoiceShell", () => ({
 }));
 vi.mock("./features/codexVoice/CodexVoiceShellSurfaces", () => ({
   CodexVoiceMobileDock: () => null,
+  CodexVoiceHeaderKey: () => null,
   CodexVoiceOverlays: () => null,
 }));
 vi.mock("./features/codexVoice/useVoiceViewedMessages", () => ({ useVoiceViewedMessages: noop }));

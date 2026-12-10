@@ -628,7 +628,7 @@ export function GroupSidebar({
         ) : null}
 
         {!readOnly && codexVoice ? (
-          <CodexVoiceSidebarDock voice={codexVoice} collapsed={isCollapsed} />
+          <CodexVoiceSidebarDock voice={codexVoice} collapsed={isCollapsed} isDark={isDark} />
         ) : null}
 
         {/* System readings sit on the bottom edge, below the controls. */}

@@ -232,6 +232,8 @@ export type UserReplyRequestStatus = {
 
 export type ChatMessageData = {
   connect_message?: ConnectMessageRouting;
+  /** Host-written; "voice_relay" marks a user message the Group voice relay composed. */
+  origin?: string;
   text?: string;
   insight?: string;
   to?: string[];

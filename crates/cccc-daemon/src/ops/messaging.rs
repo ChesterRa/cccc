@@ -21,6 +21,7 @@ pub(crate) mod reply_questions;
 mod slash_skill;
 mod stream;
 mod tracked_send;
+mod voice_relay;
 
 pub(super) fn send_local_session(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     send(home, request, "chat.message")
@@ -75,12 +76,16 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         "inbox_read" => Operation::new(Write, messaging_inbox::read),
         "inbox_summary" => Operation::new(Read, messaging_inbox::summary),
         "message_history" => Operation::new(Read, messaging_inbox::history),
+        "voice_relay_group" => Operation::new(Read, voice_relay::group),
+        "voice_relay_targets" => Operation::new(Read, |home, _request| voice_relay::roster(home)),
+        "voice_relay_record" => Operation::new(Write, voice_relay::record),
+        "voice_relay_replies" => Operation::new(Read, voice_relay::replies),
         _ => return None,
     })
 }
 
 fn send_files(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    reject_chet_provenance(&request.args)?;
+    reject_host_provenance(&request.args)?;
     let group = load(home, request)?;
     let paths = request
         .args
@@ -136,7 +141,7 @@ fn send_cross_group_with_reply(
     request: &DaemonRequest,
     source_reply_to: Option<&str>,
 ) -> OpResult {
-    reject_chet_provenance(&request.args)?;
+    reject_host_provenance(&request.args)?;
     reply_questions::reject_fields(&request.args, "a cross-group message")?;
     let source = load(home, request)?;
     let destination_id = required_arg(request, "dst_group_id")?;
@@ -458,7 +463,7 @@ fn send_with_audience_policy(
     in_place: Option<InPlace>,
     service_reply: bool,
 ) -> OpResult {
-    reject_chet_provenance(&request.args)?;
+    reject_host_provenance(&request.args)?;
     let mut group = load(home, request)?;
     let authority_by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     let by = effective_message_author(home, request, &authority_by)?;
@@ -623,7 +628,7 @@ fn duplicate_send(event: Event) -> OpResult {
 }
 
 fn message_upload_preflight(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    reject_chet_provenance(&request.args)?;
+    reject_host_provenance(&request.args)?;
     match required_arg(request, "operation")?.as_str() {
         "send" => preflight_upload_send(home, request),
         "reply" => preflight_upload_reply(home, request),
@@ -825,7 +830,7 @@ fn slash_skill_dispatch(home: &HomeLayout, request: &DaemonRequest) -> OpResult 
 }
 
 fn reply(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    reject_chet_provenance(&request.args)?;
+    reject_host_provenance(&request.args)?;
     if ["priority", "reply_required", "requires_ack"]
         .iter()
         .any(|key| request.args.contains_key(*key))
@@ -1455,7 +1460,7 @@ fn append_in_scope(
     chet_answer: bool,
 ) -> Result<Event, OpError> {
     let origin = data.remove(cccc_core::voice_notifications::ORIGIN_ARG);
-    reject_chet_provenance(&data)?;
+    reject_host_provenance(&data)?;
     if kind == "chat.message" && by == cccc_core::actors::CHET_SERVICE_PRINCIPAL && origin.is_none()
     {
         return Err(OpError::new("permission_denied", "Chet origin is required"));
@@ -1570,8 +1575,8 @@ fn reject_unknown(unknown: Vec<&str>) -> Result<(), OpError> {
     Err(error)
 }
 
-/// This attestation belongs to the local host, never to a message caller.
-pub(super) fn reject_chet_provenance(data: &Map<String, Value>) -> Result<(), OpError> {
+/// Only a host-owned writer may add provenance attestations.
+pub(super) fn reject_host_provenance(data: &Map<String, Value>) -> Result<(), OpError> {
     if data.contains_key(cccc_contracts::chet::GROUP_AUTHOR_GENERATION_FIELD)
         || data.contains_key(cccc_core::user_requests::CHET_ANSWER_FOR_FIELD)
     {
@@ -1579,6 +1584,9 @@ pub(super) fn reject_chet_provenance(data: &Map<String, Value>) -> Result<(), Op
             "invalid_args",
             "Chet author provenance is host-owned",
         ));
+    }
+    if data.contains_key(cccc_contracts::codex_voice::relay::ORIGIN_FIELD) {
+        return Err(OpError::new("invalid_args", "Message origin is host-owned"));
     }
     Ok(())
 }

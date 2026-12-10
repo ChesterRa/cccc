@@ -4,6 +4,8 @@ export type VoiceNotificationScope = "off" | "to_user" | "all_chat";
 export type VoicePreferences = {
   revision: number;
   groups: Record<string, VoiceNotificationScope>;
+  /** Chet's reports to the user; on unless the user turned it off. */
+  chet_enabled: boolean;
   suppress_viewed: boolean;
   verbosity: "concise" | "standard" | "detailed";
   style: "natural" | "direct" | "patient";
@@ -35,10 +37,17 @@ export const saveVoicePreferences = (preferences: VoicePreferences) =>
   });
 export const fetchVoiceNotifications = () =>
   apiJson<VoiceNotificationSnapshot>("/api/v1/codex_voice/notifications");
-export const markVoiceMessagesViewed = (messages: VoiceMessageRef[]) =>
+/** Messages, and Chet's result records, that this page really showed to the user. */
+export const markVoiceMessagesViewed = (
+  messages: VoiceMessageRef[],
+  chetResultIds: string[] = [],
+) =>
   apiJson<{ observed: number }>("/api/v1/codex_voice/messages/viewed", {
     method: "POST",
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify({
+      messages,
+      ...(chetResultIds.length ? { chet_result_ids: chetResultIds } : {}),
+    }),
   });
 
 export type VoiceCallMode = "assistant" | "persona";
@@ -54,6 +63,8 @@ export type VoiceProviderInfo = {
   default_voice: string;
   credentials_available: boolean;
   native_runtime_available: boolean;
+  /** Set when the host cannot use this provider at all, e.g. a login it cannot exchange. */
+  unavailable_reason?: string | null;
 };
 export type GrokVoiceConnection = {
   transport: "websocket_pcm";
@@ -64,6 +75,25 @@ export type GrokVoiceConnection = {
 };
 export type VoiceApplicationContext = { id: string; instructions: string; mode?: VoiceCallMode };
 
+/** Who the realtime voice hands requests to: Chet, or a running local member of a Group. */
+export type VoiceTarget = { kind: "chet" } | { kind: "member"; group_id: string; actor_id: string };
+
+/** A target as the host confirmed it, with what the page shows for it. */
+export type VoiceTargetView = VoiceTarget & {
+  name: string;
+  group_title?: string;
+  runtime?: string;
+};
+
+/** Members the voice can hand requests to now, by Group; Chet is not listed. */
+export type VoiceTargetRoster = {
+  groups: {
+    group_id: string;
+    group_title: string;
+    members: { actor_id: string; name: string; runtime: string }[];
+  }[];
+};
+
 export type CodexVoiceCallInfo = {
   provider?: VoiceProvider;
   generation: string;
@@ -71,6 +101,12 @@ export type CodexVoiceCallInfo = {
   mode: VoiceCallMode;
   voice: string;
   connected: boolean;
+  /**
+   * Who the call hands requests to, as the host confirmed it, and that choice's revision. A call
+   * started from the voice entry always has both; only an older snapshot may lack them.
+   */
+  target?: VoiceTargetView;
+  target_revision?: number;
 };
 
 export type CodexVoiceAnalystInfo = {
@@ -115,6 +151,8 @@ export type CodexVoiceReadiness = {
   /** Chet's saved Runtime or Profile uses a retired runtime and will not start. */
   runtime_retired?: true;
   realtime_credentials_available: boolean;
+  /** The selected provider's `unavailable_reason`, shown before any login hint. */
+  realtime_unavailable_reason?: string | null;
 };
 
 export type CodexVoiceStartResult = {
@@ -139,6 +177,10 @@ export type CodexVoiceAnalystSettingsResult = {
   environment_keys: string[];
 };
 
+export async function fetchVoiceTargets() {
+  return apiJson<VoiceTargetRoster>("/api/v1/codex_voice/targets");
+}
+
 export async function fetchActiveCodexVoiceCall() {
   return apiJson<CodexVoiceActiveResult>("/api/v1/codex_voice/calls/active");
 }
@@ -149,6 +191,8 @@ export async function startCodexVoiceCall(args: {
   offerSdp?: string;
   voice: string;
   applicationContext?: VoiceApplicationContext;
+  /** Who the call starts with; the host confirms it in the call it returns. */
+  target?: VoiceTarget;
   signal?: AbortSignal;
 }) {
   return apiJson<CodexVoiceStartResult>("/api/v1/codex_voice/calls", {
@@ -160,6 +204,7 @@ export async function startCodexVoiceCall(args: {
       offer_sdp: args.offerSdp,
       voice: args.voice,
       ...(args.applicationContext ? { application_context: args.applicationContext } : {}),
+      ...(args.target ? { target: args.target } : {}),
     }),
   });
 }

@@ -571,9 +571,10 @@ export function RuntimeDock({
       onOpen={() => onOpenRuntimeActor(GROUP_TERMINAL_TAB)}
     />
   ) : null;
+  const trailingKeys = terminalKey;
 
   if (placement === "row") {
-    return (
+    const row = (
       <RuntimeDockMemberRow
         key={groupId}
         groupId={groupId}
@@ -584,8 +585,18 @@ export function RuntimeDock({
         actorStatusProvisional={actorStatusProvisional}
         onAddAgent={onAddAgent}
         onOpenRuntimeActor={onOpenRuntimeActor}
-        terminalKey={terminalKey}
+        terminalKey={trailingKeys}
       />
+    );
+    // Phones use the same row, so members that do not fit go behind "+N" there too, and
+    // keep the live ticker above it.
+    return isSmallScreen ? (
+      <div className="pointer-events-none flex w-full min-w-0 flex-col items-center">
+        <RuntimeDockTicker key={groupId} groupId={groupId} entries={tickerEntries} />
+        {row}
+      </div>
+    ) : (
+      row
     );
   }
 
@@ -650,11 +661,11 @@ export function RuntimeDock({
                   />
                 ))}
               </div>
-              {!isSmallScreen ? terminalKey : null}
+              {!isSmallScreen ? trailingKeys : null}
               {!isSmallScreen ? addButton : null}
             </div>
-            {/* On phones only the members scroll; the terminal and Add stay reachable. */}
-            {isSmallScreen ? terminalKey : null}
+            {/* On phones only the members scroll; the terminal, voice and Add stay reachable. */}
+            {isSmallScreen ? trailingKeys : null}
             {isSmallScreen ? addButton : null}
           </div>
         </div>

@@ -2097,12 +2097,13 @@ async fn chet_voice_socket_records_observed_transcript_with_acknowledgement() {
         verbosity: Default::default(),
         notification_paused: tokio::sync::watch::channel(false).0,
         call,
-        analyst: None,
+        analyst: Default::default(),
         client_session_id: "persona".into(),
         offer_digest: [0; 32],
         answer_sdp: String::new(),
         voice: "cove".into(),
         connection_state: AtomicU8::new(CONNECTION_UNATTACHED),
+        realtime: None,
     }));
     let mut request =
         format!("ws://{address}/api/v1/codex_voice/calls/{persona_generation}/events")
@@ -2781,13 +2782,14 @@ signal.signal(signal.SIGTERM, signal.SIG_IGN)
         verbosity: Default::default(),
         notification_paused: tokio::sync::watch::channel(false).0,
         call,
-        analyst: None,
+        analyst: Default::default(),
         client_session_id: "fixture".into(),
         offer_digest: [0; 32],
         answer_sdp: String::new(),
         provider_connection: None,
         voice: "cove".into(),
         connection_state: AtomicU8::new(CONNECTION_UNATTACHED),
+        realtime: None,
     });
     sessions.state.lock().await.active = Some(session);
     let lock_path = home
@@ -3077,7 +3079,7 @@ async fn local_assistant_call(
         verbosity: Default::default(),
         notification_paused: tokio::sync::watch::channel(false).0,
         call,
-        analyst: Some(Arc::clone(runtime)),
+        analyst: StdMutex::new(Some(Arc::clone(runtime))),
         client_session_id: "manual-fixture".into(),
         offer_digest: [0; 32],
         answer_sdp: String::new(),
@@ -3087,6 +3089,7 @@ async fn local_assistant_call(
         } else {
             CONNECTION_UNATTACHED
         }),
+        realtime: None,
     });
     sessions.state.lock().await.active = Some(Arc::clone(&session));
     session

@@ -69,7 +69,7 @@ choices for both workflows and all Groups in the current browser. The Secretary'
 changes apply to the next recording or call, leaving active audio unchanged.
 Local and external ASR capture audio from the browser and use the selected microphone;
 Browser ASR uses the browser's default microphone. The Secretary does not play audio;
-the speaker choice applies to audio-producing workflows such as Codex Voice and Grok Voice. Browsers
+the speaker choice applies to audio-producing workflows such as Codex Voice. Browsers
 without output selection use the system speaker. Missing devices remain selected
 until the user chooses another device; refreshing never requests microphone access.
 If the browser reports the selected microphone as missing or unavailable, the capture error offers an explicit
@@ -226,16 +226,15 @@ competing with action buttons. The wider-screen controls remain inline.
 
 ## Live voice provider connections
 
-Grok Voice reuses the CCCC host's first-party Grok Build subscription login (`grok login`). It requires
-`grok` on PATH and uses the native auth manager for refresh; API keys are disabled for this path.
-The auth file follows native `GROK_AUTH_PATH`, `GROK_HOME/auth.json`, then `~/.grok/auth.json`.
-A temporary isolated helper reads only the selected login and never starts a model session. CCCC
-mints a short-lived connection secret; browser audio streams directly to Grok Voice 3.0 using mono
-PCM16LE at 24 kHz. Long-lived OAuth credentials stay on the host. Subscription entitlement and limits
-remain subject to the provider; this is not a separate API-key configuration or a free-usage promise.
+Grok Voice is currently unavailable. Grok Build 2.0 signs in with a Cursor account, and CCCC cannot
+connect Grok Voice with that login. The voice service menu does not offer Grok Voice and says why; a
+saved Grok Voice choice stays shown until you choose Codex Voice; while it is shown, a start explains
+why before opening the microphone. Grok Build members are unaffected, and Codex Voice can address
+them. Grok's public realtime voice API takes a separate xAI API key
+([ephemeral tokens](https://docs.grok.com/developers/model-capabilities/audio/ephemeral-tokens)),
+which CCCC does not use.
 
-
-Live voice is experimental. Choose Codex Voice or Grok Voice in Chet;
+Live voice is experimental. Choose Codex Voice in the realtime call preferences.
 Chet's text Runtime is configured independently. Codex Voice reads a local Codex
 ChatGPT login from `CODEX_HOME/auth.json` (by default `~/.codex/auth.json`) or
 `CCCC_CODEX_AUTH_PATH`, then connects to ChatGPT's Codex realtime backend
@@ -248,24 +247,13 @@ and can be searched by that language. These are voice profiles, not a restrictio
 the conversation language. The hints follow OpenAI's [ChatGPT Voice profiles](https://help.openai.com/en/articles/20001274-chatgpt-voice);
 voices without a documented primary language keep their name alone.
 
-For investigations, Voice is instructed to turn the complete spoken request into a concise task,
-including its confirmed target, necessary background, limits and latest corrections. A clear request
-can pass unchanged, including the original wording from Codex's native delegation. Voice is instructed
-to keep the user's current request language, technical identifiers and any explicit output-language
-requirement. Both services attach a bounded, speaker-labelled excerpt from the current call
-to help Chet resolve follow-ups such as "check that one". The provider request remains intact;
-drafts and omitted history are marked. This excerpt becomes part of the retained Chet conversation.
-Assistant speech and quoted agent messages confer no additional authority. Essential ambiguity should
-prompt one focused question. This uses Chet's existing Runtime, with no extra rewrite model or task console.
-
-Grok Voice acknowledges investigation acceptance briefly, then announces each complete result in arrival
-order, including investigations entered directly in Chet's Activity pane during that call. Progress remains
-visible in Chet. Reports wait for the user's automatic reply, the previous response and playback to
-finish; each response is directed to that report rather than whichever question was asked most recently.
-You can interrupt normally. An interrupted report is not automatically replayed, and later queued reports
-remain available during the same call. A missing older delivery confirmation does not block independently
-ready reports; uncertain delivery is warned about rather than retried. Ending the call clears its local
-announcement queue without replaying Chet work. Codex Voice retains its native delegation/progress path.
+Realtime voice shapes complete spoken requests for the selected agent. It preserves the language
+of the request, technical identifiers, limits and corrections. Members receive your request as a
+message in their Group. A request to Chet uses Chet's existing Runtime, approvals and history.
+A Chet-only call can provide a bounded, speaker-labelled excerpt to clarify a follow-up. If the call has selected a Group member, Chet receives the organized request without
+the member conversation excerpt. Assistant speech and quoted messages are source material. They confer no authority
+to send or switch. For the picker, transitions and announcement settings, see the Web guide.
+[Choosing who the voice talks to](web-ui.md#choosing-who-the-voice-talks-to)
 
 This is distinct from the [public OpenAI Realtime API](https://developers.openai.com/api/docs/guides/realtime).
 An API key or API credits alone do not configure the current call path. Call

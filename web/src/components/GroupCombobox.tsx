@@ -1,4 +1,13 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { defaultFilter } from "cmdk";
 import { CheckIcon, ComboboxCaretIcon } from "@/components/Icons";
 
@@ -17,9 +26,14 @@ export type GroupComboboxItem = {
   value: string;
   label: string;
   description?: string;
+  /** The section heading. */
   group?: string;
+  /** Tells apart sections whose headings read the same; defaults to the heading. */
+  groupKey?: string;
   keywords?: string[];
   disabled?: boolean;
+  /** Shown before the label, e.g. an avatar. */
+  icon?: ReactNode;
 };
 
 interface GroupComboboxProps {
@@ -38,6 +52,12 @@ interface GroupComboboxProps {
   searchable?: boolean;
   matchTriggerWidth?: boolean;
   wrapOptionLabels?: boolean;
+  /** A trigger of the caller's own, e.g. an icon key, in place of the label and caret. */
+  trigger?: ReactElement;
+  /** Told when the list opens or closes, e.g. to refresh its items. */
+  onOpenChange?: (open: boolean) => void;
+  /** A line above the options, e.g. that the list could not be refreshed. */
+  notice?: ReactNode;
 }
 
 export function GroupCombobox({
@@ -56,8 +76,19 @@ export function GroupCombobox({
   searchable = true,
   matchTriggerWidth = false,
   wrapOptionLabels = false,
+  trigger,
+  onOpenChange,
+  notice,
 }: GroupComboboxProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
+  // A list that becomes disabled while open closes, so it cannot act on a state that has moved.
+  useEffect(() => {
+    if (disabled) setOpenState(false);
+  }, [disabled]);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const [triggerWidth, setTriggerWidth] = useState<number | null>(null);
@@ -68,16 +99,6 @@ export function GroupCombobox({
   );
   const triggerLabel = selectedItem?.label || placeholder;
   const isDisabled = disabled || items.length === 0;
-  const groups = useMemo(() => {
-    const result = new Map<string, GroupComboboxItem[]>();
-    for (const item of items) {
-      const key = item.group || "";
-      const group = result.get(key) || [];
-      group.push(item);
-      result.set(key, group);
-    }
-    return [...result.entries()];
-  }, [items]);
 
   useLayoutEffect(() => {
     if (!matchTriggerWidth || !open) return;
@@ -99,23 +120,25 @@ export function GroupCombobox({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          ref={triggerRef}
-          type="button"
-          role="combobox"
-          aria-expanded={open}
-          aria-label={ariaLabel}
-          disabled={isDisabled}
-          className={cn(
-            "flex items-center justify-between gap-2 rounded-xl transition-colors outline-none",
-            "disabled:cursor-not-allowed disabled:opacity-60",
-            "focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]/40 focus-visible:ring-offset-0",
-            triggerClassName,
-          )}
-        >
-          <span className="min-w-0 truncate text-left">{triggerLabel}</span>
-          <ComboboxCaretIcon className={cn("h-3.5 w-3.5 shrink-0 opacity-70", caretClassName)} />
-        </button>
+        {trigger ?? (
+          <button
+            ref={triggerRef}
+            type="button"
+            role="combobox"
+            aria-expanded={open}
+            aria-label={ariaLabel}
+            disabled={isDisabled}
+            className={cn(
+              "flex items-center justify-between gap-2 rounded-xl transition-colors outline-none",
+              "disabled:cursor-not-allowed disabled:opacity-60",
+              "focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]/40 focus-visible:ring-offset-0",
+              triggerClassName,
+            )}
+          >
+            <span className="min-w-0 truncate text-left">{triggerLabel}</span>
+            <ComboboxCaretIcon className={cn("h-3.5 w-3.5 shrink-0 opacity-70", caretClassName)} />
+          </button>
+        )}
       </PopoverTrigger>
       <PopoverContent
         align="start"
@@ -136,69 +159,135 @@ export function GroupCombobox({
           contentClassName,
         )}
       >
-        <Command
-          filter={(value, search, keywords) => defaultFilter(value.slice(1, -1), search, keywords)}
-        >
-          {searchable ? <CommandInput placeholder={searchPlaceholder} /> : null}
-          <CommandList ref={listRef} label={ariaLabel}>
-            <CommandEmpty>{emptyText}</CommandEmpty>
-            {groups.map(([group, groupItems]) => (
-              <CommandGroup key={group} heading={group || undefined}>
-                {groupItems.map((item) => {
-                  const selected = item.value === value;
-                  return (
-                    <CommandItem
-                      key={item.value}
-                      // cmdk reserves the empty value and trims values. Wrap
-                      // ours so empty strings and whitespace stay distinct.
-                      value={`=${item.value}=`}
-                      disabled={item.disabled}
-                      keywords={[item.label, item.description || "", ...(item.keywords || [])]}
-                      className={wrapOptionLabels ? "items-start" : undefined}
-                      onSelect={() => {
-                        if (item.disabled) return;
-                        onChange(item.value);
-                        setOpen(false);
-                      }}
-                    >
-                      <CheckIcon
-                        size={24}
-                        absoluteStrokeWidth={false}
-                        className={cn(
-                          "h-4 w-4 shrink-0",
-                          wrapOptionLabels && "mt-0.5",
-                          selected ? "opacity-100" : "opacity-0",
-                        )}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div
-                          className={
-                            wrapOptionLabels
-                              ? "whitespace-normal break-words text-sm leading-5"
-                              : "truncate text-sm"
-                          }
-                        >
-                          {item.label}
-                        </div>
-                        {item.description ? (
-                          <div
-                            className={cn(
-                              "truncate text-[11px] text-[var(--color-text-muted)]",
-                              descriptionClassName,
-                            )}
-                          >
-                            {item.description}
-                          </div>
-                        ) : null}
-                      </div>
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            ))}
-          </CommandList>
-        </Command>
+        <GroupComboboxList
+          items={items}
+          value={value}
+          onSelect={(nextValue) => {
+            onChange(nextValue);
+            setOpen(false);
+          }}
+          searchable={searchable}
+          searchPlaceholder={searchPlaceholder}
+          emptyText={emptyText}
+          ariaLabel={ariaLabel}
+          descriptionClassName={descriptionClassName}
+          wrapOptionLabels={wrapOptionLabels}
+          notice={notice}
+          listRef={listRef}
+        />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * The searchable, sectioned option list of a GroupCombobox, for placing the same list in a
+ * sheet or panel instead of a popover.
+ */
+export function GroupComboboxList({
+  items,
+  value,
+  onSelect,
+  searchable = true,
+  searchPlaceholder,
+  emptyText,
+  ariaLabel,
+  descriptionClassName,
+  wrapOptionLabels = false,
+  notice,
+  listRef,
+  className,
+}: {
+  items: GroupComboboxItem[];
+  value: string;
+  onSelect: (nextValue: string) => void;
+  searchable?: boolean;
+  searchPlaceholder: string;
+  emptyText: string;
+  ariaLabel: string;
+  descriptionClassName?: string;
+  wrapOptionLabels?: boolean;
+  notice?: ReactNode;
+  listRef?: Ref<HTMLDivElement>;
+  className?: string;
+}) {
+  const groups = useMemo(() => {
+    const result = new Map<string, { heading: string; items: GroupComboboxItem[] }>();
+    for (const item of items) {
+      const key = item.groupKey ?? item.group ?? "";
+      const group = result.get(key) || { heading: item.group || "", items: [] };
+      group.items.push(item);
+      result.set(key, group);
+    }
+    return [...result.entries()];
+  }, [items]);
+
+  return (
+    <Command
+      className={className}
+      filter={(value, search, keywords) => defaultFilter(value.slice(1, -1), search, keywords)}
+    >
+      {searchable ? <CommandInput placeholder={searchPlaceholder} /> : null}
+      {notice}
+      <CommandList ref={listRef} label={ariaLabel}>
+        <CommandEmpty>{emptyText}</CommandEmpty>
+        {groups.map(([key, group]) => (
+          <CommandGroup key={key} heading={group.heading || undefined}>
+            {group.items.map((item) => {
+              const selected = item.value === value;
+              return (
+                <CommandItem
+                  key={item.value}
+                  // cmdk reserves the empty value and trims values. Wrap
+                  // ours so empty strings and whitespace stay distinct.
+                  value={`=${item.value}=`}
+                  disabled={item.disabled}
+                  keywords={[item.label, item.description || "", ...(item.keywords || [])]}
+                  className={wrapOptionLabels ? "items-start" : undefined}
+                  onSelect={() => {
+                    if (item.disabled) return;
+                    onSelect(item.value);
+                  }}
+                >
+                  <CheckIcon
+                    size={24}
+                    absoluteStrokeWidth={false}
+                    className={cn(
+                      "h-4 w-4 shrink-0",
+                      wrapOptionLabels && "mt-0.5",
+                      selected ? "opacity-100" : "opacity-0",
+                    )}
+                  />
+                  {item.icon ? (
+                    <span className="flex shrink-0 items-center">{item.icon}</span>
+                  ) : null}
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={
+                        wrapOptionLabels
+                          ? "whitespace-normal break-words text-sm leading-5"
+                          : "truncate text-sm"
+                      }
+                    >
+                      {item.label}
+                    </div>
+                    {item.description ? (
+                      <div
+                        className={cn(
+                          "truncate text-[11px] text-[var(--color-text-muted)]",
+                          descriptionClassName,
+                        )}
+                      >
+                        {item.description}
+                      </div>
+                    ) : null}
+                  </div>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        ))}
+      </CommandList>
+    </Command>
   );
 }

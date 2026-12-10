@@ -1320,49 +1320,43 @@
     "truncated": "Only the most recent messages are shown.",
     "contextIncomplete": "Some earlier context is not loaded."
   },
-  "memberVoiceTrial": {
-    "title": "Member voice (trial)",
-    "intro": "Pick a member in one call and talk to it; each segment you confirm is sent to it as your message.",
-    "start": "Start trial call",
-    "pendingInstructions": "The trial's voice instruction is not approved yet, so the call cannot start.",
-    "stop": "End call",
-    "targets": "Talking to",
-    "noMembers": "No local member is running in this Group.",
-    "draftTo": "To {{name}}",
-    "choose": {
-      "switched": "You switched members while saying this. Choose who gets it.",
-      "unseen": "The start of this segment was not heard. Choose who gets it.",
-      "no_target": "Nobody was selected when this began. Choose a member."
-    },
-    "send": "Send",
-    "cancel": "Cancel",
-    "memberChanged": "{{name}} changed or is unavailable. Choose again.",
-    "away": "You left the Group this trial started in. Return to it to continue.",
-    "groupInactive": "Start or resume this Group first, then continue.",
-    "notAllowed": "The call disconnected or your access changed, so this cannot be sent from here.",
-    "note": {
-      "no_id": "This segment has no identifier, so it cannot be sent from here. Copy it into chat instead.",
-      "too_long": "This segment is too long to send from here. Say it in parts, or use chat.",
-      "busy": "The previous segment is still open, so this one is only shown."
-    },
-    "receipts": "Confirmed segments",
-    "readStatus": "Read status",
-    "readStatusUnavailable": "Status cannot be spoken right now; see it above.",
-    "status": {
-      "submitting": "Sending to {{name}}.",
-      "submitted": "Submitted to {{name}}.",
-      "channel": "{{name}}'s runtime received it.",
-      "terminal": "Written to {{name}}'s terminal.",
-      "replied": "{{name}} replied; details are in the Group.",
-      "unknown": "The message to {{name}} cannot be confirmed as submitted yet.",
-      "failed": "The message to {{name}} failed to send.",
-      "deliveryUnconfirmed": "The message to {{name}} was submitted; delivery is unconfirmed.",
-      "deliveryFailed": "The message to {{name}} was submitted, but delivery failed."
-    }
-  },
   "terminalComposer": {
     "open": "Message",
     "close": "Hide",
     "waiting": "A draft or attachment is waiting"
+  },
+  "voiceTarget": {
+    "pick": "Choose who the voice talks to",
+    "search": "Search Groups or members",
+    "empty": "No match",
+    "stale": "Could not refresh the list; showing the last one read.",
+    "unavailable": "Could not read the list; only Chet is available now.",
+    "member": "{{group}} / {{name}}",
+    "line": "Voice to {{target}}",
+    "switching": "Switching to {{target}}",
+    "start": "Start voice · {{target}}",
+    "switched": "Switched to {{target}}",
+    "switchFailed": "Could not switch to {{target}}: {{reason}}",
+    "spanNotice": "You were speaking while the call switched agents. To hand that off, say it again.",
+    "reset": "{{target}} is no longer on the list; the next call goes to Chet",
+    "sheetTitle": "Realtime voice"
+  },
+  "voiceRelay": {
+    "title": "Voice relay",
+    "recorded": "Sent to {{name}}: {{asked}}",
+    "recordedName": "Sent to {{name}}",
+    "rejected": "Not sent to {{name}}",
+    "unconfirmed": "{{name}}: result unknown",
+    "transcript": "Call transcript",
+    "transcriptYou": "You",
+    "open": "Open this message",
+    "origin": "Via voice relay",
+    "originTitle": "The voice relay wrote this message from what you said",
+    "accepted": "Handed to {{name}}: {{asked}}",
+    "acceptedName": "Handed to {{name}}",
+    "replied": "{{name}} replied: {{topic}}",
+    "repliedName": "{{name}} replied",
+    "rejectedReason": "Not sent to {{name}}: {{reason}}",
+    "notSentReason": "This was not sent: {{reason}}"
   }
 }

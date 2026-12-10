@@ -17,7 +17,7 @@ import {
 } from "../Icons";
 import { GroupStatusIndicator } from "./GroupStatusIndicator";
 import { AppWindow } from "lucide-react";
-import { LcdIcon } from "../Icons";
+import { BookmarkIcon, LcdIcon } from "../Icons";
 
 export interface MobileMenuSheetProps {
   isOpen: boolean;
@@ -38,6 +38,11 @@ export interface MobileMenuSheetProps {
    * with none open, the way back to what was closed last.
    */
   resources?: { open: number; onOpen: () => void };
+  /**
+   * The Group's Presentation on a phone narrower than 360 px, whose header gives the
+   * Presentation key's place to the realtime voice key.
+   */
+  presentation?: { attention: boolean; onOpen: () => void };
   onOpenSettings: () => void;
   canAccessAccount: boolean;
   /** This viewer may read the CCCC host: a confirmed administrator of the private Web. */
@@ -61,6 +66,7 @@ export function MobileMenuSheet({
   onOpenContext,
   onOpenFiles,
   resources,
+  presentation,
   onOpenSettings,
   canAccessAccount,
   hostStatusAllowed = false,
@@ -70,7 +76,7 @@ export function MobileMenuSheet({
 }: MobileMenuSheetProps) {
   const { modalRef } = useModalA11y(isOpen, onClose);
   const scrimRef = useScrimEntry<HTMLDivElement>(isOpen);
-  const { t } = useTranslation("layout");
+  const { t } = useTranslation(["layout", "chat"]);
   const selectedStatus = selectedGroupId
     ? getGroupStatusFromSource({
         running: selectedGroupRunning ?? undefined,
@@ -209,6 +215,28 @@ export function MobileMenuSheet({
                   <FolderIcon size={18} />
                   <span>{t("workspaceFilesButton")}</span>
                 </div>
+              </button>
+            ) : null}
+            {presentation ? (
+              <button
+                className={`${rowButtonClass} min-[360px]:hidden`}
+                onClick={() => {
+                  onClose();
+                  presentation.onOpen();
+                }}
+                data-mobile-menu-presentation
+              >
+                <div className="flex items-center gap-3">
+                  <BookmarkIcon size={18} strokeWidth={1.25} aria-hidden="true" />
+                  <span>{t("chat:presentationTitle")}</span>
+                </div>
+                {presentation.attention ? (
+                  <span
+                    data-status-dot="active"
+                    className="h-2 w-2 rounded-full bg-cyan-500 dark:bg-cyan-200"
+                    aria-hidden="true"
+                  />
+                ) : null}
               </button>
             ) : null}
             {resources ? (

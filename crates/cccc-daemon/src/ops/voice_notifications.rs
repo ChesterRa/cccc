@@ -27,9 +27,14 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
 }
 
 fn save(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    let preferences: VoicePreferences =
-        serde_json::from_value(request.args.get("preferences").cloned().unwrap_or_default())
-            .map_err(OpError::invalid)?;
+    let value = request.args.get("preferences").cloned().unwrap_or_default();
+    let preserve_chet = value.get("chet_enabled").is_none();
+    let mut preferences: VoicePreferences =
+        serde_json::from_value(value).map_err(OpError::invalid)?;
+    if preserve_chet {
+        // The revision check below also fences this read against a newer write.
+        preferences.chet_enabled = voice::preferences(home).map_err(OpError::io)?.chet_enabled;
+    }
     let preferences = voice::save_preferences(home, preferences).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             OpError::new("voice_preferences_conflict", error.to_string())
@@ -41,9 +46,65 @@ fn save(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 }
 
 fn viewed(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    let messages: Vec<VoiceMessageRef> =
-        serde_json::from_value(request.args.get("messages").cloned().unwrap_or_default())
-            .map_err(OpError::invalid)?;
-    voice::mark_viewed(home, &messages).map_err(OpError::io)?;
-    object(json!({"observed":messages.len()}))
+    let messages: Vec<VoiceMessageRef> = request
+        .args
+        .get("messages")
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(OpError::invalid)?
+        .unwrap_or_default();
+    let chet: Vec<uuid::Uuid> = request
+        .args
+        .get("chet_result_ids")
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(OpError::invalid)?
+        .unwrap_or_default();
+    let count = messages.len() + chet.len();
+    if count > 128 || chet.iter().any(uuid::Uuid::is_nil) {
+        return Err(OpError::new(
+            "invalid_args",
+            "Expected at most 128 valid viewed sources",
+        ));
+    }
+    if !chet.is_empty() {
+        voice::mark_chet_viewed(home, &chet).map_err(OpError::io)?;
+    }
+    if !messages.is_empty() {
+        voice::mark_viewed(home, &messages).map_err(OpError::io)?;
+    }
+    object(json!({"observed":count}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn updating_other_preferences_does_not_reopen_chet() {
+        let directory = tempfile::tempdir().expect("fixture");
+        let home = HomeLayout::from_path(directory.path()).expect("home");
+        let mut preferences = voice::preferences(&home).expect("initial preferences");
+        preferences.chet_enabled = false;
+        let preferences = voice::save_preferences(&home, preferences).expect("disable Chet");
+        let mut legacy = json!(preferences);
+        legacy
+            .as_object_mut()
+            .expect("preferences object")
+            .remove("chet_enabled");
+        legacy["verbosity"] = json!("detailed");
+        let changed = save(
+            &home,
+            &DaemonRequest {
+                v: 1,
+                op: "voice_preferences_set".into(),
+                args: serde_json::from_value(json!({"preferences":legacy})).expect("request args"),
+            },
+        )
+        .expect("update without changing Chet");
+        assert_eq!(changed["preferences"]["chet_enabled"], false);
+        assert_eq!(changed["preferences"]["verbosity"], "detailed");
+    }
 }

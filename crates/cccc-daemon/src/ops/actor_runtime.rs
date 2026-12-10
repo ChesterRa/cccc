@@ -619,6 +619,33 @@ pub(super) fn actor_is_running(group: &GroupDoc, actor: &Actor) -> bool {
     })
 }
 
+/// Launch of a running receiver on this machine, including a native session.
+pub(super) fn local_receiver_launch(
+    home: &HomeLayout,
+    group_id: &str,
+    actor: &Actor,
+) -> Option<String> {
+    if !actor.enabled
+        || actor.runtime.is_web_model()
+        || cccc_core::session_nodes::is_remote_source(&actor.external_session_id)
+    {
+        return None;
+    }
+    if !actor.external_session_id.is_empty() {
+        let session = cccc_core::local_sessions::read(home, &actor.external_session_id).ok()?;
+        return session.host_alive().then_some(session.revision);
+    }
+    let owner = registered_owner(group_id, &actor.id).ok()??;
+    if owner.state != OwnerState::Running {
+        return None;
+    }
+    match owner.identity {
+        OwnerIdentity::Managed { generation } => generation,
+        OwnerIdentity::DeepSeek { generation } => Some(generation),
+        OwnerIdentity::Pty { started_at, .. } => Some(started_at),
+    }
+}
+
 pub(crate) fn stop_all() -> Result<Vec<SessionStatus>, cccc_runtime::RuntimeError> {
     super::deepseek_runtime::stop_all();
     cccc_runtime::stop_all()

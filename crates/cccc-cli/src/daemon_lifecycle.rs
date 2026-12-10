@@ -393,19 +393,35 @@ pub(crate) fn receipt_line(
         Receipt::WithoutDaemon(report) => (report, "[cccc] CCCC was not running"),
     };
     let mut parts = Vec::new();
-    if report.mode == ShutdownMode::PreserveAgents && !report.retained.is_empty() {
-        parts.push(format!(
-            "kept {} running ({}); start CCCC again to reattach them",
-            agent_count(report.retained.len()),
-            describe_agents(home, &report.retained)
-        ));
-    }
-    if report.mode == ShutdownMode::PreserveAgents && !report.retained_group_terminals.is_empty() {
-        parts.push(format!(
-            "kept {} running ({}); start CCCC again to return to them",
-            group_terminal_count(report.retained_group_terminals.len()),
-            describe_group_terminals(home, &report.retained_group_terminals)
-        ));
+    if report.mode == ShutdownMode::PreserveAgents {
+        let agents = (!report.retained.is_empty()).then(|| {
+            (
+                agent_count(report.retained.len()),
+                describe_agents(home, &report.retained),
+            )
+        });
+        let terminals = (!report.retained_group_terminals.is_empty()).then(|| {
+            (
+                group_terminal_count(report.retained_group_terminals.len()),
+                describe_group_terminals(home, &report.retained_group_terminals),
+            )
+        });
+        // One restart hint for whatever was kept.
+        match (agents, terminals) {
+            (Some((count, names)), None) => parts.push(format!(
+                "kept {count} running ({names}); start CCCC again to reattach them"
+            )),
+            (None, Some((count, names))) => parts.push(format!(
+                "kept {count} running ({names}); start CCCC again to return to them"
+            )),
+            (Some((agents, agent_names)), Some((terminals, terminal_names))) => {
+                parts.push(format!(
+                    "kept {agents} ({agent_names}) and {terminals} ({terminal_names}) running; \
+                     start CCCC again to return to them"
+                ))
+            }
+            (None, None) => {}
+        }
     }
     // A maintenance stop can still stop an agent it could not keep; say so in either mode.
     if !report.confirmed_stopped.is_empty() {

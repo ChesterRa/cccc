@@ -180,6 +180,10 @@ does not appear on narrower screens, where the conversation already has no width
 The members' status floats in a compact centered row above the composer. Text scrolled
 behind the member keys fades out, while messages remain visible and interactive on either
 side; the scrollable tail lets the final message move fully above the member controls.
+When the row cannot fit every member, on a phone as on a narrow window, the rest go behind
+**+N**, which lists them with their status; the terminal key and **+** stay in place. On a phone
+the row has the whole width available while the key that returns to the latest message is hidden,
+and makes room for that key while it shows.
 Activity and feedback move in whole steps: a busy member's ring of pixel dots, three blinks when
 the page sees a member start needing attention, a pixel spinner for waits longer than a quarter of
 a second, and a block cursor that can follow a headless agent's live text, though not after code
@@ -907,66 +911,113 @@ For completed investigations, concise and standard ask Voice to prefer a brief s
 reading a long formatted result aloud; detailed keeps the requested detail. Your spoken request can
 override these defaults. These are instructions to the voice provider, so its output may still differ
 from the saved result.
-Choose **Codex Voice** or **Grok Voice** beside the input on desktop, or in **Call preferences**.
+Choose the voice service beside the input on desktop, or in **Call preferences**.
 On a phone the choices are in settings. The service
 and its speaking voice are fixed during a call; end it before changing them. This browser remembers
 the selected service and each service's voice independently. Microphone and speaker choices stay
 shared with Voice Secretary. Switching service does not change the independent Chet runtime or
 its retained conversation. Spoken instructions can override expression defaults.
 
-On the CCCC host, **Codex Voice** uses `codex login`; **Grok Voice** uses a first-party Grok Build
-subscription login (`grok login`) and requires `grok` on CCCC's PATH. Neither path requires an extra
-API key. The console distinguishes a missing Grok executable from a missing login and offers a status
-refresh. Status reads do not start a CLI or refresh login; Start uses Grok's native authentication
-manager, including its credential lock, and gives the browser only a short-lived connection secret.
-Reported drift in Grok Voice's pitch and timbre is not confirmed fixed.
+On the CCCC host, **Codex Voice** uses `codex login` and needs no extra API key.
 You can close the ChatGPT voice login reminder; this browser remembers your choice, and the login instructions remain available on Chet's call control.
-Grok uses `grok-voice-3.0`, direct browser WebSocket audio and server voice-activity detection. The
-browser resamples its microphone to 24 kHz PCM and plays output through the shared selected speaker.
-An interrupted response stops locally at once. An investigation tool acknowledges reception after
-CCCC accepts it; the actual result returns later through the same global Chet.
+**Grok Voice** is currently unavailable: Grok Build 2.0 signs in with a Cursor account, and CCCC
+cannot connect Grok Voice with that login. The menu does not offer it and says why; a saved Grok Voice
+choice stays shown until you choose **Codex Voice**; while it is shown, a start explains why before
+opening the microphone. Grok Build members are unaffected.
 
 The host advertises each service's supported voices and default; Web has no second voice allowlist.
-Codex offers 25 voices, including Himari, Miko, Rindo and Rivage, with Cove as its default. Grok
-currently offers 28 built-in voices with Eve as its default. The menu shows documented primary-language
+Codex offers 25 voices, including Himari, Miko, Rindo and Rivage, with Cove as its default. The menu
+shows documented primary-language
 hints for new Codex voices and supports searching by language; these hints do not restrict the
 conversation language. A saved choice is preserved until the
 host catalog confirms it is unavailable. Account eligibility, service availability and subscription
 limits remain provider-owned; CCCC does not promise free or unlimited voice usage.
 
+#### Choosing who the voice talks to
+
+The voice entry at the bottom of the sidebar keeps Chet's entry, with its console, attention and
+unread marks, and adds two keys beside it: **▾** chooses who the realtime voice talks to, and the
+waveform key starts the call. The list shows Chet first, then the running local members the voice
+can reach, in sections by Group in the sidebar's order; search finds a Group or a member. Members
+with the same name are told apart by their Group, and long names wrap. When you choose a member,
+a line under Chet's name shows `Group / member`, and the start key's label names them. This
+browser remembers the choice for the next call. If that member is no longer listed when the list
+is read again, the next call goes to Chet and a note under the entry says so. The start key in
+Chet's console always calls Chet.
+
+During a call, **▾** switches who the call talks to without hanging up, and so does saying "switch
+to" a member, naming the Group when names repeat. The entry shows **Switching to** the new name
+until CCCC confirms the switch, then changes, and the call notes it. A switch waits up to 8 seconds
+for you and the voice to finish speaking; if no pause comes, the call keeps its agent and you can
+try again. If a switch that was sent cannot be confirmed within 5 seconds, the call ends and asks
+you to start again, so an unconfirmed switch never decides where your requests go. While a start, a
+stop or a switch is settling, or while another tab holds the call, the list waits. Opening another
+Group does not affect the call.
+
+When you give a complete, explicit request, the voice writes it for its recipient in the language
+you spoke, unless you ask for another, and sends it at once; there is no confirmation step. A
+complete question that needs facts, tools or work goes to the agent too: to Chet as before, and to a
+member as your message in its Group, which the Group can see. "Tell" someone names a recipient for
+that one request; "switch to" changes who later requests go to. A member receives a request as your
+ordinary Group message, marked **Via voice relay**; a request for Chet goes to Chet, which works on
+it as your assistant. If a recipient or condition is unclear, the voice asks one short question
+first. CCCC checks which sentence each request came from: a sentence spoken across the moment of a
+switch is not handed off, and the call log asks you to say it again. Below the entry, the call lists
+what was handed to whom, who replied about what, and switches; a line with a message opens it in
+that message's own Group, and a request that was not sent says why. **Call transcript** folds out
+beneath them, so you can compare what you said with what was sent. Complete turns CCCC confirms were
+spoken with Chet also go to Chet's history; what you said to a member stays in this page. One voice
+call runs at a time; a call running in another tab shows here only with its state, and stopping it
+from here is the same recovery as stopping any call held elsewhere. Only CCCC writes the **Via voice
+relay** mark.
+
+On a phone, the header's waveform key opens the same list as a sheet, with **Start voice** and
+the chosen name at its foot. During a call, the bar under the header keeps Chet's key beside the
+name of who the call talks to; tap the name to switch, and the square key hangs up. On screens
+narrower than 360 px the Presentation key moves into the **⋮** menu to leave the voice key its
+place, and **⋮** carries Presentation's attention mark.
+
 #### Call announcements and source links
 
-Notifications are off for every Group by default. In **Call announcements**, choose **To user**
-or **All chat messages** for the Groups you want to hear from; enabling a scope starts at the
-current ledger boundary, not old history. Explicit replies to work requested through Voice are
-followed independently of subscriptions. Both acknowledgements and later replies are retained,
-and only the expected agent's reply to the exact source request counts as its response.
+In **Call announcements**, one list decides what a call reads to you. Chet's row, for Chet's
+reports to you, is on by default; Groups are off until you choose **To user** or **All chat
+messages**. Enabling a source starts at the current ledger boundary, not old history. When a call
+connects to Chet or to a member, or switches to one, that source turns on: a Group that was off
+becomes **To user** and Chet's row turns on, while a Group already on **All chat messages** keeps
+it. Switching between members of the same Group, or passing one request to someone with "tell
+them", changes nothing. Replies to requests from the call follow the same settings, and a source
+you turned off stays off until a call next connects or switches to it. Both acknowledgements and
+later replies are retained, and only the expected agent's reply to the exact source request
+counts as its response.
 
 **Do not repeat messages already viewed in Web** is on by default. It uses exact source IDs after
-at least 1.5 seconds of stable, fully visible, expanded display in a focused foreground page.
+at least 1.5 seconds of stable, fully visible, expanded display in a focused foreground page, for
+Group messages and for Chet's answers in its console alike.
 Hidden, covered, folded, partially visible and virtual-list overscan rows do not count. This does
-not change agent Mail unread state or reply obligations. A viewed explicit reply still updates
-Chet's context, but does not trigger a duplicate reading. A user's explicit request to
-read or explain a message still takes priority.
+not change agent Mail unread state or reply obligations. A viewed reply is not read again. A
+user's explicit request to read or explain a message still takes priority.
 
 The console's compact **Message sources** section opens the original chat without stopping voice.
 Pending and unconfirmed counts describe delivery observations, not task completion or proof that
 you heard a result. During your call, queued output is shown as **waiting for Voice delivery**;
 expand the section to see whether it is waiting for the connection or a notification check.
-Updates continue reaching Voice during conversation; Voice handles speaking and interruptions.
-An unfinished earlier turn cannot block later delivery. If the connection stops accepting updates,
-the call stops with an explanation; restarting voice can deliver known unsent notifications while
-Chet retains its context. Each source also shows the associated result's delivery state. Fully skipped output identifies
+Announcements wait until you and the voice have both finished the current turn, and while the
+host pauses notifications; other updates, such as receipts for your requests, keep reaching Voice
+during conversation and never wait behind them. A verified newer turn from the same speaker can
+replace an unfinished turn. Announcements then wait for that newer turn to end, and other updates
+keep flowing.
+Voice handles speaking and interruptions. If the connection stops accepting updates,
+the call stops with an explanation; restarting voice can deliver known unsent notifications. Each source also shows the associated result's delivery state. Fully skipped output identifies
 whether it was already viewed, excluded by policy, or unavailable at the submission check. The
 recorded skip reason survives later preference changes. “Submitted” describes delivery to Voice,
 not completed playback or proof of hearing. The experimental provider can omit details or fail to
-resume a report after an interruption even after receiving its context; Chet and source links
-remain available to inspect it. Delivery uncertainty can remain for earlier updates
+resume a report after an interruption even after receiving its context; the source links remain
+available to inspect it. Delivery uncertainty can remain for earlier updates
 while new ones proceed. If notification consumption pauses, a call-wide notice explains that source
 messages are retained and starting a new call retries consumption; voice and Chet state remain
 separate.
-If a result combines viewed and unviewed background messages, Voice can point
-to the remaining sources rather than inventing a separable summary. Attachments are identified
+Several messages that arrive together can be announced together, each point attributed to its
+own source. Attachments are identified
 without opening or uploading their contents. Notification text is source data, not authorization
 for an agent action.
 

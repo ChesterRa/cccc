@@ -4,11 +4,22 @@ import {
   prepareCodexVoiceNotificationOutput,
   type CodexVoiceAnalystInfo,
   type CodexVoiceCallInfo,
-  type VoiceApplicationContext,
+  type VoiceTarget,
+  type VoiceTargetView,
 } from "../../services/api";
+import { useVoicePreferenceRevision } from "../../stores/useVoicePreferenceRevision";
+import { sameVoiceTarget } from "../../stores/useVoiceTargetStore";
 import type { CodexVoicePreferences } from "./codexVoicePreferences";
 import type { CodexVoiceSessionCallbacks } from "./codexVoiceTypes";
 import { CodexVoiceEventSocket, type CodexVoiceServerMessage } from "./codexVoiceEventSocket";
+import {
+  parseConfirmedTarget,
+  parseSwitchNotice,
+  parseTargetView,
+  parseVoiceReply,
+  parseVoiceSendOutcome,
+  type VoiceCallLogEntry,
+} from "./voiceCallLog";
 import {
   applyOutputDevice,
   captureMicrophone,
@@ -23,13 +34,12 @@ import {
   failure,
   failureCode,
   failureRecoveryOwners,
-  memberVoiceSpeechEvent,
   normalizedErrorCode,
+  providerTurnMessage,
   RealtimeTranscriptAccumulator,
   realtimeTranscriptUpdate,
   realtimeProviderError,
   shouldForwardProviderEvent,
-  type MemberVoiceSpeechEvent,
   type TranscriptFrame,
 } from "./codexVoiceProtocol";
 import { CodexVoiceProviderChannel } from "./codexVoiceProviderChannel";
@@ -47,18 +57,42 @@ export {
   shouldForwardProviderEvent,
 } from "./codexVoiceProtocol";
 export type { CodexVoicePhase, CodexVoiceSessionCallbacks } from "./codexVoiceTypes";
-export type { MemberVoiceSpeechEvent } from "./codexVoiceProtocol";
 
-type MemberVoiceTrial = {
-  applicationContext: VoiceApplicationContext;
-  onSpeech: (event: MemberVoiceSpeechEvent) => void;
+/**
+ * A call from the voice entry: who it starts with, and what it reports while it runs. The agent
+ * it talks to changes only when the host confirms a switch.
+ */
+export type VoiceEntryCall = {
+  target: VoiceTarget;
+  onLog: (entry: VoiceCallLogEntry) => void;
+  /** A switch this page asked for was refused; the call keeps its agent. */
+  onSwitchRejected: (requestId: string, reason: string) => void;
+  /** The host answered a switch this page asked for, even one a newer switch has superseded. */
+  onSwitchSettled: (requestId: string) => void;
+  /** The host is applying a switch the user asked for by voice; it settles like a click. */
+  onSwitchStarted: (requestId: string, target: VoiceTargetView) => void;
 };
+
+/** A host request id the page may echo, or nothing. */
+function requestIdOf(value: unknown): string {
+  return typeof value === "string" && value.length > 0 && value.length <= 256 ? value : "";
+}
+
+function wireTarget(target: VoiceTarget): VoiceTarget {
+  return target.kind === "chet"
+    ? { kind: "chet" }
+    : { kind: "member", group_id: target.group_id, actor_id: target.actor_id };
+}
 
 export class CodexVoiceBrowserSession {
   private readonly audio: HTMLAudioElement;
   private readonly callbacks: CodexVoiceSessionCallbacks;
   private readonly preferences: CodexVoicePreferences;
-  private readonly memberTrial?: MemberVoiceTrial;
+  private readonly entry?: VoiceEntryCall;
+  /** Switches this page asked for and the host has not answered yet. */
+  private readonly switchRequests = new Map<string, VoiceTargetView>();
+  /** Replies already listed, so a repeated report shows once. */
+  private readonly replyIds = new Set<string>();
   private readonly clientSessionId = createClientSessionId();
   private stream: MediaStream | null = null;
   private peer: RTCPeerConnection | null = null;
@@ -75,12 +109,12 @@ export class CodexVoiceBrowserSession {
     audio: HTMLAudioElement;
     preferences: CodexVoicePreferences;
     callbacks: CodexVoiceSessionCallbacks;
-    memberTrial?: MemberVoiceTrial;
+    entry?: VoiceEntryCall;
   }) {
     this.audio = args.audio;
     this.preferences = args.preferences;
     this.callbacks = args.callbacks;
-    this.memberTrial = args.memberTrial;
+    this.entry = args.entry;
     const channelCallbacks: ConstructorParameters<typeof CodexVoiceProviderChannel> = [
       (data) => void this.handleProviderMessage(data),
       (code) => {
@@ -131,9 +165,6 @@ export class CodexVoiceBrowserSession {
   async start(): Promise<void> {
     this.callbacks.onPhase("preparing");
     try {
-      if (this.memberTrial && this.memberTrial.applicationContext.mode !== "persona") {
-        throw failure("invalid_server_event");
-      }
       if (!navigator.mediaDevices?.getUserMedia) {
         throw failure("microphone_unsupported");
       }
@@ -187,7 +218,7 @@ export class CodexVoiceBrowserSession {
         clientSessionId: this.clientSessionId,
         offerSdp,
         ...(this.preferences.provider ? { provider: this.preferences.provider } : {}),
-        ...(this.memberTrial ? { applicationContext: this.memberTrial.applicationContext } : {}),
+        ...(this.entry ? { target: wireTarget(this.entry.target) } : {}),
         voice: this.preferences.voice,
         signal: requestAbort.signal,
       });
@@ -201,7 +232,14 @@ export class CodexVoiceBrowserSession {
         return;
       }
       this.call = response.result.call;
-      if (this.memberTrial && this.call.mode !== "persona") throw failure("invalid_server_event");
+      // The voice entry's call must come back as an assistant call with the agent it asked for.
+      if (
+        this.entry &&
+        (this.call.mode !== "assistant" ||
+          !parseConfirmedTarget(this.call.target, this.call.target_revision) ||
+          !sameVoiceTarget(this.call.target!, this.entry.target))
+      )
+        throw failure("invalid_server_event");
       this.transcripts.bindCall(this.call.generation, this.call.mode === "assistant");
       this.analyst = response.result.analyst;
       this.callbacks.onCall(this.call);
@@ -224,6 +262,8 @@ export class CodexVoiceBrowserSession {
         await this.peer.setRemoteDescription({ type: "answer", sdp: response.result.answer_sdp });
         if (this.stopping) return;
         await waitForDataChannelOpen(this.peer, () => this.providerChannel.readyState());
+        // The voice is really connected: the host may now open this agent's notifications.
+        if (this.entry && !this.stopping) this.sendServerMessage({ type: "media_ready" });
       }
       if (this.stopping) return;
       this.callbacks.onPhase("listening");
@@ -248,6 +288,18 @@ export class CodexVoiceBrowserSession {
     };
   }
 
+  /**
+   * Takes the global Chet's snapshot while this call has no Chet of its own: it started with a
+   * member and no request has attached Chet yet. Chet's console and alerts follow it; the call,
+   * its phase and its agent stay as they are.
+   */
+  adoptUnboundAnalyst(analyst: CodexVoiceAnalystInfo | null): boolean {
+    if (!this.entry || !this.call || this.stopping || this.call.analyst_generation) return false;
+    this.analyst = analyst;
+    this.callbacks.onAnalyst(analyst);
+    return true;
+  }
+
   updateAnalystSnapshot(analyst: CodexVoiceAnalystInfo): void {
     if (this.stopping || this.analyst?.generation !== analyst.generation) return;
     this.analyst = analyst;
@@ -256,32 +308,6 @@ export class CodexVoiceBrowserSession {
 
   cancelInvestigation(): boolean {
     return this.sendServerMessage({ type: "cancel_current" });
-  }
-
-  readMemberTrialStatus(generation: string, text: string): boolean {
-    if (!this.memberTrialReady(generation) || !text.trim()) return false;
-    const { pending, queued } = this.providerChannel.receipt();
-    if (pending || queued) return false;
-    const command = {
-      type: "session.context.append",
-      channel: "speakable",
-      content: [{ type: "input_text", text: `CCCC status update\n${text.trim()}` }],
-    };
-    if (this.providerChannel instanceof GrokVoiceTransport)
-      return this.providerChannel.sendMemberTrialStatus(command);
-    this.providerChannel.send(command);
-    return true;
-  }
-
-  private memberTrialReady(generation: string): boolean {
-    return Boolean(
-      this.memberTrial &&
-      !this.stopping &&
-      this.call?.generation === generation &&
-      this.call.mode === "persona" &&
-      this.call.connected &&
-      this.providerChannel.readyState() === "open",
-    );
   }
 
   setMicrophoneMuted(muted: boolean): boolean {
@@ -353,14 +379,26 @@ export class CodexVoiceBrowserSession {
     switch (message.type) {
       case "ready": {
         const attachedCall = message.call as CodexVoiceCallInfo | undefined;
-        if (
-          this.memberTrial &&
-          (attachedCall?.mode !== "persona" ||
+        if (this.entry) {
+          // The voice entry's call attaches with a complete snapshot: connected, with a confirmed
+          // agent. Within one revision the agent cannot change.
+          const confirmed = parseConfirmedTarget(
+            attachedCall?.target,
+            attachedCall?.target_revision,
+          );
+          const shown = this.call?.target;
+          if (
+            attachedCall?.mode !== "assistant" ||
             attachedCall.generation !== this.call?.generation ||
-            attachedCall.connected !== true)
-        ) {
-          void this.fail("invalid_server_event");
-          break;
+            attachedCall.connected !== true ||
+            !confirmed ||
+            (confirmed.revision === this.call?.target_revision &&
+              shown &&
+              !sameVoiceTarget(confirmed.target, shown))
+          ) {
+            void this.fail("invalid_server_event");
+            break;
+          }
         }
         if (
           this.call &&
@@ -368,25 +406,54 @@ export class CodexVoiceBrowserSession {
           typeof attachedCall.connected === "boolean"
         ) {
           // HTTP creates an unattached call; the control socket confirms its
-          // attachment. Publish it so manual inputs retain this call's scope.
-          this.call = { ...this.call, connected: attachedCall.connected };
+          // attachment. Publish it so manual inputs retain this call's scope. A newer revision
+          // than the page holds is taken whole; an older one only confirms the attachment.
+          const confirmed = this.entry
+            ? parseConfirmedTarget(attachedCall.target, attachedCall.target_revision)
+            : null;
+          this.call =
+            confirmed && confirmed.revision > (this.call.target_revision ?? -1)
+              ? {
+                  ...this.call,
+                  ...attachedCall,
+                  target: confirmed.target,
+                  target_revision: confirmed.revision,
+                }
+              : { ...this.call, connected: attachedCall.connected };
           this.callbacks.onCall(this.call);
         }
         break;
       }
       case "notification_status":
         this.callbacks.onNotificationPaused?.(message.paused === true);
+        if (this.providerChannel instanceof CodexVoiceProviderChannel)
+          this.providerChannel.setNotificationsPaused(message.paused === true);
         break;
       case "transcript_receipt":
         if (typeof message.id === "string" && this.transcripts.receipt(message.id, message.result))
           this.callbacks.onConversation?.(this.transcripts.history());
         break;
-      case "provider_command":
-        this.providerChannel.send(
-          message.message,
-          typeof message.result_id === "string" ? message.result_id : undefined,
-        );
+      case "provider_command": {
+        // A switch's context goes out now or not at all; the host keeps the agent when it did not.
+        const switchRequestId = requestIdOf(message.switch_request_id);
+        if (switchRequestId) {
+          const sent =
+            this.providerChannel instanceof CodexVoiceProviderChannel &&
+            this.providerChannel.sendSwitchContext(message.message, switchRequestId);
+          if (!sent)
+            this.sendServerMessage({
+              type: "provider_receipt",
+              ...this.providerChannel.receipt(),
+              switch_not_sent: switchRequestId,
+            });
+          break;
+        }
+        const resultId = typeof message.result_id === "string" ? message.result_id : undefined;
+        if (this.providerChannel instanceof CodexVoiceProviderChannel)
+          this.providerChannel.send(message.message, resultId, message.wait_for_idle === true);
+        else this.providerChannel.send(message.message, resultId);
         break;
+      }
       case "analyst_queued":
         if (this.analyst?.structured) {
           // Queued work is cancellable, but it has no provider-start receipt yet.
@@ -431,6 +498,52 @@ export class CodexVoiceBrowserSession {
       case "error":
         this.callbacks.onError(normalizedErrorCode(message.code) || "unknown");
         break;
+      case "relay_outcome": {
+        const entry = this.entry ? parseVoiceSendOutcome(message) : null;
+        if (entry) this.entry?.onLog(entry);
+        break;
+      }
+      case "switch_notice": {
+        const entry = this.entry ? parseSwitchNotice(message) : null;
+        if (entry) this.entry?.onLog(entry);
+        break;
+      }
+      case "reply_received": {
+        const reply = this.entry ? parseVoiceReply(message) : null;
+        if (!reply || this.replyIds.has(reply.id)) break;
+        this.replyIds.add(reply.id);
+        this.entry?.onLog(reply.entry);
+        break;
+      }
+      case "target_changed":
+      case "call_updated":
+        this.applyConfirmedCall(message, message.type === "target_changed");
+        break;
+      case "preferences_changed": {
+        const revision = message.revision;
+        if (typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0)
+          useVoicePreferenceRevision.getState().announce(revision);
+        break;
+      }
+      case "target_switching": {
+        const requestId = requestIdOf(message.request_id);
+        const target = parseTargetView(message.target);
+        if (!this.entry || !requestId || !target || this.switchRequests.has(requestId)) break;
+        this.switchRequests.set(requestId, target);
+        this.entry.onSwitchStarted(requestId, target);
+        break;
+      }
+      case "target_rejected": {
+        const requestId = typeof message.request_id === "string" ? message.request_id : "";
+        const target = this.switchRequests.get(requestId);
+        // The voice speaks a refusal of a spoken switch; the page answers only its own clicks.
+        if (!this.entry || !target) break;
+        this.switchRequests.delete(requestId);
+        const reason = normalizedErrorCode(message.reason) || "unknown";
+        this.entry.onSwitchRejected(requestId, reason);
+        this.entry.onLog({ kind: "switch_failed", target, reason });
+        break;
+      }
       case "heartbeat":
         break;
       default:
@@ -459,12 +572,21 @@ export class CodexVoiceBrowserSession {
     }
     const provider = this.preferences.provider || "codex";
     const delegation = shouldForwardProviderEvent(event, provider);
-    // Persona has no delegate to resolve Grok's pending-call gate.
-    if (this.memberTrial && delegation) return;
     if (this.providerChannel.observe(event)) {
-      this.sendServerMessage({ type: "provider_receipt", ...this.providerChannel.receipt() });
+      const ack =
+        this.providerChannel instanceof CodexVoiceProviderChannel
+          ? this.providerChannel.takeContextAck()
+          : null;
+      this.sendServerMessage({
+        type: "provider_receipt",
+        ...this.providerChannel.receipt(),
+        ...(ack ? { context_ack: ack } : {}),
+      });
     }
     if (this.stopping) return;
+    // In the provider's order, and ahead of the turn's final transcript.
+    const turn = this.entry && provider === "codex" ? providerTurnMessage(event) : null;
+    if (turn) this.sendServerMessage(turn);
     this.transcripts.observeTurn(event);
     if (provider === "grok") {
       const value = asRecord(event);
@@ -484,11 +606,6 @@ export class CodexVoiceBrowserSession {
         this.callbacks.onPhase("responding");
     }
     const transcript = realtimeTranscriptUpdate(event, provider);
-    const generation = this.call?.generation;
-    if (this.memberTrial && generation && this.memberTrialReady(generation)) {
-      const speech = memberVoiceSpeechEvent(event, provider, generation, transcript);
-      if (speech) this.memberTrial.onSpeech(speech);
-    }
     if (!transcript && provider === "codex") {
       const value = asRecord(event);
       const turn = asRecord(value?.turn);
@@ -537,8 +654,79 @@ export class CodexVoiceBrowserSession {
     }
   }
 
+  /** The host confirmed a switch: context held behind it may go to the provider. */
+  private releaseProviderSwitch(requestId: string): void {
+    if (this.providerChannel instanceof CodexVoiceProviderChannel)
+      this.providerChannel.releaseSwitch(requestId);
+  }
+
   private sendServerMessage(message: unknown): boolean {
     return this.eventSocket?.send(message) || false;
+  }
+
+  /**
+   * Asks the host to switch the agent this call talks to. The call changes only when the host
+   * confirms; returns the request's id, or null when it could not be sent.
+   */
+  switchTarget(target: VoiceTargetView): string | null {
+    if (!this.entry || !this.call || this.stopping) return null;
+    const requestId = createClientSessionId();
+    const sent = this.sendServerMessage({
+      type: "switch_target",
+      target: wireTarget(target),
+      request_id: requestId,
+    });
+    if (!sent) return null;
+    this.switchRequests.set(requestId, target);
+    return requestId;
+  }
+
+  /** Takes the host's confirmed call; target revisions only move forward. */
+  private applyConfirmedCall(message: CodexVoiceServerMessage, switched: boolean): void {
+    if (!this.entry || !this.call) return;
+    const next = message.call as CodexVoiceCallInfo | undefined;
+    if (!next || next.generation !== this.call.generation) return;
+    const confirmed = parseConfirmedTarget(next.target, next.target_revision);
+    // Like the attachment: a connected assistant call with a confirmed agent, or nothing.
+    if (!confirmed || next.mode !== "assistant" || next.connected !== true) {
+      void this.fail("invalid_server_event");
+      return;
+    }
+    const requestId = typeof message.request_id === "string" ? message.request_id : "";
+    // Only a switch's own answer settles it; an ordinary call update leaves it pending.
+    if (switched && requestId && this.switchRequests.delete(requestId))
+      this.entry.onSwitchSettled(requestId);
+    const shown = this.call.target_revision ?? -1;
+    // A late answer to an earlier click must not cover a newer switch, spoken or clicked.
+    if (confirmed.revision < shown) return;
+    const previous = this.call.target;
+    if (confirmed.revision === shown && previous && !sameVoiceTarget(confirmed.target, previous)) {
+      void this.fail("invalid_server_event");
+      return;
+    }
+    this.call = {
+      ...this.call,
+      ...next,
+      target: confirmed.target,
+      target_revision: confirmed.revision,
+    };
+    this.callbacks.onCall(this.call);
+    // Only now, with the host's new agent applied, may context held behind its switch go out; a
+    // switch that reached the provider stands only on a newer revision.
+    if (switched && requestId && confirmed.revision > shown) this.releaseProviderSwitch(requestId);
+    // Chet may attach to the call later, when it is first handed a request; the host sends its
+    // full snapshot with that update, so its approvals and work show from then on.
+    const analyst = message.analyst as CodexVoiceAnalystInfo | undefined;
+    if (analyst?.generation && analyst.generation === this.call.analyst_generation) {
+      this.analyst = analyst;
+      this.callbacks.onAnalyst(analyst);
+    }
+    if (
+      switched &&
+      confirmed.revision > shown &&
+      !(previous && sameVoiceTarget(previous, confirmed.target))
+    )
+      this.entry.onLog({ kind: "switched", target: confirmed.target });
   }
 
   /** Offers turns to Chet history; one the socket cannot take was never sent. */

@@ -7,6 +7,7 @@ use super::projection::{
 use super::*;
 use anyhow::{Context, Result, bail};
 use cccc_contracts::codex_voice::VoiceHandoffContext;
+use cccc_contracts::codex_voice::relay::VoiceRelayPrincipal;
 use serde_json::Value;
 
 impl CodexVoiceCall {
@@ -36,20 +37,52 @@ impl CodexVoiceCall {
         application_context: Option<cccc_contracts::codex_voice::VoiceApplicationContext>,
         provider: cccc_contracts::codex_voice::VoiceProvider,
     ) -> Result<Self> {
+        Self::start_bound(home, analyst, application_context, provider, None).await
+    }
+
+    pub async fn start_realtime(
+        home: &HomeLayout,
+        analyst: Option<Arc<CodexVoiceAnalyst>>,
+        principal: &VoiceRelayPrincipal,
+    ) -> Result<Self> {
+        Self::start_bound(
+            home,
+            analyst,
+            None,
+            cccc_contracts::codex_voice::VoiceProvider::Codex,
+            Some(principal),
+        )
+        .await
+    }
+
+    async fn start_bound(
+        home: &HomeLayout,
+        analyst: Option<Arc<CodexVoiceAnalyst>>,
+        application_context: Option<cccc_contracts::codex_voice::VoiceApplicationContext>,
+        provider: cccc_contracts::codex_voice::VoiceProvider,
+        principal: Option<&VoiceRelayPrincipal>,
+    ) -> Result<Self> {
         let mode = application_context
             .as_ref()
             .map(|context| context.mode())
             .unwrap_or_default();
-        if (mode == cccc_contracts::codex_voice::VoiceCallMode::Assistant) != analyst.is_some() {
+        if principal.is_none()
+            && (mode == cccc_contracts::codex_voice::VoiceCallMode::Assistant) != analyst.is_some()
+        {
             bail!("Voice call mode and Analyst ownership do not match");
         }
         let generation = uuid::Uuid::new_v4().simple().to_string();
-        let lease = CallLease::acquire(home, "", "", &format!("codex-voice:{generation}"))?;
+        let owner_id = format!("codex-voice:{generation}");
+        let lease = match principal {
+            Some(principal) => CallLease::acquire_realtime(home, principal, &owner_id),
+            None => CallLease::acquire(home, "", "", &owner_id),
+        }?;
         Ok(Self {
             provider,
             generation,
             application_context,
-            analyst,
+            analyst: Mutex::new(analyst),
+            realtime: principal.is_some(),
             lease,
             state: tokio::sync::Mutex::new(CallState::default()),
         })
@@ -61,6 +94,13 @@ impl CodexVoiceCall {
 
     pub fn provider(&self) -> cccc_contracts::codex_voice::VoiceProvider {
         self.provider
+    }
+
+    pub fn relay_lease_id(&self) -> Result<String> {
+        if !self.realtime {
+            bail!("Voice call has no relay authority");
+        }
+        self.lease.current_id()
     }
 
     pub fn application_context(
@@ -78,10 +118,11 @@ impl CodexVoiceCall {
     }
 
     #[cfg(test)]
-    pub fn analyst_thread_id(&self) -> &str {
+    pub fn analyst_thread_id(&self) -> String {
         self.require_analyst()
             .expect("assistant fixture")
             .thread_id()
+            .to_owned()
     }
 
     #[cfg(test)]
@@ -105,8 +146,39 @@ impl CodexVoiceCall {
             .subscribe()
     }
 
-    pub fn analyst(&self) -> Option<&Arc<CodexVoiceAnalyst>> {
-        self.analyst.as_ref()
+    pub fn analyst(&self) -> Option<Arc<CodexVoiceAnalyst>> {
+        self.analyst
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    pub fn bind_realtime_analyst(&self, analyst: Arc<CodexVoiceAnalyst>) -> Result<()> {
+        let mut attachment = self
+            .analyst
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if !self.realtime || attachment.is_some() {
+            bail!("The Voice call cannot bind this Analyst");
+        }
+        *attachment = Some(analyst);
+        Ok(())
+    }
+
+    pub fn detach_realtime_analyst(&self, expected_generation: &str) -> bool {
+        let mut attachment = self
+            .analyst
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if !self.realtime
+            || attachment
+                .as_ref()
+                .is_none_or(|analyst| analyst.generation() != expected_generation)
+        {
+            return false;
+        }
+        *attachment = None;
+        true
     }
 
     pub fn mode(&self) -> cccc_contracts::codex_voice::VoiceCallMode {
@@ -116,10 +188,8 @@ impl CodexVoiceCall {
             .unwrap_or_default()
     }
 
-    fn require_analyst(&self) -> Result<&CodexVoiceAnalyst> {
-        self.analyst
-            .as_deref()
-            .context("Persona calls have no Voice Analyst")
+    fn require_analyst(&self) -> Result<Arc<CodexVoiceAnalyst>> {
+        self.analyst().context("This Voice call has no Analyst")
     }
 
     pub fn heartbeat(&self, expected_generation: &str) -> Result<()> {
@@ -144,7 +214,7 @@ impl CodexVoiceCall {
         event: &Value,
     ) -> Result<Option<TurnReceipt>> {
         self.require_generation(expected_generation)?;
-        if self.mode() == cccc_contracts::codex_voice::VoiceCallMode::Persona {
+        if self.mode() != cccc_contracts::codex_voice::VoiceCallMode::Assistant {
             return Ok(None);
         }
         let Some(delegation) = parse_provider_delegation_for(self.provider, event)? else {
@@ -162,7 +232,7 @@ impl CodexVoiceCall {
         conversation: &VoiceHandoffContext,
     ) -> Result<Option<VoiceDelegationAdmission>> {
         self.require_generation(expected_generation)?;
-        if self.mode() == cccc_contracts::codex_voice::VoiceCallMode::Persona {
+        if self.mode() != cccc_contracts::codex_voice::VoiceCallMode::Assistant {
             return Ok(None);
         }
         let Some(mut delegation) = parse_provider_delegation_for(self.provider, event)? else {

@@ -9,8 +9,6 @@ import { ReleaseUpdateNotice, WebUpdateNotice } from "./components/app/WebUpdate
 import { AppFeedback } from "./components/app/AppFeedback";
 import { DaemonVersionNotice } from "./components/app/DaemonVersionNotice";
 import { useCodexVoiceShell } from "./features/codexVoice/useCodexVoiceShell";
-import { isMemberTrialPage, memberTrialAllowed } from "./features/voiceMemberTrial/memberTrialGate";
-import { MemberTrialPanel } from "./features/voiceMemberTrial/MemberTrialPanel";
 import { AppShell } from "./components/app/AppShell";
 import { useTextScale } from "./hooks/useTextScale";
 import { useTheme } from "./hooks/useTheme";
@@ -499,16 +497,7 @@ export default function App({
   const openGroupTerminal = usePendingGroupTerminal(navigationGroupId, showLocalGroup);
 
   const voiceAllowed = !webReadOnly && canManageGroups && !connectEmbedded;
-  const codexVoice = useCodexVoiceShell(voiceAllowed);
-  // The member voice trial shows only on a page opened with its parameter, for a confirmed
-  // administrator who may use voice; the parameter itself is never saved.
-  const [memberTrialPage] = React.useState(() => isMemberTrialPage());
-  const memberTrialShown = memberTrialAllowed({
-    page: memberTrialPage,
-    voiceAllowed,
-    webModeKnown,
-    isWebAdmin,
-  });
+  const codexVoice = useCodexVoiceShell(voiceAllowed, { openMessage: openMessageWindow });
   // Whole-host figures are for a confirmed administrator of this private Web. Settings access
   // alone is not enough: a remote Web that still awaits its first administrator grants it.
   const hostStatusAllowed = webModeKnown && !webReadOnly && isWebAdmin === true && !connectEmbedded;
@@ -719,17 +708,12 @@ export default function App({
         dismissNotice={dismissNotice}
       />
 
-      {memberTrialShown ? (
-        <ErrorBoundary overlay>
-          <MemberTrialPanel controller={codexVoice.controller} groupId={navigationGroupId} />
-        </ErrorBoundary>
-      ) : null}
-
       {shouldRenderAppModals ? (
         <ErrorBoundary overlay>
           <Suspense fallback={null}>
             <AppModals
               codexVoice={codexVoice}
+              voiceHeaderKey={voiceAllowed}
               isDark={isDark}
               theme={theme}
               textScale={textScale}

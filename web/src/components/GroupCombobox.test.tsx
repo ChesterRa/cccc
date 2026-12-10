@@ -263,3 +263,32 @@ it("truncates option labels by default and wraps only when wrapOptionLabels is e
     expect(label.className).not.toContain("truncate");
   }
 });
+
+it("closes an open list when it becomes disabled", async () => {
+  const items = [
+    { value: "a", label: "A" },
+    { value: "b", label: "B" },
+  ];
+  const render = (disabled: boolean) =>
+    act(async () =>
+      root.render(
+        <GroupCombobox
+          items={items}
+          value="a"
+          onChange={vi.fn()}
+          disabled={disabled}
+          placeholder="Choose"
+          searchPlaceholder="Search"
+          emptyText="No matches"
+          ariaLabel="Test choice"
+        />,
+      ),
+    );
+  await render(false);
+  await act(async () => host.querySelector<HTMLButtonElement>('button[role="combobox"]')!.click());
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(document.querySelector('[cmdk-list=""]')).not.toBeNull();
+  await render(true);
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(document.querySelector('[cmdk-list=""]')).toBeNull();
+});

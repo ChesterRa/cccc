@@ -1320,45 +1320,39 @@
     "truncated": "只显示最近的一部分消息。",
     "contextIncomplete": "部分更早的上下文未加载。"
   },
-  "memberVoiceTrial": {
-    "title": "多成员语音（试验）",
-    "intro": "在一个通话里点选成员，对它说话；每段话经你确认后，以你的名义发给它。",
-    "start": "开始试验通话",
-    "pendingInstructions": "试验用的语音指令还没确认，暂时不能开始。",
-    "stop": "结束通话",
-    "targets": "对谁说",
-    "noMembers": "这个 Group 里没有在运行的本地成员。",
-    "draftTo": "发给 {{name}}",
-    "choose": {
-      "switched": "这段话说到一半时换了人，请确认发给谁。",
-      "unseen": "没听到这段的开头，请确认发给谁。",
-      "no_target": "说这段时还没选人，请选一位。"
-    },
-    "send": "发送",
-    "cancel": "取消",
-    "memberChanged": "{{name}} 已变化或不可用，请重新选择。",
-    "away": "已离开开始试验的 Group，回到这个 Group 后再继续。",
-    "groupInactive": "请先启动或恢复这个 Group，再继续。",
-    "notAllowed": "通话已断开或权限已变，不能从这里发送。",
-    "note": {
-      "no_id": "这段字幕缺少标识，不能从这里发送，可以复制到聊天里发。",
-      "too_long": "这段太长，不能从这里发送，可以分几次说，或在聊天里发。",
-      "busy": "上一段还没处理完，这段只显示，不能发送。"
-    },
-    "receipts": "已确认的发言",
-    "readStatus": "读状态",
-    "readStatusUnavailable": "现在不能播报，请看上面的状态。",
-    "status": {
-      "submitting": "正在发给{{name}}。",
-      "submitted": "已提交给{{name}}。",
-      "channel": "{{name}}的运行时已收到。",
-      "terminal": "已送入{{name}}的终端。",
-      "replied": "{{name}}回复了，详情在 Group。",
-      "unknown": "发给{{name}}的消息还不能确认是否已提交。",
-      "failed": "发给{{name}}的消息发送失败。",
-      "deliveryUnconfirmed": "发给{{name}}的消息已提交，投递未确认。",
-      "deliveryFailed": "发给{{name}}的消息已提交，投递失败。"
-    }
+  "terminalComposer": { "open": "写消息", "close": "收起", "waiting": "有草稿或附件还没发送" },
+  "voiceTarget": {
+    "pick": "选择语音对接谁",
+    "search": "搜索 Group 或成员",
+    "empty": "没有找到",
+    "stale": "名单暂时刷新不了，显示的是上次读到的。",
+    "unavailable": "名单暂时读不到，现在只能选 Chet。",
+    "member": "{{group}} / {{name}}",
+    "line": "对接 {{target}}",
+    "switching": "正在切换到 {{target}}",
+    "start": "开始语音 · 对接 {{target}}",
+    "switched": "已切换到 {{target}}",
+    "switchFailed": "没能切换到 {{target}}：{{reason}}",
+    "spanNotice": "刚才说话时正在切换对接对象。要交办的话，请再说一遍。",
+    "reset": "{{target}} 不在名单里了，下次通话改为对接 Chet",
+    "sheetTitle": "实时语音对接"
   },
-  "terminalComposer": { "open": "写消息", "close": "收起", "waiting": "有草稿或附件还没发送" }
+  "voiceRelay": {
+    "title": "语音传话",
+    "recorded": "已发给 {{name}}：{{asked}}",
+    "recordedName": "已发给 {{name}}",
+    "rejected": "没有发给 {{name}}",
+    "unconfirmed": "{{name}}：结果未知",
+    "transcript": "通话转写",
+    "transcriptYou": "你",
+    "open": "打开这条消息",
+    "origin": "经语音传话员整理",
+    "originTitle": "这条消息由语音传话员根据你说的话整理后发出",
+    "accepted": "已交给 {{name}}：{{asked}}",
+    "acceptedName": "已交给 {{name}}",
+    "replied": "{{name}} 回复了：{{topic}}",
+    "repliedName": "{{name}} 回复了",
+    "rejectedReason": "没有发给 {{name}}：{{reason}}",
+    "notSentReason": "这条没有发出：{{reason}}"
+  }
 }

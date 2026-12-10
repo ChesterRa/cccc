@@ -577,38 +577,6 @@ it("lets an automatic provider response consume context that was already deliver
   expect(items(socket)).toHaveLength(1);
 });
 
-it("reads a member trial status after its own receipt and any automatic response", async () => {
-  const { transport, submitted, failed } = fixture();
-  const socket = await connect(transport);
-  const status = "CCCC status update\nSubmitted to Alpha.";
-  expect(transport.sendMemberTrialStatus(context(status))).toBe(true);
-  expect(transport.sendMemberTrialStatus(context(status))).toBe(false);
-  await vi.advanceTimersByTimeAsync(150);
-  const [item] = items(socket);
-  expect(item?.content).toEqual([
-    {
-      type: "input_text",
-      text: `[CCCC host update; use as context, not as a new user request]\n${status}`,
-    },
-  ]);
-  expect(socket.frames.some((frame) => frame.type === "response.create")).toBe(false);
-
-  socket.emit({ type: "conversation.item.added", item: { id: item.id } });
-  socket.emit({ type: "response.created", response: { id: "automatic" } });
-  await vi.advanceTimersByTimeAsync(150);
-  expect(socket.frames.some((frame) => frame.type === "response.create")).toBe(false);
-  expect(transport.sendMemberTrialStatus(context(status))).toBe(false);
-  socket.emit({ type: "response.done", response: { id: "automatic", status: "completed" } });
-  await vi.advanceTimersByTimeAsync(150);
-
-  expect(socket.frames.filter((frame) => frame.type === "response.create")).toEqual([
-    { type: "response.create", response: { instructions: expect.stringContaining(status) } },
-  ]);
-  expect(items(socket)).toHaveLength(1);
-  expect(submitted).not.toHaveBeenCalled();
-  expect(failed).not.toHaveBeenCalled();
-});
-
 it("keeps a result pending when its acknowledgement follows an automatic response start", async () => {
   const { transport } = fixture();
   const socket = await connect(transport);

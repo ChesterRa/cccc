@@ -31,10 +31,14 @@ afterEach(() => {
   host.remove();
 });
 
-function render(section: "audio" | "notifications", groups: Record<string, string> = {}) {
+function render(
+  section: "audio" | "notifications",
+  groups: Record<string, string> = {},
+  extra: Record<string, unknown> = {},
+) {
   const change = vi.fn();
   const preferences = {
-    value: { verbosity: "standard", style: "natural", suppress_viewed: true, groups },
+    value: { verbosity: "standard", style: "natural", suppress_viewed: true, groups, ...extra },
     saving: false,
     saved: false,
     error: "",
@@ -69,6 +73,18 @@ it("saves the viewed-message switch", () => {
   expect(toggle.checked).toBe(true);
   act(() => toggle.click());
   expect(change).toHaveBeenCalledWith({ suppress_viewed: false });
+});
+
+it("lists Chet as its own source, on until the user turns it off", () => {
+  const change = render("notifications");
+  const chet = () => host.querySelectorAll<HTMLInputElement>('[role="switch"]')[1];
+  expect(host.textContent).toContain("voicePreferences.chetRow");
+  // Older preferences without the field still show Chet on.
+  expect(chet().checked).toBe(true);
+  act(() => chet().click());
+  expect(change).toHaveBeenCalledWith({ chet_enabled: false });
+  render("notifications", {}, { chet_enabled: false });
+  expect(chet().checked).toBe(false);
 });
 
 it("filters the Group list and explains an empty match", () => {

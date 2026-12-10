@@ -91,10 +91,27 @@ function UserBlock({ meta, text, note }: { meta: ReactNode; text: string; note?:
   );
 }
 
-/** Chet's answer: the only entry with a rule, so it reads apart from what was said aloud. */
-function ChetBlock({ meta, children }: { meta: ReactNode; children: ReactNode }) {
+/**
+ * Chet's answer: the only entry with a rule, so it reads apart from what was said aloud. Its
+ * result records let a voice call skip notifying what the user already read here.
+ */
+function ChetBlock({
+  meta,
+  resultIds,
+  children,
+}: {
+  meta: ReactNode;
+  resultIds?: string[];
+  children: ReactNode;
+}) {
+  const viewable = resultIds?.length ? resultIds : null;
   return (
-    <div className="min-w-0 border-l-2 border-[var(--color-text-secondary)] pl-3" data-chet-answer>
+    <div
+      className="min-w-0 border-l-2 border-[var(--color-text-secondary)] pl-3"
+      data-chet-answer
+      data-chet-viewable={viewable ? "true" : undefined}
+      data-chet-result-ids={viewable ? viewable.join(" ") : undefined}
+    >
       <Meta>{meta}</Meta>
       <div className="mt-0.5 min-w-0 break-words text-sm leading-6 text-[var(--color-text-primary)]">
         {children}
@@ -408,6 +425,7 @@ function RequestEntry({
       )}
       {outcome && answered ? (
         <ChetBlock
+          resultIds={item.shownResultIds}
           meta={
             <>
               <span className="font-semibold text-[var(--color-text-primary)]">Chet</span>

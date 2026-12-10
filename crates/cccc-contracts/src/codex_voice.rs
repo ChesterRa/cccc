@@ -5,6 +5,7 @@ mod application_context;
 pub use application_context::{VoiceApplicationContext, VoiceCallMode};
 mod handoff_context;
 pub use handoff_context::{VoiceHandoffContext, VoiceHandoffMessage, VoiceHandoffRole};
+pub mod relay;
 
 /// Foreground speech provider, independent of the investigation Runtime.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

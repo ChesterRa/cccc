@@ -601,13 +601,14 @@ mod tests {
             verbosity: Default::default(),
             notification_paused: tokio::sync::watch::channel(false).0,
             call,
-            analyst: None,
+            analyst: Default::default(),
             client_session_id: "fixture".into(),
             offer_digest: [0; 32],
             answer_sdp: String::new(),
             provider_connection: None,
             voice: "cove".into(),
             connection_state: std::sync::atomic::AtomicU8::new(CONNECTION_UNATTACHED),
+            realtime: None,
         })
     }
 

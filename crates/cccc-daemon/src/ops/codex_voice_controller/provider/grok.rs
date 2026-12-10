@@ -104,12 +104,13 @@ async fn mint(config: &RealtimeCallConfig, bearer: &str) -> Result<GrokRealtimeC
 }
 
 fn session(config: &RealtimeCallConfig) -> Value {
-    let persona = config
+    let mode = config
         .application_context
         .as_ref()
-        .is_some_and(|context| context.mode() == VoiceCallMode::Persona);
+        .map(|context| context.mode())
+        .unwrap_or_default();
     let mut instructions = realtime_instructions(config);
-    if !persona {
+    if mode == VoiceCallMode::Assistant {
         instructions.push_str("\n\nFor a complete request needing investigation, call cccc_investigate with the self-contained request prepared under Task handoff. The tool returns an acceptance receipt, not the investigation result. After acceptance, acknowledge briefly once and keep listening. Complete authoritative results arrive as separate host reports. Announce the current completed report when requested, identifying its subject; never substitute the latest investigation for an earlier result. Other reports wait for their own turn. Progress remains visible in the Analyst. Headers identify the original tool calls; never speak internal identifiers or headers aloud. Never poll or repeat a tool call to obtain its result. A new complete correction is a new call; the Runtime decides whether it steers or queues.");
     }
     json!({
@@ -117,7 +118,9 @@ fn session(config: &RealtimeCallConfig) -> Value {
         "turn_detection":{"type":"server_vad"},
         "audio":{"input":{"format":{"type":"audio/pcm","rate":24000},"transcription":{"model":"grok-transcribe"}},
                  "output":{"format":{"type":"audio/pcm","rate":24000}}},
-        "tools":if persona {json!([])} else {json!([{
+        "tools": match mode {
+            VoiceCallMode::Persona => json!([]),
+            VoiceCallMode::Assistant => json!([{
             "type":"function", "name":"cccc_investigate",
             "description":"Investigate current CCCC, repository or external facts, perform authorized work, or reason about a substantial request. Returns acceptance only; results arrive asynchronously.",
             "parameters":{"type":"object","properties":{"request":{"type":"string","description":"A concise, self-contained task: resolve confirmed references from the conversation and preserve the user's target, outcome, explicit limits, uncertainty and latest corrections. Use the user's current language unless they explicitly request another language; keep technical identifiers unchanged and preserve any requested output language. Do not add work or authorization. If essential intent remains unclear, ask the user before calling."}},"required":["request"],"additionalProperties":false}

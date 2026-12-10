@@ -21,10 +21,6 @@ export type RealtimeTranscriptUpdate = {
   replace?: boolean;
 };
 
-export type MemberVoiceSpeechEvent = { generation: string; turnId?: string } & (
-  | { phase: "started" | "partial"; text?: undefined }
-  | { phase: "final"; text: string | null }
-);
 /** What Chet history answered for a turn offered to it. */
 export type TranscriptSaveState = "pending" | "saved" | "not_saved" | "unconfirmed";
 export type VoiceConversationTurn = {
@@ -311,6 +307,25 @@ export class RealtimeTranscriptAccumulator {
   }
 }
 
+/**
+ * A Codex turn's id, role and audio range, for the host to place each spoken sentence against
+ * the call's confirmed switches. A missing or mistyped field is left out for the host to judge;
+ * the words stay out.
+ */
+export function providerTurnMessage(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object") return null;
+  const event = value as Record<string, unknown>;
+  if (event.type !== "turn.created" && event.type !== "turn.done") return null;
+  const source =
+    event.turn && typeof event.turn === "object" ? (event.turn as Record<string, unknown>) : {};
+  const turn: Record<string, unknown> = {};
+  for (const field of ["id", "role"] as const)
+    if (typeof source[field] === "string") turn[field] = source[field];
+  for (const field of ["start_ms", "end_ms"] as const)
+    if (typeof source[field] === "number") turn[field] = source[field];
+  return { type: "provider_turn", event: event.type, turn };
+}
+
 export function shouldForwardProviderEvent(
   value: unknown,
   provider: VoiceProvider = "codex",
@@ -373,37 +388,6 @@ export function realtimeTranscriptUpdate(
         ...(typeof turn.id === "string" ? { turnId: turn.id } : {}),
       }
     : null;
-}
-
-export function memberVoiceSpeechEvent(
-  value: unknown,
-  provider: VoiceProvider,
-  generation: string,
-  transcript: RealtimeTranscriptUpdate | null,
-): MemberVoiceSpeechEvent | null {
-  if (transcript?.role === "user") {
-    const turnId = transcript.turnId?.trim() ? transcript.turnId : undefined;
-    const identity = { generation, ...(turnId ? { turnId } : {}) };
-    if (!transcript.final) return { ...identity, phase: "partial" };
-    const text = transcript.text.trim();
-    const { clipped } = utf8Prefix(text, MAX_SAVED_TRANSCRIPT_BYTES);
-    return { ...identity, phase: "final", text: clipped ? null : text };
-  }
-
-  const event = asRecord(value);
-  if (provider === "grok") {
-    return event?.type === "input_audio_buffer.speech_started"
-      ? { generation, phase: "started" }
-      : null;
-  }
-
-  const turn = asRecord(event?.turn);
-  if (turn?.role !== "user") return null;
-  const turnId = typeof turn.id === "string" && turn.id.trim() ? turn.id : undefined;
-  const identity = { generation, ...(turnId ? { turnId } : {}) };
-  if (event?.type === "turn.created") return { ...identity, phase: "started" };
-  if (event?.type === "turn.done") return { ...identity, phase: "final", text: "" };
-  return null;
 }
 
 function setRaw(turn: TurnRecord, text: string): void {

@@ -1725,13 +1725,15 @@
 
 /* Tiles that do not fit wrap onto a clipped second line; RuntimeDock reads that
    and offers them behind "+N". The row holds the keys and the open line under them;
-   the row gap starts a wrapped line below the clipped box. */
+   the row gap starts a wrapped line below the clipped box. When the row has to fold,
+   the tiles it shows sit at its end, next to "+N", so its spare room lies before them
+   instead of as a gap between the last tile and "+N". */
 :root[data-ui-style="lcd"] .lcd-members-row {
   display: flex;
   flex: 0 1 auto;
   flex-wrap: wrap;
   align-content: flex-start;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 0.375rem 0.25rem;
   height: calc(2.5rem + 0.375rem);
   min-width: 0;
@@ -1741,6 +1743,11 @@
 :root[data-ui-style="lcd"] .lcd-member-cell {
   display: flex;
   min-width: 0;
+}
+
+/* A folded tile keeps its place for the measurement, but no clipped edge of it shows. */
+:root[data-ui-style="lcd"] .lcd-member-cell[inert] {
+  visibility: hidden;
 }
 
 :root[data-ui-style="lcd"] .lcd-member {

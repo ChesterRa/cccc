@@ -2,6 +2,9 @@
 use super::*;
 use serde_json::{Value, json};
 
+const MAX_REPORT_BODY_BYTES: usize = 8 * 1024;
+const MAX_REPORT_LABEL_BYTES: usize = 256;
+
 pub fn verbosity_instruction(verbosity: VoiceVerbosity) -> &'static str {
     match verbosity {
         VoiceVerbosity::Concise => {
@@ -18,14 +21,24 @@ pub fn verbosity_instruction(verbosity: VoiceVerbosity) -> &'static str {
 
 fn identity(store: &GroupStore, event: &Event) -> io::Result<Value> {
     let group = store.load(&event.group_id)?;
-    let group_name = if group.title.trim().is_empty() {
+    let group_name = group_name(&group, event);
+    let sender_name = sender_name(&group, event);
+    Ok(json!({"group_id":event.group_id, "group_name":group_name,
+        "event_id":event.id, "sender_id":event.by, "sender_name":sender_name}))
+}
+
+fn group_name<'a>(group: &'a crate::GroupDoc, event: &'a Event) -> &'a str {
+    if group.title.trim().is_empty() {
         &event.group_id
     } else {
         &group.title
-    };
+    }
+}
+
+fn sender_name<'a>(group: &'a crate::GroupDoc, event: &'a Event) -> &'a str {
     // The daemon snapshots the sender title in canonical chat.message data.
     // Older records fall back to the current Actor, then the durable Actor ID.
-    let sender_name = event
+    event
         .data
         .get("sender_title")
         .and_then(Value::as_str)
@@ -38,9 +51,51 @@ fn identity(store: &GroupStore, event: &Event) -> io::Result<Value> {
                 .map(|actor| actor.title.as_str())
                 .filter(|name| !name.trim().is_empty())
         })
-        .unwrap_or(&event.by);
-    Ok(json!({"group_id":event.group_id, "group_name":group_name,
-        "event_id":event.id, "sender_id":event.by, "sender_name":sender_name}))
+        .unwrap_or(&event.by)
+}
+
+fn excerpt(text: &str, limit: usize) -> (&str, bool) {
+    let text = text.trim();
+    let mut end = text.len().min(limit);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&text[..end], end < text.len())
+}
+
+fn direct_report(data: Value) -> String {
+    format!("CCCC messages to report\n{}", json!({"messages":[data]}))
+}
+
+pub(super) fn direct_group_report(group: &crate::GroupDoc, event: &Event) -> String {
+    let text = event
+        .data
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let (text, truncated) = excerpt(text, MAX_REPORT_BODY_BYTES);
+    let attachment_count = event
+        .data
+        .get("attachments")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    direct_report(json!({
+        "name": excerpt(sender_name(group, event), MAX_REPORT_LABEL_BYTES).0,
+        "group": excerpt(group_name(group, event), MAX_REPORT_LABEL_BYTES).0,
+        "topic": excerpt(&group.topic, MAX_REPORT_LABEL_BYTES).0,
+        "text": text,
+        "text_is_excerpt": truncated,
+        "attachment_count": attachment_count,
+    }))
+}
+
+pub(super) fn direct_chet_report(result: &str) -> String {
+    let (text, truncated) = excerpt(result, MAX_REPORT_BODY_BYTES);
+    direct_report(json!({
+        "name": "Chet",
+        "text": text,
+        "text_is_excerpt": truncated,
+    }))
 }
 
 pub(super) fn source_labels(store: &GroupStore, sources: &[VoiceMessageRef]) -> io::Result<String> {

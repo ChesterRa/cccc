@@ -28,13 +28,31 @@ export function fullyVisibleMessage(row: HTMLElement): boolean {
   });
 }
 
-export function useVoiceViewedMessages(
-  root: RefObject<HTMLDivElement | null>,
-  groupId: string,
+/**
+ * Reports rows the user has really seen: fully visible in a focused, visible page for 1.5 s
+ * without a scroll in between. Opening a page or receiving data does not count.
+ */
+function useViewedRows(
+  root: RefObject<HTMLElement | null>,
   enabled: boolean,
+  source: "group_messages" | "chet_results",
+  groupId: string,
 ) {
   useEffect(() => {
-    if (!enabled || !groupId || typeof document.elementFromPoint !== "function") return;
+    if (!enabled || typeof document.elementFromPoint !== "function") return;
+    if (source === "group_messages" && !groupId) return;
+    const selector =
+      source === "group_messages" ? '[data-voice-viewable="true"]' : '[data-chet-viewable="true"]';
+    const idsOf = (row: HTMLElement): string[] =>
+      source === "group_messages"
+        ? row.dataset.messageId
+          ? [row.dataset.messageId]
+          : []
+        : (row.dataset.chetResultIds ?? "").split(" ").filter(Boolean);
+    const post = (ids: string[]) =>
+      source === "group_messages"
+        ? markVoiceMessagesViewed(ids.map((event_id) => ({ group_id: groupId, event_id })))
+        : markVoiceMessagesViewed([], ids);
     const since = new Map<string, number>();
     const observed = new Set<string>();
     let active = true;
@@ -48,20 +66,20 @@ export function useVoiceViewedMessages(
       const now = performance.now();
       const visible = new Set<string>();
       const ready: string[] = [];
-      for (const row of root.current?.querySelectorAll<HTMLElement>(
-        '[data-voice-viewable="true"]',
-      ) ?? []) {
-        const id = row.dataset.messageId;
-        if (!id || observed.has(id) || !fullyVisibleMessage(row)) continue;
-        visible.add(id);
-        const start = since.get(id);
-        if (start === undefined) since.set(id, now);
-        else if (now - start >= 1500 && ready.length < 128) ready.push(id);
+      for (const row of root.current?.querySelectorAll<HTMLElement>(selector) ?? []) {
+        const ids = idsOf(row).filter((id) => !observed.has(id));
+        if (!ids.length || !fullyVisibleMessage(row)) continue;
+        for (const id of ids) {
+          visible.add(id);
+          const start = since.get(id);
+          if (start === undefined) since.set(id, now);
+          else if (now - start >= 1500 && ready.length < 128) ready.push(id);
+        }
       }
       for (const id of since.keys()) if (!visible.has(id)) since.delete(id);
       if (posting || ready.length === 0) return;
       posting = true;
-      void markVoiceMessagesViewed(ready.map((event_id) => ({ group_id: groupId, event_id })))
+      void post(ready)
         .then((response) => {
           if (active && response.ok) for (const id of ready) observed.add(id);
           // Revoked/scoped access must not keep submitting global observations.
@@ -89,5 +107,18 @@ export function useVoiceViewedMessages(
       document.removeEventListener("visibilitychange", reset);
       element?.removeEventListener("scroll", reset, true);
     };
-  }, [root, groupId, enabled]);
+  }, [root, enabled, source, groupId]);
+}
+
+export function useVoiceViewedMessages(
+  root: RefObject<HTMLDivElement | null>,
+  groupId: string,
+  enabled: boolean,
+) {
+  useViewedRows(root, enabled, "group_messages", groupId);
+}
+
+/** Chet's shown answers, so its notifications can skip what the user already read here. */
+export function useVoiceViewedChetResults(root: RefObject<HTMLElement | null>, enabled: boolean) {
+  useViewedRows(root, enabled, "chet_results", "");
 }

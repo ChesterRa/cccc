@@ -8,7 +8,7 @@ use crate::dispatch::{
 };
 
 pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    super::reject_chet_provenance(&request.args)?;
+    super::reject_host_provenance(&request.args)?;
     let group_id = required_arg(request, "group_id")?.trim().to_owned();
     let by = first_non_blank_arg(request, &["by"]).unwrap_or_else(|| "user".into());
     let text = string_arg(request, "text")

@@ -129,7 +129,7 @@ impl RealtimeCallConfig {
 pub(super) fn realtime_instructions(config: &RealtimeCallConfig) -> String {
     use cccc_contracts::voice_notifications::{VoiceStyle, VoiceVerbosity};
     if let Some(context) = &config.application_context
-        && context.mode() == cccc_contracts::codex_voice::VoiceCallMode::Persona
+        && context.mode() != cccc_contracts::codex_voice::VoiceCallMode::Assistant
     {
         return context.instructions().to_owned();
     }
@@ -201,6 +201,14 @@ pub fn validate_provider_voice(provider: VoiceProvider, value: &str) -> Result<S
 /// Creates the provider side of a browser-owned WebRTC call without exposing
 /// the Codex access token to the browser. The returned value is answer SDP.
 pub async fn create_realtime_answer(config: &RealtimeCallConfig, offer: &str) -> Result<String> {
+    create_realtime_answer_with_instructions(config, offer, None).await
+}
+
+pub async fn create_realtime_answer_with_instructions(
+    config: &RealtimeCallConfig,
+    offer: &str,
+    instructions: Option<&str>,
+) -> Result<String> {
     let offer = validated_realtime_offer(offer)?;
     let auth: Value = serde_json::from_slice(
         &tokio::fs::read(&config.auth_path)
@@ -226,6 +234,10 @@ pub async fn create_realtime_answer(config: &RealtimeCallConfig, offer: &str) ->
     {
         builder = builder.no_proxy();
     }
+    let mut session = realtime_session(config);
+    if let Some(instructions) = instructions {
+        session["instructions"] = json!(instructions);
+    }
     let mut response = builder
         .build()?
         .post(endpoint)
@@ -235,7 +247,7 @@ pub async fn create_realtime_answer(config: &RealtimeCallConfig, offer: &str) ->
         .header("x-session-id", uuid::Uuid::new_v4().to_string())
         .header("user-agent", format!("cccc/{}", env!("CARGO_PKG_VERSION")))
         .header("openai-alpha", "quicksilver=v2")
-        .json(&json!({"sdp":offer,"session":realtime_session(config)}))
+        .json(&json!({"sdp":offer,"session":session}))
         .send()
         .await
         .context("create Codex Voice call")?;

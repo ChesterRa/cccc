@@ -51,6 +51,10 @@ export type ChetRequestItem = {
   resultAt: string;
   /** The outcome is shown with a later request that finished in the same turn. */
   outcomeShownLater: boolean;
+  /** This request's result record, when it has one. */
+  resultId?: string;
+  /** Every result record whose answer this request shows: one turn can answer several. */
+  shownResultIds?: string[];
   notStartedReason: string;
   /** History shows what followed this request, but not the request itself yet. */
   sourceMissing: boolean;
@@ -239,6 +243,7 @@ export function buildChetTimeline(
       outcome: result?.outcome || null,
       resultAt: result?.created_at || "",
       outcomeShownLater: false,
+      ...(result ? { resultId: result.id } : {}),
       notStartedReason: reason || "",
       sourceMissing: !source,
       group: source?.kind === "group_input" ? { input: source.input, message } : null,
@@ -341,10 +346,17 @@ export function buildChetTimeline(
       lastForTurn.set(`${item.outcome.generation}\n${item.outcome.turn_id}`, index);
     }
   });
+  const resultsForTurn = new Map<string, string[]>();
+  items.forEach((item) => {
+    if (item.kind !== "request" || !item.outcome || !item.resultId) return;
+    const key = `${item.outcome.generation}\n${item.outcome.turn_id}`;
+    resultsForTurn.set(key, [...(resultsForTurn.get(key) ?? []), item.resultId]);
+  });
   items.forEach((item, index) => {
     if (item.kind !== "request" || !item.outcome) return;
     const key = `${item.outcome.generation}\n${item.outcome.turn_id}`;
     if (lastForTurn.get(key) !== index) item.outcomeShownLater = true;
+    else item.shownResultIds = resultsForTurn.get(key) ?? [];
   });
 
   return orderTranscriptRuns(items);

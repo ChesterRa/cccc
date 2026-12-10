@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useVoicePreferenceRevision } from "../../stores/useVoicePreferenceRevision";
 import { CodexVoiceBrowserSession } from "./codexVoiceSession";
 import { codexVoiceErrorText } from "./codexVoiceControllerText";
 import en from "../../i18n/locales/en/modals.json";
@@ -28,7 +29,7 @@ function deferred<T>() {
 
 function fixture(
   setSinkId = vi.fn(async () => {}),
-  memberTrial?: ConstructorParameters<typeof CodexVoiceBrowserSession>[0]["memberTrial"],
+  entry?: ConstructorParameters<typeof CodexVoiceBrowserSession>[0]["entry"],
 ) {
   const track = { stop: vi.fn() };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
@@ -75,7 +76,7 @@ function fixture(
     audio: audio as unknown as HTMLAudioElement,
     preferences: { voice: "cove", inputDeviceId: "", outputDeviceId: "" },
     callbacks,
-    memberTrial,
+    entry,
   });
   return { session, audio, callbacks, track, peer, wire, getUserMedia };
 }
@@ -153,92 +154,551 @@ describe("Voice startup cancellation", () => {
     },
   );
 
-  it("reports intact user finals only to an attached member trial", async () => {
-    vi.stubGlobal("window", globalThis);
-    const socket = {
-      onmessage: null as ((event: { data: string }) => void) | null,
-      send: vi.fn(),
-      close: vi.fn(),
-      readyState: 1,
+  describe("Voice entry target", () => {
+    function controlSocket() {
+      vi.stubGlobal("window", globalThis);
+      const socket = {
+        onmessage: null as ((event: { data: string }) => void) | null,
+        send: vi.fn(),
+        close: vi.fn(),
+        readyState: 1,
+      };
+      vi.stubGlobal(
+        "WebSocket",
+        class {
+          static OPEN = 1;
+          constructor() {
+            return socket;
+          }
+        },
+      );
+      return socket;
+    }
+    const review = {
+      kind: "member" as const,
+      group_id: "g1",
+      actor_id: "review",
+      name: "Review",
+      group_title: "Night shift",
     };
-    vi.stubGlobal(
-      "WebSocket",
-      class {
-        static OPEN = 1;
-        constructor() {
-          return socket;
-        }
-      },
-    );
-    const onSpeech = vi.fn();
-    const applicationContext = {
-      id: "member-trial-fixture",
-      mode: "persona" as const,
-      instructions: "Wait for the user.",
-    };
-    const f = fixture(undefined, { applicationContext, onSpeech });
-    const call = {
-      generation: "member-call",
+    const entryCall = {
+      generation: "entry-call",
       connected: false,
-      mode: "persona",
+      mode: "assistant",
       analyst_generation: null,
       voice: "cove",
+      target: review,
+      target_revision: 1,
     };
-    mocks.start.mockResolvedValue({
-      ok: true,
-      result: { call, analyst: null, answer_sdp: "fixture-answer" },
-    });
-    const starting = f.session.start();
-    const emit = (event: unknown) => f.wire.onmessage?.({ data: JSON.stringify(event) });
-    try {
+    function entry() {
+      return {
+        target: review,
+        onLog: vi.fn(),
+        onSwitchRejected: vi.fn(),
+        onSwitchSettled: vi.fn(),
+        onSwitchStarted: vi.fn(),
+      };
+    }
+    async function started(callOverrides: Record<string, unknown> = {}) {
+      const socket = controlSocket();
+      const handlers = entry();
+      const f = fixture(undefined, handlers);
+      const call = { ...entryCall, ...callOverrides };
+      mocks.start.mockResolvedValue({
+        ok: true,
+        result: { call, analyst: null, answer_sdp: "fixture-answer" },
+      });
+      const starting = f.session.start();
       await vi.waitFor(() => expect(socket.onmessage).not.toBeNull());
-      expect(mocks.start).toHaveBeenCalledOnce();
-      expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ applicationContext }));
-      emit({ type: "turn.done", turn: { id: "early", role: "user", transcript: "too soon" } });
-      expect(onSpeech).not.toHaveBeenCalled();
-
       f.wire.readyState = "open";
-      socket.onmessage?.({
-        data: JSON.stringify({ type: "ready", call: { ...call, connected: true } }),
-      });
+      const server = (message: unknown) => socket.onmessage?.({ data: JSON.stringify(message) });
+      server({ type: "ready", call: { ...call, connected: true } });
       await starting;
-      const longText = "字".repeat(2000);
-      emit({ type: "input_transcript.added", item: { text: "prefix before ID" } });
-      emit({ type: "turn.created", turn: { role: "user", id: "stable" } });
-      emit({ type: "turn.done", turn: { role: "user", id: "stable", transcript: longText } });
-      emit({ type: "turn.done", turn: { role: "user", transcript: "no ID" } });
-      emit({ type: "turn.done", turn: { role: "assistant", id: "answer", transcript: "ignore" } });
-      emit({
-        type: "turn.done",
-        turn: { role: "user", id: "oversize", transcript: "字".repeat(12_000) },
-      });
-      expect(onSpeech.mock.calls.map(([event]) => event)).toEqual([
-        { phase: "partial", generation: call.generation },
-        { phase: "started", generation: call.generation, turnId: "stable" },
-        { phase: "final", generation: call.generation, turnId: "stable", text: longText },
-        { phase: "final", generation: call.generation, text: "no ID" },
-        { phase: "final", generation: call.generation, turnId: "oversize", text: null },
-      ]);
+      return { f, socket, server, handlers, call };
+    }
 
-      expect(f.session.readMemberTrialStatus("old-call", "Submitted to Alpha.")).toBe(false);
-      expect(f.session.readMemberTrialStatus(call.generation, "Submitted to Alpha.")).toBe(true);
-      expect(f.session.readMemberTrialStatus(call.generation, "Submitted to Alpha.")).toBe(false);
-      await vi.waitFor(() => {
-        const commands = f.wire.send.mock.calls.map(([value]) => JSON.parse(value));
-        expect(commands).toContainEqual({
+    it("starts with its agent and passes the call's own results to the page", async () => {
+      const { f, server, handlers } = await started();
+      try {
+        // Only the identity goes to the host; names are for the page.
+        expect(mocks.start).toHaveBeenCalledWith(
+          expect.objectContaining({
+            target: { kind: "member", group_id: "g1", actor_id: "review" },
+          }),
+        );
+        expect(mocks.start.mock.calls[0][0]).not.toHaveProperty("applicationContext");
+        expect(f.callbacks.onError).not.toHaveBeenCalled();
+        server({
+          type: "relay_outcome",
+          recipients: [
+            {
+              name: "Review",
+              state: "recorded",
+              asked: "Check the stop errors.",
+              group_id: "g1",
+              event_id: "e1",
+            },
+            { name: "Chet", state: "accepted", asked: "Look at the logs." },
+            { name: "ops", state: "rejected", asked: "Restart.", group_id: "g1", event_id: "e2" },
+            { name: "", state: "recorded", asked: "nameless" },
+            { name: "qa", state: "sent", asked: "unknown state" },
+          ],
+          reason: null,
+        });
+        server({ type: "relay_outcome", recipients: [], reason: "relay_busy" });
+        server({ type: "relay_outcome", recipients: [], reason: null });
+        const reply = {
+          type: "reply_received",
+          reply_id: "r1",
+          source: review,
+          topic: "Stop errors",
+          message: { group_id: "g1", event_id: "e9" },
+        };
+        server(reply);
+        server(reply);
+        server({ ...reply, reply_id: "r2", source: { kind: "member", name: "Nobody" } });
+        server({ ...reply, reply_id: "r3", source: { kind: "robot", name: "Unknown" } });
+        expect(handlers.onLog.mock.calls.map(([logged]) => logged)).toEqual([
+          {
+            kind: "outcome",
+            recipients: [
+              {
+                name: "Review",
+                state: "recorded",
+                asked: "Check the stop errors.",
+                message: { groupId: "g1", eventId: "e1" },
+              },
+              { name: "Chet", state: "accepted", asked: "Look at the logs." },
+              { name: "ops", state: "rejected", asked: "Restart." },
+            ],
+          },
+          { kind: "outcome", recipients: [], reason: "relay_busy" },
+          {
+            kind: "reply",
+            source: review,
+            topic: "Stop errors",
+            message: { groupId: "g1", eventId: "e9" },
+          },
+        ]);
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it("gives the host each turn's timing and places a switch by its receipt", async () => {
+      const { f, socket, server, call, handlers } = await started();
+      const emit = (event: unknown) => f.wire.onmessage?.({ data: JSON.stringify(event) });
+      const sent = () =>
+        socket.send.mock.calls.map(
+          ([value]) => JSON.parse(value as string) as Record<string, unknown>,
+        );
+      try {
+        emit({
+          type: "turn.created",
+          turn: {
+            id: "turn_user",
+            role: "user",
+            start_ms: 800,
+            end_ms: 1000,
+            transcript: "Amber.",
+          },
+        });
+        emit({
+          type: "turn.done",
+          turn: { id: "turn_user", role: "user", start_ms: 800, end_ms: 3800 },
+        });
+        emit({ type: "turn.done", turn: { id: "turn_late", role: "assistant", start_ms: "x" } });
+        emit({ type: "turn.delta", turn_id: "turn_late" });
+        // Only ids, roles and audio ranges go to the host; the words stay out, and a missing or
+        // mistyped value is left for the host to judge.
+        expect(sent().filter((message) => message.type === "provider_turn")).toEqual([
+          {
+            type: "provider_turn",
+            event: "turn.created",
+            turn: { id: "turn_user", role: "user", start_ms: 800, end_ms: 1000 },
+          },
+          {
+            type: "provider_turn",
+            event: "turn.done",
+            turn: { id: "turn_user", role: "user", start_ms: 800, end_ms: 3800 },
+          },
+          {
+            type: "provider_turn",
+            event: "turn.done",
+            turn: { id: "turn_late", role: "assistant" },
+          },
+        ]);
+
+        const switchContext = {
           type: "session.context.append",
           channel: "speakable",
-          content: [{ type: "input_text", text: "CCCC status update\nSubmitted to Alpha." }],
+          content: [{ type: "input_text", text: "Current agent: Chet." }],
+        };
+        const chet = { kind: "chet", name: "Chet" };
+        server({ type: "target_switching", request_id: "switch-1", target: chet });
+        expect(handlers.onSwitchStarted).toHaveBeenCalledExactlyOnceWith("switch-1", chet);
+        server({ type: "provider_command", message: switchContext, switch_request_id: "switch-1" });
+        // The request id stays with the page; the provider gets the context alone.
+        expect(JSON.parse(f.wire.send.mock.calls.at(-1)?.[0] as string)).toEqual(switchContext);
+        emit({ type: "session.context.appended", start_ms: 12200, end_ms: 12400 });
+        expect(
+          sent()
+            .filter((message) => message.context_ack)
+            .at(-1)?.context_ack,
+        ).toEqual({
+          type: "session.context.appended",
+          start_ms: 12200,
+          end_ms: 12400,
+          switch_request_id: "switch-1",
         });
-      });
+        // Context of the switch's kind waits for the host even after the provider's receipt.
+        const update = {
+          type: "session.context.append",
+          content: [{ type: "input_text", text: "u" }],
+        };
+        server({ type: "provider_command", message: update });
+        const before = f.wire.send.mock.calls.length;
+        // A call update carrying the same id is not the switch's answer: the switch stays pending
+        // and its context stays held.
+        server({
+          type: "call_updated",
+          request_id: "switch-1",
+          call: { ...call, connected: true },
+        });
+        expect(handlers.onSwitchSettled).not.toHaveBeenCalled();
+        expect(f.wire.send.mock.calls.length).toBe(before);
+        // An answer without a newer revision settles the click but proves no new agent.
+        server({
+          type: "target_changed",
+          request_id: "switch-1",
+          call: { ...call, connected: true },
+        });
+        expect(handlers.onSwitchSettled).toHaveBeenCalledExactlyOnceWith("switch-1");
+        expect(f.wire.send.mock.calls.length).toBe(before);
+        server({
+          type: "target_changed",
+          request_id: "switch-1",
+          call: {
+            ...call,
+            connected: true,
+            target: { kind: "chet", name: "Chet" },
+            target_revision: 2,
+          },
+        });
+        expect(f.wire.send.mock.calls.length).toBe(before + 1);
+        expect(JSON.parse(f.wire.send.mock.calls.at(-1)?.[0] as string)).toEqual(update);
+      } finally {
+        await f.session.stop();
+      }
+    });
 
-      await f.session.stop();
-      emit({ type: "turn.done", turn: { id: "late", role: "user", transcript: "after stop" } });
-      expect(onSpeech).toHaveBeenCalledTimes(5);
-      expect(f.session.readMemberTrialStatus(call.generation, "late")).toBe(false);
-    } finally {
-      await f.session.stop();
-    }
+    it("keeps held context back when a switch's confirmation is invalid", async () => {
+      const { f, server, call } = await started();
+      const emit = (event: unknown) => f.wire.onmessage?.({ data: JSON.stringify(event) });
+      try {
+        const switchContext = {
+          type: "session.context.append",
+          channel: "speakable",
+          content: [{ type: "input_text", text: "Current agent: Chet." }],
+        };
+        server({ type: "provider_command", message: switchContext, switch_request_id: "switch-1" });
+        emit({ type: "session.context.appended", start_ms: 12200, end_ms: 12400 });
+        const update = {
+          type: "session.context.append",
+          content: [{ type: "input_text", text: "u" }],
+        };
+        server({ type: "provider_command", message: update });
+        const before = f.wire.send.mock.calls.length;
+        // The same revision naming another agent is a broken confirmation: the call fails and
+        // what waited never reaches the provider.
+        server({
+          type: "target_changed",
+          request_id: "switch-1",
+          call: {
+            ...call,
+            connected: true,
+            target: { kind: "chet", name: "Chet" },
+            target_revision: 1,
+          },
+        });
+        await vi.waitFor(() =>
+          expect(f.callbacks.onError).toHaveBeenCalledWith("invalid_server_event", undefined),
+        );
+        expect(f.wire.send.mock.calls.length).toBe(before);
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it("tells the host once the voice is connected, and passes newer preferences on", async () => {
+      const { f, socket, server } = await started();
+      try {
+        const sent = socket.send.mock.calls.map(([value]) => JSON.parse(value as string));
+        expect(sent.filter((message) => message.type === "media_ready")).toHaveLength(1);
+        useVoicePreferenceRevision.setState({ latest: -1 });
+        server({ type: "preferences_changed", revision: 7 });
+        server({ type: "preferences_changed", revision: 3 });
+        server({ type: "preferences_changed", revision: "8" });
+        expect(useVoicePreferenceRevision.getState().latest).toBe(7);
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it("shows a spoken switch as pending until the host answers it", async () => {
+      const { f, server, handlers } = await started();
+      try {
+        const chet = { kind: "chet", name: "Chet" };
+        server({ type: "target_switching", request_id: "spoken-1", target: chet });
+        server({ type: "target_switching", request_id: "spoken-1", target: chet });
+        server({ type: "target_switching", request_id: "", target: chet });
+        server({ type: "target_switching", request_id: "spoken-2", target: { kind: "robot" } });
+        expect(handlers.onSwitchStarted).toHaveBeenCalledExactlyOnceWith("spoken-1", chet);
+        server({ type: "target_rejected", request_id: "spoken-1", reason: "target_switch_busy" });
+        expect(handlers.onSwitchRejected).toHaveBeenCalledExactlyOnceWith(
+          "spoken-1",
+          "target_switch_busy",
+        );
+        expect(handlers.onLog).toHaveBeenLastCalledWith({
+          kind: "switch_failed",
+          target: chet,
+          reason: "target_switch_busy",
+        });
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it("passes a switch notice and a refusal tied to that switch to the page", async () => {
+      const { f, server, handlers } = await started();
+      try {
+        const refused = {
+          name: "Review",
+          state: "rejected",
+          asked: "Check it.",
+          reason: "turn_spans_switch",
+        };
+        server({ type: "switch_notice", reason: "turn_spans_switch", target_revision: 2 });
+        server({ type: "switch_notice", reason: "relay_busy", target_revision: 2 });
+        server({ type: "switch_notice", reason: "turn_spans_switch", target_revision: -1 });
+        server({
+          type: "relay_outcome",
+          recipients: [refused],
+          reason: "turn_spans_switch",
+          target_revision: 2,
+        });
+        expect(handlers.onLog.mock.calls.map(([logged]) => logged)).toEqual([
+          { kind: "switch_notice", revision: 2 },
+          { kind: "outcome", recipients: [refused], reason: "turn_spans_switch", revision: 2 },
+        ]);
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it.each([
+      ["another agent", { target: { kind: "chet", name: "Chet" } }],
+      ["no confirmed agent", { target: undefined, target_revision: undefined }],
+      ["a persona call", { mode: "persona" }],
+    ])("refuses a call that comes back with %s, and releases it", async (_label, overrides) => {
+      controlSocket();
+      const f = fixture(undefined, entry());
+      mocks.start.mockResolvedValue({
+        ok: true,
+        result: {
+          call: { ...entryCall, ...overrides },
+          analyst: null,
+          answer_sdp: "fixture-answer",
+        },
+      });
+      await expect(f.session.start()).rejects.toThrow("invalid_server_event");
+      expect(f.callbacks.onError).toHaveBeenCalledWith("invalid_server_event");
+      expect(mocks.stop).toHaveBeenCalledWith("entry-call");
+    });
+
+    it("switches only when the host confirms, and never back to an older revision", async () => {
+      const { f, socket, server, handlers, call } = await started();
+      try {
+        const nightDev = { kind: "member" as const, group_id: "g2", actor_id: "dev", name: "Dev" };
+        const requestId = f.session.switchTarget(nightDev);
+        expect(requestId).toBeTruthy();
+        expect(JSON.parse(socket.send.mock.calls.at(-1)![0])).toEqual({
+          type: "switch_target",
+          target: { kind: "member", group_id: "g2", actor_id: "dev" },
+          request_id: requestId,
+        });
+        f.callbacks.onCall.mockClear();
+
+        // A spoken switch to Chet lands first, at a newer revision than the click's answer.
+        server({
+          type: "target_changed",
+          call: {
+            ...call,
+            connected: true,
+            target: { kind: "chet", name: "Chet" },
+            target_revision: 3,
+          },
+        });
+        server({
+          type: "target_changed",
+          request_id: requestId,
+          call: { ...call, connected: true, target: nightDev, target_revision: 2 },
+        });
+        expect(f.callbacks.onCall).toHaveBeenCalledTimes(1);
+        expect(f.callbacks.onCall).toHaveBeenLastCalledWith(
+          expect.objectContaining({ target: { kind: "chet", name: "Chet" }, target_revision: 3 }),
+        );
+        // The click is settled even though the newer spoken switch covers it.
+        expect(handlers.onSwitchSettled).toHaveBeenCalledExactlyOnceWith(requestId);
+        expect(handlers.onLog.mock.calls.map(([logged]) => logged)).toEqual([
+          { kind: "switched", target: { kind: "chet", name: "Chet" } },
+        ]);
+
+        // Chet attaches later in the same call: the call updates without another switch line.
+        server({
+          type: "call_updated",
+          analyst: {
+            generation: "chet-1",
+            tui_ready: true,
+            phase: "ready",
+            last_result: "",
+            warning: "",
+          },
+          call: {
+            ...call,
+            connected: true,
+            analyst_generation: "chet-1",
+            target: { kind: "chet", name: "Chet" },
+            target_revision: 3,
+          },
+        });
+        expect(f.callbacks.onCall).toHaveBeenLastCalledWith(
+          expect.objectContaining({ analyst_generation: "chet-1", target_revision: 3 }),
+        );
+        expect(handlers.onLog).toHaveBeenCalledTimes(1);
+        expect(f.callbacks.onAnalyst).toHaveBeenLastCalledWith(
+          expect.objectContaining({ generation: "chet-1" }),
+        );
+        // Another call's update changes nothing.
+        server({
+          type: "call_updated",
+          call: { ...call, generation: "other", target_revision: 9 },
+        });
+        expect(f.callbacks.onCall).toHaveBeenCalledTimes(2);
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it.each([
+      ["not connected", { connected: false }],
+      ["without its agent", { target: undefined }],
+      ["with another agent at the same revision", { target: { kind: "chet", name: "Chet" } }],
+      ["with a negative revision", { target_revision: -1 }],
+    ])("refuses an attachment %s", async (_label, overrides) => {
+      const socket = controlSocket();
+      const f = fixture(undefined, entry());
+      mocks.start.mockResolvedValue({
+        ok: true,
+        result: { call: entryCall, analyst: null, answer_sdp: "fixture-answer" },
+      });
+      const starting = f.session.start();
+      await vi.waitFor(() => expect(socket.onmessage).not.toBeNull());
+      f.wire.readyState = "open";
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: "ready",
+          call: { ...entryCall, connected: true, ...overrides },
+        }),
+      });
+      // The refused attachment ends the start and releases the call.
+      await starting;
+      expect(f.callbacks.onError).toHaveBeenCalledWith("invalid_server_event", undefined);
+      expect(f.callbacks.onPhase).not.toHaveBeenCalledWith("listening");
+      expect(mocks.stop).toHaveBeenCalledWith("entry-call");
+    });
+
+    it("refuses an update that changes the agent without a new revision", async () => {
+      const { f, server, call } = await started();
+      try {
+        server({
+          type: "call_updated",
+          call: {
+            ...call,
+            connected: true,
+            target: { kind: "chet", name: "Chet" },
+            target_revision: 1,
+          },
+        });
+        await vi.waitFor(() =>
+          expect(f.callbacks.onError).toHaveBeenCalledWith("invalid_server_event", undefined),
+        );
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it("refuses a confirmed call that is not a connected assistant call", async () => {
+      const { f, server, call } = await started();
+      try {
+        server({
+          type: "target_changed",
+          call: { ...call, connected: true, mode: "persona", target_revision: 2 },
+        });
+        await vi.waitFor(() =>
+          expect(f.callbacks.onError).toHaveBeenCalledWith("invalid_server_event", undefined),
+        );
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it("takes the global Chet's snapshot only while no Chet is attached to the call", async () => {
+      const { f, server, call } = await started();
+      try {
+        const chet = {
+          generation: "chet-global",
+          tui_ready: true,
+          phase: "ready" as const,
+          last_result: "",
+          warning: "",
+        };
+        expect(f.session.adoptUnboundAnalyst(chet)).toBe(true);
+        expect(f.callbacks.onAnalyst).toHaveBeenLastCalledWith(chet);
+        // Once a request attaches Chet, the call's own socket carries it.
+        server({
+          type: "call_updated",
+          call: { ...call, connected: true, analyst_generation: "chet-call" },
+        });
+        f.callbacks.onAnalyst.mockClear();
+        expect(f.session.adoptUnboundAnalyst(chet)).toBe(false);
+        expect(f.callbacks.onAnalyst).not.toHaveBeenCalled();
+      } finally {
+        await f.session.stop();
+      }
+    });
+
+    it("reports only this page's refused switches", async () => {
+      const { f, server, handlers } = await started();
+      try {
+        const nightDev = { kind: "member" as const, group_id: "g2", actor_id: "dev", name: "Dev" };
+        const requestId = f.session.switchTarget(nightDev)!;
+        server({ type: "target_rejected", request_id: "spoken", reason: "target_unknown" });
+        expect(handlers.onSwitchRejected).not.toHaveBeenCalled();
+        server({ type: "target_rejected", request_id: requestId, reason: "Target_Unavailable" });
+        expect(handlers.onSwitchRejected).toHaveBeenCalledExactlyOnceWith(
+          requestId,
+          "target_unavailable",
+        );
+        expect(handlers.onLog).toHaveBeenLastCalledWith({
+          kind: "switch_failed",
+          target: nightDev,
+          reason: "target_unavailable",
+        });
+      } finally {
+        await f.session.stop();
+      }
+    });
   });
 
   it.each([

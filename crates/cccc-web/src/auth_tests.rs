@@ -162,6 +162,7 @@ fn legacy_profiles_stay_admin_only_while_scoped_profiles_use_user_policy() {
         &Method::GET,
         "/api/v1/codex_voice/calls/active"
     ));
+    assert!(requires_admin(&Method::GET, "/api/v1/codex_voice/targets"));
     assert!(requires_admin(
         &Method::PUT,
         "/api/v1/codex_voice/analyst-settings"

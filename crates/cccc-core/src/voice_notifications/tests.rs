@@ -3,6 +3,332 @@ use cccc_contracts::ActorRuntime;
 use serde_json::json;
 
 #[test]
+fn direct_group_replies_require_scope_and_respect_the_enable_boundary() {
+    let f = Fixture::new();
+    let request = f.source();
+    f.append(&request);
+    f.append(&f.event("worker", "user", "Reply while off", Some(&request.id)));
+    collect_direct_reports(&f.home).expect("scan while off");
+    f.append(&f.event("worker", "user", "Reply before enabling", Some(&request.id)));
+    f.subscribe(NotificationScope::ToUser);
+    f.append(&f.event("worker", "peer", "Reply to a peer", Some(&request.id)));
+    f.append(&f.event(
+        "worker",
+        crate::actors::CHET_SERVICE_PRINCIPAL,
+        "Chet's input",
+        Some(&request.id),
+    ));
+    let viewed = f.event("worker", "user", "Viewed reply", Some(&request.id));
+    f.append(&viewed);
+    mark_viewed(&f.home, &[f.reference(&viewed)]).expect("viewed before scanning");
+    let current = f.event("worker", "user", "New reply", Some(&request.id));
+    f.append(&current);
+    collect_direct_reports(&f.home).expect("scan new replies");
+    collect_direct_reports(&f.home).expect("scan again");
+    let state = snapshot(&f.home).expect("notifications");
+    assert_eq!(state.messages.len(), 1);
+    assert_eq!(state.messages[0].source, f.reference(&current));
+    assert_eq!(state.messages[0].kind, VoiceMessageKind::RequestReply);
+    assert!(state.messages[0].handoff.is_none());
+    assert_eq!(state.results.len(), 1);
+    let id = &state.results[0].id;
+    assert!(
+        reserve(&f.home, &f.reference(&current), "legacy")
+            .expect("old consumer")
+            .is_none()
+    );
+    reserve_output(&f.home, id, "call").expect("reserve");
+    f.subscribe(NotificationScope::Off);
+    f.subscribe(NotificationScope::ToUser);
+    assert_eq!(
+        prepare_output(&f.home, id, "call").expect("preflight"),
+        None
+    );
+    let state = public_snapshot(&f.home).expect("visible notifications");
+    assert_eq!(state["messages"][0]["output_status"], "suppressed");
+    assert_eq!(state["messages"][0]["suppression_reason"], "policy");
+}
+
+#[test]
+fn direct_group_preflight_contains_only_bounded_source_data() {
+    let f = Fixture::new();
+    let mut group = f.store.load(&f.group).expect("group");
+    group.topic = "Release coordination".into();
+    f.store.save(&group).expect("save topic");
+    f.subscribe(NotificationScope::ToUser);
+    let body = format!("{} omitted end", "界".repeat(3000));
+    let mut event = f.event("worker", "user", &body, Some("unrelated topic message"));
+    event
+        .data
+        .insert("sender_title".into(), json!("Worker name"));
+    event.data.insert(
+        "attachments".into(),
+        json!([{"title":"private file name", "path":"private file path"}]),
+    );
+    f.append(&event);
+    collect_direct_reports(&f.home).expect("collect");
+    let result = snapshot(&f.home).expect("snapshot").results.remove(0);
+    reserve_output(&f.home, &result.id, "call").expect("reserve");
+    assert!(prepare_output(&f.home, &result.id, "other-call").is_err());
+    let text = prepare_output(&f.home, &result.id, "call")
+        .expect("preflight")
+        .expect("report");
+    let data: Value = serde_json::from_str(text.split_once('\n').expect("data header").1)
+        .expect("quoted source object");
+    let data = &data["messages"][0];
+    assert_eq!(data["group"], "Voice test");
+    assert_eq!(data["topic"], "Release coordination");
+    assert_eq!(data["name"], "Worker name");
+    assert_eq!(data["text_is_excerpt"], true);
+    assert_eq!(data["attachment_count"], 1);
+    assert!(
+        data["text"]
+            .as_str()
+            .expect("text")
+            .chars()
+            .all(|ch| ch == '界')
+    );
+    assert!(!text.contains(&event.id));
+    assert!(!text.contains("unrelated topic message"));
+    assert!(!text.contains("private file"));
+    output_submitted(&f.home, &result.id, "call").expect("submitted");
+    assert_eq!(
+        public_snapshot(&f.home).expect("visible notifications")["messages"][0]["output_status"],
+        "submitted"
+    );
+}
+
+fn chet_input(history: &chet_history::Store) -> Uuid {
+    let id = Uuid::new_v4();
+    history
+        .register_input(
+            id,
+            chet_history::TextRequest {
+                text: "User-only task text".into(),
+                context: None,
+            },
+        )
+        .expect("private user input");
+    id
+}
+
+fn chet_voice_input(history: &chet_history::Store, delegation_id: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    history
+        .record_voice_delegation(
+            id,
+            chet_history::VoiceDelegation {
+                call_id: "voice-call".into(),
+                delegation_id: delegation_id.into(),
+                text: "Private delegation input".into(),
+            },
+        )
+        .expect("voice input");
+    id
+}
+
+fn chet_result(
+    history: &chet_history::Store,
+    input: Uuid,
+    turn: &str,
+    status: &str,
+    text: &str,
+) -> Uuid {
+    let id = Uuid::new_v4();
+    history
+        .record_result(
+            id,
+            vec![input],
+            chet_history::Outcome {
+                generation: "chet-generation".into(),
+                turn_id: turn.into(),
+                status: status.into(),
+                text: text.into(),
+                error: "Raw diagnostic".into(),
+            },
+        )
+        .expect("Chet result");
+    id
+}
+
+#[test]
+fn direct_chet_uses_a_durable_enable_boundary_and_exact_viewed_result_ids() {
+    let f = Fixture::new();
+    let history = chet_history::Store::new(f.home.root());
+    chet_result(&history, chet_input(&history), "old", "completed", "Older");
+    assert!(preferences(&f.home).expect("defaults").chet_enabled);
+    initialize_chet_cursor(&f.home).expect("start after existing history");
+    assert_eq!(preferences(&f.home).expect("preferences").revision, 0);
+    let first = chet_result(
+        &history,
+        chet_input(&history),
+        "current",
+        "completed",
+        "Report",
+    );
+    let voice_id = chet_voice_input(&history, &format!("realtime:voice-call:{}", "a".repeat(32)));
+    let duplicate = chet_result(&history, voice_id, "current", "completed", "Report");
+    chet_result(
+        &history,
+        chet_input(&history),
+        "failed",
+        "failed",
+        "Partial",
+    );
+    let group = f.store.load(&f.group).expect("group");
+    let (group_input, _) = history
+        .register_group_input(cccc_contracts::chet::GroupInput {
+            group_id: f.group.clone(),
+            group_generation: crate::connect_groups::generation(&group),
+            event_id: f
+                .event(
+                    "user",
+                    crate::actors::CHET_SERVICE_PRINCIPAL,
+                    "Group input",
+                    None,
+                )
+                .id,
+            sender: cccc_contracts::chet::GroupInputSender::User,
+            reply_to: None,
+        })
+        .expect("non-private input");
+    chet_result(
+        &history,
+        group_input,
+        "internal",
+        "completed",
+        "Internal work",
+    );
+    mark_chet_viewed(&f.home, &[duplicate]).expect("view a distinct result for the same turn");
+    assert!(mark_chet_viewed(&f.home, &[Uuid::new_v4()]).is_err());
+    collect_direct_reports(&f.home).expect("collect");
+    let reopened = HomeLayout::from_path(f.home.root()).expect("reopen");
+    initialize_chet_cursor(&reopened).expect("keep established boundary");
+    collect_direct_reports(&reopened).expect("collect after reopening");
+    let results = snapshot(&reopened).expect("snapshot").results;
+    assert_eq!(results.len(), 1);
+    assert!(matches!(
+        results[0].direct_source,
+        Some(VoiceDirectSource::Chet { result_id, .. }) if result_id == first
+    ));
+    let id = &results[0].id;
+    reserve_output(&reopened, id, "call").expect("reserve");
+    assert_eq!(
+        public_snapshot(&reopened).expect("status")["unconfirmed_count"],
+        1
+    );
+    assert_eq!(
+        prepare_output(&reopened, id, "call").expect("preflight"),
+        None
+    );
+    let view = public_snapshot(&reopened).expect("status");
+    assert_eq!(view["chet_reports"][0]["suppression_reason"], "viewed");
+    assert_eq!(view["suppressed_count"], 1);
+}
+
+#[test]
+fn direct_chet_does_not_repeat_embedded_voice_results() {
+    let f = Fixture::new();
+    let history = chet_history::Store::new(f.home.root());
+    initialize_chet_cursor(&f.home).expect("initialize");
+    let legacy = chet_voice_input(&history, "embedded-provider-delegation");
+    chet_result(&history, legacy, "legacy", "completed", "Already spoken");
+    let mismatched = chet_voice_input(
+        &history,
+        &format!("realtime:different-call:{}", "a".repeat(32)),
+    );
+    chet_result(
+        &history,
+        mismatched,
+        "wrong-call",
+        "completed",
+        "Wrong call",
+    );
+    let mixed_legacy = chet_voice_input(&history, "another-embedded-delegation");
+    chet_result(&history, mixed_legacy, "mixed", "completed", "Mixed report");
+    let mixed_typed = chet_result(
+        &history,
+        chet_input(&history),
+        "mixed",
+        "completed",
+        "Mixed report",
+    );
+    let formal = chet_voice_input(&history, &format!("realtime:voice-call:{}", "b".repeat(32)));
+    let formal = chet_result(&history, formal, "formal", "completed", "Formal report");
+    collect_direct_reports(&f.home).expect("collect");
+    let sources: Vec<_> = snapshot(&f.home)
+        .expect("snapshot")
+        .results
+        .into_iter()
+        .filter_map(|result| match result.direct_source {
+            Some(VoiceDirectSource::Chet { result_id, .. }) => Some(result_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sources, [mixed_typed, formal]);
+}
+
+#[test]
+fn reenabling_chet_retires_queued_reports_and_starts_at_the_current_history_head() {
+    let f = Fixture::new();
+    let history = chet_history::Store::new(f.home.root());
+    initialize_chet_cursor(&f.home).expect("initialize empty history");
+    chet_result(
+        &history,
+        chet_input(&history),
+        "queued",
+        "completed",
+        "Queued",
+    );
+    collect_direct_reports(&f.home).expect("collect");
+    let queued = snapshot(&f.home).expect("snapshot").results.remove(0);
+    let mut preferences = preferences(&f.home).expect("preferences");
+    preferences.chet_enabled = false;
+    save_preferences(&f.home, preferences).expect("disable Chet");
+    chet_result(
+        &history,
+        chet_input(&history),
+        "while-off",
+        "completed",
+        "Off",
+    );
+    assert_eq!(
+        enable_target(&f.home, &VoiceTarget::Chet {}, None).expect("enable Chet"),
+        Some(2)
+    );
+    assert_eq!(
+        enable_target(&f.home, &VoiceTarget::Chet {}, None).expect("already enabled"),
+        None
+    );
+    chet_result(
+        &history,
+        chet_input(&history),
+        "new",
+        "completed",
+        "Fresh report",
+    );
+    collect_direct_reports(&f.home).expect("collect after enabling");
+    let results = snapshot(&f.home).expect("snapshot").results;
+    assert_eq!(results.len(), 2);
+    reserve_output(&f.home, &queued.id, "call").expect("reserve old output");
+    assert_eq!(
+        prepare_output(&f.home, &queued.id, "call").expect("preflight"),
+        None
+    );
+    let latest = &results[1].id;
+    reserve_output(&f.home, latest, "call").expect("reserve");
+    output_not_submitted(&f.home, std::slice::from_ref(latest), "call").expect("positively unsent");
+    reserve_output(&f.home, latest, "next-call").expect("reserve again");
+    let report = prepare_output(&f.home, latest, "next-call")
+        .expect("preflight")
+        .expect("report");
+    assert!(report.contains("Fresh report"));
+    assert!(!report.contains("User-only task text"));
+    assert!(!report.contains("Raw diagnostic"));
+    assert!(!report.contains("Queued"));
+}
+
+#[test]
 fn unrelated_group_input_does_not_create_voice_notification_state() {
     let dir = tempfile::tempdir().expect("temp home");
     let home = HomeLayout::from_path(dir.path()).expect("home");
