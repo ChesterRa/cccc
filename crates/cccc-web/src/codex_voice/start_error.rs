@@ -134,10 +134,17 @@ impl StartDiagnostic {
             }
         } else if let Some(lease) = error.downcast_ref::<LeaseError>() {
             stage = StartStage::Recording;
-            if lease.code == "assistant_voice_recording_busy" {
-                "codex_voice_recording_busy"
-            } else {
-                "codex_voice_recording_failed"
+            match lease.code {
+                "assistant_voice_recording_busy"
+                    if lease
+                        .details
+                        .get("active_lease")
+                        .is_some_and(|active| active["dispatch_target"] == "composer") =>
+                {
+                    "codex_voice_dictation_busy"
+                }
+                "assistant_voice_recording_busy" => "codex_voice_recording_busy",
+                _ => "codex_voice_recording_failed",
             }
         } else {
             match stage {
@@ -213,6 +220,9 @@ impl StartDiagnostic {
             }
             "codex_voice_recording_busy" => {
                 "Another voice session still holds recording access. Stop it or wait briefly, then try again."
+            }
+            "codex_voice_dictation_busy" => {
+                "Dictation is using the microphone. Stop dictation to start a realtime voice call."
             }
             "codex_voice_recording_failed" => {
                 "CCCC could not acquire or keep recording access. Try starting voice again."

@@ -7,6 +7,7 @@ import { voiceTargetParts, type VoiceCallState } from "../../features/codexVoice
 import { classNames } from "../../utils/classNames";
 import { framedTouchIconKey, framedTouchKeyGap } from "../ui/toolbarKey";
 import { StopIcon } from "../Icons";
+import { toolRowNarrow } from "./toolRowWidth";
 
 const CARD_BORDER: Record<VoiceCallState, string> = {
   idle: "border-[var(--color-border-secondary)]",
@@ -91,7 +92,7 @@ export function VoiceDockZone({
 
   if (!engaged && state !== "failed") {
     return (
-      <div className="flex flex-none" data-voice-dock-zone="idle">
+      <div className={classNames("flex flex-none", toolRowNarrow.fill)} data-voice-dock-zone="idle">
         <button
           type="button"
           onClick={onOpenPanel}
@@ -99,11 +100,17 @@ export function VoiceDockZone({
           title={openLabel}
           data-voice-entry
           // Idle, the voice is Chet's peer, not an action attached to it: same type and hover,
-          // no frame. The frame and colours come with a call, when there is state to show.
-          className="flex h-9 flex-none items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-[var(--color-text-primary)] outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]"
+          // no frame, and the same width rule for its name (toolRowWidth.ts). The frame and
+          // colours come with a call, when there is state to show.
+          className={classNames(
+            "flex h-9 flex-none items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-[var(--color-text-primary)] outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]",
+            toolRowNarrow.fill,
+            toolRowNarrow.bigIcon,
+          )}
         >
-          <VoiceCallMark state="idle" size={15} />
-          <span className="whitespace-nowrap">{entryLabel}</span>
+          {/* 18px as in the collapsed sidebar's key; a narrow row draws it at 24px. */}
+          <VoiceCallMark state="idle" size={18} />
+          <span className={classNames("whitespace-nowrap", toolRowNarrow.hide)}>{entryLabel}</span>
         </button>
       </div>
     );

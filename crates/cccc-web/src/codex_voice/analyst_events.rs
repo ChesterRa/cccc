@@ -1,4 +1,5 @@
 use super::*;
+use cccc_daemon::experimental_codex_voice::AnalystCompletionSource;
 
 impl AnalystRuntime {
     pub(super) fn start_monitor(
@@ -129,6 +130,7 @@ impl AnalystRuntime {
                     }
                     AnalystLifecycleEvent::Associated { .. } => runtime.mark_working(),
                     AnalystLifecycleEvent::Completed {
+                        source,
                         turn_id,
                         delegation_ids,
                         status,
@@ -137,20 +139,15 @@ impl AnalystRuntime {
                         ..
                     } => {
                         runtime.mark_completed(&status, &result, &error);
-                        let result = if status == "completed" {
-                            result
-                        } else {
-                            format!(
-                                "The work on this update did not complete ({status}). Check the source messages; do not report it as completed."
+                        if source != AnalystCompletionSource::HostUnconfirmed
+                            && let Err(error) = cccc_core::voice_notifications::processed(
+                                &home,
+                                &delegation_ids,
+                                runtime.analyst.generation(),
+                                &turn_id,
+                                &notification_result_text(&status, &result),
                             )
-                        };
-                        if let Err(error) = cccc_core::voice_notifications::processed(
-                            &home,
-                            &delegation_ids,
-                            runtime.analyst.generation(),
-                            &turn_id,
-                            &result,
-                        ) {
+                        {
                             tracing::warn!(%error, "failed to persist Voice notification result");
                             runtime.mark_failed("actor_result_return_failed");
                         }

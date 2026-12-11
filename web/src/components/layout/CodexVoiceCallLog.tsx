@@ -19,6 +19,7 @@ type LogLine = {
   /** The whole line, for the tooltip. */
   full: string;
   message?: VoiceMessageRef;
+  openChet?: boolean;
   warn: boolean;
 };
 
@@ -97,6 +98,21 @@ function lines(t: TFunction, errorT: TFunction, log: readonly VoiceCallLogEntry[
             warn: false,
           },
         ];
+      case "chet_terminal": {
+        const status = t(`chat:voiceRelay.chetTerminal.${entry.status}`);
+        const text = entry.topic
+          ? t("chat:voiceRelay.chetTerminalTopic", { status, topic: entry.topic })
+          : status;
+        return [
+          {
+            key: `${index}`,
+            text,
+            full: text,
+            openChet: true,
+            warn: entry.status === "failed" || entry.status === "not_started",
+          },
+        ];
+      }
       case "switched":
         return [
           {
@@ -140,12 +156,14 @@ export function CodexVoiceCallLog({
   limit,
   transcript = [],
   onOpenMessage,
+  onOpenChet,
 }: {
   log: readonly VoiceCallLogEntry[];
   /** How many of the latest lines to show. */
   limit: number;
   transcript?: readonly VoiceConversationTurn[];
   onOpenMessage?: (groupId: string, eventId: string) => void;
+  onOpenChet?: () => void;
 }) {
   const { t } = useTranslation(["chat", "modals"]);
   const { t: errorT } = useTranslation("modals");
@@ -170,13 +188,19 @@ export function CodexVoiceCallLog({
             : "truncate text-[var(--color-text-secondary)]",
         );
         const message = line.message;
-        return message && onOpenMessage ? (
+        const open =
+          message && onOpenMessage
+            ? () => onOpenMessage(message.groupId, message.eventId)
+            : line.openChet
+              ? onOpenChet
+              : undefined;
+        return open ? (
           <button
             key={line.key}
             type="button"
             className={classNames(className, "hover:underline")}
-            title={`${line.full}\n${t("chat:voiceRelay.open")}`}
-            onClick={() => onOpenMessage(message.groupId, message.eventId)}
+            title={`${line.full}\n${t(line.openChet ? "chat:voiceRelay.openChet" : "chat:voiceRelay.open")}`}
+            onClick={open}
             data-voice-call-line
           >
             {line.text}

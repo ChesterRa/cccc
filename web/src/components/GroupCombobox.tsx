@@ -197,6 +197,7 @@ export function GroupComboboxList({
   notice,
   listRef,
   className,
+  listClassName,
 }: {
   items: GroupComboboxItem[];
   value: string;
@@ -210,6 +211,8 @@ export function GroupComboboxList({
   notice?: ReactNode;
   listRef?: Ref<HTMLDivElement>;
   className?: string;
+  /** A list embedded in a panel that already scrolls can give up its own scroll area. */
+  listClassName?: string;
 }) {
   const groups = useMemo(() => {
     const result = new Map<string, { heading: string; items: GroupComboboxItem[] }>();
@@ -229,7 +232,7 @@ export function GroupComboboxList({
     >
       {searchable ? <CommandInput placeholder={searchPlaceholder} /> : null}
       {notice}
-      <CommandList ref={listRef} label={ariaLabel}>
+      <CommandList ref={listRef} label={ariaLabel} className={listClassName}>
         <CommandEmpty>{emptyText}</CommandEmpty>
         {groups.map(([key, group]) => (
           <CommandGroup key={key} heading={group.heading || undefined}>

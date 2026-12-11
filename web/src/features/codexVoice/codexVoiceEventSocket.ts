@@ -1,5 +1,6 @@
 import { getCodexVoiceWebSocketUrl, type CodexVoiceCallInfo } from "../../services/api";
 import { eventStreamCloseCode, failure, normalizedErrorCode } from "./codexVoiceProtocol";
+import type { CodexVoiceEndReason } from "./codexVoiceTypes";
 
 const SERVER_READY_TIMEOUT_MS = 10_000;
 const SERVER_HEARTBEAT_INTERVAL_MS = 15_000;
@@ -16,6 +17,7 @@ export class CodexVoiceEventSocket {
     private readonly onMessage: (message: CodexVoiceServerMessage) => void,
     private readonly onFailure: (code: string) => void,
     private readonly isStopping: () => boolean,
+    private readonly onEnded: (reason: CodexVoiceEndReason) => void,
   ) {}
 
   connect(): Promise<void> {
@@ -62,6 +64,15 @@ export class CodexVoiceEventSocket {
       socket.onclose = (event) => {
         window.clearTimeout(timeout);
         this.clearHeartbeat();
+        if (
+          !this.isStopping() &&
+          event.code === 1000 &&
+          (event.reason === "call_stopped" || event.reason === "server_shutdown")
+        ) {
+          this.onEnded(event.reason);
+          if (!ready) reject(failure("event_stream_setup_closed"));
+          return;
+        }
         if (!this.isStopping()) {
           console.warn("Codex Voice control connection ended", {
             generation: this.call.generation,

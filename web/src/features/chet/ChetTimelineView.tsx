@@ -282,7 +282,15 @@ function VoiceDelegationNote({ item }: { item: ChetRequestItem }) {
   );
 }
 
-function StateLine({ item, actions }: { item: ChetRequestItem; actions: ChetRequestActions }) {
+function StateLine({
+  item,
+  actions,
+  resultIds,
+}: {
+  item: ChetRequestItem;
+  actions: ChetRequestActions;
+  resultIds?: string;
+}) {
   const { t } = useTranslation("modals");
   const state = item.state;
   const dot = STATE_DOT[state];
@@ -307,7 +315,11 @@ function StateLine({ item, actions }: { item: ChetRequestItem; actions: ChetRequ
           : t(`chet.state.${state}`);
   return (
     <div className="space-y-1">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-text-muted)]">
+      <div
+        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-text-muted)]"
+        data-chet-viewable={resultIds ? "true" : undefined}
+        data-chet-result-ids={resultIds}
+      >
         <span
           aria-hidden="true"
           data-status-dot={dot}
@@ -397,6 +409,10 @@ function RequestEntry({
   const folded = item.source === "voice" && answered;
   // A shown answer already says the request finished.
   const showState = item.state !== "completed" || !answered;
+  const stateResultIds =
+    item.source === "voice" && !answered && !item.outcomeShownLater
+      ? item.shownResultIds?.join(" ") || item.resultId
+      : undefined;
   return (
     <article className="space-y-2" data-chet-request={item.source} data-chet-state={item.state}>
       {item.sourceMissing ? (
@@ -472,7 +488,7 @@ function RequestEntry({
           ) : null}
         </ChetBlock>
       ) : null}
-      {showState ? <StateLine item={item} actions={actions} /> : null}
+      {showState ? <StateLine item={item} actions={actions} resultIds={stateResultIds} /> : null}
       {item.source === "group" ? <GroupReplyLine item={item} onOpen={onOpenGroupMessage} /> : null}
     </article>
   );

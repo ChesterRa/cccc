@@ -1,4 +1,4 @@
-use axum::extract::ws::{Message, WebSocket};
+use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use cccc_contracts::codex_voice::VoiceProvider;
 use cccc_core::chet_history::{Transcript, TranscriptRole};
 use cccc_daemon::experimental_codex_voice::{
@@ -305,10 +305,11 @@ pub(super) async fn serve(
             } => {
                 match event {
                     Ok(event) => {
-                        if !principal.current_admin(&state.home).unwrap_or(false) || !session.info().connected {
+                        if !principal.current_admin(&state.home).unwrap_or(false) {
                             end_reason = "authorization_lost";
                             break;
                         }
+                        if !session.info().connected { end_reason = "call_stopped"; break; }
                         let mut conn = Connection { socket: &mut socket, state: &state, session: &session, relay: &mut relay, principal: &principal };
                         if let Err(reason) = realtime.as_mut().expect("formal reply observer").observe_reply(&mut conn, event).await {
                             end_reason = reason;
@@ -365,6 +366,7 @@ pub(super) async fn serve(
             }
             _ = shutdown.recv() => { end_reason = "server_shutdown"; break; },
             error = lease_heartbeat.failed() => {
+                if !session.info().connected { end_reason = "call_stopped"; break; }
                 end_reason = "recording_lease_lost";
                 tracing::warn!(%error, "Codex Voice recording lease heartbeat failed");
                 let _ = send_error(&mut socket, "recording_lease_lost", "The Codex Voice recording lease was lost.").await;
@@ -664,10 +666,12 @@ pub(super) async fn serve(
                     // The warm monitor also records them after a call stops; insertion is idempotent.
                     let has_sources = delegation_ids.iter().any(|id| id.starts_with("voice-result:"));
                     if has_sources {
-                        let text = if status == "completed" { result.clone() } else {
-                            format!("The work on this update did not complete ({status}). Check the source messages; do not report it as completed.")
-                        };
-                        if let Err(error) = cccc_core::voice_notifications::processed(&state.home, &delegation_ids, analyst.expect("assistant lifecycle").generation(), &turn_id, &text) {
+                        if source != AnalystCompletionSource::HostUnconfirmed
+                            && let Err(error) = cccc_core::voice_notifications::processed(
+                                &state.home, &delegation_ids, analyst.expect("assistant lifecycle").generation(), &turn_id,
+                                &crate::codex_voice::notification_result_text(&status, &result),
+                            )
+                        {
                             tracing::warn!(%error, "failed to persist source-bearing Voice result");
                             let _ = send_error(&mut socket, "actor_result_return_failed", "The message result could not be retained. Check its source messages.").await;
                         }
@@ -755,6 +759,24 @@ pub(super) async fn serve(
         // The active native writer observes this cancellation even while
         // blocked on the terminal. Settle its admission before releasing the lease.
         drop(binding.admission.lock().await);
+    }
+    // The shutdown subscriber may retire the call before the socket loop
+    // receives the same broadcast.
+    if end_reason == "call_stopped"
+        && matches!(
+            shutdown.try_recv(),
+            Ok(()) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
+        )
+    {
+        end_reason = "server_shutdown";
+    }
+    if matches!(end_reason, "call_stopped" | "server_shutdown") {
+        // A slow or disconnected browser must not hold Web shutdown or lease cleanup.
+        let frame = Message::Close(Some(CloseFrame {
+            code: close_code::NORMAL,
+            reason: end_reason.into(),
+        }));
+        let _ = tokio::time::timeout(Duration::from_millis(250), socket.send(frame)).await;
     }
     drop(realtime);
     drop(relay);

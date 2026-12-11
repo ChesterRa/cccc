@@ -351,6 +351,7 @@ impl AnalystLifecycle {
             && matches!(
                 origin,
                 AnalystTurnOrigin::Voice
+                    | AnalystTurnOrigin::RealtimeVoice
                     | AnalystTurnOrigin::Terminal
                     | AnalystTurnOrigin::ChetText
             ) {

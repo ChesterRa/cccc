@@ -22,6 +22,9 @@ export type VoiceSendRecipient = {
   reason?: string;
 };
 
+const CHET_TERMINAL_STATUSES = ["failed", "cancelled", "not_started", "completed_empty"] as const;
+type ChetTerminalStatus = (typeof CHET_TERMINAL_STATUSES)[number];
+
 export type VoiceCallLogEntry =
   | {
       kind: "outcome";
@@ -31,6 +34,7 @@ export type VoiceCallLogEntry =
       revision?: number;
     }
   | { kind: "reply"; source: VoiceTargetView; topic: string; message?: VoiceMessageRef }
+  | { kind: "chet_terminal"; status: ChetTerminalStatus; topic: string }
   | { kind: "switched"; target: VoiceTargetView }
   | { kind: "switch_failed"; target: VoiceTargetView; reason: string }
   /** The user was speaking when a switch was confirmed; whatever they said may not be handed off. */
@@ -122,6 +126,12 @@ export function parseVoiceReply(
   // A source that is neither Chet nor a complete member is not shown as Chet's reply.
   const target = parseTargetView(message.source);
   if (!id || !target) return null;
+  if (message.chet_status !== undefined) {
+    const status = CHET_TERMINAL_STATUSES.find((state) => state === message.chet_status);
+    return target.kind === "chet" && status
+      ? { id, entry: { kind: "chet_terminal", status, topic: text(message.topic) } }
+      : null;
+  }
   const ref = record(message.message);
   const link = ref ? messageRef(ref.group_id, ref.event_id) : undefined;
   return {

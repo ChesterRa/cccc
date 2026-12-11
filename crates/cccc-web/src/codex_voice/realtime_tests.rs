@@ -185,6 +185,97 @@ fn final_turn(id: &str, start_ms: u64, end_ms: u64, transcript: &str) -> Value {
 }
 
 #[tokio::test]
+async fn another_page_stopping_the_call_sends_a_normal_close_reason() {
+    let fixture = Fixture::start(chet()).await;
+    let mut socket = fixture.connect(&fixture.owner).await.expect("owner socket");
+    next_event(&mut socket, "ready").await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("HTTP client");
+    let stopped: Value = client
+        .delete(format!(
+            "http://{}/api/v1/codex_voice/calls/{}",
+            fixture.address, fixture.generation,
+        ))
+        .bearer_auth(&fixture.other_admin)
+        .send()
+        .await
+        .expect("stop from the other page")
+        .error_for_status()
+        .expect("stop success")
+        .json()
+        .await
+        .expect("stop response");
+    assert_eq!(stopped["result"]["stopped"], true);
+    let close = tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(Ok(message)) = socket.next().await {
+            if let Message::Close(Some(frame)) = message {
+                return frame;
+            }
+        }
+        panic!("call socket did not report its normal close");
+    })
+    .await
+    .expect("call close timeout");
+    assert_eq!(
+        close.code,
+        tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Normal
+    );
+    assert_eq!(close.reason.as_str(), "call_stopped");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn formal_chet_start_rejection_records_its_own_start_problem() {
+    use super::acp_regression_tests::{cold_fixture_with_source, isolated_child};
+
+    if isolated_child(
+        "codex_voice::realtime_tests::formal_chet_start_rejection_records_its_own_start_problem",
+    ) {
+        return;
+    }
+    let (directory, home, _, _, _) = cold_fixture_with_source("#!/bin/sh\nexit 1\n");
+    std::fs::remove_file(directory.path().join("devin")).expect("remove fixture Runtime");
+    let fixture = Fixture::start_in(directory, home, chet()).await;
+    let mut socket = fixture.connect(&fixture.owner).await.expect("owner socket");
+    next_event(&mut socket, "ready").await;
+    send(&mut socket, json!({"type":"media_ready"})).await;
+    next_event(&mut socket, "preferences_changed").await;
+
+    send(&mut socket, provider_action("request", Some("turn"))).await;
+    send(
+        &mut socket,
+        final_turn("turn", 9200, 11600, "Check the report."),
+    )
+    .await;
+    let refused = next_event(&mut socket, "relay_outcome").await;
+    assert_eq!(refused["recipients"][0]["state"], "rejected");
+    assert_eq!(refused["reason"], "codex_voice_analyst_start_failed");
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("HTTP client");
+    let status: Value = client
+        .get(format!("http://{}/api/v1/chet/status", fixture.address))
+        .bearer_auth(&fixture.owner)
+        .send()
+        .await
+        .expect("Chet status")
+        .error_for_status()
+        .expect("Chet status success")
+        .json()
+        .await
+        .expect("Chet status response");
+    assert_eq!(
+        status["result"]["start_problem"],
+        json!({"code":"start_failed"})
+    );
+    send(&mut socket, json!({"type":"stop"})).await;
+}
+
+#[tokio::test]
 async fn formal_socket_owner_enables_notifications_only_after_media_and_refuses_unbound_input() {
     let fixture = Fixture::start(chet()).await;
     let groups = cccc_core::GroupStore::new(fixture.home.clone()).expect("Group store");
@@ -648,6 +739,267 @@ async fn formal_chet_relays_the_verified_turn_and_only_private_context() {
     assert_eq!(excerpt["messages"][0]["text"], private);
     assert_eq!(prompts[1], with_source_note(second));
     send(&mut socket, json!({"type":"stop"})).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn formal_chet_closes_accepted_work_in_history_log_and_output() {
+    use super::acp_regression_tests::{cold_fixture_with_source, isolated_child};
+    use cccc_core::chet_history::{Record, Store};
+    use std::collections::BTreeSet;
+
+    if isolated_child(
+        "codex_voice::realtime_tests::formal_chet_closes_accepted_work_in_history_log_and_output",
+    ) {
+        return;
+    }
+    let source = include_str!("../../../cccc-daemon/src/ops/codex_voice_analyst/tests/native_acp_fixture.py")
+        .replacen(
+            "        if \"DISCONNECT_BEFORE_RECEIPT\" in text:",
+            concat!(
+                "        emit({\"method\": \"session/update\", \"params\": {\"sessionId\": session_id, ",
+                "\"update\": {\"sessionUpdate\": \"user_message_chunk\", \"content\": {\"type\": \"text\", \"text\": text}}}})\n",
+                "        if \"DISCONNECT_BEFORE_RECEIPT\" in text:",
+            ),
+            1,
+        )
+        .replacen("update(\"live:\" + text)", "update(\" \" if \"EMPTY_RESULT\" in text else \"live:\" + text)", 1)
+        .replacen(
+            "            if \"HOLD\" not in text:\n                finish()",
+            concat!(
+                "            if \"NO_STOP_REASON\" in text:\n",
+                "                emit({\"id\": active, \"result\": {}})\n",
+                "                active = None\n",
+                "            elif \"HOLD\" not in text:\n                finish()",
+            ),
+            1,
+        );
+    let (directory, home, _, _, _) = cold_fixture_with_source(&source);
+    let fixture = Fixture::start_in(directory, home, chet()).await;
+    let (_client, daemon) = fixture.start_daemon().await;
+    let mut socket = fixture.connect(&fixture.owner).await.expect("owner");
+    next_event(&mut socket, "ready").await;
+    send(&mut socket, json!({"type":"media_ready"})).await;
+    next_event(&mut socket, "preferences_changed").await;
+    let history = Store::new(fixture.home.root());
+
+    for (i, (request, state, expected)) in [
+        (
+            "FAIL_AFTER_RECEIPT",
+            "failed",
+            "This request did not complete. Check the request in Chet for details.",
+        ),
+        (
+            "EMPTY_RESULT",
+            "completed_empty",
+            "This request completed without a result to read out.",
+        ),
+        ("HOLD running", "cancelled", "This request was cancelled."),
+        (
+            "Cancel me while queued",
+            "not_started",
+            "This request did not start. Check the request in Chet for details.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let turn = format!("user-{i}");
+        send(
+            &mut socket,
+            provider_action(&format!("task-{i}"), Some(&turn)),
+        )
+        .await;
+        let start = 5000 + i as u64 * 5000;
+        send(&mut socket, final_turn(&turn, start, start + 2400, request)).await;
+        let accepted = next_event(&mut socket, "relay_outcome").await;
+        assert_eq!(accepted["recipients"][0]["state"], "accepted");
+        assert_eq!(accepted["recipients"][0]["asked"], request);
+        if i == 2 {
+            // Keep a real admitted turn open so the next accepted task waits in the host queue.
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let facts = history
+                        .after(0, 100)
+                        .expect("history after admission")
+                        .records;
+                    let input = facts.iter().find_map(|record| match record {
+                        Record::VoiceDelegation { id, delegation, .. }
+                            if delegation.text == request =>
+                        {
+                            Some(*id)
+                        }
+                        _ => None,
+                    });
+                    if input.is_some_and(|id| {
+                        facts.iter().any(|record| {
+                            matches!(record,
+                        Record::Receipt { input_id, .. } if *input_id == id)
+                        })
+                    }) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("running voice request has a receipt");
+            continue;
+        }
+        let expected = if i == 3 {
+            send(&mut socket, json!({"type":"cancel_current"})).await;
+            vec![
+                (state, expected),
+                ("cancelled", "This request was cancelled."),
+            ]
+        } else {
+            vec![(state, expected)]
+        };
+        let (mut statuses, mut bodies) = (BTreeSet::new(), BTreeSet::new());
+        tokio::time::timeout(Duration::from_secs(12), async {
+            while statuses.len() < expected.len() || bodies.len() < expected.len() {
+                let frame = socket.next().await.expect("open socket").expect("frame");
+                let Message::Text(payload) = frame else {
+                    continue;
+                };
+                let event: Value = serde_json::from_str(&payload).expect("server event");
+                if event["type"] == "reply_received" {
+                    let status = event["chet_status"]
+                        .as_str()
+                        .expect("confirmed terminal status");
+                    assert_eq!(event["source"]["kind"], "chet");
+                    let id: uuid::Uuid =
+                        serde_json::from_value(event["reply_id"].clone()).expect("history ID");
+                    let facts = history.after(0, 100).expect("history before log").records;
+                    assert!(facts.iter().any(|record| match record {
+                        Record::Result {
+                            id: fact, outcome, ..
+                        } if *fact == id => {
+                            if status == "completed_empty" {
+                                outcome.status == "completed" && outcome.text.trim().is_empty()
+                            } else {
+                                outcome.status == status
+                            }
+                        }
+                        Record::NotStarted { id: fact, .. } if *fact == id =>
+                            status == "not_started",
+                        _ => false,
+                    }));
+                    assert!(statuses.insert(status.to_owned()), "duplicate terminal log");
+                } else if let Some(id) = event["result_id"]
+                    .as_str()
+                    .filter(|_| event["type"] == "provider_command")
+                {
+                    assert_eq!(event["wait_for_idle"], true);
+                    let response = reqwest::Client::new()
+                        .post(format!(
+                            "http://{}/api/v1/codex_voice/calls/{}/notification-output",
+                            fixture.address, fixture.generation
+                        ))
+                        .bearer_auth(&fixture.owner)
+                        .json(&json!({"result_id":id}))
+                        .send()
+                        .await
+                        .expect("preflight")
+                        .error_for_status()
+                        .expect("prepared")
+                        .json::<Value>()
+                        .await
+                        .expect("provider command");
+                    let body = response["result"]["message"]["content"][0]["text"]
+                        .as_str()
+                        .expect("report");
+                    assert!(body.contains("first say in the user's language that it is from Chet"));
+                    let (_, payload) = body.split_once('\n').expect("report payload");
+                    let payload: Value = serde_json::from_str(payload).expect("structured report");
+                    let text = payload["messages"][0]["text"].as_str().expect("fixed text");
+                    assert!(bodies.insert(text.to_owned()), "duplicate terminal report");
+                    send(
+                        &mut socket,
+                        json!({"type":"notification_output_submitted","result_id":id}),
+                    )
+                    .await;
+                }
+            }
+        })
+        .await
+        .expect("all Chet outcomes reach the call and the provider preflight");
+        assert_eq!(
+            statuses,
+            expected
+                .iter()
+                .map(|(status, _)| (*status).to_owned())
+                .collect()
+        );
+        assert_eq!(
+            bodies,
+            expected
+                .iter()
+                .map(|(_, text)| (*text).to_owned())
+                .collect()
+        );
+    }
+
+    for (id, start, request) in [
+        ("missing-end", 26000, "NO_STOP_REASON"),
+        ("after-missing", 31000, "Run the next check"),
+    ] {
+        send(&mut socket, provider_action(id, Some(id))).await;
+        send(&mut socket, final_turn(id, start, start + 2400, request)).await;
+        let accepted = next_event(&mut socket, "relay_outcome").await;
+        assert_eq!(accepted["recipients"][0]["state"], "accepted");
+    }
+    // A later request completed through the same writer. Any earlier terminal
+    // fact would now be visible, and both reports have crossed the scan boundary.
+    let reply = next_event(&mut socket, "reply_received").await;
+    assert_eq!(reply["topic"], "Run the next check");
+    assert!(reply["chet_status"].is_null());
+    let facts = history
+        .after(0, 100)
+        .expect("history after next request")
+        .records;
+    let input = facts
+        .iter()
+        .find_map(|record| match record {
+            Record::VoiceDelegation { id, delegation, .. }
+                if delegation.text == "NO_STOP_REASON" =>
+            {
+                Some(*id)
+            }
+            _ => None,
+        })
+        .expect("unknown request recorded");
+    assert!(facts.iter().any(|record| matches!(record,
+        Record::Receipt { input_id, .. } if *input_id == input)));
+    assert!(!facts.iter().any(|record| match record {
+        Record::Result { input_ids, .. } => input_ids.contains(&input),
+        Record::NotStarted { input_id, .. } => *input_id == input,
+        _ => false,
+    }));
+    assert_eq!(
+        voice_notifications::snapshot(&fixture.home)
+            .expect("reports")
+            .results
+            .len(),
+        5
+    );
+    let request_log = cccc_core::codex_voice_settings::workdir(&fixture.home)
+        .expect("fixture workdir")
+        .join("fixture_requests.jsonl");
+    let prompt_count = std::fs::read_to_string(request_log)
+        .expect("Runtime prompt log")
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|message| {
+            message["method"] == "session/prompt"
+                && message["params"]["prompt"][0]["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("NO_STOP_REASON"))
+        })
+        .count();
+    assert_eq!(prompt_count, 1, "unconfirmed request is not replayed");
+    send(&mut socket, json!({"type":"stop"})).await;
+    daemon.abort();
 }
 
 #[tokio::test]

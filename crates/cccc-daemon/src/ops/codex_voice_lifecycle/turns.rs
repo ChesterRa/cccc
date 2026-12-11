@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 const MANAGED_CANCEL_SETTLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl AnalystLifecycle {
+    #[cfg(test)]
     pub(crate) async fn admit_voice(
         &self,
         delegation_id: &str,
@@ -133,7 +134,7 @@ impl AnalystLifecycle {
         self.enqueue_until(id, text, AnalystTurnOrigin::Group, state, Some(deadline))
     }
 
-    pub(super) async fn admit_input(
+    pub(crate) async fn admit_input(
         &self,
         delegation_id: &str,
         text: &str,
@@ -148,10 +149,10 @@ impl AnalystLifecycle {
         if state.invalidated {
             bail!("Voice Analyst lifecycle is no longer trustworthy");
         }
-        let bound_opencode_input = self.session.runtime() == cccc_contracts::ActorRuntime::Opencode
-            && origin != AnalystTurnOrigin::Voice;
+        let bound_opencode_input =
+            self.session.runtime() == cccc_contracts::ActorRuntime::Opencode && !origin.is_voice();
         if self.session.runtime() == cccc_contracts::ActorRuntime::Opencode
-            && origin == AnalystTurnOrigin::Voice
+            && origin.is_voice()
             && state
                 .queue
                 .iter()

@@ -96,6 +96,8 @@ export function VoiceTargetList({ value, onChange, isDark }: PickerProps) {
       ariaLabel={t("voiceTarget.pick")}
       wrapOptionLabels
       notice={notice}
+      // The call panel's body is the one scroll area; a second one inside it gave two scrollbars.
+      listClassName="max-h-none overflow-visible"
     />
   );
 }

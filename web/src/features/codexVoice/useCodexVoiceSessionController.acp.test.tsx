@@ -34,6 +34,7 @@ vi.mock("./codexVoiceMedia", () => ({
   applyOutputDevice: async () => {},
   captureMicrophone: fixture.capture,
   createClientSessionId: () => "isolated-client",
+  microphoneNeedsSecureContext: () => false,
   waitForIceGathering: async () => {},
   waitForDataChannelOpen: async () => {},
 }));

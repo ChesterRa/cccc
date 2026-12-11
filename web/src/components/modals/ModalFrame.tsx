@@ -1,7 +1,16 @@
-import type { ReactNode, Ref } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import { CloseIcon } from "../Icons";
 import { useScrimEntry } from "../ui/useScrimEntry";
 import { getModalOverlayStyle } from "./modalOverlayStyle";
+
+export type ModalAnchor = {
+  left: number;
+  bottom: number;
+  maxWidth: number;
+  maxHeight: number;
+  /** A part of the page that stays live under the clear scrim, such as the entries beside it. */
+  passThrough?: { left: number; top: number; right: number; bottom: number };
+};
 
 interface ModalFrameProps {
   isOpen?: boolean;
@@ -23,6 +32,12 @@ interface ModalFrameProps {
   floatingCloseClassName?: string;
   floatingCloseButtonClassName?: string;
   modalRef?: Ref<HTMLDivElement>;
+  /**
+   * Desktop panels that open from an entry at the sidebar's foot: placed above it at its left
+   * edge, as the voice panel opens, without dimming the page. A click outside still closes it.
+   * CSS pixels within this frame's overlay box, which follows the visible viewport.
+   */
+  anchor?: ModalAnchor | null;
   children: ReactNode;
 }
 
@@ -45,11 +60,32 @@ export function ModalFrame({
   floatingCloseClassName = "",
   floatingCloseButtonClassName = "",
   modalRef,
+  anchor = null,
   children,
 }: ModalFrameProps) {
   const hasHeaderContent = Boolean(title) || Boolean(headerActions);
-  // An inline frame (a tiled terminal) hides its scrim, so it does not count as one.
-  const scrimRef = useScrimEntry<HTMLDivElement>(isOpen && !inline);
+  const anchored = Boolean(anchor) && !inline;
+  // Inline, because glass-modal sets its position outside the utility layer.
+  const anchorStyle: CSSProperties | undefined = anchor
+    ? {
+        position: "absolute",
+        left: anchor.left,
+        bottom: anchor.bottom,
+        maxWidth: anchor.maxWidth,
+        maxHeight: anchor.maxHeight,
+      }
+    : undefined;
+  // The clear scrim leaves the pass-through area to the page below: a hole cut by clip-path takes
+  // no pointer events, once the frame around it takes none either.
+  const hole = anchored ? anchor?.passThrough : undefined;
+  const scrimStyle: CSSProperties | undefined = hole
+    ? {
+        clipPath: `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${hole.left}px ${hole.top}px, ${hole.right}px ${hole.top}px, ${hole.right}px ${hole.bottom}px, ${hole.left}px ${hole.bottom}px, ${hole.left}px ${hole.top}px)`,
+      }
+    : undefined;
+  // An inline frame (a tiled terminal) hides its scrim, and an anchored panel's is clear, so
+  // neither counts as one.
+  const scrimRef = useScrimEntry<HTMLDivElement>(isOpen && !inline && !anchored);
 
   const closeButtonElement = (
     <button
@@ -69,7 +105,7 @@ export function ModalFrame({
       className={
         inline
           ? `relative flex h-full min-h-0 min-w-0 flex-col ${isOpen ? "" : "hidden"}`
-          : `fixed inset-0 z-50 flex items-stretch justify-center p-0 sm:items-center sm:p-4 ${
+          : `fixed inset-0 z-50 ${anchored ? "pointer-events-none" : "flex items-stretch justify-center p-0 sm:items-center sm:p-4"} ${
               // A window opens and closes at once: focus can enter it on the frame it
               // opens, and nothing stays on screen that no longer takes clicks. Only its
               // scrim fades in (useScrimEntry).
@@ -82,7 +118,8 @@ export function ModalFrame({
     >
       <div
         ref={scrimRef}
-        className={`${inline ? "hidden" : ""} absolute inset-0 glass-overlay ${isOpen ? "opacity-100" : "opacity-0"}`}
+        className={`${inline ? "hidden" : ""} absolute inset-0 ${anchored ? (isOpen ? "pointer-events-auto" : "") : "glass-overlay"} ${isOpen ? "opacity-100" : "opacity-0"}`}
+        style={scrimStyle}
         onPointerDown={isOpen && !closeDisabled ? onClose : undefined}
         aria-hidden="true"
       />
@@ -93,8 +130,10 @@ export function ModalFrame({
             ? "relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
             : `relative flex flex-col rounded-none border shadow-2xl ${surface === "solid" ? "sm:rounded-2xl overflow-hidden border-[var(--glass-border-subtle)] bg-[var(--color-bg-primary)]" : "sm:rounded-[28px] glass-modal"} ${panelClassName} ${
                 isOpen ? "opacity-100" : "pointer-events-none opacity-0"
-              }`
+              } ${anchored && isOpen ? "pointer-events-auto" : ""}`
         }
+        style={anchored ? anchorStyle : undefined}
+        data-modal-anchored={anchored ? "" : undefined}
         ref={modalRef}
         role={inline ? undefined : "dialog"}
         aria-modal={!inline && isOpen ? "true" : undefined}

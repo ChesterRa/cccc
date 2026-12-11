@@ -23,6 +23,7 @@ vi.mock("./codexVoiceMedia", () => ({
   captureMicrophone: fixture.capture,
   applyOutputDevice: fixture.output,
   createClientSessionId: () => "grok-client",
+  microphoneNeedsSecureContext: () => false,
 }));
 vi.mock("./codexVoiceEventSocket", () => ({
   CodexVoiceEventSocket: class {

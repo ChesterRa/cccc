@@ -1338,6 +1338,8 @@
     "talkTo": "話す相手",
     "switchTo": "切り替え先",
     "keepsGoing": "このパネルを閉じても通話は続きます。",
+    "lastCall": "前回の通話",
+    "rosterNote": "起動中の Group で音声の依頼を受けられるメンバーだけを表示しています。",
     "transcriptLocal": "Chet の履歴に入らなかった発言は、このページにだけ残ります。",
     "transcriptUnconfirmed": "一部の発言が Chet の履歴に入ったかは、まだ確認できていません。",
     "inCall": "リアルタイム通話中"
@@ -1371,6 +1373,14 @@
     "acceptedName": "{{name}} に渡しました",
     "replied": "{{name}} が返信しました：{{topic}}",
     "repliedName": "{{name}} が返信しました",
+    "chetTerminal": {
+      "failed": "Chet は依頼を完了できませんでした",
+      "cancelled": "Chet への依頼はキャンセルされました",
+      "not_started": "Chet は依頼に着手しませんでした",
+      "completed_empty": "Chet は完了しました。読み上げる結果はありません"
+    },
+    "openChet": "Chet の履歴を開く",
+    "chetTerminalTopic": "{{status}}：{{topic}}",
     "rejectedReason": "{{name}} には送っていません：{{reason}}",
     "notSentReason": "これは送られていません：{{reason}}"
   }

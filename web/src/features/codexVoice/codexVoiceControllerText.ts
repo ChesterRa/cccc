@@ -1,6 +1,7 @@
 import type { CodexVoiceReadiness } from "../../services/api";
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
+import { microphoneNeedsSecureContext } from "./codexVoiceMedia";
 import { formatCodexVoiceName } from "./codexVoicePreferences";
 
 /** Active-call metadata takes precedence over the next-call selection. */
@@ -72,6 +73,8 @@ export function codexVoiceCallReadinessProblem(
   t: (key: string, options?: Record<string, unknown>) => string,
   readiness: CodexVoiceReadiness | null,
 ): string {
+  if (microphoneNeedsSecureContext())
+    return codexVoiceErrorText(t, "microphone_secure_context_required");
   if (!readiness) return "";
   // The host cannot use this provider at all: say why before any login hint.
   if (readiness.realtime_unavailable_reason)
@@ -92,7 +95,9 @@ export function codexVoiceErrorText(
   const normalized = String(code || "unknown")
     .trim()
     .toLowerCase();
-  if (isAcpAuthenticationCode(normalized)) return t(`common:daemonErrors.${normalized}`);
+  if (isAcpAuthenticationCode(normalized) || normalized === "runtime_retired")
+    return t(`common:daemonErrors.${normalized}`);
+  if (normalized === "hermes_setup_required") return t("chet.startHermesSetup");
   if (normalized === "provider_error" && providerCode) {
     return t("codexVoiceErrors.provider_error_with_code", { code: providerCode });
   }

@@ -75,6 +75,22 @@ fn analyst_timeout_credentials_and_recording_conflicts_stay_distinct() {
 }
 
 #[test]
+fn recording_conflict_names_dictation_without_exposing_the_lease() {
+    let error = Error::new(LeaseError {
+        code: "assistant_voice_recording_busy",
+        message: "private-owner".into(),
+        details: serde_json::from_value(json!({
+            "active_lease": {"dispatch_target":"composer", "owner_id":"private-owner"}
+        }))
+        .expect("recording lease details"),
+    });
+    assert_eq!(
+        StartDiagnostic::from_error(&error, 20).details(),
+        json!({"code":"codex_voice_dictation_busy", "stage":"recording", "elapsed_ms":20})
+    );
+}
+
+#[test]
 fn grok_prerequisites_keep_safe_actionable_categories() {
     for (error, code) in [
         (RealtimeCallError::GrokRuntime, "grok_voice_runtime_missing"),

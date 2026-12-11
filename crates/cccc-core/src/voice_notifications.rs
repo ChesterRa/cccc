@@ -643,20 +643,24 @@ pub fn mark_chet_viewed(home: &HomeLayout, ids: &[Uuid]) -> io::Result<()> {
             let page = history
                 .page(before, CHET_PAGE_SIZE)
                 .map_err(io::Error::other)?;
-            for record in page.records {
-                let chet_history::Record::Result { id, outcome, .. } = record else {
-                    continue;
+            for record in &page.records {
+                let id = match record {
+                    chet_history::Record::Result { id, .. }
+                    | chet_history::Record::NotStarted { id, .. } => id,
+                    _ => continue,
                 };
-                if !unseen_ids.remove(&id) || !user_chet_outcome(&outcome) {
+                if !unseen_ids.remove(id) {
                     continue;
                 }
-                let id = chet_report_id(&outcome);
-                let worth_retaining = match state.results.get(&id) {
+                let Some(report) = chet_history_report(record) else {
+                    continue;
+                };
+                let worth_retaining = match state.results.get(&report.key) {
                     Some(result) => !result.output_submitted && !result.output_suppressed,
                     None => page.head > cursor,
                 };
-                if worth_retaining && !state.chet_viewed.contains_key(&id) {
-                    state.chet_viewed.insert(id, page.head);
+                if worth_retaining && !state.chet_viewed.contains_key(&report.key) {
+                    state.chet_viewed.insert(report.key, page.head);
                     changed = true;
                 }
             }
@@ -681,13 +685,77 @@ fn chet_report_id(outcome: &chet_history::Outcome) -> String {
     format!("chet-report:{:x}", key.finalize())
 }
 
-fn user_chet_outcome(outcome: &chet_history::Outcome) -> bool {
-    outcome.status == "completed" && !outcome.text.trim().is_empty()
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChetTerminalStatus {
+    Failed,
+    Cancelled,
+    NotStarted,
+    CompletedEmpty,
 }
 
-fn is_direct_chet_input(record: &chet_history::Record) -> bool {
+pub struct ChetHistoryReport<'a> {
+    pub id: Uuid,
+    pub key: String,
+    pub input_ids: &'a [Uuid],
+    pub terminal: Option<ChetTerminalStatus>,
+    text: &'a str,
+}
+
+/// Read a confirmed history fact without forwarding Runtime diagnostics or partial results.
+pub fn chet_history_report(record: &chet_history::Record) -> Option<ChetHistoryReport<'_>> {
+    use ChetTerminalStatus::{Cancelled, CompletedEmpty, Failed, NotStarted};
+    let (id, key, input_ids, terminal, text) = match record {
+        chet_history::Record::Result {
+            id,
+            input_ids,
+            outcome,
+            ..
+        } => {
+            let (terminal, text) = match outcome.status.as_str() {
+                "completed" if !outcome.text.trim().is_empty() => (None, outcome.text.as_str()),
+                "completed" | "result_too_large" => (
+                    Some(CompletedEmpty),
+                    "This request completed without a result to read out.",
+                ),
+                "failed" => (
+                    Some(Failed),
+                    "This request did not complete. Check the request in Chet for details.",
+                ),
+                "cancelled" | "canceled" | "interrupted" => {
+                    (Some(Cancelled), "This request was cancelled.")
+                }
+                _ => return None,
+            };
+            (
+                *id,
+                chet_report_id(outcome),
+                input_ids.as_slice(),
+                terminal,
+                text,
+            )
+        }
+        chet_history::Record::NotStarted { id, input_id, .. } => (
+            *id,
+            format!("chet-not-started:{id}"),
+            std::slice::from_ref(input_id),
+            Some(NotStarted),
+            "This request did not start. Check the request in Chet for details.",
+        ),
+        _ => return None,
+    };
+    Some(ChetHistoryReport {
+        id,
+        key,
+        input_ids,
+        terminal,
+        text,
+    })
+}
+
+fn is_direct_chet_input(record: &chet_history::Record, call_generation: Option<&str>) -> bool {
     match record {
-        chet_history::Record::Input { .. } => true,
+        chet_history::Record::Input { .. } => call_generation.is_none(),
         // Embedded Voice already returns its delegated results on its own channel.
         chet_history::Record::VoiceDelegation { delegation, .. } => delegation
             .delegation_id
@@ -695,6 +763,7 @@ fn is_direct_chet_input(record: &chet_history::Record) -> bool {
             .and_then(|id| id.rsplit_once(':'))
             .is_some_and(|(call, digest)| {
                 call == delegation.call_id
+                    && call_generation.is_none_or(|expected| expected == call)
                     && digest.len() == 32
                     && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
             }),
@@ -702,10 +771,30 @@ fn is_direct_chet_input(record: &chet_history::Record) -> bool {
     }
 }
 
+fn has_direct_chet_input(
+    history: &chet_history::Store,
+    report: &ChetHistoryReport<'_>,
+    call_generation: &str,
+) -> io::Result<bool> {
+    let expected_call = report.terminal.map(|_| call_generation);
+    for input_id in report.input_ids {
+        let records = history.find_input(*input_id).map_err(io::Error::other)?;
+        if records
+            .iter()
+            .flatten()
+            .any(|record| is_direct_chet_input(record, expected_call))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn scan_chet_reports(
     history: &chet_history::Store,
     state: &mut State,
     call_head: Option<u64>,
+    call_generation: &str,
 ) -> io::Result<bool> {
     let Some(previous) = state.chet_cursor.filter(|_| state.preferences.chet_enabled) else {
         return Ok(false);
@@ -715,32 +804,13 @@ fn scan_chet_reports(
     let page = history
         .after_at_least(previous, minimum, CHET_PAGE_SIZE)
         .map_err(io::Error::other)?;
-    for record in page.records {
-        let chet_history::Record::Result {
-            id: result_id,
-            input_ids,
-            outcome,
-            ..
-        } = record
-        else {
+    for record in &page.records {
+        let Some(report) = chet_history_report(record) else {
             continue;
         };
-        if !user_chet_outcome(&outcome) {
-            continue;
-        }
-        let id = chet_report_id(&outcome);
-        if state.results.contains_key(&id) {
-            continue;
-        }
-        let mut user_input = false;
-        for input_id in input_ids {
-            let records = history.find_input(input_id).map_err(io::Error::other)?;
-            if records.iter().flatten().any(is_direct_chet_input) {
-                user_input = true;
-                break;
-            }
-        }
-        if !user_input {
+        if state.results.contains_key(&report.key)
+            || !has_direct_chet_input(history, &report, call_generation)?
+        {
             continue;
         }
         let sequence = state.next_sequence;
@@ -748,13 +818,13 @@ fn scan_chet_reports(
             .checked_add(1)
             .ok_or_else(|| invalid("Voice notification sequence overflow"))?;
         state.results.insert(
-            id.clone(),
+            report.key.clone(),
             direct_result(
-                id,
+                report.key,
                 sequence,
                 Vec::new(),
                 VoiceDirectSource::Chet {
-                    result_id,
+                    result_id: report.id,
                     history_after: cursor,
                 },
             ),
@@ -823,16 +893,21 @@ pub fn begin_direct_reports(home: &HomeLayout) -> io::Result<DirectReportWindow>
 
 /// Collect the sources of a formal call after media readiness. A Group
 /// cursor advances in the same write that makes its direct output ready.
+/// Leave `chet_call` empty while a Chet admission still awaits its receipt.
 pub fn collect_direct_reports(
     home: &HomeLayout,
     window: &DirectReportWindow,
+    chet_call: Option<&str>,
 ) -> io::Result<Option<u64>> {
     let store = GroupStore::new(home.clone())?;
     let history = chet_history::Store::new(home.root());
     update_if_changed(home, |state| {
         let revision = state.preferences.revision;
         let group_changed = scan_groups(&store, state, Some(&window.group_heads))?;
-        let chet_changed = scan_chet_reports(&history, state, window.chet_head)?;
+        let chet_changed = match chet_call {
+            Some(generation) => scan_chet_reports(&history, state, window.chet_head, generation)?,
+            None => false,
+        };
         let new_revision =
             (state.preferences.revision != revision).then_some(state.preferences.revision);
         Ok((new_revision, group_changed || chet_changed))
@@ -1485,7 +1560,7 @@ pub fn prepare_output(
             return Ok(None);
         }
         if let Some(source) = &result.direct_source {
-            return match prepare_direct_output(state, &store, &result, source)? {
+            return match prepare_direct_output(state, &store, &result, source, call_generation)? {
                 Ok(text) => Ok(Some(text)),
                 Err(reason) => {
                     suppress_output(state, result_id, reason);
@@ -1541,6 +1616,7 @@ fn prepare_direct_output(
     store: &GroupStore,
     result: &VoiceNotificationResult,
     source: &VoiceDirectSource,
+    call_generation: &str,
 ) -> io::Result<Result<String, VoiceSuppressionReason>> {
     use VoiceSuppressionReason::{Policy, SourceUnavailable, Viewed};
 
@@ -1595,22 +1671,24 @@ fn prepare_direct_output(
             if state.preferences.suppress_viewed && state.chet_viewed.contains_key(&result.id) {
                 return Ok(Err(Viewed));
             }
-            let page = chet_history::Store::new(store.home().root())
+            let history = chet_history::Store::new(store.home().root());
+            let page = history
                 .after(*history_after, CHET_PAGE_SIZE)
                 .map_err(io::Error::other)?;
-            let outcome = page.records.into_iter().find_map(|record| match record {
-                chet_history::Record::Result { id, outcome, .. }
-                    if id == *result_id
-                        && user_chet_outcome(&outcome)
-                        && chet_report_id(&outcome) == result.id =>
-                {
-                    Some(outcome)
-                }
-                _ => None,
-            });
-            Ok(outcome
-                .map(|outcome| presentation::direct_chet_report(&outcome.text))
-                .ok_or(SourceUnavailable))
+            let Some(report) = page
+                .records
+                .iter()
+                .filter_map(chet_history_report)
+                .find(|report| report.id == *result_id && report.key == result.id)
+            else {
+                return Ok(Err(SourceUnavailable));
+            };
+            if report.terminal.is_some()
+                && !has_direct_chet_input(&history, &report, call_generation)?
+            {
+                return Ok(Err(SourceUnavailable));
+            }
+            Ok(Ok(presentation::direct_chet_report(report.text)))
         }
     }
 }

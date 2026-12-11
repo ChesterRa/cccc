@@ -22,6 +22,9 @@ function Harness({ activeTab, isSmallScreen }: { activeTab: string; isSmallScree
     <>
       <textarea ref={composerRef} aria-label="composer" />
       <button type="button">elsewhere</button>
+      <button type="button" data-chet-dock-entry>
+        Chet
+      </button>
       <div role="dialog" aria-modal="true">
         <button type="button">in dialog</button>
       </div>
@@ -61,6 +64,12 @@ it("focuses the composer on arriving at the messages, not when the viewport chan
     button("in dialog").focus();
     await render("chat", false);
     expect(document.activeElement).toBe(button("in dialog"));
+
+    // Closing Chet hands the focus back to its entry, which the messages must not take.
+    await render("actor-1", false);
+    button("Chet").focus();
+    await render("chat", false);
+    expect(document.activeElement).toBe(button("Chet"));
 
     button("elsewhere").focus();
     await render("actor-1", false);

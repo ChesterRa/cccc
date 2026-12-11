@@ -19,6 +19,7 @@ const EVENT_CAPACITY: usize = 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnalystTurnOrigin {
     Voice,
+    RealtimeVoice,
     Terminal,
     /// Plain text from the private Chet Chat, on the bound OpenCode backend.
     ChetText,
@@ -30,8 +31,12 @@ pub enum AnalystTurnOrigin {
 }
 
 impl AnalystTurnOrigin {
+    fn is_voice(self) -> bool {
+        matches!(self, Self::Voice | Self::RealtimeVoice)
+    }
+
     pub fn speakable(self) -> bool {
-        matches!(self, Self::Voice | Self::ActorResult { speakable: true })
+        self.is_voice() || matches!(self, Self::ActorResult { speakable: true })
     }
 
     pub fn is_actor_result(self) -> bool {
@@ -40,6 +45,7 @@ impl AnalystTurnOrigin {
 
     fn merged(self, other: Self) -> Self {
         match (self, other) {
+            (Self::RealtimeVoice, _) | (_, Self::RealtimeVoice) => Self::RealtimeVoice,
             (Self::Voice, _) | (_, Self::Voice) => Self::Voice,
             (Self::ActorResult { speakable: a }, Self::ActorResult { speakable: b }) => {
                 Self::ActorResult { speakable: a || b }

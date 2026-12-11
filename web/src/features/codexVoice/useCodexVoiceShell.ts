@@ -100,10 +100,12 @@ export function useCodexVoiceShell(
   }, [enabled]);
   // A call's results open in the Group each message was recorded in, never in whichever Group
   // is shown, and only on the page that holds the call: another tab's call has no results here.
+  // This page's last call keeps its results until the next start, as its call panel shows them.
   const openMessage = options.openMessage;
+  const lastCallHere = !controller.isEngaged && controller.callLog.length > 0;
   const openCallMessage = useMemo(
-    () => (openMessage && controllerOwned ? openMessage : undefined),
-    [controllerOwned, openMessage],
+    () => (openMessage && (controllerOwned || lastCallHere) ? openMessage : undefined),
+    [controllerOwned, lastCallHere, openMessage],
   );
   return {
     controller,

@@ -301,6 +301,75 @@ describe("VoiceCallPanel", () => {
     expect(mocks.fetchVoiceNotifications).not.toHaveBeenCalled();
   });
 
+  it("keeps this page's last call under its own label until the next start, and opens its links", async () => {
+    const handlers = await mount(
+      voiceController({
+        callLog: [
+          {
+            kind: "outcome",
+            recipients: [
+              {
+                name: "Review",
+                groupTitle: "Night shift",
+                state: "recorded",
+                asked: "Check the stop errors.",
+                message: { groupId: "g1", eventId: "e1" },
+              },
+            ],
+          },
+        ],
+        endNotice: "modals:codexVoiceEndNotice.call_stopped",
+      }),
+    );
+    const log = panel().querySelector<HTMLElement>("[data-voice-call-log]")!;
+    expect(log.dataset.voiceCallLog).toBe("last");
+    expect(log.textContent).toContain("chat:voiceCall.lastCall");
+    // An ended call says how it ended, as a note rather than an error.
+    expect(panel().querySelector("[data-voice-call-end-notice]")?.textContent).toContain(
+      "modals:codexVoiceEndNotice.call_stopped",
+    );
+    await act(async () =>
+      panel().querySelector<HTMLButtonElement>("[data-voice-call-line]")!.click(),
+    );
+    expect(handlers.onOpenMessage).toHaveBeenCalledWith("g1", "e1");
+
+    // A page with no call of its own shows no log, and the roster says who it lists.
+    await mount(voiceController());
+    expect(panel().querySelector("[data-voice-call-log]")).toBeNull();
+    expect(panel().querySelector("[data-voice-roster-note]")?.textContent).toBe(
+      "chat:voiceCall.rosterNote",
+    );
+  });
+
+  it("opens Chet from a request the call gave it that ended without an answer", async () => {
+    const onOpenChet = vi.fn();
+    await mount(
+      voiceController({
+        callLog: [{ kind: "chet_terminal", status: "failed", topic: "Check the stop errors." }],
+      }),
+      { onOpenChet },
+    );
+    await act(async () =>
+      panel().querySelector<HTMLButtonElement>("[data-voice-call-line]")!.click(),
+    );
+    expect(onOpenChet).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the start key off on a page without a secure context", async () => {
+    const secure = Object.getOwnPropertyDescriptor(window, "isSecureContext");
+    Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
+    try {
+      const handlers = await mount(voiceController());
+      const start = panel().querySelector<HTMLButtonElement>("[data-voice-call-start]");
+      expect(start?.disabled).toBe(true);
+      await act(async () => start!.click());
+      expect(handlers.onStart).not.toHaveBeenCalled();
+    } finally {
+      if (secure) Object.defineProperty(window, "isSecureContext", secure);
+      else delete (window as { isSecureContext?: boolean }).isSecureContext;
+    }
+  });
+
   it("opens a message the call recorded in its own Group and closes the panel", async () => {
     const handlers = await mount(
       liveVoiceController({

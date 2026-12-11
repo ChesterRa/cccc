@@ -51,7 +51,7 @@ export type ChetRequestItem = {
   resultAt: string;
   /** The outcome is shown with a later request that finished in the same turn. */
   outcomeShownLater: boolean;
-  /** This request's result record, when it has one. */
+  /** This request's confirmed terminal history record, when it has one. */
   resultId?: string;
   /** Every result record whose answer this request shows: one turn can answer several. */
   shownResultIds?: string[];
@@ -100,6 +100,8 @@ const TERMINAL: Record<string, ChetRequestState> = {
   completed: "completed",
   failed: "failed",
   cancelled: "cancelled",
+  canceled: "cancelled",
+  interrupted: "cancelled",
   result_too_large: "too_large",
 };
 
@@ -183,7 +185,7 @@ export function buildChetTimeline(
     string,
     { record: Extract<ChetRecord, { kind: "result" }>; index: number }
   >();
-  const notStarted = new Map<string, { reason: string; index: number }>();
+  const notStarted = new Map<string, { id: string; reason: string; index: number }>();
   records.forEach((record, index) => {
     if (isRequestRecord(record)) {
       if (!sources.has(record.id)) sources.set(record.id, { record, index });
@@ -196,6 +198,7 @@ export function buildChetTimeline(
     } else if (record.kind === "not_started") {
       if (!notStarted.has(record.input_id)) {
         notStarted.set(record.input_id, {
+          id: record.id,
           reason: record.wait_expired === true ? "wait_expired" : record.reason,
           index,
         });
@@ -208,6 +211,7 @@ export function buildChetTimeline(
   const requestItem = (id: string, source: RequestRecord | null): ChetRequestItem => {
     const result = results.get(id)?.record;
     const reason = notStarted.get(id)?.reason;
+    const resultId = result?.id ?? notStarted.get(id)?.id;
     const live = result || reason !== undefined ? null : liveState(id, view);
     const message = groupMessages.get(id) ?? null;
     // Status cannot rule out work it was never given, so it says nothing about a waiting input.
@@ -243,7 +247,7 @@ export function buildChetTimeline(
       outcome: result?.outcome || null,
       resultAt: result?.created_at || "",
       outcomeShownLater: false,
-      ...(result ? { resultId: result.id } : {}),
+      ...(resultId ? { resultId } : {}),
       notStartedReason: reason || "",
       sourceMissing: !source,
       group: source?.kind === "group_input" ? { input: source.input, message } : null,

@@ -14,6 +14,8 @@ export type CodexVoicePhase =
   | "stopping"
   | "failed";
 
+export type CodexVoiceEndReason = "call_stopped" | "server_shutdown";
+
 export type CodexVoiceSessionCallbacks = {
   onPhase(phase: CodexVoicePhase): void;
   onCall(call: CodexVoiceCallInfo | null): void;
@@ -27,6 +29,7 @@ export type CodexVoiceSessionCallbacks = {
   onConversation?(turns: VoiceConversationTurn[]): void;
   onNotificationPaused?(paused: boolean): void;
   onAnalystError?(code: string): void;
+  onEnded?(reason: CodexVoiceEndReason): void;
   /** `recoveryOwners` names whose process records to review when a start is blocked. */
   onError(code: string, providerCode?: string, recoveryOwners?: ProcessRecoveryOwner[]): void;
 };

@@ -248,14 +248,20 @@ impl CodexVoiceCall {
         if self.provider == cccc_contracts::codex_voice::VoiceProvider::Grok {
             delegation.id = format!("grok:{}:{}", self.generation, delegation.id);
         }
+        let origin = if self.realtime {
+            AnalystTurnOrigin::RealtimeVoice
+        } else {
+            AnalystTurnOrigin::Voice
+        };
         // The parser validated the raw provider ID and payload. The host-only
         // namespace must not consume that provider's 256-byte ID budget.
         let admission = self
             .require_analyst()?
             .lifecycle
-            .admit_voice(
+            .admit_input(
                 &delegation.id,
                 &self.delegation_input(&delegation.text, conversation),
+                origin,
             )
             .await?;
         if let VoiceDelegationAdmission::Turn(receipt) = &admission {

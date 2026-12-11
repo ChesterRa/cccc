@@ -336,9 +336,10 @@ pub(super) fn status_from_stop_reason(
         "end_turn" | "completed" | "success" => ("completed", None),
         "cancelled" | "canceled" | "interrupted" => ("cancelled", None),
         "" => (
-            "failed",
+            "unconfirmed",
             Some("ACP turn ended without a stop reason".into()),
         ),
+        "unknown_execution" => ("unconfirmed", Some("ACP turn outcome is unknown".into())),
         // Redact the provider's own text: a private value no longer matches
         // a trimmed or lowercased copy.
         _ => (

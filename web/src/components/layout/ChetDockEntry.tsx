@@ -6,6 +6,7 @@ import type { CodexVoiceSessionController } from "../../features/codexVoice/useC
 import { useUnattendedStore } from "../../stores/useUnattendedStore";
 import { classNames } from "../../utils/classNames";
 import { AlertIcon } from "../Icons";
+import { toolRowNarrow } from "./toolRowWidth";
 
 /**
  * Chet's half of the sidebar's tool row: its head, name and its own state (working, needs you,
@@ -78,7 +79,7 @@ export function ChetDockEntry({
       onClick={onOpen}
       className={classNames(
         "flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl text-left outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]",
-        compact ? "flex-none p-1" : "flex-1 px-1.5 py-1",
+        compact ? "flex-none p-1" : classNames("flex-1 px-1.5 py-1", toolRowNarrow.fill),
       )}
       aria-label={label}
       title={title}
@@ -86,28 +87,26 @@ export function ChetDockEntry({
     >
       {head}
       {compact ? null : (
-        // In the narrowest sidebar the voice key leaves Chet no room for words; the head and the
-        // tooltip then name it, rather than a lone ellipsis.
-        <span className="@container/chet-entry block min-w-0 flex-1">
-          <span className="block @max-[2rem]/chet-entry:hidden">
-            <span className="block truncate text-xs font-semibold text-[var(--color-text-primary)]">
-              Chet
-            </span>
-            {/* Unattended has its own line, so a long state never cuts it off. */}
-            {unattendedLabel ? (
-              <span
-                data-chet-unattended
-                className="mt-0.5 block text-xs text-[var(--color-text-secondary)]"
-              >
-                {unattendedLabel}
-              </span>
-            ) : null}
-            {state ? (
-              <span className="mt-0.5 block truncate text-xs text-[var(--color-text-muted)]">
-                {state}
-              </span>
-            ) : null}
+        // A narrow tool row drops both entries' names by one rule (toolRowWidth.ts); the head and
+        // the tooltip then name Chet.
+        <span className={classNames("block min-w-0 flex-1", toolRowNarrow.hide)}>
+          <span className="block truncate text-xs font-semibold text-[var(--color-text-primary)]">
+            Chet
           </span>
+          {/* Unattended has its own line, so a long state never cuts it off. */}
+          {unattendedLabel ? (
+            <span
+              data-chet-unattended
+              className="mt-0.5 block text-xs text-[var(--color-text-secondary)]"
+            >
+              {unattendedLabel}
+            </span>
+          ) : null}
+          {state ? (
+            <span className="mt-0.5 block truncate text-xs text-[var(--color-text-muted)]">
+              {state}
+            </span>
+          ) : null}
         </span>
       )}
     </button>

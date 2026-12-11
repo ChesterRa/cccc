@@ -10,7 +10,12 @@ const api = vi.hoisted(() => ({
   })),
   profiles: vi.fn(async () => ({ ok: true, result: { profiles: [] } })),
 }));
-const controller = vi.hoisted(() => ({ analyst: null, isEngaged: false, start: vi.fn() }));
+const controller = vi.hoisted(() => ({
+  analyst: null,
+  isEngaged: false,
+  callLog: [] as unknown[],
+  start: vi.fn(),
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: api.t }) }));
 vi.mock("../../services/api", () => ({
   fetchCodexVoiceAnalystSettings: api.fetch,

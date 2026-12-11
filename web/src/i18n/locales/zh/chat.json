@@ -1334,6 +1334,8 @@
     "talkTo": "对接",
     "switchTo": "切换到",
     "keepsGoing": "关掉这个面板，通话会继续。",
+    "lastCall": "上一通",
+    "rosterNote": "只列出已启动的 Group 里能接收语音交办的成员。",
     "transcriptLocal": "没存进 Chet 记录的句子只留在本页。",
     "transcriptUnconfirmed": "有几句是否已存进 Chet 的记录，还未确认。",
     "inCall": "实时通话中"
@@ -1367,6 +1369,14 @@
     "acceptedName": "已交给 {{name}}",
     "replied": "{{name}} 回复了：{{topic}}",
     "repliedName": "{{name}} 回复了",
+    "chetTerminal": {
+      "failed": "Chet 没完成这项工作",
+      "cancelled": "Chet 的这项工作已取消",
+      "not_started": "Chet 没有开始这项工作",
+      "completed_empty": "Chet 已完成，没有可播报的结果"
+    },
+    "openChet": "打开 Chet 的记录",
+    "chetTerminalTopic": "{{status}}：{{topic}}",
     "rejectedReason": "没有发给 {{name}}：{{reason}}",
     "notSentReason": "这条没有发出：{{reason}}"
   }

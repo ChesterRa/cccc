@@ -17,6 +17,7 @@ const controller = vi.hoisted(() => ({
     target?: VoiceTargetView;
   } | null,
   canChooseTarget: true,
+  callLog: [] as unknown[],
   syncUnboundAnalyst: vi.fn(async () => undefined),
   start: vi.fn(async () => undefined),
   refresh: vi.fn(async () => undefined),
@@ -73,6 +74,7 @@ describe("useCodexVoiceShell", () => {
     controller.launchCount = 0;
     controller.call = null;
     controller.canChooseTarget = true;
+    controller.callLog = [];
     controller.syncUnboundAnalyst.mockClear();
     controller.disconnect.mockReset();
     controller.start.mockClear();
@@ -121,6 +123,16 @@ describe("useCodexVoiceShell", () => {
       expect(seen.open).toBeUndefined();
       seen.openSource?.("g9", "source-2");
       expect(openMessage).toHaveBeenLastCalledWith("g9", "source-2");
+
+      // This page's ended call keeps its results until the next start; while another tab's
+      // call runs, they are not offered.
+      controller.callLog = [{ kind: "switched" }];
+      await act(async () => root.render(<Probe />));
+      expect(seen.open).toBeUndefined();
+      controller.isEngaged = false;
+      await act(async () => root.render(<Probe />));
+      seen.open?.("g9", "e2");
+      expect(openMessage).toHaveBeenLastCalledWith("g9", "e2");
     } finally {
       useGroupStore.setState({ selectedGroupId: "" });
     }

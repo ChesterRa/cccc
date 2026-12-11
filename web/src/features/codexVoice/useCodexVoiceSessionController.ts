@@ -27,6 +27,7 @@ import { useCodexVoiceWindowLifecycle } from "./useCodexVoiceWindowLifecycle";
 import type { VoiceConversationTurn } from "./codexVoiceProtocol";
 import type { CodexVoiceOutputStatus } from "./codexVoiceProviderChannel";
 import { appendVoiceCallLog, type VoiceCallLogEntry } from "./voiceCallLog";
+import type { CodexVoiceEndReason } from "./codexVoiceTypes";
 
 const ENGAGED_PHASES: CodexVoicePhase[] = ["preparing", "connecting", "stopping"];
 
@@ -71,6 +72,7 @@ export function useCodexVoiceSessionController(enabled = true) {
   const [microphoneMuted, setMicrophoneMuted] = useState(false);
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [error, setError] = useState("");
+  const [endReason, setEndReason] = useState<CodexVoiceEndReason | null>(null);
   const [analystError, setAnalystError] = useState("");
   // Owners belong to the message that named them; any other error hides the review entry.
   const [recovery, setRecovery] = useState<{ text: string; owners: ProcessRecoveryOwner[] } | null>(
@@ -224,6 +226,7 @@ export function useCodexVoiceSessionController(enabled = true) {
       refreshGenerationRef.current += 1;
       setChecking(false);
       setError("");
+      setEndReason(null);
       setRefreshError("");
       setConversation([]);
       setCallLog([]);
@@ -288,6 +291,12 @@ export function useCodexVoiceSessionController(enabled = true) {
           },
           onAnalystError: (code) => {
             if (mountedRef.current) setAnalystError(codexVoiceErrorText(t, code));
+          },
+          onEnded: (reason) => {
+            if (!mountedRef.current || sessionRef.current !== session) return;
+            setError("");
+            setRecovery(null);
+            setEndReason(reason);
           },
           onError: (code, providerCode, owners = NO_RECOVERY_OWNERS) => {
             if (!mountedRef.current) return;
@@ -472,6 +481,7 @@ export function useCodexVoiceSessionController(enabled = true) {
       playbackBlocked,
       outputStatus,
       error,
+      endNotice: endReason ? t(`codexVoiceEndNotice.${endReason}`) : "",
       analystError,
       recoveryOwners,
       refreshError,
@@ -518,6 +528,7 @@ export function useCodexVoiceSessionController(enabled = true) {
       clearAnalystError,
       disconnect,
       error,
+      endReason,
       recoveryOwners,
       refreshError,
       microphoneMuted,

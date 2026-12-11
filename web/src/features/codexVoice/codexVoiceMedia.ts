@@ -3,6 +3,10 @@ import { failure } from "./codexVoiceProtocol";
 const ICE_TIMEOUT_MS = 12_000;
 const PEER_READY_TIMEOUT_MS = 15_000;
 
+export function microphoneNeedsSecureContext(): boolean {
+  return typeof window !== "undefined" && window.isSecureContext === false;
+}
+
 export async function captureMicrophone(inputDeviceId: string): Promise<MediaStream> {
   const audio: MediaTrackConstraints = {
     channelCount: { ideal: 1 },

@@ -61,6 +61,7 @@ export function CodexVoiceCallSurface({
       }}
       onOpenMessage={voice.openCallMessage}
       onOpenSource={voice.openSourceMessage}
+      onOpenChet={voice.openDetails}
       onOpenVoiceSettings={() =>
         openSettingsTarget({ scope: "global", tab: "voice", voiceSection: "realtime" })
       }

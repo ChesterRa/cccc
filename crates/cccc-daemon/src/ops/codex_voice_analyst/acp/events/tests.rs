@@ -115,6 +115,12 @@ fn an_unrecognized_stop_reason_is_redacted_as_the_provider_sent_it() {
         status_from_stop_reason(Some("max_tokens"), &[]),
         ("failed", Some("ACP turn stopped: max_tokens".into()))
     );
+    assert_eq!(status_from_stop_reason(None, &[]).0, "unconfirmed");
+    assert_eq!(status_from_stop_reason(Some("  "), &[]).0, "unconfirmed");
+    assert_eq!(
+        status_from_stop_reason(Some("unknown_execution"), &[]).0,
+        "unconfirmed"
+    );
 
     let private = "Stop-Reason-Secret\n".to_owned();
     let (events, mut receiver) = broadcast::channel(8);

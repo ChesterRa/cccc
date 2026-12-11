@@ -26,6 +26,7 @@ mod chet_events;
 #[cfg(all(test, unix))]
 mod grok_tests;
 mod notifications;
+pub(crate) use notifications::notification_result_text;
 mod persistence;
 #[cfg(test)]
 mod persona_tests;

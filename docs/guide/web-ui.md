@@ -844,12 +844,10 @@ Group message, an answer, or a request that did not start. Opening the conversat
 browser clears it. In a browser where the conversation has never been opened, any such Group
 message, answer or request already in history counts as new.
 
-During a call, a message Chet sends to a Group while the call is recording counts as a call-time
-handoff, so the member's reply can be read aloud. The recording state approximates this; it does not
-show which input started Chet's turn. A request you typed during the call can therefore be
-included, and a handoff Chet sends after the call has ended is not read aloud, although a
-member's reply to it can still be taken up by Chet when the CCCC Web service and Chet's Runtime
-are available.
+A member's reply addressed to Chet is not read out in a realtime call, even when the call asked
+Chet for that work; **Call announcements** covers only messages a call would otherwise announce.
+Read the reply in the Group or in Chet's conversation. Chet can still take it up when the CCCC Web
+service and Chet's Runtime are available.
 
 #### Unattended mode
 
@@ -946,17 +944,24 @@ limits remain provider-owned; CCCC does not promise free or unlimited voice usag
 The realtime voice has one entry on desktop: **Realtime voice**, on the right of the row at the
 bottom of the sidebar, beside Chet. It opens the call panel, which rises from the row over the main
 area. Before a call, the panel lists who the voice can talk to: Chet first, then the running local
-members the voice can reach, in sections by Group in the sidebar's order; search finds a Group or a
-member. Members with the same name are told apart by their Group, and long names wrap. Below the
-list are the voice service and speaking voice for the call and the start key, which names who the
-call starts with. This browser remembers the choice for the next call. If that member is no longer
-listed when the list is read again, the next call goes to Chet and the panel says so.
+members the voice can reach, in sections by Group in the sidebar's order, with a note under the list
+saying that only members of started Groups appear; search finds a Group or a member. Members with
+the same name are told apart by their Group, and long names wrap. Below the list are the voice
+service and speaking voice for the call and the start key, which names who the call starts with.
+This browser remembers the choice for the next call. If that member is no longer listed when the
+list is read again, the next call goes to Chet and the panel says so. Browsers give no microphone to
+a page opened over plain HTTP from another device (localhost is fine): the panel then says to open
+CCCC over HTTPS, and its start key is disabled. While dictation is using the microphone, a start
+asks you to stop dictation first.
 
 During a call, the entry becomes a card: who the call talks to on the first line, the Group on the
 second, and an end key. Listening and speaking show in the card's mark, with the words in its
 tooltip. A call that needs a look, such as one whose playback the browser blocked, turns the card
 amber without ending; a call that failed, at the start or later, leaves **Voice call failed** in
-the entry. The panel says why in both cases. The member's tile in its Group and the Group's row in the sidebar carry the same small
+the entry. The panel says why in both cases. A call that CCCC ended, for example from another
+page, or that ended because the CCCC Web service shut down normally, is not shown as a failure:
+the panel notes that the call ended.
+The member's tile in its Group and the Group's row in the sidebar carry the same small
 green mark. In the panel, the call's full target and state, mute and **End call** come first,
 then **Switch to** and the list: choosing another name switches who the call talks to without
 hanging up. Only you choose the agent: the voice does not switch when you ask it to. The card keeps
@@ -978,7 +983,9 @@ as before, and to a member as your message in its Group, which the Group can see
 to the chosen agent: naming someone else in a sentence does not send it to them, so choose them in
 the panel first. To change a request, say the new one. It is sent as another message. A member receives a
 request as your ordinary Group message, marked **Via voice relay**. A request for Chet goes to Chet,
-which works on it as your assistant. CCCC checks which sentence each request came from: a sentence
+which works on it as your assistant. Answer a member's question card in Web: an answer spoken in a
+call does not close the card, and it goes as a new message to the agent the call talks to, which may
+not be the one that asked. CCCC checks which sentence each request came from: a sentence
 spoken across the moment of a switch, or one whose full transcript CCCC cannot confirm, is not sent,
 and the call log asks you to say it again. If you go on speaking before a request is sent and CCCC
 cannot confirm that the rest belongs to it, nothing is sent and the call log asks you to say the
@@ -987,11 +994,16 @@ earlier results, or a request withdrawn mid-sentence, for a request. In a real c
 handoff can reach the selected agent if CCCC verifies the completed turn. The panel lists what the
 call handed to whom, who replied about what, and switches; a line with a message opens it in that
 message's own Group, and a request that was not sent says why. **Call transcript** folds out beneath
-them, so you can compare what you said with what was sent. Complete turns CCCC confirms were spoken
-with Chet also go to Chet's history; what you said to a member stays in this page, and the
-transcript says so in one note. One voice call runs at a time; ending a call held by another tab
-from here is the same recovery as stopping any call held elsewhere. Only CCCC writes the **Via voice
-relay** mark.
+them, so you can compare what you said with what was sent. When a request the call gave Chet fails,
+is cancelled, is confirmed not to have started, or completes with nothing to read out, its line
+says so and opens Chet; whether the voice mentions it still follows **Call announcements**. A
+request whose outcome CCCC cannot confirm gets no such line; Chet marks it unconfirmed and does
+not resend it on its own. After the call ends, this page keeps that list, its links and the
+transcript under **Last call** until its next call starts; reloading the page clears them. Complete
+turns CCCC confirms were spoken with Chet also go to Chet's history; what you said to a member
+stays in this page, and the transcript says so in one note. One voice call runs at a time; ending a
+call held by another tab from here is the same recovery as stopping any call held elsewhere. Only
+CCCC writes the **Via voice relay** mark.
 
 With the sidebar collapsed, the row becomes Chet's key above the voice key, and during a call an
 end key below them. On a phone, the voice key sits beside the menu key on every page, including
@@ -1065,8 +1077,9 @@ The text and voice interfaces use the same assistant:
 
 - **Realtime Voice** owns the low-latency spoken conversation, interruption, and clarification.
 - **Chet** uses a managed Runtime session for file inspection, tools, current CCCC facts,
-  and substantial analysis. Voice delegations can return progress and results to the spoken
-  conversation. Under local user authority the Runtime has tools to list Groups and query an explicitly named Group;
+  and substantial analysis. Its answers to a call's requests are read out under
+  **Call announcements**; its progress stays in its console. Under local user authority the
+  Runtime has tools to list Groups and query an explicitly named Group;
   this first slice does not yet provide the planned cross-Group summary and hand-off receipts.
   See [Runtimes](runtimes.md) for supported modes and their validation limits.
 
@@ -1274,11 +1287,12 @@ work explicitly discarded before the switch cannot be recovered. Browser-local a
 to the next call.
 
 User requests and source-message updates enter the same Runtime admission path immediately; the
-Runtime owns steer/queue behavior. Results intended for Realtime are delivered in order, including
-while someone is speaking. Realtime owns speech timing and yielding to interruptions; missing
-speech-turn events cannot block later result delivery. Adjacent fragments of the same result
-are combined without losing text and split to the provider limit before sending. Delivery waits
-only for connection readiness, send-buffer capacity, and pre-submission policy checks. If the
+Runtime owns steer/queue behavior. Results intended for Realtime are delivered in order.
+Announcements also wait for you and the voice to finish the current turn, as **Call announcements
+and source links** describes. Realtime owns speech timing and yielding to interruptions. Adjacent
+fragments of the same result are combined without losing text and split to the provider limit
+before sending. Otherwise delivery waits only for connection readiness, send-buffer capacity, and
+pre-submission policy checks. If the
 connection or send buffer does not recover within 15 seconds, the call stops with an explanation.
 For calls from the voice entry, results it positively did not send are not read out in a later
 call, which starts with new arrivals only; the originals stay in Chet's conversation and their

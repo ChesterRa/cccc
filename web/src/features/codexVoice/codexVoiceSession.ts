@@ -24,6 +24,7 @@ import {
   applyOutputDevice,
   captureMicrophone,
   createClientSessionId,
+  microphoneNeedsSecureContext,
   waitForDataChannelOpen,
   waitForIceGathering,
 } from "./codexVoiceMedia";
@@ -165,6 +166,7 @@ export class CodexVoiceBrowserSession {
   async start(): Promise<void> {
     this.callbacks.onPhase("preparing");
     try {
+      if (microphoneNeedsSecureContext()) throw failure("microphone_secure_context_required");
       if (!navigator.mediaDevices?.getUserMedia) {
         throw failure("microphone_unsupported");
       }
@@ -250,6 +252,10 @@ export class CodexVoiceBrowserSession {
         (message) => this.handleServerMessage(message),
         (code) => void this.fail(code),
         () => this.stopping,
+        (reason) => {
+          this.callbacks.onEnded?.(reason);
+          void this.stop({ notifyHost: false });
+        },
       );
       this.eventSocket = eventSocket;
       await eventSocket.connect();
@@ -332,7 +338,7 @@ export class CodexVoiceBrowserSession {
     }
   }
 
-  async stop(options: { notifyPhase?: boolean } = {}): Promise<void> {
+  async stop(options: { notifyPhase?: boolean; notifyHost?: boolean } = {}): Promise<void> {
     if (this.stopping) return;
     this.stopping = true;
     if (options.notifyPhase !== false) this.callbacks.onPhase("stopping");
@@ -367,7 +373,7 @@ export class CodexVoiceBrowserSession {
     this.call = null;
     this.callbacks.onCall(null);
 
-    if (call) {
+    if (call && options.notifyHost !== false) {
       const response = await stopCodexVoiceCall(call.generation);
       if (!response.ok) this.callbacks.onError(response.error.code);
     }

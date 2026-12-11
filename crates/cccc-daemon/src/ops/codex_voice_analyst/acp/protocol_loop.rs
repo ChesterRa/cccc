@@ -681,6 +681,9 @@ pub(super) async fn run(
                                         }
                                         settled => settled,
                                     },
+                                    Err(error) if reports_unknown_execution(runtime, &message) => {
+                                        ("unconfirmed", Some(error.to_string()))
+                                    }
                                     Err(error) => ("failed", Some(error.to_string())),
                                 };
                                 if prompt_completion != PromptCompletion::BoundedPostResponseDrain {
@@ -1124,6 +1127,16 @@ fn prompt_admission_kind(message: &str) -> io::ErrorKind {
     }
 }
 
+fn reports_unknown_execution(runtime: &str, response: &Value) -> bool {
+    // Hermes identifies a lost turn on the prompt's error reply. Match its
+    // marker before diagnostic formatting or redaction.
+    runtime == "hermes"
+        && response["error"]["message"]
+            .as_str()
+            .and_then(|message| message.split(':').next())
+            == Some("unknown_execution")
+}
+
 fn rpc_error(
     runtime: &str,
     method: &str,
@@ -1221,11 +1234,23 @@ fn rpc_error(
 mod tests {
     use super::{
         MAX_PENDING_NOTIFICATION_BYTES, PrivateValues, admit_matching_native_input,
-        admit_matching_prompt, buffer_unadmitted_notification, rpc_error,
+        admit_matching_prompt, buffer_unadmitted_notification, reports_unknown_execution,
+        rpc_error,
     };
     use crate::ops::codex_voice_analyst::acp::events::ActiveTurn;
     use crate::ops::codex_voice_analyst::acp::pending::PendingKind;
     use serde_json::json;
+
+    #[test]
+    fn hermes_unknown_execution_keeps_its_distinct_rpc_outcome() {
+        let unknown =
+            json!({"error":{"code":-32603,"message":"unknown_execution: gateway lost the turn"}});
+        assert!(reports_unknown_execution("hermes", &unknown));
+        assert!(!reports_unknown_execution("devin", &unknown));
+        let ordinary =
+            json!({"error":{"code":-32603,"message":"Failed to start unknown_execution"}});
+        assert!(!reports_unknown_execution("hermes", &ordinary));
+    }
 
     #[test]
     fn only_antigravity_session_setup_maps_its_captured_authentication_refusal() {

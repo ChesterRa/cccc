@@ -3,14 +3,24 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { VoiceConversationTurn } from "../../features/codexVoice/codexVoiceProtocol";
-import type { VoiceCallLogEntry } from "../../features/codexVoice/voiceCallLog";
+import { parseVoiceReply, type VoiceCallLogEntry } from "../../features/codexVoice/voiceCallLog";
 import { REVIEW_TARGET } from "../../features/codexVoice/voiceControllerTestSupport";
 import { CodexVoiceCallLog } from "./CodexVoiceCallLog";
 
 // Keys stay bare, with the one value a test needs to read: who a line is about.
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { target?: string; name?: string; detail?: string }) => {
+    t: (
+      key: string,
+      options?: {
+        target?: string;
+        name?: string;
+        detail?: string;
+        status?: string;
+        topic?: string;
+      },
+    ) => {
+      if (options?.status && options.topic) return `${options.status}：${options.topic}`;
       const value = options?.target ?? options?.name ?? options?.detail;
       return value ? `${key}|${value}` : key;
     },
@@ -34,6 +44,7 @@ const render = (
   props: {
     transcript?: VoiceConversationTurn[];
     onOpenMessage?: (g: string, e: string) => void;
+    onOpenChet?: () => void;
   } = {},
 ) => act(async () => root.render(<CodexVoiceCallLog log={log} limit={4} {...props} />));
 const lines = () => [...host.querySelectorAll<HTMLElement>("[data-voice-call-line]")];
@@ -76,6 +87,27 @@ it("lists what the call did and opens each message in its own Group", async () =
   expect(lines()[1].tagName).toBe("SPAN");
   await act(async () => lines()[2].click());
   expect(onOpenMessage).toHaveBeenLastCalledWith("g2", "e9");
+});
+
+it("shows each confirmed Chet ending and opens Chet history", async () => {
+  const onOpenChet = vi.fn();
+  const message = { reply_id: "record-1", source: { kind: "chet", name: "Chet" }, topic: "Check" };
+  const entries = ["failed", "cancelled", "not_started", "completed_empty"].map((chet_status) => {
+    const parsed = parseVoiceReply({ ...message, chet_status });
+    if (!parsed) throw new Error(`Unknown Chet status ${chet_status}`);
+    return parsed.entry;
+  });
+  await render(entries, { onOpenChet });
+  expect(lines().map((line) => line.textContent)).toEqual([
+    "chat:voiceRelay.chetTerminal.failed：Check",
+    "chat:voiceRelay.chetTerminal.cancelled：Check",
+    "chat:voiceRelay.chetTerminal.not_started：Check",
+    "chat:voiceRelay.chetTerminal.completed_empty：Check",
+  ]);
+  await act(async () => lines()[0].click());
+  expect(onOpenChet).toHaveBeenCalledTimes(1);
+  expect(parseVoiceReply({ ...message, chet_status: "unconfirmed" })).toBeNull();
+  expect(parseVoiceReply({ ...message, source: REVIEW_TARGET, chet_status: "failed" })).toBeNull();
 });
 
 it("keeps the latest lines, reading in full and standing out what did not land", async () => {

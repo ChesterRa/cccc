@@ -1338,6 +1338,8 @@
     "talkTo": "Talk to",
     "switchTo": "Switch to",
     "keepsGoing": "Closing this panel keeps the call going.",
+    "lastCall": "Last call",
+    "rosterNote": "Lists only members of started Groups who can take voice requests.",
     "transcriptLocal": "Lines not saved to Chet's history are kept only on this page.",
     "transcriptUnconfirmed": "Whether some lines reached Chet's history is not yet confirmed.",
     "inCall": "In a realtime call"
@@ -1371,6 +1373,14 @@
     "acceptedName": "Handed to {{name}}",
     "replied": "{{name}} replied: {{topic}}",
     "repliedName": "{{name}} replied",
+    "chetTerminal": {
+      "failed": "Chet did not complete the request",
+      "cancelled": "The Chet request was cancelled",
+      "not_started": "Chet did not start the request",
+      "completed_empty": "Chet finished with no result to read out"
+    },
+    "openChet": "Open Chet history",
+    "chetTerminalTopic": "{{status}}: {{topic}}",
     "rejectedReason": "Not sent to {{name}}: {{reason}}",
     "notSentReason": "This was not sent: {{reason}}"
   }

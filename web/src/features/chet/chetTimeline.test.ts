@@ -128,25 +128,26 @@ const requests = (records: ChetRecord[], live = view()) =>
 
 describe("buildChetTimeline", () => {
   it("shows only a result record as a terminal state", () => {
-    const [done, failed, cancelled, other] = requests([
+    const [done, failed, cancelled, interrupted, other, tooLarge] = requests([
       input("a"),
       input("b"),
       input("c"),
       input("d"),
+      input("e"),
+      input("f"),
       result("ra", ["a"]),
       result("rb", ["b"], "failed"),
       result("rc", ["c"], "cancelled"),
       result("rd", ["d"], "interrupted"),
-      input("e"),
-      result("re", ["e"], "result_too_large"),
+      result("re", ["e"], "unrecognized_terminal"),
+      result("rf", ["f"], "result_too_large"),
     ]);
     expect(done).toMatchObject({ state: "completed", outcome: { text: "answer turn-ra" } });
     expect(failed.state).toBe("failed");
     expect(cancelled.state).toBe("cancelled");
+    expect(interrupted.state).toBe("cancelled");
     expect(other.state).toBe("ended");
-    expect(requests([input("e"), result("re", ["e"], "result_too_large")])[0].state).toBe(
-      "too_large",
-    );
+    expect(tooLarge.state).toBe("too_large");
   });
 
   it("keeps the reason a request never started", () => {
@@ -165,6 +166,7 @@ describe("buildChetTimeline", () => {
     expect(unavailable).toMatchObject({
       state: "not_started",
       notStartedReason: "assistant_unavailable",
+      resultId: "n1",
     });
     expect(cancelled).toMatchObject({ state: "not_started", notStartedReason: "cancelled" });
   });

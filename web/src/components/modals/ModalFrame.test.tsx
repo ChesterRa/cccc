@@ -131,3 +131,42 @@ it("opens and closes a kept-mounted window at once", () => {
   expect(open).toContain("visible");
   expect(open).not.toContain("transition");
 });
+
+it("places an anchored panel without dimming and leaves the entries beside it live", () => {
+  // Chet opens from its entry at the sidebar's foot, like the voice panel beside it: no dim
+  // backdrop, the panel where the anchor puts it, and a hole in the clear scrim over the entry
+  // row, so one click on the voice entry opens the voice panel instead of only closing Chet.
+  act(() =>
+    root.render(
+      <ModalFrame
+        isOpen
+        isDark={false}
+        onClose={() => {}}
+        titleId="t"
+        title=""
+        closeAriaLabel="close"
+        panelClassName=""
+        anchor={{
+          left: 8,
+          bottom: 52,
+          maxWidth: 900,
+          maxHeight: 700,
+          passThrough: { left: 0, top: 760, right: 248, bottom: 800 },
+        }}
+      >
+        <p>Chet</p>
+      </ModalFrame>,
+    ),
+  );
+  const container = host.firstElementChild as HTMLElement;
+  expect(container.className).toContain("pointer-events-none");
+  expect(host.querySelector(".glass-overlay")).toBeNull();
+  const panel = host.querySelector<HTMLElement>("[data-modal-anchored]")!;
+  expect(panel.style.position).toBe("absolute");
+  expect(panel.style.left).toBe("8px");
+  expect(panel.style.bottom).toBe("52px");
+  expect(panel.className).toContain("pointer-events-auto");
+  const scrim = [...container.children].find((child) => child !== panel) as HTMLElement;
+  expect(scrim.className).toContain("pointer-events-auto");
+  expect(scrim.style.clipPath).toContain("0px 760px, 248px 760px, 248px 800px, 0px 800px");
+});

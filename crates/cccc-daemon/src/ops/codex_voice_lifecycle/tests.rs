@@ -1246,6 +1246,11 @@ fn result_origin_and_completion_status_are_consistent() {
         normalized_completion_status("completed", "", AnalystTurnOrigin::Voice),
         "failed"
     );
+    assert!(AnalystTurnOrigin::RealtimeVoice.speakable());
+    assert_eq!(
+        normalized_completion_status("completed", "", AnalystTurnOrigin::RealtimeVoice),
+        "completed"
+    );
     assert_eq!(
         normalized_completion_status("completed", "", AnalystTurnOrigin::Terminal),
         "completed"

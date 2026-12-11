@@ -158,7 +158,9 @@ export function useAppTabState({
 
   // Arriving at the messages on a wide screen puts the focus in the composer.
   // A viewport change alone, such as turning a phone, moves nobody's focus,
-  // and dialogs, search and its return targets keep their focus.
+  // and dialogs, search and its return targets keep their focus: closing Chet
+  // gives the focus back to its sidebar entry, or to the voice panel opened in
+  // its place, which is a dialog but not a modal one.
   const wideScreenRef = useRef(false);
   useLayoutEffect(() => {
     wideScreenRef.current = !isSmallScreen && !shortTouchViewport;
@@ -167,7 +169,7 @@ export function useAppTabState({
     if (!messagesVisible || !wideScreenRef.current) return;
     const frame = requestAnimationFrame(() => {
       const keepFocus = document.activeElement?.closest(
-        '[aria-modal="true"], [data-message-search], [data-message-search-trigger], [data-group-header-menu]',
+        '[role="dialog"], [aria-modal="true"], [data-message-search], [data-message-search-trigger], [data-group-header-menu], [data-chet-dock-entry]',
       );
       if (keepFocus) return;
       composerRef.current?.focus();

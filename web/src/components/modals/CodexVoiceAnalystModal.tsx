@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { UnderlineTabs } from "../ui/underline-tabs";
 import { useTranslation } from "react-i18next";
 import {
@@ -20,7 +20,7 @@ import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Switch } from "../ui/switch";
 import { useUnattendedStore } from "../../stores/useUnattendedStore";
-import { ModalFrame } from "./ModalFrame";
+import { ModalFrame, type ModalAnchor } from "./ModalFrame";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { ProcessRecoveryDialog } from "./ProcessRecoveryDialog";
 import { useGroupTerminalAvailable } from "../../features/groupTerminal/groupTerminalAccess";
@@ -43,6 +43,60 @@ type MobilePane = "conversation" | "analyst";
 const VOICE_CONSOLE_SPLIT_MEDIA_QUERY = "(min-width: 1024px)";
 const NOTICE_ROW_CLASS =
   "flex flex-none flex-wrap items-center justify-between gap-3 border-b border-[var(--glass-border-subtle)] px-5 py-2.5 sm:px-6";
+
+/**
+ * Where Chet opens on desktop: above the sidebar's tool row at its left edge, with the voice
+ * panel's 6px gap and 8px clear of the window's edges, so the row's two entries open the same
+ * way, and the row itself left live. Measured against the dialog's own overlay, which follows the
+ * visible viewport. Null when the row is not on screen; the dialog then opens centred.
+ */
+function useToolRowAnchor(
+  active: boolean,
+  panel: RefObject<HTMLDivElement | null>,
+): ModalAnchor | null {
+  const [anchor, setAnchor] = useState<ModalAnchor | null>(null);
+  useLayoutEffect(() => {
+    if (!active) return undefined;
+    const read = () => {
+      const box = panel.current?.parentElement?.getBoundingClientRect();
+      const row = document
+        .querySelector<HTMLElement>("aside [data-sidebar-tool-row]")
+        ?.getBoundingClientRect();
+      if (!box || !row || row.width <= 0 || row.height <= 0) {
+        setAnchor(null);
+        return;
+      }
+      // The voice panel's collision padding puts its left edge here, in line with the entries.
+      const left = Math.max(8, Math.round(row.left - box.left));
+      setAnchor({
+        left,
+        bottom: Math.round(box.bottom - row.top + 6),
+        maxWidth: Math.round(box.width - left - 8),
+        maxHeight: Math.round(row.top - 6 - box.top - 8),
+        // The row stays live, so one press on the voice entry switches over, as one press on
+        // Chet does from the voice panel, and the Chet entry closes Chet again.
+        passThrough: {
+          left: Math.round(row.left - box.left),
+          top: Math.round(row.top - box.top),
+          right: Math.round(row.right - box.left),
+          bottom: Math.round(row.bottom - box.top),
+        },
+      });
+    };
+    read();
+    window.addEventListener("resize", read);
+    // The sidebar's resize handle reaches into the row, so the row can change width while Chet
+    // is open; its pass-through area has to follow.
+    const row = document.querySelector<HTMLElement>("aside [data-sidebar-tool-row]");
+    const observer = row && typeof ResizeObserver !== "undefined" ? new ResizeObserver(read) : null;
+    if (row) observer?.observe(row);
+    return () => {
+      window.removeEventListener("resize", read);
+      observer?.disconnect();
+    };
+  }, [active, panel]);
+  return active ? anchor : null;
+}
 
 function analystResultSignature(analyst: CodexVoiceSessionController["analyst"]): string {
   if (!analyst) return "";
@@ -102,6 +156,7 @@ export function CodexVoiceAnalystModal({
   }, [isOpen, refreshUnattended]);
   const { modalRef } = useModalA11y(isOpen, onClose);
   useChatObscuringView(isOpen);
+  const anchor = useToolRowAnchor(isOpen && !isSmallScreen, modalRef);
   const [splitLayout, setSplitLayout] = useState(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
       return !isSmallScreen;
@@ -156,7 +211,12 @@ export function CodexVoiceAnalystModal({
       closeAriaLabel={t("chet.minimize")}
       closeIcon={<ChevronDownIcon size={18} aria-hidden="true" />}
       headerClassName="!gap-2 !px-3 !py-2 sm:!px-4 [&>div:first-child]:pr-0 [&>div:last-child]:gap-1"
-      panelClassName="h-full w-full overflow-hidden sm:h-[min(820px,92vh)] sm:w-[min(1180px,97vw)]"
+      panelClassName={
+        anchor
+          ? "h-[820px] w-[1180px] overflow-hidden"
+          : "h-full w-full overflow-hidden sm:h-[min(820px,92vh)] sm:w-[min(1180px,97vw)]"
+      }
+      anchor={anchor}
       modalRef={modalRef}
       title={
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">

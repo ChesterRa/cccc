@@ -75,6 +75,7 @@ function controller(): CodexVoiceSessionController {
     playbackBlocked: false,
     outputStatus: { queued: 0, blocked: null },
     error: "",
+    endNotice: "",
     analystError: "",
     recoveryOwners: [],
     refreshError: "",

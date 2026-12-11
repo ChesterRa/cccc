@@ -16,6 +16,7 @@ import {
   codexVoiceCallStatus,
   codexVoiceDisplayIdentity,
 } from "./codexVoiceControllerText";
+import { microphoneNeedsSecureContext } from "./codexVoiceMedia";
 import { SpeakingVoiceSelect } from "./SpeakingVoiceSelect";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import { voiceCallState } from "./voiceCallView";
@@ -36,6 +37,8 @@ type Props = {
   onOpenMessage?: (groupId: string, eventId: string) => void;
   /** Opens a message the voice announces, in its Group; available with or without a call. */
   onOpenSource?: (groupId: string, eventId: string) => void;
+  /** Opens Chet, where a request the call gave it that ended without an answer can be read. */
+  onOpenChet?: () => void;
   onOpenVoiceSettings?: () => void;
   /** The anchor for the desktop panel: the sidebar's tool row. */
   children?: ReactElement;
@@ -55,6 +58,7 @@ export function VoiceCallPanel({
   onStart,
   onOpenMessage,
   onOpenSource,
+  onOpenChet,
   onOpenVoiceSettings,
   children,
 }: Props) {
@@ -81,6 +85,7 @@ export function VoiceCallPanel({
       }}
       onOpenMessage={onOpenMessage}
       onOpenSource={onOpenSource}
+      onOpenChet={onOpenChet}
       sourcesActive={panelOpen}
       onOpenVoiceSettings={onOpenVoiceSettings}
       onReviewRecovery={setRecoveryOwners}
@@ -125,7 +130,10 @@ export function VoiceCallPanel({
           side="top"
           align="start"
           sideOffset={6}
-          className="flex max-h-[min(640px,calc(100dvh-6rem))] w-[min(480px,calc(100vw-1.5rem))] flex-col overflow-hidden p-0"
+          collisionPadding={8}
+          // Capped by the room above the anchor, so a short window never pushes the title and
+          // close key off the top.
+          className="flex max-h-[min(640px,var(--radix-popover-content-available-height))] w-[min(480px,calc(100vw-1.5rem))] flex-col overflow-hidden p-0"
           data-voice-call-panel="anchored"
           aria-label={t("voiceTarget.sheetTitle")}
           onOpenAutoFocus={() => {
@@ -160,6 +168,7 @@ function PanelBody({
   onStart,
   onOpenMessage,
   onOpenSource,
+  onOpenChet,
   sourcesActive,
   onOpenVoiceSettings,
   onReviewRecovery,
@@ -171,6 +180,7 @@ function PanelBody({
   onStart: () => void;
   onOpenMessage?: (groupId: string, eventId: string) => void;
   onOpenSource?: (groupId: string, eventId: string) => void;
+  onOpenChet?: () => void;
   /** The announced messages are read only while the panel shows. */
   sourcesActive: boolean;
   onOpenVoiceSettings?: () => void;
@@ -210,6 +220,13 @@ function PanelBody({
     </button>
   ) : null;
   const ownedCall = engaged && Boolean(controller.owned);
+  // This page's last call keeps its log, transcript and links until the next start (the
+  // controller clears them then; a reload loses them). Another tab's call shows none of it.
+  const lastCall =
+    !engaged && (controller.callLog.length > 0 || controller.conversation.length > 0);
+  // Over plain HTTP the browser gives no microphone, and nothing on this page can change that;
+  // the notice above says to open CCCC over HTTPS.
+  const insecure = microphoneNeedsSecureContext();
   const startLabel = controller.isStarting
     ? t("modals:codexVoiceStarting")
     : t("voiceTarget.start", { target: targetLabel });
@@ -232,7 +249,7 @@ function PanelBody({
           </IconButton>
         </div>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="scrollbar-subtle min-h-0 flex-1 overflow-y-auto" data-voice-call-panel-scroll>
         {engaged ? (
           <div
             className="mx-4 mt-3 flex items-center gap-2 border border-[var(--color-text-primary)] bg-[var(--color-bg-primary)] px-3 py-2.5"
@@ -288,6 +305,11 @@ function PanelBody({
           </div>
         ) : null}
 
+        {!engaged && controller.endNotice ? (
+          <div className="mx-4 mt-3" role="status" data-voice-call-end-notice>
+            <SettingsNotice tone="info">{controller.endNotice}</SettingsNotice>
+          </div>
+        ) : null}
         {controller.refreshError && !controller.owned ? (
           <div
             className="mx-4 mt-3 flex items-start gap-2"
@@ -397,11 +419,24 @@ function PanelBody({
                 }}
               />
             </div>
+            {/* Stopped members and Groups leave the list; this says why they are missing. */}
+            <p className="px-4 pt-1 text-xs text-[var(--color-text-muted)]" data-voice-roster-note>
+              {t("voiceCall.rosterNote")}
+            </p>
           </>
         )}
 
-        {ownedCall ? (
-          <div className="mx-4 mt-3 border-t border-[var(--glass-border-subtle)] pt-2">
+        {ownedCall || lastCall ? (
+          <div
+            className="mx-4 mt-3 border-t border-[var(--glass-border-subtle)] pt-2"
+            data-voice-call-log={ownedCall ? "current" : "last"}
+          >
+            {lastCall ? (
+              // Labelled like the list's own heading above it.
+              <div className="pb-1 text-xs text-[var(--color-text-muted)]">
+                {t("voiceCall.lastCall")}
+              </div>
+            ) : null}
             <CodexVoiceCallLog
               log={controller.callLog}
               transcript={controller.conversation}
@@ -414,6 +449,8 @@ function PanelBody({
                     }
                   : undefined
               }
+              // Opening Chet closes this panel; the two never show together.
+              onOpenChet={onOpenChet}
             />
           </div>
         ) : null}
@@ -455,7 +492,7 @@ function PanelBody({
             variant="secondary"
             className="min-h-11 w-full"
             // A stale readiness snapshot must not block a start; the start checks again and says why.
-            disabled={controller.checking || controller.isStarting}
+            disabled={controller.checking || controller.isStarting || insecure}
             onClick={onStart}
             data-voice-call-start
             title={startLabel}

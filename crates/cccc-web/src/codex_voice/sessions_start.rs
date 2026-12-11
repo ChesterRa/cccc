@@ -295,10 +295,7 @@ impl CodexVoiceSessions {
         let analyst = match attached {
             Some(analyst) => analyst,
             None => {
-                let (next, analyst) = self
-                    .prepare_analyst_locked(home, state)
-                    .await
-                    .map_err(unavailable)?;
+                let (next, analyst) = self.prepare_chet_locked(home, state).await?;
                 state = next;
                 self.ensure_open().map_err(unavailable)?;
                 if !session.info().connected {
@@ -581,7 +578,10 @@ impl CodexVoiceSessions {
         if self.chet_admission_epoch.load(Ordering::Acquire) != epoch {
             return Err(ChetSubmitError::NotStarted);
         }
-        let (state, analyst) = self.prepare_chet_locked(home, state).await?;
+        let (state, analyst) = self
+            .prepare_chet_locked(home, state)
+            .await
+            .map_err(|_| ChetSubmitError::NotStarted)?;
         self.ensure_open()
             .map_err(|_| ChetSubmitError::NotStarted)?;
         let input = if let Some(context) = request.context.as_ref() {
@@ -689,7 +689,10 @@ impl CodexVoiceSessions {
         let state = Arc::clone(&self.state).lock_owned().await;
         self.ensure_open()
             .map_err(|_| ChetSubmitError::NotStarted)?;
-        let (_state, _) = self.prepare_chet_locked(home, state).await?;
+        let (_state, _) = self
+            .prepare_chet_locked(home, state)
+            .await
+            .map_err(|_| ChetSubmitError::NotStarted)?;
         self.ensure_open()
             .map_err(|_| ChetSubmitError::NotStarted)?;
         Ok(())
@@ -707,7 +710,7 @@ impl CodexVoiceSessions {
             tokio::sync::OwnedMutexGuard<ManagedState>,
             Arc<AnalystRuntime>,
         ),
-        ChetSubmitError,
+        RealtimeChetSubmitError,
     > {
         let attempted_runtime = Self::saved_analyst_runtime(home);
         match self.prepare_analyst_locked(home, state).await {
@@ -719,9 +722,28 @@ impl CodexVoiceSessions {
                 Ok((state, analyst))
             }
             Err(error) => {
-                self.record_chet_start_problem(home, attempted_runtime, chet_start_problem(&error))
+                let problem = chet_start_problem(&error);
+                let reason = match problem
+                    .as_ref()
+                    .and_then(|problem| problem["code"].as_str())
+                {
+                    None => "voice_relay_closed",
+                    Some("claude_workspace_untrusted") => "claude_workspace_untrusted",
+                    Some("hermes_setup_required") => "hermes_setup_required",
+                    Some("start_timeout") => "codex_voice_analyst_start_timeout",
+                    Some(cccc_contracts::RetiredRuntime::CODE) => {
+                        cccc_contracts::RetiredRuntime::CODE
+                    }
+                    Some(code) => {
+                        cccc_daemon::experimental_codex_voice::AcpAuthenticationRequired::from_code(
+                            code,
+                        )
+                        .map_or("codex_voice_analyst_start_failed", |reason| reason.code())
+                    }
+                };
+                self.record_chet_start_problem(home, attempted_runtime, problem)
                     .await;
-                Err(ChetSubmitError::NotStarted)
+                Err(RealtimeChetSubmitError::NotStarted { reason, error })
             }
         }
     }

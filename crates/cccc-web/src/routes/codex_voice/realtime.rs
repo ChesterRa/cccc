@@ -145,7 +145,6 @@ pub(super) struct ChetSubmission {
 struct ChetTask {
     input: uuid::Uuid,
     asked: String,
-    replied: bool,
 }
 
 impl Realtime {
@@ -292,9 +291,18 @@ impl Realtime {
         if *conn.session.notification_status().borrow() {
             return self.chet_replies(conn).await;
         }
-        let scanned = with_report_lease(&conn.state.home, conn.session.call(), move |home, _| {
-            voice_notifications::collect_direct_reports(home, &window)
-        })
+        let chet_admitted = self.chet_submissions.is_empty();
+        let scanned = with_report_lease(
+            &conn.state.home,
+            conn.session.call(),
+            move |home, generation| {
+                voice_notifications::collect_direct_reports(
+                    home,
+                    &window,
+                    chet_admitted.then_some(generation),
+                )
+            },
+        )
         .await?;
         match scanned {
             Ok(Some(revision)) => {
@@ -338,7 +346,9 @@ impl Realtime {
     }
 
     async fn chet_replies(&mut self, conn: &mut Connection<'_>) -> SocketResult {
-        if self.chet_tasks.iter().all(|task| task.replied) {
+        // A Runtime can finish before its admission reaches this socket. Leave
+        // those history records unread until their request IDs are known here.
+        if self.chet_tasks.is_empty() || !self.chet_submissions.is_empty() {
             return Ok(());
         }
         let history = Store::new(conn.state.home.root());
@@ -346,35 +356,36 @@ impl Realtime {
             return Ok(());
         };
         self.history_cursor = page.next;
-        let mut seen_turns = HashSet::new();
-        for record in page.records {
-            let Record::Result {
-                id,
-                outcome,
-                input_ids,
-                ..
-            } = record
-            else {
-                continue;
-            };
-            let mut topic = None;
-            for task in &mut self.chet_tasks {
-                if !input_ids.contains(&task.input) {
-                    continue;
-                }
-                task.replied = true;
-                topic = Some(task.asked.clone());
-            }
-            if let Some(topic) = topic
-                && seen_turns.insert((outcome.generation, outcome.turn_id))
-                && self.shown_replies.insert(id.to_string())
-            {
-                conn.send(json!({
-                    "type":"reply_received","reply_id":id,"source":VoiceTargetView::chet(),"topic":topic,
-                })).await?;
+        for record in &page.records {
+            if let Some(reply) = self.chet_reply(record) {
+                conn.send(reply).await?;
             }
         }
         Ok(())
+    }
+
+    fn chet_reply(&mut self, record: &Record) -> Option<Value> {
+        let report = voice_notifications::chet_history_report(record)?;
+        let mut topic = None;
+        self.chet_tasks.retain(|task| {
+            if report.input_ids.contains(&task.input) {
+                topic = Some(task.asked.clone());
+                false
+            } else {
+                true
+            }
+        });
+        let topic = topic?;
+        if !self.shown_replies.insert(report.key) {
+            return None;
+        }
+        let mut reply = json!({
+            "type":"reply_received", "reply_id":report.id, "source":VoiceTargetView::chet(), "topic":topic,
+        });
+        if let Some(status) = report.terminal {
+            reply["chet_status"] = json!(status);
+        }
+        Some(reply)
     }
 
     async fn receive(&mut self, conn: &mut Connection<'_>, message: &Value) -> SocketResult {
@@ -627,7 +638,6 @@ impl Realtime {
             self.chet_tasks.push(ChetTask {
                 input,
                 asked: request.text.chars().take(160).collect(),
-                replied: false,
             });
         };
         let (status, reason) = match admission {
@@ -1054,13 +1064,13 @@ mod report_tests {
         .expect("new lease")
         .expect("new window");
 
-        let late_scan = with_report_lease(&home, &old, move |home, _| {
-            voice_notifications::collect_direct_reports(home, &old_window)
+        let late_scan = with_report_lease(&home, &old, move |home, generation| {
+            voice_notifications::collect_direct_reports(home, &old_window, Some(generation))
         })
         .await;
         assert!(matches!(late_scan, Err("recording_lease_lost")));
-        with_report_lease(&home, &replacement, move |home, _| {
-            voice_notifications::collect_direct_reports(home, &new_window)
+        with_report_lease(&home, &replacement, move |home, generation| {
+            voice_notifications::collect_direct_reports(home, &new_window, Some(generation))
         })
         .await
         .expect("replacement still owns the lease")

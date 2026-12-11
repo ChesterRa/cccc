@@ -673,6 +673,8 @@ function SidebarToolRow({
   const controller = voice.controller;
   const callShown = controller.isEngaged || voiceCallState(controller) === "failed";
   const togglePanel = () => (voice.callPanelOpen ? voice.closeCallPanel() : voice.openCallPanel());
+  // Chet's entry stays live beside its open panel, so like the voice entry it closes it again.
+  const toggleChet = () => (voice.detailsOpen ? voice.closeDetails() : voice.openDetails());
   const chet = (compact: boolean) => (
     <ChetDockEntry
       controller={controller}
@@ -680,7 +682,7 @@ function SidebarToolRow({
       chetAttention={Boolean(voice.chet.status?.start_problem)}
       chetUnread={voice.chet.unread}
       compact={compact}
-      onOpen={voice.openDetails}
+      onOpen={toggleChet}
     />
   );
   if (isSmallScreen) {
@@ -704,7 +706,7 @@ function SidebarToolRow({
         <div
           // The right padding keeps the voice entry clear of the sidebar's resize handle, which
           // reaches 8px into the row; the divider gets the approved sample's 4px on each side.
-          className="flex h-16 shrink-0 items-center gap-1 border-t border-[var(--glass-border-subtle)] pl-2 pr-2.5"
+          className="@container/tool-row flex h-16 shrink-0 items-center gap-1 border-t border-[var(--glass-border-subtle)] pl-2 pr-2.5"
           data-sidebar-tool-row="row"
         >
           {chet(callShown)}

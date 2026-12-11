@@ -294,8 +294,14 @@ impl AnalystLifecycle {
         } else {
             normalized_completion_status(provider_status, &result, active.origin)
         };
+        let source = if status == "unconfirmed" {
+            // The adapter closed the turn without evidence of its outcome.
+            AnalystCompletionSource::HostUnconfirmed
+        } else {
+            AnalystCompletionSource::Runtime
+        };
         let _ = self.events.send(AnalystLifecycleEvent::Completed {
-            source: AnalystCompletionSource::Runtime,
+            source,
             turn_id: active.turn_id,
             delegation_id: active.latest_delegation_id,
             delegation_ids: active.delegation_ids,
@@ -365,7 +371,11 @@ pub(super) fn normalized_completion_status(
     result: &str,
     origin: AnalystTurnOrigin,
 ) -> String {
-    if status == "completed" && origin.speakable() && result.trim().is_empty() {
+    if status == "completed"
+        && origin.speakable()
+        && origin != AnalystTurnOrigin::RealtimeVoice
+        && result.trim().is_empty()
+    {
         "failed".into()
     } else {
         status.to_owned()

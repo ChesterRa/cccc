@@ -92,6 +92,17 @@ afterEach(() => {
 });
 
 describe("Voice startup cancellation", () => {
+  it("explains the secure browser context requirement before asking for the microphone", async () => {
+    vi.stubGlobal("window", { isSecureContext: false });
+    const f = fixture();
+    await expect(f.session.start()).rejects.toThrow("microphone_secure_context_required");
+    expect(f.callbacks.onError).toHaveBeenCalledExactlyOnceWith(
+      "microphone_secure_context_required",
+    );
+    expect(f.getUserMedia).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
   it.each(["assistant", "persona"] as const)(
     "publishes the attached %s call from the real control socket before listening",
     async (mode) => {
@@ -806,6 +817,7 @@ describe("Voice startup cancellation", () => {
     "codex_voice_analyst_start_failed",
     "codex_voice_analyst_start_timeout",
     "codex_voice_recording_busy",
+    "codex_voice_dictation_busy",
     "codex_voice_recording_failed",
     "codex_voice_realtime_auth_failed",
     "codex_voice_realtime_timeout",
