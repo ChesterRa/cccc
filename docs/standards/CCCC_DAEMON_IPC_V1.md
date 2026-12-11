@@ -5366,7 +5366,8 @@ Notes:
   user-level changes across instances. Setup MUST verify the effective command,
   arguments, enabled state and CCCC identity after native configuration overrides.
   The native `cccc` entry uses environment references for the inherited MCP
-  identity. CCCC only adds missing references under the user-level entry it
+  identity and, for a Voice Secretary task, the grant-file pointer; it never
+  references the grant itself. CCCC only adds missing references under the user-level entry it
   manages, preserving other fields and configuration. A project entry can be
   used when it already provides the required references. The effective check
   distinguishes an unset Group, which preserves active Group lookup outside

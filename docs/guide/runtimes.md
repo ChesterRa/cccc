@@ -341,11 +341,13 @@ mode. Choose ACP in the member settings to keep structured Group delivery.
 CCCC automatically maintains Grok's native user-level `cccc` MCP entry.
 Both modes and standalone Grok load the same registration. The command resolves
 the current CCCC executable through `${CCCC_CLI:-cccc}`. The entry's `env` table
-passes along six CCCC variables for the launched server: `CCCC_HOME`,
-`CCCC_ACTOR_ID`, `CCCC_GROUP_ID`, `CCCC_MCP_TOOL_PROFILE`, `CCCC_VOICE_ORIGIN`
-and `CCCC_GROUP_TERMINAL_CHET_INSTANCE`, each written as a reference such as
-`"${CCCC_ACTOR_ID:-}"`. Their values stay in the process environment and never
-reach the file. The Group reference, `"${CCCC_GROUP_ID:-$CCCC_GROUP_ID}"`, keeps
+passes along seven CCCC variables for the launched server: `CCCC_HOME`,
+`CCCC_ACTOR_ID`, `CCCC_GROUP_ID`, `CCCC_MCP_TOOL_PROFILE`, `CCCC_VOICE_ORIGIN`,
+`CCCC_GROUP_TERMINAL_CHET_INSTANCE` and `CCCC_SECRETARY_TASK_TOKEN_FILE`, each
+written as a reference such as `"${CCCC_ACTOR_ID:-}"`. Their values stay in the
+process environment and never reach the file. The last one points a Voice
+Secretary task to its grant file; the grant itself is not passed. The Group
+reference, `"${CCCC_GROUP_ID:-$CCCC_GROUP_ID}"`, keeps
 an unset Group, which outside CCCC means the active Group, apart from Chet's
 empty one. CCCC adds only the references the entry lacks and keeps its other
 settings and comments. A user-level `cccc` entry with a conflicting command,

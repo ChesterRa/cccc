@@ -12,6 +12,7 @@ CCCC_GROUP_ID = "${CCCC_GROUP_ID:-$CCCC_GROUP_ID}"
 CCCC_MCP_TOOL_PROFILE = "${CCCC_MCP_TOOL_PROFILE:-}"
 CCCC_VOICE_ORIGIN = "${CCCC_VOICE_ORIGIN:-}"
 CCCC_GROUP_TERMINAL_CHET_INSTANCE = "${CCCC_GROUP_TERMINAL_CHET_INSTANCE:-}"
+CCCC_SECRETARY_TASK_TOKEN_FILE = "${CCCC_SECRETARY_TASK_TOKEN_FILE:-}"
 "#;
 
 fn report(path: &Path, target: &str) -> Vec<u8> {
@@ -142,7 +143,7 @@ fn concurrent_upgrades_reuse_the_same_file_and_preserve_existing_settings() {
             .entry()
             .and_then(registered_environment)
             .map(|values| values.len()),
-        Some(6)
+        Some(7)
     );
     assert_eq!(
         std::fs::metadata(&target)
@@ -388,6 +389,45 @@ fn expanded_group_reference_distinguishes_unset_global_and_named_group() {
             Ok(serde_json::to_vec(&json!([entry])).expect("JSON report"))
         });
         assert_eq!(result.is_ok(), passes);
+    }
+    assert_eq!(std::fs::read_to_string(config).expect("config"), raw);
+}
+
+#[test]
+fn secretary_grant_file_must_resolve_to_the_launchs_own_and_the_grant_is_never_referenced() {
+    let keys = MCP_ENVIRONMENT.map(|(key, _)| key);
+    assert!(keys.contains(&"CCCC_SECRETARY_TASK_TOKEN_FILE"));
+    assert!(!keys.contains(&"CCCC_SECRETARY_TASK_TOKEN"));
+    let temp = tempfile::tempdir().expect("tempdir");
+    let config = temp.path().join("config.toml");
+    let raw = format!("{CURRENT}{REFERENCES}");
+    std::fs::write(&config, &raw).expect("config");
+    let grant = "/fixture-home/voice-secretary/session-grant";
+    for (inherited, actual, passes) in [
+        (None, "", true),
+        (Some(grant), grant, true),
+        (Some(grant), "", false),
+        (None, grant, false),
+    ] {
+        let environment = inherited
+            .into_iter()
+            .map(|v| ("CCCC_SECRETARY_TASK_TOKEN_FILE".into(), v.into()))
+            .collect();
+        let result = ensure_entry(&config, Path::new("/current/cccc"), &environment, |args| {
+            if args == ["inspect", "--json"] {
+                return Ok(report(&config, "/current/cccc"));
+            }
+            assert_eq!(args, ["mcp", "list", "--json"]);
+            let mut entry = effective_entry();
+            entry["env"] = json!(MCP_ENVIRONMENT.into_iter().collect::<BTreeMap<_, _>>());
+            entry["env"]["CCCC_SECRETARY_TASK_TOKEN_FILE"] = json!(actual);
+            Ok(serde_json::to_vec(&json!([entry])).expect("JSON report"))
+        });
+        assert_eq!(
+            result.is_ok(),
+            passes,
+            "{inherited:?} resolved as {actual:?}"
+        );
     }
     assert_eq!(std::fs::read_to_string(config).expect("config"), raw);
 }

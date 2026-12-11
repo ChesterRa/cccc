@@ -10,7 +10,7 @@ use toml_edit::{DocumentMut, Item, Table, TableLike, value};
 const MCP_COMMAND: &str = "${CCCC_CLI:-cccc}";
 // Grok's ACP launcher only forwards these through explicit MCP environment
 // entries. The defaults are for Grok sessions started outside CCCC.
-const MCP_ENVIRONMENT: [(&str, &str); 6] = [
+const MCP_ENVIRONMENT: [(&str, &str); 7] = [
     ("CCCC_HOME", ""),
     ("CCCC_ACTOR_ID", ""),
     // An explicit empty Group keeps Chet global. The unresolved reference
@@ -19,6 +19,10 @@ const MCP_ENVIRONMENT: [(&str, &str); 6] = [
     ("CCCC_MCP_TOOL_PROFILE", ""),
     (crate::voice_notifications::ORIGIN_ENV, ""),
     (cccc_contracts::group_terminal::CHET_INSTANCE_ENV, ""),
+    // A Voice Secretary task's grant stays in its host-owned file. Only the
+    // path is passed in the environment; the task-owned MCP server reads the
+    // grant from the file.
+    ("CCCC_SECRETARY_TASK_TOKEN_FILE", ""),
 ];
 
 fn environment_reference(key: &str, default: &str) -> String {
