@@ -676,7 +676,7 @@ function SidebarToolRow({
   const togglePanel = () => (voice.callPanelOpen ? voice.closeCallPanel() : voice.openCallPanel());
   // Chet's entry stays live beside its open panel, so like the voice entry it closes it again.
   const toggleChet = () => (voice.detailsOpen ? voice.closeDetails() : voice.openDetails());
-  const chet = (compact: boolean) => (
+  const chet = (compact: boolean, half = false) => (
     <ChetDockEntry
       controller={controller}
       chetWorking={voice.chet.working}
@@ -684,6 +684,7 @@ function SidebarToolRow({
       chetUnread={voice.chet.unread}
       chetDim={chetDim(voice.chet.lifecycle)}
       compact={compact}
+      half={half}
       onOpen={toggleChet}
     />
   );
@@ -708,10 +709,15 @@ function SidebarToolRow({
         <div
           // The right padding keeps the voice entry clear of the sidebar's resize handle, which
           // reaches 8px into the row; the divider gets the approved sample's 4px on each side.
-          className="@container/tool-row flex h-16 shrink-0 items-center gap-1 border-t border-[var(--glass-border-subtle)] pl-2 pr-2.5"
+          // Idle, two equal columns keep the divider in the middle whatever padding each entry
+          // has; during a call Chet keeps its head and the call card takes the rest.
+          className={classNames(
+            "@container/tool-row h-16 shrink-0 items-center gap-1 border-t border-[var(--glass-border-subtle)] pl-2 pr-2.5",
+            callShown ? "flex" : "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]",
+          )}
           data-sidebar-tool-row="row"
         >
-          {chet(callShown)}
+          {chet(callShown, !callShown)}
           {/* Two entries side by side, not one with an attached action. */}
           <span
             aria-hidden="true"

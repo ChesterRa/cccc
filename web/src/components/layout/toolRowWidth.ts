@@ -1,19 +1,17 @@
 /**
  * The sidebar tool row's one width rule for its two idle entries, Chet and the realtime voice.
- * Below the width at which both names fit in every language, both drop their names and show
- * centred icons; at or above it, both show their names. The row is the container
- * (`@container/tool-row`), so a lone Chet entry elsewhere keeps its name.
+ * Idle, the row is two equal halves around the divider, each entry centred in its own. Both show
+ * their names wherever both fit; below that width both drop their names and show their icons.
+ * The row is the container (`@container/tool-row`), so a lone Chet entry elsewhere keeps its name.
  *
- * The narrowest sidebar, 200px, shows the two icons alone at the default text size, and a little
- * wider shows both names. The query reads the row's content box, without its padding (18px at
- * the default text size). Measured in the browser, both names need a row of 171px in Chinese and
- * Japanese and 178px in English at the default text size, and 209px and 217px at the 125% size.
- * 11.5rem hides them below a 202px row at the default size and below a 252.5px row at 125%, over
- * every measured width; at smaller text sizes both names show at the narrowest sidebar.
+ * The query reads the row's content box, without its padding (18px at the default text size).
+ * Measured in the browser, both names need a box of 9.81rem in Chinese, English and Japanese, at
+ * the default size and at 125% alike; Chet's half sets it. 10.25rem leaves 7px to spare at the
+ * default size, where even the narrowest sidebar (a 182px box) shows both names, and at 125% the
+ * names show from a sidebar of about 228px.
  * Tailwind reads these class names literally from this file.
  */
 export const toolRowNarrow = {
-  hide: "@max-[11.5rem]/tool-row:hidden",
-  fill: "@max-[11.5rem]/tool-row:flex-1 @max-[11.5rem]/tool-row:justify-center",
-  bigIcon: "@max-[11.5rem]/tool-row:[&_svg]:size-6",
+  hide: "@max-[10.25rem]/tool-row:hidden",
+  bigIcon: "@max-[10.25rem]/tool-row:[&_svg]:size-6",
 } as const;

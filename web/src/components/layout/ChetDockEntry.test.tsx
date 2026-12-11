@@ -30,6 +30,7 @@ const markup = (
     chetUnread?: boolean;
     chetDim?: ChetDim | null;
     compact?: boolean;
+    half?: boolean;
   } = {},
   controller = voiceController(overrides),
 ) => renderToStaticMarkup(<ChetDockEntry controller={controller} onOpen={vi.fn()} {...props} />);
@@ -110,7 +111,8 @@ describe("ChetDockEntry", () => {
       expect(idle).toMatch(
         /<span data-chet-unattended="true" class="[^"]*">modals:chet\.unattendedOn<\/span>/,
       );
-      expect(idle).not.toMatch(/data-chet-unattended="true" class="[^"]*truncate/);
+      // A half too narrow for the word ends it with an ellipsis; the tooltip keeps it whole.
+      expect(idle).toContain('title="Chet · modals:chet.unattendedOn"');
       expect(idle).not.toContain("modals:chet.subtitle");
       expect(markup({}, { chetWorking: true })).toContain(">modals:chet.state.working</span>");
       // Copies would wait for a Chet that cannot run, so the entry asks for a look.
@@ -129,6 +131,14 @@ describe("ChetDockEntry", () => {
       markup({ readiness: { ...voiceController().readiness!, analyst_runtime_available: false } }),
     ).not.toContain("layout:codexVoiceAttention");
     expect(markup()).not.toContain("data-chet-unattended");
+  });
+
+  it("centres its head and name as half of the tool row, and starts at the left alone", () => {
+    const half = markup({}, { half: true });
+    expect(half).toContain('data-chet-dock-entry="full"');
+    expect(half).toMatch(/<button[^>]*class="[^"]*\bw-full\b[^"]*\bjustify-center\b/);
+    expect(markup()).not.toMatch(/<button[^>]*class="[^"]*\bjustify-center\b/);
+    expect(markup()).toMatch(/<button[^>]*class="[^"]*\bflex-1\b/);
   });
 
   it("keeps the head and its marks when compact, with the words in the tooltip", () => {

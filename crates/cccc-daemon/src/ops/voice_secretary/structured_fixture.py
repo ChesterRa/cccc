@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -186,12 +187,14 @@ if runtime == "grok":
             "target": os.environ["CCCC_CLI"], "source": {"type": "configToml", "path": str(config)}}]
         print(json.dumps({"mcpServers": entries}))
         sys.exit(0)
-    if args[:2] == ["mcp", "add"]:
-        config.parent.mkdir(parents=True, exist_ok=True)
-        config.write_text('[mcp_servers.cccc]\ncommand="${CCCC_CLI:-cccc}"\nargs=["mcp"]\n')
-        sys.exit(0)
     if args[:2] == ["mcp", "list"]:
-        print(json.dumps([{"name": "cccc", "command": os.environ["CCCC_CLI"], "args": ["mcp"], "enabled": True}]))
+        cccc = tomllib.loads(config.read_text())["mcp_servers"]["cccc"]
+        effective = {
+            key: os.environ.get(key, value.split(":-", 1)[1][:-1])
+            for key, value in cccc["env"].items()
+        }
+        print(json.dumps([{"name": "cccc", "command": os.environ["CCCC_CLI"], "args": ["mcp"],
+                           "enabled": True, "env": effective}]))
         sys.exit(0)
     if "leader" in args:
         while True:

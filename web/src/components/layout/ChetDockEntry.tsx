@@ -12,7 +12,9 @@ import { toolRowNarrow } from "./toolRowWidth";
 /**
  * Chet's half of the sidebar's tool row: its head, name and its own state (working, needs you,
  * unattended, unread). A call never shows here, whoever it talks to. Compact keeps only the head,
- * with the state in the tooltip, when the row gives its width to a running call.
+ * with the state in the tooltip, when the row gives its width to a running call. As half of the
+ * idle row it fills its column and centres its head and name, as the voice entry beside it does;
+ * alone in the phone drawer it starts at the left.
  */
 export function ChetDockEntry({
   controller,
@@ -21,6 +23,7 @@ export function ChetDockEntry({
   chetUnread = false,
   chetDim = null,
   compact = false,
+  half = false,
   onOpen,
 }: {
   controller: CodexVoiceSessionController;
@@ -30,6 +33,7 @@ export function ChetDockEntry({
   /** Chet is not running: its head dims like a member's, the tooltip says why. */
   chetDim?: ChetDim | null;
   compact?: boolean;
+  half?: boolean;
   onOpen: () => void;
 }) {
   const { t } = useTranslation(["layout", "modals", "actors"]);
@@ -96,8 +100,12 @@ export function ChetDockEntry({
       type="button"
       onClick={onOpen}
       className={classNames(
-        "flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl text-left outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]",
-        compact ? "flex-none p-1" : classNames("flex-1 px-1.5 py-1", toolRowNarrow.fill),
+        "flex min-w-0 cursor-pointer items-center rounded-xl text-left outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]",
+        compact
+          ? "flex-none p-1"
+          : half
+            ? "w-full justify-center gap-2 px-1 py-1"
+            : "flex-1 gap-2.5 px-1.5 py-1",
       )}
       aria-label={label}
       title={title}
@@ -107,15 +115,16 @@ export function ChetDockEntry({
       {compact ? null : (
         // A narrow tool row drops both entries' names by one rule (toolRowWidth.ts); the head and
         // the tooltip then name Chet.
-        <span className={classNames("block min-w-0 flex-1", toolRowNarrow.hide)}>
+        <span className={classNames("block min-w-0", toolRowNarrow.hide)}>
           <span className="block truncate text-xs font-semibold text-[var(--color-text-primary)]">
             Chet
           </span>
-          {/* Unattended has its own line, so a long state never cuts it off. */}
+          {/* Unattended has its own line, so a long state never cuts it off; a half too narrow
+              for either word ends it with an ellipsis, and the tooltip has both. */}
           {unattendedLabel ? (
             <span
               data-chet-unattended
-              className="mt-0.5 block text-xs text-[var(--color-text-secondary)]"
+              className="mt-0.5 block truncate text-xs text-[var(--color-text-secondary)]"
             >
               {unattendedLabel}
             </span>

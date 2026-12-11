@@ -200,7 +200,12 @@ export function NativeSessionTerminal({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--color-chat-bg)]">
-      <div className="relative min-h-0 flex-1 bg-[#111214]">
+      {/* The terminal's own ground, as a member's terminal has it, also under the last whole
+          row and column, so no darker band frames it. */}
+      <div
+        className="relative min-h-0 flex-1"
+        style={{ backgroundColor: getTerminalTheme().background }}
+      >
         <div
           ref={containerRef}
           className="h-full w-full transition-opacity duration-100"
@@ -268,7 +273,8 @@ export function NativeSessionTerminal({
           connected: connectionStatus === "connected" && terminalReady,
         })
       ) : (
-        <footer className="flex flex-none items-center justify-between gap-3 border-t border-white/10 bg-[#111214] px-3 py-2">
+        // The hint and Ctrl+C belong to the pane, so they take its colours, not the terminal's.
+        <footer className="flex flex-none items-center justify-between gap-3 border-t border-[var(--glass-border-subtle)] px-3 py-2">
           <p
             className={`min-w-0 text-xs leading-5 text-[var(--color-text-muted)]${readOnly ? "" : " truncate"}`}
           >

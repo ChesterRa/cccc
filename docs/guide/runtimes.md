@@ -318,10 +318,20 @@ the native writable Grok TUI to the exact same provider session. Structured ACP
 events own progress, completion, cancellation, and working state; terminal text is never scraped as
 protocol. CCCC automatically maintains Grok's native user-level `cccc` MCP entry,
 so both ACP and the native terminal load the same server. The command resolves
-the current CCCC executable through `${CCCC_CLI:-cccc}`; instance, agent and
-Voice identity remain in the process environment. Other MCP servers and
-Claude/Cursor imports are preserved. Standalone Grok also prefers this native
-entry over an imported `cccc` entry. Conflicting project entries or invalid TOML
+the current CCCC executable through `${CCCC_CLI:-cccc}`. Grok launches this
+server with a reduced environment for Chet and for the Grok members that CCCC
+starts, so the entry's `env` table passes along six CCCC variables: `CCCC_HOME`,
+`CCCC_ACTOR_ID`, `CCCC_GROUP_ID`, `CCCC_MCP_TOOL_PROFILE`, `CCCC_VOICE_ORIGIN`
+and `CCCC_GROUP_TERMINAL_CHET_INSTANCE`, each written as a reference such as
+`"${CCCC_ACTOR_ID:-}"`. Their values stay in the process environment and never
+reach the file. The Group reference, `"${CCCC_GROUP_ID:-$CCCC_GROUP_ID}"`, keeps
+an unset Group, which outside CCCC means the active Group, apart from Chet's
+empty one. CCCC adds only the references the entry lacks and keeps its other
+settings and comments. A user-level `cccc` entry with a conflicting command,
+arguments, or reserved environment setting is left as it is, and startup reports
+the conflict. Other MCP servers and Claude/Cursor imports are preserved.
+Standalone Grok also prefers this native entry over an imported `cccc` entry.
+Conflicting project entries or invalid TOML
 produce an actionable setup error without overwriting the file. Setup also checks
 the effective arguments and environment reported by `grok mcp list --json`,
 including version overrides. Native policy blocks and conflicting overrides

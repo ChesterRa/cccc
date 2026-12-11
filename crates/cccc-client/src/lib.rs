@@ -126,7 +126,7 @@ impl DaemonClient {
                 | "connect_send_files"
                 | "message_upload_preflight"
                 | "group_terminal_agent"
-        ) && let Some(origin) = origin
+        ) && let Some(origin) = origin.filter(|value| !value.is_empty())
         {
             request.args.insert(
                 cccc_core::voice_notifications::ORIGIN_ARG.into(),
@@ -135,7 +135,9 @@ impl DaemonClient {
         }
         if request.op == "group_terminal_agent" {
             request.args.remove(CHET_INSTANCE_ARG);
-            if let Ok(instance) = std::env::var(CHET_INSTANCE_ENV) {
+            if let Ok(instance) = std::env::var(CHET_INSTANCE_ENV)
+                && !instance.is_empty()
+            {
                 request.args.insert(
                     CHET_INSTANCE_ARG.into(),
                     serde_json::Value::String(instance),

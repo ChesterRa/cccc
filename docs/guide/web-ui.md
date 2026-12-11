@@ -920,7 +920,9 @@ The collapsible **Activity** pane shows the selected Chet Runtime's writable ter
 structured output for runtimes without one. Work status is independent of live audio. On desktop, drag
 the divider to adjust the pane widths; focus it and use Left/Right or Home/End for keyboard control.
 Double-click the divider to restore the default ratio. This browser remembers the chosen ratio,
-while both panes retain a readable minimum width. Resizing does not reconnect the terminal. On narrow screens,
+while both panes retain a readable minimum width. Resizing does not reconnect the terminal. While
+**Activity** is hidden, Chet's panel is only as wide as its conversation pane; showing **Activity**
+widens the panel to the right, and the conversation keeps its width. On narrow screens,
 **Conversation** and **Activity** switch between the two panes.
 Chet's gear, and a warning that Chet itself is not ready, open **Settings → Chet**: Chet's
 **Runtime** and **Unattended** mode. **Runtime** is what runs Chet for typed and spoken requests
@@ -979,12 +981,14 @@ CCCC over HTTPS, and its start key is disabled. While dictation is using the mic
 asks you to stop dictation first.
 
 During a call, the entry becomes a card: who the call talks to on the first line, the Group on the
-second, and an end key. Listening and speaking show in the card's mark, with the words in its
-tooltip. A call that needs a look, such as one whose playback the browser blocked, turns the card
-amber without ending; a call that failed, at the start or later, leaves **Voice call failed** in
-the entry. The panel says why in both cases. A call that CCCC ended, for example from another
-page, or that ended because the CCCC Web service shut down normally, is not shown as a failure:
-the panel notes that the call ended.
+second, and an end key; on the page that holds the call, a microphone key comes before it. The
+card's tooltip gives the call's state, such as listening or speaking. While muted, the microphone
+key is amber and the panel says **Microphone muted** instead of **Listening**; muting keeps the
+microphone reserved for the call. A call that needs a look, such as one whose playback the
+browser blocked, turns the card amber without ending; a call that failed, at the start or later,
+leaves **Voice call failed** in the entry. The panel says why in both cases. A call that CCCC
+ended, for example from another page, or that ended because the CCCC Web service shut down
+normally, is not shown as a failure: the panel notes that the call ended.
 The member's tile in its Group and the Group's row in the sidebar carry the same small
 green mark. In the panel, the call's full target and state, mute and **End call** come first,
 then **Switch to** and the list: choosing another name switches who the call talks to without
@@ -1032,8 +1036,9 @@ CCCC writes the **Via voice relay** mark.
 With the sidebar collapsed, the row becomes Chet's key above the voice key, and during a call an
 end key below them. On a phone, the voice key sits beside the menu key on every page, including
 **Waiting for you** and a remote workspace, and opens the same panel as a sheet from the bottom.
-During a call, a bar under the header names who the call talks to and the Group; its only key ends
-the call, and the voice key opens the panel. On screens narrower than 360 px the Presentation key
+During a call, a bar under the header names who the call talks to and the Group, with an end key,
+and the voice key opens the panel. In both layouts, the page that holds the call also shows a
+microphone key before the end key. On screens narrower than 360 px the Presentation key
 moves into the **⋮** menu to leave the voice key its place, and **⋮** carries Presentation's
 attention mark.
 

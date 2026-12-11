@@ -1,19 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-
-const STORAGE_KEY = "cccc.codexVoice.splitRatio.v1";
-const DEFAULT_RATIO = (100 * 1.15) / 2.15;
-const HANDLE_WIDTH = 8;
-
-function loadRatio(): number {
-  try {
-    const value = Number(window.localStorage.getItem(STORAGE_KEY));
-    if (Number.isFinite(value) && value > 0 && value < 100) return value;
-  } catch {
-    // Layout preferences are optional when browser storage is unavailable.
-  }
-  return DEFAULT_RATIO;
-}
+import {
+  DEFAULT_SPLIT_RATIO,
+  SPLIT_HANDLE_WIDTH,
+  SPLIT_RATIO_STORAGE_KEY,
+  loadSplitRatio,
+  splitRatioBounds,
+} from "./codexVoiceSplitRatio";
 
 export function CodexVoiceSplitLayout({
   enabled,
@@ -30,12 +23,11 @@ export function CodexVoiceSplitLayout({
   const container = useRef<HTMLDivElement>(null);
   const handle = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointerId: number; original: number } | null>(null);
-  const [ratio, setRatio] = useState(loadRatio);
+  const [ratio, setRatio] = useState(loadSplitRatio);
   const currentRatio = useRef(ratio);
   const [width, setWidth] = useState(1180);
-  const available = Math.max(1, width - HANDLE_WIDTH);
-  const minimum = Math.min(50, (300 / available) * 100);
-  const maximum = Math.max(50, 100 - (360 / available) * 100);
+  const available = Math.max(1, width - SPLIT_HANDLE_WIDTH);
+  const { minimum, maximum } = splitRatioBounds(available);
   const clamp = (value: number) => Math.min(maximum, Math.max(minimum, value));
   const displayedRatio = clamp(ratio);
 
@@ -44,7 +36,7 @@ export function CodexVoiceSplitLayout({
     setRatio(value);
     if (persist) {
       try {
-        window.localStorage.setItem(STORAGE_KEY, String(value));
+        window.localStorage.setItem(SPLIT_RATIO_STORAGE_KEY, String(value));
       } catch {
         // Keep resizing usable even if this browser cannot remember it.
       }
@@ -57,7 +49,7 @@ export function CodexVoiceSplitLayout({
     const measure = () => {
       // Opening the modal animates its transform; pane limits use layout width.
       const measured = element.clientWidth;
-      if (measured > HANDLE_WIDTH) setWidth(measured);
+      if (measured > SPLIT_HANDLE_WIDTH) setWidth(measured);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -84,7 +76,7 @@ export function CodexVoiceSplitLayout({
       style={
         enabled
           ? {
-              gridTemplateColumns: `minmax(0,${displayedRatio}fr) ${HANDLE_WIDTH}px minmax(0,${100 - displayedRatio}fr)`,
+              gridTemplateColumns: `minmax(0,${displayedRatio}fr) ${SPLIT_HANDLE_WIDTH}px minmax(0,${100 - displayedRatio}fr)`,
             }
           : undefined
       }
@@ -117,10 +109,11 @@ export function CodexVoiceSplitLayout({
         onPointerMove={(event) => {
           if (drag.current?.pointerId !== event.pointerId) return;
           const bounds = container.current?.getBoundingClientRect();
-          if (!bounds || bounds.width <= HANDLE_WIDTH) return;
+          if (!bounds || bounds.width <= SPLIT_HANDLE_WIDTH) return;
           updateRatio(
             clamp(
-              ((event.clientX - bounds.left - HANDLE_WIDTH / 2) / (bounds.width - HANDLE_WIDTH)) *
+              ((event.clientX - bounds.left - SPLIT_HANDLE_WIDTH / 2) /
+                (bounds.width - SPLIT_HANDLE_WIDTH)) *
                 100,
             ),
           );
@@ -144,7 +137,7 @@ export function CodexVoiceSplitLayout({
             updateRatio(original);
           }
         }}
-        onDoubleClick={() => updateRatio(DEFAULT_RATIO, true)}
+        onDoubleClick={() => updateRatio(DEFAULT_SPLIT_RATIO, true)}
         onKeyDown={(event) => {
           const step = event.shiftKey ? 10 : 2;
           const next = {

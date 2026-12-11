@@ -6,6 +6,7 @@ import {
   CodexVoiceAnalystSummaryBar,
 } from "../../features/codexVoice/CodexVoiceConsolePanes";
 import { CodexVoiceSplitLayout } from "../../features/codexVoice/CodexVoiceSplitLayout";
+import { splitConversationWidth } from "../../features/codexVoice/codexVoiceSplitRatio";
 import { useGroupStore, useModalStore } from "../../stores";
 import { codexVoiceAnalystReadinessProblem } from "../../features/codexVoice/codexVoiceControllerText";
 import type { CodexVoiceSessionController } from "../../features/codexVoice/useCodexVoiceSessionController";
@@ -43,6 +44,10 @@ type Props = {
 
 type MobilePane = "conversation" | "analyst";
 const VOICE_CONSOLE_SPLIT_MEDIA_QUERY = "(min-width: 1024px)";
+/** The anchored panel's width with the Activity shown, as its class sets it. */
+const PANEL_WIDTH = 1180;
+/** ModalFrame's 1px border on each side. */
+const PANEL_BORDERS = 2;
 const NOTICE_ROW_CLASS =
   "flex flex-none flex-wrap items-center justify-between gap-3 border-b border-[var(--glass-border-subtle)] px-5 py-2.5 sm:px-6";
 
@@ -204,6 +209,19 @@ export function CodexVoiceAnalystModal({
     return () => query.removeEventListener("change", update);
   }, []);
 
+  // With the Activity hidden, Chet is as wide as its conversation pane beside the Activity: the
+  // panel then holds only the conversation, and showing the Activity widens it to the right
+  // without moving a line of it.
+  const panelAnchor =
+    anchor && splitLayout && !analystExpanded
+      ? {
+          ...anchor,
+          width:
+            PANEL_BORDERS +
+            splitConversationWidth(Math.min(PANEL_WIDTH, anchor.maxWidth) - PANEL_BORDERS),
+        }
+      : anchor;
+
   return (
     <ModalFrame
       isOpen={isOpen}
@@ -218,7 +236,7 @@ export function CodexVoiceAnalystModal({
           ? "h-[820px] w-[1180px] overflow-hidden"
           : "h-full w-full overflow-hidden sm:h-[min(820px,92vh)] sm:w-[min(1180px,97vw)]"
       }
-      anchor={anchor}
+      anchor={panelAnchor}
       modalRef={modalRef}
       title={
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">

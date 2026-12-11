@@ -92,19 +92,19 @@ export function VoiceDockZone({
 
   if (!engaged && state !== "failed") {
     return (
-      <div className={classNames("flex flex-none", toolRowNarrow.fill)} data-voice-dock-zone="idle">
+      <div className="flex min-w-0" data-voice-dock-zone="idle">
         <button
           type="button"
           onClick={onOpenPanel}
           aria-label={openLabel}
           title={openLabel}
           data-voice-entry
-          // Idle, the voice is Chet's peer, not an action attached to it: same type and hover,
-          // no frame, and the same width rule for its name (toolRowWidth.ts). The frame and
-          // colours come with a call, when there is state to show.
+          // Idle, the voice is Chet's peer, not an action attached to it: the other half of the
+          // row, with the same type, height and hover, no frame, and the same width rule for its
+          // name (toolRowWidth.ts). The frame and colours come with a call, when there is state
+          // to show.
           className={classNames(
-            "flex h-9 flex-none items-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-[var(--color-text-primary)] outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]",
-            toolRowNarrow.fill,
+            "flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold text-[var(--color-text-primary)] outline-none transition-colors hover:bg-[var(--glass-tab-bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]",
             toolRowNarrow.bigIcon,
           )}
         >

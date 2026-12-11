@@ -8,6 +8,8 @@ export type ModalAnchor = {
   bottom: number;
   maxWidth: number;
   maxHeight: number;
+  /** A width the panel takes instead of its class's, still within maxWidth. */
+  width?: number;
   /** A part of the page that stays live under the clear scrim, such as the entries beside it. */
   passThrough?: { left: number; top: number; right: number; bottom: number };
 };
@@ -71,6 +73,7 @@ export function ModalFrame({
         position: "absolute",
         left: anchor.left,
         bottom: anchor.bottom,
+        width: anchor.width,
         maxWidth: anchor.maxWidth,
         maxHeight: anchor.maxHeight,
       }

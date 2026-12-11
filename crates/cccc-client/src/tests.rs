@@ -70,6 +70,9 @@ fn host_client_does_not_inherit_an_assistant_origin() {
             Some("fixture-origin"),
             "{op}"
         );
+        let mut plain_request = request(op);
+        assistant.apply_voice_origin(&mut plain_request, Some(String::new()));
+        assert!(!plain_request.args.contains_key(marker), "{op}");
     }
     let mut host_request = request("send");
     host_request
