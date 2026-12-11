@@ -3,6 +3,18 @@ use cccc_contracts::{Actor, ActorRuntime, RunnerKind};
 use cccc_core::{GroupDoc, HomeLayout};
 use serde_json::{Map, Value, json};
 
+use super::actor_runtime::{OwnerIdentity, OwnerState, RegisteredOwner, delivery_owner};
+
+fn live_primary_terminal(group_id: &str, actor_id: &str) -> bool {
+    matches!(
+        delivery_owner(group_id, actor_id),
+        Ok(Some(RegisteredOwner {
+            identity: OwnerIdentity::Pty { .. },
+            state: OwnerState::Running,
+        }))
+    )
+}
+
 /// When a live terminal session last wrote output, for display only. Output
 /// does not establish whether the process is working: a model can compute
 /// silently, and a spinner or a waiting prompt can keep printing. The working
@@ -335,7 +347,9 @@ pub(super) fn fields(
             Some(hook.updated_at),
             None,
         )
-    } else if configured_managed {
+    } else if configured_managed
+        && (runner_effective != "pty" || !live_primary_terminal(group_id, &actor.id))
+    {
         (
             "waiting".to_owned(),
             "managed_agent_session_pending".to_owned(),
@@ -346,8 +360,7 @@ pub(super) fn fields(
         && actor.runtime.is_web_model()
         // A push session started before the Actor was saved as a Web Model
         // keeps serving it, and its turns are not CCCC's to report.
-        && super::actor_runtime::delivery_owner(group_id, &actor.id)
-            .is_ok_and(|owner| owner.is_none())
+        && delivery_owner(group_id, &actor.id).is_ok_and(|owner| owner.is_none())
     {
         web_model_turn_state(home, group, actor)
     } else if runner_effective == "headless" {

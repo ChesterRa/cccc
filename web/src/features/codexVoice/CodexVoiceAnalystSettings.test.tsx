@@ -609,6 +609,9 @@ it("offers Pi Profiles and only the controlled modes of optional ACP runtimes to
         { id: "hermes-acp", runtime: "hermes", runtime_mode: "acp" },
         { id: "droid-native", runtime: "droid", runtime_mode: "default" },
         { id: "droid-acp", runtime: "droid", runtime_mode: "acp" },
+        // Grok runs one command in either mode; Profiles saved before its mode choice are default.
+        { id: "grok-native", runtime: "grok", runtime_mode: "default" },
+        { id: "grok-acp", runtime: "grok", runtime_mode: "acp" },
       ],
     },
   });
@@ -630,6 +633,8 @@ it("offers Pi Profiles and only the controlled modes of optional ACP runtimes to
       "kiro-acp",
       "hermes-acp",
       "droid-acp",
+      "grok-native",
+      "grok-acp",
     ]);
   } finally {
     await act(async () => root.unmount());

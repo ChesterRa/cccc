@@ -301,7 +301,11 @@ impl AnalystLifecycle {
             cancelling: false,
         });
         state.settled_pending = None;
-        let text = if self.session.structured_only() && !state.host_context_sent {
+        // Grok already receives these instructions in the session's rules.
+        let text = if self.session.structured_only()
+            && self.session.runtime() != cccc_contracts::ActorRuntime::Grok
+            && !state.host_context_sent
+        {
             format!(
                 "{}\n\n{text}",
                 super::super::codex_voice_analyst::ANALYST_INSTRUCTIONS

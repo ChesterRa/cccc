@@ -24,7 +24,8 @@ pub use claude::{
 };
 pub use grok::{
     GrokWorkspaceKey, grok_provider_cwd, prepare_managed as prepare_grok_managed_session,
-    record_managed as record_grok_managed_session,
+    record_managed as record_grok_managed_session, terminal_resume as grok_terminal_resume,
+    terminal_selects_session as grok_terminal_selects_session,
 };
 pub use opencode::{
     prepare_managed as prepare_opencode_managed_session,
@@ -281,10 +282,10 @@ fn selected_acp(
     };
     let effective = super::actor_profile_runtime::resolve(home, actor)
         .map_err(|error| std::io::Error::other(error.message))?;
-    Ok(effective
-        .runtime
-        .is_headless_acp(effective.runtime_mode)
-        .then_some(effective.runtime))
+    // Grok already stores its provider session receipt at the shared path.
+    Ok((effective.runtime != cccc_contracts::ActorRuntime::Grok
+        && effective.runtime.is_headless_acp(effective.runtime_mode))
+    .then_some(effective.runtime))
 }
 
 fn selected_path(home: &HomeLayout, group: &str, actor: &str) -> std::io::Result<PathBuf> {

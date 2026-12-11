@@ -38,9 +38,10 @@ impl AnalystSession {
             .runtime_mode
             .validate(config.runtime)
             .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-        if config.runtime.supports_acp_mode()
-            && !config.runtime.is_headless_acp(config.runtime_mode)
-        {
+        if cccc_core::codex_voice_settings::requires_explicit_acp(
+            config.runtime,
+            config.runtime_mode,
+        ) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "This Voice Analyst Runtime requires ACP mode",
@@ -224,6 +225,18 @@ impl AnalystSession {
             )
             .await;
         }
+        if config.runtime == ActorRuntime::Grok && config.runtime_mode == RuntimeMode::Acp {
+            return Self::launch_grok(
+                home,
+                binding,
+                config.command,
+                config.environment,
+                None,
+                SessionPurpose::Actor,
+                Some(actor),
+            )
+            .await;
+        }
         // Hermes's default mode keeps its native terminal as a viewer of the
         // member's ACP session; CCCC still delivers only through ACP.
         let hermes_viewer =
@@ -256,18 +269,6 @@ impl AnalystSession {
         }
         if config.runtime == cccc_contracts::ActorRuntime::Claude {
             return Self::launch_claude(
-                home,
-                binding,
-                config.command,
-                config.environment,
-                None,
-                SessionPurpose::Actor,
-                Some(actor),
-            )
-            .await;
-        }
-        if config.runtime == cccc_contracts::ActorRuntime::Grok {
-            return Self::launch_grok(
                 home,
                 binding,
                 config.command,
@@ -432,8 +433,7 @@ impl AnalystSession {
         self.environment.clone()
     }
 
-    /// Whether this session has a native terminal to show. A structured
-    /// session has one only when its provider supplies a viewer (Hermes).
+    /// Whether the owner has a native terminal command for this session.
     pub(crate) fn tui_ready(&self) -> bool {
         !self.structured_only() || self.native_tui_command.is_some()
     }

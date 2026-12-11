@@ -1909,12 +1909,12 @@ fn startup_retires_deleted_group_sources_even_when_no_task_was_allocated() {
 }
 
 #[test]
-fn profiles_match_analyst_structured_runtimes_and_exclude_native_tui() {
+fn profiles_match_analyst_structured_runtimes_including_both_grok_modes() {
     use cccc_contracts::RuntimeMode;
     let fixture = Fixture::new();
     let profiles = ProfileStore::new(fixture.home.clone()).expect("profiles");
     let mut expected = Vec::new();
-    for runtime in [
+    let structured_modes = [
         ActorRuntime::Codex,
         ActorRuntime::Claude,
         ActorRuntime::Grok,
@@ -1926,13 +1926,18 @@ fn profiles_match_analyst_structured_runtimes_and_exclude_native_tui() {
         ActorRuntime::Auggie,
         ActorRuntime::Kimi,
         ActorRuntime::Pi,
-    ] {
+    ]
+    .into_iter()
+    .map(|runtime| {
         let mode = if runtime.supports_acp_mode() {
             RuntimeMode::Acp
         } else {
             RuntimeMode::Default
         };
-        let profile = profiles.upsert(json!({"name":format!("{runtime:?} structured"), "runtime":runtime, "runtime_mode":mode})
+        (runtime, mode)
+    });
+    for (runtime, mode) in structured_modes.chain([(ActorRuntime::Grok, RuntimeMode::Default)]) {
+        let profile = profiles.upsert(json!({"name":format!("{runtime:?} {mode:?}"), "runtime":runtime, "runtime_mode":mode})
             .as_object().expect("profile").clone(), None).expect("profile");
         expected.push(profile["id"].clone());
         settings::update(&fixture.home, |s| {
@@ -1942,7 +1947,12 @@ fn profiles_match_analyst_structured_runtimes_and_exclude_native_tui() {
         .expect("select");
         let resolved = resolve_runtime(&fixture.home).expect("resolve all supported adapters");
         assert_eq!(resolved.runtime, runtime);
-        assert_eq!(resolved.runtime_mode, mode);
+        let effective_mode = if runtime == ActorRuntime::Grok {
+            RuntimeMode::Acp
+        } else {
+            mode
+        };
+        assert_eq!(resolved.runtime_mode, effective_mode);
         // Reuse the existing Analyst resolver to enforce alignment.
         let analyst = cccc_core::codex_voice_settings::resolve(
             &fixture.home,
@@ -1954,7 +1964,8 @@ fn profiles_match_analyst_structured_runtimes_and_exclude_native_tui() {
         )
         .expect("Analyst parity");
         assert_eq!(analyst.runtime, resolved.runtime);
-        if runtime.supports_acp_mode() {
+        assert_eq!(analyst.runtime_mode, effective_mode);
+        if runtime.supports_acp_mode() && runtime != ActorRuntime::Grok {
             profiles
                 .upsert(
                     json!({"name":format!("{runtime:?} TUI"), "runtime":runtime})
@@ -1984,11 +1995,6 @@ fn profiles_match_analyst_structured_runtimes_and_exclude_native_tui() {
         .collect();
     assert_eq!(ids.len(), expected.len() + 1); // Original Codex fixture remains selectable.
     assert!(expected.iter().all(|id| ids.contains(id)));
-    assert!(
-        state["profiles"].as_array().expect("profiles").iter().all(
-            |p| p["name"] != "Amp native" && !p["name"].as_str().unwrap_or("").ends_with("TUI")
-        )
-    );
 }
 
 #[test]

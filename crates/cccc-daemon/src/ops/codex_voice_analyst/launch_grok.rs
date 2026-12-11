@@ -138,7 +138,8 @@ impl AnalystSession {
             protocol: ManagedProtocol::Acp(launched.protocol),
             process: Some(launched.process),
             auxiliary_processes: launched.auxiliary_processes,
-            native_tui_command: Some(launched.tui_command),
+            // Grok Build 2.0.15 rejects a TUI opening a session that ACP owns.
+            native_tui_command: None,
             cleanup_paths: launched.cleanup_paths,
             thread_resumed: launched.resumed,
             delegations: tokio::sync::Mutex::new(HashMap::new()),

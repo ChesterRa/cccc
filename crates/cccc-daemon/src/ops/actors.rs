@@ -1015,17 +1015,31 @@ pub(super) fn lifecycle_leading(
     };
     let replacing_running =
         runtime_was_running && matches!(kind, "actor.restart" | "actor.new_session");
-    let effective_runtime = if original_actor.external_session_id.is_empty()
-        && (matches!(kind, "actor.start" | "actor.restart") || replacing_running)
+    let effective = if original_actor.external_session_id.is_empty()
+        && matches!(kind, "actor.start" | "actor.restart" | "actor.new_session")
     {
-        Some(actor_profile_runtime::resolve(home, &original_actor)?.runtime)
+        Some(actor_profile_runtime::resolve(home, &original_actor)?)
     } else {
         None
     };
-    if replacing_running && effective_runtime == Some(cccc_contracts::ActorRuntime::Deepseek) {
+    if let Some(actor) = effective.as_ref()
+        && (kind != "actor.start" || !runtime_was_running)
+    {
+        actor_runtime::validate_grok_terminal_command(actor, kind)?;
+    }
+    if replacing_running
+        && effective
+            .as_ref()
+            .is_some_and(|actor| actor.runtime == ActorRuntime::Deepseek)
+    {
         super::deepseek_runtime::check_replacement(home, &group, &original_actor)?;
     }
-    let retry_runtime = effective_runtime.filter(|_| kind != "actor.new_session");
+    let retry_runtime = effective
+        .filter(|actor| {
+            kind != "actor.new_session"
+                && (actor.runtime != ActorRuntime::Grok || actor.runtime_mode == RuntimeMode::Acp)
+        })
+        .map(|actor| actor.runtime);
     let retry_claude_trust = retry_runtime == Some(cccc_contracts::ActorRuntime::Claude)
         && !super::local_headless::running(&group_id, &actor_id)
         && super::local_headless::waiting_for_workspace_trust(&group_id, &actor_id)

@@ -1,4 +1,4 @@
-import { isRetiredRuntime, supportsAcpMode } from "../../types";
+import { isRetiredRuntime } from "../../types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -31,7 +31,7 @@ import {
 } from "../voice/saveVoiceRuntimeProfile";
 import { saveVoiceAnalystSettingsWithConsent } from "./codexVoiceAnalystSettingsSave";
 import { codexVoiceSettingsErrorText } from "./codexVoiceControllerText";
-import { voiceRuntimeUsesAcp } from "../voice/voiceRuntimeOptions";
+import { voiceRoleAcceptsProfileMode, voiceRuntimeUsesAcp } from "../voice/voiceRuntimeOptions";
 
 export function useCodexVoiceAnalystSettings(
   active: boolean,
@@ -119,7 +119,7 @@ export function useCodexVoiceAnalystSettings(
       profiles.filter(
         (profile) =>
           (managedAnalystRuntimes.has(String(profile.runtime).trim().toLowerCase()) &&
-            (!supportsAcpMode(profile.runtime) || profile.runtime_mode === "acp")) ||
+            voiceRoleAcceptsProfileMode(profile)) ||
           // The saved Profile stays visible on a retired runtime but cannot be chosen anew.
           (isRetiredRuntime(profile.runtime) &&
             actorProfileMatchesRef(profile, {

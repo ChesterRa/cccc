@@ -55,7 +55,7 @@ impl RuntimeMode {
     pub fn validate(self, runtime: ActorRuntime) -> Result<(), &'static str> {
         if self == Self::Acp && !runtime.supports_acp_mode() {
             return Err(
-                "runtime_mode=acp requires Antigravity, Auggie, Copilot, Devin, Kimi Code, Kiro, Hermes, Droid, Qoder CLI or Mistral Vibe",
+                "runtime_mode=acp requires Antigravity, Auggie, Copilot, Devin, Grok Build, Kimi Code, Kiro, Hermes, Droid, Qoder CLI or Mistral Vibe",
             );
         }
         Ok(())
@@ -148,6 +148,7 @@ impl ActorRuntime {
                 | Self::Copilot
                 | Self::Devin
                 | Self::Cursor
+                | Self::Grok
                 | Self::Kimi
                 | Self::Kiro
                 | Self::Hermes
@@ -218,13 +219,9 @@ impl ActorRuntime {
     #[must_use]
     pub const fn state_source(self) -> RuntimeStateSource {
         match self {
-            Self::Claude
-            | Self::Codex
-            | Self::Grok
-            | Self::Opencode
-            | Self::Kilo
-            | Self::Pi
-            | Self::Hermes => RuntimeStateSource::ManagedSession,
+            Self::Claude | Self::Codex | Self::Opencode | Self::Kilo | Self::Pi | Self::Hermes => {
+                RuntimeStateSource::ManagedSession
+            }
             _ => RuntimeStateSource::Terminal,
         }
     }

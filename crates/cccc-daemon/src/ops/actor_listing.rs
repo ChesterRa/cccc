@@ -61,7 +61,12 @@ fn list_snapshot(
                         object.insert("runner_effective".into(), actual["runner"].clone());
                         object.insert(
                             "effective_runtime_mode".into(),
-                            actual["runtime_mode"].clone(),
+                            if actual["runtime"] == "grok" && actual["runner"] == "headless" {
+                                // A retained Grok owner may predate the member mode selector.
+                                json!("acp")
+                            } else {
+                                actual["runtime_mode"].clone()
+                            },
                         );
                         object.insert("effective_runtime".into(), actual["runtime"].clone());
                     } else if retained_pty {

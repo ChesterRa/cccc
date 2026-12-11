@@ -1,5 +1,5 @@
 use crate::session_owner::runtime as cccc_runtime;
-use cccc_contracts::{Actor, ActorRuntime, RetiredRuntime, RunnerKind};
+use cccc_contracts::{Actor, ActorRuntime, RetiredRuntime, RunnerKind, RuntimeMode};
 use cccc_core::{GroupDoc, GroupStore, HomeLayout};
 use cccc_runtime::{LaunchSpec, SessionStatus};
 use std::path::{Path, PathBuf};
@@ -208,6 +208,7 @@ pub(super) fn apply_resolved(
     {
         return Ok(None);
     }
+    validate_grok_terminal_command(actor, kind)?;
     // A confirmation that ends before connecting pauses only this member.
     // Check it before teardown, startup baselines or provider configuration.
     if startup_input_paused(&group.group_id, actor_id) {
@@ -225,7 +226,6 @@ pub(super) fn apply_resolved(
     if let Some(reason) = super::local_headless::authentication_pause(&group.group_id, actor)
         .map_err(OpError::io)?
         .filter(|reason| {
-            // Grok Build's managed session is not an ACP mode, and pauses too.
             reason.runtime() == actor.runtime && super::local_headless::uses_managed_session(actor)
         })
     {
@@ -268,6 +268,42 @@ fn external_lifecycle(kind: &str) -> Result<Option<SessionStatus>, OpError> {
 
 pub(super) fn uses_acp_launch(actor: &Actor) -> bool {
     actor.runtime.is_headless_acp(actor.runtime_mode) || actor.runtime == ActorRuntime::Hermes
+}
+
+pub(super) fn validate_grok_terminal_command(actor: &Actor, kind: &str) -> Result<(), OpError> {
+    if actor.runtime != ActorRuntime::Grok
+        || actor.runtime_mode != RuntimeMode::Default
+        || actor.command.first().is_some_and(|program| {
+            !super::runtime_mcp::is_direct_cli_for(program, "grok", cfg!(windows))
+        })
+    {
+        return Ok(());
+    }
+    if actor
+        .command
+        .iter()
+        .skip(1)
+        .take_while(|arg| *arg != "--")
+        .any(|arg| {
+            arg == "--cwd"
+                || arg.starts_with("--cwd=")
+                || arg == "--worktree"
+                || arg.starts_with("--worktree=")
+                || arg.starts_with("-w")
+        })
+    {
+        return Err(OpError::invalid(
+            "Set the Grok member's working directory in CCCC. The native launch command cannot change it with --cwd or --worktree.",
+        ));
+    }
+    if kind == "actor.new_session"
+        && super::runtime_session::grok_terminal_selects_session(&actor.command)
+    {
+        return Err(OpError::invalid(
+            "The Grok command already selects a conversation. Remove its session options before starting a new session from CCCC.",
+        ));
+    }
+    Ok(())
 }
 
 fn start_local_headless(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<(), OpError> {
@@ -346,6 +382,7 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
     } else {
         actor.command.clone()
     };
+    let grok_command = (actor.runtime == ActorRuntime::Grok).then(|| command.clone());
     let cwd = working_directory(group, &actor)?;
     let mut env = environment::launch_env(home, group, &actor);
     let preferred = command.first().and_then(|program| {
@@ -374,6 +411,38 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
         }
     }
     super::runtime_mcp::prepare(home, actor.runtime, &command, &cwd, &mut env)?;
+    if let Some(saved_command) = grok_command
+        && let Some(program) = command.first()
+        && super::runtime_mcp::is_direct_cli_for(program, "grok", cfg!(windows))
+    {
+        let cccc = cccc.as_deref().ok_or_else(|| {
+            OpError::new(
+                "runtime_mcp_executable_missing",
+                "cannot locate the CCCC executable for Grok MCP setup",
+            )
+        })?;
+        cccc_core::runtime_mcp::ensure_grok(
+            cccc_runtime::compatible_path(&cwd),
+            &env,
+            cccc,
+            program,
+        )
+        .map_err(|error| OpError::new("runtime_mcp_setup_failed", error.to_string()))?;
+        if !super::runtime_session::grok_terminal_selects_session(&saved_command)
+            && !saved_command.iter().any(|arg| arg == "--")
+            && let Some(session_id) = super::runtime_session::grok_terminal_resume(
+                home,
+                &group.group_id,
+                &actor.id,
+                &cwd,
+                &saved_command,
+                &env,
+            )
+            .map_err(launch_error)?
+        {
+            command.extend(["--resume".to_owned(), session_id]);
+        }
+    }
     super::runtime_mcp::inject_pty_arguments(actor.runtime, &mut command, &mut env)?;
     // Only the PTY registry reads these host-owned attribution fields. Managed
     // providers capture their workspace directly; changing their environment

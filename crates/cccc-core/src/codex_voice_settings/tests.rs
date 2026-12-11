@@ -352,6 +352,38 @@ fn codex_identity_keeps_the_legacy_receipt_format() {
 }
 
 #[test]
+fn grok_voice_and_member_modes_keep_the_existing_conversation_identity() {
+    let runtime = ResolvedAgentRuntime {
+        runtime: ActorRuntime::Grok,
+        runtime_mode: cccc_contracts::RuntimeMode::Default,
+        command: vec!["grok".into()],
+        environment: BTreeMap::from([
+            ("GROK_HOME".into(), "/identity/grok".into()),
+            ("HOME".into(), "/identity/home".into()),
+            ("USERPROFILE".into(), "C:\\identity\\home".into()),
+        ]),
+    };
+    let stored_identity = serde_json::json!([
+        "grok",
+        [
+            ["GROK_HOME", "/identity/grok"],
+            ["HOME", "/identity/home"],
+            ["USERPROFILE", "C:\\identity\\home"]
+        ],
+    ]);
+    let legacy = format!("{:x}", Sha256::digest(stored_identity.to_string()));
+    assert_eq!(runtime.identity_fingerprint(), legacy);
+    assert_eq!(
+        ResolvedAgentRuntime {
+            runtime_mode: cccc_contracts::RuntimeMode::Acp,
+            ..runtime
+        }
+        .identity_fingerprint(),
+        legacy,
+    );
+}
+
+#[test]
 fn stores_private_environment_outside_settings_yaml() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");

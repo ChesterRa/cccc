@@ -352,7 +352,7 @@ for line in sys.stdin:
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn grok_adapter_keeps_one_session_across_acp_tui_and_resume() {
+async fn grok_adapter_keeps_one_session_across_acp_reload() {
     let temp = socket_fixture::tempdir();
     let home = HomeLayout::from_path(temp.path().join("cccc-home")).expect("home");
     home.initialize().expect("initialize");
@@ -378,12 +378,6 @@ async fn grok_adapter_keeps_one_session_across_acp_tui_and_resume() {
     .expect("fresh Grok session");
     assert_eq!(first.session_id, FAKE_SESSION_ID);
     assert!(!first.resumed);
-    assert!(
-        first
-            .tui_command
-            .windows(2)
-            .any(|parts| parts == ["--resume", FAKE_SESSION_ID])
-    );
 
     let mut events = first.protocol.subscribe();
     let turn_id = first
@@ -420,7 +414,7 @@ async fn grok_adapter_keeps_one_session_across_acp_tui_and_resume() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn external_tui_activity_blocks_delivery_until_it_is_idle() {
+async fn reported_busy_status_blocks_delivery_until_the_session_is_idle() {
     let temp = socket_fixture::tempdir();
     let home = HomeLayout::from_path(temp.path().join("cccc-home")).expect("home");
     home.initialize().expect("initialize");
@@ -491,87 +485,71 @@ async fn external_tui_activity_blocks_delivery_until_it_is_idle() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn busy_runtime_accepts_voice_input_for_its_native_steer_or_queue_policy() {
+async fn grok_without_a_viewer_queues_private_and_voice_input_on_the_acp_owner() {
     let temp = socket_fixture::tempdir();
-    let home = HomeLayout::from_path(temp.path().join("cccc-home")).expect("home");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     home.initialize().expect("initialize");
-    let workspace = temp.path().join("workspace");
-    std::fs::create_dir(&workspace).expect("workspace");
     let executable = fake_grok(temp.path());
     let launched = launch(
         &home,
-        &workspace,
+        temp.path(),
         &[executable.to_string_lossy().into_owned()],
         &BTreeMap::new(),
         None,
-        "generation-voice-busy",
+        "grok-acp-owner",
     )
     .await
     .expect("managed session");
-    let session = Arc::new(analyst_from_grok(
-        launched,
-        &workspace,
-        "generation-voice-busy",
-    ));
+    let session = Arc::new(analyst_from_grok(launched, temp.path(), "grok-acp-owner"));
+    assert_eq!(session.runtime_mode(), cccc_contracts::RuntimeMode::Acp);
+    assert!(!session.tui_ready());
+    assert!(session.tui_command().is_empty());
     let lifecycle = AnalystLifecycle::start(Arc::clone(&session));
     let mut events = lifecycle.subscribe();
-    let control = match &session.protocol {
-        ManagedProtocol::Acp(protocol) => protocol.lifecycle_control(),
-        ManagedProtocol::Codex(_)
-        | ManagedProtocol::Claude(_)
-        | ManagedProtocol::Pi(_)
-        | ManagedProtocol::OpenCode(_) => {
-            panic!("expected ACP protocol")
-        }
+    let ManagedProtocol::Acp(protocol) = &session.protocol else {
+        panic!("expected ACP protocol");
     };
-
-    control
-        .status(FAKE_SESSION_ID, true)
-        .await
-        .expect("external busy");
+    let control = protocol.lifecycle_control();
+    control.status(FAKE_SESSION_ID, true).await.expect("busy");
     assert!(matches!(
         tokio::time::timeout(Duration::from_secs(2), events.recv())
             .await
-            .expect("started event timeout")
-            .expect("started event"),
-        AnalystLifecycleEvent::Started {
-            origin: crate::ops::codex_voice_lifecycle::AnalystTurnOrigin::Terminal,
-            ..
-        }
+            .expect("busy event")
+            .expect("event"),
+        AnalystLifecycleEvent::Started { .. }
     ));
 
-    let admission = tokio::time::timeout(
-        Duration::from_millis(250),
-        lifecycle.admit_voice("voice-during-terminal", "do not hide this input"),
-    )
-    .await
-    .expect("busy delegation admission must not wait")
-    .expect("native input registration");
-    assert_eq!(
-        admission,
-        VoiceDelegationAdmission::NativeInput {
-            delegation_id: "voice-during-terminal".into(),
-            text: "do not hide this input".into(),
-        }
-    );
-    assert!(
-        control
-            .user_text(FAKE_SESSION_ID, "do not hide this input")
-            .await
-            .expect("authoritative native input echo")
-    );
     assert!(matches!(
-        events.recv().await.expect("association event"),
-        AnalystLifecycleEvent::Associated {
-            origin: crate::ops::codex_voice_lifecycle::AnalystTurnOrigin::Voice,
-            ..
-        }
+        lifecycle.admit_chet_text("private", "probe").await,
+        Ok(VoiceDelegationAdmission::Queued { .. })
     ));
-
-    control
-        .status(FAKE_SESSION_ID, false)
-        .await
-        .expect("external idle");
+    assert!(matches!(
+        lifecycle.admit_voice("voice", "probe").await,
+        Ok(VoiceDelegationAdmission::Queued { .. })
+    ));
+    control.status(FAKE_SESSION_ID, false).await.expect("idle");
+    let completed = tokio::time::timeout(Duration::from_secs(4), async {
+        let mut completed = Vec::new();
+        while completed.len() < 2 {
+            if let AnalystLifecycleEvent::Completed {
+                source: crate::ops::codex_voice_lifecycle::AnalystCompletionSource::Runtime,
+                delegation_id,
+                status,
+                result,
+                ..
+            } = events.recv().await.expect("lifecycle event")
+                && !delegation_id.is_empty()
+            {
+                assert_eq!(status, "completed");
+                assert_eq!(result, "fake result");
+                completed.push(delegation_id);
+            }
+        }
+        completed
+    })
+    .await
+    .expect("queued inputs complete on the ACP session");
+    assert_eq!(completed, ["private", "voice"]);
     session
         .stop(session.generation())
         .await
@@ -625,75 +603,6 @@ async fn provider_busy_before_prompt_admission_remains_retryable() {
         turn_id
     );
     stop(launched).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn voice_admission_falls_back_to_the_native_runtime_after_a_busy_race() {
-    let temp = socket_fixture::tempdir();
-    let home = HomeLayout::from_path(temp.path().join("cccc-home")).expect("home");
-    home.initialize().expect("initialize");
-    let workspace = temp.path().join("workspace");
-    std::fs::create_dir(&workspace).expect("workspace");
-    let executable = fake_grok_busy_once(temp.path());
-    let launched = launch(
-        &home,
-        &workspace,
-        &[executable.to_string_lossy().into_owned()],
-        &BTreeMap::new(),
-        None,
-        "generation-voice-busy-race",
-    )
-    .await
-    .expect("managed session");
-    let session = Arc::new(analyst_from_grok(
-        launched,
-        &workspace,
-        "generation-voice-busy-race",
-    ));
-    let lifecycle = AnalystLifecycle::start(Arc::clone(&session));
-    let mut events = lifecycle.subscribe();
-    let control = match &session.protocol {
-        ManagedProtocol::Acp(protocol) => protocol.lifecycle_control(),
-        ManagedProtocol::Codex(_)
-        | ManagedProtocol::Claude(_)
-        | ManagedProtocol::Pi(_)
-        | ManagedProtocol::OpenCode(_) => {
-            panic!("expected ACP protocol")
-        }
-    };
-
-    assert_eq!(
-        lifecycle
-            .admit_voice("voice-busy-race", "preserve this follow-up")
-            .await
-            .expect("native fallback admission"),
-        VoiceDelegationAdmission::NativeInput {
-            delegation_id: "voice-busy-race".into(),
-            text: "preserve this follow-up".into(),
-        }
-    );
-    assert!(
-        control
-            .user_text(FAKE_SESSION_ID, "preserve this follow-up")
-            .await
-            .expect("authoritative native input echo")
-    );
-    assert!(matches!(
-        events.recv().await.expect("Voice turn start"),
-        AnalystLifecycleEvent::Started {
-            ref receipt,
-            origin: crate::ops::codex_voice_lifecycle::AnalystTurnOrigin::Voice,
-        } if receipt.delegation_id == "voice-busy-race"
-    ));
-
-    control
-        .status(FAKE_SESSION_ID, false)
-        .await
-        .expect("external idle");
-    session
-        .stop(session.generation())
-        .await
-        .expect("stop session");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -957,7 +866,7 @@ fn analyst_from_grok(
         protocol: ManagedProtocol::Acp(launched.protocol),
         process: Some(launched.process),
         auxiliary_processes: launched.auxiliary_processes,
-        native_tui_command: Some(launched.tui_command),
+        native_tui_command: None,
         cleanup_paths: launched.cleanup_paths,
         thread_resumed: launched.resumed,
         delegations: tokio::sync::Mutex::new(HashMap::new()),

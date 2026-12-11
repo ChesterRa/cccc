@@ -429,7 +429,7 @@
     "input": "Additional instruction",
     "queued": "Queued inputs: {{count}}",
     "snapshotStale": "Status could not be refreshed. Showing the last update; checking again automatically.",
-    "hint": "This runtime has no native terminal; its output appears here.",
+    "hint": "Chet uses this runtime through a background connection, without a terminal; its output appears here.",
     "error": "The action failed. Your input has been kept.",
     "stopped": "Start this agent to use session controls.",
     "cancelCurrent": "Cancel current task",

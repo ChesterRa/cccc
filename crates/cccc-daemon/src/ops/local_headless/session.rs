@@ -27,11 +27,6 @@ impl Session {
         if self.stopped.load(Ordering::Acquire) {
             return Ok(false);
         }
-        // Grok's viewer can start a replacement leader when its leader goes away.
-        if self.managed.runtime() == ActorRuntime::Grok && self.has_terminal.load(Ordering::Acquire)
-        {
-            self.stop_grok_viewer()?;
-        }
         let acp_interrupt = block_on_managed(
             self.managed
                 .stop_and_report(self.managed.generation())
@@ -89,34 +84,6 @@ impl Session {
         }
         output::emit(self, "headless.session.stopped", detail);
         Ok(true)
-    }
-
-    fn stop_grok_viewer(&self) -> io::Result<()> {
-        match cccc_runtime::status(&self.group_id, &self.actor_id) {
-            Ok(viewer) => {
-                // Keep the registration if this terminal cannot be stopped.
-                let stopped = cccc_runtime::stop_if_started_at(
-                    &self.group_id,
-                    &self.actor_id,
-                    &viewer.started_at,
-                )
-                .map_err(io::Error::other)?;
-                if stopped.is_none()
-                    && !matches!(
-                        cccc_runtime::status(&self.group_id, &self.actor_id),
-                        Err(cccc_runtime::RuntimeError::NotFound(..)),
-                    )
-                {
-                    return Err(io::Error::other(
-                        "could not confirm Grok's terminal stopped",
-                    ));
-                }
-            }
-            Err(cccc_runtime::RuntimeError::NotFound(..)) => {}
-            Err(error) => return Err(io::Error::other(error)),
-        }
-        self.record_viewer_detached();
-        Ok(())
     }
 
     pub(super) fn stop_after_process_exit(&self) -> bool {

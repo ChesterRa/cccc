@@ -76,6 +76,7 @@ impl CodexVoiceAnalyst {
     pub fn structured_only(&self) -> bool {
         self.session.structured_only()
     }
+
     pub fn queued_inputs(&self) -> usize {
         self.lifecycle.queued_inputs()
     }

@@ -333,7 +333,8 @@ pub(super) fn status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     };
     object(configuration::with_readiness(
         json!({"phase":phase,"generation":resident.session.generation(),"runtime":resident.session.runtime(),
-        "native_terminal":resident.session.tui_ready(),"manual_turn":manual_turn,
+        "native_terminal":resident.session.tui_ready(),
+        "manual_turn":manual_turn,
         "task":task.as_ref().filter(|_|!manual_turn).map(projection),
         "group_title":task.as_ref().filter(|_|!manual_turn).and_then(|t| cccc_core::GroupStore::new(home.clone()).ok()?.load(&t.target.group_id).ok()).map(|g|g.title),
         "progress":execution.as_ref().filter(|_|!manual_turn).map(|e|e.progress.lock().unwrap_or_else(|e| e.into_inner()).snapshot()),

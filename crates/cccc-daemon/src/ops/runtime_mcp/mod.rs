@@ -134,7 +134,7 @@ fn ensure_antigravity(
     .map_err(|error| OpError::new("runtime_mcp_setup_failed", error.to_string()))
 }
 
-fn is_direct_cli_for(program: &str, expected: &str, windows: bool) -> bool {
+pub(super) fn is_direct_cli_for(program: &str, expected: &str, windows: bool) -> bool {
     let basename = if windows {
         program.rsplit(['/', '\\']).next().unwrap_or(program)
     } else {

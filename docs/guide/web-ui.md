@@ -917,7 +917,7 @@ that has talked only to Chet and has not passed Group messages to the voice, the
 carries a bounded, speaker-labelled excerpt of the call, so Chet can understand follow-ups and keep
 your limits; that excerpt becomes part of its retained conversation.
 The collapsible **Activity** pane shows the selected Chet Runtime's writable terminal, or its
-structured output for runtimes without one. Work status is independent of live audio. On desktop, drag
+structured output for runtimes without one or whose session CCCC's background connection holds. Work status is independent of live audio. On desktop, drag
 the divider to adjust the pane widths; focus it and use Left/Right or Home/End for keyboard control.
 Double-click the divider to restore the default ratio. This browser remembers the chosen ratio,
 while both panes retain a readable minimum width. Resizing does not reconnect the terminal. While
@@ -1183,8 +1183,8 @@ call panel to mute the microphone, resume browser-blocked playback, or end the c
 Chet uses the configured Runtime under the same local user authority as CCCC. Its
 authentication and model provider are independent from the Realtime login: the default launch
 inherits the normal Codex configuration, while Custom or Runtime Profile settings can select Codex,
-Claude Code, Grok, OpenCode, Kilo, or official ACP for Antigravity, Copilot and Devin,
-and configure that runtime's provider home, model provider, or API key without
+Claude Code, OpenCode, Kilo, Pi, or the ACP mode of a runtime that has one, such as Grok Build,
+Antigravity, Copilot or Devin, and configure that runtime's provider home, model provider, or API key without
 changing the Realtime credential path. The two sides exchange only
 delegations, progress, and results through the CCCC controller. The Runtime's actual permission
 behavior follows its selected command and mode.
@@ -1230,7 +1230,7 @@ For Codex, CCCC removes conflicting host flags and pins app-server,
 `shell_environment_policy.inherit=all`, `approval_policy=never`,
 `sandbox_mode=danger-full-access`, the neutral Voice workspace, and the global CCCC MCP binding. For
 Grok, CCCC accepts a direct root command with supported global provider/model options, then owns the
-private leader socket, ACP controller, native TUI attachment, YOLO policy, workspace, and per-session
+private leader socket, ACP controller, YOLO policy, workspace, and per-session
 MCP binding. Grok subcommands, wrappers, prompt tails, and user-owned topology/session flags are
 rejected rather than routed through a second PTY path. OpenCode V2 uses a private `serve --stdio` HTTP/SSE backend with its native
 `--server --session` TUI. Kilo uses its own ACP process and `kilo attach`.
@@ -1258,9 +1258,8 @@ arguments fail explicitly; there is no Hook, PTY-paste, or `claude -p` fallback.
 For runtimes with a native terminal, the controller and TUI are separate processes in one configured Chet session. Codex's
 app-server and remote TUI receive the same executable, model, Profile, supported `-c` overrides, YOLO
 policy, and private environment. Claude's Agent View controller, transcript follower, and native TUI
-share one background session and one effective launch identity. Grok's leader, ACP client, and TUI share one resolved provider
-configuration, private environment, and exact session; CCCC adds topology arguments only to the
-processes that accept them. OpenCode V2 uses its HTTP/SSE controller; Kilo uses ACP. Both attach a native TUI to
+share one background session and one effective launch identity. OpenCode V2 uses its HTTP/SSE
+controller; Kilo uses ACP. Both attach a native TUI to
 one authenticated provider backend and exact session. CCCC injects the scoped MCP binding when it creates the
 managed session,
 so the model reached from either client has the same CCCC tools. Opening the embedded terminal
@@ -1285,17 +1284,19 @@ identify which process or network component caused the closure. A later
 failure. A still-running child PID does not prove that its session is usable.
 These reports omit raw errors, credentials and conversation content.
 
-Ordinary Codex, Claude Code, Grok, OpenCode, and Kilo agents use the same runtime-specific managed adapter
-as Chet and always attach the Runtime's native writable TUI. Agent controllers
+Ordinary Codex, Claude Code, OpenCode, and Kilo agents use the same runtime-specific managed adapter
+as Chet and always attach the Runtime's native writable TUI. Grok Build agents in ACP mode also
+share Chet's adapter and have no terminal; in the default TUI mode they run Grok's own terminal,
+which Chet does not use. Agent controllers
 are bound to a concrete Group and agent MCP identity, while Chet uses the global user
-identity and its neutral workspace. These are separate roles over the same adapter, not divergent
-session paths. Agent messages enter the native TUI immediately, leaving queue-versus-steer
-behavior to the receiving Runtime. In a realtime call, the voice only signals that you
-finished a request. CCCC checks the completed turn, then hands your words to Chet at once, without
-waiting for Chet to be idle: a Codex Chet with a turn in progress receives them through exact-turn
-steering, while the other admitted Runtimes receive the exact input through their verified native
-terminal and own whether it steers or queues. Busy state alone never drops or delays a request for
-these runtimes. Antigravity ACP has no native busy-input surface, so its additional inputs instead enter the visible bounded queue described above.
+identity and its neutral workspace. For a member using a primary native terminal, Group
+messages enter that terminal, and its Runtime decides how to handle input while busy. A Grok
+Build member using ACP receives Group messages through its background connection when ready.
+In a realtime call, the voice only signals that you
+finished a request. CCCC checks the completed turn, then hands your words to Chet. A busy Codex
+Chet can receive them by steering the active turn. Runtimes with a verified native input surface
+handle busy input according to their own policy. Sessions using structured input, including Grok
+Build and Antigravity in ACP mode, use the bounded queue described above.
 All admitted Runtime commands fail explicitly when they cannot join the managed
 session instead of falling back to a second execution path.
 
@@ -1342,10 +1343,10 @@ Agent work continues. Completed Chet results are retained without waking audio. 
 arriving while voice is off stay in the Group's chat and ledger, and do not start notification model
 work in the background. Chet looks for correlated replies only during an assistant call, and handling
 them is not guaranteed. A later call reuses the warm
-Chet session. If the selected Runtime supports a native TUI, Activity embeds it for that same
-session; otherwise Activity shows structured output. It stays available after the call stops and does
+Chet session. When the current session makes a native terminal available, Activity embeds it for
+that session; otherwise Activity shows structured output. It stays available after the call stops and does
 not create an agent or a second session. Codex creates its resumable rollout lazily, so its terminal appears when the first real
-investigation starts; Claude, Grok, OpenCode, and Kilo managed TUIs can attach as soon as their sessions are ready. CCCC does not
+investigation starts; Claude, OpenCode, and Kilo managed TUIs can attach as soon as their sessions are ready. CCCC does not
 create a token-consuming placeholder task. **New session** is the explicit reset action and is
 available only after the call stops. Raw local paths, provider session IDs, loopback endpoints, and
 external terminal commands are deliberately not part of the product surface.

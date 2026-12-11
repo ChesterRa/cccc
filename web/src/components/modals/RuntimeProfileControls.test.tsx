@@ -83,6 +83,8 @@ describe("Runtime Profile surface summaries", () => {
     ["hermes", "acp", "Hermes Agent · ACP"],
     ["droid", "default", "Droid · TUI"],
     ["droid", "acp", "Droid · ACP"],
+    ["grok", "default", "Grok Build · TUI"],
+    ["grok", "acp", "Grok Build · ACP"],
   ] as const)(
     "identifies the saved %s/%s surface in both selection and summary",
     (runtime, mode, label) => {
@@ -106,6 +108,30 @@ describe("Runtime Profile surface summaries", () => {
       expect(html.split(label).length - 1).toBe(2);
     },
   );
+
+  it("names the mode Chet and the Voice Secretary run a Profile in", () => {
+    const profile = {
+      id: "grok-native",
+      name: "Grok",
+      scope: "global",
+      runtime: "grok",
+      runtime_mode: "default",
+      command: "",
+    } as ActorProfile;
+    const picker = (structuredRole?: boolean) =>
+      renderToStaticMarkup(
+        <RuntimeProfilePicker
+          value={actorProfileIdentityKey(profile)}
+          profiles={[profile]}
+          busy={false}
+          structuredRole={structuredRole}
+          onChange={() => {}}
+        />,
+      );
+    expect(picker(true)).toContain("Grok Build · ACP");
+    expect(picker(true)).not.toContain("Grok Build · TUI");
+    expect(picker()).toContain("Grok Build · TUI");
+  });
 
   it("does not invent a surface for Custom or an unrecognized runtime", () => {
     for (const runtime of ["custom", "third_party_agent"]) {

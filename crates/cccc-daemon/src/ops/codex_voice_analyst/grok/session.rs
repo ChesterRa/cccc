@@ -51,8 +51,7 @@ pub(super) async fn initialize(
     let session_params = |method: &str, session_id: Option<&str>| {
         let mut params = json!({
             "cwd":cwd,
-            // The native TUI reloads this same registry. A client-only entry
-            // would be replaced on attach, potentially restoring an old MCP.
+            // The verified native Grok registry supplies CCCC's MCP server.
             "mcpServers":[],
             // Grok's leader multiplexes clients behind a shared initialize.
             // Bind the same live-echo capability to both new and loaded sessions.

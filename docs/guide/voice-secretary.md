@@ -9,8 +9,9 @@ no secretary appears in the normal agent roster. Chet is a separate global
 assistant with its own Runtime, conversation and optional Realtime calls.
 
 In the expanded Secretary workspace, **Execution details** opens the shared execution
-view. Codex, Claude Code, Grok Build, OpenCode and Kilo offer an interactive native
-terminal; ACP-only runtimes show actual output and tool activity. The header names
+view. Codex, Claude Code, OpenCode and Kilo offer an interactive native
+terminal; runtimes the Secretary runs over ACP, including Grok Build, show actual
+output and tool activity. The header names
 the Group/task currently being processed. Results return to the original document,
 Questions or composer; a model answer alone is not proof of successful application.
 Native terminal input uses the same resident session. The owner observes manual
@@ -42,9 +43,10 @@ do not block the Secretary, and viewing status does not retry failed work.
 
 Open **Settings → This instance → Voice → Voice Secretary** to select a Runtime
 directly or link a Runtime Profile, and manage recognition and document-processing defaults. Secretary supports the same
-structured runtimes as Chet: **Codex, Claude Code, Grok Build, OpenCode,
-Kilo**, and **Antigravity, GitHub Copilot and Devin in ACP mode**. Native
-TUI Profiles are excluded. Tasks have distinct working copies and share one persistent execution session;
+structured runtimes as Chet except Mistral Vibe: **Codex, Claude Code, OpenCode,
+Kilo and Pi**, and the ACP mode of a runtime that has one, such as **Grok Build,
+Antigravity, GitHub Copilot or Devin**. A Grok Build Profile runs in ACP mode
+whichever mode it was saved with; other native TUI Profiles are excluded. Tasks have distinct working copies and share one persistent execution session;
 native tools follow the Runtime permission model. CCCC binds its task MCP to the
 accepted target and checks document versions before committing working copies.
 These checks do not sandbox arbitrary native file or network operations.

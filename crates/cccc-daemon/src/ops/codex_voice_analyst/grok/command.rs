@@ -4,7 +4,6 @@ use std::path::Path;
 #[derive(Debug, Default)]
 pub(super) struct ParsedArguments {
     pub(super) agent_arguments: Vec<String>,
-    pub(super) tui_arguments: Vec<String>,
     pub(super) rules: Vec<String>,
     pub(super) model: Option<String>,
     pub(super) reasoning_effort: Option<String>,
@@ -20,9 +19,8 @@ pub(super) fn parse_arguments(arguments: &[String]) -> io::Result<ParsedArgument
                 index += 1;
             }
             "--trust" => {
-                // Explicit caller approval for the native TUI folder gate.
-                // `grok agent` does not accept this TUI-only flag.
-                parsed.tui_arguments.push(argument.into());
+                // Existing launch commands may include this TUI-only flag.
+                // Grok's ACP entry does not accept it.
                 index += 1;
             }
             "--model" | "-m" | "--reasoning-effort" => {
@@ -35,7 +33,6 @@ pub(super) fn parse_arguments(arguments: &[String]) -> io::Result<ParsedArgument
                 parsed
                     .agent_arguments
                     .extend([argument.into(), value.into()]);
-                parsed.tui_arguments.extend([argument.into(), value.into()]);
                 index += 2;
             }
             "--agent-profile"
@@ -64,7 +61,6 @@ pub(super) fn parse_arguments(arguments: &[String]) -> io::Result<ParsedArgument
                     parsed.model = Some(value.into());
                 }
                 parsed.agent_arguments.push(argument.into());
-                parsed.tui_arguments.push(argument.into());
                 index += 1;
             }
             _ if matches_prefixed_value(
@@ -155,16 +151,14 @@ mod tests {
         assert!(parsed.agent_arguments.contains(&"grok-4.6".into()));
         assert!(
             parsed
-                .tui_arguments
+                .agent_arguments
                 .contains(&"--reasoning-effort=high".into())
         );
         assert!(!parsed.agent_arguments.contains(&"--always-approve".into()));
         assert_eq!(parsed.rules, ["Be concise"]);
         assert!(!parsed.agent_arguments.contains(&"--trust".into()));
-        assert!(parsed.tui_arguments.contains(&"--trust".into()));
         let defaults = parse_arguments(&[]).expect("defaults");
         assert!(!defaults.agent_arguments.contains(&"--trust".into()));
-        assert!(!defaults.tui_arguments.contains(&"--trust".into()));
     }
 
     #[test]

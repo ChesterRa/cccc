@@ -77,6 +77,7 @@ export function StructuredRuntimeSettingsFields({
             disabled={form.editingDisabled}
             emptyHint={t("codexVoiceAnalystCompatibleProfilesEmpty")}
             detailsLabel={t("codexVoiceAnalystProfileDetails")}
+            structuredRole
             onChange={form.selectProfile}
           />
         </div>

@@ -400,7 +400,7 @@ pub(super) async fn upgrade_terminal(
             tracing::warn!(%error, %generation, "Voice Analyst terminal lookup failed");
             ApiError::conflict(
                 "codex_voice_terminal_unavailable",
-                "Chet's activity terminal is not available yet.",
+                "Chet's activity terminal is unavailable.",
                 json!({"generation":generation}),
             )
         })?;

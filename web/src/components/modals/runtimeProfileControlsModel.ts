@@ -62,6 +62,8 @@ export function supportsRuntimeDefaultCommand(runtime: string): boolean {
 
 export function runtimeProfileRuntimeLabel(
   profile: Pick<ActorProfile, "runtime" | "runtime_mode">,
+  // Chet and the Voice Secretary run a Profile with an ACP mode in that mode.
+  structuredRole = false,
 ): string {
   const runtime = String(profile.runtime || "")
     .trim()
@@ -73,7 +75,7 @@ export function runtimeProfileRuntimeLabel(
       : runtime === "deepseek"
         ? "ACP"
         : supportsAcpMode(runtime)
-          ? profile.runtime_mode === "acp"
+          ? structuredRole || profile.runtime_mode === "acp"
             ? "ACP"
             : "TUI"
           : "";

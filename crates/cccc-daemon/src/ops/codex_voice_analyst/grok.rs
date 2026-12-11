@@ -20,7 +20,6 @@ pub(super) struct PreparedGrok {
     pub(super) leader_command: Vec<String>,
     pub(super) acp_command: Vec<String>,
     pub(super) executable: String,
-    tui_arguments: Vec<String>,
     rules: String,
     model: Option<String>,
     reasoning_effort: Option<String>,
@@ -32,7 +31,6 @@ pub(super) struct LaunchedGrok {
     pub(super) process: Arc<process::ChildOwner>,
     pub(super) auxiliary_processes: Vec<Arc<process::ChildOwner>>,
     pub(super) session_id: String,
-    pub(super) tui_command: Vec<String>,
     pub(super) resumed: bool,
     pub(super) cleanup_paths: Vec<PathBuf>,
 }
@@ -103,7 +101,6 @@ pub(super) fn prepare(
         leader_command,
         acp_command,
         executable,
-        tui_arguments: parsed.tui_arguments,
         rules: parsed.rules.join("\n\n"),
         model: parsed.model,
         reasoning_effort: parsed.reasoning_effort,
@@ -167,25 +164,11 @@ pub(super) async fn launch(
             return Err(error);
         }
     };
-    let mut tui_command = vec![prepared.executable];
-    tui_command.extend(prepared.tui_arguments);
-    tui_command.extend([
-        "--leader".into(),
-        "--leader-socket".into(),
-        prepared.socket_path.to_string_lossy().into_owned(),
-        "--resume".into(),
-        session_id.clone(),
-        "--cwd".into(),
-        cwd.to_string_lossy().into_owned(),
-        "--always-approve".into(),
-        "--no-alt-screen".into(),
-    ]);
     Ok(LaunchedGrok {
         protocol,
         process: acp_process,
         auxiliary_processes: vec![leader],
         session_id,
-        tui_command,
         resumed,
         cleanup_paths: vec![prepared.socket_path],
     })

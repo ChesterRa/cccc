@@ -1,6 +1,6 @@
 use super::block_on_managed;
 use super::supervisor::{supports, uses_managed_session};
-use cccc_contracts::{Actor, ActorRuntime, RunnerKind};
+use cccc_contracts::{Actor, ActorRuntime, RunnerKind, RuntimeMode};
 
 #[test]
 fn admitted_runtimes_use_one_managed_session_and_always_expose_their_terminal() {
@@ -62,8 +62,9 @@ fn admitted_runtimes_use_one_managed_session_and_always_expose_their_terminal() 
     grok.runtime = ActorRuntime::Grok;
     grok.runner = RunnerKind::Pty;
     grok.command = vec!["sh".into(), "-lc".into(), "exec grok".into()];
-    assert!(supports(&grok));
-    assert!(uses_managed_session(&grok));
+    assert!(!supports(&grok));
+    assert!(!uses_managed_session(&grok));
+    grok.runtime_mode = RuntimeMode::Acp;
     grok.runner = RunnerKind::Headless;
     assert!(supports(&grok));
     assert!(uses_managed_session(&grok));
@@ -589,9 +590,8 @@ mod structured_admission {
 
     #[test]
     fn a_grok_sign_in_pause_shows_on_the_member_and_holds_new_messages() {
-        // Grok Build members run a managed session without an ACP mode. The refusal
-        // itself is covered in grok_session; this records the pause it leaves.
-        let (fixture, actor) = Fixture::unstarted(ActorRuntime::Grok, RuntimeMode::Default, &[]);
+        // The Grok ACP refusal itself is covered in grok_session.
+        let (fixture, actor) = Fixture::unstarted(ActorRuntime::Grok, RuntimeMode::Acp, &[]);
         local_headless::pause_authentication(
             &fixture.home,
             &fixture.group.group_id,

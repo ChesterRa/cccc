@@ -83,7 +83,7 @@ pub fn run(home: &HomeLayout, args: SetupArgs) -> Result<()> {
         );
         return Ok(());
     }
-    if args.runtime_mode == "acp" && runtime != "antigravity" {
+    if acp && !matches!(runtime, "antigravity" | "grok") {
         if !matches!(
             runtime,
             "auggie" | "copilot" | "devin" | "kimi" | "kiro" | "hermes" | "droid"
@@ -100,7 +100,7 @@ pub fn run(home: &HomeLayout, args: SetupArgs) -> Result<()> {
         );
         return Ok(());
     }
-    if args.runtime_mode == "acp" {
+    if acp && runtime == "antigravity" {
         // Antigravity ACP runs the user's own agy. Setup only finds it, or runs agy's
         // terminal sign-in, the same one interactive agy uses; nothing is installed.
         if args.login {
@@ -282,9 +282,11 @@ fn setup_one(
             executable,
             "grok",
         )?;
+        let acp = args.runtime_mode == "acp";
         return Ok(json!({
-            "runtime":runtime,"mode":"managed_session","status":"ready",
-            "managed":true,"mcp":"native_registry","path":path,
+            "runtime":runtime,"runtime_mode":args.runtime_mode,
+            "mode":if acp {"managed_session"} else {"terminal"},"status":"ready",
+            "managed":acp,"mcp":"native_registry","path":path,
             "note":"Only Grok's cccc MCP entry is managed. Other imported MCP servers remain available; standalone Grok also uses this native entry."
         }));
     }

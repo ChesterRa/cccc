@@ -19,6 +19,7 @@ pub fn required(runtime: ActorRuntime) -> bool {
             | ActorRuntime::Droid
             | ActorRuntime::Copilot
             | ActorRuntime::Cline
+            | ActorRuntime::Grok
             | ActorRuntime::Kimi
             | ActorRuntime::Qoder
             | ActorRuntime::Vibe
@@ -256,6 +257,7 @@ pub(crate) fn ready(runtime: ActorRuntime, rows: &[String]) -> bool {
                 || bordered_input(&lines, "❯ Plan something..."))
                 && !has("Press Enter to open, any other key to close")
         }
+        ActorRuntime::Grok => grok_input_ready(&lines),
         ActorRuntime::Kimi => {
             lines.windows(3).any(|frame| {
                 frame[0].starts_with('╭')
@@ -290,6 +292,57 @@ pub(crate) fn ready(runtime: ActorRuntime, rows: &[String]) -> bool {
 
 /// A rounded box with only empty rows between its borders. Amp draws its input
 /// box with one or more such rows, depending on the terminal.
+fn grok_input_ready(lines: &[&str]) -> bool {
+    // An empty composer and its adjacent controls distinguish the Grok 2.0.15
+    // input area from startup screens and the modal over a failed resume.
+    lines.windows(3).enumerate().rev().any(|(row, frame)| {
+        let [top, input, bottom] = frame else {
+            return false;
+        };
+        let frame_complete = top
+            .strip_prefix('╭')
+            .and_then(|line| line.strip_suffix('╮'))
+            .is_some_and(horizontal_rule)
+            && input
+                .strip_prefix("│ ❯")
+                .and_then(|content| content.strip_suffix('│'))
+                .is_some_and(|content| content.trim().is_empty())
+            && bottom.starts_with('╰')
+            && bottom.ends_with('╯');
+        if !frame_complete {
+            return false;
+        }
+        let Some(footer) = lines[row + 3..]
+            .iter()
+            .take(2)
+            .find(|line| !line.is_empty())
+        else {
+            return false;
+        };
+        let shortcuts = footer.starts_with("Shift+Tab:mode") && footer.contains("Ctrl+x:shortcuts");
+        let welcome = footer.starts_with("Signed in ")
+            && lines[..row].iter().any(|line| line.contains("Grok Build"))
+            && lines[..row]
+                .iter()
+                .any(|line| line.contains("Resume session") && line.contains("ctrl+r"));
+        if !shortcuts && !welcome {
+            return false;
+        }
+        // Grok draws a status just above the composer while it loads. Older
+        // transcript lines can contain the same words as normal conversation.
+        !lines[row.saturating_sub(3)..row].iter().any(|line| {
+            let status = line.trim_start_matches(|c: char| {
+                c.is_whitespace() || ('\u{2800}'..='\u{28ff}').contains(&c)
+            });
+            status.starts_with("Starting session…")
+                || status.starts_with("Resuming session…")
+                || status.starts_with("This session is open in another Grok window (pid ")
+                || status.starts_with("No session found with ID:")
+                || status == "Do you trust the contents of this directory?"
+        })
+    })
+}
+
 fn empty_rounded_box(lines: &[&str]) -> bool {
     lines.iter().enumerate().any(|(top, line)| {
         if !(line.starts_with('╭') && line.ends_with('╮')) {
@@ -345,6 +398,38 @@ mod tests {
             runtime,
             &text.lines().map(str::to_owned).collect::<Vec<_>>(),
         )
+    }
+
+    #[test]
+    fn grok_uses_an_empty_composer_after_bootstrap_and_during_normal_resume() {
+        let composer = "╭─────────────╮\n│ ❯           │\n╰── grok-4.7 ─╯";
+        let welcome = format!(
+            "Grok Build 2.0.15\nResume session   ctrl+r\n{composer}\n\nSigned in with API key"
+        );
+        let session = format!("{composer}\n\nShift+Tab:mode │ Ctrl+x:shortcuts");
+        assert!(screen(ActorRuntime::Grok, &welcome));
+        assert!(screen(ActorRuntime::Grok, &session));
+        for blocked in [
+            "⠧ Starting session… 1.0s",
+            "Resuming session…",
+            "No session found with ID:",
+            "This session is open in another Grok window (pid 2).",
+            "Do you trust the contents of this directory?",
+        ] {
+            assert!(
+                !screen(ActorRuntime::Grok, &format!("{blocked}\n{session}")),
+                "{blocked}"
+            );
+        }
+        let history =
+            "Connecting with a list of filters. Sign in to view them. Authentication required.";
+        assert!(screen(ActorRuntime::Grok, &format!("{history}\n{session}")));
+        let modal = "╭─────────────╮\n│ ❯   │ Resume session │\n╰── grok-4.7 ─╯\nShift+Tab:mode │ Ctrl+x:shortcuts";
+        assert!(!screen(ActorRuntime::Grok, modal));
+        assert!(!screen(
+            ActorRuntime::Grok,
+            &format!("{composer}\nSign in to Grok Build")
+        ));
     }
 
     #[test]

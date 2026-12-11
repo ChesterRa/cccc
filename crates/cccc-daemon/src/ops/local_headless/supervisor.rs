@@ -86,7 +86,6 @@ pub(super) fn uses_managed_session(actor: &Actor) -> bool {
             actor.runtime,
             ActorRuntime::Claude
                 | ActorRuntime::Codex
-                | ActorRuntime::Grok
                 | ActorRuntime::Opencode
                 | ActorRuntime::Kilo
                 | ActorRuntime::Pi
@@ -1161,9 +1160,15 @@ pub(crate) fn structured_state(group: &str, actor: &str) -> Option<serde_json::V
     // turn, or an ACP prompt CCCC wrote that the provider has not reported started.
     let working = item.active_turn.lock().is_ok_and(|turn| turn.is_some())
         || item.managed.has_cancellable_prompt();
-    Some(
-        serde_json::json!({"generation":item.managed.generation(),"runtime":item.managed.runtime(),"runtime_mode":item.managed.runtime_mode(),"runner":if item.managed.tui_ready(){"pty"}else{"headless"},"permissions":item.managed.permissions(),"running":item.running(),"working":working}),
-    )
+    Some(serde_json::json!({
+        "generation": item.managed.generation(),
+        "runtime": item.managed.runtime(),
+        "runtime_mode": item.managed.runtime_mode(),
+        "runner": if item.managed.tui_ready() { "pty" } else { "headless" },
+        "permissions": item.managed.permissions(),
+        "running": item.running(),
+        "working": working,
+    }))
 }
 
 pub(crate) fn respond_interaction(

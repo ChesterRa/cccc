@@ -52,12 +52,68 @@ pub fn prepare_managed<'a>(
     base_command: &[String],
     environment: &BTreeMap<String, String>,
 ) -> std::io::Result<Option<ManagedResume<'a>>> {
-    if !resume_enabled() {
-        return Ok(None);
-    }
-    let Ok(mut document) = read(home, group_id, actor_id) else {
+    let Some((mut document, session_id)) =
+        matching_receipt(home, group_id, actor_id, cwd, base_command, environment)
+    else {
         return Ok(None);
     };
+    let provider_cwd = grok_provider_cwd(
+        cwd,
+        GrokWorkspaceKey::Resume(document.get(PROVIDER_WORKSPACE_PATH)),
+    )?;
+    let attempt = super::resume_failure::begin(&mut document, session_id)?;
+    write(home, group_id, actor_id, &document)?;
+    Ok(attempt.map(|attempt| ManagedResume {
+        attempt,
+        provider_cwd,
+    }))
+}
+
+/// A standalone TUI can open the same Grok session after its ACP owner stops.
+/// Passing a resume argument does not change the saved ACP receipt.
+pub fn terminal_resume(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+    cwd: &Path,
+    base_command: &[String],
+    environment: &BTreeMap<String, String>,
+) -> std::io::Result<Option<String>> {
+    let Some((document, session_id)) =
+        matching_receipt(home, group_id, actor_id, cwd, base_command, environment)
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        string(&document, "status").as_str(),
+        "usable" | "resume_failed"
+    ) {
+        return Ok(None);
+    }
+    let provider_cwd = grok_provider_cwd(
+        cwd,
+        GrokWorkspaceKey::Resume(document.get(PROVIDER_WORKSPACE_PATH)),
+    )?;
+    if provider_cwd.as_os_str() != cccc_runtime::compatible_path(cwd).as_os_str() {
+        return Err(std::io::Error::other(
+            "Grok's native terminal cannot resume this saved working-directory spelling. Choose ACP to continue the saved conversation, or choose New session.",
+        ));
+    }
+    Ok(Some(session_id))
+}
+
+fn matching_receipt(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+    cwd: &Path,
+    base_command: &[String],
+    environment: &BTreeMap<String, String>,
+) -> Option<(Map<String, Value>, String)> {
+    if !resume_enabled() {
+        return None;
+    }
+    let document = read(home, group_id, actor_id).ok()?;
     if document.get("v").and_then(Value::as_u64) != Some(MANAGED_RECORD_VERSION)
         || string(&document, "kind") != "runtime_session"
         || string(&document, "transport") != MANAGED_TRANSPORT
@@ -69,22 +125,29 @@ pub fn prepare_managed<'a>(
             != identity_fingerprint(base_command, environment)
         || !string(&document, "provider_thread_id").is_empty()
     {
-        return Ok(None);
+        return None;
     }
     let session_id = string(&document, "provider_session_id");
-    if !valid_session_id(&session_id) {
-        return Ok(None);
-    }
-    let provider_cwd = grok_provider_cwd(
-        cwd,
-        GrokWorkspaceKey::Resume(document.get(PROVIDER_WORKSPACE_PATH)),
-    )?;
-    let attempt = super::resume_failure::begin(&mut document, session_id)?;
-    write(home, group_id, actor_id, &document)?;
-    Ok(attempt.map(|attempt| ManagedResume {
-        attempt,
-        provider_cwd,
-    }))
+    valid_session_id(&session_id).then_some((document, session_id))
+}
+
+pub fn terminal_selects_session(command: &[String]) -> bool {
+    command
+        .iter()
+        .skip(1)
+        .take_while(|arg| *arg != "--")
+        .any(|argument| {
+            let flag = argument
+                .split_once('=')
+                .map_or(argument.as_str(), |(flag, _)| flag);
+            matches!(
+                flag,
+                "--resume" | "--continue" | "--session-id" | "--fork-session"
+            ) || (!flag.starts_with("--")
+                && ["-r", "-c", "-s"]
+                    .iter()
+                    .any(|short| flag.starts_with(short)))
+        })
 }
 
 #[allow(clippy::too_many_arguments)]

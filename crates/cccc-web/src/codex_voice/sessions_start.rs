@@ -912,7 +912,7 @@ impl CodexVoiceSessions {
     ) -> Result<Arc<AnalystRuntime>> {
         let analyst = self.require_analyst(analyst_generation).await?;
         if !analyst.analyst.tui_ready() {
-            bail!("Chet's activity terminal becomes available after its first task begins");
+            bail!("Chet's current session has no native terminal");
         }
         Ok(analyst)
     }

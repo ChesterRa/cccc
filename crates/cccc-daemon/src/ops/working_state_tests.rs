@@ -488,6 +488,43 @@ mod terminal_output {
     }
 
     #[test]
+    fn a_primary_grok_terminal_keeps_its_state_after_saving_acp_mode() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let group_id = "g_grok_retained_terminal";
+        let mut actor = Actor::new(ACTOR_ID);
+        actor.runtime = ActorRuntime::Grok;
+        cccc_runtime::start_actor_with_history(
+            cccc_runtime::LaunchSpec {
+                group_id: group_id.into(),
+                actor_id: actor.id.clone(),
+                runner: RunnerKind::Pty,
+                command: vec!["sleep".into(), "30".into()],
+                cwd: temp.path().into(),
+                env: Default::default(),
+                cols: 80,
+                rows: 24,
+            },
+            cccc_runtime::HistoryConfig {
+                path: temp.path().join("terminal.pty"),
+                max_bytes: 65536,
+                hot_bytes: 8192,
+                persist: false,
+            },
+            cccc_runtime::ActorLaunch {
+                runtime: actor.runtime,
+                submit: actor.submit,
+            },
+        )
+        .expect("start primary terminal");
+        let _stop = StopOnDrop(group_id.into());
+
+        actor.runtime_mode = RuntimeMode::Acp;
+        assert!(crate::ops::local_headless::uses_managed_session(&actor));
+        assert_unknown_state(&fields(&home, &actor, &group_doc(group_id), true, "pty"));
+    }
+
+    #[test]
     fn antigravity_pty_projects_hook_working_and_idle_state_for_mail_notices() {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
