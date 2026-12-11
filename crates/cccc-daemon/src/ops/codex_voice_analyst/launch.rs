@@ -56,6 +56,23 @@ impl AnalystSession {
             cccc_core::voice_notifications::ORIGIN_ENV.into(),
             origin.clone(),
         );
+        if config.runtime == ActorRuntime::Hermes {
+            let home = home.clone();
+            let workdir = binding.root.clone();
+            let command = config.command;
+            let environment = config.environment.clone();
+            config.command = tokio::task::spawn_blocking(move || {
+                crate::ops::hermes_runtime::prepare_session_launch(
+                    &home,
+                    &command,
+                    &workdir,
+                    &environment,
+                )
+            })
+            .await
+            .map_err(io::Error::other)?
+            .map_err(|error| io::Error::other(error.message))?;
+        }
         let session = match config.runtime {
             ActorRuntime::Antigravity => {
                 Self::launch_antigravity(
@@ -87,7 +104,7 @@ impl AnalystSession {
                     config.resume_thread_id,
                     SessionPurpose::VoiceAnalyst,
                     None,
-                    false,
+                    config.runtime == ActorRuntime::Hermes,
                 )
                 .await
             }
@@ -237,8 +254,7 @@ impl AnalystSession {
             )
             .await;
         }
-        // Hermes's default mode keeps its native terminal as a viewer of the
-        // member's ACP session; CCCC still delivers only through ACP.
+        // Hermes default mode pairs Gateway delivery with a native terminal.
         let hermes_viewer =
             config.runtime == ActorRuntime::Hermes && config.runtime_mode == RuntimeMode::Default;
         if config.runtime.is_headless_acp(config.runtime_mode) || hermes_viewer {
@@ -445,9 +461,14 @@ impl AnalystSession {
     pub(crate) fn resumable(&self) -> bool {
         match &self.protocol {
             ManagedProtocol::Acp(protocol) => protocol.resumable(),
+            ManagedProtocol::Hermes(protocol) => protocol.resumable(),
             ManagedProtocol::Pi(protocol) => protocol.resumable(),
             _ => true,
         }
+    }
+
+    pub(crate) fn uses_hermes_gateway(&self) -> bool {
+        matches!(&self.protocol, ManagedProtocol::Hermes(_))
     }
 
     pub(crate) fn runtime(&self) -> ActorRuntime {

@@ -160,7 +160,7 @@ impl CodexVoiceSessions {
             previous_resume.clone()
         };
         let resumed = resume.is_some();
-        if previous.retire_for_replacement().await.is_err() {
+        if previous.retire_for_replacement(true).await.is_err() {
             let pending = self.replacement_recovery_pending();
             if restore_configuration(home, &previous_settings, &previous_environment).is_err() {
                 cccc_runtime::diagnostic(format_args!(
@@ -218,7 +218,7 @@ impl CodexVoiceSessions {
                 state.analyst = Some(Arc::clone(&restored));
                 restored.start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
                 if let Err(error) = persistence::persist_analyst(home, &restored, materialized) {
-                    if restored.retire_for_replacement().await.is_err() {
+                    if restored.retire_for_replacement(false).await.is_err() {
                         return Err(self.replacement_recovery_pending().into());
                     }
                     state.analyst = None;
@@ -232,7 +232,7 @@ impl CodexVoiceSessions {
         state.analyst = Some(Arc::clone(&replacement));
         replacement.start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
         if let Err(error) = persistence::persist_analyst(home, &replacement, resumed) {
-            if replacement.retire_for_replacement().await.is_err() {
+            if replacement.retire_for_replacement(false).await.is_err() {
                 let pending = self.replacement_recovery_pending();
                 if restore_configuration(home, &previous_settings, &previous_environment).is_err() {
                     cccc_runtime::diagnostic(format_args!(
@@ -259,7 +259,7 @@ impl CodexVoiceSessions {
             restored.start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
             if let Err(restore_error) = persistence::persist_analyst(home, &restored, materialized)
             {
-                if restored.retire_for_replacement().await.is_err() {
+                if restored.retire_for_replacement(false).await.is_err() {
                     return Err(self.replacement_recovery_pending().into());
                 }
                 state.analyst = None;

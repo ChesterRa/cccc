@@ -93,11 +93,13 @@ fn new_precise_runtimes_share_voice_admission_without_changing_native_defaults()
         ActorRuntime::Auggie,
         ActorRuntime::Kimi,
         ActorRuntime::Kiro,
-        ActorRuntime::Hermes,
         ActorRuntime::Droid,
     ] {
         assert!(supports_structured_runtime(runtime, RuntimeMode::Acp));
         assert!(!supports_structured_runtime(runtime, RuntimeMode::Default));
+    }
+    for mode in [RuntimeMode::Default, RuntimeMode::Acp] {
+        assert!(supports_structured_runtime(ActorRuntime::Hermes, mode));
     }
 }
 

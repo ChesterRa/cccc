@@ -190,7 +190,9 @@ export function ActorWorkingDirectory({
       <div className="text-xs break-words text-[var(--color-text-muted)]">
         {selectedScope?.url
           ? t("workingDirectoryEffective", { directory: selectedScope.url })
-          : t("workingDirectoryUnavailable")}
+          : scopes.length || value
+            ? t("workingDirectoryUnavailable")
+            : t("workingDirectoryNone")}
       </div>
       {hint ? <div className="text-[10px] text-[var(--color-text-muted)]">{hint}</div> : null}
       {groupId && onScopeAttached && !picker.open ? (

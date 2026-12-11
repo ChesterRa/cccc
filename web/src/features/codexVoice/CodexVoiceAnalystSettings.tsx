@@ -35,6 +35,7 @@ export function CodexVoiceAnalystSettingsFields({
     >
       <StructuredRuntimeSettingsFields
         form={form}
+        role="chet"
         runtimeHint={t("codexVoiceAnalystRuntimeHint")}
         commandHint={t("codexVoiceAnalystCommandHint")}
       />

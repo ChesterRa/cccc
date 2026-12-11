@@ -461,6 +461,23 @@ describe("Codex Voice realtime event model", () => {
     expect(onAnalyst).toHaveBeenLastCalledWith(
       expect.objectContaining({ phase: "working", tui_ready: false }),
     );
+
+    // A managed Analyst with its native terminal keeps it while working; a terminal
+    // Runtime has its TUI once it works.
+    for (const structured of [true, false]) {
+      transport.analyst = {
+        generation: "fixture",
+        structured,
+        tui_ready: structured,
+        phase: "ready",
+        last_result: "",
+        warning: "",
+      };
+      transport.handleServerMessage({ type: "analyst_working" });
+      expect(onAnalyst).toHaveBeenLastCalledWith(
+        expect.objectContaining({ phase: "working", structured, tui_ready: true }),
+      );
+    }
   });
 
   it("starts a fresh buffer when provider roles switch even if a final event is delayed", () => {

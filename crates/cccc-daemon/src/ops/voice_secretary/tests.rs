@@ -1909,7 +1909,7 @@ fn startup_retires_deleted_group_sources_even_when_no_task_was_allocated() {
 }
 
 #[test]
-fn profiles_match_analyst_structured_runtimes_including_both_grok_modes() {
+fn profiles_match_analyst_structured_runtimes_including_both_grok_and_hermes_modes() {
     use cccc_contracts::RuntimeMode;
     let fixture = Fixture::new();
     let profiles = ProfileStore::new(fixture.home.clone()).expect("profiles");
@@ -1918,6 +1918,7 @@ fn profiles_match_analyst_structured_runtimes_including_both_grok_modes() {
         ActorRuntime::Codex,
         ActorRuntime::Claude,
         ActorRuntime::Grok,
+        ActorRuntime::Hermes,
         ActorRuntime::Opencode,
         ActorRuntime::Kilo,
         ActorRuntime::Antigravity,
@@ -1936,7 +1937,10 @@ fn profiles_match_analyst_structured_runtimes_including_both_grok_modes() {
         };
         (runtime, mode)
     });
-    for (runtime, mode) in structured_modes.chain([(ActorRuntime::Grok, RuntimeMode::Default)]) {
+    for (runtime, mode) in structured_modes.chain([
+        (ActorRuntime::Grok, RuntimeMode::Default),
+        (ActorRuntime::Hermes, RuntimeMode::Default),
+    ]) {
         let profile = profiles.upsert(json!({"name":format!("{runtime:?} {mode:?}"), "runtime":runtime, "runtime_mode":mode})
             .as_object().expect("profile").clone(), None).expect("profile");
         expected.push(profile["id"].clone());
@@ -1947,11 +1951,8 @@ fn profiles_match_analyst_structured_runtimes_including_both_grok_modes() {
         .expect("select");
         let resolved = resolve_runtime(&fixture.home).expect("resolve all supported adapters");
         assert_eq!(resolved.runtime, runtime);
-        let effective_mode = if runtime == ActorRuntime::Grok {
-            RuntimeMode::Acp
-        } else {
-            mode
-        };
+        let both_modes = matches!(runtime, ActorRuntime::Grok | ActorRuntime::Hermes);
+        let effective_mode = if both_modes { RuntimeMode::Acp } else { mode };
         assert_eq!(resolved.runtime_mode, effective_mode);
         // Reuse the existing Analyst resolver to enforce alignment.
         let analyst = cccc_core::codex_voice_settings::resolve(
@@ -1965,7 +1966,7 @@ fn profiles_match_analyst_structured_runtimes_including_both_grok_modes() {
         .expect("Analyst parity");
         assert_eq!(analyst.runtime, resolved.runtime);
         assert_eq!(analyst.runtime_mode, effective_mode);
-        if runtime.supports_acp_mode() && runtime != ActorRuntime::Grok {
+        if runtime.supports_acp_mode() && !both_modes {
             profiles
                 .upsert(
                     json!({"name":format!("{runtime:?} TUI"), "runtime":runtime})

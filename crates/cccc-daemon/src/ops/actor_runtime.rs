@@ -319,7 +319,7 @@ fn start_local_headless(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> R
     if actor.runtime == ActorRuntime::Hermes {
         // Only this launch's copy names the profile; the saved command stays.
         actor.command =
-            super::hermes_runtime::prepare_member_start(home, &actor.command, &cwd, &env)?;
+            super::hermes_runtime::prepare_session_launch(home, &actor.command, &cwd, &env)?;
     }
     actor.env = env;
     let _start_permit = crate::runtime_start_gate::permit(home)

@@ -616,6 +616,7 @@
   "workingDirectoryEffective": "次回の起動先: {{directory}}",
   "workingDirectoryEditHint": "保存は次回の起動設定のみを変更し、実行中のプロセスを再起動・移動しません。「グループに従う」は起動時のグループの現在のディレクトリを使用し、固定ディレクトリはこのエージェント専用です。リポジトリの変更時に元のセッションやコンテキストが引き継がれる保証はありません。",
   "workingDirectoryUnavailable": "このディレクトリは接続解除されています。別のディレクトリを選択してください。",
+  "workingDirectoryNone": "このグループにはまだディレクトリが接続されていません。",
   "workingDirectoryAdd": "別のディレクトリを追加",
   "workingDirectoryChange": "変更",
   "workingDirectoryPath": "CCCC ホスト上のディレクトリパス",

@@ -605,6 +605,7 @@ it("offers Pi Profiles and only the controlled modes of optional ACP runtimes to
         { id: "auggie-acp", runtime: "auggie", runtime_mode: "acp" },
         { id: "kiro-native", runtime: "kiro", runtime_mode: "default" },
         { id: "kiro-acp", runtime: "kiro", runtime_mode: "acp" },
+        // Chet runs Hermes in its terminal with the Gateway, whichever mode was saved.
         { id: "hermes-native", runtime: "hermes", runtime_mode: "default" },
         { id: "hermes-acp", runtime: "hermes", runtime_mode: "acp" },
         { id: "droid-native", runtime: "droid", runtime_mode: "default" },
@@ -631,6 +632,7 @@ it("offers Pi Profiles and only the controlled modes of optional ACP runtimes to
       "kimi-acp",
       "auggie-acp",
       "kiro-acp",
+      "hermes-native",
       "hermes-acp",
       "droid-acp",
       "grok-native",

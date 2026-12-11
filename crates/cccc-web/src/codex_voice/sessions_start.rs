@@ -432,10 +432,10 @@ impl CodexVoiceSessions {
                     // Keep the old owner in state until both parts have stopped.
                     if explicit_start {
                         sessions
-                            .retire_chet_owner(&analyst_home, &mut state)
+                            .retire_chet_owner(&analyst_home, &mut state, false)
                             .await?;
                     } else {
-                        if previous.retire_for_replacement().await.is_err() {
+                        if previous.retire_for_replacement(false).await.is_err() {
                             return Err(sessions.replacement_recovery_pending().into());
                         }
                         state.analyst = None;
@@ -458,9 +458,9 @@ impl CodexVoiceSessions {
                 ) {
                     if explicit_start {
                         sessions
-                            .retire_chet_owner(&analyst_home, &mut state)
+                            .retire_chet_owner(&analyst_home, &mut state, false)
                             .await?;
-                    } else if analyst.retire_for_replacement().await.is_err() {
+                    } else if analyst.retire_for_replacement(false).await.is_err() {
                         return Err(sessions.replacement_recovery_pending().into());
                     }
                     state.analyst = None;

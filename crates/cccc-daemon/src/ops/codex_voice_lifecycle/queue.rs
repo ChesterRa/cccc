@@ -147,16 +147,29 @@ pub(super) fn start(lifecycle: &Arc<AnalystLifecycle>) {
                     }
                     Err(error) => {
                         tracing::warn!(%error,"Queued input could not be admitted; no replay");
-                        let cancelled = error
-                            .downcast_ref::<std::io::Error>()
+                        let io_error = error.downcast_ref::<std::io::Error>();
+                        let cancelled = io_error
                             .is_some_and(|error| error.kind() == std::io::ErrorKind::Interrupted);
+                        use super::super::codex_voice_analyst::HermesCancelledBeforeStart;
+                        let source = match io_error
+                            .and_then(std::io::Error::get_ref)
+                            .and_then(|cause| cause.downcast_ref::<HermesCancelledBeforeStart>())
+                        {
+                            Some(HermesCancelledBeforeStart::Host) => {
+                                AnalystCompletionSource::HostNotStarted
+                            }
+                            Some(HermesCancelledBeforeStart::Runtime) => {
+                                AnalystCompletionSource::RuntimeNotStarted
+                            }
+                            None => AnalystCompletionSource::HostUnconfirmed,
+                        };
                         let diagnostic = error.root_cause().to_string();
                         lifecycle.complete_unadmitted_input(
                             &input.delegation_id,
                             input.origin,
                             if cancelled { "cancelled" } else { "failed" },
                             if cancelled { "" } else { &diagnostic },
-                            AnalystCompletionSource::HostUnconfirmed,
+                            source,
                         );
                     }
                 }

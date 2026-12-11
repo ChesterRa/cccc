@@ -616,6 +616,7 @@
   "workingDirectoryEffective": "下次启动目录：{{directory}}",
   "workingDirectoryEditHint": "保存只修改下次启动配置，不会重启或移动现有进程。跟随工作组会在启动时使用工作组当前目录；固定目录仅绑定此智能体。切换仓库不保证继承原会话或上下文。",
   "workingDirectoryUnavailable": "此目录已不再挂载，请选择其他目录。",
+  "workingDirectoryNone": "工作组还没有挂载目录。",
   "workingDirectoryAdd": "添加其他目录",
   "workingDirectoryChange": "更改",
   "workingDirectoryPath": "CCCC 主机上的目录路径",

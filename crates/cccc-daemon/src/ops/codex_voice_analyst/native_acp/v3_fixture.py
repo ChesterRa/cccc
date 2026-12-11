@@ -8,6 +8,15 @@ import uuid
 from pathlib import Path
 
 root = Path.cwd()
+if "gateway" in sys.argv[1:]:
+    port = int(os.environ["CCCC_GATEWAY_FIXTURE_PORT"])
+    assert "attach" in sys.argv[1:]
+    print(json.dumps({
+        "url": f"ws://127.0.0.1:{port}/api/ws",
+        "protocols": ["hermes-gateway-v1", "hermes-gateway-ticket.fixture"],
+        "endpoint": {"profile_id": "fixture-profile", "instance_id": "fixture-owner", "authority_epoch": 1},
+    }))
+    sys.exit(0)
 if "--tui" in sys.argv[1:]:
     # Hermes's own terminal viewing the member's session. It reads no keys, so
     # a test can fill its input; raw mode keeps Ctrl+C an ordinary key.

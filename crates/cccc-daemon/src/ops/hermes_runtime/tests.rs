@@ -126,7 +126,7 @@ fn removals(root: &Path) -> usize {
 }
 
 fn start(home: &HomeLayout, root: &Path, command: &[&str]) -> Result<Vec<String>, OpError> {
-    prepare_member_start(home, &member(command), root, &BTreeMap::new())
+    prepare_session_launch(home, &member(command), root, &BTreeMap::new())
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn a_hermes_home_naming_a_profile_directory_is_used_as_it_is() {
                     .to_string_lossy()
                     .into_owned(),
             )]);
-            let launched = prepare_member_start(home, &member(&["hermes", "--tui"]), root, &env)
+            let launched = prepare_session_launch(home, &member(&["hermes", "--tui"]), root, &env)
                 .expect("work entry removed");
             assert_eq!(launched, member(&["hermes", "--tui"]));
             assert!(stored(&work)["mcp_servers"].get("cccc").is_none());

@@ -433,15 +433,10 @@ async fn reported_busy_status_blocks_delivery_until_the_session_is_idle() {
     .expect("managed session");
     let analyst = analyst_from_grok(launched, &workspace, "generation-tui");
     let mut events = analyst.subscribe();
-    let lifecycle = match &analyst.protocol {
-        ManagedProtocol::Acp(protocol) => protocol.lifecycle_control(),
-        ManagedProtocol::Codex(_)
-        | ManagedProtocol::Claude(_)
-        | ManagedProtocol::Pi(_)
-        | ManagedProtocol::OpenCode(_) => {
-            panic!("expected ACP protocol")
-        }
+    let ManagedProtocol::Acp(protocol) = &analyst.protocol else {
+        panic!("expected ACP protocol");
     };
+    let lifecycle = protocol.lifecycle_control();
 
     lifecycle
         .status(FAKE_SESSION_ID, true)

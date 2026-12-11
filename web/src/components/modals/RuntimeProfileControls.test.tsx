@@ -7,6 +7,7 @@ import {
 } from "./RuntimeProfileControls";
 import type { ActorProfile } from "../../types";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
+import type { StructuredVoiceRole } from "../../features/voice/voiceRuntimeOptions";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -110,16 +111,16 @@ describe("Runtime Profile surface summaries", () => {
   );
 
   it("names the mode Chet and the Voice Secretary run a Profile in", () => {
-    const profile = {
-      id: "grok-native",
-      name: "Grok",
-      scope: "global",
-      runtime: "grok",
-      runtime_mode: "default",
-      command: "",
-    } as ActorProfile;
-    const picker = (structuredRole?: boolean) =>
-      renderToStaticMarkup(
+    const picker = (runtime: string, structuredRole?: StructuredVoiceRole) => {
+      const profile = {
+        id: `${runtime}-native`,
+        name: "Saved",
+        scope: "global",
+        runtime,
+        runtime_mode: "default",
+        command: "",
+      } as ActorProfile;
+      return renderToStaticMarkup(
         <RuntimeProfilePicker
           value={actorProfileIdentityKey(profile)}
           profiles={[profile]}
@@ -128,9 +129,16 @@ describe("Runtime Profile surface summaries", () => {
           onChange={() => {}}
         />,
       );
-    expect(picker(true)).toContain("Grok Build · ACP");
-    expect(picker(true)).not.toContain("Grok Build · TUI");
-    expect(picker()).toContain("Grok Build · TUI");
+    };
+    for (const role of ["chet", "secretary"] as const) {
+      expect(picker("grok", role)).toContain("Grok Build · ACP");
+      expect(picker("grok", role)).not.toContain("Grok Build · TUI");
+    }
+    expect(picker("grok")).toContain("Grok Build · TUI");
+    // Chet runs Hermes in its terminal, as it runs Codex; the Voice Secretary runs it over ACP.
+    expect(picker("hermes", "chet")).toContain("Hermes Agent");
+    expect(picker("hermes", "chet")).not.toContain("Hermes Agent · ");
+    expect(picker("hermes", "secretary")).toContain("Hermes Agent · ACP");
   });
 
   it("does not invent a surface for Custom or an unrecognized runtime", () => {

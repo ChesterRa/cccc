@@ -93,6 +93,17 @@ impl AnalystSession {
         );
         let generation = uuid::Uuid::new_v4().simple().to_string();
         add_mcp_session_identity(&mut mcp, &env, purpose, &generation);
+        let gateway_editor = (runtime == ActorRuntime::Hermes && viewer).then(|| {
+            // Hermes hashes the descriptor its ACP adapter serializes. Its
+            // schema includes a null `_meta` at both levels when absent.
+            mcp["_meta"] = Value::Null;
+            if let Some(values) = mcp["env"].as_array_mut() {
+                for entry in values {
+                    entry["_meta"] = Value::Null;
+                }
+            }
+            serde_json::json!({"mcp_servers":[mcp.clone()]})
+        });
         let receipt_path = actor
             .map(|(g, a)| {
                 super::super::runtime_session::native_acp::receipt_path(home, g, a, runtime)
@@ -152,6 +163,9 @@ impl AnalystSession {
             // identity, no provider credentials and no global config writes.
             launch_command.extend(super::super::runtime_mcp::copilot_mcp_args(&cccc, env));
         }
+        let gateway_private_values = gateway_editor
+            .as_ref()
+            .map(|_| private_values.diagnostics().to_vec());
         let (process, stdin, stdout) =
             process::spawn_piped_quiet(&launch_command, &binding.root, &env).map_err(|error| {
                 if runtime == ActorRuntime::Vibe && error.kind() == io::ErrorKind::NotFound {
@@ -217,7 +231,7 @@ impl AnalystSession {
                 ));
             }
         };
-        if purpose != SessionPurpose::VoiceSecretary {
+        let receipt = if purpose != SessionPurpose::VoiceSecretary {
             let receipt = if let Some(path) = receipt_path {
                 if let Err(error) = super::super::runtime_session::native_acp::record(
                     &path,
@@ -242,10 +256,38 @@ impl AnalystSession {
                     resumed,
                 )
             };
-            protocol.set_prompt_receipt(receipt);
-        }
+            Some(receipt)
+        } else {
+            None
+        };
         let native_tui_command =
             viewer.then(|| native_acp::hermes_viewer(&options, &launch_command[0], &id));
+        let (protocol, process) = if let Some(editor) = gateway_editor {
+            let gateway = hermes_gateway::HermesGateway::attach(
+                hermes_gateway::Launch {
+                    executable: launch_command[0].clone(),
+                    profile: options.profile,
+                    workspace: binding.root.clone(),
+                    environment: env.clone(),
+                    editor,
+                    allow_once: options.unrestricted,
+                    private_values: gateway_private_values.unwrap_or_default(),
+                },
+                id.clone(),
+                generation.clone(),
+                purpose,
+                receipt.expect("a shared Hermes session records its receipt"),
+            )
+            .await;
+            protocol.close().await;
+            process.stop()?;
+            (ManagedProtocol::Hermes(gateway?), None)
+        } else {
+            if let Some(receipt) = receipt {
+                protocol.set_prompt_receipt(receipt);
+            }
+            (ManagedProtocol::Acp(protocol), Some(Arc::new(process)))
+        };
         Ok(Self {
             #[cfg(test)]
             binding,
@@ -255,8 +297,8 @@ impl AnalystSession {
             thread_id: id,
             remote_tui_prefix: Vec::new(),
             environment: env,
-            protocol: ManagedProtocol::Acp(protocol),
-            process: Some(Arc::new(process)),
+            protocol,
+            process,
             auxiliary_processes: Vec::new(),
             native_tui_command,
             cleanup_paths: Vec::new(),

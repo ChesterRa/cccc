@@ -6,6 +6,8 @@ mod events;
 mod events_migration;
 #[cfg(test)]
 mod events_migration_tests;
+#[cfg(all(test, unix))]
+pub(crate) mod gateway_fixture;
 mod hermes_setup;
 mod managed_reader;
 mod notice_gate;

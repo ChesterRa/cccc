@@ -150,6 +150,7 @@ impl AnalystSession {
             ManagedProtocol::Acp(protocol) => protocol
                 .start_prompt(&self.thread_id, delegation_id, text)
                 .await,
+            ManagedProtocol::Hermes(protocol) => protocol.start_prompt(delegation_id, text).await,
             ManagedProtocol::OpenCode(protocol) => protocol.start_prompt(delegation_id, text).await,
             ManagedProtocol::Claude(protocol) => {
                 protocol.start_prompt(delegation_id, text).await
@@ -164,13 +165,12 @@ impl AnalystSession {
                 return Err(error);
             }
             Err(error) => {
-                let kind = error.kind();
                 let message = error.to_string();
                 delegations.insert(
                     delegation_id.to_owned(),
-                    DelegationState::Unresolved(message.clone()),
+                    DelegationState::Unresolved(message),
                 );
-                return Err(io::Error::new(kind, message));
+                return Err(error);
             }
         };
         let receipt = TurnReceipt {

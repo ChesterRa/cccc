@@ -473,7 +473,9 @@ export class CodexVoiceBrowserSession {
         if (this.analyst) {
           this.analyst = {
             ...this.analyst,
-            tui_ready: !this.analyst.structured,
+            // A working terminal Runtime has its TUI. A managed one keeps what the
+            // host reported: some also have their native terminal.
+            tui_ready: this.analyst.tui_ready || !this.analyst.structured,
             phase: "working",
             warning: "",
           };

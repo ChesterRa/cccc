@@ -150,7 +150,7 @@ impl CodexVoiceSessions {
         drop(state);
         tokio::spawn(async move {
             sessions
-                .cleanup_reserved(restart::PREPARED)
+                .cleanup_reserved(restart::PREPARED, true)
                 .await
                 .map_err(|error| match error {
                     restart::VoiceGateError::RecoveryPending => {
@@ -207,10 +207,10 @@ impl CodexVoiceSessions {
     pub(crate) async fn shutdown(&self) -> Result<()> {
         self.begin_shutdown();
         let _cleanup = self.cleanup_gate.lock().await;
-        self.cleanup_owned().await
+        self.cleanup_owned(false).await
     }
 
-    pub(super) async fn cleanup_owned(&self) -> Result<()> {
+    pub(super) async fn cleanup_owned(&self, interrupt_terminal: bool) -> Result<()> {
         let (active, analyst) = {
             let state = self.state.lock().await;
             (state.active.clone(), state.analyst.clone())
@@ -242,18 +242,16 @@ impl CodexVoiceSessions {
         }
         if let Some(analyst) = analyst {
             cccc_runtime::diagnostic(format_args!(
-                "[cccc] Voice cleanup: stopping Analyst terminal"
+                "[cccc] Voice cleanup: stopping Analyst protocol and terminal"
             ));
-            let terminal = analyst.retire_terminal().await;
+            let (terminal, stopped) = analyst
+                .retire_parts(interrupt_terminal, analyst.analyst.shutdown())
+                .await;
             if terminal.is_err() {
                 cccc_runtime::diagnostic(format_args!(
                     "[cccc] Voice cleanup: Analyst terminal stop failed"
                 ));
             }
-            cccc_runtime::diagnostic(format_args!(
-                "[cccc] Voice cleanup: stopping Analyst protocol and processes"
-            ));
-            let stopped = analyst.analyst.shutdown().await;
             if stopped.is_err() {
                 cccc_runtime::diagnostic(format_args!(
                     "[cccc] Voice cleanup: Analyst protocol or process stop failed"

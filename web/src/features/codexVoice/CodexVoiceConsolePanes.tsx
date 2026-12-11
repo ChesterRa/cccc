@@ -7,7 +7,9 @@ import { RUNTIME_INFO } from "../../types";
 import { ChetLifecycleKey, ChetLifecycleNote } from "../chet/ChetLifecycleKey";
 import { chetLifecycleNoteKey, chetPause, type ChetLifecycle } from "../chet/chetLifecycle";
 import type { ChetConversation } from "../chet/useChetConversation";
+import type { CodexVoiceAnalystInfo, CodexVoiceCallInfo } from "../../services/api/codexVoice";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
+import { useAnalystSnapshotPolling } from "./useAnalystSnapshotPolling";
 import { VoiceAcpConsole } from "./VoiceAcpConsole";
 import { VoiceAnalystTerminal } from "./VoiceAnalystTerminal";
 
@@ -243,6 +245,15 @@ export function CodexVoiceAnalystPane({
             )}
             action={<ChetLifecycleKey chet={idle} />}
           />
+        ) : analyst?.structured && analyst.tui_ready ? (
+          <StructuredAnalystTerminal
+            key={analyst.generation}
+            analyst={analyst}
+            isVisible={terminalVisible}
+            runtime={runtime}
+            call={controller.owned ? controller.call : null}
+            onAnalystSnapshot={controller.updateAnalystSnapshot}
+          />
         ) : analyst?.structured ? (
           <VoiceAcpConsole
             key={analyst.generation}
@@ -265,6 +276,32 @@ export function CodexVoiceAnalystPane({
       </div>
     </section>
   );
+}
+
+/**
+ * A managed Analyst that also has its native terminal shows that terminal, where
+ * the Runtime asks for its own approvals. The call does not carry the queue or
+ * permissions, so the snapshot stays current here as in the structured view.
+ */
+function StructuredAnalystTerminal({
+  analyst,
+  isVisible,
+  runtime,
+  call,
+  onAnalystSnapshot,
+}: {
+  analyst: CodexVoiceAnalystInfo;
+  isVisible: boolean;
+  runtime?: string;
+  call: CodexVoiceCallInfo | null;
+  onAnalystSnapshot: (analyst: CodexVoiceAnalystInfo) => void;
+}) {
+  useAnalystSnapshotPolling({
+    generation: analyst.generation,
+    active: isVisible || call?.analyst_generation === analyst.generation,
+    onSnapshot: onAnalystSnapshot,
+  });
+  return <VoiceAnalystTerminal analyst={analyst} isVisible={isVisible} runtime={runtime} />;
 }
 
 function PaneHeader({ className = "flex", children }: { className?: string; children: ReactNode }) {

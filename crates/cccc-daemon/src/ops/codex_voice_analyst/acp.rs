@@ -143,7 +143,7 @@ pub(super) enum PrivateValues {
 }
 
 impl PrivateValues {
-    fn diagnostics(&self) -> &[String] {
+    pub(super) fn diagnostics(&self) -> &[String] {
         match self {
             Self::DiagnosticsOnly(values)
             | Self::DiagnosticsAndAdmission(values)

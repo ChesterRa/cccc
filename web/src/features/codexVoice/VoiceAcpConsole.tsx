@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   controlCodexVoiceAnalyst,
-  fetchActiveCodexVoiceCall,
   type CodexVoiceAnalystInfo,
   type CodexVoiceCallInfo,
 } from "../../services/api/codexVoice";
@@ -12,6 +11,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { ChevronDownIcon, SendIcon } from "../../components/Icons";
 import { LazyMarkdownRenderer } from "../../components/LazyMarkdownRenderer";
 import { newClientId } from "../../utils/clientId";
+import { useAnalystSnapshotPolling } from "./useAnalystSnapshotPolling";
 
 const RESULT_TEXT_CLASS = "whitespace-pre-wrap break-words font-sans text-sm leading-6";
 
@@ -47,7 +47,6 @@ export function VoiceAcpConsole({
   const [inputId, setInputId] = useState(() => newClientId());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [staleGeneration, setStaleGeneration] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const outputRef = useRef<HTMLDivElement>(null);
   const controlRevision = useRef(0);
@@ -79,51 +78,19 @@ export function VoiceAcpConsole({
         : {}),
     }));
   }, [analyst]);
-  useEffect(() => {
-    if (!pollActive) return;
-    let alive = true;
-    let failedReads = 0;
-    let failureRevision = controlRevision.current;
-    setStaleGeneration(null);
-    let timer: ReturnType<typeof setTimeout>;
-    const recordFailure = (revision: number) => {
-      if (!alive || revision !== controlRevision.current) return;
-      if (revision !== failureRevision) {
-        failureRevision = revision;
-        failedReads = 0;
-      }
-      failedReads += 1;
-      if (failedReads >= 2) setStaleGeneration(analyst.generation);
-    };
-    const poll = async () => {
-      const revision = controlRevision.current;
-      try {
-        const response = await fetchActiveCodexVoiceCall();
-        if (
-          alive &&
-          revision === controlRevision.current &&
-          response.ok &&
-          response.result.analyst?.generation === analyst.generation
-        ) {
-          failureRevision = revision;
-          failedReads = 0;
-          setStaleGeneration(null);
-          setCurrent(response.result.analyst);
-          onAnalystSnapshot(response.result.analyst);
-        } else if (!response.ok) recordFailure(revision);
-      } catch {
-        // Keep the last snapshot and distinguish persistent read failure from
-        // one transient event. Never replay inputs or restart the Analyst.
-        recordFailure(revision);
-      }
-      if (alive) timer = setTimeout(() => void poll(), 1200);
-    };
-    void poll();
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [pollActive, analyst.generation, onAnalystSnapshot]);
+  const showSnapshot = useCallback(
+    (next: CodexVoiceAnalystInfo) => {
+      setCurrent(next);
+      onAnalystSnapshot(next);
+    },
+    [onAnalystSnapshot],
+  );
+  const { staleGeneration, markFresh } = useAnalystSnapshotPolling({
+    generation: analyst.generation,
+    active: pollActive,
+    onSnapshot: showSnapshot,
+    revision: controlRevision,
+  });
   async function control(command: Parameters<typeof controlCodexVoiceAnalyst>[1]) {
     if (busy) return;
     controlRevision.current += 1;
@@ -136,7 +103,7 @@ export function VoiceAcpConsole({
         return;
       }
       if (response.result.analyst?.generation === analyst.generation) {
-        setStaleGeneration(null);
+        markFresh();
         setCurrent(response.result.analyst);
         onAnalystSnapshot(response.result.analyst, true);
       }

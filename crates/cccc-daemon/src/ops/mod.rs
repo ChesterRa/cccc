@@ -53,7 +53,7 @@ mod group_scopes;
 mod group_space;
 pub(crate) mod group_terminal;
 mod groups;
-mod hermes_runtime;
+pub(crate) mod hermes_runtime;
 mod im;
 pub(crate) mod instruction_files;
 #[cfg(test)]

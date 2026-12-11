@@ -5,13 +5,6 @@ use std::io;
 use std::sync::atomic::Ordering;
 use tracing::Instrument;
 
-/// Hermes forwarded a terminal Ctrl+C even when the terminal stopped 7 ms
-/// later; this fixed pause leaves margin without reading the screen.
-const HERMES_TERMINAL_INTERRUPT_GRACE: std::time::Duration = std::time::Duration::from_millis(300);
-/// A terminal that stopped reading, or input already holding it, gets no
-/// longer than this to take the Ctrl+C; stop then closes it anyway.
-const HERMES_TERMINAL_INTERRUPT_WRITE: std::time::Duration = std::time::Duration::from_millis(500);
-
 impl Session {
     pub(super) fn running(&self) -> bool {
         if self.stopped.load(Ordering::Acquire) {
@@ -23,6 +16,10 @@ impl Session {
     }
 
     pub(super) fn stop(&self) -> io::Result<bool> {
+        self.stop_with_terminal_interrupt(true)
+    }
+
+    fn stop_with_terminal_interrupt(&self, interrupt_terminal: bool) -> io::Result<bool> {
         let _guard = self.stop_lock.lock().map_err(|_| super::poisoned())?;
         if self.stopped.load(Ordering::Acquire) {
             return Ok(false);
@@ -43,7 +40,8 @@ impl Session {
         if let Some(acp) = acp_interrupt.as_str() {
             interrupt.insert("acp".into(), acp.into());
         }
-        if self.managed.runtime() == ActorRuntime::Hermes
+        if interrupt_terminal
+            && self.managed.runtime() == ActorRuntime::Hermes
             && self.has_terminal.load(Ordering::Acquire)
         {
             // A turn typed in Hermes's terminal belongs to the terminal, not to
@@ -54,20 +52,9 @@ impl Session {
             // time, so a stuck terminal cannot hold up the stop.
             let written =
                 cccc_runtime::status(&self.group_id, &self.actor_id).is_ok_and(|viewer| {
-                    viewer.running
-                        && cccc_runtime::write_to_session_within(
-                            &viewer,
-                            b"\x03",
-                            HERMES_TERMINAL_INTERRUPT_WRITE,
-                        )
-                        .unwrap_or(false)
+                    super::super::hermes_runtime::request_terminal_interrupt(&viewer)
                 });
-            let terminal = if written {
-                std::thread::sleep(HERMES_TERMINAL_INTERRUPT_GRACE);
-                "requested"
-            } else {
-                "unconfirmed"
-            };
+            let terminal = if written { "requested" } else { "unconfirmed" };
             interrupt.insert("terminal".into(), terminal.into());
         }
         if self.has_terminal.load(Ordering::Acquire) {
@@ -89,7 +76,7 @@ impl Session {
     pub(super) fn stop_after_process_exit(&self) -> bool {
         // A dead observer is not proof that the provider job stopped. Use the
         // same confirmed stop path as actor_stop and retain ownership on error.
-        match self.stop() {
+        match self.stop_with_terminal_interrupt(!self.managed.uses_hermes_gateway()) {
             Ok(first) => first,
             Err(error) => {
                 self.set_status("error", None);

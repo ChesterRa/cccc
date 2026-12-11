@@ -90,7 +90,7 @@ impl AnalystRuntime {
     }
 
     async fn ensure_terminal(&self, initial_size: Option<(u16, u16)>) -> Result<()> {
-        if self.analyst.structured_only() {
+        if !self.analyst.tui_ready() {
             anyhow::bail!(
                 "This managed Runtime has no native terminal; use its structured session view"
             );
@@ -157,7 +157,7 @@ impl AnalystRuntime {
     /// Prevent a previously obtained Analyst handle from starting a terminal
     /// after its owner has begun shutdown. Keep a failed stop registered so a
     /// later recovery attempt can retry it.
-    pub(super) async fn retire_terminal(&self) -> Result<()> {
+    async fn retire_terminal(&self, interrupt: bool) -> Result<()> {
         let _gate = self.terminal_gate.lock().await;
         self.terminal_retired.store(true, Ordering::Release);
         let (scope_id, session_id) = self.terminal_runtime_key();
@@ -167,6 +167,14 @@ impl AnalystRuntime {
                 Err(cccc_runtime::RuntimeError::NotFound(_, _)) => return Ok(()),
                 Err(error) => return Err(error),
             };
+            if interrupt
+                && status.running
+                && !cccc_daemon::experimental_codex_voice::request_hermes_terminal_interrupt(
+                    &status,
+                )
+            {
+                tracing::warn!("Hermes Chet's terminal interrupt could not be confirmed");
+            }
             cccc_runtime::stop_if_started_at(&scope_id, &session_id, &status.started_at)?;
             Ok(())
         })
@@ -175,11 +183,30 @@ impl AnalystRuntime {
         Ok(())
     }
 
+    /// Retire both parts of the exact owner, even when one fails. An explicit
+    /// Hermes stop or replacement also requests interruption of terminal work.
+    pub(super) async fn retire_parts(
+        &self,
+        interrupt_terminal: bool,
+        stop_analyst: impl Future<Output = Result<()>>,
+    ) -> (Result<()>, Result<()>) {
+        if interrupt_terminal && self.launch_runtime.runtime == ActorRuntime::Hermes {
+            self.terminal_retired.store(true, Ordering::Release);
+            // Cancel CCCC's admission before asking Hermes to interrupt the
+            // terminal's work. The terminal remains available for that request.
+            let analyst = stop_analyst.await;
+            (self.retire_terminal(true).await, analyst)
+        } else {
+            (self.retire_terminal(false).await, stop_analyst.await)
+        }
+    }
+
     /// Stop both owned parts before allowing a replacement. Even if one part
     /// fails, attempt the other; a failed owner stays in manager state.
-    pub(super) async fn retire_for_replacement(&self) -> Result<()> {
-        let terminal = self.retire_terminal().await;
-        let analyst = self.analyst.shutdown().await;
+    pub(super) async fn retire_for_replacement(&self, interrupt_terminal: bool) -> Result<()> {
+        let (terminal, analyst) = self
+            .retire_parts(interrupt_terminal, self.analyst.shutdown())
+            .await;
         terminal?;
         analyst?;
         Ok(())
@@ -190,6 +217,112 @@ impl AnalystRuntime {
             "codex-voice-terminal".into(),
             self.analyst.generation().to_owned(),
         )
+    }
+}
+
+#[cfg(all(test, unix))]
+mod retirement_tests {
+    use super::*;
+    use crate::codex_voice::acp_regression_tests::{cold_fixture_with_source, isolated_child};
+    use std::collections::BTreeMap;
+
+    #[tokio::test]
+    async fn explicit_chet_retirement_interrupts_the_hermes_terminal() {
+        if isolated_child(
+            "codex_voice::analyst_terminal::retirement_tests::explicit_chet_retirement_interrupts_the_hermes_terminal",
+        ) {
+            return;
+        }
+
+        for action in ["quit", "new_session", "settings", "shutdown"] {
+            let (temp, home, sessions, settings, _) = cold_fixture_with_source(include_str!(
+                "../../../cccc-daemon/src/ops/codex_voice_analyst/tests/native_acp_fixture.py"
+            ));
+            let sessions = Arc::new(sessions);
+            // The existing fake ACP owner supplies the background lifecycle.
+            // Register a stand-in for its separately hosted Hermes terminal.
+            let mut runtime = persistence::launch_analyst(&home).await.expect("Analyst");
+            runtime.launch_runtime.runtime = ActorRuntime::Hermes;
+            let (scope_id, generation) = runtime.terminal_runtime_key();
+            sessions.state.lock().await.analyst = Some(Arc::new(runtime));
+
+            let ready = temp.path().join("terminal-ready");
+            let input = temp.path().join("terminal-input");
+            cccc_runtime::start(cccc_runtime::LaunchSpec {
+                group_id: scope_id.clone(),
+                actor_id: generation.clone(),
+                runner: cccc_contracts::RunnerKind::Pty,
+                command: vec![
+                    "python3".into(),
+                    "-c".into(),
+                    "import os, pathlib, sys, tty\n\
+                     tty.setraw(0)\n\
+                     pathlib.Path(sys.argv[1]).touch()\n\
+                     pathlib.Path(sys.argv[2]).write_bytes(os.read(0, 1))"
+                        .into(),
+                    ready.to_string_lossy().into_owned(),
+                    input.to_string_lossy().into_owned(),
+                ],
+                cwd: temp.path().to_owned(),
+                env: Default::default(),
+                cols: 80,
+                rows: 24,
+            })
+            .expect("start terminal fixture");
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while !ready.is_file() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("terminal did not reach its raw input");
+
+            match action {
+                "quit" => {
+                    sessions.stop_chet(&home).await.expect("Quit");
+                }
+                "new_session" => {
+                    let next = sessions
+                        .reset_analyst(&home, &generation)
+                        .await
+                        .expect("New session");
+                    assert_ne!(next.generation, generation);
+                }
+                "settings" => {
+                    let next = sessions
+                        .apply_analyst_settings(
+                            &home,
+                            settings,
+                            BTreeMap::from([("FIXTURE_LAYOUT".into(), "alternate".into())]),
+                            Vec::new(),
+                            false,
+                            false,
+                        )
+                        .await
+                        .expect("settings replacement");
+                    assert!(next.restarted);
+                    assert_ne!(next.analyst.expect("replacement").generation, generation);
+                }
+                "shutdown" => sessions.shutdown().await.expect("Web shutdown"),
+                _ => unreachable!(),
+            }
+            assert!(
+                cccc_runtime::status(&scope_id, &generation).is_err(),
+                "{action} must retire the old terminal"
+            );
+            if action == "shutdown" {
+                assert!(!input.exists(), "ordinary shutdown must not send Ctrl+C");
+            } else {
+                assert_eq!(
+                    std::fs::read(&input).expect("interrupt sent to the old terminal"),
+                    b"\x03",
+                    "{action}"
+                );
+            }
+            if matches!(action, "new_session" | "settings") {
+                sessions.shutdown().await.expect("stop the replacement");
+            }
+        }
     }
 }
 

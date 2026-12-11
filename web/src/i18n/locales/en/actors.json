@@ -616,6 +616,7 @@
   "workingDirectoryEffective": "Next start directory: {{directory}}",
   "workingDirectoryEditHint": "Saving changes only the next-start configuration: it does not restart or move the current process. Follow Group uses the Group’s active directory at launch; a fixed directory is for this agent only. Changing repositories does not guarantee the old session or context will carry over.",
   "workingDirectoryUnavailable": "This directory is no longer attached. Select another directory.",
+  "workingDirectoryNone": "This Group has no directory attached yet.",
   "workingDirectoryAdd": "Add another directory",
   "workingDirectoryChange": "Change",
   "workingDirectoryPath": "Directory path on the CCCC host",

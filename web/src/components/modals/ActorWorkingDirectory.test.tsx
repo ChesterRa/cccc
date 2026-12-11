@@ -195,5 +195,19 @@ describe("Actor working directory", () => {
       expect(warning?.className).toContain("break-words");
       expect(warning?.className).not.toContain("break-all");
     });
+
+    it("says a Group without a directory has none yet rather than a lost one", async () => {
+      await renderCollapsible([], "");
+
+      expect(host.textContent).toContain("workingDirectoryNone");
+      expect(host.textContent).not.toContain("workingDirectoryUnavailable");
+      expect(button("workingDirectoryAdd")).toBeDefined();
+
+      // A fixed directory the agent saved is still lost when the Group has none left.
+      await renderCollapsible([], "gone");
+
+      expect(host.textContent).toContain("workingDirectoryUnavailable");
+      expect(host.textContent).not.toContain("workingDirectoryNone");
+    });
   });
 });

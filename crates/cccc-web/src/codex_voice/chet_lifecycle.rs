@@ -119,7 +119,7 @@ impl CodexVoiceSessions {
             .map_err(|error| restart::api_error(&error).unwrap_or_else(|| start_failed(None)))?;
         let paused = manually_stopped(home).map_err(ChetAdmissionGate::api_error)?;
         if paused {
-            self.retire_chet_owner(home, &mut state)
+            self.retire_chet_owner(home, &mut state, true)
                 .await
                 .map_err(|_| stop_failed())?;
         } else if state
@@ -147,14 +147,23 @@ impl CodexVoiceSessions {
                     start_failed(problem)
                 })?;
         if let Err(error) = self.ensure_open() {
-            if paused && self.retire_chet_owner(home, &mut state).await.is_err() {
+            if paused
+                && self
+                    .retire_chet_owner(home, &mut state, false)
+                    .await
+                    .is_err()
+            {
                 tracing::warn!("Chet could not stop after its start was superseded");
             }
             return Err(restart::api_error(&error).unwrap_or_else(|| start_failed(None)));
         }
         if paused {
             if let Err(error) = save_pause(home, false) {
-                if self.retire_chet_owner(home, &mut state).await.is_err() {
+                if self
+                    .retire_chet_owner(home, &mut state, false)
+                    .await
+                    .is_err()
+                {
                     tracing::warn!("Chet could not stop after its settings write failed");
                 }
                 return Err(error.api_error());
@@ -189,7 +198,7 @@ impl CodexVoiceSessions {
             }
             .map_err(ChetAdmissionGate::api_error)?;
             sessions
-                .retire_chet_owner(&home, &mut state)
+                .retire_chet_owner(&home, &mut state, true)
                 .await
                 .map_err(|_| stop_failed())?;
             Ok(sessions.chet_lifecycle_status(Some(&state), true))
@@ -206,6 +215,7 @@ impl CodexVoiceSessions {
         &self,
         home: &HomeLayout,
         state: &mut ManagedState,
+        interrupt_terminal: bool,
     ) -> Result<()> {
         let Some(analyst) = state.analyst.clone() else {
             return Ok(());
@@ -237,8 +247,9 @@ impl CodexVoiceSessions {
         } else {
             Ok(())
         };
-        let terminal = analyst.retire_terminal().await;
-        let runtime = analyst.analyst.finish_retirement().await;
+        let (terminal, runtime) = analyst
+            .retire_parts(interrupt_terminal, analyst.analyst.finish_retirement())
+            .await;
         let expiries = settle_chet_expiries(home, &state.group_waits, &analyst.analyst).await;
         if runtime.is_ok()
             && let Err(error) = analyst.finish_chet_projection().await

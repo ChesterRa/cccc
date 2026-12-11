@@ -23,7 +23,7 @@ Independently started Codex, Claude Code, Pi and OpenCode V2 CLI sessions can al
 | Amp | `amp` | `amp` | Native registration |
 | Auggie (Augment) | `auggie` | Native TUI or official ACP | Native registration for TUI; injected per ACP session |
 | Grok Build | `grok` | Native TUI or ACP | Native registration with identity inherited per session |
-| Hermes Agent | `hermes` | CCCC-managed ACP + native TUI on the same session, or official ACP only | Injected per ACP session |
+| Hermes Agent | `hermes` | Structured control and native TUI on the same Hermes Gateway session, or ACP only | Injected per session |
 | Kimi Code | `kimi` | Native TUI or official ACP | Native registration for TUI; injected per ACP session |
 | OpenCode | `opencode` | CCCC-managed V2 HTTP/SSE + authenticated native TUI | Injected into each managed session |
 | Pi | `pi` | Official RPC (headless; no native terminal attachment) | Injected per managed session |
@@ -79,7 +79,7 @@ CCCC applies runtime-specific launch defaults for agents it starts. These defaul
 | `antigravity` | `agy --dangerously-skip-permissions` | Skips Antigravity tool permission prompts. |
 | `droid` | `droid --auto high` | Starts Droid in high-autonomy mode. |
 | `grok` | `grok --always-approve` | Starts Grok Build with approval prompts bypassed. |
-| `hermes` | `hermes --tui --yolo` | Opens Hermes's TUI in YOLO mode on the agent's ACP session; CCCC answers each ACP permission request with a one-time approval. |
+| `hermes` | `hermes --tui --yolo` | Opens Hermes's TUI in YOLO mode on the shared session. CCCC grants one-time approval when Hermes offers it for a turn CCCC submitted. |
 | `kimi` | `kimi --auto` | Kimi's Never Ask mode. An explicit `kimi --yolo` command continues to select Ask When Needed. |
 | `qoder` | `qoder --permission-mode bypass_permissions` (TUI), `qoder --acp` (ACP) | Qoder owns workspace trust and the Bypass Permissions policy. |
 | `vibe` | `vibe --auto-approve` (TUI), `vibe-acp` (ACP) | Auto-approve is applied when Vibe offers it. Per-workspace and administrator settings still apply. |
@@ -129,14 +129,15 @@ Users choose a Runtime. Antigravity, Auggie, Copilot, Devin, Grok Build, Kimi Co
 Droid, Qoder CLI and Mistral Vibe offer an explicit official ACP mode without a
 terminal. Pi uses its official RPC surface by default. Runtimes with an attached
 native terminal let you inspect and operate the agent there. Codex, Claude Code,
-OpenCode and Kilo also run a structured background protocol against the same
-provider session. Grok Build uses either its own terminal or a structured
+OpenCode, Kilo and default-mode Hermes also run a structured background protocol
+against the same provider session. Grok Build uses either its own terminal or a structured
 connection for a member, depending on the selected mode.
 
 For runtimes that take Group messages through the native terminal, the receiving
 Runtime applies its own busy-input policy. Grok Build in ACP mode and OpenCode
-receive Group messages through their managed session. Hermes also receives Group messages
-through ACP and opens its own TUI on that session in the default mode. DeepSeek
+receive Group messages through their managed session. In the default mode, Hermes receives Group
+messages through its Gateway session and opens its own TUI on that session; in ACP mode it
+receives them through ACP, without a terminal. DeepSeek
 Harness uses structured ACP. ChatGPT Web Model uses browser delivery with a remote
 MCP connector.
 
@@ -572,7 +573,7 @@ conversation arguments remain the user's responsibility.
 
 ## Native TUI or official ACP
 
-Copilot, Devin, Kimi Code, Auggie, Kiro and Droid keep their native **TUI** as the default; Hermes's default opens its TUI on the agent's ACP session (see [Kiro, Hermes and Droid details](#kiro-hermes-and-droid-details)). [Antigravity](#antigravity-tui-or-official-acp), [Qoder CLI](#qoder-cli) and [Mistral Vibe](#mistral-vibe) also offer both modes. Choose **ACP** in agent or Runtime Profile settings, or pass `--runtime-mode acp` to the agent CLI, for a CCCC-managed structured workspace with no native terminal. Codex, Claude, OpenCode and Kilo use their native terminal alongside their managed session. A changed mode/command applies on next start, or immediately with **Save & Restart**.
+Copilot, Devin, Kimi Code, Auggie, Kiro and Droid keep their native **TUI** as the default. Hermes's default opens its TUI on the shared Gateway session (see [Kiro, Hermes and Droid details](#kiro-hermes-and-droid-details)). [Antigravity](#antigravity-tui-or-official-acp), [Qoder CLI](#qoder-cli) and [Mistral Vibe](#mistral-vibe) also offer both modes. Choose **ACP** in agent or Runtime Profile settings, or pass `--runtime-mode acp` to the agent CLI, for a CCCC-managed structured workspace with no native terminal. Codex, Claude, OpenCode and Kilo use their native terminal alongside their managed session. A changed mode/command applies on next start, or immediately with **Save & Restart**.
 
 Saving without restarting keeps messages flowing through the current session: a native terminal remains native, and a running ACP session remains ACP. **Start** is idempotent while that session runs; use **Restart** to apply the saved mode.
 
@@ -618,13 +619,49 @@ Auggie uses [official ACP](https://docs.augmentcode.com/cli/acp/agent). Workspac
 
 Kiro uses only the official **V3** ACP engine (`kiro-cli acp --agent-engine=v3 --auth-method cli`). The explicit authentication method keeps login with Kiro rather than delegating token requests to CCCC. Native `--model`, `--agent` and `--effort` intent is applied through the advertised session configuration after new/load. `--trust-all-tools` permits one-time host approval; it does not write permanent consent. Upgrade to a CLI that supports V3 and finish its normal login before selecting ACP. See [Kiro's ACP migration guide](https://kiro.dev/docs/cli/v3/acp-migration/).
 
-Hermes agents run on `hermes acp` (an ACP-capable installation). In the default mode CCCC also opens Hermes's own TUI on the agent's session: CCCC's turns appear there, and you can type your own turns and session commands such as `/model`. Text typed there is Hermes's own input, and by default Hermes interrupts a running turn for it (`busy_input_mode`; `/busy queue` makes it wait). CCCC sends messages, approvals and cancellation through ACP; the only thing it types into the terminal is Ctrl+C when it stops the agent. ACP mode has no terminal. A `-p`/`--profile` choice in the agent command applies to both. Without one, the agent uses the profile Hermes selects when it starts and keeps it until it restarts, also when you reopen its terminal after `hermes profile use`; after a restart in another profile it begins a new conversation. Explicit `--yolo` permits one-time approval. Agents use Hermes's ACP tool set (`platform_toolsets.acp` in the profile config); the TUI's `/tools` cannot change it on Hermes's shared gateway.
+With Hermes Agent 1.0.2, default-mode members and Chet each use one Hermes
+Gateway session for structured control and a writable native terminal. CCCC
+can submit and cancel its own turns on that session. CCCC's turns also appear
+in the terminal, where you can type your own turns and respond to Hermes approvals. Hermes applies its
+`busy_input_mode` setting to what you type. For example, `/busy queue` makes
+new input wait during a turn. Chet's work results follow the exact turn CCCC
+submitted.
+
+An explicitly configured ACP agent and Voice Secretary use `hermes acp`
+without a native terminal. A `-p`/`--profile` choice applies to both structured
+control and the terminal. Otherwise the launch uses the profile Hermes selects
+and keeps it until the CCCC session restarts, including when you reopen the
+terminal after `hermes profile use`. A member that restarts with a different
+profile starts a new conversation. Chet and Voice Secretary accept Hermes
+Runtime Profiles saved in either mode. CCCC uses the selected profile's
+Gateway. These sessions may appear in that profile's Hermes Desktop or
+dashboard. Agents use Hermes's ACP tool set (`platform_toolsets.acp`).
 
 On the first start after upgrading from CCCC 0.4.58, a default-mode Hermes agent starts a new conversation. An agent already using explicit ACP mode also starts a new conversation once because its launch configuration changed. Later starts can resume that conversation.
 
 Each agent gets its own CCCC MCP server inside its session, so its CCCC identity is its own. Hermes gives every enabled `mcp_servers` entry of a profile to every session in that profile, so do not add a `cccc` server to the profile. Before an agent starts, CCCC removes the entry earlier CCCC versions saved in the profile's config file. It refuses to start while Hermes reads any other `cccc` entry for the profile, enabled or not, and says where to remove it; for an entry in the config file, that is `hermes --profile NAME config unset mcp_servers.cccc`. `cccc runtime hermes prepare` does the same removal on demand, and `cccc runtime hermes status` reports what the profile holds. Your other MCP servers stay available to the agent; this is not strict MCP or filesystem isolation.
 
-Before restoring attempted work, CCCC verifies the exact session ID and workspace through `session/list`; an unknown or unverifiable session fails rather than using Hermes's fresh-session fallback. This requires the installed server's load/list capabilities, not merely a matching version string. A cancelled turn leaves the session usable, and its input is not replayed. Hermes runs turns in a shared gateway that can serve multiple profiles. When you stop an agent, CCCC requests cancellation of any prompt it sent and records whether Hermes confirms that prompt has ended. If the agent has a terminal, CCCC also sends Ctrl+C and records whether the write succeeded. The gateway stays available to other sessions. ACP errors identify the failed request, such as `session/new`, and include safe, bounded Hermes details when available. A profile with no provider yet cannot start a session, and Hermes then offers its own provider and model setup. An agent with a terminal runs that setup there, and CCCC connects once it exits; messages wait until then. Launching the agent again or starting the Group leaves an open setup as it is, with what you have typed, and so does a daemon restart that keeps agents. If the setup ends without a provider, the agent waits until you launch it again, which opens the setup again. In ACP mode the agent does not start, and the error names the command to run in a terminal. See [Hermes ACP](https://hermes-agent.nousresearch.com/docs/user-guide/features/acp/).
+Before restoring attempted work, CCCC verifies the session ID and workspace
+through `session/list`. It reports a startup error if Hermes cannot verify or
+load that session, or if the Gateway cannot attach for a session with a native
+terminal. After a Gateway disconnect CCCC tries to reattach to the same session.
+If Hermes cannot confirm a submitted turn's outcome, CCCC leaves it unconfirmed
+and does not replay its input. Stopping an agent requests cancellation of any
+turn CCCC submitted and records whether Hermes confirms settlement. If the
+agent has a terminal, Stop also sends Ctrl+C to it. Chet's **Quit**,
+**New session** and a settings change that restarts Chet do the same for
+Chet's terminal. CCCC leaves the Gateway running for the other clients of the
+same profile.
+
+ACP errors identify the failed request, such as `session/new`, and include safe,
+bounded Hermes details when available. A profile with no provider yet cannot
+start a session, and Hermes then offers its own provider and model setup. An
+agent with a terminal runs that setup there. Messages wait until setup exits
+and CCCC connects. Launching the agent again or starting the Group leaves
+an open setup as it is, with what you have typed, and so does a daemon restart
+that keeps agents. If the setup ends without a provider, the agent waits until
+you launch it again, which opens the setup again. In ACP mode the agent does not
+start, and the error names the command to run in a terminal. See [Hermes ACP](https://hermes-agent.nousresearch.com/docs/user-guide/features/acp/).
 
 Droid uses its official `droid exec --output-format acp` entry. Native `--auto low/medium/high` selects the corresponding advertised ACP autonomy mode; high autonomy is not an extra host bypass. Explicit model and reasoning effort are reapplied after new/load. CCCC does not add a parallel raw JSON-RPC adapter. See [Droid IDE integrations](https://docs.factory.com/ide-integrations).
 

@@ -141,7 +141,7 @@ impl CodexVoiceSessions {
 
     async fn cleanup_transition(self: &Arc<Self>, next: u8) -> Result<(), VoiceGateError> {
         self.reserve_cleanup(true)?;
-        self.cleanup_reserved(next).await
+        self.cleanup_reserved(next, false).await
     }
 
     /// Reserve the owner while its state lock is held, before any reset work
@@ -166,8 +166,12 @@ impl CodexVoiceSessions {
         Ok(())
     }
 
-    pub(super) async fn cleanup_reserved(self: &Arc<Self>, next: u8) -> Result<(), VoiceGateError> {
-        self.cleanup_reserved_with_timeout(next, CLEANUP_TIMEOUT)
+    pub(super) async fn cleanup_reserved(
+        self: &Arc<Self>,
+        next: u8,
+        interrupt_terminal: bool,
+    ) -> Result<(), VoiceGateError> {
+        self.cleanup_reserved_with_timeout(next, CLEANUP_TIMEOUT, interrupt_terminal)
             .await
     }
 
@@ -175,6 +179,7 @@ impl CodexVoiceSessions {
         self: &Arc<Self>,
         next: u8,
         timeout: Duration,
+        interrupt_terminal: bool,
     ) -> Result<(), VoiceGateError> {
         // A Stop may already hold the gate while an admitted Start finishes.
         // Wait for it within the same deadline as cleanup instead of reporting
@@ -195,7 +200,7 @@ impl CodexVoiceSessions {
             // This also runs if the task panics or its HTTP caller disconnects.
             // Hold the cleanup gate until the transition has been recorded.
             let _transition = PendingOnDrop(Arc::clone(&sessions));
-            sessions.cleanup_owned().await
+            sessions.cleanup_owned(interrupt_terminal).await
         });
         match tokio::time::timeout_at(deadline, task).await {
             Ok(Ok(Ok(()))) => self
@@ -367,7 +372,7 @@ mod tests {
         sessions.reserve_cleanup(false).expect("reserve cleanup");
         assert_eq!(
             sessions
-                .cleanup_reserved_with_timeout(PREPARED, Duration::from_millis(20))
+                .cleanup_reserved_with_timeout(PREPARED, Duration::from_millis(20), false)
                 .await,
             Err(VoiceGateError::RecoveryPending)
         );
@@ -398,7 +403,7 @@ mod tests {
         let waiter_sessions = Arc::clone(&sessions);
         let waiter = tokio::spawn(async move {
             waiter_sessions
-                .cleanup_reserved_with_timeout(PREPARED, Duration::from_secs(1))
+                .cleanup_reserved_with_timeout(PREPARED, Duration::from_secs(1), false)
                 .await
         });
         tokio::task::yield_now().await;
@@ -501,7 +506,7 @@ mod tests {
         sessions.reserve_cleanup(false).expect("reserve cleanup");
         assert_eq!(
             sessions
-                .cleanup_reserved_with_timeout(PREPARED, Duration::from_millis(20))
+                .cleanup_reserved_with_timeout(PREPARED, Duration::from_millis(20), false)
                 .await,
             Err(VoiceGateError::RecoveryPending)
         );

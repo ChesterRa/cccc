@@ -3206,7 +3206,11 @@ signal.signal(signal.SIGTERM, signal.SIG_IGN)
     sessions.reserve_cleanup(false).expect("reserve cleanup");
     assert_eq!(
         sessions
-            .cleanup_reserved_with_timeout(super::restart::PREPARED, Duration::from_millis(300))
+            .cleanup_reserved_with_timeout(
+                super::restart::PREPARED,
+                Duration::from_millis(300),
+                false,
+            )
             .await,
         Err(super::restart::VoiceGateError::RecoveryPending)
     );

@@ -158,7 +158,7 @@ impl LaunchParts {
 
 /// Structured adapters available to Chet. The Secretary checks its own isolation requirements.
 /// Native-terminal-only runtimes and native ACP providers in TUI mode are excluded.
-/// Grok voice roles use ACP even when their shared Profile is set to member TUI mode.
+/// Grok and Hermes voice roles can use Profiles saved for either member mode.
 #[must_use]
 pub fn supports_structured_runtime(
     runtime: ActorRuntime,
@@ -187,7 +187,9 @@ pub fn supports_structured_runtime(
 }
 
 pub fn requires_explicit_acp(runtime: ActorRuntime, mode: cccc_contracts::RuntimeMode) -> bool {
-    runtime != ActorRuntime::Grok && runtime.supports_acp_mode() && !runtime.is_headless_acp(mode)
+    !matches!(runtime, ActorRuntime::Grok | ActorRuntime::Hermes)
+        && runtime.supports_acp_mode()
+        && !runtime.is_headless_acp(mode)
 }
 
 pub fn load(home: &HomeLayout) -> io::Result<AgentRuntimeSettings> {
@@ -279,7 +281,7 @@ pub fn resolve(
         ));
     }
     validation::validate_private_environment(&resolved.environment)?;
-    if resolved.runtime == ActorRuntime::Grok {
+    if matches!(resolved.runtime, ActorRuntime::Grok | ActorRuntime::Hermes) {
         resolved.runtime_mode = cccc_contracts::RuntimeMode::Acp;
     }
     Ok(resolved)

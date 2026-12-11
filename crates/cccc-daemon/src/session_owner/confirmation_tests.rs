@@ -1,6 +1,7 @@
 //! Hermes's first setup run by a separate session owner: the daemon must act
 //! on the owner's confirmation state, not its own tables.
 use super::{ShutdownMode, controller, protocol::*};
+use crate::ops::local_headless::gateway_fixture::GatewayFixture;
 use crate::ops::{actor_runtime, local_headless};
 use cccc_contracts::{Actor, ActorRuntime, DaemonRequest, RuntimeMode};
 use cccc_core::{GroupDoc, GroupStore, HomeLayout};
@@ -15,6 +16,7 @@ struct Fixture {
     home: HomeLayout,
     group: GroupDoc,
     actor: Actor,
+    _gateway: GatewayFixture,
 }
 
 impl Fixture {
@@ -46,12 +48,14 @@ impl Fixture {
         actor.runtime = ActorRuntime::Hermes;
         actor.runtime_mode = RuntimeMode::Default;
         actor.command = vec![executable.to_string_lossy().into_owned()];
+        let gateway = GatewayFixture::start(temp.path().to_path_buf());
         actor.env = BTreeMap::from([
             (
                 "HOME".into(),
                 temp.path().join("provider").to_string_lossy().into_owned(),
             ),
             ("ACP_FIXTURE_CLI".into(), "/bin/true".into()),
+            ("CCCC_GATEWAY_FIXTURE_PORT".into(), gateway.port.to_string()),
         ]);
         group.actors.push(actor.clone());
         group.running = true;
@@ -61,6 +65,7 @@ impl Fixture {
             home,
             group,
             actor,
+            _gateway: gateway,
         }
     }
 

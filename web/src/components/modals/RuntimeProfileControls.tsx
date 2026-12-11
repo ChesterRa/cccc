@@ -3,6 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ActorProfile } from "../../types";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
+import type { StructuredVoiceRole } from "../../features/voice/voiceRuntimeOptions";
 import { SelectCombobox } from "../SelectCombobox";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -102,7 +103,7 @@ export function RuntimeProfilePicker({
   hostNote?: string;
   detailsLabel?: string;
   /** Chet or the Voice Secretary: label each Profile with the mode the role runs it in. */
-  structuredRole?: boolean;
+  structuredRole?: StructuredVoiceRole;
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation("actors");

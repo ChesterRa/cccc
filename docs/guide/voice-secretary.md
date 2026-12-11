@@ -45,8 +45,8 @@ Open **Settings → This instance → Voice → Voice Secretary** to select a Ru
 directly or link a Runtime Profile, and manage recognition and document-processing defaults. Secretary supports the same
 structured runtimes as Chet except Mistral Vibe: **Codex, Claude Code, OpenCode,
 Kilo and Pi**, and the ACP mode of a runtime that has one, such as **Grok Build,
-Antigravity, GitHub Copilot or Devin**. A Grok Build Profile runs in ACP mode
-whichever mode it was saved with; other native TUI Profiles are excluded. Tasks have distinct working copies and share one persistent execution session;
+Antigravity, GitHub Copilot or Devin**. A Grok Build or Hermes Agent Profile runs in
+ACP mode whichever mode it was saved with; other native TUI Profiles are excluded. Tasks have distinct working copies and share one persistent execution session;
 native tools follow the Runtime permission model. CCCC binds its task MCP to the
 accepted target and checks document versions before committing working copies.
 These checks do not sandbox arbitrary native file or network operations.
@@ -234,8 +234,8 @@ competing with action buttons. The wider-screen controls remain inline.
 Grok Voice is currently unavailable. Grok Build 2.0 signs in with a Cursor account, and CCCC cannot
 connect Grok Voice with that login. The voice service menu does not offer Grok Voice and says why; a
 saved Grok Voice choice stays shown until you choose Codex Voice; while it is shown, a start explains
-why before opening the microphone. Grok Build members are unaffected, and Codex Voice can address
-them. Grok's public realtime voice API takes a separate xAI API key
+why before opening the microphone. This affects only the voice service: Grok Build still works as
+a Runtime, and Codex Voice can address Grok Build members. Grok's public realtime voice API takes a separate xAI API key
 ([ephemeral tokens](https://docs.grok.com/developers/model-capabilities/audio/ephemeral-tokens)),
 which CCCC does not use.
 

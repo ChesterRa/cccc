@@ -31,6 +31,22 @@ pub(super) const PLACEHOLDERS: [(&str, &str); 3] = [
 const ENTRY_KEY: &str = "mcp_servers.cccc";
 const CLI_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Ask the exact Hermes terminal to interrupt its turn before closing it.
+/// A successful write confirms the request, not the provider's settlement.
+pub fn request_terminal_interrupt(terminal: &cccc_runtime::SessionStatus) -> bool {
+    // A paste or a terminal that stopped reading must not hold up retirement.
+    if !terminal.running
+        || !cccc_runtime::write_to_session_within(terminal, b"\x03", Duration::from_millis(500))
+            .unwrap_or(false)
+    {
+        return false;
+    }
+    // Hermes forwarded Ctrl+C even when the terminal stopped 7 ms later.
+    // Leave margin for forwarding without reading terminal output.
+    std::thread::sleep(Duration::from_millis(300));
+    true
+}
+
 pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
     Some(match request.op.as_str() {
         "runtime_hermes_status" => Operation::new(Read, |home, _request| status(home)),
@@ -40,7 +56,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
     })
 }
 
-/// Prepares a Hermes member start and returns the command to launch.
+/// Prepares a Hermes session and returns the command to launch.
 ///
 /// Without `-p`, Hermes rereads its sticky profile (`hermes profile use`) on
 /// every command. The profile it selects now is added to the command, so the
@@ -52,7 +68,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
 /// CCCC identity. CCCC injects its server into each member's own session
 /// instead: it removes the entry earlier CCCC versions wrote, and refuses to
 /// start past any other `cccc` server rather than guess whose it is.
-pub(super) fn prepare_member_start(
+pub(super) fn prepare_session_launch(
     home: &HomeLayout,
     command: &[String],
     cwd: &Path,

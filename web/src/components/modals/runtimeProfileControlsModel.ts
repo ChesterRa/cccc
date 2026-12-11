@@ -1,5 +1,9 @@
 import { RUNTIME_INFO, supportsAcpMode, type ActorProfile, type RuntimeMode } from "../../types";
 import { commandChangesWithMode } from "../../utils/runtimeModes";
+import {
+  chetUsesHermesGateway,
+  type StructuredVoiceRole,
+} from "../../features/voice/voiceRuntimeOptions";
 
 export const RUNTIME_DEFAULT_COMMANDS: Record<string, string> = {
   amp: "amp",
@@ -62,8 +66,9 @@ export function supportsRuntimeDefaultCommand(runtime: string): boolean {
 
 export function runtimeProfileRuntimeLabel(
   profile: Pick<ActorProfile, "runtime" | "runtime_mode">,
-  // Chet and the Voice Secretary run a Profile with an ACP mode in that mode.
-  structuredRole = false,
+  // Chet and the Voice Secretary run a Profile with an ACP mode in that mode, except a Hermes
+  // Profile, which Chet runs in its terminal as it runs Codex or Claude Code.
+  structuredRole?: StructuredVoiceRole,
 ): string {
   const runtime = String(profile.runtime || "")
     .trim()
@@ -74,11 +79,13 @@ export function runtimeProfileRuntimeLabel(
       ? "RPC"
       : runtime === "deepseek"
         ? "ACP"
-        : supportsAcpMode(runtime)
-          ? structuredRole || profile.runtime_mode === "acp"
-            ? "ACP"
-            : "TUI"
-          : "";
+        : structuredRole === "chet" && chetUsesHermesGateway(runtime)
+          ? ""
+          : supportsAcpMode(runtime)
+            ? structuredRole || profile.runtime_mode === "acp"
+              ? "ACP"
+              : "TUI"
+            : "";
   return mode ? `${label} · ${mode}` : label;
 }
 

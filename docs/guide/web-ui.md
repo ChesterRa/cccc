@@ -813,7 +813,10 @@ another application starts in assistant mode, which runs on Chet, is refused. Gr
 `@chet` are kept and handled as usual after you launch Chet; a message already handed to Chet is
 not sent again. Stopping ends the work under way: requests still waiting are marked as not
 started and are not sent again, and work already handed over whose result CCCC cannot confirm is
-marked unconfirmed. During a call from the realtime voice, stopping Chet takes it off the call and
+marked unconfirmed. With Hermes Agent, **Quit**, **New session** and a settings change that restarts
+Chet first send Ctrl+C to ask Hermes to interrupt a turn you typed in Chet's terminal, as a member's
+**Quit** does, and then close the terminal; CCCC cannot confirm that Hermes stopped that turn.
+During a call from the realtime voice, stopping Chet takes it off the call and
 the call goes on; an assistant-mode call from another application ends.
 
 If CCCC cannot confirm that Chet's session ended, Chet still takes no new requests, its tip says
@@ -916,8 +919,8 @@ note that it is your speech relayed by the realtime voice; the voice does not re
 that has talked only to Chet and has not passed Group messages to the voice, the request also
 carries a bounded, speaker-labelled excerpt of the call, so Chet can understand follow-ups and keep
 your limits; that excerpt becomes part of its retained conversation.
-The collapsible **Activity** pane shows the selected Chet Runtime's writable terminal, or its
-structured output for runtimes without one or whose session CCCC's background connection holds. Work status is independent of live audio. On desktop, drag
+The collapsible **Activity** pane shows the writable terminal or structured output available for
+the current Chet session. Work status is independent of live audio. On desktop, drag
 the divider to adjust the pane widths; focus it and use Left/Right or Home/End for keyboard control.
 Double-click the divider to restore the default ratio. This browser remembers the chosen ratio,
 while both panes retain a readable minimum width. Resizing does not reconnect the terminal. While
@@ -938,7 +941,7 @@ CCCC sends a line naming the Group and sender, or naming Chet when the result co
 voice is asked to say the source first. Voice may leave out a generated suffix, saying
 `Codex_cccc_0632d7` as Codex, unless the suffix is needed to tell senders apart. Detailed asks it
 to retain substantive findings, numbers,
-conditions, qualifications and next steps in natural speech; raw tool traces remain in Chet's terminal.
+conditions, qualifications and next steps in natural speech; raw tool traces remain in Chet's **Activity**.
 For completed investigations, concise and standard ask Voice to prefer a brief spoken account over
 reading a long formatted result aloud; detailed keeps the requested detail. Your spoken request can
 override these defaults. These are instructions to the voice provider, so its output may still differ
@@ -955,7 +958,8 @@ When the chosen service needs a login, the call panel says so before a call, bes
 **Grok Voice** is currently unavailable: Grok Build 2.0 signs in with a Cursor account, and CCCC
 cannot connect Grok Voice with that login. The menu does not offer it and says why; a saved Grok Voice
 choice stays shown until you choose **Codex Voice**; while it is shown, a start explains why before
-opening the microphone. Grok Build members are unaffected.
+opening the microphone. This affects only the voice service: Grok Build still works as the Runtime
+of members and Chet.
 
 The host advertises each service's supported voices and default; Web has no second voice allowlist.
 Codex offers 25 voices, including Himari, Miko, Rindo and Rivage, with Cove as its default. The menu
@@ -1183,7 +1187,7 @@ call panel to mute the microphone, resume browser-blocked playback, or end the c
 Chet uses the configured Runtime under the same local user authority as CCCC. Its
 authentication and model provider are independent from the Realtime login: the default launch
 inherits the normal Codex configuration, while Custom or Runtime Profile settings can select Codex,
-Claude Code, OpenCode, Kilo, Pi, or the ACP mode of a runtime that has one, such as Grok Build,
+Claude Code, OpenCode, Kilo, Pi, Hermes Agent, or the ACP mode of a runtime that has one, such as Grok Build,
 Antigravity, Copilot or Devin, and configure that runtime's provider home, model provider, or API key without
 changing the Realtime credential path. The two sides exchange only
 delegations, progress, and results through the CCCC controller. The Runtime's actual permission
@@ -1260,7 +1264,8 @@ app-server and remote TUI receive the same executable, model, Profile, supported
 policy, and private environment. Claude's Agent View controller, transcript follower, and native TUI
 share one background session and one effective launch identity. OpenCode V2 uses its HTTP/SSE
 controller; Kilo uses ACP. Both attach a native TUI to
-one authenticated provider backend and exact session. CCCC injects the scoped MCP binding when it creates the
+one authenticated provider backend and exact session. Hermes Agent 1.0.2 controls Chet's session
+through the Hermes Gateway and opens Hermes's TUI on that same session. CCCC injects the scoped MCP binding when it creates the
 managed session,
 so the model reached from either client has the same CCCC tools. Opening the embedded terminal
 therefore observes and controls the existing Chet session instead of starting another model
@@ -1284,8 +1289,8 @@ identify which process or network component caused the closure. A later
 failure. A still-running child PID does not prove that its session is usable.
 These reports omit raw errors, credentials and conversation content.
 
-Ordinary Codex, Claude Code, OpenCode, and Kilo agents use the same runtime-specific managed adapter
-as Chet and always attach the Runtime's native writable TUI. Grok Build agents in ACP mode also
+Ordinary Codex, Claude Code, OpenCode, Kilo, and default-mode Hermes agents use the same
+runtime-specific managed adapter as Chet and always attach the Runtime's native writable TUI. Grok Build agents in ACP mode also
 share Chet's adapter and have no terminal; in the default TUI mode they run Grok's own terminal,
 which Chet does not use. Agent controllers
 are bound to a concrete Group and agent MCP identity, while Chet uses the global user
@@ -1334,7 +1339,7 @@ the same way. A successfully suppressed result stays suppressed if its check is 
 If Realtime does not confirm receipt within 30 seconds, the call panel shows a notice, and the voice
 entry asks for a look, without
 disconnecting or replaying the update. Results exceeding the 32 KiB Voice limit are reported
-explicitly: use Chet's terminal for the full output or ask for a shorter summary. Neither
+explicitly: use Chet's **Activity** for the full output or ask for a shorter summary. Neither
 notice stops Chet. Provider receipts confirm receipt, not that every detail was spoken.
 
 Realtime Call and the Chet Runtime have separate lifecycles. Stopping voice disconnects browser audio
@@ -1346,15 +1351,17 @@ them is not guaranteed. A later call reuses the warm
 Chet session. When the current session makes a native terminal available, Activity embeds it for
 that session; otherwise Activity shows structured output. It stays available after the call stops and does
 not create an agent or a second session. Codex creates its resumable rollout lazily, so its terminal appears when the first real
-investigation starts; Claude, OpenCode, and Kilo managed TUIs can attach as soon as their sessions are ready. CCCC does not
+investigation starts; Claude, OpenCode, Kilo, and Hermes managed TUIs can attach as soon as their sessions are ready. CCCC does not
 create a token-consuming placeholder task. **New session** is the explicit reset action and is
 available only after the call stops. Raw local paths, provider session IDs, loopback endpoints, and
 external terminal commands are deliberately not part of the product surface.
 
 The embedded native TUI remains writable while managed work is active. The receiving Runtime owns
-whether new terminal input steers the current turn or queues for the next one; CCCC registers exact
-Voice input before writing it and uses the Runtime's authoritative echo to associate the result with
-the correct delegation. OpenCode V2 Chet results follow consumed inbox IDs, model output and terminal
+whether new terminal input steers the current turn or queues for the next one. When CCCC writes Voice
+input into the terminal, it registers the exact input first and uses the Runtime's authoritative echo
+to associate the result with the correct delegation. Hermes Agent instead takes Voice input through
+its Gateway and ties each result to that submission; a turn typed in its terminal produces no Chet
+result. OpenCode V2 Chet results follow consumed inbox IDs, model output and terminal
 execution events on the same ordered backend stream. Prompt admission alone is
 not completion. Exact-turn interruption is unavailable in V2's public API; use
 the native terminal to interrupt, or stop the owning session. A completed Voice

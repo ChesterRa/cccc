@@ -241,6 +241,40 @@ describe("Voice ACP console in the complete modal", () => {
     expect(fetchActiveCodexVoiceCall).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the native terminal of a managed Analyst that has one and keeps its snapshot current", async () => {
+    controller.call = null;
+    controller.owned = false;
+    controller.analyst = { ...controller.analyst!, tui_ready: true };
+    await render();
+    expect(host.textContent).toContain("native-terminal");
+    expect(fetchActiveCodexVoiceCall).toHaveBeenCalledTimes(1);
+    expect(controller.updateAnalystSnapshot).toHaveBeenLastCalledWith(backend.analyst);
+    // The Runtime asks for approval in its own terminal, not in a managed console.
+    expect(host.textContent).not.toContain("Run search_web?");
+    await act(async () => vi.advanceTimersByTimeAsync(1200));
+    expect(fetchActiveCodexVoiceCall).toHaveBeenCalledTimes(2);
+    expect(host.textContent).not.toContain("Run search_web?");
+
+    await act(async () => button("codexVoiceHideAnalyst").click());
+    vi.mocked(fetchActiveCodexVoiceCall).mockClear();
+    await act(async () => vi.advanceTimersByTimeAsync(2400));
+    expect(fetchActiveCodexVoiceCall).not.toHaveBeenCalled();
+  });
+
+  it("keeps reading a collapsed native-terminal Analyst while this page's call uses it", async () => {
+    controller.call = {
+      generation: "call",
+      analyst_generation: "fixture-acp",
+      mode: "assistant",
+      connected: true,
+    } as never;
+    controller.analyst = { ...controller.analyst!, tui_ready: true };
+    await render(true, true, false);
+    expect(fetchActiveCodexVoiceCall).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1200));
+    expect(fetchActiveCodexVoiceCall).toHaveBeenCalledTimes(2);
+  });
+
   it("waits for the Analyst tab on narrow screens and keeps Deny request-scoped", async () => {
     controller.call = null;
     controller.owned = false;
