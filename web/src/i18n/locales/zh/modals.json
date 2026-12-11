@@ -734,9 +734,6 @@
   "codexVoiceErrors": {
     "unknown": "语音遇到意外错误。请查看工作过程或重试。",
     "permission_denied": "这项语音操作需要管理员权限。",
-    "voice_relay_no_members": "这个 Group 没有正在运行的本地成员。先启动一位，再开始语音传话。",
-    "voice_relay_group_inactive": "先启动这个 Group，再开始语音传话。",
-    "voice_relay_group_unavailable": "没能把语音传话绑定到这个 Group，请重试。",
     "microphone_unsupported": "当前浏览器或连接环境无法访问麦克风。",
     "microphone_permission_denied": "麦克风权限被拒绝。请在浏览器中允许后重试。",
     "microphone_unavailable": "选中的麦克风不可用，请在 语音设置中更换设备。",

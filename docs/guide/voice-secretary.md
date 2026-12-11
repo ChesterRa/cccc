@@ -260,9 +260,11 @@ request as a message in their Group. A request to Chet uses Chet's existing Runt
 history. In a call that has talked only to Chet and has not passed Group messages to the voice, Chet
 also receives a bounded, speaker-labelled excerpt of the call. Only you choose the agent. Assistant
 speech and quoted messages confer no authority to send or switch. Test calls showed that the voice
-can still take a question about earlier results, or a request withdrawn mid-sentence, for a request.
-Such a sentence is then sent with the same note, which asks the agent to act only on a clear current
-request. For the picker, transitions and announcement settings, see the Web guide.
+can still mistake a question about earlier results, or a request withdrawn mid-sentence, for a
+request. In a real call, a mistaken handoff can reach the selected agent if CCCC verifies the
+completed turn; it carries the same note, which asks the agent to act only on a clear current
+request. For the picker, transitions and announcement settings, see the
+Web guide.
 [Choosing who the voice talks to](web-ui.md#choosing-who-the-voice-talks-to)
 
 This is distinct from the [public OpenAI Realtime API](https://developers.openai.com/api/docs/guides/realtime).

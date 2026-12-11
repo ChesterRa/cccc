@@ -784,8 +784,10 @@ action in this version.
 
 Spoken entries carry a voice icon instead of a text label, and the voice's spoken lines, named
 **Realtime voice**, appear as lighter captions without the rule that marks Chet's written results. A written result for a voice request has a
-quote icon, with an arrow, after its time; it expands the **Voice request**, Chet's task wording
-rather than a verbatim quotation of your speech. Adjacent saved Chet voice transcripts from the same call are
+quote icon, with an arrow, after its time; it expands the **Voice request**, the text handed to Chet.
+For a call from the realtime voice entry, that is the transcript of what you said; requests from
+earlier versions, or from a call another application started, show the request text supplied by
+the voice provider. Adjacent saved Chet voice transcripts from the same call are
 grouped in an expandable row. The most recent loaded group for an active call starts open unless
 you change it; other groups show a preview. A folded group is marked if any transcript is unfinished
 or incomplete. Only lines spoken with Chet that CCCC confirms it saved appear here; a line still being
@@ -887,11 +889,11 @@ Group, which is an instruction to the model, not isolation. Chet runs in the CCC
 must be running for copies to be handled; the browser can be closed. Chet can misjudge, and members
 may act on its answers before you correct them.
 
-During a call, investigations include a bounded recent excerpt so Chet
-can understand follow-ups and retain your limits; that excerpt becomes part of its retained conversation.
-Voice is instructed to prepare a self-contained task and clarify essential ambiguity before handing it off.
-Handoffs follow the user's current request language and preserve technical identifiers and explicit
-output-language requirements; an already-clear request can keep its original wording.
+In a realtime call, a request for Chet reaches it as the transcript of your sentence, after a short
+note that it is your speech relayed by the realtime voice; the voice does not rewrite it. In a call
+that has talked only to Chet and has not passed Group messages to the voice, the request also
+carries a bounded, speaker-labelled excerpt of the call, so Chet can understand follow-ups and keep
+your limits; that excerpt becomes part of its retained conversation.
 The collapsible **Activity** pane shows the selected Chet Runtime's writable terminal, or its
 structured output for runtimes without one. Work status is independent of live audio. On desktop, drag
 the divider to adjust the pane widths; focus it and use Left/Right or Home/End for keyboard control.
@@ -977,8 +979,9 @@ which works on it as your assistant. CCCC checks which sentence each request cam
 spoken across the moment of a switch, or one whose full transcript CCCC cannot confirm, is not sent,
 and the call log asks you to say it again. If you go on speaking before a request is sent and CCCC
 cannot confirm that the rest belongs to it, nothing is sent and the call log asks you to say the
-whole request again. Test calls showed that the voice can still take a question about earlier
-results, or a request withdrawn mid-sentence, for a request and send it. The panel lists what the
+whole request again. Test calls showed that the voice can still mistake a question about
+earlier results, or a request withdrawn mid-sentence, for a request. In a real call, a mistaken
+handoff can reach the selected agent if CCCC verifies the completed turn. The panel lists what the
 call handed to whom, who replied about what, and switches; a line with a message opens it in that
 message's own Group, and a request that was not sent says why. **Call transcript** folds out beneath
 them, so you can compare what you said with what was sent. Complete turns CCCC confirms were spoken
@@ -1002,8 +1005,8 @@ reports to you, is on by default; Groups are off until you choose **To user** or
 messages**. Enabling a source starts at the current ledger boundary, not old history. When a call
 connects to Chet or to a member, or switches to one, that source turns on: a Group that was off
 becomes **To user** and Chet's row turns on, while a Group already on **All chat messages** keeps
-it. Switching between members of the same Group, or passing one request to someone with "tell
-them", changes nothing. Replies to requests from the call follow the same settings, and a source
+it. Switching between members of the same Group changes nothing. Replies to requests from the call
+follow the same settings, and a source
 you turned off stays off until a call next connects or switches to it. Both acknowledgements and
 later replies are retained, and only the expected agent's reply to the exact source request
 counts as its response.
@@ -1012,8 +1015,8 @@ counts as its response.
 at least 1.5 seconds of stable, fully visible, expanded display in a focused foreground page, for
 Group messages and for Chet's answers in its console alike.
 Hidden, covered, folded, partially visible and virtual-list overscan rows do not count. This does
-not change agent Mail unread state or reply obligations. A viewed reply is not read again. A
-user's explicit request to read or explain a message still takes priority.
+not change agent Mail unread state or reply obligations. A viewed reply is not read again, and
+asking the voice for it does not fetch it: the voice has only the messages this call passed to it.
 
 The call panel's compact **Message sources** section opens the original chat without stopping voice.
 Pending and unconfirmed counts describe delivery observations, not task completion or proof that
@@ -1236,11 +1239,12 @@ as Chet and always attach the Runtime's native writable TUI. Agent controllers
 are bound to a concrete Group and agent MCP identity, while Chet uses the global user
 identity and its neutral workspace. These are separate roles over the same adapter, not divergent
 session paths. Agent messages enter the native TUI immediately, leaving queue-versus-steer
-behavior to the receiving Runtime. Realtime Voice decides whether a spoken request needs Chet,
-but it does not schedule Chet's process. CCCC attempts each correlated delegation immediately:
-Codex can append an explicit in-flight correction through exact-turn steering, while the other
-admitted Runtimes receive the exact input through their verified native terminal and own whether it
-steers or queues. Busy state alone never drops or delays a delegation for these runtimes. Antigravity ACP has no native busy-input surface, so its additional inputs instead enter the visible bounded queue described above.
+behavior to the receiving Runtime. In a realtime call, the voice only signals that you
+finished a request. CCCC checks the completed turn, then hands your words to Chet at once, without
+waiting for Chet to be idle: a Codex Chet with a turn in progress receives them through exact-turn
+steering, while the other admitted Runtimes receive the exact input through their verified native
+terminal and own whether it steers or queues. Busy state alone never drops or delays a request for
+these runtimes. Antigravity ACP has no native busy-input surface, so its additional inputs instead enter the visible bounded queue described above.
 All admitted Runtime commands fail explicitly when they cannot join the managed
 session instead of falling back to a second execution path.
 
@@ -1251,8 +1255,8 @@ managed host and resumes the same materialized Chet session. Runtime settings ca
 Realtime Voice is connected. If Chet still has active or queued work after voice stops, Web
 shows that distinct state and asks once before stopping the old managed host, discarding the unfinished
 result, and applying the new settings. An effective Runtime Profile
-command/environment change replaces the warm host at the next voice start while retaining the same
-session when its runtime identity is unchanged; name, submit, and capability-only edits do not
+command/environment change replaces the warm host the next time CCCC prepares Chet for work while
+retaining the same session when its runtime identity is unchanged; name, submit, and capability-only edits do not
 restart this host. Changing the selected runtime, any effective Claude launch setting or private environment,
 `CODEX_HOME`, `GROK_HOME`, OpenCode's storage/config
 roots (including `OPENCODE_DB`), Kilo's storage/config roots (including `KILO_DB`), `HOME`, or `USERPROFILE` changes that identity and starts a new session after explicit

@@ -734,9 +734,6 @@
   "codexVoiceErrors": {
     "unknown": "Voice で予期しないエラーが発生しました。作業状況を確認するか、再試行してください。",
     "permission_denied": "この音声操作には管理者権限が必要です。",
-    "voice_relay_no_members": "このグループには実行中のローカルメンバーがいません。メンバーを起動してから音声伝言を開始してください。",
-    "voice_relay_group_inactive": "音声伝言を始める前に、このグループを起動してください。",
-    "voice_relay_group_unavailable": "音声伝言をこのグループに結び付けられませんでした。もう一度お試しください。",
     "microphone_unsupported": "このブラウザーまたは接続環境ではマイクを利用できません。",
     "microphone_permission_denied": "マイクの使用が拒否されました。ブラウザーで許可してから再試行してください。",
     "microphone_unavailable": "選択したマイクを利用できません。Voice 設定で別の機器を選んでください。",

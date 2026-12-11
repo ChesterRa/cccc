@@ -12,9 +12,8 @@ export function codexVoiceDisplayIdentity(
 }
 
 /**
- * One call-status projection for the dock, visible header and accessibility announcement. A
- * call that starts with a member needs only the voice service; one with Chet also needs Chet's
- * runtime. `startsWith` is the call's first agent, the controller's own choice by default.
+ * The call label reflects voice service readiness. Chet checks its runtime when a request
+ * is handed to it.
  */
 export function codexVoiceCallStatus(
   controller: Pick<

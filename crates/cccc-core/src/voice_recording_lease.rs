@@ -9,14 +9,8 @@ const DEFAULT_TTL_SECONDS: i64 = 30;
 const MIN_TTL_SECONDS: i64 = 5;
 const MAX_TTL_SECONDS: i64 = 120;
 const STATE_FILE: &str = "state/voice_secretary_recording_lease.json";
-const RELAY_PRIVATE_FIELDS: &[&str] = &[
-    // Keep the previous Group lease metadata private until its owner releases it or it expires.
-    "relay_group_generation",
-    "relay_scope_key",
-    "relay_principal",
-    "relay_target_revision",
-    "relay_superseded",
-];
+// Keep admission metadata on the private lease across heartbeats.
+const RELAY_PRIVATE_FIELDS: &[&str] = &["relay_principal", "relay_target_revision"];
 
 #[derive(Debug, Clone)]
 pub struct LeaseError {
@@ -652,6 +646,13 @@ mod tests {
         let acquired = acquire_realtime_voice(&home, &principal, owner, 30).expect("acquire");
         let lease_id = acquired["lease_id"].as_str().expect("private lease ID");
         assert_eq!(acquired["group_id"], "");
+        let generic_acquire = json!({"action":"acquire", "owner_id":owner});
+        assert_eq!(
+            update(&home, "", "", &generic_acquire)
+                .expect_err("a generic recorder cannot replace the realtime Voice lease")
+                .code,
+            "assistant_voice_recording_busy",
+        );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         assert!(advance_voice_target(&home, owner, "wrong-lease", 1, 2, deadline).is_err());
         let expired = advance_voice_target(&home, owner, lease_id, 1, 2, std::time::Instant::now())
@@ -679,49 +680,5 @@ mod tests {
             "permission_denied",
         );
         assert!(release(&home, "", owner, lease_id).expect("release revoked call"));
-    }
-
-    #[test]
-    fn a_persisted_group_relay_lease_can_still_be_released_by_its_exact_owner() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-        home.initialize().expect("initialize");
-        let group = "g_previous";
-        let owner = "codex-voice:previous";
-        let mut lease = next_lease(
-            None,
-            group,
-            "Previous Group",
-            owner,
-            &json!({"action":"acquire", "dispatch_target":"voice_relay"}),
-            DEFAULT_TTL_SECONDS,
-            Utc::now().timestamp_millis(),
-        );
-        lease["relay_group_generation"] = json!("previous-generation");
-        lease["relay_scope_key"] = json!("previous-scope");
-        lease["relay_principal"] = json!(VoiceRelayPrincipal::Local);
-        let lease_id = lease["lease_id"].as_str().expect("private lease ID");
-        save(&home, Some(&lease)).expect("persist previous lease format");
-
-        let public = current(&home).expect("status");
-        for &field in RELAY_PRIVATE_FIELDS {
-            assert!(public.get(field).is_none());
-        }
-        assert!(with_realtime_voice_lease(&home, owner, lease_id, |_, _| ()).is_err());
-        assert_eq!(
-            update(
-                &home,
-                group,
-                "Previous Group",
-                &json!({"action":"acquire", "owner_id":owner})
-            )
-            .expect_err("a generic recorder cannot replace the earlier Voice lease")
-            .code,
-            "assistant_voice_recording_busy",
-        );
-        assert!(renew(&home, group, "Previous Group", owner, lease_id).expect("heartbeat"));
-        assert!(!release(&home, "", owner, lease_id).expect("wrong group"));
-        assert!(release(&home, group, owner, lease_id).expect("exact release"));
-        assert_eq!(current(&home).expect("released lease"), json!({}));
     }
 }
