@@ -16,6 +16,7 @@ import {
   codexVoiceCallStatus,
   codexVoiceDisplayIdentity,
 } from "./codexVoiceControllerText";
+import type { ChetDim } from "../chet/chetLifecycle";
 import { microphoneNeedsSecureContext } from "./codexVoiceMedia";
 import { SpeakingVoiceSelect } from "./SpeakingVoiceSelect";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
@@ -40,6 +41,8 @@ type Props = {
   /** Opens Chet, where a request the call gave it that ended without an answer can be read. */
   onOpenChet?: () => void;
   onOpenVoiceSettings?: () => void;
+  /** Chet is not running; its row in the list shows it. */
+  chetDim?: ChetDim | null;
   /** The anchor for the desktop panel: the sidebar's tool row. */
   children?: ReactElement;
 };
@@ -60,6 +63,7 @@ export function VoiceCallPanel({
   onOpenSource,
   onOpenChet,
   onOpenVoiceSettings,
+  chetDim = null,
   children,
 }: Props) {
   const { t } = useTranslation(["chat", "modals"]);
@@ -90,6 +94,7 @@ export function VoiceCallPanel({
       onOpenVoiceSettings={onOpenVoiceSettings}
       onReviewRecovery={setRecoveryOwners}
       showClose={presentation === "anchored"}
+      chetDim={chetDim}
     />
   );
   const recovery = (
@@ -173,6 +178,7 @@ function PanelBody({
   onOpenVoiceSettings,
   onReviewRecovery,
   showClose,
+  chetDim,
 }: {
   controller: CodexVoiceSessionController;
   isDark: boolean;
@@ -186,6 +192,7 @@ function PanelBody({
   onOpenVoiceSettings?: () => void;
   onReviewRecovery: (owners: ProcessRecoveryOwner[]) => void;
   showClose: boolean;
+  chetDim: ChetDim | null;
 }) {
   const { t } = useTranslation(["chat", "modals"]);
   // The shared voice helpers read their words from the modals namespace.
@@ -411,6 +418,7 @@ function PanelBody({
               <VoiceTargetList
                 value={target}
                 isDark={isDark}
+                chetDim={chetDim}
                 onChange={(next) => {
                   // Before a call this sets who it starts with; during this page's call it asks
                   // the host to switch.

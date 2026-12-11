@@ -12,6 +12,8 @@ import type { CodexVoiceSessionController } from "../../features/codexVoice/useC
 import { ChetHead } from "../../features/chet/ChetHead";
 import { ChetReadinessRows } from "../../features/chet/ChetReadinessRows";
 import { ChetConversationPane, ChetStopWorkButton } from "../../features/chet/ChetConversationPane";
+import { ChetLifecycleKey } from "../../features/chet/ChetLifecycleKey";
+import { chetPause } from "../../features/chet/chetLifecycle";
 import type { ChetConversation } from "../../features/chet/useChetConversation";
 import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import { useModalA11y } from "../../hooks/useModalA11y";
@@ -399,10 +401,14 @@ export function CodexVoiceAnalystModal({
                       errorText={analystErrorText}
                       hasNewResult={hasNewResult}
                       onExpand={() => setAnalystExpanded(true)}
+                      lifecycle={chet.lifecycle}
                       actions={
-                        controller.analystWorking ? (
+                        // A stop that has not finished comes first: the old work may still run.
+                        controller.analystWorking && !chetPause(chet.lifecycle) ? (
                           <ChetStopWorkButton controller={controller} />
-                        ) : null
+                        ) : (
+                          <ChetLifecycleKey chet={chet} />
+                        )
                       }
                     />
                   )
@@ -418,6 +424,7 @@ export function CodexVoiceAnalystModal({
                   terminalVisible={terminalVisible}
                   isDark={isDark}
                   notReady={Boolean(analystProblem)}
+                  chet={chet}
                 />
               </div>
             }

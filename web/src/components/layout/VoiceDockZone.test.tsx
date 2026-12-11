@@ -55,7 +55,10 @@ describe("VoiceDockZone", () => {
   it("is a named key before a call, opening the call panel", async () => {
     const onOpenPanel = await mount(voiceController());
     const key = host!.querySelector<HTMLButtonElement>("[data-voice-entry]")!;
-    expect(key.textContent).toBe("chat:voiceCall.entry");
+    expect(key.textContent).toBe("chat:voiceCall.entryShort");
+    // The short word is the key's own; its tooltip and name keep the full one.
+    expect(key.getAttribute("title")).toBe("chat:voiceCall.entry");
+    expect(key.getAttribute("aria-label")).toBe("chat:voiceCall.entry");
     // Idle it is Chet's peer, not a framed action attached to Chet.
     expect(key.className).not.toMatch(/(^|\s)border(\s|-\[)/);
     expect(key.className).toContain("font-semibold");

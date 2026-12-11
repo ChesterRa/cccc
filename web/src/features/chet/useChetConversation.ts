@@ -6,6 +6,8 @@ import {
   fetchChetHistoryAfter,
   fetchChetInput,
   fetchChetStatus,
+  startChet,
+  stopChet,
   submitChetInput,
   type ChetGroupContext,
   type ChetRecord,
@@ -13,6 +15,7 @@ import {
   type ChetStatus,
   type ChetTextRequest,
 } from "../../services/api/chet";
+import { chetLifecycle, chetLifecycleHeld, type ChetLifecycle } from "./chetLifecycle";
 import {
   processRecoveryOwnersFromDetails,
   type ProcessRecoveryOwner,
@@ -139,6 +142,24 @@ export function useChetConversation({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [status, setStatus] = useState<ChetStatus | null>(null);
   const [appliedStatusSeq, setAppliedStatusSeq] = useState(0);
+  /** Why the last status read failed; empty after a read that worked. */
+  const [statusError, setStatusError] = useState<{ code: string; message: string } | null>(null);
+  /**
+   * The status a start or stop answered with. It shows where Chet stands until a status read
+   * requested after it lands; it never stands in for a read anywhere else.
+   */
+  const [lifecycleAnswer, setLifecycleAnswer] = useState<{
+    seq: number;
+    status: ChetStatus;
+  } | null>(null);
+  const [lifecycleAction, setLifecycleAction] = useState<"start" | "stop" | null>(null);
+  const lifecycleActionRef = useRef<"start" | "stop" | null>(null);
+  /** A start or stop the host did not take, beyond what the status shows. */
+  const [lifecycleError, setLifecycleError] = useState<{
+    action: "start" | "stop";
+    code: string;
+    message: string;
+  } | null>(null);
   /** The last usable status reported live work, which a closed page keeps following. */
   const [liveReported, setLiveReported] = useState(false);
   /** Work the last status from a free owner reported live; see `ChetLiveView.settledLive`. */
@@ -308,6 +329,11 @@ export function useChetConversation({
         : fetchChetHistoryAfter(after));
       if (!mountedRef.current) return;
       applyStatus(seq, statusResponse.ok ? statusResponse.result : null);
+      setStatusError(
+        statusResponse.ok
+          ? null
+          : { code: statusResponse.error.code, message: statusResponse.error.message },
+      );
       if (!historyResponse.ok) {
         setHistoryError(historyResponse.error.message || historyResponse.error.code);
         return;
@@ -691,6 +717,51 @@ export function useChetConversation({
   /** Stops following an unknown send; it may still have reached the assistant. */
   const dismiss = useCallback((id: string) => dropPending([id]), [dropPending]);
 
+  /**
+   * Starts or stops Chet. A failure the next status shows (a start's recognised reason, a stop
+   * left to try again) needs no words of its own; any other failure says so beside the
+   * conversation.
+   */
+  const changeLifecycle = useCallback(
+    async (action: "start" | "stop") => {
+      if (lifecycleActionRef.current) return;
+      lifecycleActionRef.current = action;
+      setLifecycleAction(action);
+      setLifecycleError(null);
+      try {
+        const response = await (action === "start" ? startChet() : stopChet());
+        if (!mountedRef.current) return;
+        // Numbered after the answer: a read already under way when it came is older.
+        const seq = ++statusSeqRef.current;
+        if (response.ok) setLifecycleAnswer({ seq, status: response.result });
+        else if (!statusShowsFailure(response.error)) {
+          setLifecycleError({ action, code: response.error.code, message: response.error.message });
+        }
+        void tick();
+      } finally {
+        lifecycleActionRef.current = null;
+        if (mountedRef.current) setLifecycleAction(null);
+      }
+    },
+    [tick],
+  );
+  const startChetSession = useCallback(() => changeLifecycle("start"), [changeLifecycle]);
+  const stopChetSession = useCallback(() => changeLifecycle("stop"), [changeLifecycle]);
+  const lifecycleStatus =
+    lifecycleAnswer && lifecycleAnswer.seq > appliedStatusSeq ? lifecycleAnswer.status : status;
+  const lifecycle = chetLifecycle(lifecycleStatus);
+  // The keys a held lifecycle keeps showing; see `chetLifecycleHeld`.
+  const [settledLifecycle, setSettledLifecycle] = useState<ChetLifecycle | null>(null);
+  if (!chetLifecycleHeld(lifecycle) && settledLifecycle !== lifecycle) {
+    setSettledLifecycle(lifecycle);
+  }
+  // A failure stops mattering once Chet has done what was asked anyway.
+  const shownLifecycleError =
+    lifecycleError &&
+    !(lifecycleError.action === "start" ? lifecycle === "running" : lifecycle === "stopped")
+      ? lifecycleError
+      : null;
+
   return {
     items,
     loaded,
@@ -701,6 +772,15 @@ export function useChetConversation({
     loadOlder,
     status,
     appliedStatusSeq,
+    statusError,
+    /** Where Chet's session stands; see `chetLifecycle`. */
+    lifecycle,
+    /** The last lifecycle that was not held, whose keys stay while one is. */
+    settledLifecycle,
+    lifecycleAction,
+    lifecycleError: shownLifecycleError,
+    startChet: startChetSession,
+    stopChet: stopChetSession,
     draft,
     storageAvailable,
     setText,
@@ -721,3 +801,16 @@ export function useChetConversation({
 }
 
 export type ChetConversation = ReturnType<typeof useChetConversation>;
+
+/** The next status shows this failure: a start's recognised reason, or a stop to try again. */
+function statusShowsFailure(error: { code: string; details?: unknown }): boolean {
+  const details =
+    error.details && typeof error.details === "object"
+      ? (error.details as Record<string, unknown>)
+      : {};
+  if (error.code === "chet_start_failed") return details.start_problem != null;
+  if (error.code === "chet_stop_failed") {
+    return details.manually_stopped === true && details.retryable === true;
+  }
+  return false;
+}

@@ -723,6 +723,8 @@ export class CodexVoiceBrowserSession {
       void this.fail("invalid_server_event");
       return;
     }
+    // Stopping Chet detaches it from the call; the call, its microphone and its agent stay.
+    const detached = Boolean(this.call.analyst_generation) && next.analyst_generation === null;
     this.call = {
       ...this.call,
       ...next,
@@ -736,7 +738,10 @@ export class CodexVoiceBrowserSession {
     // Chet may attach to the call later, when it is first handed a request; the host sends its
     // full snapshot with that update, so its approvals and work show from then on.
     const analyst = message.analyst as CodexVoiceAnalystInfo | undefined;
-    if (analyst?.generation && analyst.generation === this.call.analyst_generation) {
+    if (detached) {
+      this.analyst = null;
+      this.callbacks.onAnalyst(null);
+    } else if (analyst?.generation && analyst.generation === this.call.analyst_generation) {
       this.analyst = analyst;
       this.callbacks.onAnalyst(analyst);
     }

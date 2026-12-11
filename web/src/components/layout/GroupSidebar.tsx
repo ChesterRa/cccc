@@ -39,6 +39,7 @@ import {
 import { CodexVoiceCallSurface } from "../../features/codexVoice/CodexVoiceShellSurfaces";
 import { voiceCallState } from "../../features/codexVoice/voiceCallView";
 import { ChetDockEntry } from "./ChetDockEntry";
+import { chetDim } from "../../features/chet/chetLifecycle";
 import { VoiceDockZone } from "./VoiceDockZone";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
@@ -681,6 +682,7 @@ function SidebarToolRow({
       chetWorking={voice.chet.working}
       chetAttention={Boolean(voice.chet.status?.start_problem)}
       chetUnread={voice.chet.unread}
+      chetDim={chetDim(voice.chet.lifecycle)}
       compact={compact}
       onOpen={toggleChet}
     />

@@ -7,6 +7,7 @@ import { useGroupStore } from "../../stores/useGroupStore";
 import { CHET_TARGET, useVoiceTargetStore } from "../../stores/useVoiceTargetStore";
 import { RUNTIME_INFO } from "../../types";
 import { ChetHead } from "../chet/ChetHead";
+import { chetDimTipKey, type ChetDim } from "../chet/chetLifecycle";
 import { CHET_TARGET_KEY, voiceTargetKey } from "./voiceTargetText";
 
 /**
@@ -14,8 +15,8 @@ import { CHET_TARGET_KEY, voiceTargetKey } from "./voiceTargetText";
  * in sections by Group in the sidebar's order. Sections are keyed by Group, so two Groups
  * with the same title stay apart.
  */
-function useVoiceTargetOptions(isDark: boolean) {
-  const { t } = useTranslation(["chat", "modals"]);
+function useVoiceTargetOptions(isDark: boolean, chetDim: ChetDim | null) {
+  const { t } = useTranslation(["chat", "modals", "actors"]);
   const roster = useVoiceTargetStore((state) => state.roster);
   const rosterFailed = useVoiceTargetStore((state) => state.rosterFailed);
   const groupOrder = useGroupStore((state) => state.groupOrder);
@@ -26,7 +27,15 @@ function useVoiceTargetOptions(isDark: boolean) {
         value: CHET_TARGET_KEY,
         label: "Chet",
         description: t("modals:chet.subtitle"),
-        icon: <ChetHead size={32} />,
+        // A dimmed Chet stays a choice, and choosing it starts nothing. The head dims like a
+        // member's that is not running; its word is the head's tooltip.
+        icon: chetDim ? (
+          <span className="flex" data-chet-dim={chetDim} title={t(chetDimTipKey(chetDim))}>
+            <ChetHead size={32} className="opacity-[0.45] grayscale" />
+          </span>
+        ) : (
+          <ChetHead size={32} />
+        ),
       },
     ];
     const rank = new Map(groupOrder.map((groupId, index) => [groupId, index]));
@@ -66,20 +75,22 @@ function useVoiceTargetOptions(isDark: boolean) {
       </p>
     ) : null;
     return { items, views, notice };
-  }, [groupOrder, isDark, roster, rosterFailed, t]);
+  }, [chetDim, groupOrder, isDark, roster, rosterFailed, t]);
 }
 
 type PickerProps = {
   value: VoiceTarget;
   onChange: (target: VoiceTargetView) => void;
   isDark: boolean;
+  /** Why Chet's head is dimmed; see `chetDim`. */
+  chetDim?: ChetDim | null;
 };
 
 /** The voice's list in the call panel; the roster is read again each time it appears. */
-export function VoiceTargetList({ value, onChange, isDark }: PickerProps) {
+export function VoiceTargetList({ value, onChange, isDark, chetDim = null }: PickerProps) {
   const { t } = useTranslation("chat");
   const refresh = useVoiceTargetStore((state) => state.refresh);
-  const { items, views, notice } = useVoiceTargetOptions(isDark);
+  const { items, views, notice } = useVoiceTargetOptions(isDark, chetDim);
   useEffect(() => {
     void refresh();
   }, [refresh]);

@@ -197,7 +197,7 @@ pub(super) async fn serve(
 
 async fn handle_input(
     socket: &mut WebSocket,
-    session: &crate::codex_voice::AnalystRuntime,
+    session: &std::sync::Arc<crate::codex_voice::AnalystRuntime>,
     input: &cccc_runtime::TerminalInput,
     attachment_id: u64,
     attachment_writable: bool,
@@ -224,7 +224,12 @@ async fn handle_input(
             }
             let input = input.clone();
             let payload = payload.to_vec();
-            match tokio::task::spawn_blocking(move || input.write(&payload)).await {
+            let session = std::sync::Arc::clone(session);
+            match tokio::task::spawn_blocking(move || {
+                input.write_guarded(&payload, || session.terminal_accepting_input())
+            })
+            .await
+            {
                 Ok(Ok(true)) => true,
                 Ok(Ok(false)) => {
                     send_input_error(

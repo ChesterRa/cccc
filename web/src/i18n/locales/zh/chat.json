@@ -1324,6 +1324,7 @@
   "terminalComposer": { "open": "写消息", "close": "收起", "waiting": "有草稿或附件还没发送" },
   "voiceCall": {
     "entry": "实时语音",
+    "entryShort": "语音",
     "cardLabel": "{{target}}，{{state}}。打开通话详情",
     "failed": "通话失败",
     "failedOpen": "点开看详情",

@@ -8,6 +8,7 @@ import {
   liveVoiceController,
   voiceController,
 } from "../../features/codexVoice/voiceControllerTestSupport";
+import type { ChetDim } from "../../features/chet/chetLifecycle";
 import { ChetDockEntry } from "./ChetDockEntry";
 
 const unattended = vi.hoisted(() => ({ enabled: false, refresh: vi.fn(async () => undefined) }));
@@ -27,6 +28,7 @@ const markup = (
     chetWorking?: boolean;
     chetAttention?: boolean;
     chetUnread?: boolean;
+    chetDim?: ChetDim | null;
     compact?: boolean;
   } = {},
   controller = voiceController(overrides),
@@ -51,6 +53,21 @@ describe("ChetDockEntry", () => {
     expect(onOpen).toHaveBeenCalledOnce();
     await act(async () => root.unmount());
     host.remove();
+  });
+
+  it("dims Chet's head like a member's while it is not running, with the reason as its tip", () => {
+    expect(markup()).not.toContain("grayscale");
+    for (const [dim, word] of [
+      ["not_started", "modals:chet.lifecycle.notStarted"],
+      ["stopped", "actors:stopped"],
+      ["paused", "modals:chet.lifecycle.paused"],
+    ] as const) {
+      const entry = markup({}, { chetDim: dim });
+      expect(entry).toContain("opacity-[0.45] grayscale");
+      // The word replaces "Global assistant" in the tooltip and never shows under the name.
+      expect(entry).toContain(`title="Chet · ${word}"`);
+      expect(entry).not.toContain(`>${word}<`);
+    }
   });
 
   it("moves Chet's head only while Chet itself works; a call never does", () => {

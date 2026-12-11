@@ -1328,6 +1328,7 @@
   },
   "voiceCall": {
     "entry": "リアルタイム音声",
+    "entryShort": "音声",
     "cardLabel": "{{target}}、{{state}}。通話の詳細を開く",
     "failed": "通話に失敗しました",
     "failedOpen": "開いて詳細を確認",

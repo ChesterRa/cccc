@@ -261,10 +261,38 @@ pub(super) async fn serve(
     }
     let mut end_reason = "browser_write_failed";
     let mut close_code = None;
+    let connection_ended = || {
+        if !principal.current_admin(&state.home).unwrap_or(false) {
+            Some("authorization_lost")
+        } else if !session.info().connected {
+            Some("call_stopped")
+        } else {
+            None
+        }
+    };
     'session: loop {
         let analyst = call.analyst();
         let bound_generation = analyst.as_ref().map(|analyst| analyst.generation());
         if lifecycle_generation.as_deref() != bound_generation {
+            if realtime.is_some() && bound_generation.is_none() && lifecycle_generation.is_some() {
+                if !principal.current_admin(&state.home).unwrap_or(false) {
+                    end_reason = "authorization_lost";
+                    break;
+                }
+                let info = session.info();
+                if !info.connected {
+                    end_reason = "call_stopped";
+                    break;
+                }
+                if !send_json(
+                    &mut socket,
+                    json!({"type":"call_updated", "call":super::payload::info_value(info)}),
+                )
+                .await
+                {
+                    break;
+                }
+            }
             lifecycle_events = analyst
                 .as_ref()
                 .map(|analyst| analyst.subscribe_lifecycle());
@@ -272,8 +300,8 @@ pub(super) async fn serve(
         }
         tokio::select! {
             output = relay.next() => {
-                if !principal.current_admin(&state.home).unwrap_or(false) || !session.info().connected {
-                    end_reason = "authorization_lost";
+                if let Some(reason) = connection_ended() {
+                    end_reason = reason;
                     break;
                 }
                 if !send_json(&mut socket, output.browser).await { break; }
@@ -377,7 +405,7 @@ pub(super) async fn serve(
                 if !send_json(&mut socket, json!({"type":"heartbeat"})).await { break; }
             }
             browser = socket.recv() => {
-                if !principal.current_admin(&state.home).unwrap_or(false) || !session.info().connected { end_reason = "authorization_lost"; break; }
+                if let Some(reason) = connection_ended() { end_reason = reason; break; }
                 let browser = match browser {
                     Some(Ok(browser)) => browser,
                     Some(Err(_)) => { end_reason = "browser_read_failed"; break; },
@@ -599,11 +627,14 @@ pub(super) async fn serve(
                     None => std::future::pending().await,
                 }
             } => {
-                if !principal.current_admin(&state.home).unwrap_or(false) || !session.info().connected {
-                    end_reason = "authorization_lost";
+                if let Some(reason) = connection_ended() {
+                    end_reason = reason;
                     break;
                 }
                 if realtime.is_some() {
+                    if session.info().analyst_generation != lifecycle_generation {
+                        continue;
+                    }
                     let lost: Option<(&str, &str)> = match &lifecycle {
                         Ok(AnalystLifecycleEvent::NeedsAttention { code }) => Some((
                             code, "Chet encountered an incompatible approval or protocol request.",
@@ -622,6 +653,7 @@ pub(super) async fn serve(
                             session.detach_realtime_analyst(analyst.generation());
                         }
                         lifecycle_events = None;
+                        lifecycle_generation = None;
                         if !send_json(&mut socket, json!({
                             "type":"call_updated", "call":super::payload::info_value(session.info()),
                         })).await || !send_error(&mut socket, code, message).await { break; }
@@ -734,6 +766,7 @@ pub(super) async fn serve(
                     let _ = send_error(&mut socket, "analyst_disconnected", "Chet disconnected.").await;
                     break;
                 }
+                Ok(AnalystLifecycleEvent::Retired) => {}
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                     end_reason = "analyst_event_gap";
                     tracing::warn!(

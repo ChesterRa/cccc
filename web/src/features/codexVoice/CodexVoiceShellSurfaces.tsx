@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { CodexVoiceAnalystModal } from "../../components/modals/CodexVoiceAnalystModal";
 import { useModalStore } from "../../stores";
+import { chetDim } from "../chet/chetLifecycle";
 import type { CodexVoiceShellState } from "./useCodexVoiceShell";
 import { VoiceCallPanel } from "./VoiceCallPanel";
 
@@ -56,6 +57,7 @@ export function CodexVoiceCallSurface({
       controller={voice.controller}
       presentation={presentation}
       isDark={isDark}
+      chetDim={chetDim(voice.chet.lifecycle)}
       onStart={() => {
         if (!voice.controller.isEngaged) void voice.controller.start();
       }}

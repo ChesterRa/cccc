@@ -28,6 +28,13 @@ export function chetConversationStub(overrides: Partial<ChetConversation> = {}):
     duplicateRisk: false,
     working: false,
     unread: false,
+    statusError: null,
+    lifecycle: "not_started",
+    settledLifecycle: "not_started",
+    lifecycleAction: null,
+    lifecycleError: null,
+    startChet: vi.fn(async () => {}),
+    stopChet: vi.fn(async () => {}),
     ...overrides,
   };
 }

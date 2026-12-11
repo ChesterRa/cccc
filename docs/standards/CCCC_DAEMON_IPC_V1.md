@@ -849,6 +849,54 @@ transport is protected by its operating-system access boundary, not by this
 operation policy. Web restricts the corresponding endpoints to administrators
 and rejects exhibit access.
 
+The Web host owns Chet's Runtime. Its administrative endpoints
+`POST /api/v1/chet/start` and `POST /api/v1/chet/stop` take no input and return
+the same shape as `GET /api/v1/chet/status`. Start starts only the managed
+session, applying the existing resume rules. It creates neither a prompt nor
+a recording lease. Stop preserves the existing history and resume receipt.
+An explicit Stop persists `codex_voice.chet_manually_stopped` in the global
+settings before retiring the owner. Only a successful explicit Start clears
+that intent. Normal CCCC shutdown and restart preserve it. Settings that
+cannot be read or confirmed reject startup with `chet_settings_unavailable`.
+
+Status includes the required boolean `manually_stopped`, the actual nullable
+owner `generation`, and `owner_busy`. A missing generation while the owner
+is busy does not confirm that the process has stopped. `chet_start_failed`
+can supply the same classified `details.start_problem` as status. If Stop
+cannot confirm retirement, `chet_stop_failed` preserves the pause and the
+same owner for retry. An interrupted HTTP caller does not cancel an admitted
+start or stop. Read-only Web and exhibit cannot perform these actions.
+
+While explicitly paused, Chet does not start for private text, a voice handoff,
+a Group `@chet` or its thread continuation, or an Unattended copy. Valid Group
+sources can still register and wait without a dispatch claim. Revalidation,
+claim, and the dispatch attempt belong to the same prepared owner. An expiry
+observed by that owner is recorded before confirming Stop, including for an
+input that has not been claimed. Time elapsed with Chet paused is not
+evidence of an OpenCode inbox blocker at a source deadline.
+An unavailable owner does not cause automatic replay of an uncertain dispatch.
+
+Stop fences new admissions and waits for the old owner's history writer to
+finish. Status exposes unconfirmed history writes through `history_write_failed`.
+Input known to remain unsent may be recorded as not started. An attempt whose
+outcome cannot be confirmed retains only the evidence it has.
+Waiting private or realtime inputs may not cross a stop and start into another
+owner. This includes a realtime proposal waiting for its final transcript.
+A paused private submission returns `chet_stopped` when the current attempt
+is refused and its UUID lookup finds no original registration. An identical
+retry of an already registered UUID returns its original registration and
+does not dispatch. A different request with the same UUID conflicts as usual.
+A failed lookup or a previous unconfirmed attempt remains unknown to the
+client and can be reconciled by UUID.
+
+A formal realtime call remains active when Chet stops. Its existing
+`call_updated` confirms that the retired Analyst is no longer attached. The
+recording lease and selected target remain valid. Selecting Chet does not
+start it. A rejected formal handoff reports `chet_stopped` as the reason in
+the existing `relay_outcome` and the Chet recipient entry. An embedded
+Assistant starts only while Chet is enabled and ends if its attached owner
+is explicitly stopped. Persona is independent of this lifecycle.
+
 - `chet_history_register`: `{ by, id, request: { text, context } }`. `id` is a
   non-nil UUID; `context` is null or `{ group_id, group_title, scope_key }`.
   A context is a label fixed with the input, not a permission or workspace

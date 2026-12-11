@@ -213,6 +213,20 @@ impl CodexVoiceAnalyst {
             .context("stop Voice Analyst")
     }
 
+    pub async fn begin_retirement<E>(
+        &self,
+        save_intent: impl FnOnce() -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        self.lifecycle.begin_retirement(save_intent).await?;
+        self.revoke_group_terminal();
+        Ok(())
+    }
+
+    pub async fn finish_retirement(&self) -> Result<()> {
+        self.shutdown().await?;
+        self.lifecycle.finish_retirement().await
+    }
+
     pub fn revoke_group_terminal(&self) {
         self.group_terminal_lease
             .lock()

@@ -23,6 +23,7 @@ mod analyst_settings;
 mod analyst_tasks;
 mod analyst_terminal;
 mod chet_events;
+pub(crate) mod chet_lifecycle;
 #[cfg(all(test, unix))]
 mod grok_tests;
 mod notifications;
@@ -126,6 +127,7 @@ pub(crate) struct AnalystRuntime {
     chet_live: StdMutex<std::collections::HashMap<uuid::Uuid, chet_events::LivePhase>>,
     chet_voice: StdMutex<std::collections::HashMap<String, uuid::Uuid>>,
     chet_writer: StdMutex<Option<tokio::sync::mpsc::Sender<chet_events::HistoryCommand>>>,
+    chet_history_task: StdMutex<Option<JoinHandle<()>>>,
     snapshot: StdMutex<AnalystSnapshot>,
     monitor: StdMutex<Option<JoinHandle<()>>>,
 }
@@ -174,8 +176,19 @@ pub(crate) struct SessionAttachment {
 struct ManagedState {
     active: Option<Arc<ActiveSession>>,
     analyst: Option<Arc<AnalystRuntime>>,
-    /// Group work registered before the first Analyst was ready.
-    cold_group_waits: Vec<Weak<GroupWaitDeadline>>,
+    /// Deadlines of Group work waiting for admission, including through a pause.
+    group_waits: Vec<ChetGroupWait>,
+}
+
+struct ChetGroupWait {
+    input_id: uuid::Uuid,
+    group_id: String,
+    wait: Weak<GroupWaitDeadline>,
+}
+
+pub(crate) struct PreparedChet {
+    state: tokio::sync::OwnedMutexGuard<ManagedState>,
+    analyst: Arc<AnalystRuntime>,
 }
 
 pub(crate) struct AnalystSettingsOutcome {

@@ -1328,6 +1328,7 @@
   },
   "voiceCall": {
     "entry": "Realtime voice",
+    "entryShort": "Voice",
     "cardLabel": "{{target}}, {{state}}. Open call details",
     "failed": "Voice call failed",
     "failedOpen": "Open for details",

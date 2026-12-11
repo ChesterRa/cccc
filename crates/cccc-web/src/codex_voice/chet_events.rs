@@ -76,9 +76,9 @@ pub(super) fn update_live(runtime: &super::AnalystRuntime, event: &AnalystLifecy
                 voice.remove(id);
             }
         }
-        AnalystLifecycleEvent::Disconnected | AnalystLifecycleEvent::NeedsAttention { .. } => {
-            voice.clear()
-        }
+        AnalystLifecycleEvent::Disconnected
+        | AnalystLifecycleEvent::Retired
+        | AnalystLifecycleEvent::NeedsAttention { .. } => voice.clear(),
         _ => {}
     }
 }
@@ -108,7 +108,9 @@ fn project_live(
                 live.remove(&id);
             }
         }
-        AnalystLifecycleEvent::Disconnected | AnalystLifecycleEvent::NeedsAttention { .. } => {
+        AnalystLifecycleEvent::Disconnected
+        | AnalystLifecycleEvent::Retired
+        | AnalystLifecycleEvent::NeedsAttention { .. } => {
             live.clear();
         }
         AnalystLifecycleEvent::Progress { .. } => {}

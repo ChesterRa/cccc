@@ -690,12 +690,33 @@ describe("Voice startup cancellation", () => {
         expect(f.callbacks.onAnalyst).toHaveBeenLastCalledWith(
           expect.objectContaining({ generation: "chet-1" }),
         );
+        // Stopping Chet detaches it: its work leaves the call, which keeps its agent and line.
+        server({
+          type: "call_updated",
+          call: {
+            ...call,
+            connected: true,
+            analyst_generation: null,
+            target: { kind: "chet", name: "Chet" },
+            target_revision: 3,
+          },
+        });
+        expect(f.callbacks.onCall).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            analyst_generation: null,
+            connected: true,
+            target: { kind: "chet", name: "Chet" },
+          }),
+        );
+        expect(f.callbacks.onAnalyst).toHaveBeenLastCalledWith(null);
+        expect(handlers.onLog).toHaveBeenCalledTimes(1);
+        expect(f.callbacks.onError).not.toHaveBeenCalled();
         // Another call's update changes nothing.
         server({
           type: "call_updated",
           call: { ...call, generation: "other", target_revision: 9 },
         });
-        expect(f.callbacks.onCall).toHaveBeenCalledTimes(2);
+        expect(f.callbacks.onCall).toHaveBeenCalledTimes(3);
       } finally {
         await f.session.stop();
       }

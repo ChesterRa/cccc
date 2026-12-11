@@ -1,6 +1,5 @@
 import { useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { StopIcon } from "../../components/Icons";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
 import type { ChetStartProblem } from "../../services/api/chet";
@@ -9,11 +8,16 @@ import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSes
 import { useVoiceViewedChetResults } from "../codexVoice/useVoiceViewedMessages";
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import { ChetComposer } from "./ChetComposer";
+import { ChetLifecycleKey, ChetLifecycleNote } from "./ChetLifecycleKey";
+import { chetLifecycleNoteKey, chetPause } from "./chetLifecycle";
 import { ChetTimeline } from "./ChetTimelineView";
 import { savedTurnsNotYetLoaded } from "./chetTimeline";
 import type { ChetConversation } from "./useChetConversation";
 
-/** Stops the shared Analyst's current work and its queue, whichever request started it. */
+/**
+ * Stops the shared Analyst's current work and its queue, whichever request started it. Words
+ * only: an icon would make it look like stopping Chet itself.
+ */
 export function ChetStopWorkButton({
   controller,
   className,
@@ -31,7 +35,6 @@ export function ChetStopWorkButton({
       className={className}
       onClick={() => void controller.cancelInvestigation()}
     >
-      <StopIcon size={14} aria-hidden="true" />
       {t("acpControls.cancel")}
     </Button>
   );
@@ -92,7 +95,11 @@ export function ChetConversationPane({
     startNotice(chet.status?.start_problem),
     chet.status?.history_write_failed ? t("chet.writeFailed") : "",
     chet.historyError ? t("chet.historyUnavailable", { error: chet.historyError }) : "",
+    chet.statusError ? statusFailureText(t, chet.statusError) : "",
+    chet.lifecycleError ? lifecycleFailureText(t, chet.lifecycleError) : "",
   ].filter(Boolean);
+  // Phones keep Chet's stop on this pane's bottom line; desktops show it on the Activity bar.
+  const lifecycleNote = chetLifecycleNoteKey(chet.lifecycle);
   return (
     <section
       ref={paneRef}
@@ -160,7 +167,18 @@ export function ChetConversationPane({
           onReviewRecovery,
         }}
       />
-      {controller.analystWorking ? (
+      {/* A stop that has not finished comes first: the old work may still run. */}
+      {chetPause(chet.lifecycle) ? (
+        <div
+          className="flex flex-none flex-wrap items-center gap-2 border-t border-[var(--glass-border-subtle)] px-4 py-1.5 lg:hidden"
+          data-chet-lifecycle={chet.lifecycle}
+        >
+          <ChetLifecycleNote lifecycle={chet.lifecycle} className="min-w-0 flex-1">
+            {t(lifecycleNote)}
+          </ChetLifecycleNote>
+          <ChetLifecycleKey chet={chet} className="ml-auto !min-h-8" />
+        </div>
+      ) : controller.analystWorking ? (
         <div
           className="flex flex-none flex-wrap items-center gap-2 border-t border-[var(--glass-border-subtle)] px-4 py-1.5 text-xs text-[var(--color-text-muted)] lg:hidden"
           data-chet-working
@@ -185,7 +203,31 @@ export function ChetConversationPane({
         onSend={chet.send}
         onDismissProblem={chet.clearComposerProblem}
         onReviewRecovery={onReviewRecovery}
+        sendBlocked={chetPause(chet.lifecycle) ? t(lifecycleNote) : ""}
       />
     </section>
+  );
+}
+
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+function statusFailureText(t: Translate, failure: { code: string; message: string }): string {
+  return failure.code === "chet_settings_unavailable"
+    ? t("chet.lifecycle.settingsUnavailable")
+    : t("chet.statusUnavailable", { error: failure.message || failure.code });
+}
+
+/** A start or stop the next status will not explain; host details stay as the host wrote them. */
+function lifecycleFailureText(
+  t: Translate,
+  failure: { action: "start" | "stop"; code: string; message: string },
+): string {
+  if (failure.code === "chet_settings_unavailable") return t("chet.lifecycle.settingsUnavailable");
+  if (failure.code === "codex_voice_recovery_pending") return t("chet.errors.recoveryPending");
+  if (failure.code === "chet_start_failed") return t("chet.startFailed");
+  if (failure.code === "chet_stop_failed") return t("chet.lifecycle.stopUnconfirmed");
+  return t(
+    failure.action === "start" ? "chet.lifecycle.startFailed" : "chet.lifecycle.stopFailed",
+    { error: failure.message || failure.code },
   );
 }

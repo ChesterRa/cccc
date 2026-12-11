@@ -181,6 +181,14 @@ pub(super) async fn start(
             "An administrator must start a call with a selected Voice target",
         ));
     }
+    if target.is_none()
+        && application_context.as_ref().is_none_or(|context| {
+            context.mode() == cccc_contracts::codex_voice::VoiceCallMode::Assistant
+        })
+    {
+        crate::codex_voice::chet_lifecycle::require_chet_enabled(&state.home)
+            .map_err(crate::codex_voice::chet_lifecycle::ChetAdmissionGate::api_error)?;
+    }
     super::super::process_recovery::ensure_voice_start_allowed(&state).await?;
     let started = std::time::Instant::now();
     let outcome = match target {
@@ -231,6 +239,9 @@ pub(super) async fn start(
     }
     .map_err(|error| {
         if let Some(error) = crate::codex_voice::restart::api_error(&error) {
+            return error;
+        }
+        if let Some(error) = crate::codex_voice::chet_lifecycle::api_error(&error) {
             return error;
         }
         if let Some(error) = retired_runtime_api_error(&error) {

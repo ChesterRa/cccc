@@ -128,8 +128,15 @@ impl AnalystRuntime {
     }
 
     pub(crate) fn terminal_writable(&self, attachment_id: u64) -> Result<bool> {
+        if !self.terminal_accepting_input() {
+            return Ok(false);
+        }
         let (scope_id, session_id) = self.terminal_runtime_key();
         cccc_runtime::attachment_writable(&scope_id, &session_id, attachment_id).map_err(Into::into)
+    }
+
+    pub(crate) fn terminal_accepting_input(&self) -> bool {
+        !self.terminal_retired.load(Ordering::Acquire)
     }
 
     pub(crate) fn resize_terminal(&self, attachment_id: u64, cols: u16, rows: u16) -> Result<bool> {

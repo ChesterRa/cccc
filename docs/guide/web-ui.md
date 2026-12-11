@@ -795,6 +795,30 @@ spoken, one spoken with a member, or one whose saving is unconfirmed stays in th
 transcript in the call panel. Voice transcripts and written results
 arrive independently, so their display order does not establish a one-to-one relationship.
 
+#### Starting and stopping Chet
+
+Chet starts on its own when it is first given work. Until then its head in the sidebar and in the
+voice's list is dimmed, with **Not started** in its tip, and **Launch** in Chet's **Activity**
+starts it at once. To keep it from running, stop it as you stop a member: **Quit** in the header
+of Chet's **Activity** stops Chet's session, and **Launch** starts it again. Stopping does not
+delete the session; **Launch** resumes it as Chet's other starts do. While Chet is stopped, its
+head is dimmed in the same places, with **Stopped** in its tip, and a line in Chet's console says
+it takes no new requests, with **Launch** beside it: in Chet's **Activity**, on the **Activity**
+bar when that is collapsed, and on a phone at the foot of the **Conversation** tab.
+
+A stopped Chet stays stopped, also after CCCC restarts, until you launch it, and its history stays
+readable. Nothing starts it meanwhile: you cannot send it text, and a realtime call can still be
+set to Chet but cannot hand it work; the call's log says the request was not sent. A call that
+another application starts in assistant mode, which runs on Chet, is refused. Group messages to
+`@chet` are kept and handled as usual after you launch Chet; a message already handed to Chet is
+not sent again. Stopping ends the work under way: requests still waiting are marked as not
+started and are not sent again, and work already handed over whose result CCCC cannot confirm is
+marked unconfirmed. During a call from the realtime voice, stopping Chet takes it off the call and
+the call goes on; an assistant-mode call from another application ends.
+
+If CCCC cannot confirm that Chet's session ended, Chet still takes no new requests, its tip says
+**Paused**, and its line asks you to press **Quit** again.
+
 #### Messages from Groups
 
 A Group member can address Chet with `@chet` as the only recipient, using **Send** or
@@ -941,7 +965,7 @@ limits remain provider-owned; CCCC does not promise free or unlimited voice usag
 
 #### Choosing who the voice talks to
 
-The realtime voice has one entry on desktop: **Realtime voice**, on the right of the row at the
+The realtime voice has one entry on desktop: **Voice**, on the right of the row at the
 bottom of the sidebar, beside Chet. It opens the call panel, which rises from the row over the main
 area. Before a call, the panel lists who the voice can talk to: Chet first, then the running local
 members the voice can reach, in sections by Group in the sidebar's order, with a note under the list

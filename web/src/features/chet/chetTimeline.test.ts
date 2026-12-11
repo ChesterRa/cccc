@@ -39,6 +39,7 @@ function status(overrides: Partial<ChetStatus> = {}): ChetStatus {
     history_write_failed: false,
     start_problem: null,
     owner_busy: false,
+    manually_stopped: false,
     ...overrides,
   };
 }

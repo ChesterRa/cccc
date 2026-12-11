@@ -15,7 +15,7 @@ const SHUTTING_DOWN: u8 = 4;
 // Claude Agent SDK close may wait up to 11 seconds for confirmation and then
 // 10 seconds for its task. Allow those stages plus owned-child and terminal
 // cleanup, without blocking Apply indefinitely on a stuck resource.
-const CLEANUP_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const CLEANUP_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VoiceGateError {

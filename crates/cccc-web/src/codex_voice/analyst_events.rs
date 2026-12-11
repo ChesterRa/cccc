@@ -21,7 +21,7 @@ impl AnalystRuntime {
         let history_generation = self.analyst.generation().to_owned();
         let writer_failure = Arc::clone(&history_failure);
         let writer_runtime = Arc::downgrade(self);
-        tokio::spawn(async move {
+        let writer = tokio::spawn(async move {
             let mut voice = std::collections::HashMap::new();
             while let Some(command) = history_rx.recv().await {
                 let completion = match &command {
@@ -77,6 +77,10 @@ impl AnalystRuntime {
                 }
             }
         });
+        *self
+            .chet_history_task
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(writer);
         let task = tokio::spawn(async move {
             loop {
                 let event = match events.recv().await {
@@ -159,6 +163,7 @@ impl AnalystRuntime {
                     }
                     AnalystLifecycleEvent::Progress { text, .. } => runtime.add_progress(&text),
                     AnalystLifecycleEvent::Queued { .. } => {}
+                    AnalystLifecycleEvent::Retired => break,
                 }
             }
         });
@@ -166,5 +171,42 @@ impl AnalystRuntime {
             .monitor
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(task);
+    }
+
+    /// The lifecycle publishes retirement after its last event. Wait for the
+    /// monitor to hand off those events before confirming the history writes.
+    pub(super) async fn finish_chet_projection(&self) -> anyhow::Result<()> {
+        let monitor = self
+            .monitor
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let monitor_result = match monitor {
+            Some(task) => task.await,
+            None => Ok(()),
+        };
+        self.chet_writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let writer = self
+            .chet_history_task
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(mut writer) = writer {
+            match tokio::time::timeout(restart::CLEANUP_TIMEOUT, &mut writer).await {
+                Ok(result) => result?,
+                Err(_) => {
+                    *self
+                        .chet_history_task
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(writer);
+                    anyhow::bail!("Chet history did not finish saving before the stop deadline");
+                }
+            }
+        }
+        monitor_result?;
+        Ok(())
     }
 }

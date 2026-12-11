@@ -33,6 +33,7 @@ const chetState = vi.hoisted(() => ({
     history_write_failed: boolean;
     start_problem: null;
     owner_busy: boolean;
+    manually_stopped: boolean;
   } | null,
   appliedStatusSeq: 0,
 }));
@@ -147,6 +148,7 @@ describe("useCodexVoiceShell", () => {
       history_write_failed: false,
       start_problem: null,
       owner_busy: false,
+      manually_stopped: false,
     });
     controller.owned = true;
     controller.isEngaged = true;
@@ -268,6 +270,7 @@ describe("useCodexVoiceShell", () => {
       history_write_failed: false,
       start_problem: null,
       owner_busy: false,
+      manually_stopped: false,
     };
     chetState.appliedStatusSeq = 1;
     await act(async () => root.render(<Probe />));
@@ -300,6 +303,7 @@ describe("useCodexVoiceShell", () => {
       history_write_failed: false,
       start_problem: null,
       owner_busy: true,
+      manually_stopped: false,
     };
     chetState.appliedStatusSeq = 5;
     await act(async () => root.render(<Probe />));

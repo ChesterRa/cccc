@@ -743,6 +743,121 @@ async fn formal_chet_relays_the_verified_turn_and_only_private_context() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn stopping_chet_detaches_it_without_stopping_a_formal_call() {
+    use super::acp_regression_tests::{cold_fixture_with_source, isolated_child};
+
+    if isolated_child(
+        "codex_voice::realtime_tests::stopping_chet_detaches_it_without_stopping_a_formal_call",
+    ) {
+        return;
+    }
+    let (directory, home, _, _, _) = cold_fixture_with_source(include_str!(
+        "../../../cccc-daemon/src/ops/codex_voice_analyst/tests/native_acp_fixture.py"
+    ));
+    let fixture = Fixture::start_in(directory, home, chet()).await;
+    let (_client, daemon) = fixture.start_daemon().await;
+    let mut socket = fixture.connect(&fixture.owner).await.expect("owner");
+    next_event(&mut socket, "ready").await;
+    send(&mut socket, json!({"type":"media_ready"})).await;
+    next_event(&mut socket, "preferences_changed").await;
+    send(&mut socket, provider_action("first", Some("first-turn"))).await;
+    send(
+        &mut socket,
+        final_turn("first-turn", 5000, 7400, "Please check the fixture"),
+    )
+    .await;
+    let attached = next_event(&mut socket, "call_updated").await;
+    assert!(attached["call"]["analyst_generation"].is_string());
+    let accepted = next_event(&mut socket, "relay_outcome").await;
+    assert_eq!(accepted["recipients"][0]["state"], "accepted");
+
+    // Hold the second proposal before its final transcript, and prove the
+    // socket consumed it before the other page stops and restarts Chet.
+    send(
+        &mut socket,
+        provider_action("waiting", Some("waiting-turn")),
+    )
+    .await;
+    send(&mut socket, json!({"type":"heartbeat"})).await;
+    next_event(&mut socket, "heartbeat").await;
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("HTTP client");
+    let stopped: Value = client
+        .post(format!("http://{}/api/v1/chet/stop", fixture.address))
+        .bearer_auth(&fixture.owner)
+        .send()
+        .await
+        .expect("stop Chet")
+        .error_for_status()
+        .expect("successful Stop")
+        .json()
+        .await
+        .expect("stop response");
+    assert_eq!(stopped["result"]["manually_stopped"], true);
+    let updated = next_event(&mut socket, "call_updated").await;
+    assert_eq!(updated["call"]["generation"], fixture.generation);
+    assert_eq!(updated["call"]["connected"], true);
+    assert!(updated["call"]["analyst_generation"].is_null());
+    assert_eq!(updated["call"]["target"], attached["call"]["target"]);
+    assert_eq!(
+        updated["call"]["target_revision"],
+        attached["call"]["target_revision"]
+    );
+
+    client
+        .post(format!("http://{}/api/v1/chet/start", fixture.address))
+        .bearer_auth(&fixture.owner)
+        .send()
+        .await
+        .expect("restart Chet")
+        .error_for_status()
+        .expect("successful Start");
+    send(
+        &mut socket,
+        final_turn(
+            "waiting-turn",
+            10000,
+            12400,
+            "An earlier proposal awaiting its text",
+        ),
+    )
+    .await;
+    let stale = next_event(&mut socket, "relay_outcome").await;
+    assert_eq!(stale["reason"], "target_unavailable");
+    assert_eq!(stale["recipients"][0]["state"], "rejected");
+    assert_eq!(
+        stale["recipients"][0]["asked"],
+        "An earlier proposal awaiting its text"
+    );
+
+    client
+        .post(format!("http://{}/api/v1/chet/stop", fixture.address))
+        .bearer_auth(&fixture.owner)
+        .send()
+        .await
+        .expect("stop newer Chet")
+        .error_for_status()
+        .expect("successful Stop");
+
+    send(&mut socket, provider_action("second", Some("second-turn"))).await;
+    send(
+        &mut socket,
+        final_turn("second-turn", 15000, 17400, "Please check after Stop"),
+    )
+    .await;
+    let refused = next_event(&mut socket, "relay_outcome").await;
+    assert_eq!(refused["reason"], "chet_stopped");
+    assert_eq!(refused["recipients"][0]["reason"], "chet_stopped");
+    assert_eq!(refused["recipients"][0]["state"], "rejected");
+    send(&mut socket, json!({"type":"stop"})).await;
+    daemon.abort();
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn formal_chet_closes_accepted_work_in_history_log_and_output() {
     use super::acp_regression_tests::{cold_fixture_with_source, isolated_child};
     use cccc_core::chet_history::{Record, Store};

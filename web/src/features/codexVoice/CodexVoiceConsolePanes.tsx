@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { StopIcon, TerminalIcon } from "../../components/Icons";
+import { TerminalIcon } from "../../components/Icons";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
 import { RUNTIME_INFO } from "../../types";
+import { ChetLifecycleKey, ChetLifecycleNote } from "../chet/ChetLifecycleKey";
+import { chetLifecycleNoteKey, chetPause, type ChetLifecycle } from "../chet/chetLifecycle";
+import type { ChetConversation } from "../chet/useChetConversation";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import { VoiceAcpConsole } from "./VoiceAcpConsole";
 import { VoiceAnalystTerminal } from "./VoiceAnalystTerminal";
@@ -18,6 +21,7 @@ export function CodexVoiceAnalystSummaryBar({
   hasNewResult,
   onExpand,
   actions,
+  lifecycle = "running",
 }: {
   controller: CodexVoiceSessionController;
   analystPhase: string;
@@ -28,10 +32,14 @@ export function CodexVoiceAnalystSummaryBar({
   onExpand(): void;
   /** Controls for the Analyst's current work, before the expand action. */
   actions?: ReactNode;
+  /** A stop's line replaces readiness and phase: a stopped Chet is neither. */
+  lifecycle?: ChetLifecycle;
 }) {
   const { t } = useTranslation("modals");
   const runtime = controller.readiness?.analyst_runtime;
   const runtimeLabel = runtime ? RUNTIME_INFO[runtime]?.label || runtime : "";
+  const noteKey = chetLifecycleNoteKey(lifecycle);
+  const lifecycleNote = noteKey ? t(noteKey) : "";
   return (
     <div
       data-codex-voice-analyst-bar
@@ -46,7 +54,11 @@ export function CodexVoiceAnalystSummaryBar({
       {runtimeLabel ? (
         <span className="text-[var(--color-text-muted)]">· {runtimeLabel}</span>
       ) : null}
-      {notReady ? (
+      {lifecycleNote ? (
+        <ChetLifecycleNote lifecycle={lifecycle} className="min-w-0 truncate" title={lifecycleNote}>
+          · {lifecycleNote}
+        </ChetLifecycleNote>
+      ) : notReady ? (
         <span className="text-amber-700 dark:text-amber-300" data-status-tone="warning">
           · {t("codexVoiceAnalystNotReady")}
         </span>
@@ -100,6 +112,7 @@ export function CodexVoiceAnalystPane({
   terminalVisible,
   isDark,
   notReady = false,
+  chet,
 }: {
   controller: CodexVoiceSessionController;
   analystPhase: string;
@@ -107,9 +120,22 @@ export function CodexVoiceAnalystPane({
   terminalVisible: boolean;
   isDark?: boolean;
   notReady?: boolean;
+  /** Chet's start and stop; without it the pane offers neither. */
+  chet?: Pick<
+    ChetConversation,
+    "lifecycle" | "settledLifecycle" | "lifecycleAction" | "startChet" | "stopChet"
+  >;
 }) {
   const { t } = useTranslation("modals");
   const analyst = controller.analyst;
+  const lifecycle = chet?.lifecycle ?? "running";
+  // A Chet that is not running fills the pane, as a member's does, with its one Launch key; a
+  // stopped Chet's line goes there rather than in the header. The status and the session read
+  // the same host state at different times: while they disagree, the session shown keeps the
+  // pane until a later read drops it.
+  const idle =
+    chet && !analyst && (lifecycle === "not_started" || lifecycle === "stopped") ? chet : null;
+  const noteKey = idle ? "" : chetLifecycleNoteKey(lifecycle);
   const runtime = controller.readiness?.analyst_runtime;
   const runtimeLabel = runtime ? RUNTIME_INFO[runtime]?.label || runtime : "";
   const cancelLabel = t(
@@ -139,32 +165,35 @@ export function CodexVoiceAnalystPane({
               </span>
             ) : null}
           </div>
-          {notReady ? (
+          {noteKey ? (
+            <ChetLifecycleNote lifecycle={lifecycle} className="mt-1 block">
+              {t(noteKey)}
+            </ChetLifecycleNote>
+          ) : notReady ? (
             <p
               className="mt-1 text-xs text-amber-700 dark:text-amber-300"
               data-status-tone="warning"
             >
               {t("codexVoiceAnalystNotReady")}
             </p>
-          ) : analystPhase ? (
+          ) : analystPhase && !idle ? (
             <p className="mt-1 text-xs text-[var(--color-text-muted)]">{analystPhase}</p>
           ) : null}
         </div>
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+          {/* Words only: an icon would make it look like stopping Chet beside it. */}
           {controller.analystWorking ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="max-sm:min-h-11 max-sm:min-w-11"
-              aria-label={cancelLabel}
+              className="max-sm:min-h-11"
               data-lcd-key
               onClick={() => void controller.cancelInvestigation()}
             >
-              <StopIcon size={14} />
-              <span className="hidden sm:inline">{cancelLabel}</span>
+              {cancelLabel}
             </Button>
-          ) : analyst ? (
+          ) : analyst && !idle && !chetPause(lifecycle) ? (
             <Button
               type="button"
               variant="ghost"
@@ -181,6 +210,8 @@ export function CodexVoiceAnalystPane({
               {t("codexVoiceNewAnalyst")}
             </Button>
           ) : null}
+          {/* Launch is the pane's while it shows Chet not running; held states keep it here. */}
+          {chet ? <ChetLifecycleKey chet={chet} offerStart={!idle} offerStop /> : null}
         </div>
       </PaneHeader>
 
@@ -197,7 +228,22 @@ export function CodexVoiceAnalystPane({
       ) : null}
 
       <div className="min-h-0 flex-1">
-        {analyst?.structured ? (
+        {idle ? (
+          <PaneEmptyState
+            icon={<TerminalIcon size={22} />}
+            title={t(
+              lifecycle === "stopped"
+                ? "chet.lifecycle.stoppedTitle"
+                : "chet.lifecycle.notStartedTitle",
+            )}
+            hint={t(
+              lifecycle === "stopped"
+                ? "chet.lifecycle.stoppedHint"
+                : "chet.lifecycle.notStartedHint",
+            )}
+            action={<ChetLifecycleKey chet={idle} />}
+          />
+        ) : analyst?.structured ? (
           <VoiceAcpConsole
             key={analyst.generation}
             analyst={analyst}
@@ -235,11 +281,13 @@ function PaneEmptyState({
   icon,
   title,
   hint,
+  action,
   live = false,
 }: {
   icon: ReactNode;
   title: string;
   hint?: string;
+  action?: ReactNode;
   live?: boolean;
 }) {
   return (
@@ -254,6 +302,7 @@ function PaneEmptyState({
       {hint ? (
         <p className="mt-1.5 max-w-sm text-xs leading-5 text-[var(--color-text-muted)]">{hint}</p>
       ) : null}
+      {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
 }

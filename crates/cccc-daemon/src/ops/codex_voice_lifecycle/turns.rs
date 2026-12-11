@@ -55,7 +55,7 @@ impl AnalystLifecycle {
         }
         let origin = AnalystTurnOrigin::ChetText;
         let mut state = self.state.lock().await;
-        if state.invalidated {
+        if state.invalidated || state.retiring {
             bail!("OpenCode lifecycle is unavailable");
         }
         if !state.queue.is_empty() || !super::queue::can_admit_private(&state) {
@@ -128,7 +128,7 @@ impl AnalystLifecycle {
             bail!("Group input ID and text are required");
         }
         let state = self.state.lock().await;
-        if state.invalidated {
+        if state.invalidated || state.retiring {
             bail!("OpenCode lifecycle is unavailable");
         }
         self.enqueue_until(id, text, AnalystTurnOrigin::Group, state, Some(deadline))
@@ -146,7 +146,7 @@ impl AnalystLifecycle {
             bail!("Voice delegation id and text are required");
         }
         let mut state = self.state.lock().await;
-        if state.invalidated {
+        if state.invalidated || state.retiring {
             bail!("Voice Analyst lifecycle is no longer trustworthy");
         }
         let bound_opencode_input =
@@ -263,7 +263,7 @@ impl AnalystLifecycle {
     ) -> Result<VoiceDelegationAdmission> {
         // A start request can return busy after the lifecycle was invalidated.
         // Do not queue a new native delivery on an owner that cannot track it.
-        if state.invalidated {
+        if state.invalidated || state.retiring {
             bail!("Voice Analyst lifecycle ended before native input could be registered");
         }
         state.native_pending.push_back(PendingStart {

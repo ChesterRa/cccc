@@ -62,6 +62,7 @@ pub(super) struct Realtime {
 struct Proposal {
     id: String,
     turn_id: String,
+    chet_epoch: u64,
     context: VoiceHandoffContext,
     until: Instant,
 }
@@ -442,6 +443,9 @@ impl Realtime {
         self.proposals.push_back(Proposal {
             id: id.to_owned(),
             turn_id: turn_id.to_owned(),
+            // This proposal may wait for the user's final transcript before it
+            // reaches the submission FIFO. It belongs to the Chet it arrived for.
+            chet_epoch: conn.state.codex_voice.chet_epoch(),
             context,
             until: Instant::now() + WAIT_FOR_TURN,
         });
@@ -568,12 +572,20 @@ impl Realtime {
         let context = proposal.context;
         let session = Arc::clone(conn.session);
         let state = conn.state.clone();
+        let chet_epoch = proposal.chet_epoch;
         self.waiting_chet_submissions
             .push_back(Box::pin(async move {
                 let previous = session.info().analyst_generation;
                 let result = state
                     .codex_voice
-                    .submit_realtime_chet(&state.home, &session, revision, &request, &context)
+                    .submit_realtime_chet(
+                        &state.home,
+                        &session,
+                        revision,
+                        chet_epoch,
+                        &request,
+                        &context,
+                    )
                     .await;
                 ChetSubmission {
                     previous,
@@ -657,7 +669,7 @@ impl Realtime {
                         "invalid",
                         Some(request.text.len()),
                     );
-                } else {
+                } else if reason != "chet_stopped" {
                     tracing::warn!(
                         reason,
                         cause_count = error.chain().count(),

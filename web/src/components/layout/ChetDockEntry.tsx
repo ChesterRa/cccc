@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ChetHead } from "../../features/chet/ChetHead";
+import { chetDimTipKey, type ChetDim } from "../../features/chet/chetLifecycle";
 import { useChetAttention } from "../../features/chet/useChetAttention";
 import type { CodexVoiceSessionController } from "../../features/codexVoice/useCodexVoiceSessionController";
 import { useUnattendedStore } from "../../stores/useUnattendedStore";
@@ -18,6 +19,7 @@ export function ChetDockEntry({
   chetWorking = false,
   chetAttention = false,
   chetUnread = false,
+  chetDim = null,
   compact = false,
   onOpen,
 }: {
@@ -25,10 +27,12 @@ export function ChetDockEntry({
   chetWorking?: boolean;
   chetAttention?: boolean;
   chetUnread?: boolean;
+  /** Chet is not running: its head dims like a member's, the tooltip says why. */
+  chetDim?: ChetDim | null;
   compact?: boolean;
   onOpen: () => void;
 }) {
-  const { t } = useTranslation(["layout", "modals"]);
+  const { t } = useTranslation(["layout", "modals", "actors"]);
   const unattended = useUnattendedStore((state) => state.unattended?.enabled === true);
   const refreshUnattended = useUnattendedStore((state) => state.refresh);
   useEffect(() => {
@@ -51,7 +55,13 @@ export function ChetDockEntry({
     : working
       ? t("modals:chet.state.working")
       : "";
-  const status = [unattendedLabel, state || (unattendedLabel ? "" : t("modals:chet.subtitle"))]
+  // Not running is the head's to show (dimmed); its word goes only in the tooltip.
+  const dimLabel = chetDim ? t(chetDimTipKey(chetDim)) : "";
+  const status = [
+    dimLabel,
+    unattendedLabel,
+    state || (unattendedLabel || dimLabel ? "" : t("modals:chet.subtitle")),
+  ]
     .filter(Boolean)
     .join(" · ");
   const unreadLabel = chetUnread ? t("modals:chet.unread") : "";
@@ -62,7 +72,15 @@ export function ChetDockEntry({
       className="relative flex h-8 min-h-[32px] w-8 min-w-[32px] flex-none items-center justify-center rounded-xl bg-[var(--glass-tab-bg)] text-[var(--color-text-secondary)]"
       data-chet-mark
     >
-      {attention ? <AlertIcon size={17} /> : <ChetHead size={32} working={working} />}
+      {attention ? (
+        <AlertIcon size={17} />
+      ) : (
+        <ChetHead
+          size={32}
+          working={working}
+          className={chetDim ? "opacity-[0.45] grayscale" : undefined}
+        />
+      )}
       {chetUnread ? (
         <span
           aria-hidden="true"

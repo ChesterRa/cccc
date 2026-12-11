@@ -54,6 +54,7 @@ impl AnalystRuntime {
             chet_live: StdMutex::new(std::collections::HashMap::new()),
             chet_voice: StdMutex::new(std::collections::HashMap::new()),
             chet_writer: StdMutex::new(None),
+            chet_history_task: StdMutex::new(None),
             snapshot: StdMutex::new(AnalystSnapshot {
                 phase: phase.to_owned(),
                 last_result: String::new(),

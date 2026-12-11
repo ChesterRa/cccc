@@ -32,6 +32,8 @@ export function useVoiceCallLabels(controller: CodexVoiceSessionController) {
     targetLabel,
     openLabel,
     entryLabel: t("chat:voiceCall.entry"),
+    /** The sidebar key's own word; its tooltip and accessible name keep `entryLabel`. */
+    entryShortLabel: t("chat:voiceCall.entryShort"),
     stopLabel: t("chat:voiceCall.endCall"),
   };
 }

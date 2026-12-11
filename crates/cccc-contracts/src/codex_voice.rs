@@ -20,6 +20,9 @@ pub enum VoiceProvider {
 pub struct CodexVoiceSettings {
     #[serde(default, skip_serializing_if = "AgentRuntimeSettings::is_default")]
     pub analyst: AgentRuntimeSettings,
+    /// An explicit Stop suspends admission until the user starts Chet again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chet_manually_stopped: bool,
 }
 
 impl CodexVoiceSettings {
@@ -181,6 +184,7 @@ mod tests {
                 profile_owner: "owner-1".into(),
                 ..Default::default()
             },
+            chet_manually_stopped: true,
         };
         let encoded = serde_json::to_value(&settings).expect("encode");
         assert_eq!(

@@ -127,6 +127,7 @@ impl CodexVoiceSessions {
         if state.active.is_some() {
             bail!("Stop the active Codex Voice call before starting a new Analyst session");
         }
+        chet_lifecycle::require_chet_enabled(home)?;
         let previous = state
             .analyst
             .as_ref()
@@ -165,6 +166,10 @@ impl CodexVoiceSessions {
             let mut state = sessions.state.lock().await;
             if state.active.is_some() || state.analyst.is_some() {
                 return Err(restart::VoiceGateError::ResetRecoveryPending.into());
+            }
+            if let Err(error) = chet_lifecycle::require_chet_enabled(&home) {
+                sessions.cancel_prepared_restart();
+                return Err(error.into());
             }
             let replacement = Arc::new(persistence::launch_fresh_analyst(&home, String::new())
                 .await

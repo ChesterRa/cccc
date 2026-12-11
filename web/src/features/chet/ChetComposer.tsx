@@ -47,6 +47,7 @@ export function ChetComposer({
   onSend,
   onDismissProblem,
   onReviewRecovery,
+  sendBlocked = "",
 }: {
   draft: string;
   storageAvailable: boolean;
@@ -56,6 +57,8 @@ export function ChetComposer({
   onSend(): void;
   onDismissProblem(): void;
   onReviewRecovery(owners: ProcessRecoveryOwner[]): void;
+  /** Why nothing can be sent now (Chet is stopped); the draft stays editable. */
+  sendBlocked?: string;
 }) {
   const sendKey = useComposerSendKey();
   const { t } = useTranslation("modals");
@@ -99,7 +102,7 @@ export function ChetComposer({
       data-chet-composer
       onSubmit={(event) => {
         event.preventDefault();
-        onSend();
+        if (!sendBlocked) onSend();
       }}
     >
       <div className="mx-auto flex max-w-3xl flex-col gap-2">
@@ -124,12 +127,18 @@ export function ChetComposer({
               if (event.key !== "Enter") return;
               if (!isComposerSendKeystroke(sendKey, event)) return;
               event.preventDefault();
-              onSend();
+              if (!sendBlocked) onSend();
             }}
           />
           <div className="flex min-w-0 flex-wrap items-center gap-2" data-chet-composer-actions>
             <div className="ml-auto flex flex-none flex-wrap items-center justify-end gap-2">
-              <Button type="submit" size="sm" className="max-sm:min-h-11" disabled={!draft.trim()}>
+              <Button
+                type="submit"
+                size="sm"
+                className="max-sm:min-h-11"
+                disabled={!draft.trim() || Boolean(sendBlocked)}
+                title={sendBlocked || undefined}
+              >
                 <SendIcon size={15} aria-hidden="true" />
                 {t("chet.composer.send")}
               </Button>

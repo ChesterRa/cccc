@@ -133,6 +133,11 @@ export type ChetStatus = {
   start_problem: ChetStartProblem | null;
   /** The owner was busy, so only `preparing` is known; nothing else may be inferred. */
   owner_busy: boolean;
+  /**
+   * The user stopped Chet: nothing starts it again until they start it. With a `generation`
+   * the stop has not finished yet.
+   */
+  manually_stopped: boolean;
 };
 
 export type ChetSources = ReadonlyMap<string, ChetGroupSource>;
@@ -331,8 +336,7 @@ export async function fetchChetInput(
   };
 }
 
-export async function fetchChetStatus(signal?: AbortSignal): Promise<ApiResponse<ChetStatus>> {
-  const response = await apiJson<unknown>("/api/v1/chet/status", { signal });
+function chetStatus(response: ApiResponse<unknown>): ApiResponse<ChetStatus> {
   if (!response.ok) return response;
   const value = response.result;
   if (
@@ -342,6 +346,7 @@ export async function fetchChetStatus(signal?: AbortSignal): Promise<ApiResponse
     !isStringArray(value.queued) ||
     !isStringArray(value.working) ||
     typeof value.history_write_failed !== "boolean" ||
+    typeof value.manually_stopped !== "boolean" ||
     startProblem(value.start_problem) === undefined
   ) {
     return invalid("Chet status response is malformed");
@@ -356,8 +361,29 @@ export async function fetchChetStatus(signal?: AbortSignal): Promise<ApiResponse
       history_write_failed: value.history_write_failed,
       start_problem: startProblem(value.start_problem) ?? null,
       owner_busy: value.owner_busy === true,
+      manually_stopped: value.manually_stopped,
     },
   };
+}
+
+export async function fetchChetStatus(signal?: AbortSignal): Promise<ApiResponse<ChetStatus>> {
+  return chetStatus(await apiJson<unknown>("/api/v1/chet/status", { signal }));
+}
+
+/**
+ * Starts Chet's session and clears a stop; it sends Chet no work. Answers with the status the
+ * start left, or `chet_start_failed` with the reason that status also shows.
+ */
+export async function startChet(): Promise<ApiResponse<ChetStatus>> {
+  return chetStatus(await apiJson<unknown>("/api/v1/chet/start", { method: "POST" }));
+}
+
+/**
+ * Stops Chet and keeps it stopped until it is started again; its history stays. A stop that
+ * could not confirm the session ended answers `chet_stop_failed` and may be tried again.
+ */
+export async function stopChet(): Promise<ApiResponse<ChetStatus>> {
+  return chetStatus(await apiJson<unknown>("/api/v1/chet/stop", { method: "POST" }));
 }
 
 /**
@@ -381,8 +407,9 @@ export async function submitChetInput(
 
 /**
  * Codes the Web host returns before it registers anything: invalid input, authorization,
- * read-only Web and the Voice start gate. Every other failure, including other 400s such
- * as an unknown history write and a lost response, leaves the registration unknown.
+ * read-only Web, the Voice start gate and a stopped Chet (the host says so only for an input it
+ * knows it never registered). Every other failure, including other 400s such as an unknown
+ * history write and a lost response, leaves the registration unknown.
  */
 const REFUSED_BEFORE_REGISTRATION = new Set([
   "invalid_request",
@@ -394,6 +421,7 @@ const REFUSED_BEFORE_REGISTRATION = new Set([
   "read_only",
   "codex_voice_recovery_pending",
   "codex_voice_restarting",
+  "chet_stopped",
 ]);
 
 export function chetSubmissionRefused(code: string): boolean {

@@ -47,6 +47,9 @@ impl CodexVoiceSessions {
         // lock would let concurrent administrators restore or overwrite one another's settings.
         let mut state = self.state.lock().await;
         self.ensure_open()?;
+        if state.analyst.is_some() {
+            chet_lifecycle::require_chet_enabled(home)?;
+        }
         let previous_settings = cccc_core::codex_voice_settings::load(home)?;
         let previous_environment = cccc_core::codex_voice_settings::private_environment(home)?;
         if settings.uses_profile()

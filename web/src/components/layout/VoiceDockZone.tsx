@@ -38,7 +38,7 @@ export function VoiceDockZone({
   onOpenPanel: () => void;
 }) {
   const { t } = useTranslation("chat");
-  const { state, phaseLabel, stateLabel, targetLabel, openLabel, entryLabel, stopLabel } =
+  const { state, phaseLabel, stateLabel, targetLabel, openLabel, entryShortLabel, stopLabel } =
     useVoiceCallLabels(controller);
   const { name, group } = voiceTargetParts(controller.target);
   const engaged = controller.isEngaged;
@@ -110,7 +110,9 @@ export function VoiceDockZone({
         >
           {/* 18px as in the collapsed sidebar's key; a narrow row draws it at 24px. */}
           <VoiceCallMark state="idle" size={18} />
-          <span className={classNames("whitespace-nowrap", toolRowNarrow.hide)}>{entryLabel}</span>
+          <span className={classNames("whitespace-nowrap", toolRowNarrow.hide)}>
+            {entryShortLabel}
+          </span>
         </button>
       </div>
     );
