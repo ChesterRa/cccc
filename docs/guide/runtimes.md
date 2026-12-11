@@ -615,7 +615,7 @@ CCCC registers its MCP tools with a session-only extension and rejects a conflic
 
 The existing native TUI remains the default. Choose **ACP** in agent or Runtime Profile settings for a structured workspace without a terminal. See [runtime modes](#native-tui-or-official-acp) for how the execution surface is chosen. Saving a mode/model change applies on the next start. Use **Save & Restart** to apply it immediately. A running session keeps its actual mode until restarted. Updating a command or repeating the same Runtime without specifying a mode preserves its ACP selection.
 
-In TUI mode, an agent whose command already includes `--remote-control` can also name its Remote Control session with `--remote-control-name <name>`. Antigravity CLI 1.5.25 accepts this flag, although `agy --help` doesn't list it, and CCCC passes it through unchanged; `/remote-control` then shows the chosen name. Because the flag is undocumented, check it again after upgrading agy: agy 1.5.25 refuses to start on a flag it doesn't define.
+In a TUI agent command, you can pass `--remote-control-name <name>` alongside `--remote-control`. Antigravity CLI 1.5.28 accepts this flag, although `agy --help` doesn't list it, and CCCC passes it through unchanged. ACP mode rejects both flags. Check the flag again after upgrading agy: 1.5.28 refuses to start on a flag it doesn't define.
 
 ACP mode runs the Antigravity CLI you installed. Install `agy` on the computer that runs CCCC and put it on the `PATH` the agent uses. Setup checks that your terminal's `PATH` finds it, without starting it:
 
