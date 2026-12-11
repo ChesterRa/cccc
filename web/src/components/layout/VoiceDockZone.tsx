@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { CodexVoiceSessionController } from "../../features/codexVoice/useCodexVoiceSessionController";
 import { useVoiceCallLabels } from "../../features/codexVoice/useVoiceCallLabels";
 import { VoiceCallMark } from "../../features/codexVoice/voiceCallMark";
+import { VoiceMuteKey } from "../../features/codexVoice/VoiceMuteKey";
 import { voiceTargetParts, type VoiceCallState } from "../../features/codexVoice/voiceCallView";
 import { classNames } from "../../utils/classNames";
 import { framedTouchIconKey, framedTouchKeyGap } from "../ui/toolbarKey";
@@ -21,7 +22,8 @@ const CARD_BORDER: Record<VoiceCallState, string> = {
 
 /**
  * The realtime voice's half of the sidebar's tool row, the one desktop entry to the call. Idle,
- * it is a named key; in a call, a card with who the voice talks to, the Group and an end key.
+ * it is a named key; in a call, a card with who the voice talks to, the Group, the microphone
+ * key and an end key.
  * The key or the card opens the call panel; listening and speaking show in the mark, with the
  * words in the tooltip.
  */
@@ -80,6 +82,7 @@ export function VoiceDockZone({
         >
           <VoiceCallMark state={state} size={18} silent={controller.playbackBlocked} />
         </button>
+        {engaged ? <VoiceMuteKey controller={controller} big /> : null}
         {engaged ? endKey(true) : null}
         {live}
       </div>
@@ -123,9 +126,13 @@ export function VoiceDockZone({
         aria-label={openLabel}
         title={tooltip}
         data-voice-entry
-        className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]"
+        className="touch-shrink-key flex min-w-0 flex-1 items-center gap-1.5 self-stretch text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-primary)]"
       >
-        <VoiceCallMark state={state} silent={controller.playbackBlocked} />
+        {/* Beside the microphone key, a live call needs no mark: the green frame already says
+            so, and the space goes to the name. Other states keep theirs. */}
+        {controller.owned && (state === "listening" || state === "speaking") ? null : (
+          <VoiceCallMark state={state} silent={controller.playbackBlocked} />
+        )}
         {state === "failed" ? (
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-xs font-semibold text-[var(--color-text-primary)]">
@@ -146,6 +153,7 @@ export function VoiceDockZone({
           </span>
         )}
       </button>
+      {engaged ? <VoiceMuteKey controller={controller} /> : null}
       {engaged ? endKey(false) : null}
       {live}
     </div>

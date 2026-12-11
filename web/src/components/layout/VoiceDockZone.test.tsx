@@ -83,16 +83,65 @@ describe("VoiceDockZone", () => {
   });
 
   it("shows the listening and speaking states in the mark, moving only while speaking", () => {
-    const listening = markup(liveVoiceController());
+    const listening = markup(liveVoiceController(), "collapsed");
     expect(listening).toContain('data-voice-call-mark="listening"');
     expect(listening).not.toContain('data-status-motion="working"');
-    const speaking = markup(liveVoiceController({ phase: "speaking" }));
+    const speaking = markup(liveVoiceController({ phase: "speaking" }), "collapsed");
     expect(speaking).toContain('data-voice-call-mark="speaking"');
     expect(speaking).toContain('data-status-motion="working"');
     // Blocked playback means nothing is heard, so nothing moves.
-    expect(markup(liveVoiceController({ phase: "speaking", playbackBlocked: true }))).not.toContain(
-      'data-status-motion="working"',
+    expect(
+      markup(liveVoiceController({ phase: "speaking", playbackBlocked: true }), "collapsed"),
+    ).not.toContain('data-status-motion="working"');
+  });
+
+  it("gives the card's mark space to the name beside the microphone key, in a live call only", () => {
+    for (const phase of ["listening", "speaking"] as const) {
+      expect(markup(liveVoiceController({ phase }))).not.toContain("data-voice-call-mark");
+    }
+    // States that need a look keep their mark: the alert, or the switch's waveform.
+    const blocked = markup(liveVoiceController({ phase: "speaking", playbackBlocked: true }));
+    expect(blocked).toContain('data-voice-dock-zone="attention"');
+    expect(blocked).toContain("lucide-circle-alert");
+    const switching = markup(
+      liveVoiceController({
+        switching: { requestId: "r1", target: { kind: "chet", name: "Chet" } },
+      }),
     );
+    expect(switching).toContain('data-voice-call-mark="switching"');
+  });
+
+  it("puts this page's call microphone key beside its end key, amber when muted", async () => {
+    const controller = liveVoiceController();
+    await mount(controller);
+    const key = host!.querySelector<HTMLButtonElement>("[data-voice-mute]")!;
+    expect(key.dataset.voiceMute).toBe("live");
+    expect(key.getAttribute("aria-pressed")).toBe("false");
+    expect(key.getAttribute("aria-label")).toBe("modals:codexVoiceMute");
+    expect(key.nextElementSibling?.hasAttribute("data-voice-end-call")).toBe(true);
+    await act(async () => key.click());
+    expect(controller.toggleMicrophone).toHaveBeenCalledOnce();
+
+    const muted = markup(liveVoiceController({ microphoneMuted: true }));
+    expect(muted).toContain('data-voice-mute="muted"');
+    expect(muted).toContain('aria-pressed="true"');
+    expect(muted).toContain('aria-label="modals:codexVoiceUnmute"');
+    expect(muted).toContain("border-amber-600");
+    // The card's name and tooltip say the microphone is off, not that the call listens.
+    expect(muted).toContain("modals:codexVoiceMicrophoneMuted");
+    expect(markup(liveVoiceController(), "collapsed")).toContain('data-voice-mute="live"');
+    expect(markup(liveVoiceController({ phase: "stopping" }))).toMatch(
+      /data-voice-mute="live"[^>]*disabled=""|disabled=""[^>]*data-voice-mute="live"/,
+    );
+  });
+
+  it("leaves the microphone key to the page that holds the call", () => {
+    for (const variant of ["row", "collapsed"] as const) {
+      expect(markup(voiceController(), variant)).not.toContain("data-voice-mute");
+      expect(
+        markup(liveVoiceController({ owned: false, externalCall: true }), variant),
+      ).not.toContain("data-voice-mute");
+    }
   });
 
   it("asks for a look during a call when it has an error or its playback is blocked", () => {

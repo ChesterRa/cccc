@@ -989,11 +989,21 @@ impl Store {
     /// Read new facts after a previously returned byte boundary. The cursor
     /// advances only through records actually returned to the caller.
     pub fn after(&self, after: u64, limit: usize) -> Result<ForwardPage, Error> {
+        self.after_at_least(after, 0, limit)
+    }
+
+    /// Validate the stored cursor even when a call starts at a later boundary.
+    pub(crate) fn after_at_least(
+        &self,
+        after: u64,
+        minimum: u64,
+        limit: usize,
+    ) -> Result<ForwardPage, Error> {
         if !(1..=100).contains(&limit) {
             return Err(Error::Invalid("page limit must be 1..=100"));
         }
         let Some((_lock, mut file)) = self.reader()? else {
-            return if after == 0 {
+            return if after == 0 && minimum == 0 {
                 Ok(ForwardPage {
                     records: vec![],
                     next: 0,
@@ -1005,18 +1015,12 @@ impl Store {
         };
         let floor = HEADER.len() as u64;
         let length = complete_end(&mut file)?;
-        let start = if after == 0 { floor } else { after };
-        if start < floor || start > length {
-            return Err(Error::Invalid("invalid history cursor"));
+        let mut start = if after == 0 { floor } else { after };
+        seek_after_boundary(&mut file, start, floor, length)?;
+        if minimum > start {
+            seek_after_boundary(&mut file, minimum, floor, length)?;
+            start = minimum;
         }
-        file.seek(SeekFrom::Start(start - 1))
-            .map_err(Error::Rejected)?;
-        let mut boundary = [0];
-        file.read_exact(&mut boundary).map_err(Error::Rejected)?;
-        if boundary[0] != b'\n' {
-            return Err(Error::Invalid("history cursor is not a record boundary"));
-        }
-        file.seek(SeekFrom::Start(start)).map_err(Error::Rejected)?;
         let mut reader = BufReader::new(file.take(length - start));
         let mut records = Vec::new();
         let mut next = start;
@@ -1372,6 +1376,20 @@ fn marker(lock: &mut File) -> Result<bool, Error> {
         }
         _ => Err(Error::Corrupt),
     }
+}
+
+fn seek_after_boundary(file: &mut File, start: u64, floor: u64, length: u64) -> Result<(), Error> {
+    if start < floor || start > length {
+        return Err(Error::Invalid("invalid history cursor"));
+    }
+    file.seek(SeekFrom::Start(start - 1))
+        .map_err(Error::Rejected)?;
+    let mut boundary = [0];
+    file.read_exact(&mut boundary).map_err(Error::Rejected)?;
+    if boundary[0] != b'\n' {
+        return Err(Error::Invalid("history cursor is not a record boundary"));
+    }
+    Ok(())
 }
 
 /// Byte boundary of the last complete record. A reader holds a shared lock,

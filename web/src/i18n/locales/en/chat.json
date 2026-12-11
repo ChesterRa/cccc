@@ -1267,6 +1267,7 @@
   "voiceSecretaryPromptRefineFailed": "Failed to send prompt refinement to Voice Secretary.",
   "voiceSecretaryRecordingInOtherGroup": "Recording in {{group}}",
   "voiceSecretaryRecordingLeaseFailed": "Could not start Voice Secretary recording.",
+  "voiceSecretaryRealtimeCallActive": "A realtime voice call is using the microphone. End the call to start dictation.",
   "voiceSecretaryRecordingLeaseLost": "Voice Secretary recording ownership was lost. Recording has been stopped; start it again when the microphone is available.",
   "voiceSecretaryRecordingSettingsLockedOtherGroup": "Stop the recording in {{group}} before changing Voice Secretary settings.",
   "voiceSecretaryReplyBubbleTitle": "Voice Secretary reply",

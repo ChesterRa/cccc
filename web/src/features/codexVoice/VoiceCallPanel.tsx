@@ -2,14 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { CodexVoiceCallLog } from "../../components/layout/CodexVoiceCallLog";
 import { CodexVoiceMessageSources } from "./CodexVoiceMessageSources";
-import {
-  CloseIcon,
-  MicrophoneIcon,
-  MicrophoneOffIcon,
-  StopIcon,
-  VoiceWaveformIcon,
-  VolumeIcon,
-} from "../../components/Icons";
+import { CloseIcon, StopIcon, VoiceWaveformIcon, VolumeIcon } from "../../components/Icons";
 import { ProcessRecoveryDialog } from "../../components/modals/ProcessRecoveryDialog";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
@@ -26,6 +19,7 @@ import {
 import { SpeakingVoiceSelect } from "./SpeakingVoiceSelect";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import { voiceCallState } from "./voiceCallView";
+import { VoiceMuteKey } from "./VoiceMuteKey";
 import { VoiceProviderSelect } from "./VoiceProviderSelect";
 import { VoiceTargetList } from "./VoiceTargetPicker";
 import { voiceTargetLabel } from "./voiceTargetText";
@@ -250,36 +244,17 @@ function PanelBody({
               </span>
               <span
                 className={
-                  state === "listening" || state === "speaking"
-                    ? "text-xs text-emerald-700 dark:text-emerald-400"
-                    : "text-xs text-[var(--color-text-muted)]"
+                  state === "listening" && controller.microphoneMuted
+                    ? "text-xs text-amber-800 dark:text-amber-300"
+                    : state === "listening" || state === "speaking"
+                      ? "text-xs text-emerald-700 dark:text-emerald-400"
+                      : "text-xs text-[var(--color-text-muted)]"
                 }
               >
                 {state === "elsewhere" ? t("modals:codexVoiceActiveElsewhere") : phaseLabel}
               </span>
             </span>
-            {ownedCall ? (
-              <IconButton
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-lcd-key
-                onClick={controller.toggleMicrophone}
-                disabled={controller.isStarting || controller.phase === "stopping"}
-                label={
-                  controller.microphoneMuted
-                    ? t("modals:codexVoiceUnmute")
-                    : t("modals:codexVoiceMute")
-                }
-                aria-pressed={controller.microphoneMuted}
-              >
-                {controller.microphoneMuted ? (
-                  <MicrophoneOffIcon size={16} />
-                ) : (
-                  <MicrophoneIcon size={16} />
-                )}
-              </IconButton>
-            ) : null}
+            <VoiceMuteKey controller={controller} />
             <Button
               type="button"
               variant="secondary"

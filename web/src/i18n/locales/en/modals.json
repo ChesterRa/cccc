@@ -46,8 +46,9 @@
     "suppressed_viewed": "Skipped: already viewed in chat",
     "suppressed_policy": "Skipped by notification settings",
     "suppressed_source_unavailable": "Skipped: source no longer available",
+    "suppressed_before_call": "Skipped: arrived before this call",
     "deliveryHint": "Sent to Voice does not confirm that it was spoken or heard.",
-    "paused": "Call announcements are paused. Original messages remain in their Groups. Starting a new call retries listening.",
+    "paused": "Call announcements are paused. Original messages remain in their Groups. A new call announces only messages that arrive after it starts.",
     "wait_backpressure": "Waiting for the voice connection to catch up",
     "viewedHelp": "When is a message considered viewed?",
     "noGroups": "No Groups available.",
@@ -730,6 +731,7 @@
   "codexVoiceTerminalLifecycleHint": "Chet stays available between calls.",
   "codexVoiceMute": "Mute microphone",
   "codexVoiceUnmute": "Unmute microphone",
+  "codexVoiceMicrophoneMuted": "Microphone muted",
   "codexVoiceStarting": "Starting…",
   "codexVoiceErrors": {
     "unknown": "Voice encountered an unexpected error. Check the activity or try again.",

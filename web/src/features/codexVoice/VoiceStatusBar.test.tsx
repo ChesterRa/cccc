@@ -16,7 +16,7 @@ vi.mock("react-i18next", () => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 describe("phone voice entries", () => {
-  it("names who the call is with and the Group, with End call as the bar's only key", async () => {
+  it("names who the call is with and the Group, with the microphone and End call keys", async () => {
     const controller = liveVoiceController();
     const host = document.createElement("div");
     document.body.append(host);
@@ -26,12 +26,23 @@ describe("phone voice entries", () => {
     expect(bar.textContent).toContain("Review");
     expect(bar.textContent).toContain("· Night shift");
     const keys = bar.querySelectorAll("button");
-    expect(keys).toHaveLength(1);
-    expect(keys[0].getAttribute("aria-label")).toBe("chat:voiceCall.endCall");
+    expect(keys).toHaveLength(2);
+    expect(keys[0].getAttribute("aria-label")).toBe("modals:codexVoiceMute");
+    expect(keys[1].getAttribute("aria-label")).toBe("chat:voiceCall.endCall");
     await act(async () => keys[0].click());
+    expect(controller.toggleMicrophone).toHaveBeenCalledOnce();
+    await act(async () => keys[1].click());
     expect(controller.disconnect).toHaveBeenCalledOnce();
     await act(async () => root.unmount());
     host.remove();
+  });
+
+  it("ends another page's call from the bar without its microphone key", () => {
+    const html = renderToStaticMarkup(
+      <VoiceStatusBar controller={liveVoiceController({ owned: false, externalCall: true })} />,
+    );
+    expect(html).not.toContain("data-voice-mute");
+    expect(html).toContain('aria-label="chat:voiceCall.endCall"');
   });
 
   it("opens the call panel from the menu key in any state, green during a call", () => {

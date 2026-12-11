@@ -46,8 +46,9 @@
     "suppressed_viewed": "スキップ：チャットで閲覧済み",
     "suppressed_policy": "通知設定によりスキップ",
     "suppressed_source_unavailable": "スキップ：参照元を利用できません",
+    "suppressed_before_call": "スキップ：通話開始前に到着",
     "deliveryHint": "送信済みでも、読み上げや聞き取りの完了を示すものではありません。",
-    "paused": "通話の読み上げは一時停止中です。元のメッセージは各グループに残っています。通話を再開すると通知を再試行します。",
+    "paused": "通話の読み上げは一時停止中です。元のメッセージは各グループに残っています。新しい通話では、開始後に届いたメッセージだけを読み上げます。",
     "wait_backpressure": "音声接続が送信を再開するのを待っています",
     "viewedHelp": "メッセージが閲覧済みになる条件",
     "noGroups": "利用できるグループはありません。",
@@ -730,6 +731,7 @@
   "codexVoiceTerminalLifecycleHint": "Chet は通話をまたいで利用できます。",
   "codexVoiceMute": "マイクをミュート",
   "codexVoiceUnmute": "マイクのミュートを解除",
+  "codexVoiceMicrophoneMuted": "マイクはミュート中",
   "codexVoiceStarting": "起動中…",
   "codexVoiceErrors": {
     "unknown": "Voice で予期しないエラーが発生しました。作業状況を確認するか、再試行してください。",

@@ -330,7 +330,6 @@ pub(super) async fn serve(
             _ = control_tick.tick() => {
                 if !principal.current_admin(&state.home).unwrap_or(false) { end_reason = "authorization_lost"; break; }
                 if !session.info().connected { end_reason = "call_stopped"; break; }
-                let formal = realtime.is_some();
                 if let Some(realtime) = realtime.as_mut() {
                     let mut conn = Connection { socket: &mut socket, state: &state, session: &session, relay: &mut relay, principal: &principal };
                     if let Err(reason) = realtime.poll(&mut conn).await {
@@ -353,7 +352,8 @@ pub(super) async fn serve(
                 } else {
                     continue;
                 }
-                match send_notification_results(&mut socket, &state.home, &generation, formal).await {
+                let report_window = realtime.as_ref().and_then(super::realtime::Realtime::report_window);
+                match send_notification_results(&mut socket, &state.home, &session, report_window).await {
                     Ok(()) => output_failed = false,
                     Err(error) if !output_failed => {
                         output_failed = true;
@@ -820,15 +820,30 @@ async fn send_delegation_receipt(
 async fn send_notification_results(
     socket: &mut WebSocket,
     home: &cccc_core::HomeLayout,
-    generation: &str,
-    formal: bool,
+    session: &crate::codex_voice::ActiveSession,
+    report_window: Option<Arc<cccc_core::voice_notifications::DirectReportWindow>>,
 ) -> anyhow::Result<()> {
     use cccc_core::voice_notifications as store;
+    let generation = session.call().generation();
+    let formal = report_window.is_some();
     for result in store::snapshot(home)?.results {
-        if result.output_call.is_some() || formal != result.direct_source.is_some() {
+        if result.output_call.is_some()
+            || result.output_submitted
+            || result.output_suppressed
+            || formal != result.direct_source.is_some()
+        {
             continue;
         }
-        let Some(result) = store::reserve_output(home, &result.id, generation)? else {
+        let reserved = if let Some(window) = report_window.clone() {
+            super::realtime::with_report_lease(home, session.call(), move |home, generation| {
+                store::reserve_direct_output(home, &window, &result.id, generation)
+            })
+            .await
+            .map_err(anyhow::Error::msg)??
+        } else {
+            store::reserve_output(home, &result.id, generation)?
+        };
+        let Some(result) = reserved else {
             continue;
         };
         let text = if formal {

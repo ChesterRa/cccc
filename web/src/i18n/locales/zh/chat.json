@@ -1267,6 +1267,7 @@
   "voiceSecretaryPromptRefineFailed": "发送提示词润色请求失败。",
   "voiceSecretaryRecordingInOtherGroup": "正在 {{group}} 中录音",
   "voiceSecretaryRecordingLeaseFailed": "无法开始语音秘书录音。",
+  "voiceSecretaryRealtimeCallActive": "实时语音通话正在使用麦克风。结束通话后再开始听写。",
   "voiceSecretaryRecordingLeaseLost": "录音占用已失效，录音已停止；麦克风可用后请重新开始。",
   "voiceSecretaryRecordingSettingsLockedOtherGroup": "请先停止 {{group}} 中的录音，再修改语音秘书设置。",
   "voiceSecretaryReplyBubbleTitle": "语音秘书回复",

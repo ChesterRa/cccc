@@ -20,7 +20,7 @@ export type VoiceNotification = {
   processed: boolean;
   attempted: boolean;
   output_status: "processing" | "ready" | "unconfirmed" | "submitted" | "suppressed";
-  suppression_reason: "viewed" | "policy" | "source_unavailable" | null;
+  suppression_reason: "viewed" | "policy" | "source_unavailable" | "before_call" | null;
 };
 export type VoiceNotificationSnapshot = {
   messages: VoiceNotification[];

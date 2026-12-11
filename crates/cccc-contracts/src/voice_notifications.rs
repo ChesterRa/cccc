@@ -138,6 +138,7 @@ pub enum VoiceSuppressionReason {
     Viewed,
     Policy,
     SourceUnavailable,
+    BeforeCall,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

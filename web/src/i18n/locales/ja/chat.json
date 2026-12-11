@@ -1267,6 +1267,7 @@
   "voiceSecretaryPromptRefineFailed": "プロンプトの推敲依頼を送信できませんでした。",
   "voiceSecretaryRecordingInOtherGroup": "{{group}} で録音中",
   "voiceSecretaryRecordingLeaseFailed": "音声秘書の録音を開始できませんでした。",
+  "voiceSecretaryRealtimeCallActive": "リアルタイム音声通話がマイクを使用中です。通話を終了してから音声入力を始めてください。",
   "voiceSecretaryRecordingLeaseLost": "録音の占有が失われたため、録音を停止しました。マイクが使えるようになったら再度開始してください。",
   "voiceSecretaryRecordingSettingsLockedOtherGroup": "音声秘書の設定を変更する前に、{{group}} の録音を停止してください。",
   "voiceSecretaryReplyBubbleTitle": "音声秘書の返信",

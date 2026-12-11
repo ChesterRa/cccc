@@ -2,10 +2,12 @@ import { StopIcon } from "../../components/Icons";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import { useVoiceCallLabels } from "./useVoiceCallLabels";
 import { VoiceCallMark } from "./voiceCallMark";
+import { VoiceMuteKey } from "./VoiceMuteKey";
 import { voiceTargetParts } from "./voiceCallView";
 
 /**
- * The phone's call bar under the header: who the call is with and the Group, and an end key.
+ * The phone's call bar under the header: who the call is with and the Group, the microphone key
+ * and an end key.
  * The bar itself does nothing; the voice key beside the menu opens the call panel.
  */
 export function VoiceStatusBar({ controller }: { controller: CodexVoiceSessionController }) {
@@ -24,6 +26,7 @@ export function VoiceStatusBar({ controller }: { controller: CodexVoiceSessionCo
       <span className="min-w-0 flex-1 truncate text-sm text-[var(--color-text-muted)]">
         {group ? `· ${group}` : ""}
       </span>
+      <VoiceMuteKey controller={controller} big />
       <button
         type="button"
         onClick={() => void controller.disconnect()}

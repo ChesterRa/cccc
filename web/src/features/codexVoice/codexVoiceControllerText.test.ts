@@ -87,6 +87,38 @@ describe("Voice readiness diagnostics", () => {
     ).toBe(true);
   });
 
+  it("says the microphone is off instead of listening, and keeps the voice's own phases", () => {
+    const label = (phase: "listening" | "speaking" | "connecting", microphoneMuted: boolean) =>
+      codexVoiceCallStatus({
+        externalCall: false,
+        checking: false,
+        isEngaged: true,
+        readiness: ready,
+        phase,
+        error: "",
+        refreshError: "",
+        microphoneMuted,
+      }).labelKey;
+    expect(label("listening", true)).toBe("codexVoiceMicrophoneMuted");
+    expect(label("listening", false)).toBe("codexVoicePhase.listening");
+    expect(label("speaking", true)).toBe("codexVoicePhase.speaking");
+    expect(label("connecting", true)).toBe("codexVoicePhase.connecting");
+    // A call held by another page names that first; its microphone is not this page's.
+    expect(
+      codexVoiceCallStatus({
+        externalCall: true,
+        checking: false,
+        isEngaged: true,
+        readiness: ready,
+        phase: "listening",
+        error: "",
+        refreshError: "",
+        microphoneMuted: true,
+      }).labelKey,
+    ).toBe("codexVoiceActiveElsewhere");
+    for (const locale of [en, zh, ja]) expect(locale.codexVoiceMicrophoneMuted).toBeTruthy();
+  });
+
   it.each([en, zh, ja])(
     "names a provider the host cannot use instead of asking for a login it would not accept",
     (locale) => {

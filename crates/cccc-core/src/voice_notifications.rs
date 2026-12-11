@@ -71,6 +71,13 @@ pub struct NotificationSnapshot {
     pub results: Vec<VoiceNotificationResult>,
 }
 
+/// Arrival boundaries for one formal call and the results allocated before it.
+pub struct DirectReportWindow {
+    group_heads: BTreeMap<String, String>,
+    chet_head: Option<u64>,
+    first_sequence: u64,
+}
+
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
@@ -434,18 +441,6 @@ fn chet_head(home: &HomeLayout) -> io::Result<u64> {
         .map_err(io::Error::other)
 }
 
-/// A newly connected formal call begins observing existing Chet installations
-/// at the current history boundary. An established enabled cursor survives calls.
-pub fn initialize_chet_cursor(home: &HomeLayout) -> io::Result<()> {
-    update_if_changed(home, |state| {
-        if !state.preferences.chet_enabled || state.chet_cursor.is_some() {
-            return Ok(((), false));
-        }
-        state.chet_cursor = Some(chet_head(home)?);
-        Ok(((), true))
-    })
-}
-
 pub fn origin_for_launch(
     home: &HomeLayout,
     runtime: cccc_contracts::ActorRuntime,
@@ -707,12 +702,18 @@ fn is_direct_chet_input(record: &chet_history::Record) -> bool {
     }
 }
 
-fn scan_chet_reports(history: &chet_history::Store, state: &mut State) -> io::Result<bool> {
-    let Some(cursor) = state.chet_cursor.filter(|_| state.preferences.chet_enabled) else {
+fn scan_chet_reports(
+    history: &chet_history::Store,
+    state: &mut State,
+    call_head: Option<u64>,
+) -> io::Result<bool> {
+    let Some(previous) = state.chet_cursor.filter(|_| state.preferences.chet_enabled) else {
         return Ok(false);
     };
+    let minimum = call_head.unwrap_or_default();
+    let cursor = previous.max(minimum);
     let page = history
-        .after(cursor, CHET_PAGE_SIZE)
+        .after_at_least(previous, minimum, CHET_PAGE_SIZE)
         .map_err(io::Error::other)?;
     for record in page.records {
         let chet_history::Record::Result {
@@ -760,24 +761,81 @@ fn scan_chet_reports(history: &chet_history::Store, state: &mut State) -> io::Re
         );
     }
     state.chet_cursor = Some(page.next);
-    Ok(page.next != cursor)
+    Ok(page.next != previous)
 }
 
 /// Explicit consumption operation, never invoked by a GET or while Voice is off.
 pub fn scan(home: &HomeLayout) -> io::Result<()> {
     let store = GroupStore::new(home.clone())?;
-    update(home, |state| scan_groups(&store, state, false).map(|_| ()))
+    update(home, |state| scan_groups(&store, state, None).map(|_| ()))
+}
+
+/// Capture the formal call's source positions at media readiness. The caller
+/// holds the recording lease while opening a window, scanning and reserving.
+pub fn begin_direct_reports(home: &HomeLayout) -> io::Result<DirectReportWindow> {
+    let store = GroupStore::new(home.clone())?;
+    update_if_changed(home, |state| {
+        let mut group_heads = BTreeMap::new();
+        for group_id in state.groups.keys() {
+            match tail_id(&store, group_id) {
+                Ok(head) => {
+                    group_heads.insert(group_id.clone(), head);
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let chet_head = state
+            .preferences
+            .chet_enabled
+            .then(|| chet_head(home))
+            .transpose()?;
+        let first_sequence = state.next_sequence;
+        let mut changed = false;
+        if let Some(head) = chet_head
+            && state.chet_cursor.is_none()
+        {
+            state.chet_cursor = Some(head);
+            changed = true;
+        }
+        let unsent = state
+            .results
+            .values()
+            .filter(|result| {
+                result.direct_source.is_some() && result_status(result) == VoiceOutputStatus::Ready
+            })
+            .map(|result| result.id.clone())
+            .collect::<Vec<_>>();
+        changed |= !unsent.is_empty();
+        for id in unsent {
+            suppress_output(state, &id, VoiceSuppressionReason::BeforeCall);
+        }
+        Ok((
+            DirectReportWindow {
+                group_heads,
+                chet_head,
+                first_sequence,
+            },
+            changed,
+        ))
+    })
 }
 
 /// Collect the sources of a formal call after media readiness. A Group
 /// cursor advances in the same write that makes its direct output ready.
-pub fn collect_direct_reports(home: &HomeLayout) -> io::Result<()> {
+pub fn collect_direct_reports(
+    home: &HomeLayout,
+    window: &DirectReportWindow,
+) -> io::Result<Option<u64>> {
     let store = GroupStore::new(home.clone())?;
     let history = chet_history::Store::new(home.root());
     update_if_changed(home, |state| {
-        let group_changed = scan_groups(&store, state, true)?;
-        let chet_changed = scan_chet_reports(&history, state)?;
-        Ok(((), group_changed || chet_changed))
+        let revision = state.preferences.revision;
+        let group_changed = scan_groups(&store, state, Some(&window.group_heads))?;
+        let chet_changed = scan_chet_reports(&history, state, window.chet_head)?;
+        let new_revision =
+            (state.preferences.revision != revision).then_some(state.preferences.revision);
+        Ok((new_revision, group_changed || chet_changed))
     })
 }
 
@@ -804,7 +862,12 @@ fn group_report_id(source: &VoiceMessageRef) -> String {
     format!("group-message:{}", source.key())
 }
 
-fn scan_groups(store: &GroupStore, state: &mut State, direct: bool) -> io::Result<bool> {
+fn scan_groups(
+    store: &GroupStore,
+    state: &mut State,
+    call_heads: Option<&BTreeMap<String, String>>,
+) -> io::Result<bool> {
+    let direct = call_heads.is_some();
     let mut changed = false;
     let group_ids = state.groups.keys().cloned().collect::<Vec<_>>();
     for group_id in group_ids {
@@ -844,14 +907,51 @@ fn scan_groups(store: &GroupStore, state: &mut State, direct: bool) -> io::Resul
         };
         let mut progress = state.groups.get(&group_id).cloned().expect("known group");
         let path = store.ledger_path(&group_id)?;
+        let call_head = call_heads
+            .and_then(|heads| heads.get(&group_id))
+            .filter(|head| !head.is_empty());
+        let mut skipped = false;
         let page = ledger::inspect(&path, |events, positions| {
-            let start = if progress.cursor.is_empty() {
+            let mut start = if progress.cursor.is_empty() {
                 0
             } else {
                 positions.get(&progress.cursor).copied().ok_or_else(|| {
                     invalid("Voice ledger cursor is missing; refusing to skip unknown history")
                 })? + 1
             };
+            if let Some(head) = call_head {
+                let end = positions.get(head).copied().ok_or_else(|| {
+                    invalid(
+                        "Voice call ledger boundary is missing; refusing to scan unknown history",
+                    )
+                })? + 1;
+                if start < end {
+                    let before_call = |id: &str| {
+                        positions
+                            .get(id)
+                            .is_some_and(|index| (start..end).contains(index))
+                    };
+                    // Consume the old prefix as invisible, without inspecting its message bodies.
+                    state.viewed.retain(|source| {
+                        source.group_id != group_id
+                            || !before_call(&source.event_id)
+                            || state.notifications.contains_key(&source.key())
+                    });
+                    if progress
+                        .to_user_boundary
+                        .as_deref()
+                        .is_some_and(before_call)
+                    {
+                        progress.to_user_boundary = None;
+                    }
+                    if progress.other_boundary.as_deref().is_some_and(before_call) {
+                        progress.other_boundary = None;
+                    }
+                    progress.cursor.clone_from(head);
+                    start = end;
+                    skipped = true;
+                }
+            }
             Ok::<_, io::Error>(
                 events
                     .iter()
@@ -861,7 +961,7 @@ fn scan_groups(store: &GroupStore, state: &mut State, direct: bool) -> io::Resul
                     .collect::<Vec<_>>(),
             )
         })??;
-        if page.is_empty() {
+        if page.is_empty() && !skipped {
             continue;
         }
         changed = true;
@@ -1303,15 +1403,43 @@ pub fn reserve_output(
     result_id: &str,
     call_generation: &str,
 ) -> io::Result<Option<VoiceNotificationResult>> {
-    update(home, |state| {
-        let Some(result) = state.results.get_mut(result_id) else {
-            return Ok(None);
+    reserve_output_in_window(home, result_id, call_generation, None)
+}
+
+pub fn reserve_direct_output(
+    home: &HomeLayout,
+    window: &DirectReportWindow,
+    result_id: &str,
+    call_generation: &str,
+) -> io::Result<Option<VoiceNotificationResult>> {
+    reserve_output_in_window(
+        home,
+        result_id,
+        call_generation,
+        Some(window.first_sequence),
+    )
+}
+
+fn reserve_output_in_window(
+    home: &HomeLayout,
+    result_id: &str,
+    call_generation: &str,
+    first_sequence: Option<u64>,
+) -> io::Result<Option<VoiceNotificationResult>> {
+    update_if_changed(home, |state| {
+        let Some(result) = state.results.get_mut(result_id).filter(|result| {
+            result.direct_source.is_some() == first_sequence.is_some()
+                && result_status(result) == VoiceOutputStatus::Ready
+        }) else {
+            return Ok((None, false));
         };
-        if result.output_call.is_some() || result.output_submitted || result.output_suppressed {
-            return Ok(None);
+        // A receipt proving a reservation unsent may arrive after this window opens.
+        if first_sequence.is_some_and(|first| result.sequence < first) {
+            suppress_output(state, result_id, VoiceSuppressionReason::BeforeCall);
+            return Ok((None, true));
         }
         result.output_call = Some(call_generation.into());
-        Ok(Some(result.clone()))
+        Ok((Some(result.clone()), true))
     })
 }
 

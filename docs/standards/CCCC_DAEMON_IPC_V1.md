@@ -5529,11 +5529,17 @@ Existing trusted-local identity is unchanged.
   current ledger or Chet history boundary. Expression defaults apply to the
   next call and MUST NOT restart the Analyst.
 - The formal call holder sends `media_ready` after opening the provider data
-  channel. The host enables the connected source, and enables the new one
+  channel. On the first accepted readiness frame the host captures the current
+  ledger positions of tracked Groups and the Chet history boundary if enabled.
+  Formal automatic reports MUST come from after those positions. A reply or Chet
+  result that arrives during the call can qualify even if its request is older.
+  The underlying messages and history remain available to read.
+  The host enables the connected source, and enables the new one
   when a verified switch enters another Group or returns to Chet. A disabled
   Group becomes `to_user`; a wider setting is preserved. Same-Group member
   switches, one-time submissions, refused switches and disconnect do not
-  change preferences. The preference update and its source boundary share
+  change preferences. A target switch does not change the call boundary.
+  The preference update and its source boundary share
   the existing write lock. Actual changes publish
   `{type:"preferences_changed",revision}` for Web to read back.
 - Formal notifications, including replies to work from the current call,
@@ -5563,7 +5569,9 @@ Existing trusted-local identity is unchanged.
 A notification consumer failure MUST retain durable references and publish
 `{type:"notification_status", paused:true}` to the connected call owner over the existing Voice
 control WebSocket. This state is independent of Analyst availability and audio state. The consumer
-stops for that call; a new call starts a fresh consumer. It MUST NOT silently reset corrupt state.
+stops for that call. A new formal call starts observing after its own boundary. The consumer MUST
+NOT silently reset corrupt state. Formal boundary capture, scans and output reservations MUST
+verify the active recording lease for the same call before writing.
 
 Before submitting source-bearing output on the browser data channel, the host MUST recheck
 current policy and exact viewed references. `/api/v1/codex_voice/calls/{generation}/notification-output`
@@ -5583,6 +5591,10 @@ teardown. Reports MUST precede the stop frame and fit both the 1,024-ID observat
 128 KiB WebSocket frame limit; the browser batches at most 64 managed result IDs per report.
 An ID already submitted to the provider MUST NOT be included merely because its receipt is missing. Disconnection,
 missing receipts, or timeout alone MUST NOT release a reserved result for automatic replay.
+An older formal report that is still ready or becomes ready after a positive unsent observation
+MUST be marked suppressed with `suppression_reason: "before_call"` before a later formal call
+could reserve it. Submitted or uncertain reports keep their status. Embedded assistant results
+continue to follow the embedded delivery flow.
 The Codex subscription's private Realtime context-append protocol limits each append to 500 tokens. The browser MUST
 apply a conservative 500-UTF-8-byte text budget at the final data-channel boundary, after local
 coalescing and notification preflight have produced the actual text. Session and delegation context
@@ -5640,7 +5652,10 @@ code-mode calls use this same boundary. Failed appends may leave an inert source
 an existing canonical ledger event can activate it.
 
 An active call consumes ledger increments in bounded pages and atomically registers candidate
-references before advancing cursors. Lost broadcasts MUST be recoverable from these cursors.
+references before advancing cursors. A formal scan advances across the part of a source before
+the call boundary without scheduling those messages. It clears any crossed enable boundaries
+and retires viewed references for that prefix when they have no candidate. Request associations
+remain available for later replies. Lost broadcasts MUST be recoverable from these cursors.
 The first acknowledgement does not terminate reply association. Only the expected Actor's exact
 reply association is a request result; subscription matching is independent and deduplicated by
 the canonical group/event pair. Attachment-only messages remain eligible; their contents MUST NOT

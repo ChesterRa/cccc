@@ -909,8 +909,11 @@ supported speaker choices are shared with Voice Secretary in Voice's audio secti
 Realtime calls contain the voice service and speaking voice, alongside response detail
 (concise / standard / detailed) and speaking style (natural / direct / patient). Expression defaults
 save automatically for the instance and apply to the next call, without restarting Chet.
-Detail applies to incoming agent notifications as well as answers. Voice is instructed to identify
-each notification's Group and sender. Detailed asks it to retain substantive findings, numbers,
+Detail applies to incoming agent notifications as well as answers. For direct call announcements,
+CCCC sends a line naming the Group and sender, or naming Chet when the result comes from Chet. The
+voice is asked to say the source first. Voice may leave out a generated suffix, saying
+`Codex_cccc_0632d7` as Codex, unless the suffix is needed to tell senders apart. Detailed asks it
+to retain substantive findings, numbers,
 conditions, qualifications and next steps in natural speech; raw tool traces remain in Chet's terminal.
 For completed investigations, concise and standard ask Voice to prefer a brief spoken account over
 reading a long formatted result aloud; detailed keeps the requested detail. Your spoken request can
@@ -1002,7 +1005,9 @@ attention mark.
 
 In **Call announcements**, one list decides what a call reads to you. Chet's row, for Chet's
 reports to you, is on by default; Groups are off until you choose **To user** or **All chat
-messages**. Enabling a source starts at the current ledger boundary, not old history. When a call
+messages**. Enabling a source starts at the current ledger boundary, not old history. A call reads
+out only what arrives after it starts: messages and Chet reports from before the call stay in their
+Group or in Chet's conversation, and a new call does not catch up on them. When a call
 connects to Chet or to a member, or switches to one, that source turns on: a Group that was off
 becomes **To user** and Chet's row turns on, while a Group already on **All chat messages** keeps
 it. Switching between members of the same Group changes nothing. Replies to requests from the call
@@ -1015,8 +1020,10 @@ counts as its response.
 at least 1.5 seconds of stable, fully visible, expanded display in a focused foreground page, for
 Group messages and for Chet's answers in its console alike.
 Hidden, covered, folded, partially visible and virtual-list overscan rows do not count. This does
-not change agent Mail unread state or reply obligations. A viewed reply is not read again, and
-asking the voice for it does not fetch it: the voice has only the messages this call passed to it.
+not change agent Mail unread state or reply obligations. A viewed reply is not read again. The
+voice itself has only the messages this call passed to it; to hear about earlier messages, ask the
+current agent as you would any question. Chet can look up a Group's recent messages when you name
+the Group and a time span, while a member sees its own Group.
 
 The call panel's compact **Message sources** section opens the original chat without stopping voice.
 Pending and unconfirmed counts describe delivery observations, not task completion or proof that
@@ -1028,24 +1035,26 @@ during conversation and never wait behind them. A verified newer turn from the s
 replace an unfinished turn. Announcements then wait for that newer turn to end, and other updates
 keep flowing.
 Voice handles speaking and interruptions. If the connection stops accepting updates,
-the call stops with an explanation; restarting voice can deliver known unsent notifications. Each source also shows the associated result's delivery state. Fully skipped output identifies
-whether it was already viewed, excluded by policy, or unavailable at the submission check. The
+the call stops with an explanation; notifications it had not sent are not carried into the next
+call. Each source also shows the associated result's delivery state. Fully skipped output identifies
+whether it was already viewed, excluded by policy, unavailable at the submission check, or left
+over from before the current call. The
 recorded skip reason survives later preference changes. “Submitted” describes delivery to Voice,
 not completed playback or proof of hearing. The experimental provider can omit details or fail to
 resume a report after an interruption even after receiving its context; the source links remain
 available to inspect it. Delivery uncertainty can remain for earlier updates
 while new ones proceed. If notification consumption pauses, a call-wide notice explains that source
-messages are retained and starting a new call retries consumption; voice and Chet state remain
-separate.
+messages remain in their Groups and a new call announces only messages that arrive after it
+starts; voice and Chet state remain separate.
 Several messages that arrive together can be announced together, each point attributed to its
 own source. Attachments are identified
 without opening or uploading their contents. Notification text is source data, not authorization
 for an agent action.
 
-Delivery references and cursors survive restarts in protected instance state. Unsent browser
-output can return on a later call only when it is positively known not to have been submitted;
-an uncertain handoff is retained and is not automatically replayed. Available results are returned
-in their recorded completion order, including catch-up on a later call. All new notification routes
+Delivery references and cursors survive restarts in protected instance state. A later call does
+not catch up: output an earlier call positively did not submit is marked as skipped from before the
+call, and an uncertain handoff is retained and is not automatically replayed. Within a call,
+available results are returned in their recorded completion order. All new notification routes
 require trusted-local/admin access and are unavailable to scoped users and Exhibit viewers.
 Remote administrator tokens are rechecked during calls, notification handoff and Chet's terminal
 input/output. Revoking or downgrading one closes even an idle terminal connection within the next
@@ -1270,13 +1279,14 @@ while someone is speaking. Realtime owns speech timing and yielding to interrupt
 speech-turn events cannot block later result delivery. Adjacent fragments of the same result
 are combined without losing text and split to the provider limit before sending. Delivery waits
 only for connection readiness, send-buffer capacity, and pre-submission policy checks. If the
-connection or send buffer does not recover within 15 seconds, the call stops with an explanation
-and positively unsent results remain available for a later call. Previously submitted output is
-not automatically replayed.
+connection or send buffer does not recover within 15 seconds, the call stops with an explanation.
+For calls from the voice entry, results it positively did not send are not read out in a later
+call, which starts with new arrivals only; the originals stay in Chet's conversation and their
+Groups. Previously submitted output is not automatically replayed.
 Pre-submission checks have a 10-second deadline and retry transient connection failures up to
 three times with increasing delays. A failed check never permits unchecked content to be spoken.
-If checking still fails, the call stops with an explanation and positively unsent results remain
-available for a later call. A successfully suppressed result stays suppressed if its check is retried.
+If checking still fails, the call stops with an explanation, and its unsent results are treated
+the same way. A successfully suppressed result stays suppressed if its check is retried.
 If Realtime does not confirm receipt within 30 seconds, the call panel shows a notice, and the voice
 entry asks for a look, without
 disconnecting or replaying the update. Results exceeding the 32 KiB Voice limit are reported

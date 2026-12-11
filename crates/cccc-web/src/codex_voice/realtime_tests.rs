@@ -187,6 +187,25 @@ fn final_turn(id: &str, start_ms: u64, end_ms: u64, transcript: &str) -> Value {
 #[tokio::test]
 async fn formal_socket_owner_enables_notifications_only_after_media_and_refuses_unbound_input() {
     let fixture = Fixture::start(chet()).await;
+    let groups = cccc_core::GroupStore::new(fixture.home.clone()).expect("Group store");
+    let group = groups.create("Subscribed Group", "").expect("Group");
+    let path = groups.ledger_path(&group.group_id).expect("Group ledger");
+    let mut preferences = voice_notifications::preferences(&fixture.home).expect("preferences");
+    preferences.groups.insert(
+        group.group_id.clone(),
+        cccc_contracts::voice_notifications::NotificationScope::ToUser,
+    );
+    voice_notifications::save_preferences(&fixture.home, preferences).expect("subscribe to Group");
+    let append_report = |text| {
+        let mut event = cccc_contracts::Event::new("chat.message", &group.group_id);
+        event.by = "review".into();
+        event.data = json!({"to":["user"],"text":text})
+            .as_object()
+            .expect("fixture message data")
+            .clone();
+        cccc_core::ledger::append(&path, &event).expect("append Group report");
+        event.id
+    };
     let rejected = fixture.connect(&fixture.other_admin).await;
     assert!(matches!(
         rejected,
@@ -207,11 +226,19 @@ async fn formal_socket_owner_enables_notifications_only_after_media_and_refuses_
             .expect("still off")
             .chet_enabled
     );
+    append_report("Arrived before the media was ready");
     send(&mut socket, json!({"type":"media_ready"})).await;
     let message = next_event(&mut socket, "preferences_changed").await;
     let preferences = voice_notifications::preferences(&fixture.home).expect("updated preferences");
     assert!(preferences.chet_enabled);
     assert_eq!(message["revision"], preferences.revision);
+    let live = append_report("Arrived in the connected call");
+    let report = next_event(&mut socket, "provider_command").await;
+    assert_eq!(
+        report["result_id"],
+        format!("group-message:{}:{live}", group.group_id)
+    );
+    assert_eq!(report["wait_for_idle"], true);
 
     send(&mut socket, provider_action("missing-origin", None)).await;
     let receipt = next_event(&mut socket, "relay_outcome").await;

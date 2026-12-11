@@ -18,7 +18,14 @@ export function codexVoiceDisplayIdentity(
 export function codexVoiceCallStatus(
   controller: Pick<
     CodexVoiceSessionController,
-    "externalCall" | "checking" | "isEngaged" | "readiness" | "phase" | "error" | "refreshError"
+    | "externalCall"
+    | "checking"
+    | "isEngaged"
+    | "readiness"
+    | "phase"
+    | "error"
+    | "refreshError"
+    | "microphoneMuted"
   >,
 ) {
   // A call needs only the voice connection, whoever it starts with: Chet's runtime starts when
@@ -45,7 +52,10 @@ export function codexVoiceCallStatus(
               : "codexVoiceStatusUnavailableLabel"
             : !controller.isEngaged && !controller.readiness && controller.phase === "idle"
               ? "codexVoiceChecking"
-              : `codexVoicePhase.${controller.phase}`;
+              : // Muted, the call is not listening, though the voice may still speak.
+                controller.phase === "listening" && controller.microphoneMuted
+                ? "codexVoiceMicrophoneMuted"
+                : `codexVoicePhase.${controller.phase}`;
   return { blocked, labelKey };
 }
 

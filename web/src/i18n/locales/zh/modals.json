@@ -46,8 +46,9 @@
     "suppressed_viewed": "已跳过：已在聊天页查看",
     "suppressed_policy": "已按通知设置跳过",
     "suppressed_source_unavailable": "已跳过：来源已不可用",
+    "suppressed_before_call": "已跳过：通话开始前到达",
     "deliveryHint": "“已交给语音”不代表已播报或已听见。",
-    "paused": "通话播报已暂停。原消息仍在各工作组中；重新开始通话后会重试监听。",
+    "paused": "通话播报已暂停。原消息仍在各工作组中；开始新通话后，只播报新到的消息。",
     "wait_backpressure": "等待语音连接恢复发送",
     "viewedHelp": "什么情况下消息会被视为已读？",
     "noGroups": "暂无可用的工作组。",
@@ -730,6 +731,7 @@
   "codexVoiceTerminalLifecycleHint": "Chet 在多次通话之间保持可用。",
   "codexVoiceMute": "关闭麦克风",
   "codexVoiceUnmute": "打开麦克风",
+  "codexVoiceMicrophoneMuted": "麦克风已关闭",
   "codexVoiceStarting": "正在启动…",
   "codexVoiceErrors": {
     "unknown": "语音遇到意外错误。请查看工作过程或重试。",

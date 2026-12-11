@@ -13,8 +13,10 @@ use cccc_contracts::codex_voice::relay::{
     VoiceRelayGroup, VoiceRelayMember, VoiceRelayTarget, VoiceTarget, VoiceTargetView,
 };
 use cccc_core::chet_history::{Record, Store, TranscriptRole};
-use cccc_core::{voice_notifications, voice_recording_lease};
-use cccc_daemon::experimental_codex_voice::{ProviderDelegation, realtime_notice_commands};
+use cccc_core::{HomeLayout, voice_notifications, voice_recording_lease};
+use cccc_daemon::experimental_codex_voice::{
+    CodexVoiceCall, ProviderDelegation, realtime_notice_commands,
+};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
@@ -45,6 +47,7 @@ pub(super) struct Realtime {
     proposals: VecDeque<Proposal>,
     switching: Option<Switch>,
     ready: bool,
+    report_window: Option<Arc<voice_notifications::DirectReportWindow>>,
     context_end: u64,
     context_pending: u64,
     next_report_scan: Instant,
@@ -160,6 +163,7 @@ impl Realtime {
             proposals: VecDeque::new(),
             switching: None,
             ready: false,
+            report_window: None,
             context_end: 0,
             context_pending: 0,
             next_report_scan: Instant::now(),
@@ -173,7 +177,11 @@ impl Realtime {
     }
 
     pub(super) fn can_report(&self) -> bool {
-        self.ready && self.switching.is_none() && self.turns.quiet()
+        self.report_window.is_some() && self.switching.is_none() && self.turns.quiet()
+    }
+
+    pub(super) fn report_window(&self) -> Option<Arc<voice_notifications::DirectReportWindow>> {
+        self.report_window.clone()
     }
 
     pub(super) fn can_save_transcript(
@@ -214,6 +222,17 @@ impl Realtime {
                 self.history_cursor = Store::new(conn.state.home.root())
                     .page(None, 1)
                     .map_or(0, |page| page.head);
+                match with_report_lease(&conn.state.home, conn.session.call(), |home, _| {
+                    voice_notifications::begin_direct_reports(home)
+                })
+                .await?
+                {
+                    Ok(window) => self.report_window = Some(Arc::new(window)),
+                    Err(_) => {
+                        tracing::warn!("Could not capture Voice notification boundaries");
+                        conn.session.pause_notifications();
+                    }
+                }
                 match targets::by_id(conn.state, &target.view.identity).await {
                     Ok(current) if current == target => {
                         conn.enable_notifications(&target.view.identity, None)
@@ -267,24 +286,26 @@ impl Realtime {
             return Ok(());
         }
         self.next_report_scan = Instant::now() + Duration::from_secs(1);
+        let Some(window) = self.report_window() else {
+            return self.chet_replies(conn).await;
+        };
         if *conn.session.notification_status().borrow() {
             return self.chet_replies(conn).await;
         }
-        let home = conn.state.home.clone();
-        let seen_revision = voice_notifications::preferences(&home)
-            .ok()
-            .map(|p| p.revision);
-        let scanned =
-            tokio::task::spawn_blocking(move || voice_notifications::collect_direct_reports(&home))
-                .await;
-        if !matches!(scanned, Ok(Ok(()))) {
-            tracing::warn!("Could not collect Voice notification sources");
-            conn.session.pause_notifications();
-        } else if let Ok(current) = voice_notifications::preferences(&conn.state.home)
-            && seen_revision.is_some_and(|revision| revision < current.revision)
-        {
-            conn.send(json!({"type":"preferences_changed","revision":current.revision}))
-                .await?;
+        let scanned = with_report_lease(&conn.state.home, conn.session.call(), move |home, _| {
+            voice_notifications::collect_direct_reports(home, &window)
+        })
+        .await?;
+        match scanned {
+            Ok(Some(revision)) => {
+                conn.send(json!({"type":"preferences_changed","revision":revision}))
+                    .await?;
+            }
+            Ok(None) => {}
+            Err(_) => {
+                tracing::warn!("Could not collect Voice notification sources");
+                conn.session.pause_notifications();
+            }
         }
         self.chet_replies(conn).await
     }
@@ -924,9 +945,6 @@ impl Connection<'_> {
         let target = target.clone();
         let operation = tokio::task::spawn_blocking(move || {
             voice_recording_lease::with_realtime_voice_lease(&home, &owner, &lease, |_, _| {
-                if deadline.is_none() {
-                    voice_notifications::initialize_chet_cursor(&home)?;
-                }
                 voice_notifications::enable_target(&home, &target, deadline)
             })
         });
@@ -953,6 +971,33 @@ impl Connection<'_> {
     }
 }
 
+/// Serialize state writes with Stop and lease replacement without holding the
+/// lease while the browser accepts an output.
+pub(super) async fn with_report_lease<T: Send + 'static>(
+    home: &HomeLayout,
+    call: &Arc<CodexVoiceCall>,
+    operation: impl FnOnce(&HomeLayout, &str) -> std::io::Result<T> + Send + 'static,
+) -> Result<std::io::Result<T>, &'static str> {
+    let home = home.clone();
+    let call = Arc::clone(call);
+    match tokio::task::spawn_blocking(move || {
+        let lease = call.relay_lease_id().map_err(|_| "recording_lease_lost")?;
+        let generation = call.generation();
+        voice_recording_lease::with_realtime_voice_lease(
+            &home,
+            &format!("codex-voice:{generation}"),
+            &lease,
+            |_, _| operation(&home, generation),
+        )
+        .map_err(|_| "recording_lease_lost")
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => Ok(Err(std::io::Error::other(error))),
+    }
+}
+
 fn notification_source(target: &VoiceTarget) -> Option<&str> {
     match target {
         VoiceTarget::Chet {} => None,
@@ -964,6 +1009,63 @@ fn valid_identifier(value: &Value) -> Option<&str> {
     value
         .as_str()
         .filter(|id| !id.is_empty() && id.len() <= 256 && id.trim() == *id)
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::*;
+    use cccc_contracts::codex_voice::relay::VoiceRelayPrincipal;
+
+    #[tokio::test]
+    async fn delayed_report_scan_cannot_write_after_lease_replacement() {
+        let directory = tempfile::tempdir().expect("fixture home");
+        let home = HomeLayout::from_path(directory.path()).expect("home");
+        home.initialize().expect("home layout");
+        let old = Arc::new(
+            CodexVoiceCall::start_realtime(&home, None, &VoiceRelayPrincipal::Local)
+                .await
+                .expect("first call"),
+        );
+        let old_window = with_report_lease(&home, &old, |home, _| {
+            voice_notifications::begin_direct_reports(home)
+        })
+        .await
+        .expect("old lease")
+        .expect("old window");
+        // Revoke the exact lease without clearing the old worker's cached identity.
+        assert!(
+            voice_recording_lease::release(
+                &home,
+                "",
+                &format!("codex-voice:{}", old.generation()),
+                &old.relay_lease_id().expect("old lease ID"),
+            )
+            .expect("release first call")
+        );
+        let replacement = Arc::new(
+            CodexVoiceCall::start_realtime(&home, None, &VoiceRelayPrincipal::Local)
+                .await
+                .expect("replacement call"),
+        );
+        let new_window = with_report_lease(&home, &replacement, |home, _| {
+            voice_notifications::begin_direct_reports(home)
+        })
+        .await
+        .expect("new lease")
+        .expect("new window");
+
+        let late_scan = with_report_lease(&home, &old, move |home, _| {
+            voice_notifications::collect_direct_reports(home, &old_window)
+        })
+        .await;
+        assert!(matches!(late_scan, Err("recording_lease_lost")));
+        with_report_lease(&home, &replacement, move |home, _| {
+            voice_notifications::collect_direct_reports(home, &new_window)
+        })
+        .await
+        .expect("replacement still owns the lease")
+        .expect("live scan");
+    }
 }
 
 #[cfg(test)]
