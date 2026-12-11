@@ -325,6 +325,16 @@
           "type": "string",
           "description": "Optional next message to suggest to the human in the CCCC Web composer when this message is addressed to user. It is not sent automatically and must not be used for approvals, permissions, or decisions."
         },
+        "follow_ups": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": [
+              "string",
+              "object"
+            ]
+          }
+        },
         "dst_instance_id": {
           "type": "string",
           "description": "Exact Connect instance ID from cccc_connect; requires dst_group_id. Omit for local messaging."

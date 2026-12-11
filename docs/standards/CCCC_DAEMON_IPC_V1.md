@@ -6718,6 +6718,12 @@ Args (core):
     options?: { label: string; consequence?: string }[] // none, or 2-4; ids are assigned A, B, C, D
     recommended?: { option_id: "A" | "B" | "C" | "D"; reason: string }
   }
+  follow_ups?: (string | {      // later parts for the same single local agent recipient; 1-5 parts
+    text: string
+    stop_if?: string            // end the sequence when the reply to the previous part contains this
+    only_if?: string            // release this part only for a reply containing this
+    timeout_secs?: number       // wake the sender when that reply takes this long (1..604800)
+  })[]
 }
 ```
 
@@ -6736,8 +6742,24 @@ Result:
     reasons: ("disabled" | "group_paused" | "group_stopped" | "native_host_exited" | "native_session_ended" | "device_access_ended")[]
   }[]
   send_advisory?: string         // fixed note per kind of reason, present with send_recipient_advisories
+  sequence_id?: string           // with follow_ups: the first event's id, naming the whole sequence
 }
 ```
+
+With `follow_ups`, this message is part 1 of a sequence for exactly one
+named local agent recipient (never `user`, never cross-group; violations fail
+with `invalid_follow_ups` before any append). Each later part is appended as
+its own `chat.message` (`follow_up_of` = `sequence_id`, `part` = 2..N) only
+after the recipient replied to the part before it and that part was
+delivered; part k's `stop_if`/`only_if` are case-insensitive substrings of
+the reply to part k-1, and its `timeout_secs` bounds the wait for that reply
+before the sender is woken once with a `follow_up_stalled` notice. A
+`request_reply` obligation applies to the final part only, so part 1 is
+stored as `send` with `follow_up_final_mode`. Intermediate replies stay
+visible in history and Inbox but do not wake the sequence sender; the final
+reply, a `stop_if` match, and a stall each wake the sender once.
+`reply_request_cancel` accepts any part id of a sequence and fences every
+later part.
 
 When `dst_group_id` is validated, null or a blank string counts as absent;
 another non-string value fails with `invalid_args`. An already accepted ordinary

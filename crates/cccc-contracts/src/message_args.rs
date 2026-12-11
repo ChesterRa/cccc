@@ -141,6 +141,8 @@ const SEND: &[&str] = &[
     "dst_group_id",
     "dst_to",
     "dst_message_mode",
+    // Later parts for the same recipient, released one reply at a time.
+    "follow_ups",
 ];
 
 const REPLY: &[&str] = &["reply_to", "quote_text"];
@@ -159,7 +161,14 @@ pub const IM: &[&str] = &[
 
 const SEND_FILES: &[&str] = &["paths", "path", "dst_group_id"];
 
-const SEND_CROSS_GROUP: &[&str] = &["dst_group_id", "path", "reply_to", "quote_text"];
+const SEND_CROSS_GROUP: &[&str] = &[
+    "dst_group_id",
+    "path",
+    "reply_to",
+    "quote_text",
+    // Refused by the operation itself: sequences stay in one Group.
+    "follow_ups",
+];
 
 /// Qualified Connect messages; local file/resource and content restrictions
 /// remain in the operation that owns them.
@@ -177,6 +186,8 @@ const CONNECT_SEND: &[&str] = &[
     "paths",
     "refs",
     "suggested_user_message",
+    // Refused by the operation itself: sequences stay in one Group.
+    "follow_ups",
 ];
 
 const TRACKED_SEND: &[&str] = &[
