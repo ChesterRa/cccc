@@ -5474,6 +5474,17 @@ Notes:
   startup screen. A native launch with its own session options owns those
   options; explicit New session fails rather than bypassing them. Legacy
   raw-terminal Grok receipts MUST NOT be resumed by CCCC.
+  With resume enabled, a direct Grok TUI member launch using supported chat
+  options and no existing record may reserve a UUID with `--session-id`.
+  A reservation MUST NOT be projected as a saved conversation. On the next
+  matching member start in either mode, CCCC checks the first turn with
+  `grok usage <id> 1` in the provider workspace.
+  A recorded first turn for this exact ID or Grok's explicit report of no
+  recorded usage for this exact session confirms that it can be resumed.
+  Only an explicit missing session for the unconfirmed ID permits a fresh start.
+  An inconclusive check MUST retain the reservation and fail the start.
+  Reads MUST NOT run this check. New session clears the reservation under
+  the same rollback rules as a saved receipt.
   Actor, Voice Analyst and Voice Secretary startup and CLI setup share a
   verified native `cccc` MCP registration. The managed ACP session uses that
   registration on creation and resume. The shared command resolves the CCCC
@@ -5596,13 +5607,12 @@ Notes:
   The host submits the completed turn's final text, subject to the input
   size and character limits. Missing, oversized, invalid or conflicting text
   observed before the host prepares the submission yields `turn_text_unavailable`.
-  Before preparing a submission, the host observes incoming frames for two
-  seconds after the first completed frame. User audio within 1.5 seconds in
-  the same revision may be another part of the request even when an assistant
-  acknowledgement is between the parts. When the observed user turns cannot be
-  verified as separate, no part is submitted and a delegation for either part
-  yields `turn_text_unavailable`. The observation window and the audio ranges
-  are bounds on the host's evidence.
+  Once both the delegation and the completed turn are verified, the host
+  MUST NOT delay or reject the handoff because another turn might follow or
+  was observed nearby. Each separately delegated turn is eligible once.
+  The host MUST NOT join neighboring turns into a request or send a correction
+  or withdrawal as a new request without its own delegation. Later speech
+  cannot retract a request already sent.
   Only a delegation can start a handoff. Delegation content and earlier
   transcripts do not substitute for final text. A turn crossing a switch is
   refused, and the switch notice and refusal share the crossed

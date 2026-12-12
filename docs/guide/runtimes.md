@@ -359,15 +359,34 @@ Conflicting project entries or invalid TOML
 produce an actionable setup error without overwriting the file. Setup also checks
 the effective arguments and environment reported by `grok mcp list --json`,
 including version overrides. Native policy blocks and conflicting overrides
-stop startup with an error. ACP stop/start validates and loads the version-2
-managed receipt. With the same launch command, workspace and Grok home, the
-native TUI can open the saved ACP conversation by ID. The TUI leaves the
-receipt intact. Grok can reopen conversations started in the terminal using
-`grok --resume <id>` once the previous terminal exits. **New session**
-deliberately starts a fresh conversation.
+stop startup with an error. ACP keeps a saved session ID that both modes
+can reopen with the same launch command, workspace, model and Grok home.
+
+When CCCC starts a member in the native terminal with a standard Grok command
+and no session record, it assigns the conversation a private ID. At the next
+start in either mode, CCCC checks the first turn with
+`grok usage <id> 1` before asking Grok to resume that ID.
+
+- If Grok confirms the turn or reports that the session has no recorded usage,
+  CCCC can reopen that session in either mode.
+- If Grok reports that the session does not exist, CCCC starts fresh.
+- If the check is inconclusive, CCCC keeps the ID and reports an error.
+  Retry the start or choose **New session** to start over.
+
+After a change to the command, model, workspace or Grok home, the terminal
+keeps the old record without using it. Choose **New session** to start
+tracking a fresh conversation with the new settings.
+
+**New session** drops the previous ID. CCCC does not track a different
+conversation you select inside Grok. For an older terminal conversation that
+CCCC did not name, use `grok --resume <id>` after the previous terminal exits.
+Commands that select their own session keep control of that choice.
+`CCCC_RUNTIME_RESUME=0` disables CCCC's automatic resume.
+
 Set the member's working directory in CCCC so Grok starts in the same directory
 where CCCC verifies its MCP registration.
-In ACP mode, Grok subcommands, wrappers, prompt tails and conflicting
+In ACP mode, CCCC passes `--always-approve` to the leader and the ACP client,
+even for a custom command that omits the flag. Grok subcommands, wrappers, prompt tails and conflicting
 leader or session options fail explicitly. Explicit
 `--model` and `--reasoning-effort` selections are applied through ACP after both
 session creation and resume, before any prompt. Grok can otherwise retain a

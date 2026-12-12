@@ -14,6 +14,7 @@ mod claude;
 pub(crate) use claude::capture_host_environment as claude_host_environment;
 mod control;
 mod grok;
+pub(crate) use grok::accepts_session_id as grok_accepts_session_id;
 mod grok_voice_auth;
 mod hermes_gateway;
 pub(crate) use grok_voice_auth::{grok_voice_bearer, grok_voice_credentials_available};

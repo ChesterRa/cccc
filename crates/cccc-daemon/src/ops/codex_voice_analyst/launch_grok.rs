@@ -1,5 +1,5 @@
 use super::*;
-use crate::ops::runtime_session::{GrokWorkspaceKey, grok_provider_cwd};
+use crate::ops::runtime_session::{GrokLaunch, GrokWorkspaceKey, grok_provider_cwd};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 
@@ -62,15 +62,20 @@ impl AnalystSession {
         let session_command = command.clone();
         let prepared = grok::prepare(home, &command, &env, &generation, preferred.as_deref())?;
         cccc_core::runtime_mcp::ensure_grok(&binding.root, &env, &cccc, &prepared.executable)?;
-        let resume_attempt = if let Some((group_id, actor_id)) = actor {
-            super::super::runtime_session::prepare_grok_managed_session(
+        let tracked = actor.filter(|(group, member)| {
+            super::super::runtime_session::actor_resume_enabled(group, member)
+        });
+        let resume_attempt = if let Some((group_id, actor_id)) = tracked {
+            GrokLaunch {
                 home,
                 group_id,
                 actor_id,
-                &binding.root,
-                &session_command,
-                &env,
-            )?
+                cwd: &binding.root,
+                command: &session_command,
+                environment: &env,
+                executable: &prepared.executable,
+            }
+            .managed_resume()?
         } else {
             None
         };
@@ -111,7 +116,7 @@ impl AnalystSession {
             resume_attempt.as_ref().map(|resume| &resume.attempt),
             launched,
         )?;
-        if let Some((group_id, actor_id)) = actor
+        if let Some((group_id, actor_id)) = tracked
             && let Err(error) = super::super::runtime_session::record_grok_managed_session(
                 home,
                 group_id,

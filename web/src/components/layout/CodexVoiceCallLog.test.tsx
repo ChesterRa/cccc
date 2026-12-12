@@ -18,10 +18,11 @@ vi.mock("react-i18next", () => ({
         detail?: string;
         status?: string;
         topic?: string;
+        asked?: string;
       },
     ) => {
       if (options?.status && options.topic) return `${options.status}：${options.topic}`;
-      const value = options?.target ?? options?.name ?? options?.detail;
+      const value = options?.target ?? options?.name ?? options?.detail ?? options?.asked;
       return value ? `${key}|${value}` : key;
     },
   }),
@@ -140,6 +141,58 @@ it("keeps the latest lines, reading in full and standing out what did not land",
   await render([{ kind: "switch_notice", revision: 2 }]);
   expect(lines().map((line) => line.textContent)).toEqual(["chat:voiceTarget.spanNotice"]);
   expect(lines()[0].className).toContain("text-amber-700");
+});
+
+it("quotes what a request that did not land asked, keeping its reason whole", async () => {
+  const long = "Rerun the stop tests on the night shift box and compare them with Monday. ".repeat(
+    20,
+  );
+  await render([
+    {
+      kind: "outcome",
+      recipients: [
+        {
+          name: "One",
+          state: "rejected",
+          asked: "Check the stop errors.",
+          reason: "target_unavailable",
+        },
+        { name: "Two", state: "unconfirmed", asked: long },
+        { name: "Three", state: "rejected", asked: "" },
+        { name: "Four", state: "recorded", asked: "Look at the logs." },
+      ],
+    },
+  ]);
+  const quoted = (line: HTMLElement) => line.querySelector<HTMLElement>("[data-voice-call-asked]");
+  expect(lines().map((line) => line.textContent)).toEqual([
+    "chat:voiceRelay.rejectedReason|One" + "chat:voiceRelay.askedQuote|Check the stop errors.",
+    // An unknown result stays unknown, not "not sent", and still says which request it was.
+    "chat:voiceRelay.unconfirmed|Two" + `chat:voiceRelay.askedQuote|${long}`,
+    "chat:voiceRelay.rejected|Three",
+    "chat:voiceRelay.recorded|Four",
+  ]);
+  // A long request keeps two lines; the reason above it is never clipped.
+  expect(quoted(lines()[1])?.className).toContain("line-clamp-2");
+  expect(quoted(lines()[1])?.className).toContain("break-words");
+  expect(lines()[1].className).not.toContain("truncate");
+  expect(lines()[1].title).toContain(long);
+  // No request text, or a line that landed, keeps the earlier single line.
+  expect(quoted(lines()[2])).toBeNull();
+  expect(quoted(lines()[3])).toBeNull();
+});
+
+it("tells an unknown result with no recipient apart from a request that was not sent", async () => {
+  await render([
+    { kind: "outcome", recipients: [], reason: "relay_result_unknown" },
+    { kind: "outcome", recipients: [], reason: "relay_busy" },
+  ]);
+  // The host could not tell whether the request was recorded: check it, do not just say it again.
+  expect(lines().map((line) => line.textContent)).toEqual([
+    "chat:voiceRelay.unknownReason",
+    "chat:voiceRelay.notSentReason",
+  ]);
+  expect(lines()[0].className).toContain("text-amber-700");
+  expect(lines()[0].className).not.toContain("truncate");
 });
 
 it("folds the call's transcript, closed until asked, naming the voice", async () => {

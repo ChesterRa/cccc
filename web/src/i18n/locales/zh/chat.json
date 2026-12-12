@@ -1354,14 +1354,15 @@
   },
   "voiceRelay": {
     "recorded": "已发给 {{name}}：{{asked}}",
+    "askedQuote": "「{{asked}}」",
     "recordedName": "已发给 {{name}}",
     "rejected": "没有发给 {{name}}",
     "unconfirmed": "{{name}}：结果未知",
     "transcript": "通话转写",
     "transcriptYou": "你",
     "open": "打开这条消息",
-    "origin": "经语音传话员整理",
-    "originTitle": "这条消息由语音传话员根据你说的话整理后发出",
+    "origin": "语音转交",
+    "originTitle": "这条消息由 CCCC 从实时语音通话转来。",
     "accepted": "已交给 {{name}}：{{asked}}",
     "acceptedName": "已交给 {{name}}",
     "replied": "{{name}} 回复了：{{topic}}",
@@ -1375,6 +1376,7 @@
     "openChet": "打开 Chet 的记录",
     "chetTerminalTopic": "{{status}}：{{topic}}",
     "rejectedReason": "没有发给 {{name}}：{{reason}}",
+    "unknownReason": "结果未知：{{reason}}",
     "notSentReason": "这条没有发出：{{reason}}"
   }
 }

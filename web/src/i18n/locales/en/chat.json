@@ -1358,6 +1358,7 @@
   },
   "voiceRelay": {
     "recorded": "Sent to {{name}}: {{asked}}",
+    "askedQuote": "“{{asked}}”",
     "recordedName": "Sent to {{name}}",
     "rejected": "Not sent to {{name}}",
     "unconfirmed": "{{name}}: result unknown",
@@ -1365,7 +1366,7 @@
     "transcriptYou": "You",
     "open": "Open this message",
     "origin": "Via voice relay",
-    "originTitle": "The voice relay wrote this message from what you said",
+    "originTitle": "CCCC relayed this message from a realtime voice call.",
     "accepted": "Handed to {{name}}: {{asked}}",
     "acceptedName": "Handed to {{name}}",
     "replied": "{{name}} replied: {{topic}}",
@@ -1379,6 +1380,7 @@
     "openChet": "Open Chet history",
     "chetTerminalTopic": "{{status}}: {{topic}}",
     "rejectedReason": "Not sent to {{name}}: {{reason}}",
+    "unknownReason": "Result unknown: {{reason}}",
     "notSentReason": "This was not sent: {{reason}}"
   }
 }

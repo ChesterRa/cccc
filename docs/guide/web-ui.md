@@ -1053,13 +1053,19 @@ which works on it as your assistant. Answer a member's question card in Web: an 
 call does not close the card, and it goes as a new message to the agent the call talks to, which may
 not be the one that asked. CCCC checks which sentence each request came from: a sentence
 spoken across the moment of a switch, or one whose full transcript CCCC cannot confirm, is not sent,
-and the call log asks you to say it again. If you go on speaking before a request is sent and CCCC
-cannot confirm that the rest belongs to it, nothing is sent and the call log asks you to say the
-whole request again. Test calls showed that the voice can still mistake a question about
+and the call log asks you to say it again. Each request the voice hands off sends the final
+transcript of that one sentence as soon as it is available. CCCC does not hold it back because you
+went on speaking, and does not join it with what you said before or after. If you pause in the
+middle of a request, your speech may be split, and only the part the voice handed off is sent. An
+addition, correction or withdrawal goes out only when the voice hands it off as another request, so
+it can arrive after the agent has started. If in doubt, check the call log, which quotes what was
+sent. Test calls showed that the voice can still mistake a question about
 earlier results, or a request withdrawn mid-sentence, for a request. In a real call, a mistaken
 handoff can reach the selected agent if CCCC verifies the completed turn. The panel lists what the
 call handed to whom, who replied about what, and switches; a line with a message opens it in that
-message's own Group, and a request that was not sent says why. **Call transcript** folds out beneath
+message's own Group, and a request that was not sent says why. A failed or unconfirmed handoff
+quotes the request when available. If the outcome is unknown, check the conversation before
+repeating the request. **Call transcript** folds out beneath
 them, so you can compare what you said with what was sent. When a request the call gave Chet fails,
 is cancelled, is confirmed not to have started, or completes with nothing to read out, its line
 says so and opens Chet; whether the voice mentions it still follows **Call announcements**. A

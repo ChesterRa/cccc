@@ -16,6 +16,14 @@ const LEADER_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 mod command;
 mod session;
 
+/// Limit automatic native session selection to commands known to open a chat.
+/// In particular, don't append flags to subcommands, explicit IDs or prompts.
+pub(crate) fn accepts_session_id(command: &[String]) -> bool {
+    command
+        .get(1..)
+        .is_some_and(|args| command::parse_arguments(args).is_ok())
+}
+
 pub(super) struct PreparedGrok {
     pub(super) leader_command: Vec<String>,
     pub(super) acp_command: Vec<String>,

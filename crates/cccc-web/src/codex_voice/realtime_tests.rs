@@ -377,6 +377,11 @@ async fn formal_socket_rejects_an_action_spanning_an_acknowledged_switch() {
     loop {
         let command = next_event(&mut socket, "provider_command").await;
         if command["switch_request_id"] == "switch-1" {
+            let cue = command["message"]["content"][0]["text"]
+                .as_str()
+                .expect("switch cue");
+            assert!(cue.contains("switch pending"));
+            assert!(!cue.contains("Chet"));
             break;
         }
     }
@@ -391,6 +396,12 @@ async fn formal_socket_rejects_an_action_spanning_an_acknowledged_switch() {
     let changed = next_event(&mut socket, "target_changed").await;
     assert_eq!(changed["call"]["target_revision"], 2);
     assert_eq!(changed["call"]["target"]["name"], "Chet");
+    let confirmed = next_event(&mut socket, "provider_command").await;
+    let cue = confirmed["message"]["content"][0]["text"]
+        .as_str()
+        .expect("switch cue");
+    assert!(cue.starts_with("CCCC target changed"));
+    assert!(cue.contains("Chet"));
     send(
         &mut socket,
         final_turn("user-1", 900, 1200, "Check the logs."),
@@ -508,6 +519,12 @@ async fn formal_socket_records_and_delivers_only_to_the_selected_member() {
         "previous_target_superseded"
     );
 
+    // Nearby speech in this same target interval is private unless delegated.
+    send(
+        &mut socket,
+        final_turn("nearby", 1200, 2850, "Private aside before the task."),
+    )
+    .await;
     let transcript = "Read the build log. Do not modify any files.";
     let mut request = provider_action("member-request", Some("member-turn"));
     request["context"] =
@@ -552,6 +569,7 @@ async fn formal_socket_records_and_delivers_only_to_the_selected_member() {
     .expect("selected member actually received the transcript");
     assert!(captured.contains("User speech relayed by CCCC realtime voice."));
     assert!(!captured.contains("Private context sentinel"));
+    assert!(!captured.contains("Private aside before the task."));
     assert!(!captured.contains("This belonged to Chet."));
     assert!(!captured.contains("Check this."));
     assert!(
@@ -593,10 +611,11 @@ async fn formal_chet_relays_the_verified_turn_and_only_private_context() {
     send(&mut socket, json!({"type":"media_ready"})).await;
     next_event(&mut socket, "preferences_changed").await;
 
-    send(&mut socket, provider_action("first-fragment", Some("u1"))).await;
+    // A listening cue falls between two user turns. Only the second
+    // has a delegation. Wait for its final text, then admit it exactly once.
     send(
         &mut socket,
-        final_turn("u1", 9200, 11600, "The build stopped again."),
+        final_turn("u1", 9200, 11600, "Try a test command."),
     )
     .await;
     send(
@@ -606,30 +625,14 @@ async fn formal_chet_relays_the_verified_turn_and_only_private_context() {
         }}),
     )
     .await;
-    tokio::time::sleep(Duration::from_millis(603)).await;
     send(
         &mut socket,
         json!({"type":"provider_turn","event":"turn.created","turn":{
-            "id":"u2","role":"user","start_ms":12000,"end_ms":12200,
+            "id":"private-turn","role":"user","start_ms":12000,"end_ms":12200,
         }}),
     )
     .await;
-    assert_eq!(
-        next_event(&mut socket, "relay_outcome").await["reason"],
-        "turn_text_unavailable"
-    );
-    send(&mut socket, provider_action("second-fragment", Some("u2"))).await;
-    send(
-        &mut socket,
-        final_turn("u2", 12000, 20200, "Read only. Do not change files."),
-    )
-    .await;
-    assert_eq!(
-        next_event(&mut socket, "relay_outcome").await["reason"],
-        "turn_text_unavailable"
-    );
-
-    let first = "Check yesterday's log. Do not restart the service.";
+    let first = "Show the current date and time.";
     let private = "Earlier private context";
     let mut request = provider_action("private-request", Some("private-turn"));
     request["context"] = json!({"messages":[{"role":"user","text":private}]});
@@ -639,7 +642,7 @@ async fn formal_chet_relays_the_verified_turn_and_only_private_context() {
         provider_action("duplicate-request", Some("private-turn")),
     )
     .await;
-    send(&mut socket, final_turn("private-turn", 24000, 28200, first)).await;
+    send(&mut socket, final_turn("private-turn", 12000, 15200, first)).await;
     let accepted = next_event(&mut socket, "relay_outcome").await;
     assert_eq!(accepted["recipients"][0]["state"], "accepted");
     assert_eq!(accepted["recipients"][0]["asked"], first);
@@ -701,6 +704,39 @@ async fn formal_chet_relays_the_verified_turn_and_only_private_context() {
     assert_eq!(accepted["recipients"][0]["state"], "accepted");
     assert_eq!(accepted["recipients"][0]["asked"], second);
 
+    // Two nearby, completed turns each get a delegation. Never concatenate
+    // them or let a duplicate signal send a second copy of the same turn.
+    let query = "Run the report check.";
+    let correction = "Cancel the report check. Do not run it.";
+    send(&mut socket, final_turn("q", 41000, 43000, query)).await;
+    send(&mut socket, final_turn("fix", 43300, 45800, correction)).await;
+    for (id, turn) in [
+        ("ask", "q"),
+        ("ask", "q"),
+        ("repeat", "q"),
+        ("correct", "fix"),
+    ] {
+        send(&mut socket, provider_action(id, Some(turn))).await;
+    }
+    for expected in [query, correction] {
+        let accepted = next_event(&mut socket, "relay_outcome").await;
+        assert_eq!(accepted["recipients"][0]["state"], "accepted");
+        assert_eq!(accepted["recipients"][0]["asked"], expected);
+    }
+
+    // A nearby valid transcript cannot supply a missing or conflicting one.
+    for (id, text) in [("empty", ""), ("conflict", "Do not send this.")] {
+        send(&mut socket, final_turn(id, 46000, 47000, text)).await;
+        if id == "conflict" {
+            send(&mut socket, final_turn(id, 46000, 47000, "Different.")).await;
+        }
+        send(&mut socket, provider_action(id, Some(id))).await;
+        assert_eq!(
+            next_event(&mut socket, "relay_outcome").await["reason"],
+            "turn_text_unavailable"
+        );
+    }
+
     let requests = cccc_core::codex_voice_settings::workdir(&fixture.home)
         .expect("fixture workdir")
         .join("fixture_requests.jsonl");
@@ -718,15 +754,15 @@ async fn formal_chet_relays_the_verified_turn_and_only_private_context() {
                         .to_owned()
                 })
                 .collect();
-            if prompts.len() >= 2 {
+            if prompts.len() >= 4 {
                 break prompts;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
-    .expect("both admitted requests reached Chet");
-    assert_eq!(prompts.len(), 2);
+    .expect("all admitted requests reached Chet");
+    assert_eq!(prompts.len(), 4);
     // The ACP host also sends its existing instructions on the first request.
     let excerpt = prompts[0]
         .split_once(&format!(
@@ -738,6 +774,8 @@ async fn formal_chet_relays_the_verified_turn_and_only_private_context() {
     let excerpt: Value = serde_json::from_str(excerpt).expect("bounded context JSON");
     assert_eq!(excerpt["messages"][0]["text"], private);
     assert_eq!(prompts[1], with_source_note(second));
+    assert_eq!(prompts[2], with_source_note(query));
+    assert_eq!(prompts[3], with_source_note(correction));
     send(&mut socket, json!({"type":"stop"})).await;
 }
 

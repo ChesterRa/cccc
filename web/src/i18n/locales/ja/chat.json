@@ -1358,14 +1358,15 @@
   },
   "voiceRelay": {
     "recorded": "{{name}} に送信：{{asked}}",
+    "askedQuote": "「{{asked}}」",
     "recordedName": "{{name}} に送信",
     "rejected": "{{name}} には送信されていません",
     "unconfirmed": "{{name}}：結果不明",
     "transcript": "通話の書き起こし",
     "transcriptYou": "あなた",
     "open": "このメッセージを開く",
-    "origin": "音声伝言で整理",
-    "originTitle": "音声伝言があなたの話をもとに書いたメッセージです",
+    "origin": "音声通話経由",
+    "originTitle": "CCCC がリアルタイム音声通話から転送したメッセージです。",
     "accepted": "{{name}} に渡しました：{{asked}}",
     "acceptedName": "{{name}} に渡しました",
     "replied": "{{name}} が返信しました：{{topic}}",
@@ -1379,6 +1380,7 @@
     "openChet": "Chet の履歴を開く",
     "chetTerminalTopic": "{{status}}：{{topic}}",
     "rejectedReason": "{{name}} には送っていません：{{reason}}",
+    "unknownReason": "結果不明：{{reason}}",
     "notSentReason": "これは送られていません：{{reason}}"
   }
 }

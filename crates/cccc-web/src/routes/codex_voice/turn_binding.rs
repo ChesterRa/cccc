@@ -7,7 +7,6 @@ const MAX_SAFE_AUDIO_MS: u64 = 9_007_199_254_740_991;
 const MAX_TURN_ID_BYTES: usize = 256;
 const MAX_TRACKED_TURNS: usize = 128;
 const MAX_TRACKED_SWITCHES: usize = 64;
-const MAX_CONTINUATION_GAP_MS: u64 = 1500;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TurnOrigin {
@@ -59,7 +58,6 @@ struct Turn {
     state: TurnState,
     final_text: FinalText,
     finished_at: Option<Instant>,
-    handoff_prepared: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -220,7 +218,6 @@ impl TurnBinding {
             state: TurnState::Open(None),
             final_text: FinalText::Waiting,
             finished_at: None,
-            handoff_prepared: false,
         };
         turn.observe(event, role, start_ms, end_ms);
         turn.observe_text(event, source);
@@ -233,44 +230,6 @@ impl TurnBinding {
 
     pub(super) fn user_finished_at(&self, id: &str) -> Option<Instant> {
         self.completed_user_turn(id)?.finished_at
-    }
-
-    pub(super) fn uncertain_continuation(&self, id: &str) -> bool {
-        let Some(turn) = self.completed_user_turn(id) else {
-            return false;
-        };
-        let (Some(start), TurnState::Done(end)) = (turn.start_ms, turn.state) else {
-            return false;
-        };
-        let origin = self.window_origin(start, end);
-        self.turns.iter().any(|other| {
-            if other.id == id || other.role != TurnRole::User {
-                return false;
-            }
-            let Some(other_start) = other.start_ms else {
-                return false;
-            };
-            if !self.retains_audio_start(other_start)
-                || (other.handoff_prepared && other_start < start)
-            {
-                return false;
-            }
-            let other_end = match other.state {
-                TurnState::Done(end) | TurnState::Open(Some(end)) => end,
-                _ => other_start,
-            };
-            // A new user turn can follow a short assistant acknowledgement
-            // even when the user is in the middle of the same request.
-            other_start <= end.saturating_add(MAX_CONTINUATION_GAP_MS)
-                && start <= other_end.saturating_add(MAX_CONTINUATION_GAP_MS)
-                && self.window_origin(other_start, other_end) == origin
-        })
-    }
-
-    pub(super) fn prepare_handoff(&mut self, id: &str) {
-        if let Some(turn) = self.turns.iter_mut().find(|turn| turn.id == id) {
-            turn.handoff_prepared = true;
-        }
     }
 
     fn completed_user_turn(&self, id: &str) -> Option<&Turn> {
@@ -451,45 +410,6 @@ mod tests {
         assert!(!binding.quiet());
         binding.observe(&frame("turn.done", "a2", "assistant", 6800, 12200));
         assert!(binding.quiet());
-    }
-
-    #[test]
-    fn a_short_assistant_reply_does_not_separate_neighboring_user_fragments() {
-        let mut binding = TurnBinding::new();
-        binding.observe(&frame("turn.done", "first", "user", 9200, 11600));
-        binding.observe(&frame("turn.done", "reply", "assistant", 11400, 12200));
-        assert!(!binding.uncertain_continuation("first"));
-
-        binding.observe(&frame("turn.created", "second", "user", 12000, 12200));
-        assert!(binding.uncertain_continuation("first"));
-        binding.observe(&frame("turn.done", "second", "user", 12000, 20200));
-        binding.observe(&frame("turn.created", "limits", "user", 20200, 20400));
-        binding.observe(&frame("turn.done", "limits", "user", 20200, 23800));
-        assert!(binding.uncertain_continuation("second"));
-        assert!(binding.uncertain_continuation("limits"));
-    }
-
-    #[test]
-    fn a_new_target_or_prepared_handoff_separates_neighboring_user_turns() {
-        let mut binding = TurnBinding::new();
-        binding.observe(&frame("turn.done", "sent", "user", 500, 1400));
-        binding.prepare_handoff("sent");
-        assert!(binding.confirm_switch(2, 3050, 3200));
-        binding.observe(&frame("turn.done", "before", "user", 1900, 3000));
-        binding.observe(&frame("turn.done", "after", "user", 3350, 4200));
-        assert!(!binding.uncertain_continuation("before"));
-        assert!(!binding.uncertain_continuation("after"));
-    }
-
-    #[test]
-    fn continuation_check_uses_the_neighboring_audio_gap() {
-        for (gap_ms, uncertain) in [(1499, true), (1501, false)] {
-            let mut binding = TurnBinding::new();
-            binding.observe(&frame("turn.done", "first", "user", 1000, 3000));
-            let next = 3000 + gap_ms;
-            binding.observe(&frame("turn.created", "next", "user", next, next + 200));
-            assert_eq!(binding.uncertain_continuation("first"), uncertain);
-        }
     }
 
     #[test]

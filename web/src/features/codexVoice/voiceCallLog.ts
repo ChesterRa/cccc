@@ -43,6 +43,9 @@ export type VoiceCallLogEntry =
 /** The host's code for a sentence spoken across a confirmed switch. */
 export const TURN_SPANS_SWITCH = "turn_spans_switch";
 
+/** The host's code for a request whose recording it could not confirm: unknown, not unsent. */
+export const RELAY_RESULT_UNKNOWN = "relay_result_unknown";
+
 /** How many recent entries a call keeps on screen. */
 export const VOICE_CALL_LOG_LIMIT = 8;
 

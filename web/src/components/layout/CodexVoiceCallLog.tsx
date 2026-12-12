@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { codexVoiceErrorText } from "../../features/codexVoice/codexVoiceControllerText";
 import type { VoiceConversationTurn } from "../../features/codexVoice/codexVoiceProtocol";
 import {
+  RELAY_RESULT_UNKNOWN,
   TURN_SPANS_SWITCH,
   type VoiceCallLogEntry,
   type VoiceMessageRef,
@@ -21,6 +22,8 @@ type LogLine = {
   message?: VoiceMessageRef;
   openChet?: boolean;
   warn: boolean;
+  /** What a failed or unconfirmed request asked, so the user can tell which one it was. */
+  asked?: string;
 };
 
 /**
@@ -67,19 +70,28 @@ function lines(t: TFunction, errorT: TFunction, log: readonly VoiceCallLogEntry[
             }
             return t("chat:voiceRelay.unconfirmed", { name });
           });
+          const warn = recipient.state === "rejected" || recipient.state === "unconfirmed";
+          // Landed lines quote the request; a failed or unconfirmed one quotes it under its reason.
+          const quoted = warn && asked ? asked : undefined;
           return {
             key: `${index}-${position}`,
             ...words,
             message: recipient.message,
-            warn: recipient.state === "rejected" || recipient.state === "unconfirmed",
+            warn,
+            asked: quoted,
           };
         });
-        // A reason beside results (an unknown result, say) is the results' to tell. Alone, the
-        // request never reached anyone: the log says it was not sent, and why.
+        // A reason beside results (an unknown result, say) is the results' to tell. Alone, it
+        // says the request was not sent, and why, unless the host could not tell whether it was:
+        // then the result is unknown, to check before saying it again.
         if (entry.reason && recipients.length === 0) {
-          const text = t("chat:voiceRelay.notSentReason", {
-            reason: codexVoiceErrorText(errorT, entry.reason),
-          });
+          const reason = codexVoiceErrorText(errorT, entry.reason);
+          const text = t(
+            entry.reason === RELAY_RESULT_UNKNOWN
+              ? "chat:voiceRelay.unknownReason"
+              : "chat:voiceRelay.notSentReason",
+            { reason },
+          );
           return [{ key: `${index}-reason`, text, full: text, warn: true }];
         }
         return recipients;
@@ -187,6 +199,23 @@ export function CodexVoiceCallLog({
             ? "whitespace-normal break-words text-amber-700 dark:text-amber-300"
             : "truncate text-[var(--color-text-secondary)]",
         );
+        const asked = line.asked ? t("chat:voiceRelay.askedQuote", { asked: line.asked }) : "";
+        const full = asked ? `${line.full}\n${asked}` : line.full;
+        // The reason stays whole; a long request keeps two lines here and all of it in the title
+        // and the transcript.
+        const body = asked ? (
+          <>
+            {line.text}
+            <span
+              className="line-clamp-2 break-words text-[var(--color-text-secondary)] [overflow-wrap:anywhere]"
+              data-voice-call-asked
+            >
+              {asked}
+            </span>
+          </>
+        ) : (
+          line.text
+        );
         const message = line.message;
         const open =
           message && onOpenMessage
@@ -199,15 +228,15 @@ export function CodexVoiceCallLog({
             key={line.key}
             type="button"
             className={classNames(className, "hover:underline")}
-            title={`${line.full}\n${t(line.openChet ? "chat:voiceRelay.openChet" : "chat:voiceRelay.open")}`}
+            title={`${full}\n${t(line.openChet ? "chat:voiceRelay.openChet" : "chat:voiceRelay.open")}`}
             onClick={open}
             data-voice-call-line
           >
-            {line.text}
+            {body}
           </button>
         ) : (
-          <span key={line.key} className={className} title={line.full} data-voice-call-line>
-            {line.text}
+          <span key={line.key} className={className} title={full} data-voice-call-line>
+            {body}
           </span>
         );
       })}

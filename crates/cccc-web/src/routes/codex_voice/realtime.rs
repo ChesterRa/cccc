@@ -26,17 +26,11 @@ use std::time::{Duration, Instant};
 const WAIT_TO_SEND: Duration = Duration::from_secs(8);
 const WAIT_TO_CONFIRM: Duration = Duration::from_secs(5);
 const WAIT_FOR_TURN: Duration = Duration::from_secs(5);
-// Allow some transport skew in addition to the 1.5-second audio gap.
-const WAIT_FOR_CONTINUATION: Duration = Duration::from_secs(2);
 const MAX_PENDING: usize = 8;
 const MAX_DELEGATIONS: usize = 4096;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 type SocketResult = Result<(), &'static str>;
-
-fn waiting_for_continuation(finished_at: Instant, now: Instant) -> bool {
-    now < finished_at + WAIT_FOR_CONTINUATION
-}
 
 pub(super) struct Realtime {
     turns: TurnBinding,
@@ -498,21 +492,8 @@ impl Realtime {
                         conn.reject_action("turn_text_unavailable", None).await?;
                         continue;
                     };
-                    if self.turns.uncertain_continuation(&proposal.turn_id) {
-                        delegation_diagnostics::invalid_content(
-                            conn.session.call().generation(),
-                            "turn_transcript",
-                            "uncertain_continuation",
-                            None,
-                        );
-                        conn.reject_action("turn_text_unavailable", None).await?;
-                        continue;
-                    }
-                    if finished_at.is_some_and(|finished| waiting_for_continuation(finished, now)) {
-                        self.proposals.push_back(proposal);
-                        continue;
-                    }
-                    self.turns.prepare_handoff(&proposal.turn_id);
+                    // Only the delegated turn belongs in the request. A nearby
+                    // turn may be another task or private conversation.
                     self.submit(conn, current, revision, proposal, text).await?;
                 }
             }
@@ -717,8 +698,10 @@ impl Realtime {
         if current == target {
             return conn.confirmed(&id).await;
         }
-        let cue = format!("CCCC current target\n{}", target_label(&target.view));
-        let mut frames = realtime_notice_commands(&cue);
+        // This frame only establishes the boundary in provider time. A switch
+        // can still fail, so withhold the new name until the host confirms it.
+        let mut frames =
+            realtime_notice_commands("CCCC target switch pending. Wait silently for confirmation.");
         if frames.len() != 1 {
             return conn.reject_switch(&id, "target_unavailable").await;
         }
@@ -1135,24 +1118,6 @@ mod transcript_tests {
             &TranscriptRole::User,
             "the Chet request",
             false
-        ));
-    }
-}
-
-#[cfg(test)]
-mod continuation_tests {
-    use super::*;
-
-    #[test]
-    fn observation_allows_transport_skew_beyond_the_audio_gap() {
-        let finished_at = Instant::now();
-        assert!(waiting_for_continuation(
-            finished_at,
-            finished_at + Duration::from_millis(1999)
-        ));
-        assert!(!waiting_for_continuation(
-            finished_at,
-            finished_at + Duration::from_millis(2000)
         ));
     }
 }

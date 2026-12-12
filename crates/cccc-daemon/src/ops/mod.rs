@@ -90,6 +90,8 @@ pub(crate) mod runtime_delivery;
 mod runtime_mcp;
 pub(crate) mod runtime_restore;
 mod runtime_session;
+#[cfg(unix)]
+pub(crate) use runtime_session::resume_failure::ResumeBlocked;
 pub use runtime_session::{GrokWorkspaceKey, grok_provider_cwd};
 #[cfg(test)]
 mod context_tests;

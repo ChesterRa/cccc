@@ -23,8 +23,7 @@ pub use claude::{
     retry_failed_resume as retry_failed_claude_resume,
 };
 pub use grok::{
-    GrokWorkspaceKey, grok_provider_cwd, prepare_managed as prepare_grok_managed_session,
-    record_managed as record_grok_managed_session, terminal_resume as grok_terminal_resume,
+    GrokLaunch, GrokWorkspaceKey, grok_provider_cwd, record_managed as record_grok_managed_session,
     terminal_selects_session as grok_terminal_selects_session,
 };
 pub use opencode::{
@@ -429,10 +428,21 @@ fn workspace_path(path: &Path) -> String {
 }
 
 fn resume_enabled() -> bool {
-    std::env::var("CCCC_RUNTIME_RESUME")
-        .ok()
-        .map(|value| !NO_RESUME_VALUES.contains(&value.trim().to_ascii_lowercase().as_str()))
-        .unwrap_or(true)
+    resume_setting(std::env::var("CCCC_RUNTIME_RESUME").ok().as_deref())
+}
+
+fn resume_setting(value: Option<&str>) -> bool {
+    value
+        .is_none_or(|value| !NO_RESUME_VALUES.contains(&value.trim().to_ascii_lowercase().as_str()))
+}
+
+/// A retained owner starts with a clean environment. The controller's launch
+/// snapshot, not the provider profile, owns the global resume setting.
+pub(super) fn actor_resume_enabled(group: &str, actor: &str) -> bool {
+    match crate::session_owner::launch_environment(group, actor) {
+        Some(host) => resume_setting(host.get("CCCC_RUNTIME_RESUME").map(String::as_str)),
+        None => resume_enabled(),
+    }
 }
 
 fn string(document: &Map<String, Value>, key: &str) -> String {

@@ -135,8 +135,6 @@ pub(crate) fn launch_managed(
     group: &cccc_core::GroupDoc,
     actor: &cccc_contracts::Actor,
 ) -> io::Result<()> {
-    use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
-
     let host_environment = if actor.runtime == cccc_contracts::ActorRuntime::Claude {
         crate::ops::codex_voice_analyst::claude_host_environment(cccc_runtime::unicode_environment())
     } else {
@@ -151,18 +149,54 @@ pub(crate) fn launch_managed(
             host_environment,
         },
     )
-    .map_err(|error| {
-        if let Some(reason) = error
-            .get_ref()
-            .and_then(|error| error.downcast_ref::<super::protocol::Failure>())
-            .and_then(|failure| AcpAuthenticationRequired::from_code(&failure.code))
-        {
-            reason.into_io()
-        } else {
-            error
-        }
-    })?;
+    .map_err(managed_start_error)?;
     Ok(())
+}
+
+#[cfg(unix)]
+fn managed_start_error(error: io::Error) -> io::Error {
+    use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
+    let Some(failure) = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<super::protocol::Failure>())
+    else {
+        return error;
+    };
+    if failure.code == crate::ops::actor_runtime::RUNTIME_RESUME_FAILED {
+        return io::Error::other(crate::ops::ResumeBlocked(failure.message.clone()));
+    }
+    AcpAuthenticationRequired::from_code(&failure.code).map_or(error, |reason| reason.into_io())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn owner_preserves_the_resume_pause_across_the_process_boundary() {
+    use super::protocol::Failure;
+    let refused = managed_start_error(io::Error::other(Failure::new(
+        crate::ops::actor_runtime::RUNTIME_RESUME_FAILED,
+        "Saved conversation unavailable.",
+    )));
+    assert!(
+        refused
+            .get_ref()
+            .expect("resume error")
+            .is::<crate::ops::ResumeBlocked>()
+    );
+    assert_eq!(
+        refused
+            .to_string()
+            .matches("Automatic resume is paused")
+            .count(),
+        1
+    );
+    let unrelated =
+        managed_start_error(io::Error::other(Failure::new("runtime_error", "unrelated")));
+    assert!(
+        unrelated
+            .get_ref()
+            .expect("unrelated error")
+            .is::<Failure>()
+    );
 }
 
 #[cfg(unix)]

@@ -7,6 +7,7 @@ use cccc_core::HomeLayout;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::{io, time::Duration};
 
 const MANAGED_RECORD_VERSION: u64 = 2;
 const MANAGED_TRANSPORT: &str = "grok_acp_leader";
@@ -37,6 +38,151 @@ pub fn grok_provider_cwd<'a>(
             "The saved Grok working directory does not match this workspace. The saved session was retained.",
         )),
     }
+}
+
+/// Both entry points use the same actor, working directory and effective Grok
+/// home. A reservation is private until Grok confirms a persisted conversation.
+pub struct GrokLaunch<'a, 'cwd> {
+    pub home: &'a HomeLayout,
+    pub group_id: &'a str,
+    pub actor_id: &'a str,
+    pub cwd: &'cwd Path,
+    pub command: &'a [String],
+    pub environment: &'a BTreeMap<String, String>,
+    pub executable: &'a str,
+}
+
+impl<'cwd> GrokLaunch<'_, 'cwd> {
+    pub fn terminal_arguments(&self) -> io::Result<Option<[String; 2]>> {
+        if super::super::codex_voice_analyst::grok_accepts_session_id(self.command)
+            && let Some(id) = self.resolve_terminal(true)?
+        {
+            return Ok(Some(["--session-id".into(), id]));
+        }
+        Ok(terminal_resume(
+            self.home,
+            self.group_id,
+            self.actor_id,
+            self.cwd,
+            self.command,
+            self.environment,
+        )?
+        .map(|id| ["--resume".into(), id]))
+    }
+
+    pub fn managed_resume(&self) -> io::Result<Option<ManagedResume<'cwd>>> {
+        self.resolve_terminal(false)?;
+        prepare_managed(
+            self.home,
+            self.group_id,
+            self.actor_id,
+            self.cwd,
+            self.command,
+            self.environment,
+        )
+    }
+
+    /// A UUID assigned at launch isn't proof that Grok has saved anything.
+    /// Never ask --resume to open an unused UUID: it opens the session picker.
+    fn resolve_terminal(&self, native: bool) -> io::Result<Option<String>> {
+        if !resume_enabled() {
+            return Ok(None);
+        }
+        let provider_cwd = grok_provider_cwd(self.cwd, GrokWorkspaceKey::New)?;
+        let mut binding = launch_identity(
+            self.group_id,
+            self.actor_id,
+            self.cwd,
+            provider_cwd,
+            self.command,
+            self.environment,
+        );
+        match read(self.home, self.group_id, self.actor_id) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+            Ok(mut saved) => {
+                // Leave existing receipts, including another runtime's, alone.
+                let Some(candidate) = saved.remove("pending_native_session_id") else {
+                    return Ok(None);
+                };
+                if saved != binding {
+                    return Ok(None);
+                }
+                let id = candidate
+                    .as_str()
+                    .filter(|s| valid_session_id(s))
+                    .ok_or_else(unverified)?;
+                if self.persisted(provider_cwd, id)? {
+                    confirm(&mut binding, id, "grok_usage");
+                    write(self.home, self.group_id, self.actor_id, &binding)?;
+                    return Ok(None);
+                }
+            }
+        }
+        if !native {
+            return Ok(None);
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        binding.insert("pending_native_session_id".into(), json!(id));
+        write(self.home, self.group_id, self.actor_id, &binding)?;
+        Ok(Some(id))
+    }
+
+    fn persisted(&self, cwd: &Path, id: &str) -> io::Result<bool> {
+        // Query a single turn, never the transcript or the latest conversation
+        // in a workspace shared by several members. Keep diagnostics private.
+        let output = cccc_runtime::capture_command_blocking(
+            cccc_runtime::background_command(self.executable)
+                .args(["usage", id, "1"])
+                .current_dir(cwd)
+                .envs(self.environment),
+            None,
+            Duration::from_secs(5),
+            64 * 1024,
+        )
+        .map_err(|_| unverified())?;
+        if output.stdout_truncated || output.stderr_truncated {
+            return Err(unverified());
+        }
+        usage_result(id, output.status.code(), &output.stdout, &output.stderr)
+    }
+}
+
+fn unverified() -> io::Error {
+    io::Error::other(
+        "Could not check the previous Grok conversation. Its ID was retained. Retry the start or choose New session.",
+    )
+}
+
+pub(super) fn usage_result(
+    id: &str,
+    code: Option<i32>,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> io::Result<bool> {
+    if code == Some(0) {
+        let usage: Value = serde_json::from_slice(stdout).map_err(|_| unverified())?;
+        if usage["sessionId"] == id
+            && usage["turns"].as_array().is_some_and(|turns| {
+                matches!(turns.as_slice(), [first] if first["turnNumber"].as_u64() == Some(1))
+            })
+        {
+            return Ok(true);
+        }
+    } else if code == Some(1) && stdout.is_empty() {
+        let message = std::str::from_utf8(stderr)
+            .map_err(|_| unverified())?
+            .trim();
+        if message == format!("Error: Session '{id}' not found.") {
+            return Ok(false);
+        }
+        // Grok Build 2.0.15 can persist an empty session when the terminal
+        // stops. Both --resume and ACP session/load can open that same ID.
+        if message == format!("Error: No usage recorded for session '{id}'.") {
+            return Ok(true);
+        }
+    }
+    Err(unverified())
 }
 
 pub struct ManagedResume<'a> {
@@ -118,6 +264,8 @@ fn matching_receipt(
         || string(&document, "kind") != "runtime_session"
         || string(&document, "transport") != MANAGED_TRANSPORT
         || string(&document, "runtime") != "grok"
+        || string(&document, "group_id") != group_id
+        || string(&document, "actor_id") != actor_id
         || string(&document, "workspace_path") != workspace_path(cwd)
         || string(&document, "command_fingerprint") != command_fingerprint(base_command)
         || string(&document, "model") != model_from_command(base_command)
@@ -171,7 +319,34 @@ pub fn record_managed(
             "invalid Grok ACP session id",
         ));
     }
-    let now = utc_now();
+    let mut document = launch_identity(
+        group_id,
+        actor_id,
+        cwd,
+        provider_cwd,
+        base_command,
+        environment,
+    );
+    confirm(
+        &mut document,
+        session_id,
+        if resumed {
+            "grok_acp_session_load"
+        } else {
+            "grok_acp_session_new"
+        },
+    );
+    write_recorded(home, group_id, actor_id, document)
+}
+
+fn launch_identity(
+    group_id: &str,
+    actor_id: &str,
+    cwd: &Path,
+    provider_cwd: &Path,
+    base_command: &[String],
+    environment: &BTreeMap<String, String>,
+) -> Map<String, Value> {
     let mut document = Map::from_iter([
         ("v".into(), json!(MANAGED_RECORD_VERSION)),
         ("kind".into(), json!("runtime_session")),
@@ -189,17 +364,23 @@ pub fn record_managed(
             "identity_fingerprint".into(),
             json!(identity_fingerprint(base_command, environment)),
         ),
+    ]);
+    if provider_cwd.as_os_str() != cwd.as_os_str() {
+        document.insert(
+            PROVIDER_WORKSPACE_PATH.into(),
+            json!(provider_cwd.to_string_lossy()),
+        );
+    }
+    document
+}
+
+fn confirm(document: &mut Map<String, Value>, session_id: &str, source: &str) {
+    let now = utc_now();
+    document.extend([
         ("provider_session_id".into(), json!(session_id)),
         ("provider_thread_id".into(), json!("")),
         ("resume_command_hint".into(), json!("")),
-        (
-            "captured_from".into(),
-            json!(if resumed {
-                "grok_acp_session_load"
-            } else {
-                "grok_acp_session_new"
-            }),
-        ),
+        ("captured_from".into(), json!(source)),
         ("status".into(), json!("usable")),
         ("resume_eligible".into(), json!(true)),
         ("last_seen_at".into(), json!(now)),
@@ -208,13 +389,6 @@ pub fn record_managed(
         ("failure_count".into(), json!(0)),
         ("updated_at".into(), json!(utc_now())),
     ]);
-    if provider_cwd.as_os_str() != cwd.as_os_str() {
-        document.insert(
-            PROVIDER_WORKSPACE_PATH.into(),
-            json!(provider_cwd.to_string_lossy()),
-        );
-    }
-    write_recorded(home, group_id, actor_id, document)
 }
 
 fn identity_fingerprint(command: &[String], environment: &BTreeMap<String, String>) -> String {

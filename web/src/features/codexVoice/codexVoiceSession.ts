@@ -70,7 +70,7 @@ export type VoiceEntryCall = {
   onSwitchRejected: (requestId: string, reason: string) => void;
   /** The host answered a switch this page asked for, even one a newer switch has superseded. */
   onSwitchSettled: (requestId: string) => void;
-  /** The host is applying a switch the user asked for by voice; it settles like a click. */
+  /** The host is applying a switch this page did not send; it settles like a click. */
   onSwitchStarted: (requestId: string, target: VoiceTargetView) => void;
 };
 

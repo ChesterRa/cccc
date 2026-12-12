@@ -430,17 +430,19 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
         .map_err(|error| OpError::new("runtime_mcp_setup_failed", error.to_string()))?;
         if !super::runtime_session::grok_terminal_selects_session(&saved_command)
             && !saved_command.iter().any(|arg| arg == "--")
-            && let Some(session_id) = super::runtime_session::grok_terminal_resume(
-                home,
-                &group.group_id,
-                &actor.id,
-                &cwd,
-                &saved_command,
-                &env,
-            )
-            .map_err(launch_error)?
         {
-            command.extend(["--resume".to_owned(), session_id]);
+            let grok = super::runtime_session::GrokLaunch {
+                home,
+                group_id: &group.group_id,
+                actor_id: &actor.id,
+                cwd: &cwd,
+                command: &saved_command,
+                environment: &env,
+                executable: program,
+            };
+            if let Some(args) = grok.terminal_arguments().map_err(launch_error)? {
+                command.extend(args);
+            }
         }
     }
     super::runtime_mcp::inject_pty_arguments(actor.runtime, &mut command, &mut env)?;

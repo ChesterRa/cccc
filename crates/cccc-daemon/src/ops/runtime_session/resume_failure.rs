@@ -10,7 +10,7 @@ pub struct ResumeAttempt {
 }
 
 #[derive(Debug)]
-pub struct ResumeBlocked(String);
+pub struct ResumeBlocked(pub(crate) String);
 
 impl std::fmt::Display for ResumeBlocked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -137,6 +137,9 @@ pub fn retry(
     actor: &str,
     runtime: ActorRuntime,
 ) -> io::Result<bool> {
+    if runtime == ActorRuntime::Grok && !super::resume_enabled() {
+        return Ok(false);
+    }
     let expected_runtime = match runtime {
         ActorRuntime::Codex => "codex",
         ActorRuntime::Grok => "grok",

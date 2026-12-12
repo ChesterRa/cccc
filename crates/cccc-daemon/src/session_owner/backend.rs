@@ -498,6 +498,14 @@ impl Backend {
                             use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
                             if let Some(reason) = AcpAuthenticationRequired::from_io(&error) {
                                 Failure::new(reason.code(), reason.guidance())
+                            } else if let Some(blocked) = error
+                                .get_ref()
+                                .and_then(|cause| cause.downcast_ref::<crate::ops::ResumeBlocked>())
+                            {
+                                Failure::new(
+                                    crate::ops::actor_runtime::RUNTIME_RESUME_FAILED,
+                                    blocked.0.clone(),
+                                )
                             } else {
                                 io_failure(error)
                             }
