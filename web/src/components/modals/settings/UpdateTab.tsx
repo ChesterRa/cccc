@@ -543,7 +543,8 @@ function UpdateAction({
         >
           {t(releaseKeep ? "update.confirmKeep" : "update.confirmText", {
             version: phase.target.version,
-          })}
+          })}{" "}
+          {terminalsNote(t, releaseKeep && keepsTerminals)}
         </SettingsNotice>
       );
     case "preparing":
@@ -632,7 +633,8 @@ function LocalAction({
                     version: local.version,
                     time: formatTime(local.built_at, language),
                   })
-                : t("update.confirmCurrent", { version: local.version })}
+                : t("update.confirmCurrent", { version: local.version })}{" "}
+              {terminalsNote(t, keepsTerminals)}
             </span>
             {allowed ? null : <KeepRefusals refusals={refusals} onOpenMember={onOpenMember} />}
           </span>
@@ -656,6 +658,13 @@ function LocalAction({
     case "idle":
       return null;
   }
+}
+
+/** Whether open Group terminal shells survive the choice, named by the button that ends them. */
+function terminalsNote(t: Translate, keepsTerminals: boolean): string {
+  return keepsTerminals
+    ? t("update.terminalsEndOnRestart", { restart: t("update.restartAgents") })
+    : t("update.terminalsEnd");
 }
 
 /** Why agents cannot keep running this time. A code this page knows reads in the page's

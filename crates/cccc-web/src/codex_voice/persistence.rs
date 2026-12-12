@@ -10,15 +10,76 @@ const MAX_CLIENT_SESSION_ID_BYTES: usize = 128;
 const ANALYST_STATE_FILE: &str = "codex_voice_analyst.json";
 const ANALYST_WORKSPACE_VERSION: u32 = 1;
 
-pub(super) async fn launch_analyst(home: &HomeLayout) -> Result<AnalystRuntime> {
-    let workdir = cccc_core::codex_voice_settings::workdir(home)
-        .context("prepare neutral Voice Analyst working directory")?;
+/// Keep the failed attempt private. In particular, never put the provider ID
+/// or either fingerprint in a status response or an error message.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct ControlledResume {
+    target: ResumeTarget,
+    workdir: PathBuf,
+    launch: [u8; 32],
+    identity: String,
+}
+
+impl std::fmt::Display for ControlledResume {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Chet could not resume the saved session. A new session requires confirmation.")
+    }
+}
+
+impl std::fmt::Debug for ControlledResume {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
+impl ControlledResume {
+    pub(super) fn current_runtime(&self, home: &HomeLayout) -> Option<ResolvedAgentRuntime> {
+        use cccc_core::codex_voice_settings as settings;
+        let saved = settings::load(home).ok()?;
+        let environment = settings::private_environment(home).ok()?;
+        let runtime = settings::resolve_existing(home, &saved, &environment).ok()?;
+        if runtime.fingerprint() != self.launch
+            || runtime.identity_fingerprint_at(&self.workdir).ok()? != self.identity
+            || !self.workdir.is_dir()
+        {
+            return None;
+        }
+        // Status must never initialize a Group store to look for a legacy
+        // receipt. Start also checks the authoritative lookup below.
+        if analyst_state_path(home).try_exists().ok()? {
+            let saved = cccc_core::fs::read_json(&analyst_state_path(home)).ok()?;
+            if matching_thread(saved, &self.workdir, &self.identity).0? != self.target {
+                return None;
+            }
+        }
+        Some(runtime)
+    }
+
+    pub(super) fn fresh_start(&self, home: &HomeLayout) -> Option<AnalystStart> {
+        let runtime = self.current_runtime(home)?;
+        let workdir = cccc_core::codex_voice_settings::workdir(home).ok()?;
+        if workdir != self.workdir
+            || resumable_thread(home, &workdir, &self.identity).ok()?.0? != self.target
+        {
+            return None;
+        }
+        Some(AnalystStart::Fresh { workdir, runtime })
+    }
+}
+
+pub(super) fn analyst_runtime(home: &HomeLayout) -> Result<ResolvedAgentRuntime> {
     let settings = cccc_core::codex_voice_settings::load(home)
         .context("load Voice Analyst launch settings")?;
     let custom_environment = cccc_core::codex_voice_settings::private_environment(home)
         .context("load Voice Analyst private environment")?;
-    let runtime = cccc_core::codex_voice_settings::resolve(home, &settings, &custom_environment)
-        .context("resolve Voice Analyst runtime configuration")?;
+    cccc_core::codex_voice_settings::resolve(home, &settings, &custom_environment)
+        .context("resolve Voice Analyst runtime configuration")
+}
+
+pub(super) async fn launch_analyst(home: &HomeLayout) -> Result<AnalystRuntime> {
+    let workdir = cccc_core::codex_voice_settings::workdir(home)
+        .context("prepare neutral Voice Analyst working directory")?;
+    let runtime = analyst_runtime(home)?;
     let identity_fingerprint = runtime
         .identity_fingerprint_at(&workdir)
         .context("fingerprint Voice Analyst launch inputs")?;
@@ -33,14 +94,24 @@ pub(super) async fn launch_analyst(home: &HomeLayout) -> Result<AnalystRuntime> 
             home,
             workdir.clone(),
             runtime.clone(),
-            Some(resume),
+            Some(resume.clone()),
             "ready",
             String::new(),
         )
         .await
         {
             Ok(analyst) => return Ok(analyst),
-            Err(error) if runtime.runtime.is_headless_acp(runtime.runtime_mode) || runtime.runtime == cccc_contracts::ActorRuntime::Pi => return Err(error.context("resume attempted controlled Voice Analyst session; reset explicitly instead of replacing it")),
+            Err(error)
+                if runtime.runtime.is_headless_acp(runtime.runtime_mode)
+                    || runtime.runtime == ActorRuntime::Pi =>
+            {
+                return Err(error.context(ControlledResume {
+                    target: resume,
+                    workdir,
+                    launch: runtime.fingerprint(),
+                    identity: identity_fingerprint,
+                }));
+            }
             Err(error) => {
                 tracing::warn!(%error, "Voice Analyst resume failed; starting fresh");
                 return launch_exact(
@@ -62,9 +133,7 @@ pub(super) async fn launch_fresh_analyst(
     home: &HomeLayout,
     warning: String,
 ) -> Result<AnalystRuntime> {
-    let settings = cccc_core::codex_voice_settings::load(home)?;
-    let custom_environment = cccc_core::codex_voice_settings::private_environment(home)?;
-    let runtime = cccc_core::codex_voice_settings::resolve(home, &settings, &custom_environment)?;
+    let runtime = analyst_runtime(home)?;
     launch_exact(
         home,
         cccc_core::codex_voice_settings::workdir(home)?,
@@ -223,28 +292,36 @@ pub(super) fn resumable_thread(
     let Some(persisted) = load_persisted_analyst(home)? else {
         return Ok((None, String::new()));
     };
+    Ok(matching_thread(persisted, workdir, identity_fingerprint))
+}
+
+fn matching_thread(
+    persisted: PersistedAnalyst,
+    workdir: &Path,
+    identity_fingerprint: &str,
+) -> (Option<ResumeTarget>, String) {
     if !persisted.materialized || persisted.thread_id.trim().is_empty() {
-        return Ok((None, String::new()));
+        return (None, String::new());
     }
     if persisted.workspace_version != ANALYST_WORKSPACE_VERSION {
-        return Ok((None, "analyst_workspace_migrated".into()));
+        return (None, "analyst_workspace_migrated".into());
     }
     let Ok(persisted_root) = PathBuf::from(&persisted.root).canonicalize() else {
-        return Ok((None, "analyst_resume_replaced".into()));
+        return (None, "analyst_resume_replaced".into());
     };
     if persisted_root != workdir {
-        return Ok((None, "analyst_resume_replaced".into()));
+        return (None, "analyst_resume_replaced".into());
     }
     if persisted.identity_fingerprint != identity_fingerprint {
-        return Ok((None, "analyst_configuration_started_new_session".into()));
+        return (None, "analyst_configuration_started_new_session".into());
     }
-    Ok((
+    (
         Some(ResumeTarget {
             thread_id: persisted.thread_id,
             provider_workspace_path: persisted.provider_workspace_path,
         }),
         String::new(),
-    ))
+    )
 }
 
 pub(super) fn persist_analyst(

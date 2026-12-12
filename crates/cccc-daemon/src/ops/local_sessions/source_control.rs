@@ -145,11 +145,18 @@ fn pause_groups(home: &HomeLayout, id: &str) -> std::io::Result<Vec<String>> {
                 continue;
             }
         };
-        if !group
+        // The durable block is already in force. End any invitation even if
+        // the Group save fails, without contacting the owner under its lock.
+        let mut needs_pause = false;
+        for actor in group
             .actors
             .iter()
-            .any(|actor| actor.external_session_id == id && actor.enabled)
+            .filter(|actor| actor.external_session_id == id)
         {
+            super::super::group_terminal::revoke_member(home, &group.group_id, &actor.id);
+            needs_pause |= actor.enabled;
+        }
+        if !needs_pause {
             continue;
         }
         if store

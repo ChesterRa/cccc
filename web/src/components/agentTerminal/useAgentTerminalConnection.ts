@@ -43,6 +43,8 @@ const RECONNECT_BASE_DELAY_MS = 1000;
 const RECONNECT_MAX_DELAY_MS = 30000;
 const MAX_RECONNECT_ATTEMPTS = 10;
 const STARTUP_RACE_RECONNECT_DELAY_MS = 750;
+// A member still starting gets its first retries sooner; later ones back off like any other.
+const STARTUP_RACE_QUICK_ATTEMPTS = 2;
 
 export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
   const framePaused = useFrameAccessPaused();
@@ -289,7 +291,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           setConnectionStatus("connected");
           setConnectionFailed(false);
           updateTerminalWritable(false);
-          reconnectAttemptRef.current = 0;
           resumable = false;
           terminalSignalBufferRef.current = "";
           // The first attach is rebuilt from either a negotiated snapshot or a
@@ -369,6 +370,11 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           outputWriter,
           getTerminal: () => terminalRef.current,
           isCurrentGeneration: () => generation === connectionGeneration,
+          // An open socket is not an attachment: the host can still refuse it and close. Only an
+          // accepted attach on the current connection restores the retry budget.
+          onAttached: () => {
+            if (!disposed && generation === connectionGeneration) reconnectAttemptRef.current = 0;
+          },
           canControl: () => canControlRef.current,
           onDecoded: handleDecoded,
           onCollaboration: (collaboration) => onCollaborationRef.current?.(collaboration),
@@ -491,24 +497,24 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
 
           resumable = shouldRetry;
           if (shouldRetry) {
+            // A member still starting retries sooner at first, from the same budget, so a terminal
+            // that never comes up stops instead of retrying forever.
             const startupRace = terminalAttachStartupRaceRef.current;
-            const attempt = startupRace ? 0 : reconnectAttemptRef.current;
-            if (!startupRace && attempt >= MAX_RECONNECT_ATTEMPTS) {
+            const attempt = reconnectAttemptRef.current;
+            if (attempt >= MAX_RECONNECT_ATTEMPTS) {
               setConnectionStatus("disconnected");
               return;
             }
 
-            const delay = startupRace
-              ? STARTUP_RACE_RECONNECT_DELAY_MS
-              : Math.min(RECONNECT_BASE_DELAY_MS * Math.pow(2, attempt), RECONNECT_MAX_DELAY_MS);
+            const delay =
+              startupRace && attempt < STARTUP_RACE_QUICK_ATTEMPTS
+                ? STARTUP_RACE_RECONNECT_DELAY_MS
+                : Math.min(RECONNECT_BASE_DELAY_MS * Math.pow(2, attempt), RECONNECT_MAX_DELAY_MS);
             setConnectionStatus("reconnecting");
 
             reconnectTimeoutRef.current = setTimeout(() => {
-              if (startupRace) {
-                terminalAttachStartupRaceRef.current = false;
-              } else {
-                reconnectAttemptRef.current++;
-              }
+              if (startupRace) terminalAttachStartupRaceRef.current = false;
+              reconnectAttemptRef.current++;
               void connect();
             }, delay);
           } else {

@@ -24,6 +24,7 @@ pub(super) struct HermesGateway {
     task: Mutex<Option<JoinHandle<()>>>,
     running: Arc<AtomicBool>,
     prompt_state: watch::Receiver<PromptState>,
+    session_execution: watch::Receiver<Option<u64>>,
     receipt: Arc<PromptReceipt>,
     permissions: Arc<Mutex<BTreeMap<String, Permission>>>,
 }
@@ -112,6 +113,7 @@ impl HermesGateway {
             Arc::clone(&receipt),
             Arc::clone(&permissions),
         )?;
+        let session_execution = worker.session_execution.subscribe();
         let worker_running = Arc::clone(&running);
         let task = tokio::spawn(async move {
             worker.run(receiver).await;
@@ -123,6 +125,7 @@ impl HermesGateway {
             task: Mutex::new(Some(task)),
             running,
             prompt_state: prompt_observation,
+            session_execution,
             receipt,
             permissions,
         })
@@ -147,6 +150,10 @@ impl HermesGateway {
 
     pub(super) fn has_open_prompt(&self) -> bool {
         *self.prompt_state.borrow() == PromptState::Open
+    }
+
+    pub(super) fn execution_active(&self) -> bool {
+        self.session_execution.borrow().is_some()
     }
 
     pub(super) fn permissions(&self) -> Vec<Value> {

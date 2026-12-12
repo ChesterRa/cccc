@@ -198,6 +198,12 @@ impl CodexVoiceAnalyst {
         self.lifecycle.is_busy().await
     }
 
+    /// Replacing the owner can also interrupt a turn typed directly in Hermes.
+    /// That turn has no CCCC admission to display or cancel.
+    pub async fn is_busy_for_replacement(&self) -> bool {
+        self.is_busy().await || self.session.hermes_execution_active()
+    }
+
     pub async fn terminal_input_allowed(&self) -> bool {
         self.lifecycle.terminal_input_allowed().await
     }

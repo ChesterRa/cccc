@@ -67,9 +67,24 @@ export function ChetConversationPane({
         return t("chet.startFailed");
     }
   };
+  // Only when the earlier session refuses to resume and nothing holds Chet: no session, no call,
+  // no lifecycle change under way. The host checks the token again.
+  const freshStartToken =
+    chet.status?.fresh_start_token &&
+    !chet.status.generation &&
+    !chet.status.owner_busy &&
+    !chet.lifecycleAction &&
+    !controller.call
+      ? chet.status.fresh_start_token
+      : null;
+  const startNewSession = () => {
+    if (!freshStartToken || !window.confirm(t("chet.newSessionStartConfirm"))) return;
+    void chet.startNewChet(freshStartToken);
+  };
   const notices = [
     startNotice(chet.status?.start_problem),
     activityError,
+    freshStartToken ? t("chet.resumeRefused") : "",
     chet.status?.history_write_failed ? t("chet.writeFailed") : "",
     chet.historyError ? t("chet.historyUnavailable", { error: chet.historyError }) : "",
     chet.statusError ? statusFailureText(t, chet.statusError) : "",
@@ -89,7 +104,16 @@ export function ChetConversationPane({
           role="status"
           className="flex-none border-b border-[var(--glass-border-subtle)] px-4 py-2 sm:px-6"
         >
-          <SettingsNotice tone="warning">
+          <SettingsNotice
+            tone="warning"
+            action={
+              freshStartToken ? (
+                <Button type="button" variant="outline" size="sm" onClick={startNewSession}>
+                  {t("chet.newSessionStart")}
+                </Button>
+              ) : undefined
+            }
+          >
             <div className="space-y-1 break-words">
               {notices.map((notice) => (
                 <p key={notice} className="whitespace-pre-line">
@@ -192,6 +216,9 @@ function lifecycleFailureText(t: Translate, failure: ChetLifecycleFailure): stri
   if (failure.code === "codex_voice_recovery_pending") return t("chet.errors.recoveryPending");
   if (failure.code === "chet_start_failed") return t("chet.startFailed");
   if (failure.code === "chet_stop_failed") return t("chet.lifecycle.stopUnconfirmed");
+  if (failure.action === "start" && failure.code === "chet_generation_changed") {
+    return t("chet.newSessionStale");
+  }
   if (failure.action === "restart") {
     const hermes = chetHermesFailureText(t, failure.code, failure.details);
     if (hermes) return hermes;

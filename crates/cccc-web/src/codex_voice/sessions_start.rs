@@ -152,7 +152,9 @@ impl CodexVoiceSessions {
         }
         let analyst = if needs_analyst {
             chet_lifecycle::require_chet_enabled(home)?;
-            let (next_state, analyst) = self.prepare_analyst_locked(home, state, false).await?;
+            let (next_state, analyst) = self
+                .prepare_analyst_locked(home, state, AnalystStart::Automatic)
+                .await?;
             state = next_state;
             // Apply may have reserved the restart while the task held state.
             self.ensure_open()?;
@@ -307,7 +309,9 @@ impl CodexVoiceSessions {
         let analyst = match attached {
             Some(analyst) => analyst,
             None => {
-                let (next, analyst) = self.prepare_chet_locked(home, state, false).await?;
+                let (next, analyst) = self
+                    .prepare_chet_locked(home, state, AnalystStart::Automatic)
+                    .await?;
                 state = next;
                 self.ensure_open().map_err(unavailable)?;
                 if !session.info().connected {
@@ -396,15 +400,16 @@ impl CodexVoiceSessions {
         &self,
         home: &HomeLayout,
         mut state: tokio::sync::OwnedMutexGuard<ManagedState>,
-        explicit_start: bool,
+        start: AnalystStart,
     ) -> Result<(
         tokio::sync::OwnedMutexGuard<ManagedState>,
         Arc<AnalystRuntime>,
     )> {
-        let analyst_settings = cccc_core::codex_voice_settings::load(home)?;
-        let custom_environment = cccc_core::codex_voice_settings::private_environment(home)?;
-        let analyst_runtime =
-            cccc_core::codex_voice_settings::resolve(home, &analyst_settings, &custom_environment)?;
+        let explicit_start = !matches!(start, AnalystStart::Automatic);
+        let (analyst_runtime, fresh_workdir) = match start {
+            AnalystStart::Fresh { workdir, runtime } => (runtime, Some(workdir)),
+            _ => (persistence::analyst_runtime(home)?, None),
+        };
         if let Some(owner) = state.analyst.as_ref()
             && owner.profile_home.is_some()
             && owner.launch_runtime != analyst_runtime
@@ -436,7 +441,7 @@ impl CodexVoiceSessions {
                 }
                 let previous = state.analyst.clone();
                 if let Some(previous) = previous.as_ref()
-                    && previous.analyst.is_busy().await
+                    && previous.analyst.is_busy_for_replacement().await
                 {
                     bail!("Wait for or cancel Chet's current work before replacing its Runtime");
                 }
@@ -454,11 +459,27 @@ impl CodexVoiceSessions {
                         sessions.set_chet_owner(&mut state, None);
                     }
                 }
-                let analyst = Arc::new(
-                    persistence::launch_analyst(&analyst_home)
-                        .await
-                        .context("launch persistent Voice Analyst")?,
-                );
+                let launched = if let Some(workdir) = fresh_workdir {
+                    persistence::launch_exact(
+                        &analyst_home,
+                        workdir,
+                        analyst_runtime,
+                        None,
+                        "waiting",
+                        String::new(),
+                    )
+                    .await
+                } else {
+                    persistence::launch_analyst(&analyst_home).await
+                };
+                if let Err(error) = &launched {
+                    sessions.offer_fresh_start(
+                        &mut state,
+                        failed_resume(error),
+                        resuming_from_pause,
+                    );
+                }
+                let analyst = Arc::new(launched.context("launch persistent Voice Analyst")?);
                 sessions.set_chet_owner(&mut state, Some(Arc::clone(&analyst)));
                 analyst.start_monitor(
                     analyst_home.clone(),
@@ -703,7 +724,7 @@ impl CodexVoiceSessions {
             return Ok(None);
         }
         let (state, analyst) = self
-            .prepare_chet_locked(home, state, false)
+            .prepare_chet_locked(home, state, AnalystStart::Automatic)
             .await
             .map_err(|_| ChetSubmitError::NotStarted)?;
         self.ensure_open()
@@ -721,7 +742,7 @@ impl CodexVoiceSessions {
         &self,
         home: &HomeLayout,
         state: tokio::sync::OwnedMutexGuard<ManagedState>,
-        explicit_start: bool,
+        start: AnalystStart,
     ) -> std::result::Result<
         (
             tokio::sync::OwnedMutexGuard<ManagedState>,
@@ -730,10 +751,7 @@ impl CodexVoiceSessions {
         RealtimeChetSubmitError,
     > {
         let attempted_runtime = Self::saved_analyst_runtime(home);
-        match self
-            .prepare_analyst_locked(home, state, explicit_start)
-            .await
-        {
+        match self.prepare_analyst_locked(home, state, start).await {
             Ok((state, analyst)) => {
                 *self
                     .chet_start_problem
@@ -1118,6 +1136,20 @@ async fn create_realtime_answer_with_heartbeat(
                     .context(StartStage::Recording)?;
             }
         }
+    }
+}
+
+/// Authentication, setup and other recognized problems have their own
+/// remedies. Only a failed controlled launch with a matching saved target
+/// can offer recovery by starting a new session.
+fn failed_resume(error: &anyhow::Error) -> Option<&persistence::ControlledResume> {
+    let attempt = error.downcast_ref::<persistence::ControlledResume>()?;
+    if error.is::<chet_lifecycle::ChetAdmissionGate>() {
+        return None;
+    }
+    match chet_start_problem(error)?["code"].as_str()? {
+        "start_failed" | "hermes_start_failed" => Some(attempt),
+        _ => None,
     }
 }
 

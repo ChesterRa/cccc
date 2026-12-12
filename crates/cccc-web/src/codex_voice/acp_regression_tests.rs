@@ -883,12 +883,14 @@ async fn chet_manual_stop_keeps_history_and_resume_fenced_to_the_owner() {
         after_failure["result"]["start_problem"]["code"],
         "start_failed"
     );
+    assert!(after_failure["result"]["fresh_start_token"].is_string());
     std::fs::remove_file(refuse_resume).expect("allow fixture resume");
 
     let (code, restarted) = fixture
         .request("POST", "/api/v1/chet/start", json!(null))
         .await;
     assert!(code.is_success(), "{restarted}");
+    assert!(restarted["result"].get("fresh_start_token").is_none());
     assert_eq!(restarted["result"]["manually_stopped"], false);
     assert_ne!(restarted["result"]["generation"], original);
     let current = sessions
@@ -942,6 +944,125 @@ async fn chet_manual_stop_keeps_history_and_resume_fenced_to_the_owner() {
             .expect("restarted generation")
     );
     std::fs::write(&settings_path, settings).expect("restore fixture settings");
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chet_fresh_start_requires_the_failed_resume_and_explicit_confirmation() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::chet_fresh_start_requires_the_failed_resume_and_explicit_confirmation",
+    ) {
+        return;
+    }
+    let fixture = ChetHttpFixture::new().await;
+    let (profiles, env) = fixture.link_runtime_profile();
+    let id = uuid::Uuid::new_v4();
+    let (_, submitted) = fixture
+        .request(
+            "POST",
+            "/api/v1/chet/inputs",
+            json!({"id":id, "request":{"text":"materialize this session","context":null}}),
+        )
+        .await;
+    assert_eq!(submitted["result"]["registration"], "inserted");
+    let history = fixture.wait_for(id, "result").await;
+    let (_, stopped) = fixture
+        .request("POST", "/api/v1/chet/stop", json!(null))
+        .await;
+    assert_eq!(stopped["result"]["manually_stopped"], true);
+    assert!(stopped["result"].get("fresh_start_token").is_none());
+    let receipt = fixture
+        .home
+        .daemon_dir()
+        .join(persistence::TEST_ANALYST_STATE_FILE);
+    let original = std::fs::read(&receipt).expect("receipt");
+    let mut changed: Value = serde_json::from_slice(&original).expect("receipt JSON");
+    let old_id = changed["thread_id"]
+        .as_str()
+        .expect("saved thread")
+        .to_owned();
+    let workdir = cccc_core::codex_voice_settings::workdir(&fixture.home).expect("workspace");
+    std::fs::write(workdir.join("fixture_reject_load"), "").expect("reject every load");
+    let frames =
+        || std::fs::read_to_string(workdir.join("fixture_requests.jsonl")).expect("frames");
+    let status = || async {
+        fixture
+            .request("GET", "/api/v1/chet/status", json!(null))
+            .await
+            .1["result"]
+            .clone()
+    };
+    let start = |body| fixture.request("POST", "/api/v1/chet/start", body);
+    let retry = || async {
+        let (_, failed) = start(json!({})).await;
+        assert_eq!(failed["error"]["code"], "chet_start_failed");
+        let current = status().await;
+        assert_eq!(current["manually_stopped"], true);
+        assert!(current["generation"].is_null());
+        assert!(!current.to_string().contains(&old_id));
+        let token = current["fresh_start_token"].as_str().expect("confirmation");
+        assert!(uuid::Uuid::parse_str(token).is_ok());
+        json!({"new_session_for":token})
+    };
+    let first = retry().await;
+    let confirmation = retry().await;
+    assert_eq!(first, confirmation);
+    assert_eq!(frames().matches("session/load").count(), 2);
+    assert_eq!(frames().matches("session/new").count(), 1);
+    assert_eq!(std::fs::read(&receipt).expect("old receipt"), original);
+
+    let stale = || async {
+        let (code, response) = start(confirmation.clone()).await;
+        assert_eq!(code, axum::http::StatusCode::CONFLICT);
+        assert_eq!(response["error"]["code"], "chet_generation_changed");
+    };
+    let mut other_env = env.clone();
+    other_env.insert("FIXTURE_SETTING".into(), "changed".into());
+    profiles
+        .replace_secrets("ap_chet", other_env)
+        .expect("edit profile");
+    assert!(status().await.get("fresh_start_token").is_none());
+    stale().await;
+    profiles
+        .replace_secrets("ap_chet", env)
+        .expect("restore profile");
+    changed["thread_id"] = json!("a-different-thread");
+    cccc_core::fs::write_json(&receipt, &changed).expect("other receipt");
+    assert!(status().await.get("fresh_start_token").is_none());
+    stale().await;
+    std::fs::write(&receipt, &original).expect("restore receipt");
+    assert_eq!(frames().matches("session/new").count(), 1);
+    assert_eq!(frames().matches("session/load").count(), 2);
+
+    // A failed fresh launch consumes the approval but retains both the
+    // paused state and the old receipt for another ordinary retry.
+    let program = fixture._temp.path().join("devin");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o600))
+        .expect("disable fixture");
+    let (_, failed) = start(confirmation.clone()).await;
+    assert_eq!(failed["error"]["code"], "chet_start_failed");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700))
+        .expect("enable fixture");
+    assert_eq!(status().await["manually_stopped"], true);
+    assert_eq!(std::fs::read(&receipt).expect("old receipt"), original);
+    stale().await;
+    let confirmed = retry().await;
+    assert_ne!(confirmed, confirmation);
+    stale().await;
+    let (code, fresh) = start(confirmed.clone()).await;
+    assert!(code.is_success());
+    assert!(fresh["result"]["generation"].is_string());
+    assert_eq!(fresh["result"]["manually_stopped"], false);
+    assert!(fresh["result"].get("fresh_start_token").is_none());
+    let (_, replay) = start(confirmed).await;
+    assert_eq!(replay["error"]["code"], "chet_generation_changed");
+    assert_eq!(status().await["generation"], fresh["result"]["generation"]);
+    assert_eq!(frames().matches("session/new").count(), 2);
+    assert_eq!(frames().matches("session/load").count(), 3);
+    assert_eq!(frames().matches("session/prompt").count(), 1);
+    let current: Value = cccc_core::fs::read_json(&receipt).expect("new receipt");
+    assert_ne!(current["thread_id"], old_id);
+    assert_eq!(fixture.wait_for(id, "result").await, history);
     fixture.stop().await;
 }
 
@@ -2645,7 +2766,7 @@ async fn text_preparation_starts_without_realtime_and_voice_reuses_its_owner() {
     let (temp, home, sessions, _, _) = cold_fixture_with_source(source);
     let state = Arc::clone(&sessions.state).lock_owned().await;
     let (state, analyst) = sessions
-        .prepare_analyst_locked(&home, state, false)
+        .prepare_analyst_locked(&home, state, AnalystStart::Automatic)
         .await
         .expect("prepare text Analyst without Realtime credentials");
     assert!(

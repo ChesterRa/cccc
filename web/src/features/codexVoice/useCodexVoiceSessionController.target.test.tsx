@@ -16,6 +16,7 @@ type SessionArgs = {
   entry?: Entry;
   callbacks: {
     onCall: (call: unknown) => void;
+    onConversation: (turns: unknown[]) => void;
     onError: (code: string) => void;
     onPhase: (phase: string) => void;
   };
@@ -26,6 +27,7 @@ const fixture = vi.hoisted(() => ({
   nextRequestId: "req-1" as string | null,
   adopted: [] as unknown[],
   socketCancels: 0,
+  startError: null as Error | null,
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const active = vi.hoisted(() => ({
@@ -44,7 +46,9 @@ vi.mock("./codexVoiceSession", () => ({
     constructor(args: SessionArgs) {
       fixture.sessions.push(args);
     }
-    async start() {}
+    async start() {
+      if (fixture.startError) throw fixture.startError;
+    }
     async stop() {}
     audioPreferences() {
       return null;
@@ -103,6 +107,7 @@ afterEach(() => {
   fixture.switches.length = 0;
   fixture.adopted.length = 0;
   fixture.socketCancels = 0;
+  fixture.startError = null;
 });
 
 async function mount() {
@@ -322,5 +327,36 @@ it("drops a Chet read that returns after a control was accepted, and reads nothi
     await reading;
   });
   expect(fixture.adopted).toEqual([]);
+  await view.unmount();
+});
+
+it("keeps the last call's log and transcript when the next call fails before it starts", async () => {
+  const view = await mount();
+  await act(async () => view.controller().start());
+  const first = fixture.sessions[0];
+  const turn = { id: "u1", role: "user", text: "上一通说的话" };
+  await act(async () => {
+    first.callbacks.onCall(call(CHET_TARGET as VoiceTargetView, 1));
+    first.entry!.onLog({ kind: "outcome", recipients: [], reason: "first" });
+    first.callbacks.onConversation([turn]);
+    first.callbacks.onCall(null);
+  });
+  expect(view.controller().callLog).toHaveLength(1);
+
+  // The microphone is refused before the host gives a call.
+  fixture.startError = new Error("microphone_permission_denied");
+  await act(async () => view.controller().start());
+  expect(view.controller().callLog).toHaveLength(1);
+  expect(view.controller().conversation).toEqual([turn]);
+
+  // A call that does start replaces the record once the host confirms it.
+  fixture.startError = null;
+  await act(async () => view.controller().start());
+  expect(view.controller().callLog).toHaveLength(1);
+  await act(async () =>
+    fixture.sessions[2].callbacks.onCall(call(CHET_TARGET as VoiceTargetView, 1)),
+  );
+  expect(view.controller().callLog).toEqual([]);
+  expect(view.controller().conversation).toEqual([]);
   await view.unmount();
 });

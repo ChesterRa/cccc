@@ -205,8 +205,19 @@ impl Collaboration {
         } else if accepted.ends_with(super::input::PASTE_END) {
             state.interrupted_paste_id = None;
         }
-        if !terminal_report(accepted) {
-            state.typed = observation.shell && printable_input(accepted);
+        if observation.shell && !terminal_report(accepted) {
+            // Cursor movement, completion and deletion do not tell us whether
+            // the shell's line is now empty. Only an observed submit or
+            // interrupt ends the protection. Newlines in a paste are data.
+            if paste_body(frame).is_none()
+                && let Some(end) = accepted
+                    .iter()
+                    .rposition(|&byte| matches!(byte, b'\r' | b'\n' | 3))
+            {
+                state.typed = may_fill_line(&accepted[end + 1..]);
+            } else {
+                state.typed |= may_fill_line(accepted);
+            }
         }
         if state.interrupted_paste_id != interrupted_paste_id {
             self.invalidate_writes(&mut state);
@@ -288,7 +299,7 @@ impl Collaboration {
 
 impl CollaborationState {
     pub(super) fn observe_foreground(&mut self, foreground: Option<u32>) {
-        if self.foreground != foreground {
+        if foreground.is_some() && self.foreground != foreground {
             self.typed = false;
             self.foreground = foreground;
         }
@@ -331,4 +342,56 @@ pub(super) fn epoch_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+// Shell history, search, completion and yank can populate even an empty
+// prompt. We cannot tell whether a particular key actually found a match.
+fn may_fill_line(bytes: &[u8]) -> bool {
+    printable_input(bytes)
+        || matches!(bytes, b"\x1b[A" | b"\x1b[B" | b"\x1bOA" | b"\x1bOB")
+        || bytes
+            .iter()
+            .any(|byte| matches!(byte, 9 | 14 | 16 | 18 | 25))
+}
+
+#[cfg(test)]
+#[test]
+fn protect_the_shell_draft_across_edits_and_pastes() {
+    let activity = Collaboration::new();
+    let input = |bytes: &[u8]| {
+        let shell = InputObservation {
+            shell: true,
+            foreground: Some(1),
+            ..Default::default()
+        };
+        activity
+            .record_user_input(bytes, bytes.len(), shell)
+            .expect("record key");
+        activity.state().expect("state").typed
+    };
+    assert!(!input(b"\x7f"));
+    assert!(input(b"pending"));
+    assert!(input(b"\x1b[D"));
+    assert!(input(b"\x7f"));
+    assert!(input(b"\t"));
+    assert!(!input(b"\x03"));
+    assert!(input(b"\x1b[200~one\n\x1b[201~"));
+    assert!(!input(b"\r"));
+    for recall in [
+        b"\x1b[A".as_slice(),
+        b"\x1bOB",
+        b"\x10",
+        b"\x12",
+        b"\x19",
+        b"\t",
+    ] {
+        assert!(input(recall));
+        assert!(!input(b"\x03"));
+    }
+    assert!(input(b"sent\nnext"));
+    let mut state = activity.state().expect("state");
+    state.observe_foreground(None);
+    assert!(state.typed);
+    state.observe_foreground(Some(2));
+    assert!(!state.typed);
 }

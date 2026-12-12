@@ -142,7 +142,7 @@ impl CodexVoiceSessions {
             analyst_settings::preflight(home, &previous.launch_runtime, true).await?;
             previous.require_current_profile()?;
         }
-        if previous.analyst.is_busy().await {
+        if previous.analyst.is_busy_for_replacement().await {
             bail!(
                 "Wait for or cancel the current Voice Analyst investigation before starting a new Analyst session"
             );

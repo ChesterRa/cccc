@@ -32,6 +32,8 @@ export function createTerminalOutputController(args: {
   setServerResponseOwnership?: (owned: boolean) => void;
   resetReady: () => void;
   scheduleReady: () => void;
+  /** The host accepted this attachment; called once its bootstrap metadata is valid. */
+  onAttached?: () => void;
   fitAfterSnapshot?: () => void;
   /**
    * Whether this attachment's PTY owner reports later size changes. Called on
@@ -65,6 +67,7 @@ export function createTerminalOutputController(args: {
       args.ws.close(1002, "Invalid terminal bootstrap metadata");
       return;
     }
+    args.onAttached?.();
     if (plan.resetTerminal && !plan.snapshot) {
       try {
         args.getTerminal()?.reset();

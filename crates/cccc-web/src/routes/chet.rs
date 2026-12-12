@@ -1,5 +1,6 @@
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{Path, Query, State},
     routing::{get, post},
 };
@@ -107,12 +108,34 @@ async fn status(State(state): State<AppState>) -> ApiResult {
     ))
 }
 
-async fn start(State(state): State<AppState>) -> ApiResult {
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum StartRequest {
+    Ordinary {},
+    Fresh { new_session_for: String },
+}
+
+async fn start(State(state): State<AppState>, body: Bytes) -> ApiResult {
     require_interactive_web(&state)?;
+    let new_session_for = if body.is_empty() {
+        None
+    } else {
+        match serde_json::from_slice::<Option<StartRequest>>(&body)
+            .map_err(|_| ApiError::bad("Invalid Chet start request"))?
+        {
+            Some(StartRequest::Fresh { new_session_for }) => Some(new_session_for),
+            Some(StartRequest::Ordinary {}) | None => None,
+        }
+    };
     // A broken settings file must not permit process recovery or launch.
     chet_lifecycle::manually_stopped(&state.home).map_err(ChetAdmissionGate::api_error)?;
     super::process_recovery::ensure_voice_start_allowed(&state).await?;
-    Ok(success(state.codex_voice.start_chet(&state.home).await?))
+    Ok(success(
+        state
+            .codex_voice
+            .start_chet(&state.home, new_session_for)
+            .await?,
+    ))
 }
 
 async fn stop(State(state): State<AppState>) -> ApiResult {

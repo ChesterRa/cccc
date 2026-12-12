@@ -1,5 +1,13 @@
 use serde_json::Value;
 
+pub(super) fn running_execution(snapshot: &Value) -> Option<u64> {
+    if snapshot["running"] == true {
+        snapshot["execution_generation"].as_u64()
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Outcome {
     Completed,

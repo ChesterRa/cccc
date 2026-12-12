@@ -802,3 +802,87 @@ it("keeps the reader's place when an earlier page arrives", () => {
   draw([request({ id: "older" }), existing, current, newer]);
   expect(view.scrollTop).toBe(300);
 });
+
+it("offers a new session only for a session that refuses to resume while nothing holds Chet", () => {
+  const base = {
+    items: [],
+    historyError: null,
+    loaded: true,
+    hasOlder: false,
+    loadingOlder: false,
+    loadOlder: vi.fn(),
+    skipped: 0,
+    problems: new Map(),
+    storageAvailable: true,
+    resentIds: new Set(),
+    sendAgain: vi.fn(),
+    retry: vi.fn(),
+    putBack: vi.fn(),
+    dismiss: vi.fn(),
+    draft: "",
+    composerProblem: null,
+    duplicateRisk: false,
+    setText: vi.fn(),
+    send: vi.fn(),
+    clearComposerProblem: vi.fn(),
+    lifecycleAction: null,
+    startNewChet: vi.fn(),
+  };
+  const status = {
+    generation: null,
+    preparing: [],
+    queued: [],
+    working: [],
+    history_write_failed: false,
+    start_problem: { code: "start_failed" },
+    owner_busy: false,
+    manually_stopped: false,
+    fresh_start_token: "tok",
+  };
+  const show = (over: Record<string, unknown>, call: unknown = null) => {
+    const chet = { ...base, ...over } as unknown as ChetConversation;
+    const controller = {
+      conversation: [],
+      call,
+      analystWorking: false,
+    } as unknown as CodexVoiceSessionController;
+    act(() =>
+      root.render(
+        <ChetConversationPane
+          controller={controller}
+          chet={chet}
+          isDark={false}
+          visible
+          onReviewRecovery={vi.fn()}
+        />,
+      ),
+    );
+    return buttonByText("chet.newSessionStart");
+  };
+  // Nothing to offer without the host's token, or while a session, a call or a change holds Chet.
+  expect(show({ status: { ...status, fresh_start_token: undefined } })).toBeUndefined();
+  expect(show({ status: { ...status, generation: "g" } })).toBeUndefined();
+  expect(show({ status: { ...status, owner_busy: true } })).toBeUndefined();
+  expect(show({ status, lifecycleAction: "start" })).toBeUndefined();
+  expect(show({ status }, { generation: "call" })).toBeUndefined();
+  // A token that no longer applies says so instead of a generic start failure.
+  show({
+    status: { ...status, fresh_start_token: undefined },
+    lifecycleError: { action: "start", code: "chet_generation_changed", message: "changed" },
+  });
+  expect(host.textContent).toContain("chet.newSessionStale");
+
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  try {
+    const button = show({ status })!;
+    expect(host.textContent).toContain("chet.resumeRefused");
+    act(() => button.click());
+    expect(confirm).toHaveBeenLastCalledWith("chet.newSessionStartConfirm");
+    expect(base.startNewChet).not.toHaveBeenCalled();
+    act(() => button.click());
+    expect(base.startNewChet).toHaveBeenCalledWith("tok");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

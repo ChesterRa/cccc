@@ -338,7 +338,9 @@ resumes from the last available output. If retries keep failing it shows **Conne
 cannot join. Local members that are stopped or disabled, and Chet while it cannot join, are listed
 dimmed. The invited agent reads the screen before it types, and an input is refused, for example,
 when new input arrived after that read, when CCCC detects a command you have partly typed,
-or while it detects that the shell is waiting for hidden input such as a password. You can pause its
+or while it detects that the shell is waiting for hidden input such as a password. Editing a
+partly typed line can leave agent input blocked even if you delete all the text. At a shell
+prompt, use Ctrl+C to cancel the line before handing the terminal back. You can pause its
 input, see its recent inputs, end the collaboration, or invite someone else instead. It may ask to
 be the only one typing for a step: while you allow that, your own keys are ignored until the agent
 releases the step, the time runs out, or you choose **Unlock**.
@@ -1390,6 +1392,12 @@ investigation starts; Claude, OpenCode, Kilo, and Hermes managed TUIs can attach
 create a token-consuming placeholder task. **New session** is the explicit reset action and is
 available only after the call stops. Raw local paths, provider session IDs, loopback endpoints, and
 external terminal commands are deliberately not part of the product surface.
+
+If Chet fails to resume an existing ACP or Pi conversation, **Launch** retries it.
+When **Start in a new session** appears in the conversation, you can confirm
+that choice to start without the previous context. CCCC keeps its records.
+If the session or configuration changes before you confirm, check the current
+status before trying again.
 
 The embedded native TUI remains writable while managed work is active. The receiving Runtime owns
 whether new terminal input steers the current turn or queues for the next one. When CCCC writes Voice

@@ -13,7 +13,11 @@ describe("AgentTab stopped terminal tail model", () => {
     }
     expect(actorSupportsNewSession("cline")).toBe(false);
   });
-  it.each(["kimi", "auggie", "kiro", "hermes", "droid", "qoder", "vibe"])(
+  it("offers a new session for both Hermes modes", () => {
+    expect(actorSupportsNewSession("hermes", "default")).toBe(true);
+    expect(actorSupportsNewSession("hermes", "acp")).toBe(true);
+  });
+  it.each(["kimi", "auggie", "kiro", "droid", "qoder", "vibe"])(
     "only offers managed reset for %s in ACP mode",
     (runtime) => {
       expect(actorSupportsNewSession(runtime, "acp")).toBe(true);

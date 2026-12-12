@@ -517,3 +517,40 @@ it("names an unconfirmed reset and refreshes the Voice status instead of retryin
   expect(current.error).toBe("");
   expect(fixture.active.mock.calls.length).toBeGreaterThan(reads);
 });
+
+it("keeps another window's member call current without a Chet session until that call ends", async () => {
+  const memberCall = (actor: string) => ({
+    ...snapshot(),
+    result: {
+      ...snapshot().result,
+      analyst: null,
+      call: {
+        generation: "peer-call",
+        analyst_generation: null,
+        mode: "assistant" as const,
+        voice: "cove",
+        connected: true,
+        target: { kind: "member" as const, group_id: "g", actor_id: actor, name: actor },
+        target_revision: actor === "alpha" ? 1 : 2,
+      },
+    },
+  });
+  const ended = { ...snapshot(), result: { ...snapshot().result, analyst: null, call: null } };
+  fixture.active.mockResolvedValue(memberCall("alpha"));
+  await mount();
+  expect(current.call?.target).toMatchObject({ actor_id: "alpha" });
+  expect(current.owned).toBe(false);
+
+  // The other window switches the member, then hangs up; this window gets no focus event.
+  fixture.active.mockResolvedValue(memberCall("beta"));
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(current.call?.target).toMatchObject({ actor_id: "beta" });
+  fixture.active.mockResolvedValue(ended);
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(current.call).toBeNull();
+
+  // With no call and no Chet session, this window stops reading.
+  const reads = fixture.active.mock.calls.length;
+  await act(async () => vi.advanceTimersByTimeAsync(30000));
+  expect(fixture.active).toHaveBeenCalledTimes(reads);
+});

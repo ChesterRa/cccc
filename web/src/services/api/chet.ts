@@ -162,6 +162,11 @@ export type ChetStatus = {
    * its old Runtime and takes no new input until it is restarted.
    */
   restart_required?: boolean;
+  /**
+   * Present only after the host confirmed that the earlier session refuses to resume and no
+   * Chet runs: passing it to `startChet` starts a new session instead of retrying the old one.
+   */
+  fresh_start_token?: string;
 };
 
 export type ChetSources = ReadonlyMap<string, ChetGroupSource>;
@@ -388,6 +393,9 @@ function chetStatus(response: ApiResponse<unknown>): ApiResponse<ChetStatus> {
       manually_stopped: value.manually_stopped,
       ...(isString(value.runtime) && value.runtime ? { runtime: value.runtime } : {}),
       restart_required: value.restart_required === true,
+      ...(isString(value.fresh_start_token) && value.fresh_start_token
+        ? { fresh_start_token: value.fresh_start_token }
+        : {}),
     },
   };
 }
@@ -398,10 +406,17 @@ export async function fetchChetStatus(signal?: AbortSignal): Promise<ApiResponse
 
 /**
  * Starts Chet's session and clears a stop; it sends Chet no work. Answers with the status the
- * start left, or `chet_start_failed` with the reason that status also shows.
+ * start left, or `chet_start_failed` with the reason that status also shows. With
+ * `newSessionFor`, the status's `fresh_start_token`, it starts a new session in place of one that
+ * refuses to resume; a token that no longer applies answers `chet_generation_changed`.
  */
-export async function startChet(): Promise<ApiResponse<ChetStatus>> {
-  return chetStatus(await apiJson<unknown>("/api/v1/chet/start", { method: "POST" }));
+export async function startChet(newSessionFor?: string): Promise<ApiResponse<ChetStatus>> {
+  return chetStatus(
+    await apiJson<unknown>("/api/v1/chet/start", {
+      method: "POST",
+      ...(newSessionFor ? { body: JSON.stringify({ new_session_for: newSessionFor }) } : {}),
+    }),
+  );
 }
 
 /** What applying settings or a restart did, as the host reports it. */

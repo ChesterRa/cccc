@@ -202,7 +202,14 @@ export function useCodexVoiceSessionController(enabled = true) {
   );
 
   useCodexVoiceWindowLifecycle({ refresh, mountedRef, refreshGenerationRef, sessionRef });
-  useCodexVoicePolling({ enabled, analyst, owned, sessionRef, refresh });
+  useCodexVoicePolling({
+    enabled,
+    analyst,
+    callGeneration: call?.generation ?? null,
+    owned,
+    sessionRef,
+    refresh,
+  });
 
   const launch = useCallback(
     async (target: VoiceTarget = CHET_TARGET) => {
@@ -228,14 +235,15 @@ export function useCodexVoiceSessionController(enabled = true) {
       setError("");
       setEndReason(null);
       setRefreshError("");
-      setConversation([]);
-      setCallLog([]);
       setSwitching(null);
       setNotificationPaused(false);
       setMicrophoneMuted(false);
       setPlaybackBlocked(false);
       setOutputStatus({ queued: 0, blocked: null });
 
+      // The last call's log and transcript stay until the host gives this one a call, so a
+      // refused microphone or failed start does not erase this page's only record of it.
+      let confirmed = false;
       const session = new CodexVoiceBrowserSession({
         audio,
         preferences: { ...preferences, ...voiceAudioSnapshot() },
@@ -262,6 +270,11 @@ export function useCodexVoiceSessionController(enabled = true) {
           },
           onCall: (next) => {
             if (!mountedRef.current) return;
+            if (next && !confirmed) {
+              confirmed = true;
+              setConversation([]);
+              setCallLog([]);
+            }
             setCall(next);
             if (!next) {
               if (sessionRef.current === session) sessionRef.current = null;

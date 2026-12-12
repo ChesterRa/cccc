@@ -24,7 +24,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: Theme) {
         .update_flow
         .as_ref()
         .map_or(UpdateChoice::Cancel, |flow| flow.choice);
-    let (lines, keys) = body(app, progress, theme, width);
+    let (lines, keys) = body(app, progress, theme, width, &options);
     let notice = app.notice.as_ref().map(|notice| {
         let (message, style) = match notice {
             Notice::Info(message) => (message, Style::new()),
@@ -104,6 +104,7 @@ fn body(
     progress: Option<&UpdateProgress>,
     theme: Theme,
     width: usize,
+    options: &[(UpdateChoice, bool)],
 ) -> (Vec<Line<'static>>, &'static str) {
     let room = width.saturating_sub(2);
     let restart = app
@@ -183,6 +184,19 @@ fn body(
         );
         "r check again   Esc back"
     } else {
+        if !options.is_empty() {
+            let keep_shells = cccc_daemon::session_owner::group_terminal_preservation_supported()
+                && options.iter().any(|(choice, enabled)| {
+                    *enabled
+                        && matches!(choice, UpdateChoice::KeepAgents | UpdateChoice::ReleaseKeep)
+                });
+            let warning = if keep_shells {
+                "Restarting agents also closes all Group terminal shells."
+            } else {
+                "All Group terminal shells will close."
+            };
+            paragraph(&mut lines, warning, Style::new(), room);
+        }
         if let Some(local) = local {
             local_offer(&mut lines, local, theme, room);
         }

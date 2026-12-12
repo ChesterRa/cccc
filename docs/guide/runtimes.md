@@ -676,8 +676,11 @@ and does not replay its input. Stopping an agent requests cancellation of any
 turn CCCC submitted and records whether Hermes confirms settlement. If the
 agent has a terminal, Stop also sends Ctrl+C to it. Chet's **Stop Chet**,
 **New session**, **Relaunch** and a settings change that restarts Chet do the same for
-Chet's terminal. CCCC leaves the Gateway running for the other clients of the
-same profile.
+Chet's terminal. When the Gateway reports work you started in that terminal,
+Chet asks before discarding it on restart and blocks **New session** until
+the work ends. CCCC leaves the Gateway running for other clients of the same
+profile. For a Hermes member, **New session** starts a new conversation in
+either mode.
 
 ACP errors identify the failed request, such as `session/new`, and include safe,
 bounded Hermes details when available. A profile with no provider yet cannot

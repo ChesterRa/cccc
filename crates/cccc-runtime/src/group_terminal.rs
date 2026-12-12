@@ -510,6 +510,16 @@ mod tests {
             receipt(group, &agent, "busy").expect("refusal receipt"),
             Some(busy)
         );
+        // A new read after editing must not let the guest submit the
+        // unfinished command on the user's behalf.
+        for (edit, version) in [(b"\x1b[D".as_slice(), "left"), (b"\x7f", "backspace")] {
+            assert!(human.write(edit).expect("edit a partial line"));
+            read_as(version).expect("read the edited line");
+            assert_eq!(
+                run_as("pwd", version, version).reason,
+                Some(GroupTerminalRejection::InputPending)
+            );
+        }
         assert!(human.write(b"\x03").expect("clear the user's own line"));
         let state = serde_json::to_value(read_as("third").expect("read again"))
             .expect("encode cleared line");

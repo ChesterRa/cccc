@@ -1160,19 +1160,6 @@ export type AssistantVoiceRecordingLeaseResult = {
   lease?: AssistantVoiceRecordingLease;
 };
 
-export type AssistantVoiceTrigger = {
-  schema?: number;
-  trigger_kind?: string;
-  mode?: string;
-  capture_mode?: string;
-  recognition_backend?: string;
-  client_session_id?: string;
-  input_device_label?: string;
-  document_path?: string;
-  language?: string;
-  intent_hint?: string;
-};
-
 export type AssistantVoiceDocument = {
   document_id: string;
   document_path?: string;

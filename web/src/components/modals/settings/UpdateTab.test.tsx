@@ -97,6 +97,7 @@ it("checks from a notice once and waits for confirmation of the fresh version", 
   expect(api.checkForUpdate).toHaveBeenCalledTimes(1);
   expect(consumed).toHaveBeenCalledTimes(1);
   expect(text()).toContain('update.confirmText {"version":"0.4.61"}');
+  expect(text()).toContain("update.terminalsEnd");
   expect(api.startUpdate).not.toHaveBeenCalled();
   await click("common:cancel");
   expect(api.startUpdate).not.toHaveBeenCalled();
@@ -263,6 +264,8 @@ it("offers keeping agents through a release update when the host can, checked on
   expect(button("update.updateAndRestart")).toBeUndefined();
   await click("update.updateNow");
   expect(text()).toContain('update.confirmKeep {"version":"0.4.59"}');
+  // Keeping agents alone still ends the shells.
+  expect(text()).toContain("update.terminalsEnd");
   expect(button("update.updateNow")).toBeUndefined();
   expect(button("update.keepAgentsAndTerminals")).toBeUndefined();
   await click("update.keepAgents");
@@ -285,6 +288,7 @@ it("names the Group terminals on the keep choice when the host keeps them too", 
   await click("update.updateNow");
   expect(button("update.keepAgents")).toBeUndefined();
   expect(button("update.keepAgentsAndTerminals")).toBeDefined();
+  expect(text()).toContain('update.terminalsEndOnRestart {"restart":"update.restartAgents"}');
 
   // The restart into a rebuilt program asks the same host.
   vi.mocked(api.checkForUpdate).mockResolvedValue({
@@ -303,6 +307,7 @@ it("names the Group terminals on the keep choice when the host keeps them too", 
   await click("update.restart");
   expect(button("update.keepAgents")).toBeUndefined();
   expect(button("update.keepAgentsAndTerminals")?.disabled).toBe(false);
+  expect(text()).toContain('update.terminalsEndOnRestart {"restart":"update.restartAgents"}');
 });
 
 it("says when agents meant to keep running were not checked after the update stopped CCCC", async () => {

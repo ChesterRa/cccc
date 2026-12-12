@@ -178,8 +178,18 @@ pub(crate) struct SessionAttachment {
 struct ManagedState {
     active: Option<Arc<ActiveSession>>,
     analyst: Option<Arc<AnalystRuntime>>,
+    fresh_start: Option<chet_lifecycle::FreshStart>,
     /// Deadlines of Group work waiting for admission, including through a pause.
     group_waits: Vec<ChetGroupWait>,
+}
+
+enum AnalystStart {
+    Automatic,
+    Explicit,
+    Fresh {
+        workdir: PathBuf,
+        runtime: ResolvedAgentRuntime,
+    },
 }
 
 struct ChetGroupWait {

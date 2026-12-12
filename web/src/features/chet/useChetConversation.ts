@@ -733,14 +733,14 @@ export function useChetConversation({
    * conversation.
    */
   const changeLifecycle = useCallback(
-    async (action: "start" | "stop") => {
+    async (action: "start" | "stop", newSessionFor?: string) => {
       if (lifecycleActionRef.current) return;
       lifecycleActionRef.current = action;
       setLifecycleAction(action);
       setLifecycleError(null);
       setRestartOutcome(null);
       try {
-        const response = await (action === "start" ? startChet() : stopChet());
+        const response = await (action === "start" ? startChet(newSessionFor) : stopChet());
         if (!mountedRef.current) return;
         // Numbered after the answer: a read already under way when it came is older.
         const seq = ++statusSeqRef.current;
@@ -762,6 +762,11 @@ export function useChetConversation({
     [tick],
   );
   const startChetSession = useCallback(() => changeLifecycle("start"), [changeLifecycle]);
+  /** Starts a new session in place of one the host found refusing to resume. */
+  const startNewChetSession = useCallback(
+    (token: string) => changeLifecycle("start", token),
+    [changeLifecycle],
+  );
   const stopChetSession = useCallback(() => changeLifecycle("stop"), [changeLifecycle]);
   /**
    * Restarts the running Chet with its saved settings. `consent` is asked once more if the host
@@ -851,6 +856,7 @@ export function useChetConversation({
     lifecycleAction,
     lifecycleError: shownLifecycleError,
     startChet: startChetSession,
+    startNewChet: startNewChetSession,
     stopChet: stopChetSession,
     restartChet: restartChetSession,
     /** What the last restart did, while the Chet it started is the one running. */

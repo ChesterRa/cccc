@@ -282,9 +282,10 @@ fn selected_acp(
     };
     let effective = super::actor_profile_runtime::resolve(home, actor)
         .map_err(|error| std::io::Error::other(error.message))?;
-    // Grok already stores its provider session receipt at the shared path.
+    // Hermes's default terminal and ACP both use its ACP receipt.
+    // Grok stores both modes at the shared path.
     Ok((effective.runtime != cccc_contracts::ActorRuntime::Grok
-        && effective.runtime.is_headless_acp(effective.runtime_mode))
+        && super::actor_runtime::uses_acp_launch(&effective))
     .then_some(effective.runtime))
 }
 
@@ -455,6 +456,50 @@ fn nullable_string(document: &Map<String, Value>, key: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_hermes_modes_reset_only_their_acp_receipt() {
+        use cccc_contracts::{Actor, ActorRuntime, RuntimeMode};
+        let (_temp, home, group_id, _) = fixture();
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.load(&group_id).expect("group");
+        let mut actor = Actor::new("worker");
+        actor.runtime = ActorRuntime::Hermes;
+        cccc_core::actors::add(&mut group, actor).expect("add Hermes");
+        let shared = path(&home, &group_id, "worker").expect("shared path");
+        let hermes = native_acp::receipt_path(&home, &group_id, "worker", ActorRuntime::Hermes)
+            .expect("Hermes receipt");
+        let other = json!({"provider_session_id":"other"});
+        let saved = json!({"provider_session_id":"previous","attempted":true});
+        cccc_core::fs::write_json(&shared, &other).expect("seed other runtime");
+        cccc_core::fs::write_json(&hermes, &saved).expect("seed Hermes");
+        for mode in [RuntimeMode::Default, RuntimeMode::Acp] {
+            let actor = group
+                .actors
+                .iter_mut()
+                .find(|a| a.id == "worker")
+                .expect("worker");
+            actor.runtime_mode = mode;
+            actor.runner = actor.runtime.runner_for(mode);
+            store.save(&group).expect("save mode");
+            let fields = actor_fields(&home, &group_id, "worker");
+            assert_eq!(fields["runtime_session_resume_eligible"], true);
+            let before = snapshot(&home, &group_id, "worker").expect("snapshot");
+            assert_eq!(before.as_ref(), saved.as_object());
+            remove(&home, &group_id, "worker").expect("new session");
+            assert!(!hermes.exists());
+            assert_eq!(
+                read(&home, &group_id, "worker").expect("other runtime")["provider_session_id"],
+                "other"
+            );
+            restore_snapshot(&home, &group_id, "worker", before.as_ref())
+                .expect("roll back failed launch");
+            assert_eq!(
+                cccc_core::fs::read_json::<Value>(&hermes).expect("restored"),
+                saved
+            );
+        }
+    }
 
     #[test]
     fn receipt_selection_uses_current_linked_profile_and_preserves_other_surface() {

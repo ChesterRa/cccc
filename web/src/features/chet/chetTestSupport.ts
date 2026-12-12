@@ -35,6 +35,7 @@ export function chetConversationStub(overrides: Partial<ChetConversation> = {}):
     lifecycleAction: null,
     lifecycleError: null,
     startChet: vi.fn(async () => {}),
+    startNewChet: vi.fn(async () => {}),
     stopChet: vi.fn(async () => {}),
     restartChet: vi.fn(async () => {}),
     restartOutcome: null,

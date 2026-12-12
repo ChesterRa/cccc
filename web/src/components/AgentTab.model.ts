@@ -6,7 +6,7 @@ export function actorSupportsNewSession(
   mode?: Actor["runtime_mode"],
 ): boolean {
   if (supportsAcpMode(runtime) && mode === "acp") return true;
-  return ["claude", "codex", "grok", "pi", "opencode", "kilo"].includes(
+  return ["claude", "codex", "grok", "hermes", "pi", "opencode", "kilo"].includes(
     String(runtime || "")
       .trim()
       .toLowerCase(),

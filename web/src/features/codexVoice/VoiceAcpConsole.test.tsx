@@ -238,3 +238,31 @@ it("clears the stale hint after an authoritative control reply and starts a new 
   expect(host.querySelector("[data-acp-snapshot-stale]")).not.toBeNull();
   await act(async () => root.unmount());
 });
+
+it("shows a failed approval answer outside a call, with no text typed", async () => {
+  const analyst = {
+    ...baseAnalyst,
+    permissions: [{ request_id: "fixture-request", title: "Fixture approval", kind: "execute" }],
+  };
+  vi.mocked(controlCodexVoiceAnalyst).mockResolvedValueOnce({
+    ok: false,
+    error: { code: "acp_permission_expired", message: "The approval is no longer pending." },
+  } as never);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <VoiceAcpConsole analyst={analyst} visible call={null} onAnalystSnapshot={() => {}} />,
+    ),
+  );
+  expect(host.querySelector("form")).toBeNull();
+  const allow = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "acpControls.allow",
+  )!;
+  await act(async () => allow.click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+    "The approval is no longer pending.",
+  );
+  await act(async () => root.unmount());
+});

@@ -88,6 +88,13 @@ fn stop_failed() -> ApiError {
     .with_details(json!({"manually_stopped":true,"retryable":true}))
 }
 
+pub(super) struct FreshStart {
+    token: String,
+    attempt: persistence::ControlledResume,
+    epoch: u64,
+    paused: bool,
+}
+
 impl CodexVoiceSessions {
     pub(crate) fn chet_epoch(&self) -> u64 {
         self.chet_admission_epoch.load(Ordering::Acquire)
@@ -111,7 +118,45 @@ impl CodexVoiceSessions {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *current = owner.as_ref().map(Arc::downgrade).unwrap_or_default();
+        state.fresh_start = None;
         state.analyst = owner;
+    }
+
+    pub(super) fn offer_fresh_start(
+        &self,
+        state: &mut ManagedState,
+        attempt: Option<&persistence::ControlledResume>,
+        paused: bool,
+    ) {
+        let epoch = self.chet_epoch();
+        // Waiting Group inputs can keep retrying this same load while the
+        // user is reading the confirmation dialog.
+        if let Some(offer) = state.fresh_start.as_ref()
+            && Some(&offer.attempt) == attempt
+            && offer.epoch == epoch
+            && offer.paused == paused
+        {
+            return;
+        }
+        state.fresh_start = attempt.map(|attempt| FreshStart {
+            token: uuid::Uuid::new_v4().to_string(),
+            attempt: attempt.clone(),
+            epoch,
+            paused,
+        });
+    }
+
+    fn fresh_start_offer<'a>(
+        &self,
+        state: &'a ManagedState,
+        paused: bool,
+    ) -> Option<&'a FreshStart> {
+        state.fresh_start.as_ref().filter(|offer| {
+            state.analyst.is_none()
+                && state.active.is_none()
+                && offer.epoch == self.chet_epoch()
+                && offer.paused == paused
+        })
     }
 
     pub(crate) fn chet_needs_restart(&self) -> bool {
@@ -126,7 +171,14 @@ impl CodexVoiceSessions {
     pub(crate) fn chet_user_status(&self, home: &HomeLayout) -> Result<Value, ChetAdmissionGate> {
         let state = self.state.try_lock().ok();
         let paused = manually_stopped(home)?;
-        Ok(self.chet_lifecycle_status(state.as_deref(), paused))
+        let mut status = self.chet_lifecycle_status(state.as_deref(), paused);
+        if let Some(state) = state.as_deref()
+            && let Some(offer) = self.fresh_start_offer(state, paused)
+            && offer.attempt.current_runtime(home).is_some()
+        {
+            status["fresh_start_token"] = json!(offer.token);
+        }
+        Ok(status)
     }
 
     fn chet_lifecycle_status(&self, state: Option<&ManagedState>, paused: bool) -> Value {
@@ -141,20 +193,48 @@ impl CodexVoiceSessions {
         status
     }
 
-    pub(crate) async fn start_chet(&self, home: &HomeLayout) -> Result<Value, ApiError> {
+    pub(crate) async fn start_chet(
+        &self,
+        home: &HomeLayout,
+        new_session_for: Option<String>,
+    ) -> Result<Value, ApiError> {
         let sessions = self.clone();
         let home = home.clone();
-        tokio::spawn(async move { sessions.start_chet_locked(&home).await })
+        tokio::spawn(async move { sessions.start_chet_locked(&home, new_session_for).await })
             .await
             .map_err(|_| start_failed(None))?
     }
 
-    async fn start_chet_locked(&self, home: &HomeLayout) -> Result<Value, ApiError> {
+    async fn start_chet_locked(
+        &self,
+        home: &HomeLayout,
+        new_session_for: Option<String>,
+    ) -> Result<Value, ApiError> {
         let _cleanup = self.cleanup_gate.lock().await;
         let mut state = Arc::clone(&self.state).lock_owned().await;
         self.ensure_open()
             .map_err(|error| restart::api_error(&error).unwrap_or_else(|| start_failed(None)))?;
         let paused = manually_stopped(home).map_err(ChetAdmissionGate::api_error)?;
+        let start = if let Some(token) = new_session_for {
+            let fresh = self
+                .fresh_start_offer(&state, paused)
+                .filter(|offer| offer.token == token)
+                .and_then(|offer| offer.attempt.fresh_start(home))
+                .ok_or_else(|| {
+                    ApiError::conflict(
+                        "chet_generation_changed",
+                        start_error::GenerationChanged.to_string(),
+                        json!({}),
+                    )
+                })?;
+            state.fresh_start = None;
+            if !paused {
+                self.chet_admission_epoch.fetch_add(1, Ordering::AcqRel);
+            }
+            fresh
+        } else {
+            AnalystStart::Explicit
+        };
         if paused {
             self.retire_chet_owner(home, &mut state, true)
                 .await
@@ -168,7 +248,7 @@ impl CodexVoiceSessions {
         }
 
         let (mut state, _) =
-            self.prepare_chet_locked(home, state, true)
+            self.prepare_chet_locked(home, state, start)
                 .await
                 .map_err(|failure| {
                     if let RealtimeChetSubmitError::NotStarted { error, .. } = failure
@@ -234,6 +314,7 @@ impl CodexVoiceSessions {
                 save_intent()
             }
             .map_err(ChetAdmissionGate::api_error)?;
+            state.fresh_start = None;
             sessions
                 .retire_chet_owner(&home, &mut state, true)
                 .await

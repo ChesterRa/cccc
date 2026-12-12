@@ -135,6 +135,7 @@ export function VoiceAcpConsole({
       call_generation: submissionScope.current.callGeneration,
     });
   }
+  const composerShown = Boolean(callGeneration || text.trim());
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div ref={outputRef} className="min-h-24 flex-1 space-y-4 overflow-auto px-5 py-4">
@@ -245,7 +246,7 @@ export function VoiceAcpConsole({
       </div>
       {/* Chet's composer takes typed requests; this one hands a task to this page's call, and
           stays while it holds text so nothing typed disappears when the call ends. */}
-      {callGeneration || text.trim() ? (
+      {composerShown ? (
         <form
           className="flex-none space-y-2 border-t border-[var(--glass-border-subtle)] p-3"
           onSubmit={(event) => {
@@ -302,16 +303,20 @@ export function VoiceAcpConsole({
               <span className="max-sm:hidden">{t("acpControls.submitInvestigation")}</span>
             </Button>
           </div>
-          {error && (
-            <p
-              role="alert"
-              data-status-tone="error"
-              className="text-xs break-words text-rose-600 dark:text-rose-400"
-            >
-              {error}
-            </p>
-          )}
         </form>
+      ) : null}
+      {/* One error line for the composer and the approvals alike, shown with or without the
+          composer: an approval answered outside a call can fail too. */}
+      {error ? (
+        <p
+          role="alert"
+          data-status-tone="error"
+          className={`flex-none px-3 pb-3 text-xs break-words text-rose-600 dark:text-rose-400 ${
+            composerShown ? "" : "border-t border-[var(--glass-border-subtle)] pt-3"
+          }`}
+        >
+          {error}
+        </p>
       ) : null}
     </div>
   );

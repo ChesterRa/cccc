@@ -188,6 +188,12 @@ fn a_host_that_keeps_agents_offers_it_for_a_release_checked_once_downloaded() {
     assert!(!shows(&app, "running agents restart"));
     assert_eq!(press(&mut app, KeyCode::Down), None);
     assert!(shows(&app, "> Keep agents; update"));
+    let warning = if cfg!(target_os = "linux") {
+        "Restarting agents also closes all Group terminal shells."
+    } else {
+        "All Group terminal shells will close."
+    };
+    assert!(shows(&app, warning));
     assert!(shows(&app, "   Update and restart agents"));
     assert_eq!(
         press(&mut app, KeyCode::Enter),
@@ -213,6 +219,7 @@ fn a_newer_release_is_confirmed_once_and_cancel_is_the_default() {
         "https://github.com/ChesterRa/cccc/releases/tag/v0.4.46"
     ));
     assert!(shows(&app, "running agents restart"));
+    assert!(shows(&app, "All Group terminal shells will close."));
     assert!(shows(&app, "> Cancel"));
     assert!(app.confirming());
 

@@ -71,6 +71,32 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group_id = required_arg(request, "group_id")?;
     let agent = identity(home, request, &group_id)?;
     let action = required_arg(request, "action")?;
+    let agent_error = |error| match error {
+        RuntimeError::GroupTerminalNotInvited
+        | RuntimeError::NotRunning(..)
+        | RuntimeError::NotFound(..) => OpError::new(
+            "not_invited",
+            rejection_text(home, GroupTerminalRejection::NotInvited, &agent),
+        ),
+        error => runtime_error(error),
+    };
+    let read = |cursor, wait, limit| {
+        let screen = storage::read_as_agent(home, &group_id, &agent, cursor, wait, limit, new_id())
+            .map_err(agent_error)?;
+        #[cfg(all(test, target_os = "linux"))]
+        read_tests::after_sample(home);
+        // The terminal checks the invitation while sampling. A read can
+        // outlive its caller's membership, native binding or Chet lease.
+        let current = if request.args.contains_key("_cccc_native_binding") {
+            super::super::operation::validate_bindings(home, request).is_ok()
+        } else {
+            identity(home, request, &group_id).is_ok_and(|caller| caller == agent)
+        };
+        if !current {
+            return Err(OpError::new("not_invited", NOT_INVITED));
+        }
+        Ok(screen)
+    };
     let result = match action.as_str() {
         "read" => {
             let cursor = integer(request, "cursor")?;
@@ -78,15 +104,7 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             let limit = integer(request, "max_output_bytes")?
                 .unwrap_or(20_000)
                 .clamp(1, 200_000) as usize;
-            storage::read_as_agent(
-                home,
-                &group_id,
-                &agent,
-                cursor,
-                Duration::from_millis(wait),
-                limit,
-                new_id(),
-            )
+            return object(read(cursor, Duration::from_millis(wait), limit)?);
         }
         "run" | "keys" => {
             let id = write_id(request)?;
@@ -114,17 +132,7 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                     Some(GroupTerminalRejection::NoVersion | GroupTerminalRejection::InputChanged)
                 );
                 let mut value = receipt_value(home, receipt, &agent);
-                if refresh
-                    && let Ok(screen) = storage::read_as_agent(
-                        home,
-                        &group_id,
-                        &agent,
-                        None,
-                        Duration::ZERO,
-                        20_000,
-                        new_id(),
-                    )
-                {
+                if refresh && let Ok(screen) = read(None, Duration::ZERO, 20_000) {
                     value["read"] = screen;
                 }
                 value
@@ -151,18 +159,7 @@ pub(super) fn execute(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         "release" => storage::release_lock(home, &group_id, &agent).map(|()| json!({"lock": null})),
         _ => return Err(invalid("Unknown Group terminal action.")),
     };
-    match result {
-        Ok(value) => object(value),
-        Err(
-            RuntimeError::GroupTerminalNotInvited
-            | RuntimeError::NotRunning(..)
-            | RuntimeError::NotFound(..),
-        ) => Err(OpError::new(
-            "not_invited",
-            rejection_text(home, GroupTerminalRejection::NotInvited, &agent),
-        )),
-        Err(error) => Err(runtime_error(error)),
-    }
+    object(result.map_err(agent_error)?)
 }
 
 fn receipt_value(
@@ -355,6 +352,10 @@ fn new_id() -> String {
 fn invalid(message: &str) -> OpError {
     OpError::new("invalid_args", message)
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "agent_read_tests.rs"]
+mod read_tests;
 
 #[cfg(test)]
 mod tests {

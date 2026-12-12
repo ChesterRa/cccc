@@ -331,3 +331,27 @@ it("treats only refusals before registration as certainly not sent", () => {
     expect(chetSubmissionRefused(code)).toBe(false);
   }
 });
+
+it("reads the new-session token only as a string and posts it only when asked", async () => {
+  const status = {
+    generation: null,
+    preparing: [],
+    queued: [],
+    working: [],
+    history_write_failed: false,
+    start_problem: { code: "start_failed" },
+    manually_stopped: false,
+  };
+  respond({ ok: true, result: { ...status, fresh_start_token: 7 } });
+  const ignored = await fetchChetStatus();
+  expect(ignored.ok && "fresh_start_token" in ignored.result).toBe(false);
+  respond({ ok: true, result: { ...status, fresh_start_token: "tok" } });
+  expect(await fetchChetStatus()).toMatchObject({ ok: true, result: { fresh_start_token: "tok" } });
+  let fetch = respond({ ok: true, result: { ...status, generation: "g" } });
+  await startChet("tok");
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)![1]?.body))).toEqual({ new_session_for: "tok" });
+  // The ordinary start keeps retrying the earlier session.
+  fetch = respond({ ok: true, result: { ...status, generation: "g" } });
+  await startChet();
+  expect(fetch.mock.calls.at(-1)![1]?.body).toBeUndefined();
+});

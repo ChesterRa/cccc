@@ -32,6 +32,7 @@ pub(super) struct Worker {
     purpose: SessionPurpose,
     events: broadcast::Sender<AnalystEvent>,
     prompt_state: watch::Sender<PromptState>,
+    pub(super) session_execution: watch::Sender<Option<u64>>,
     receipt: Arc<PromptReceipt>,
     permissions: Arc<Mutex<BTreeMap<String, Permission>>>,
     admission: Option<Admission>,
@@ -56,6 +57,10 @@ impl Worker {
         permissions: Arc<Mutex<BTreeMap<String, Permission>>>,
     ) -> io::Result<Self> {
         let (replay_epoch, sequence) = watermark(snapshot)?;
+        let execution = projection::running_execution(snapshot);
+        if execution.is_some() {
+            record_session_turn(&receipt);
+        }
         Ok(Self {
             launch,
             connection,
@@ -64,6 +69,7 @@ impl Worker {
             purpose,
             events,
             prompt_state,
+            session_execution: watch::channel(execution).0,
             receipt,
             permissions,
             admission: None,
@@ -403,12 +409,21 @@ impl Worker {
             }
             self.sequence = sequence;
         }
-        if event["type"] == "message.start"
-            && !self.receipt.resumable()
-            && event["authority_epoch"].as_u64() == Some(self.connection.authority.authority_epoch)
-            && let Err(error) = self.receipt.mark_attempted()
-        {
-            tracing::warn!(kind = ?error.kind(), "could not record the Hermes session's first observable turn");
+        // The terminal shares this session. Track its execution before filtering
+        // events down to the admission whose results belong to this client.
+        if event["authority_epoch"].as_u64() == Some(self.connection.authority.authority_epoch) {
+            let execution = event["execution_generation"].as_u64();
+            if event["type"] == "message.start" {
+                if execution.is_some() {
+                    self.session_execution.send_replace(execution);
+                }
+                record_session_turn(&self.receipt);
+            } else if event["type"] == "message.complete"
+                && execution.is_some()
+                && *self.session_execution.borrow() == execution
+            {
+                self.session_execution.send_replace(None);
+            }
         }
         if event["type"] == "approval.settled"
             && let Some(prompt) = event["payload"]["prompt_id"].as_str()
@@ -623,6 +638,11 @@ impl Worker {
         self.connection = connection;
         self.replay_epoch = epoch;
         self.sequence = sequence;
+        let execution = projection::running_execution(snapshot);
+        if execution.is_some() {
+            record_session_turn(&self.receipt);
+        }
+        self.session_execution.send_replace(execution);
         self.clear_permissions();
         let Some(id) = self
             .admission
@@ -636,8 +656,7 @@ impl Worker {
             Err(error) if transport_failed(&error) => return Err(error),
             Err(_) => self.finish_unknown(),
         }
-        if snapshot["running"] == true
-            && let Some(execution) = snapshot["execution_generation"].as_u64()
+        if let Some(execution) = execution
             && self.admission.as_ref().and_then(|active| active.execution) == Some(execution)
             && let Some(prompts) = snapshot["prompts"].as_array()
         {
@@ -719,6 +738,14 @@ fn send_reply<T>(reply: Reply<T>, result: io::Result<T>) -> io::Result<()> {
     Ok(())
 }
 
+// The first observed turn may be a snapshot after reconnect, with its
+// message.start already behind the replay watermark.
+fn record_session_turn(receipt: &PromptReceipt) {
+    if let Err(error) = receipt.mark_attempted() {
+        tracing::warn!(kind = ?error.kind(), "could not record the Hermes session's first observable turn");
+    }
+}
+
 fn transport_failed(error: &io::Error) -> bool {
     matches!(
         error.kind(),
@@ -728,4 +755,133 @@ fn transport_failed(error: &io::Error) -> bool {
 
 fn cancelled_before_start(source: CancelledBeforeStart) -> io::Error {
     io::Error::new(io::ErrorKind::Interrupted, source)
+}
+
+#[cfg(all(test, unix))]
+#[tokio::test]
+async fn native_turns_guard_replacement_without_becoming_chet_prompts() {
+    use crate::ops::local_headless::gateway_fixture::GatewayFixture;
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir().expect("fixture");
+    let root = temp.path().canonicalize().expect("workspace");
+    let home = cccc_core::HomeLayout::from_path(root.join("cccc")).expect("home");
+    home.initialize().expect("initialize");
+    let gateway = GatewayFixture::start(root.clone());
+    let cli = root.join("hermes");
+    std::fs::write(&cli, include_str!("../native_acp/v3_fixture.py")).expect("Hermes fixture");
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).expect("executable");
+    let launch = Launch {
+        executable: cli.to_string_lossy().into_owned(),
+        profile: None,
+        environment: BTreeMap::from([
+            ("HOME".into(), root.display().to_string()),
+            (
+                "HERMES_HOME".into(),
+                root.join("profile").display().to_string(),
+            ),
+            (
+                "CODEX_HOME".into(),
+                root.join("codex").display().to_string(),
+            ),
+            ("CCCC_HOME".into(), home.root().display().to_string()),
+            ("CCCC_GATEWAY_FIXTURE_PORT".into(), gateway.port.to_string()),
+        ]),
+        workspace: root,
+        editor: json!({}),
+        allow_once: false,
+        private_values: vec![],
+    };
+    let session = "native-test";
+    let (connection, mut snapshot) = Connection::attach(&launch, session, None)
+        .await
+        .expect("attach");
+    snapshot["running"] = json!(false);
+    let path = home.daemon_dir().join("codex_voice_analyst.json");
+    cccc_core::fs::write_json(&path, &json!({"thread_id":session,"materialized":false}))
+        .expect("empty session");
+    let (events, mut projected) = broadcast::channel(8);
+    let (prompt, prompt_state) = watch::channel(PromptState::Idle);
+    let mut worker = Worker::new(
+        launch,
+        connection,
+        &snapshot,
+        session.into(),
+        "owner".into(),
+        SessionPurpose::VoiceAnalyst,
+        events,
+        prompt,
+        Arc::new(PromptReceipt::voice(&home, session.into(), false)),
+        Default::default(),
+    )
+    .expect("worker");
+    let event = |seq: u64, authority: u64, execution: u64, kind: &str| {
+        json!({
+            "session_id":session,"replay_epoch":"fixture-replay","seq":seq,"authority_epoch":authority,
+            "type":kind,"execution_generation":execution,"admission_id":format!("manual-{execution}"),"payload":{},
+        })
+    };
+    let observed = worker.session_execution.subscribe();
+    assert!(!worker.receipt.resumable());
+    let (connection, mut running) = Connection::attach(&worker.launch, session, None)
+        .await
+        .expect("reconnect during the first native turn");
+    running["running"] = json!(true);
+    running["execution_generation"] = json!(2);
+    worker
+        .restore(connection, &running)
+        .await
+        .expect("restore turn");
+    assert!(worker.receipt.resumable());
+    assert_eq!(
+        cccc_core::fs::read_json::<Value>(&path).expect("updated receipt")["materialized"],
+        true
+    );
+    assert_eq!(*observed.borrow(), Some(2));
+    for (frame, expected) in [
+        (event(1, 1, 2, "message.complete"), None),
+        (event(2, 1, 3, "message.start"), Some(3)),
+        (event(2, 1, 3, "message.complete"), Some(3)), // replay
+        (event(3, 0, 3, "message.complete"), Some(3)), // previous authority
+        (event(4, 1, 2, "message.complete"), Some(3)), // previous turn
+    ] {
+        worker.observe(frame).await.expect("session event");
+        assert_eq!(*observed.borrow(), expected);
+    }
+    assert!(
+        !worker
+            .cancel(CancelTarget::Current)
+            .await
+            .expect("no CCCC prompt")
+    );
+    worker
+        .observe(event(5, 1, 3, "message.complete"))
+        .await
+        .expect("manual completion");
+    assert_eq!(*observed.borrow(), None);
+
+    // Turns can start or end while the socket is down, with no CCCC
+    // admission to reconcile on either reconnect.
+    for running in [true, false] {
+        let (connection, mut snapshot) = Connection::attach(&worker.launch, session, None)
+            .await
+            .expect("reattach");
+        snapshot["running"] = json!(running);
+        snapshot["execution_generation"] = json!(4);
+        snapshot["last_sequence"] = json!(6);
+        worker
+            .restore(connection, &snapshot)
+            .await
+            .expect("restore");
+        worker
+            .observe(event(6, 1, 4, "message.complete"))
+            .await
+            .expect("replay");
+        assert_eq!(*observed.borrow(), running.then_some(4));
+    }
+    assert!(*prompt_state.borrow() == PromptState::Idle);
+    assert!(matches!(
+        projected.try_recv(),
+        Err(broadcast::error::TryRecvError::Empty)
+    ));
 }

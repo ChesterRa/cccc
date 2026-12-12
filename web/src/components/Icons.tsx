@@ -151,7 +151,6 @@ export const WindowViewIcon = createIcon(AppWindow, 1.5, "app-windows");
 export const ExpandIcon = createIcon(Maximize2, 1.5, "maximize");
 export const CollapseIcon = createIcon(Minimize2, 1.5, "minimize");
 export const MaximizeIcon = createIcon(Maximize2, 1.5, "maximize");
-export const MonitorIcon = createIcon(Monitor, 1.5, "monitor");
 export const PlusIcon = createIcon(Plus, 1.5, "plus");
 export const HomeIcon = createIcon(House, 1.5, "home");
 export const FolderIcon = createIcon(Folder, 1.5, "folder");

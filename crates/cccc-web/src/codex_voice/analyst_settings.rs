@@ -200,7 +200,7 @@ impl CodexVoiceSessions {
         // Native terminal turns can start while the external profile check
         // is running. Get the current consent requirement after that wait.
         let analyst_busy = if let Some(previous) = previous.as_ref() {
-            previous.analyst.is_busy().await
+            previous.analyst.is_busy_for_replacement().await
         } else {
             false
         };
@@ -228,6 +228,7 @@ impl CodexVoiceSessions {
             Ok(())
         };
         let Some(previous) = previous else {
+            state.fresh_start = None;
             // While Chet is stopped, clear any prior start problem whenever the
             // saved configuration changes, except keep `claude_workspace_untrusted`
             // until Chet leaves Claude (unrelated Claude tweaks do not resolve trust).

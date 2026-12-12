@@ -688,3 +688,95 @@ it("retries at once when the network returns or the page is shown again, never a
     vi.useRealTimers();
   }
 });
+
+// A refused attach and a member that never finishes starting both spend the same budget.
+it.each(["daemon_unavailable", "actor_not_running"])(
+  "spends its retry budget when the socket opens but the attach keeps failing with %s",
+  async (code) => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    vi.useFakeTimers();
+    const sockets: FailingSocket[] = [];
+    class FailingSocket {
+      static OPEN = 1;
+      static CONNECTING = 0;
+      readyState = 0;
+      onopen?: () => void;
+      onclose?: (event: { code: number }) => void;
+      onmessage?: (event: { data: string }) => void;
+      constructor(public url: string) {
+        sockets.push(this);
+      }
+      send() {}
+      close() {
+        this.readyState = 3;
+      }
+    }
+    vi.stubGlobal("WebSocket", FailingSocket);
+    const terminalRef = {
+      current: {
+        cols: 80,
+        rows: 24,
+        reset: vi.fn(),
+        write: (_data: unknown, done?: () => void) => done?.(),
+        onData: () => ({ dispose() {} }),
+        onResize: () => ({ dispose() {} }),
+      } as unknown as Terminal,
+    };
+    let controls: ReturnType<typeof useAgentTerminalConnection>;
+    function Probe() {
+      const [reconnectTrigger, setReconnectTrigger] = useState(0);
+      controls = useAgentTerminalConnection({
+        activated: true,
+        isRunning: true,
+        isHeadless: false,
+        groupId: "g1",
+        actorId: "a",
+        actorRuntime: "codex",
+        canControl: true,
+        termEpoch: 0,
+        reconnectTrigger,
+        setReconnectTrigger,
+        terminalRef,
+        inspectActorTail: false,
+        takeoverOnAttach: false,
+        setTerminalSignal: vi.fn(),
+        clearTerminalSignal: vi.fn(),
+      });
+      return null;
+    }
+    // The Web server accepts the socket, then the daemon refuses the attach and the socket closes.
+    const refuse = (socket: FailingSocket) =>
+      act(async () => {
+        socket.readyState = 1;
+        socket.onopen?.();
+        socket.onmessage?.({
+          data: JSON.stringify({
+            ok: false,
+            error: { code, message: "Terminal service is unavailable." },
+          }),
+        });
+        socket.readyState = 3;
+        socket.onclose?.({ code: 1000 });
+      });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<Probe />));
+      await refuse(sockets[0]);
+      for (let attempt = 0; attempt < 10; attempt++) {
+        await act(async () => vi.advanceTimersByTimeAsync(30000));
+        await refuse(sockets[sockets.length - 1]);
+      }
+      expect(controls!.connectionStatus).toBe("disconnected");
+      const exhausted = sockets.length;
+      await act(async () => vi.advanceTimersByTimeAsync(120000));
+      expect(sockets).toHaveLength(exhausted);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  },
+);

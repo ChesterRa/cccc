@@ -78,9 +78,6 @@ export const settingsWorkspaceHeaderClass = (_isDark?: boolean) =>
 
 export const settingsWorkspaceBodyClass = "py-4 space-y-4";
 
-// Plain field groups do not need an additional visual container.
-export const settingsWorkspaceFieldsClass = "min-w-0 space-y-3";
-
 // Separate form sections without making every field group another card.
 export const settingsWorkspaceSectionClass =
   "min-w-0 border-t border-[var(--glass-border-subtle)] pt-4 first:border-t-0 first:pt-0";

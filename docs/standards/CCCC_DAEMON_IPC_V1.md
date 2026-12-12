@@ -850,7 +850,7 @@ operation policy. Web restricts the corresponding endpoints to administrators
 and rejects exhibit access.
 
 The Web host owns Chet's Runtime. Its administrative endpoints
-`POST /api/v1/chet/start` and `POST /api/v1/chet/stop` take no input and return
+`POST /api/v1/chet/start` and `POST /api/v1/chet/stop` normally take no input and return
 the same shape as `GET /api/v1/chet/status`. Start starts only the managed
 session, applying the existing resume rules. It creates neither a prompt nor
 a recording lease. Stop preserves the existing history and resume receipt.
@@ -866,6 +866,18 @@ can supply the same classified `details.start_problem` as status. If Stop
 cannot confirm retirement, `chet_stop_failed` preserves the pause and the
 same owner for retry. An interrupted HTTP caller does not cancel an admitted
 start or stop. Read-only Web and exhibit cannot perform these actions.
+
+After a failed launch while resuming a materialized ACP or Pi session,
+status MAY offer an opaque `fresh_start_token` when there is no owner or
+active call. The offer MUST NOT disclose a provider session ID, authorize
+any other operation or cause a launch. Ordinary Start still retries the
+saved session. Only after explicit confirmation may the interactive client
+send `{new_session_for: string}` to Start with this token. Under the same
+lifecycle lock, the host MUST check the offer, the saved resume target,
+workspace, resolved launch settings and pause state before consuming it.
+A stale or spent offer returns `chet_generation_changed` without replacing
+anything. A confirmed new session keeps CCCC history and MUST NOT replay
+earlier requests. A failed start MUST NOT clear a manual pause.
 
 An Analyst snapshot includes the `runtime` of its actual owner. Chet status
 reports that same `runtime` with the owner's `generation`. If a linked Runtime
@@ -887,6 +899,9 @@ returns `chet_generation_changed`. This operation uses the saved settings
 inside the same serialized replacement as `PUT /api/v1/codex_voice/analyst-settings`.
 Both reject an active call (`codex_voice_call_active`) and require explicit
 consent to discard active or queued work (`codex_voice_settings_busy`).
+A running turn observed on Chet's Hermes Gateway session counts as active
+for replacement and reset, including a turn entered at the native terminal.
+This observation MUST NOT attribute the turn or its result to a Chet request.
 An explicit restart replaces even an unchanged launch. Success reports
 `analyst`, `restarted`, `started_new_session` and `discarded_work`. A changed
 provider identity cannot reuse the previous provider session. Retiring a
@@ -6107,9 +6122,9 @@ Result:
 ```
 
 Notes:
-- Supported for `claude`, `codex`, Grok, OpenCode, Kilo and Pi actors, and optional-ACP Actors in ACP mode. Antigravity also supports its native TUI reset behavior below.
+- Supported for `claude`, `codex`, Grok, Hermes, OpenCode, Kilo and Pi actors, and optional-ACP Actors in ACP mode. Antigravity also supports its native TUI reset behavior below.
 - Antigravity in its default TUI mode uses its ordinary process lifecycle: stop the existing process if present, then start the actor with the same runtime settings and a fresh deferred bootstrap. CCCC does not issue a native `/clear` command or claim automatic Antigravity session resume.
-- Other supported runtimes stop the current actor process if present, clear CCCC's selected runtime session metadata, then start the actor with the same runtime settings. Receipt selection, snapshot and rollback MUST resolve the linked Runtime Profile before choosing ACP versus native metadata. Where the two modes use separate receipts, the other mode keeps its receipt. Grok's native mode resets the shared launch receipt, as in ACP mode.
+- Other supported runtimes stop the current actor process if present, clear CCCC's selected runtime session metadata, then start the actor with the same runtime settings. Receipt selection, snapshot and rollback MUST resolve the linked Runtime Profile before choosing ACP versus native metadata. Where the two modes use separate receipts, the other mode keeps its receipt. Grok's native mode resets the shared launch receipt, as in ACP mode. Both Hermes modes reset the Hermes ACP receipt, including when a native terminal is attached to the Gateway session.
 - Does not delete provider-side conversation/session history.
 
 #### `runtime_hermes_status`
@@ -9331,6 +9346,13 @@ Group and matches any member or launch stamp supplied by the host.
   observations of the foreground and input line. It can return an opaque
   one-write `version` tied to the read, invitation and input sequence. After
   recent input from another source it waits briefly before issuing a version.
+  Once user text is observed at a shell prompt, editing keys alone MUST NOT
+  make the line available for an agent write. Common history, completion,
+  search and yank keys can also put input on an empty line. A submit, interrupt or change of
+  foreground process group clears this observation. Bracketed paste is data.
+  Losing local session access revokes the invitation. A pending read MUST
+  recheck access before returning terminal output, including a fresh read
+  accompanying a refused write.
   `output_after_input` reports an observation of output arrival.
 - `run` takes one printable `command` line, excluding Enter, and adds Enter.
   `keys` takes a `keys` array of names or printable text. Both take
