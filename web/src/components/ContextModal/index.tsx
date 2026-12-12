@@ -1629,7 +1629,10 @@ export function ContextModal({
         titleId="context-modal-title"
         title={
           <span className="flex min-w-0 items-baseline gap-x-3">
-            <span className="shrink-0 font-semibold">{tr("context.title", "Project Context")}</span>
+            <span className="max-w-full shrink-0 truncate font-semibold">
+              <span className="sm:hidden">{tr("layout:contextButton", "Context")}</span>
+              <span className="hidden sm:inline">{tr("context.title", "Project Context")}</span>
+            </span>
             <span
               title={groupTitle || groupId}
               className="min-w-0 truncate text-sm font-normal text-[var(--color-text-secondary)]"

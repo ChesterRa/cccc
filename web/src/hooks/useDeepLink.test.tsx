@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useEffect, useRef, useState } from "react";
+import { act, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { useDeepLink } from "./useDeepLink";
@@ -1119,3 +1119,48 @@ it("uses the current group when a pending navigation is confirmed", async () => 
   await act(async () => finishWorkspaceNavigation(true));
   expect(message).toHaveBeenCalledExactlyOnceWith("a", "message", { mode: "go" });
 });
+
+it.each(["a", "b"])(
+  "keeps the newer click for Group %s when it arrives before the first click settles",
+  async (nextGroup) => {
+    const container = new EventTarget();
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: container });
+    const groups = [{ group_id: "a" }, { group_id: "b" }] as GroupMeta[];
+    const open = vi.fn().mockResolvedValue(true);
+    const deadline = Date.now() + 5000;
+    const notify = (groupId: string, eventId: string, time: number) =>
+      pushMessage(
+        container,
+        { type: "cccc:push:open", v: 1, group_id: groupId, event_id: eventId },
+        "/ui/push/sw.js",
+        time,
+      );
+    let queued = false;
+    function Probe() {
+      const [id, setId] = useState("a");
+      useDeepLink({
+        groups,
+        groupsLoaded: true,
+        selectedGroupId: id,
+        setSelectedGroupId: setId,
+        setActiveTab: vi.fn(),
+        openChatWindow: open,
+        showError: vi.fn(),
+      });
+      // Deliver the next target after rendering the first but before its effect consumes it.
+      useLayoutEffect(() => {
+        if (!queued) return;
+        queued = false;
+        expect(notify(nextGroup, "new", deadline + 1)).toHaveBeenCalledWith({ handled: true });
+      });
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Probe />));
+    queued = true;
+    await act(async () => {
+      notify("a", "old", deadline);
+    });
+    expect(open).toHaveBeenLastCalledWith(nextGroup, "new", { mode: "go" });
+  },
+);

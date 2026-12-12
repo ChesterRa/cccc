@@ -52,6 +52,9 @@ it("leads the controls with Clear and keeps the board's own key on the toolbar r
   act(() => controls.querySelector<HTMLButtonElement>("[data-taskboard-clear]")!.click());
   expect(props.onClearFilters).toHaveBeenCalledTimes(1);
   const row = host.querySelector("[data-taskboard-toolbar]")!;
+  const assignee = row.querySelector("[data-taskboard-assignee]")!;
+  expect(assignee.parentElement).toBe(row);
+  expect(assignee.previousElementSibling?.hasAttribute("data-taskboard-search")).toBe(true);
   expect(row.lastElementChild?.textContent).toBe("New");
 
   render();

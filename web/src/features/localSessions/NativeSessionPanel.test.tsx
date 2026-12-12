@@ -366,11 +366,37 @@ it.each(["CCCC access paused", "Group paused", "Group stopped", "Available to re
     await render({ statusText });
     expect(host.querySelector('[role="status"]')?.textContent).toBe(statusText);
     expect(host.textContent).toContain("Receive integration connected");
-    expect(host.textContent).toContain(enActors.nativeSession.recovery.hints.connected);
+    // Nothing to do while connected: the reload advice waits inside the closed recovery fold.
+    const details = host.querySelector<HTMLDetailsElement>(RECOVERY_DETAILS);
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain(enActors.nativeSession.recovery.hints.connected);
+    expect(
+      [...host.querySelectorAll("section > p")].some(
+        (p) => p.textContent === enActors.nativeSession.recovery.hints.connected,
+      ),
+    ).toBe(false);
     expect(host.textContent).toContain(enActors.nativeSession.recovery.admissionHint);
     expect(host.textContent).not.toContain("Native host exited");
   },
 );
+
+it("keeps the connected advice in view for a paired device, which has no recovery fold", async () => {
+  const actor: Actor = {
+    ...nativeActor,
+    external_session_id: "remote:laptop:grant:source",
+    external_session_kind: "device",
+  };
+  mocks.load.mockResolvedValue(
+    recoveryResponse({ state: "connected", command: "", cwd: "/only/on/laptop" }, actor),
+  );
+  await render({ actor });
+  expect(host.querySelector(RECOVERY_DETAILS)).toBeNull();
+  expect(
+    [...host.querySelectorAll("section > p")].some(
+      (p) => p.textContent === enActors.nativeSession.recovery.hints.connected,
+    ),
+  ).toBe(true);
+});
 
 it("shows unknown metadata and the server's Claude picker without substituting a source/host ID", async () => {
   const actor = { ...nativeActor, runtime: "claude", external_session_id: "claude:original-host" };

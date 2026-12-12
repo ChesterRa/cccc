@@ -199,9 +199,24 @@
     position: sticky;
     top: 0;
     z-index: 10;
-    padding-block: 0.5rem;
+    padding-block: 0.25rem;
     border-bottom: 1px solid var(--lcd-rule);
     background: var(--lcd-bg);
+  }
+
+  /* One stacked column already says e.g. Active 0. Leave its heading as
+     a full-height drop target and keep the focus destination for Jump. */
+  @container task-board (width < 540px) {
+    :root[data-ui-style="lcd"] [data-lcd-scope] [data-task-column][data-total-task-count="0"] {
+      min-height: 44px;
+    }
+
+    :root[data-ui-style="lcd"]
+      [data-lcd-scope]
+      [data-total-task-count="0"]
+      [data-task-column-empty] {
+      display: none;
+    }
   }
 }
 
@@ -223,8 +238,7 @@
   min-width: 0;
 }
 
-/* Phones: search and New first, then every other control on one line that
-   scrolls sideways. Clear leads that line, so it is in view whenever it exists. */
+/* Phones: search, assignee and New first, then a scrollable row of filters. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-taskboard-controls] {
   display: flex;
   flex: 1 0 100%;
@@ -247,7 +261,9 @@
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-taskboard-assignee] {
-  width: 10rem;
+  /* At least 7rem, so the default label shows whole at every text size. */
+  width: clamp(7rem, 45%, 10rem);
+  min-width: 0;
 }
 
 :root[data-ui-style="lcd"]
@@ -297,6 +313,23 @@
 /* The trigger fills its slot without running past it. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-taskboard-assignee] button {
   width: 100%;
+}
+
+@media (max-width: 767px) {
+  /* Keep the gaps and field padding small when text is enlarged. */
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-taskboard-toolbar] {
+    column-gap: 6px;
+  }
+
+  :root[data-ui-style="lcd"]
+    [data-lcd-scope]
+    :is([data-taskboard-search] input, [data-taskboard-assignee] button) {
+    padding-inline: 6px;
+  }
+
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-taskboard-assignee] button {
+    gap: 0.25rem;
+  }
 }
 
 /* New is the board's one filled key. A phone shows its plus alone. */

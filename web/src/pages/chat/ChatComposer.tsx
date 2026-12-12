@@ -1411,7 +1411,7 @@ export function ChatComposer({
             <div
               data-composer-action-bar
               className={classNames(
-                "flex flex-wrap items-center gap-2 px-2 @min-[600px]/composer:flex-nowrap @min-[600px]/composer:justify-between",
+                "flex flex-wrap items-center gap-2 px-2 @max-[320px]/composer:gap-x-1 @max-[320px]/composer:px-1 @min-[600px]/composer:flex-nowrap @min-[600px]/composer:justify-between",
                 compactViewport ? "pb-1 pt-0" : "pb-2 pt-1",
               )}
             >

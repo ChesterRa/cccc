@@ -1113,6 +1113,7 @@ export function AgentTab({
         {isNativeSession ? (
           <NativeSessionPanel
             actor={actor}
+            compact={compact}
             groupId={groupId}
             statusText={runtimeStatusText}
             isVisible={isVisible && !settingsOpen}

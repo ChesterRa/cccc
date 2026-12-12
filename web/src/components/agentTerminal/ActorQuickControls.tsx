@@ -105,7 +105,7 @@ export function ActorQuickControls({
   const item = actorMenuItemClass;
   return (
     <div
-      className={`ml-auto flex shrink-0 items-center @min-[480px]/actor-view:gap-0.5 ${framedTouchKeyGap}`}
+      className={`ml-auto flex shrink-0 items-center ${framedTouchKeyGap}`}
       data-actor-quick-controls
     >
       {!readOnly && !running && !retired ? (

@@ -10,6 +10,21 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD_SCRIPT_RAN = "build-script-ran"
 
 
+def test_web_module_names_are_unambiguous_without_extensions() -> None:
+    # An extensionless component import can pick a .ts model before the
+    # intended .tsx file on a case-insensitive checkout.
+    src = ROOT / "web/src"
+    extensions = {".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs"}
+    modules: dict[str, Path] = {}
+    for path in sorted(src.rglob("*")):
+        if path.suffix not in extensions or not path.is_file():
+            continue
+        relative = path.relative_to(src)
+        key = relative.with_suffix("").as_posix().casefold()
+        previous = modules.setdefault(key, relative)
+        assert previous == relative, f"Ambiguous Web modules: {previous} and {relative}"
+
+
 def _checkout(root: Path, name: str, *, packaged: bool) -> Path:
     package = root / name / "crates/cccc-web"
     (package / "src").mkdir(parents=True)

@@ -75,7 +75,7 @@ export function TaskBoardToolbar({
       onChange={(event) => onTaskQueryChange(event.target.value)}
       className={ui.inputClass}
       aria-label={tr("context.searchTasks", "Search tasks by title, id, assignee, or outcome")}
-      placeholder={tr("context.searchTasksShort", "Search tasks")}
+      placeholder={tr("common:search", "Search")}
     />
   );
   const assigneeSelect = (
@@ -89,6 +89,8 @@ export function TaskBoardToolbar({
       onChange={onAssigneeFilterChange}
       ariaLabel={tr("context.assignee", "Assignee")}
       className={classNames(ui.inputClass, "w-full px-2 lg:w-[14rem] lg:px-4")}
+      contentClassName="min-w-[min(16rem,calc(100vw-1rem))]"
+      wrapOptionLabels
       searchable
     />
   );
@@ -151,13 +153,13 @@ export function TaskBoardToolbar({
     };
   }, [hasJumpLayer]);
 
-  // One sticky layer: search and the new-task key, then the filters, which a
-  // phone scrolls sideways. Clear comes first there so it stays in view. On a
-  // phone only the column jump and the status stay pinned, as their own layer.
+  // On phones only the column jump and status stay pinned. Keep the assignee
+  // beside search so the scrolling row starts with Clear or the task filters.
   return (
     <div ref={stickyRef} data-taskboard-sticky className="flex flex-col gap-2">
       <div data-taskboard-toolbar>
         <div data-taskboard-search>{searchInput}</div>
+        <div data-taskboard-assignee>{assigneeSelect}</div>
         <div data-taskboard-controls>
           {filtered ? (
             <button
@@ -169,7 +171,6 @@ export function TaskBoardToolbar({
               {tr("context.clearFilters", "Clear filters")}
             </button>
           ) : null}
-          <div data-taskboard-assignee>{assigneeSelect}</div>
           <div data-taskboard-filters>{filterButtons}</div>
           {hasArchivedTasks ? (
             <button

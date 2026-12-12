@@ -214,16 +214,17 @@ export function GroupEditModal({
               {metadataRows.map((row) => (
                 <div
                   key={row.label}
-                  className="grid grid-cols-1 gap-3 px-5 py-3 sm:grid-cols-[140px_minmax(0,1fr)_auto] sm:items-center sm:gap-4 sm:px-6"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-5 py-3 sm:grid-cols-[140px_minmax(0,1fr)_auto] sm:gap-x-4 sm:px-6"
                 >
-                  <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--color-text-muted)]">
+                  <div className="col-start-1 row-start-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--color-text-muted)]">
                     {row.label}
                   </div>
-                  <div className="min-w-0 font-mono text-[13px] leading-6 text-[var(--color-text-primary)] sm:truncate">
+                  {/* Paths of one Group differ only at the end; wrap anywhere so the whole value shows. */}
+                  <div className="col-span-2 row-start-2 min-w-0 font-mono text-[13px] leading-6 text-[var(--color-text-primary)] [overflow-wrap:anywhere] sm:col-span-1 sm:col-start-2 sm:row-start-1">
                     {row.value}
                   </div>
                   <Button
-                    className="self-start sm:self-auto"
+                    className="col-start-2 row-start-1 sm:col-start-3"
                     size="sm"
                     variant="outline"
                     onClick={async () => {

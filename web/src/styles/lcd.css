@@ -2257,14 +2257,15 @@
     border-bottom-color: transparent;
   }
 
-  /* The reading column is a sheet. The Terminals view, drawn inside it, takes the same
-     inset and edge, so its panes keep a margin of paper and switching views keeps the
-     frame. */
-  :root[data-ui-style="lcd"] [data-lcd-scope] [data-chat-column],
-  :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-terminal-view="visible"] {
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-chat-column] {
     margin: 0 6px 6px;
     border: 1px solid var(--lcd-rule-strong);
     background-color: var(--lcd-bg);
+  }
+
+  /* The column already frames the grid. Only the member bar needs a divider. */
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-group-terminal-view="visible"] {
+    border-bottom: 1px solid var(--lcd-rule-strong);
   }
 
   :root[data-ui-style="lcd"] [data-lcd-scope] #group-side-panel {

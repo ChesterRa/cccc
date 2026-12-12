@@ -2056,7 +2056,7 @@ export function ChatTab({
               (runtimeActors.length > 0 || groupTerminalAvailable) ? (
                 <div
                   className={classNames(
-                    "shrink-0 px-3 sm:px-4",
+                    "shrink-0 px-2",
                     // Like the messages bar: no jumps into terminals a panel is covering.
                     (hideDockForKeyboard || chatCovered) && "hidden",
                   )}

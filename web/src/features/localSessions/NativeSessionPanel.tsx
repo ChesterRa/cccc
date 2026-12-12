@@ -17,12 +17,14 @@ const codexRecoveryHints: Partial<Record<LocalSessionRecovery["recovery"]["state
 
 export function NativeSessionPanel({
   actor,
+  compact = false,
   groupId,
   statusText,
   isVisible,
   canAccessRecovery,
 }: {
   actor: Actor;
+  compact?: boolean;
   groupId: string;
   statusText: string;
   isVisible: boolean;
@@ -30,7 +32,9 @@ export function NativeSessionPanel({
 }) {
   const { t } = useTranslation("actors");
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 text-sm text-[var(--color-text-secondary)]">
+    <div
+      className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto text-sm text-[var(--color-text-secondary)] ${compact ? "gap-2 p-2" : "gap-3 p-4"}`}
+    >
       <p role="status" className="font-medium text-[var(--color-text-primary)]">
         {statusText}
       </p>
@@ -52,6 +56,7 @@ export function NativeSessionPanel({
             actor.runtime,
           ])}
           actor={actor}
+          compact={compact}
           groupId={groupId}
         />
       ) : null}
@@ -59,7 +64,15 @@ export function NativeSessionPanel({
   );
 }
 
-function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string }) {
+function RecoveryGuidance({
+  actor,
+  compact,
+  groupId,
+}: {
+  actor: Actor;
+  compact: boolean;
+  groupId: string;
+}) {
   const { t } = useTranslation("actors");
   const groupState = useGroupStore((state) =>
     state.groupDoc?.group_id === groupId ? state.groupDoc.state : undefined,
@@ -202,12 +215,16 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
         : (localCodex && codexRecoveryHints[recovery.state]) || recovery.state
     : undefined;
   const busy = loading || refreshing;
+  const hintShown =
+    hint && (!refreshOutcome || (localCodex && refreshOutcome !== "connected")) ? hint : null;
+  // A connected local session needs no action, so its reload advice stays in the recovery fold.
+  const hintFolded = hintShown === "connected" && !device;
 
   return (
     <section
       aria-label={t("nativeSession.recovery.title")}
       aria-busy={busy}
-      className="min-w-0 space-y-4 border-t border-[var(--glass-border-subtle)] pt-4"
+      className={`min-w-0 border-t border-[var(--glass-border-subtle)] ${compact ? "space-y-2 pt-2" : "space-y-4 pt-4"}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         {recovery ? (
@@ -224,7 +241,6 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
         <Button
           type="button"
           variant="outline"
-          size="sm"
           disabled={busy}
           onClick={() => void load(localCodex)}
         >
@@ -247,9 +263,7 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
           )}
         </p>
       ) : null}
-      {hint && (!refreshOutcome || (localCodex && refreshOutcome !== "connected")) ? (
-        <p>{t(`nativeSession.recovery.hints.${hint}`)}</p>
-      ) : null}
+      {hintShown && !hintFolded ? <p>{t(`nativeSession.recovery.hints.${hintShown}`)}</p> : null}
       {localCodex && recovery?.state === "disconnected" ? (
         <details data-codex-receive-faq>
           <summary className="cursor-pointer font-medium text-[var(--color-text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
@@ -277,6 +291,7 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
             {t("nativeSession.recovery.title")}
           </summary>
           <div className="mt-3 min-w-0 space-y-4">
+            {hintFolded ? <p>{t("nativeSession.recovery.hints.connected")}</p> : null}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="font-medium text-[var(--color-text-primary)]">

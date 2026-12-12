@@ -307,7 +307,7 @@ export function useDeepLink({
       lookupVersionRef.current !== version ||
       (getGroupsSnapshot?.() ?? groupsRef.current) !== before;
     const clearTarget = () => {
-      if (pushTarget) setPushTarget(null);
+      if (pushTarget) setPushTarget((current) => (current === pushTarget ? null : current));
       else {
         deepLinkRef.current = null;
         setUrlLookupGroup(null);
@@ -366,7 +366,7 @@ export function useDeepLink({
     if (!groupExists()) {
       if (!setGroups) {
         showError(t("notifications.groupNotFound", { groupId: pushTarget.groupId }));
-        setPushTarget(null);
+        setPushTarget((current) => (current === pushTarget ? null : current));
       }
       return;
     }
@@ -378,7 +378,9 @@ export function useDeepLink({
       }
       navigateToMessage(pushTarget.groupId, pushTarget.eventId);
     });
-    setPushTarget(null);
+    // Another click may already be queued between rendering this target
+    // and running its effect. Only consume the target we handled.
+    setPushTarget((current) => (current === pushTarget ? null : current));
   }, [
     getGroupsSnapshot,
     groups,
