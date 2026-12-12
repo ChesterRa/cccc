@@ -822,13 +822,11 @@ async fn dispatch(
             loop {
                 // An expired input is never sent; the Runtime holds it until
                 // the expiry is recorded, and the next one starts after that.
-                if owner.group_wait_expired(&correlation).await {
+                if !owner.is_managed() && owner.group_wait_expired(&correlation).await {
                     settle_wait_expiry(state, &owner, &correlation, id, &input).await;
                     break;
                 }
-                if owner.try_in_flight().is_some_and(|(queued, working)| {
-                    !queued.contains(&correlation) && !working.contains(&correlation)
-                }) {
+                if !owner.in_flight(&correlation).await {
                     break;
                 }
                 tokio::select! {

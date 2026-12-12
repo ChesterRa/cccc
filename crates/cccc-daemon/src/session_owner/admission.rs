@@ -1,9 +1,12 @@
 //! The admission mutex fences streams and registers work before a task starts.
 //! Neither a socket closing nor a new controller cancels already admitted work.
 
+use super::protocol::Response;
 use super::protocol::{ExecutionFact, Failure, OperationId, OperationSource, OperationState};
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
+use tokio::sync::oneshot;
+use uuid::Uuid;
 
 const MAX_OPERATIONS: usize = 4096;
 const MAX_RETAINED_BYTES: usize = 32 * 1024 * 1024;
@@ -34,6 +37,9 @@ pub(super) struct Admissions {
     instance: String,
     next_epoch: u64,
     current: Option<Epoch>,
+    // An admitted Chet request has exactly one private consumer. Permissions
+    // and output must never end up in the long-lived delivery fact table.
+    chet_replies: BTreeMap<Uuid, (Instant, oneshot::Receiver<Response>)>,
     closed: VecDeque<ClosedEpoch>,
     operations: BTreeMap<(u64, u64), Operation>,
     retained_bytes: usize,
@@ -45,6 +51,7 @@ impl Admissions {
             instance,
             next_epoch: 0,
             current: None,
+            chet_replies: BTreeMap::new(),
             closed: VecDeque::new(),
             operations: BTreeMap::new(),
             retained_bytes: 0,
@@ -88,7 +95,43 @@ impl Admissions {
             .ok_or_else(|| Failure::new("stale_epoch", "control stream was closed or replaced"))
     }
 
+    pub(super) fn reserve_chet_reply(
+        &mut self,
+        epoch: u64,
+        sequence: u64,
+    ) -> Result<(Uuid, oneshot::Sender<Response>), Failure> {
+        self.administrative(epoch, sequence)?;
+        // The deadline is for claiming the channel, not for a slow launch.
+        // A controller normally claims it on the very next local round trip.
+        self.chet_replies
+            .retain(|_, (start, _)| start.elapsed() < Duration::from_secs(10));
+        if self.chet_replies.len() >= 64 {
+            return Err(Failure::new(
+                "owner_capacity",
+                "Chet reply capacity is full",
+            ));
+        }
+        let ticket = Uuid::new_v4();
+        let (send, receive) = oneshot::channel();
+        self.chet_replies.insert(ticket, (Instant::now(), receive));
+        Ok((ticket, send))
+    }
+
+    pub(super) fn take_chet_reply(
+        &mut self,
+        epoch: u64,
+        ticket: Uuid,
+    ) -> Result<oneshot::Receiver<Response>, Failure> {
+        self.require_current(epoch)?;
+        self.chet_replies
+            .remove(&ticket)
+            .filter(|(start, _)| start.elapsed() < Duration::from_secs(10))
+            .map(|(_, reply)| reply)
+            .ok_or_else(|| Failure::new("chet_reply_unavailable", "Chet reply is unavailable"))
+    }
+
     fn close_current(&mut self) {
+        self.chet_replies.clear();
         if let Some(epoch) = self.current.take() {
             self.closed.push_back(ClosedEpoch {
                 epoch,
@@ -378,6 +421,36 @@ impl Admissions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chet_private_replies_are_single_use_and_fenced_without_delivery_facts() {
+        let mut state = owner();
+        let epoch = state.acquire().expect("control");
+        let (ticket, send) = state.reserve_chet_reply(epoch, 1).expect("admit");
+        assert!(state.reserve_chet_reply(epoch, 1).is_err());
+        let mut receive = state.take_chet_reply(epoch, ticket).expect("claim");
+        assert!(state.take_chet_reply(epoch, ticket).is_err());
+        assert!(
+            send.send(Response::ChetReply {
+                value: serde_json::json!("private"),
+                occupied: true
+            })
+            .is_ok()
+        );
+        assert!(
+            matches!(receive.try_recv(), Ok(Response::ChetReply { value,.. }) if value=="private")
+        );
+        assert!(state.operations.is_empty());
+
+        let (ticket, send) = state
+            .reserve_chet_reply(epoch, 2)
+            .expect("another operation");
+        let next = state.acquire().expect("fence");
+        assert!(send.is_closed());
+        assert!(state.take_chet_reply(epoch, ticket).is_err());
+        assert!(state.take_chet_reply(next, ticket).is_err());
+        assert!(state.reserve_chet_reply(epoch, 3).is_err());
+    }
 
     #[test]
     fn owner_retirement_keeps_pending_and_unacknowledged_facts() {

@@ -14,6 +14,7 @@ type Key = (String, String);
 
 #[derive(Default)]
 pub(super) struct Backend {
+    pub(super) chet: super::chet_routing::Resource,
     pub(super) browsers: super::browser_backend::Browsers,
     pub(super) group_terminals: super::group_terminals::GroupTerminals,
     mcp: Mutex<super::mcp::Registry>,
@@ -71,6 +72,7 @@ impl Backend {
     }
     pub(super) fn owner_snapshot(&self) -> Result<super::protocol::OwnerSnapshot, Failure> {
         Ok(super::protocol::OwnerSnapshot {
+            chet: Some(self.chet.state()),
             actors: self.snapshots()?,
             browsers: self.browsers.snapshots()?,
             group_terminals: Some(self.group_terminals.snapshots()?),
@@ -78,6 +80,7 @@ impl Backend {
     }
 
     pub(super) fn control_acquired(&self, epoch: u64) -> Result<(), Failure> {
+        self.chet.detach();
         self.browsers.control_acquired(epoch)
     }
 
@@ -267,6 +270,12 @@ impl Backend {
             | Mutation::PauseConfirmation { actor }
             | Mutation::RetryConfirmation { actor }
             | Mutation::Terminal { actor, .. } => actor,
+            Mutation::Chet { .. } => {
+                return Err(Failure::new(
+                    "invalid_stream",
+                    "Chet needs an active control stream",
+                ));
+            }
             Mutation::StopAll
             | Mutation::BrowserEnsure { .. }
             | Mutation::BrowserPagesSet { .. }
@@ -462,6 +471,10 @@ impl Backend {
         #[cfg(test)]
         tests::pause_validated_submit(&mutation);
         match mutation {
+            Mutation::Chet { .. } => Err(Failure::new(
+                "invalid_stream",
+                "Chet needs a private reply channel",
+            )),
             Mutation::GroupTerminal { target, action } => {
                 self.group_terminals.execute(home, target, action, epoch)
             }
@@ -631,6 +644,7 @@ impl Backend {
                         .and_then(|result| result);
                     (report, terminals)
                 });
+                let chet_stopped = self.chet.stop().is_ok();
                 let browser_actor = |member: super::receipt::AgentIdentity| ActorRef {
                     group_id: member.group_id,
                     actor_id: member.actor_id,
@@ -656,7 +670,7 @@ impl Backend {
                     }
                 };
                 Ok(
-                    json!({"stopped":stopped,"unconfirmed":unconfirmed,"browsers_stopped":browser_error.is_none(),"browser_error":browser_error,"group_terminals":group_terminals?}),
+                    json!({"chet_stopped":chet_stopped,"stopped":stopped,"unconfirmed":unconfirmed,"browsers_stopped":browser_error.is_none(),"browser_error":browser_error,"group_terminals":group_terminals?}),
                 )
             }
             Mutation::Submit {
@@ -1154,7 +1168,8 @@ impl Backend {
     }
 
     pub(super) fn is_empty(&self) -> Result<bool, Failure> {
-        Ok(self.actors.lock().map_err(|_| poisoned())?.is_empty()
+        Ok(self.chet.state() == super::protocol::ChetState::Empty
+            && self.actors.lock().map_err(|_| poisoned())?.is_empty()
             && self.browsers.is_empty()?
             && self.group_terminals.is_empty()?)
     }
@@ -1167,7 +1182,7 @@ impl Backend {
         if !self.is_empty()? {
             return Err(Failure::new(
                 "owner_not_empty",
-                "owner still holds member or Group terminal resources",
+                "session owner still holds resources",
             ));
         }
         self.stopping.store(true, Ordering::Release);

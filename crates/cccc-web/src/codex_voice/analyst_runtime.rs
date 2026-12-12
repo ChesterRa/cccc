@@ -51,7 +51,7 @@ impl AnalystRuntime {
             analyst: Arc::new(analyst),
             launch_runtime,
             provider_workspace_path,
-            terminal_gate: Mutex::new(()),
+            terminal: Default::default(),
             terminal_retired: AtomicBool::new(false),
             chet_live: StdMutex::new(std::collections::HashMap::new()),
             chet_voice: StdMutex::new(std::collections::HashMap::new()),
@@ -71,7 +71,7 @@ impl AnalystRuntime {
     }
 
     pub(super) fn reusable_for_call(&self) -> bool {
-        if self.terminal_retired.load(Ordering::Acquire) {
+        if self.terminal_retired.load(Ordering::Acquire) || self.analyst.disconnected() {
             return false;
         }
         self.snapshot
@@ -90,7 +90,7 @@ impl AnalystRuntime {
         let current = cccc_core::codex_voice_settings::load(home).and_then(|settings| {
             cccc_core::codex_voice_settings::resolve_existing(home, &settings, &Default::default())
         });
-        !current.is_ok_and(|runtime| runtime == self.launch_runtime)
+        !current.is_ok_and(|runtime| self.matches_launch(runtime.fingerprint()))
     }
 
     pub(super) fn require_current_profile(&self) -> Result<(), chet_lifecycle::ChetAdmissionGate> {
@@ -101,7 +101,10 @@ impl AnalystRuntime {
     }
 
     pub(super) fn matches_launch(&self, fingerprint: [u8; 32]) -> bool {
-        self.launch_runtime.fingerprint() == fingerprint
+        self.analyst.held_launch().map_or_else(
+            || self.launch_runtime.fingerprint(),
+            |held| held.fingerprint,
+        ) == fingerprint
     }
 
     pub(super) fn launch_runtime(&self) -> ResolvedAgentRuntime {
@@ -111,6 +114,7 @@ impl AnalystRuntime {
     pub(super) fn resume_target(&self) -> super::persistence::ResumeTarget {
         super::persistence::ResumeTarget {
             thread_id: self.analyst.thread_id().to_owned(),
+            identity: self.analyst.held_launch().map(|held| held.identity.clone()),
             provider_workspace_path: self.provider_workspace_path.clone(),
         }
     }
@@ -121,7 +125,7 @@ impl AnalystRuntime {
 
     /// Observe the provider's request before passing it to the existing
     /// admission path. Failing to record must not block the live Voice call.
-    pub(crate) fn record_voice_delegation(
+    pub(crate) async fn record_voice_delegation(
         &self,
         provider: cccc_contracts::codex_voice::VoiceProvider,
         call_id: &str,
@@ -134,6 +138,11 @@ impl AnalystRuntime {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .insert(key.clone(), id);
+        }
+        if self.analyst.is_managed()
+            && let chet_events::HistoryCommand::Voice { key, delegation } = command
+        {
+            return self.analyst.record_voice(key, delegation).await.is_ok();
         }
         self.chet_writer
             .lock()

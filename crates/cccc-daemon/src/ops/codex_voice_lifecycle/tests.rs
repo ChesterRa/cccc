@@ -861,6 +861,81 @@ async fn a_missing_native_receipt_does_not_silence_a_hundred_later_results() {
 }
 
 #[tokio::test]
+async fn web_disconnect_releases_unwritten_native_inputs_without_disturbing_the_running_turn() {
+    use crate::ops::codex_voice_controller::CodexVoiceAnalyst;
+    use crate::session_owner::chet::terminal::Terminal;
+
+    let (session, server, start_seen, release_start) = test_session_with_delayed_start().await;
+    let owner = Arc::new(CodexVoiceAnalyst::from_session(session));
+    let terminal = Terminal::default();
+    let first = Arc::clone(&owner);
+    let starting = tokio::spawn(async move { first.submit_chet_text("first", "work").await });
+    tokio::time::timeout(Duration::from_secs(3), start_seen)
+        .await
+        .expect("start deadline")
+        .expect("the Runtime is starting the first turn");
+
+    for id in ["detached", "stale", "rejected", "orphaned"] {
+        let epoch = terminal.epoch();
+        let admission = owner
+            .submit_chet_text(id, "follow-up")
+            .await
+            .expect("admit");
+        let VoiceDelegationAdmission::NativeInput {
+            delegation_id,
+            text,
+        } = admission
+        else {
+            panic!("expected a native submission while the first turn is starting");
+        };
+        assert_eq!(delegation_id, id);
+        if id == "stale" {
+            terminal.detach_all();
+        }
+        let registration = terminal.reserve_pending(&owner, epoch, id, &text).await;
+        if id == "stale" {
+            assert!(registration.is_err());
+            continue;
+        }
+        registration.expect("reserve");
+        if id == "detached" {
+            terminal.detach_all();
+        } else if id == "rejected" {
+            assert!(terminal.reject_pending(&owner, id).await.expect("reject"));
+            assert!(terminal.reject_pending(&owner, id).await.is_err());
+        }
+    }
+    release_start.send(()).expect("release start");
+    assert!(matches!(
+        starting.await.expect("start task").expect("start"),
+        VoiceDelegationAdmission::Turn(_)
+    ));
+    for expected in [vec!["orphaned"], vec![]] {
+        if expected.is_empty() {
+            // A crashed Web worker cannot send Detach or RejectNative.
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_secs(126)).await;
+            tokio::time::resume();
+        }
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Some((queued, working)) = owner.try_in_flight()
+                    && queued == expected
+                {
+                    assert_eq!(working, ["first"]);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("only unwritten native admissions are released");
+    }
+    owner.shutdown().await.expect("stop");
+    server.await.expect("fake Runtime");
+}
+
+#[tokio::test]
 async fn an_undelivered_native_voice_input_rolls_back_without_reclassifying_terminal_work() {
     let (session, server) = test_session().await;
     let session = Arc::new(session);
@@ -1261,7 +1336,7 @@ fn result_origin_and_completion_status_are_consistent() {
     );
 }
 
-async fn test_session() -> (AnalystSession, JoinHandle<()>) {
+pub(crate) async fn test_session() -> (AnalystSession, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("listener");
     let endpoint = format!("ws://{}", listener.local_addr().expect("address"));
     let server = tokio::spawn(async move {

@@ -258,10 +258,12 @@ impl CodexVoiceSessions {
 
         let materialized = (previous.analyst.tui_ready() || previous.analyst.structured_only())
             && previous.analyst.resumable();
-        let identity_changed = cccc_core::codex_voice_settings::runtime_identity_changed(
-            &previous_runtime,
-            &candidate_runtime,
-        );
+        let launch_known = previous.matches_launch(previous_runtime.fingerprint());
+        let identity_changed = !launch_known
+            || cccc_core::codex_voice_settings::runtime_identity_changed(
+                &previous_runtime,
+                &candidate_runtime,
+            );
         let previous_resume = materialized.then(|| previous.resume_target());
         let resume = if identity_changed {
             None
@@ -290,6 +292,7 @@ impl CodexVoiceSessions {
             String::new()
         };
         let candidate = persistence::launch_exact(
+            self.daemon_owned.load(Ordering::Acquire),
             home,
             workdir.clone(),
             candidate_runtime,
@@ -331,10 +334,11 @@ impl CodexVoiceSessions {
         rollback()?;
         // The reference may still be the same while its command or private
         // environment has changed. Never relaunch with revoked credentials.
-        if previous.restart_required() || restart {
+        if !launch_known || previous.restart_required() || restart {
             return Err(candidate_error.context(start_error::PreviousRuntime::Stopped));
         }
         let restored = match persistence::launch_exact(
+            self.daemon_owned.load(Ordering::Acquire),
             home,
             workdir,
             previous_runtime,

@@ -29,6 +29,22 @@ impl GroupWaitDeadline {
         }
     }
 
+    pub(crate) fn remaining_ms(&self) -> u64 {
+        self.0
+            .at
+            .saturating_duration_since(tokio::time::Instant::now())
+            .as_millis()
+            .min(600_000) as u64
+    }
+
+    pub(crate) fn observation(&self) -> Option<bool> {
+        self.0.blocked_at_deadline.get().copied()
+    }
+
+    pub(crate) fn mark_expired(&self) {
+        let _ = self.0.blocked_at_deadline.set(true);
+    }
+
     pub fn expired(&self) -> bool {
         self.0.blocked_at_deadline.get() == Some(&true)
     }

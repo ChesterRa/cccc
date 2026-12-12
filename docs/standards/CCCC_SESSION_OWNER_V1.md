@@ -1,6 +1,6 @@
 # CCCC private session ownership contract v1
 
-This contract separates managed member execution from the collaboration daemon.
+This contract separates managed member and Chet execution from the collaboration daemon.
 It is private to CCCC and versioned independently of product versions and the
 public daemon IPC. Linux and Apple Silicon Macs running the native arm64 build
 use an independent session owner. Intel macOS builds and Windows use in-process
@@ -118,6 +118,34 @@ default empty factory remains available. After an explicit StopAll has permanent
 closed Start, the existing whole-owner termination rule remains: an empty member
 backend permits Retire even if execution facts remain. This does not turn an
 unsettled delivery outcome into confirmed acceptance or authorize replay.
+
+## Chet
+
+Chet belongs to the CCCC instance. It has one live generation, independent
+of Group membership. It MUST NOT acquire a synthetic member identity or
+appear in member receipts. Only the daemon selects the holder, resolves the
+launch settings and instructs it to start. A control request names the exact
+generation. An unconfirmed previous holder blocks a new start.
+
+The control stream admits each Chet command once. An epoch-bound ticket
+lets the caller collect its result without blocking other control requests
+during a long provider operation. Losing the reply does not authorize a
+second submission. Observation reads a bounded sequence of lifecycle events
+and a snapshot of pending work and questions. An overrun requires attention.
+No status read may launch a Runtime, decide an approval or dispatch work.
+
+The holder keeps the process, admitted queue, current turn, outstanding
+permissions, interactions and any activity terminal. A Web disconnect only
+detaches the viewer. Controller loss also invalidates Group terminal access.
+No old invitation or lock can grant access after a restart. A kept generation
+continues admitted work during the gap. Its receipts, results and queued
+Group expiry decisions are submitted to the daemon with stable identities.
+Only the daemon writes the history. Unconfirmed input MUST NOT be replayed.
+
+Stop retires the generation and its terminal. A failed stop retains the
+holder for reconciliation. StopAll reports Chet separately from member
+outcomes. The ordinary Web process recovery ledger MUST NOT claim a
+daemon-managed Chet process.
 
 ## Browser resources
 
@@ -421,6 +449,11 @@ that update. Each release that lists the previous release's contract MUST be
 checked by keeping real agents of that release across
 `cccc daemon stop --keep-agents`, a restart into a local build and a release
 update.
+
+Contract 3 adds Chet commands, a Chet state in the owner snapshot and
+`chet_stopped` in the StopAll result. Contracts 1 and 2 have no Chet
+resource. A Web-owned Chet from an earlier version cannot transfer its
+process during the first update.
 
 Contract 2 adds owner-held Group terminals. A current Snapshot includes
 `group_terminals` even when empty. The field is absent from contract 1. An

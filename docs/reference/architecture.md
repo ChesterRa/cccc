@@ -98,9 +98,12 @@ Who connects to the daemon, and how:
 - The Web UI, the terminal interface, the CLI and MCP tools. IM bridges run inside the Web host.
 - Connected CCCC Groups: CCCC Connect or a Direct connection, over approved connections only.
 
-The Web host also owns browser and media integrations, including Voice Analyst
-sessions and IM workers. These resources are not roster Actors. MCP additionally
-hosts local command tools. Persistent command sessions carry their owning Home;
+The Web host handles browser and media integrations, realtime voice calls and
+IM workers. Starting with 0.4.71, the daemon manages Chet's Runtime session
+and the Web host attaches to it. Chet works across the instance without
+joining any Group roster.
+
+MCP hosts local command tools. Persistent command sessions carry their owning Home;
 MCP shutdown releases only those sessions, leaving other hosts and Actor/Analyst
 runtimes alone. Their process-local state does not replace Group
 configuration, message history, authorization, or delivery facts.
@@ -138,12 +141,10 @@ assets keep their separate served-bundle identity.
 | `cccc-mcp` | Agent tool surface and local tool execution | Collaboration tools map to daemon semantics |
 | `cccc-cli` | Public executable and process composition | Builds and launches the product entry points |
 
-Managed provider protocols currently live under the daemon's
-`ops/codex_voice_analyst/` module and are shared by Actor and Voice Analyst
-sessions. The historical module name does not imply that Actor execution depends
-on an active Voice call. Codex, ACP, Claude and OpenCode-family protocol differences
-remain local to their adapters; the Web host reuses the Analyst library code in
-its own process.
+Managed members and Chet share the provider adapters in the daemon's
+`ops/codex_voice_analyst/` module. Both can work without an active voice call.
+The adapters handle the protocol differences between Codex, ACP, Claude
+and the OpenCode family.
 
 ### State Authority
 

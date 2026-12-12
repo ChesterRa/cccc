@@ -178,7 +178,12 @@ impl CodexVoiceSessions {
                 sessions.cancel_prepared_restart();
                 return Err(error.into());
             }
-            let replacement = Arc::new(persistence::launch_fresh_analyst(&home, String::new())
+            let replacement = Arc::new(
+                persistence::launch_fresh_for(
+                    &home,
+                    String::new(),
+                    sessions.daemon_owned.load(Ordering::Acquire),
+                )
                 .await
                 .map_err(|error| {
                     if start_error::authentication_refused(&error).is_some()
@@ -194,7 +199,8 @@ impl CodexVoiceSessions {
                         "[cccc] Voice reset could not launch its replacement; recovery is pending"
                     ));
                     restart::VoiceGateError::ResetRecoveryPending.into()
-                })?);
+                })?,
+            );
             // Retain the new owner before any further fallible operation, so a
             // failed persistence step can be cleaned on the next user retry.
             sessions.set_chet_owner(&mut state, Some(Arc::clone(&replacement)));
@@ -249,6 +255,12 @@ impl CodexVoiceSessions {
             }
         }
         if let Some(analyst) = analyst {
+            // A Web rebind or shutdown ends this attachment and its microphone
+            // call. Only an explicit reset/stop or the daemon retires Chet.
+            if analyst.analyst.is_managed() && !interrupt_terminal {
+                let _ = analyst.analyst.detach_web().await;
+                return first_error.map_or(Ok(()), Err);
+            }
             cccc_runtime::diagnostic(format_args!(
                 "[cccc] Voice cleanup: stopping Analyst protocol and terminal"
             ));
@@ -295,6 +307,7 @@ impl Default for CodexVoiceSessions {
     fn default() -> Self {
         Self {
             state: Arc::new(Mutex::new(ManagedState::default())),
+            daemon_owned: Arc::new(AtomicBool::new(false)),
             registration_owner: Arc::new(StdMutex::new(Weak::new())),
             restart_phase: Arc::new(AtomicU8::new(restart::OPEN)),
             cleanup_gate: Arc::new(Mutex::new(())),

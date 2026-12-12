@@ -173,7 +173,7 @@ async fn request(port: u16, method: &str, path: &str, body: &str, token: &str) -
 // loopback and the Analyst is a fixture; no user runtime or credentials are used.
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn graceful_web_exit_waits_for_the_active_voice_analyst() {
+async fn web_exit_detaches_an_active_call_and_only_daemon_stop_terminates_chet() {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
     use std::os::unix::fs::PermissionsExt;
@@ -207,6 +207,8 @@ async fn graceful_web_exit_waits_for_the_active_voice_analyst() {
     let injection = r#"
 import signal, time
 Path(os.environ["HOME"]).mkdir(parents=True, exist_ok=True)
+with Path(os.environ["HOME"]).joinpath("analyst-pids").open("a") as output:
+    print(os.getpid(), file=output)
 def slow_stop(signum, frame):
     Path(os.environ["HOME"]).joinpath("analyst-received-term").write_text("term")
     time.sleep(6)
@@ -373,12 +375,65 @@ signal.signal(signal.SIGTERM, slow_stop)
         .expect("Web shutdown deadline")
         .expect("Web exit");
     assert!(status.success(), "Web exited {status}");
-    assert!(
-        temp.path().join("home/analyst-received-term").exists(),
-        "graceful Web shutdown must request Analyst termination before forcing it"
-    );
     drop(control);
     provider_task.await.expect("fixture provider completed");
-    daemon.start_kill().expect("stop isolated daemon");
-    daemon.wait().await.expect("reap isolated daemon");
+    let term = temp.path().join("home/analyst-received-term");
+    let pids = temp.path().join("home/analyst-pids");
+    let launched = std::fs::read_to_string(&pids).expect("provider started");
+    let pid: u32 = launched.trim().parse().expect("exactly one launch");
+    let process = std::path::PathBuf::from(format!("/proc/{pid}"));
+    assert!(
+        process.exists() && !term.exists(),
+        "Web must detach without stopping Chet"
+    );
+
+    let generation = active["result"]["analyst"]["generation"]
+        .as_str()
+        .expect("live Chet generation");
+    let mut web = web_command.spawn().expect("reopen Web");
+    let port = wait_for_web_port(&home, &mut web).await;
+    let current: Value = client
+        .get(format!(
+            "http://127.0.0.1:{port}/api/v1/codex_voice/calls/active"
+        ))
+        .bearer_auth(TOKEN)
+        .send()
+        .await
+        .expect("read reopened Web")
+        .json()
+        .await
+        .expect("current Voice state");
+    assert!(current["result"]["call"].is_null());
+    assert_eq!(current["result"]["analyst"]["generation"], generation);
+    assert_eq!(std::fs::read_to_string(pids).expect("launches"), launched);
+
+    let mut stop = tokio::process::Command::new(env!("CARGO_BIN_EXE_cccc"));
+    stop.args(["daemon", "stop"]);
+    isolated(&mut stop);
+    stop.stdout(Stdio::piped());
+    let stopped = tokio::time::timeout(Duration::from_secs(30), stop.output())
+        .await
+        .expect("shutdown deadline")
+        .expect("stop daemon");
+    assert!(
+        stopped.status.success(),
+        "daemon stop exited {}",
+        stopped.status
+    );
+    let outcome: Value = serde_json::from_slice(&stopped.stdout).expect("stop receipt");
+    assert_eq!(outcome["receipt"]["unconfirmed"], json!([]));
+    tokio::time::timeout(Duration::from_secs(15), async {
+        daemon.wait().await.expect("reap isolated daemon");
+        web.wait().await.expect("reap reopened Web");
+    })
+    .await
+    .expect("exit after daemon shutdown");
+    assert!(
+        term.exists(),
+        "ordinary daemon shutdown must request graceful Chet termination"
+    );
+    assert!(
+        !process.exists(),
+        "daemon shutdown must reap even a slow Chet process"
+    );
 }

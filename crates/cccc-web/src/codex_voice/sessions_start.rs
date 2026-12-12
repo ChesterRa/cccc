@@ -347,7 +347,10 @@ impl CodexVoiceSessions {
         };
         let input_id = chet_events::voice_input_id(analyst.analyst.generation(), &local.id);
         let unconfirmed = |error| Unconfirmed { input_id, error };
-        if !analyst.record_voice_delegation(VoiceProvider::Codex, call_generation, &local) {
+        if !analyst
+            .record_voice_delegation(VoiceProvider::Codex, call_generation, &local)
+            .await
+        {
             self.mark_chet_history_write_failed();
         }
         let event = serde_json::json!({
@@ -373,6 +376,7 @@ impl CodexVoiceSessions {
                 matches!(
                     analyst
                         .submit_native_voice_input_interruptible(
+                            &delegation_id,
                             &text,
                             Arc::clone(&binding.cancelled)
                         )
@@ -410,9 +414,16 @@ impl CodexVoiceSessions {
             AnalystStart::Fresh { workdir, runtime } => (runtime, Some(workdir)),
             _ => (persistence::analyst_runtime(home)?, None),
         };
+        if state
+            .analyst
+            .as_ref()
+            .is_some_and(|owner| owner.analyst.holder_gone())
+        {
+            self.set_chet_owner(&mut state, None);
+        }
         if let Some(owner) = state.analyst.as_ref()
             && owner.profile_home.is_some()
-            && owner.launch_runtime != analyst_runtime
+            && !owner.matches_launch(analyst_runtime.fingerprint())
         {
             return Err(chet_lifecycle::ChetAdmissionGate::RestartRequired.into());
         }
@@ -461,6 +472,7 @@ impl CodexVoiceSessions {
                 }
                 let launched = if let Some(workdir) = fresh_workdir {
                     persistence::launch_exact(
+                        sessions.daemon_owned.load(Ordering::Acquire),
                         &analyst_home,
                         workdir,
                         analyst_runtime,
@@ -470,7 +482,11 @@ impl CodexVoiceSessions {
                     )
                     .await
                 } else {
-                    persistence::launch_analyst(&analyst_home).await
+                    persistence::launch_for(
+                        &analyst_home,
+                        sessions.daemon_owned.load(Ordering::Acquire),
+                    )
+                    .await
                 };
                 if let Err(error) = &launched {
                     sessions.offer_fresh_start(
@@ -505,15 +521,15 @@ impl CodexVoiceSessions {
                 state
                     .group_waits
                     .retain(|entry| entry.wait.strong_count() > 0);
-                for wait in state
+                for (input_id, wait) in state
                     .group_waits
                     .iter()
-                    .filter_map(|entry| entry.wait.upgrade())
+                    .filter_map(|entry| entry.wait.upgrade().map(|w| (entry.input_id, w)))
                 {
                     if resuming_from_pause {
                         wait.observe_idle(tokio::time::Instant::now());
                     }
-                    analyst.analyst.observe_group_wait(&wait).await;
+                    analyst.analyst.observe_held_wait(input_id, &wait).await?;
                 }
                 analyst
             };
@@ -576,8 +592,14 @@ impl CodexVoiceSessions {
             group_id: group_id.to_owned(),
             wait: Arc::downgrade(wait),
         });
-        if let Some(analyst) = &state.analyst {
-            analyst.analyst.observe_group_wait(wait).await;
+        if let Some(analyst) = &state.analyst
+            && analyst
+                .analyst
+                .observe_held_wait(input_id, wait)
+                .await
+                .is_err()
+        {
+            self.mark_chet_history_write_failed();
         }
     }
 
@@ -641,10 +663,10 @@ impl CodexVoiceSessions {
         } else {
             format!("chet-input:{id}")
         };
-        let admission = if let Some((_, wait)) = group {
+        let admission = if let Some((source, wait)) = group {
             analyst
                 .analyst
-                .submit_group_input_until(&correlation_id, &input, wait)
+                .submit_group_source_until(&correlation_id, &source.group_id, &input, wait)
                 .await
         } else {
             analyst
@@ -666,7 +688,9 @@ impl CodexVoiceSessions {
             text,
         } = admission
         {
-            let delivered = analyst.submit_native_voice_input(&text).await;
+            let delivered = analyst
+                .submit_native_voice_input(&delegation_id, &text)
+                .await;
             if !matches!(delivered, Ok(true)) {
                 let _ = analyst.analyst.reject_native_input(&delegation_id).await;
                 return Err(ChetSubmitError::Unconfirmed);
@@ -843,7 +867,7 @@ impl CodexVoiceSessions {
                 state.analyst.clone(),
             )
         };
-        let analyst = if let Some(analyst) = analyst {
+        let analyst = if let Some(analyst) = analyst.filter(|a| !a.analyst.holder_gone()) {
             let busy = analyst.analyst.is_busy().await;
             Some(with_authoritative_busy(analyst.info(), busy))
         } else {
@@ -890,7 +914,11 @@ impl CodexVoiceSessions {
             .copied()
             .collect();
         preparing.sort_unstable();
-        let host_failure = self.chet_history_write_failed.load(Ordering::Acquire);
+        let host_failure = self.chet_history_write_failed.load(Ordering::Acquire)
+            || state
+                .as_ref()
+                .and_then(|s| s.analyst.as_ref())
+                .is_some_and(|a| a.analyst.history_failed());
         let start_problem = self
             .chet_start_problem
             .lock()
@@ -910,30 +938,40 @@ impl CodexVoiceSessions {
         }
         let mut queued = Vec::new();
         let mut working = Vec::new();
-        let generation = if let Some(analyst) = &state.analyst {
-            let Some((pending_ids, working_ids)) = analyst.analyst.try_in_flight() else {
-                return serde_json::json!({"generation":analyst.analyst.generation(),
+        let generation =
+            if let Some(analyst) = state.analyst.as_ref().filter(|a| !a.analyst.holder_gone()) {
+                let Some((pending_ids, working_ids)) = analyst.analyst.try_in_flight() else {
+                    return serde_json::json!({"generation":analyst.analyst.generation(),
                                           "preparing":preparing,"queued":[],"working":[],
                                           "history_write_failed":host_failure,
                                           "start_problem":null,"owner_busy":true});
+                };
+                let mut voice = analyst.analyst.voice_map();
+                voice.extend(
+                    analyst
+                        .chet_voice
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .iter()
+                        .map(|(k, v)| (k.clone(), *v)),
+                );
+                let live = analyst
+                    .chet_live
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                (queued, working) =
+                    chet_events::in_flight_status(&live, &voice, &pending_ids, &working_ids);
+                Some(analyst.analyst.generation().to_owned())
+            } else {
+                None
             };
-            let voice = analyst
-                .chet_voice
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let live = analyst
-                .chet_live
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            (queued, working) =
-                chet_events::in_flight_status(&live, &voice, &pending_ids, &working_ids);
-            Some(analyst.analyst.generation().to_owned())
-        } else {
-            None
-        };
         // A failed history write is recorded before its live entry is removed.
         // Read the flag after the live snapshot so this response cannot miss both.
-        let host_failure = self.chet_history_write_failed.load(Ordering::Acquire);
+        let host_failure = self.chet_history_write_failed.load(Ordering::Acquire)
+            || state
+                .analyst
+                .as_ref()
+                .is_some_and(|a| a.analyst.history_failed());
         serde_json::json!({"generation":generation,"preparing":preparing,"queued":queued,
                            "working":working,"history_write_failed":host_failure,
                            "start_problem":if generation.is_some() { serde_json::Value::Null } else { start_problem.unwrap_or(serde_json::Value::Null) },
@@ -1045,7 +1083,11 @@ impl CodexVoiceSessions {
                     let input = call
                         .and_then(|session| session.call.application_context())
                         .map_or_else(|| text.to_owned(), |context| context.analyst_input(text));
-                    if let Err(error) = analyst.analyst.submit_input(&id, &input).await {
+                    if let Err(error) = analyst
+                        .analyst
+                        .submit_manual_input(&id, text, call_generation, &input)
+                        .await
+                    {
                         analyst.remove_unadmitted_manual_task(&id);
                         return Err(error);
                     }
@@ -1168,6 +1210,12 @@ fn chet_start_problem(error: &anyhow::Error) -> Option<serde_json::Value> {
         return Some(serde_json::json!({"code": problem.code()}));
     }
     if let Some(workspace) = error.chain().find_map(|cause| {
+        use cccc_daemon::session_owner::chet::LaunchRejection;
+        if let Some(LaunchRejection::UntrustedWorkspace(path)) =
+            cause.downcast_ref::<LaunchRejection>()
+        {
+            return Some(path.as_path());
+        }
         let io = cause.downcast_ref::<std::io::Error>()?;
         cccc_daemon::experimental_codex_voice::untrusted_claude_workspace(io)
     }) {

@@ -1,5 +1,9 @@
 use super::TerminalQuery;
 use axum::extract::ws::{Message, WebSocket};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use cccc_daemon::session_owner::chet::terminal::{
+    Attach, Command, InputOutcome, Opened, PAGE_BYTES, Update,
+};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,8 +11,6 @@ use std::time::Duration;
 use super::super::terminal_ws_flow::{OutputFlow, output_ack_cursor};
 use super::super::terminal_ws_protocol::{frame, send_output_frame};
 use crate::AppState;
-
-const TERMINAL_OUTPUT_PAGE_BYTES: usize = 64 * 1024;
 
 pub(super) async fn serve(
     mut socket: WebSocket,
@@ -21,23 +23,25 @@ pub(super) async fn serve(
         let _ = socket.send(Message::Close(None)).await;
         return;
     }
-    let mode = if query.mode.trim().eq_ignore_ascii_case("viewer") {
-        cccc_runtime::TerminalAttachMode::Viewer
-    } else {
-        cccc_runtime::TerminalAttachMode::Control
+    let control = !query.mode.trim().eq_ignore_ascii_case("viewer");
+    let takeover = control && query.takeover;
+    let options = Attach {
+        control,
+        takeover,
+        since: query.since,
+        snapshot: query.bootstrap.as_deref() == Some("snapshot_v1"),
+        size: if takeover {
+            requested_terminal_size(&query)
+        } else {
+            None
+        },
+        allow_start: !session.restart_required(),
     };
-    let takeover = mode == cccc_runtime::TerminalAttachMode::Control && query.takeover;
-    let initial_size = if takeover {
-        requested_terminal_size(&query)
-    } else {
-        None
-    };
-    let prefer_snapshot = query.bootstrap.as_deref() == Some("snapshot_v1");
-    let mut attachment = match session
-        .attach_terminal(mode, takeover, query.since, prefer_snapshot, initial_size)
+    let opened = match session
+        .terminal_action::<Opened>(Command::Attach(options))
         .await
     {
-        Ok(attachment) => attachment,
+        Ok(opened) => opened,
         Err(error) => {
             tracing::warn!(%error, "Voice Analyst terminal attach failed");
             send_terminal_error(
@@ -49,31 +53,46 @@ pub(super) async fn serve(
             return;
         }
     };
+    let id = opened.id;
+    serve_attachment(socket, state, &session, query, principal, opened).await;
+    let _ = session.terminal_action::<()>(Command::Detach { id }).await;
+}
+
+async fn serve_attachment(
+    mut socket: WebSocket,
+    state: AppState,
+    session: &crate::codex_voice::AnalystRuntime,
+    query: TerminalQuery,
+    principal: crate::auth::Principal,
+    opened: Opened,
+) {
     if !principal.current_admin(&state.home).unwrap_or(false) {
         let _ = socket.send(Message::Close(None)).await;
         return;
     }
-    let attachment_id = attachment.attachment_id();
-    let mut attachment_writable = attachment.terminal_writable();
-    let analyst_input_allowed = session.analyst().terminal_input_allowed().await;
-    let mut writable = attachment_writable && analyst_input_allowed;
+    let Ok(initial) = STANDARD.decode(&opened.data) else {
+        return;
+    };
+    drop(opened.data);
+    let id = opened.id;
+    let mut attachment_writable = opened.writable;
+    let mut writable = attachment_writable && opened.allowed;
     let mut attach_result = json!({
-        "attachment_id":attachment_id,
-        "terminal_mode":attachment.mode().as_str(),
+        "attachment_id":id,
+        "terminal_mode":if query.mode.trim().eq_ignore_ascii_case("viewer") { "viewer" } else { "control" },
         "terminal_writable":writable,
-        "terminal_input_blocked":attachment_writable && !analyst_input_allowed,
-        "writer_replaced":attachment.writer_replaced(),
+        "terminal_input_blocked":attachment_writable && !opened.allowed,
+        "writer_replaced":opened.replaced,
         "terminal_response_owner":"server_v1",
-        "replay_cursor":attachment.replay_cursor(),
-        "replay_end_cursor":attachment.replay_end_cursor(),
+        "replay_cursor":opened.start,
+        "replay_end_cursor":opened.end,
     });
-    let initial = attachment.take_initial_output();
     let mut initial_value = json!({
-        "kind":initial.kind.as_str(),
-        "bytes":initial.data.len(),
-        "cursor":initial.end_cursor,
+        "kind":if opened.snapshot { "snapshot" } else { "replay" },
+        "bytes":initial.len(),
+        "cursor":opened.end,
     });
-    if let (Some(cols), Some(rows)) = (initial.cols, initial.rows) {
+    if let Some((cols, rows)) = opened.size {
         initial_value["cols"] = json!(cols);
         initial_value["rows"] = json!(rows);
     }
@@ -94,102 +113,116 @@ pub(super) async fn serve(
     {
         return;
     }
-    let initial_opcode = if initial.kind == cccc_runtime::TerminalInitialOutputKind::Snapshot {
-        b'7'
-    } else {
-        b'1'
-    };
-    if !send_output_frame(
-        &mut socket,
-        initial_opcode,
-        &initial.data,
-        initial.end_cursor,
-        &mut output_flow,
-    )
-    .await
+    // A snapshot is one frame. A raw replay can exceed the entire
+    // acknowledgement window, so send it a page at a time before live bytes.
+    if opened.snapshot
+        && !send_output_frame(&mut socket, b'7', &initial, opened.end, &mut output_flow).await
     {
         return;
     }
-
-    let input = attachment.input();
+    let mut replay = if opened.snapshot {
+        &[][..]
+    } else {
+        initial.as_slice()
+    };
+    let mut replay_cursor = opened.start;
     let mut shutdown = state.shutdown.subscribe();
-    let mut writable_poll = tokio::time::interval(Duration::from_millis(100));
     let mut authorization_poll = tokio::time::interval(Duration::from_secs(1));
     authorization_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    writable_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        tokio::select! {
-            biased;
-            _ = shutdown.recv() => {
-                let _ = socket.send(Message::Close(None)).await;
-                break;
+    'pump: loop {
+        let can_read = output_flow.can_send(PAGE_BYTES);
+        if !replay.is_empty() && can_read {
+            let (page, rest) = replay.split_at(replay.len().min(PAGE_BYTES));
+            replay_cursor = replay_cursor.saturating_add(page.len() as u64);
+            if !principal.current_admin(&state.home).unwrap_or(false)
+                || !send_output_frame(&mut socket, b'1', page, replay_cursor, &mut output_flow)
+                    .await
+            {
+                return;
             }
-            _ = authorization_poll.tick() => {
-                if !principal.current_admin(&state.home).unwrap_or(false) {
+            replay = rest;
+            continue;
+        }
+        // The PTY advances its cursor in the holder. Keep the same read alive
+        // across keystrokes, acknowledgements and authorization checks.
+        let next = session.terminal_action::<Update>(Command::Poll {
+            id,
+            writable: attachment_writable,
+        });
+        tokio::pin!(next);
+        let update = loop {
+            tokio::select! {
+                biased;
+                _ = shutdown.recv() => {
                     let _ = socket.send(Message::Close(None)).await;
-                    break;
+                    return;
                 }
-            }
-            _ = writable_poll.tick(), if mode == cccc_runtime::TerminalAttachMode::Control => {
-                let Ok(next_attachment_writable) = session.terminal_writable(attachment_id) else { continue; };
-                let next_analyst_input_allowed = session.analyst().terminal_input_allowed().await;
-                let next_writable = next_attachment_writable && next_analyst_input_allowed;
-                attachment_writable = next_attachment_writable;
-                if next_writable != writable {
-                    writable = next_writable;
-                    let payload = json!({"terminal_writable":writable});
-                    if socket.send(Message::Binary(frame(b'6', payload.to_string().as_bytes()).into())).await.is_err() {
-                        break;
+                _ = authorization_poll.tick() => {
+                    if !principal.current_admin(&state.home).unwrap_or(false) {
+                        let _ = socket.send(Message::Close(None)).await;
+                        return;
                     }
                 }
+                message = socket.recv() => {
+                    if !principal.current_admin(&state.home).unwrap_or(false) {
+                        let _ = socket.send(Message::Close(None)).await;
+                        return;
+                    }
+                    let Some(Ok(message)) = message else { return; };
+                    if let Some(cursor) = output_ack_cursor(&message) {
+                        if output_flow.acknowledge(cursor) && !can_read && output_flow.can_send(PAGE_BYTES) {
+                            continue 'pump;
+                        }
+                        continue;
+                    }
+                    if !handle_input(&mut socket, session, id, attachment_writable, &mut writable, message).await {
+                        return;
+                    }
+                }
+                update = &mut next, if can_read => break update,
             }
-            message = socket.recv() => {
-                if !principal.current_admin(&state.home).unwrap_or(false) {
-                    let _ = socket.send(Message::Close(None)).await;
-                    break;
-                }
-                let Some(Ok(message)) = message else { break; };
-                if let Some(cursor) = output_ack_cursor(&message) {
-                    output_flow.acknowledge(cursor);
-                    continue;
-                }
-                if !handle_input(
+        };
+        let update = match update {
+            Ok(update) => update,
+            Err(error) => {
+                tracing::warn!(%error, "Voice Analyst terminal output failed");
+                send_terminal_error(
                     &mut socket,
-                    &session,
-                    &input,
-                    attachment_id,
-                    attachment_writable,
-                    &mut writable,
-                    message,
-                ).await {
-                    break;
-                }
+                    "codex_voice_terminal_unavailable",
+                    "Chet's activity terminal output was interrupted.",
+                )
+                .await;
+                return;
             }
-            output = attachment.next_output(TERMINAL_OUTPUT_PAGE_BYTES),
-                if output_flow.can_send(TERMINAL_OUTPUT_PAGE_BYTES) => {
-                match output {
-                    Ok(Some(output)) => {
-                        if !principal.current_admin(&state.home).unwrap_or(false) {
-                            let _ = socket.send(Message::Close(None)).await;
-                            break;
-                        }
-                        if !send_output_frame(
-                            &mut socket, b'1', &output.data, output.end_cursor, &mut output_flow,
-                        ).await {
-                            break;
-                        }
-                    }
-                    Ok(None) => break,
-                    Err(error) => {
-                        tracing::warn!(%error, "Voice Analyst terminal output failed");
-                        send_terminal_error(
-                            &mut socket,
-                            "codex_voice_terminal_unavailable",
-                            "Chet's activity terminal output was interrupted.",
-                        ).await;
-                        break;
-                    }
-                }
+        };
+        if update.closed {
+            return;
+        }
+        attachment_writable = update.writable;
+        let next_writable = attachment_writable && update.allowed;
+        if next_writable != writable {
+            writable = next_writable;
+            let payload = json!({"terminal_writable":writable});
+            if socket
+                .send(Message::Binary(
+                    frame(b'6', payload.to_string().as_bytes()).into(),
+                ))
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
+        if !update.data.is_empty() {
+            if !principal.current_admin(&state.home).unwrap_or(false) {
+                let _ = socket.send(Message::Close(None)).await;
+                return;
+            }
+            let Ok(output) = STANDARD.decode(update.data) else {
+                return;
+            };
+            if !send_output_frame(&mut socket, b'1', &output, update.end, &mut output_flow).await {
+                return;
             }
         }
     }
@@ -197,8 +230,7 @@ pub(super) async fn serve(
 
 async fn handle_input(
     socket: &mut WebSocket,
-    session: &std::sync::Arc<crate::codex_voice::AnalystRuntime>,
-    input: &cccc_runtime::TerminalInput,
+    session: &crate::codex_voice::AnalystRuntime,
     attachment_id: u64,
     attachment_writable: bool,
     writable: &mut bool,
@@ -220,26 +252,25 @@ async fn handle_input(
                 )
                 .await;
             }
-            if !session.analyst().terminal_input_allowed().await {
-                *writable = false;
-                let payload = json!({"terminal_writable":false});
-                return socket
-                    .send(Message::Binary(
-                        frame(b'6', payload.to_string().as_bytes()).into(),
-                    ))
-                    .await
-                    .is_ok();
-            }
-            let input = input.clone();
-            let payload = payload.to_vec();
-            let session = std::sync::Arc::clone(session);
-            match tokio::task::spawn_blocking(move || {
-                input.write_guarded(&payload, || session.terminal_accepting_input())
-            })
-            .await
+            match session
+                .terminal_action::<InputOutcome>(Command::Input {
+                    id: attachment_id,
+                    data: STANDARD.encode(payload),
+                })
+                .await
             {
-                Ok(Ok(true)) => true,
-                Ok(Ok(false)) => {
+                Ok(InputOutcome::Written) => true,
+                Ok(InputOutcome::Blocked) => {
+                    *writable = false;
+                    let payload = json!({"terminal_writable":false});
+                    socket
+                        .send(Message::Binary(
+                            frame(b'6', payload.to_string().as_bytes()).into(),
+                        ))
+                        .await
+                        .is_ok()
+                }
+                Ok(InputOutcome::Replaced) => {
                     send_input_error(
                         socket,
                         "viewer_only",
@@ -247,13 +278,11 @@ async fn handle_input(
                     )
                     .await
                 }
-                Ok(Err(error)) => {
-                    tracing::warn!(%error, "Voice Analyst terminal input failed");
-                    send_input_error(socket, "write_failed", "Failed to write terminal input.")
-                        .await
-                }
                 Err(error) => {
-                    tracing::warn!(%error, "Voice Analyst terminal input task failed");
+                    tracing::warn!(%error, "Voice Analyst terminal input failed");
+                    let _ =
+                        send_input_error(socket, "write_failed", "Failed to write terminal input.")
+                            .await;
                     false
                 }
             }
@@ -273,7 +302,12 @@ async fn handle_input(
                 return true;
             };
             session
-                .resize_terminal(attachment_id, cols, rows)
+                .terminal_action::<bool>(Command::Resize {
+                    id: attachment_id,
+                    cols,
+                    rows,
+                })
+                .await
                 .unwrap_or(false)
         }
         _ => true,

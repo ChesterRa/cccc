@@ -9,78 +9,10 @@ impl AnalystRuntime {
     ) {
         let mut events = self.analyst.subscribe_lifecycle();
         let weak = Arc::downgrade(self);
-        // Persist Chet facts in order without holding up Voice projection if
-        // the daemon or filesystem is slow. A bounded queue makes loss visible.
-        // The worker drains queued facts even after the Analyst is released.
-        let (history_tx, mut history_rx) = tokio::sync::mpsc::channel(64);
-        *self
-            .chet_writer
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Some(history_tx.clone());
-        let history_home = home.clone();
-        let history_generation = self.analyst.generation().to_owned();
-        let writer_failure = Arc::clone(&history_failure);
-        let writer_runtime = Arc::downgrade(self);
-        let writer = tokio::spawn(async move {
-            let mut voice = std::collections::HashMap::new();
-            while let Some(command) = history_rx.recv().await {
-                let completion = match &command {
-                    chet_events::HistoryCommand::Lifecycle(
-                        event @ AnalystLifecycleEvent::Completed { .. },
-                    ) => Some(event.clone()),
-                    _ => None,
-                };
-                let result = match command {
-                    chet_events::HistoryCommand::Lifecycle(event) => {
-                        chet_events::persist_event(
-                            &history_home,
-                            &history_generation,
-                            &event,
-                            &voice,
-                        )
-                        .await
-                    }
-                    chet_events::HistoryCommand::Voice { key, delegation } => {
-                        chet_events::persist_voice(
-                            &history_home,
-                            &history_generation,
-                            &key,
-                            &delegation,
-                            &mut voice,
-                        )
-                        .await
-                    }
-                };
-                if result.is_err() {
-                    writer_failure.store(true, Ordering::Release);
-                    tracing::warn!("Chet lifecycle history could not be confirmed");
-                } else if let Some(event) = &completion
-                    && chet_events::persist_group_voice_result(
-                        &history_home,
-                        &history_generation,
-                        event,
-                        &voice,
-                    )
-                    .await
-                    .is_err()
-                {
-                    tracing::warn!("Chet Group Voice result could not be confirmed");
-                    if let Some(runtime) = writer_runtime.upgrade() {
-                        runtime.mark_failed("actor_result_return_failed");
-                    }
-                }
-                // Keep a confirmed terminal event live until its fact is
-                // durable or a write failure is visible. An unconfirmed
-                // delivery intentionally has no terminal fact to persist.
-                if let (Some(runtime), Some(event)) = (writer_runtime.upgrade(), completion) {
-                    chet_events::update_live(&runtime, &event);
-                }
-            }
-        });
-        *self
-            .chet_history_task
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(writer);
+        // A managed analyst has its own writer. This subscriber is only a
+        // console projection and may disappear while a turn is running.
+        let history_tx = (!self.analyst.is_managed())
+            .then(|| self.local_history_writer(home.clone(), Arc::clone(&history_failure)));
         let task = tokio::spawn(async move {
             loop {
                 let event = match events.recv().await {
@@ -109,11 +41,23 @@ impl AnalystRuntime {
                 let Some(runtime) = weak.upgrade() else {
                     break;
                 };
+                // A failed notification projection does not invalidate other
+                // live work or settle a manual task as unconfirmed.
+                if matches!(
+                    event,
+                    AnalystLifecycleEvent::NeedsAttention {
+                        code: "actor_result_return_failed"
+                    }
+                ) {
+                    runtime.mark_failed("actor_result_return_failed");
+                    continue;
+                }
                 let completion = matches!(event, AnalystLifecycleEvent::Completed { .. });
-                if !completion {
+                if !completion || history_tx.is_none() {
                     chet_events::update_live(&runtime, &event);
                 }
-                if chet_events::is_history_event(&event)
+                if let Some(history_tx) = &history_tx
+                    && cccc_daemon::session_owner::chet::history::is_history_event(&event)
                     && history_tx
                         .try_send(chet_events::HistoryCommand::Lifecycle(event.clone()))
                         .is_err()
@@ -143,7 +87,8 @@ impl AnalystRuntime {
                         ..
                     } => {
                         runtime.mark_completed(&status, &result, &error);
-                        if source != AnalystCompletionSource::HostUnconfirmed
+                        if history_tx.is_some()
+                            && source != AnalystCompletionSource::HostUnconfirmed
                             && let Err(error) = cccc_core::voice_notifications::processed(
                                 &home,
                                 &delegation_ids,
@@ -171,6 +116,51 @@ impl AnalystRuntime {
             .monitor
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(task);
+    }
+
+    fn local_history_writer(
+        self: &Arc<Self>,
+        home: HomeLayout,
+        failure: Arc<AtomicBool>,
+    ) -> tokio::sync::mpsc::Sender<chet_events::HistoryCommand> {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        *self
+            .chet_writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tx.clone());
+        let weak = Arc::downgrade(self);
+        let mut recorder = cccc_daemon::session_owner::chet::history::Recorder::new(
+            home,
+            self.analyst.generation().to_owned(),
+        );
+        let writer = tokio::spawn(async move {
+            while let Some(command) = rx.recv().await {
+                let saved = recorder.record(&command).await.is_ok();
+                if !saved {
+                    failure.store(true, Ordering::Release);
+                    tracing::warn!("Chet lifecycle history could not be confirmed");
+                }
+                if let chet_events::HistoryCommand::Lifecycle(
+                    event @ AnalystLifecycleEvent::Completed { .. },
+                ) = &command
+                {
+                    if saved && recorder.project_group_result(event).await.is_err() {
+                        tracing::warn!("Chet Group Voice result could not be confirmed");
+                        if let Some(runtime) = weak.upgrade() {
+                            runtime.mark_failed("actor_result_return_failed");
+                        }
+                    }
+                    if let Some(runtime) = weak.upgrade() {
+                        chet_events::update_live(&runtime, event);
+                    }
+                }
+            }
+        });
+        *self
+            .chet_history_task
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(writer);
+        tx
     }
 
     /// The lifecycle publishes retirement after its last event. Wait for the

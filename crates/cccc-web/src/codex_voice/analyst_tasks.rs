@@ -1,31 +1,15 @@
-//! Generation-local console projection. The daemon lifecycle still owns admission,
-//! scheduling and deduplication; this is not another task queue or conversation store.
+//! Realtime output belongs only to the Web call that accepted the investigation.
 use super::*;
 use anyhow::{Result, bail};
-use cccc_daemon::experimental_codex_voice::AnalystCompletionSource;
+use cccc_daemon::session_owner::chet::manual::{self, prune, terminal};
 use serde_json::{Value, json};
 
-const RECENT_COMPLETED_TASKS: usize = 8;
-const MAX_MANUAL_TASK_RECORDS: usize = 64;
-
-fn terminal(status: &str) -> bool {
-    !matches!(status, "queued" | "working")
-}
-
-fn prune(tasks: &mut Vec<ManualAnalystTask>) {
-    let disposable = |task: &&ManualAnalystTask| {
-        terminal(&task.status) && (task.call_generation.is_none() || task.projected)
-    };
-    while tasks.iter().filter(disposable).count() > RECENT_COMPLETED_TASKS {
-        let index = tasks
-            .iter()
-            .position(|task| disposable(&task))
-            .expect("completed row");
-        tasks.remove(index);
-    }
-}
-
 impl AnalystRuntime {
+    pub(super) fn restore_manual_tasks(&self, held: manual::Snapshot) {
+        let mut snapshot = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+        (snapshot.manual_tasks, snapshot.manual_task_id) = held.into_console();
+    }
+
     pub(super) async fn register_manual_task(
         &self,
         id: &str,
@@ -34,32 +18,16 @@ impl AnalystRuntime {
     ) -> Result<bool> {
         {
             let snapshot = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(task) = snapshot.manual_tasks.iter().find(|task| task.id == id) {
-                if task.text != text || task.call_generation.as_deref() != call_generation {
-                    bail!("Investigation ID was reused with different content or call")
-                }
+            if manual::existing(&snapshot.manual_tasks, id, text, call_generation)? {
                 return Ok(false);
             }
         }
-        // The manager serializes submissions. Retaining a bounded UI history must
-        // not discard the lifecycle's at-most-once admission tombstone.
+        // Evicting a display row must not erase the lifecycle's admission.
         if self.analyst.input_was_admitted(id).await {
             bail!("This investigation was already accepted; it will not be replayed")
         }
         let mut snapshot = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
-        if snapshot.manual_tasks.len() >= MAX_MANUAL_TASK_RECORDS {
-            bail!("Wait for pending investigation results before submitting more tasks")
-        }
-        snapshot.manual_tasks.push(ManualAnalystTask {
-            id: id.into(),
-            text: text.into(),
-            call_generation: call_generation.map(str::to_owned),
-            status: "queued".into(),
-            result: String::new(),
-            error: String::new(),
-            turn_id: String::new(),
-            projected: false,
-        });
+        manual::register(&mut snapshot.manual_tasks, id, text, call_generation)?;
         Ok(true)
     }
 
@@ -73,66 +41,12 @@ impl AnalystRuntime {
 
     pub(super) fn project_manual_event(&self, event: &AnalystLifecycleEvent) {
         let mut snapshot = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
-        if let AnalystLifecycleEvent::Started { receipt, .. } = event {
-            snapshot.manual_task_id = snapshot
-                .manual_tasks
-                .iter()
-                .find(|task| task.id == receipt.delegation_id)
-                .map(|task| task.id.clone());
-        }
-        if let AnalystLifecycleEvent::Completed { delegation_ids, .. } = event {
-            snapshot.manual_task_id = snapshot
-                .manual_tasks
-                .iter()
-                .find(|task| delegation_ids.contains(&task.id))
-                .map(|task| task.id.clone());
-        }
-        for task in &mut snapshot.manual_tasks {
-            match event {
-                AnalystLifecycleEvent::Started { receipt, .. }
-                | AnalystLifecycleEvent::Associated { receipt, .. }
-                    if task.id == receipt.delegation_id =>
-                {
-                    task.turn_id = receipt.turn_id.clone();
-                    task.status = "working".into();
-                }
-                AnalystLifecycleEvent::Progress { turn_id, text, .. }
-                    if task.turn_id == *turn_id && !terminal(&task.status) =>
-                {
-                    if task.result.len().saturating_add(text.len()) <= 32 * 1024 {
-                        task.result.push_str(text);
-                    }
-                }
-                AnalystLifecycleEvent::Completed {
-                    source,
-                    delegation_ids,
-                    status,
-                    result,
-                    error,
-                    ..
-                } if delegation_ids.contains(&task.id) => {
-                    task.status = if *source == AnalystCompletionSource::HostUnconfirmed {
-                        "unconfirmed".into()
-                    } else if status == "completed" && result.trim().is_empty() {
-                        "empty_result".into()
-                    } else {
-                        status.clone()
-                    };
-                    task.result = result.clone();
-                    task.error = error.clone();
-                }
-                AnalystLifecycleEvent::Disconnected
-                | AnalystLifecycleEvent::NeedsAttention { .. }
-                    if !terminal(&task.status) =>
-                {
-                    task.status = "unconfirmed".into();
-                    task.error = "analyst_disconnected_or_needs_attention".into();
-                }
-                _ => {}
-            }
-        }
-        // Keep all unsettled work. Only completed rows are disposable UI history.
-        prune(&mut snapshot.manual_tasks);
+        let AnalystSnapshot {
+            manual_tasks,
+            manual_task_id,
+            ..
+        } = &mut *snapshot;
+        manual::project(manual_tasks, manual_task_id, event);
     }
 
     pub(crate) fn manual_results_for_call(&self, generation: &str) -> Vec<(String, Value)> {

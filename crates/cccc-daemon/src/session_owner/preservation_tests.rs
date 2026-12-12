@@ -168,6 +168,48 @@ fn missing_tool_observations_do_not_replace_session_identity_checks() {
 }
 
 #[test]
+fn keeping_chet_requires_one_settled_holder_and_a_compatible_candidate() {
+    use super::super::protocol::{CONTRACT, ChetState};
+    let holder = |name: &str, state| OwnerRead {
+        owner_id: name.into(),
+        contract: CONTRACT,
+        result: Ok((
+            1,
+            OwnerSnapshot {
+                actors: Vec::new(),
+                browsers: Vec::new(),
+                group_terminals: Some(Vec::new()),
+                chet: Some(state),
+            },
+        )),
+    };
+    let mut caps = capabilities();
+    assert!(!decide(&caps, vec![holder("old", ChetState::Held)]).allowed);
+    caps.owner_contracts.push(CONTRACT);
+    assert!(
+        decide(
+            &caps,
+            vec![
+                holder("old", ChetState::Held),
+                holder("new", ChetState::Empty)
+            ]
+        )
+        .allowed
+    );
+    for owners in [
+        vec![holder("old", ChetState::Starting)],
+        vec![
+            holder("old", ChetState::Held),
+            holder("new", ChetState::Held),
+        ],
+    ] {
+        let decision = decide(&caps, owners);
+        assert!(!decision.allowed);
+        assert_eq!(decision.refusals[0].code, "chet_unconfirmed");
+    }
+}
+
+#[test]
 fn owner_contracts_and_observation_deadlines_remain_required() {
     let mut caps = capabilities();
     caps.owner_contracts.clear();
@@ -481,6 +523,7 @@ fn sample(actors: Vec<ActorSnapshot>) -> (u32, OwnerSnapshot) {
             actors,
             browsers: Vec::new(),
             group_terminals: None,
+            chet: None,
         },
     )
 }
@@ -527,6 +570,7 @@ fn browser_owner(browser: super::super::protocol::BrowserSnapshot) -> Vec<OwnerR
                 actors: Vec::new(),
                 browsers: vec![browser],
                 group_terminals: None,
+                chet: None,
             },
         )),
     }]
@@ -615,6 +659,7 @@ fn browser_exit_unknown_state_and_duplicate_members_are_not_interchangeable() {
                     actors: vec![other.clone()],
                     browsers: vec![browser.clone()],
                     group_terminals: None,
+                    chet: None,
                 },
             )),
         }]

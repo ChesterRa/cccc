@@ -373,6 +373,7 @@ fn decide(candidate: &UpdateCapabilities, owners: Vec<OwnerRead>) -> KeepDecisio
     let mut refusals = Vec::new();
     let mut members = BTreeSet::new();
     let mut groups = BTreeSet::new();
+    let mut chet_occupied = false;
     for owner in owners {
         if !candidate.owner_contracts.contains(&owner.contract) {
             refusals.push(refusal(
@@ -404,6 +405,19 @@ fn decide(candidate: &UpdateCapabilities, owners: Vec<OwnerRead>) -> KeepDecisio
                 continue;
             }
         };
+        if let Some(state) = snapshot.chet
+            && state != super::protocol::ChetState::Empty
+        {
+            if chet_occupied || state == super::protocol::ChetState::Starting {
+                refusals.push(refusal(
+                    Some(&owner.owner_id),
+                    None,
+                    "chet_unconfirmed",
+                    "Chet is starting or has conflicting session holders. Wait for it to settle before restarting.",
+                ));
+            }
+            chet_occupied = true;
+        }
         for terminal in snapshot.group_terminals.into_iter().flatten() {
             if terminal.state == GroupTerminalState::Exited {
                 continue;

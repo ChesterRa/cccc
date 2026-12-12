@@ -211,22 +211,28 @@ impl CodexVoiceSessions {
         new_session_for: Option<String>,
     ) -> Result<Value, ApiError> {
         let _cleanup = self.cleanup_gate.lock().await;
+        self.reconnect(home).await.map_err(|_| start_failed(None))?;
         let mut state = Arc::clone(&self.state).lock_owned().await;
         self.ensure_open()
             .map_err(|error| restart::api_error(&error).unwrap_or_else(|| start_failed(None)))?;
         let paused = manually_stopped(home).map_err(ChetAdmissionGate::api_error)?;
         let start = if let Some(token) = new_session_for {
-            let fresh = self
+            let offer = self
                 .fresh_start_offer(&state, paused)
-                .filter(|offer| offer.token == token)
-                .and_then(|offer| offer.attempt.fresh_start(home))
-                .ok_or_else(|| {
-                    ApiError::conflict(
-                        "chet_generation_changed",
-                        start_error::GenerationChanged.to_string(),
-                        json!({}),
-                    )
-                })?;
+                .filter(|offer| offer.token == token);
+            let fresh = match offer {
+                Some(offer) if offer.attempt.still_current(home).await => {
+                    offer.attempt.fresh_start(home)
+                }
+                _ => None,
+            }
+            .ok_or_else(|| {
+                ApiError::conflict(
+                    "chet_generation_changed",
+                    start_error::GenerationChanged.to_string(),
+                    json!({}),
+                )
+            })?;
             state.fresh_start = None;
             if !paused {
                 self.chet_admission_epoch.fetch_add(1, Ordering::AcqRel);
@@ -295,6 +301,7 @@ impl CodexVoiceSessions {
         let home = home.clone();
         tokio::spawn(async move {
             let _cleanup = sessions.cleanup_gate.lock().await;
+            sessions.reconnect(&home).await.map_err(|_| stop_failed())?;
             let mut state = sessions.state.lock().await;
             let paused = manually_stopped(&home).map_err(ChetAdmissionGate::api_error)?;
             let owner = state.analyst.clone();
@@ -368,7 +375,14 @@ impl CodexVoiceSessions {
         let (terminal, runtime) = analyst
             .retire_parts(interrupt_terminal, analyst.analyst.finish_retirement())
             .await;
-        let expiries = settle_chet_expiries(home, &state.group_waits, &analyst.analyst).await;
+        if analyst.analyst.history_failed() {
+            self.mark_chet_history_write_failed();
+        }
+        let expiries = if analyst.analyst.is_managed() {
+            Ok(())
+        } else {
+            settle_chet_expiries(home, &state.group_waits, &analyst.analyst).await
+        };
         if runtime.is_ok()
             && let Err(error) = analyst.finish_chet_projection().await
         {

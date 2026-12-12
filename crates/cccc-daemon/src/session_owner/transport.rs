@@ -443,7 +443,13 @@ async fn connection(stream: UnixStream, service: Arc<Service>) -> io::Result<()>
                 sequence,
                 mutation,
             } => {
-                if let Mutation::Recovery { action } = *mutation {
+                if let Mutation::Chet { command } = *mutation {
+                    if lease.epoch != Some(epoch) {
+                        failed("invalid_stream", "Chet requires the current control stream")
+                    } else {
+                        admit_chet(&service, epoch, sequence, command)?
+                    }
+                } else if let Mutation::Recovery { action } = *mutation {
                     let admitted = {
                         let mut admissions = service.admissions.lock().map_err(lock_error)?;
                         if lease.epoch != Some(epoch) {
@@ -564,6 +570,9 @@ async fn connection(stream: UnixStream, service: Arc<Service>) -> io::Result<()>
                     }
                 }
             }
+            Request::ChetReply { epoch, ticket } => {
+                take_chet_reply(&service, epoch, ticket).await?
+            }
             Request::Snapshot => {
                 let backend = service.backend.clone();
                 match tokio::task::spawn_blocking(move || backend.owner_snapshot()).await {
@@ -645,6 +654,72 @@ async fn connection(stream: UnixStream, service: Arc<Service>) -> io::Result<()>
     }
 }
 
+/// The existing control connection orders admission. Only a single-use,
+/// epoch-bound ticket travels on it. A long provider request leaves the
+/// control stream free for Cancel, Stop and the other resources.
+fn admit_chet(
+    service: &Arc<Service>,
+    epoch: u64,
+    sequence: u64,
+    command: serde_json::Value,
+) -> io::Result<Response> {
+    let mut admissions = service.admissions.lock().map_err(lock_error)?;
+    if !service.backend.accepting_starts() {
+        return Ok(failed("owner_stopping", "Chet holder is stopping"));
+    }
+    let (ticket, send) = match admissions.reserve_chet_reply(epoch, sequence) {
+        Ok(permit) => permit,
+        Err(error) => return Ok(Response::Failed { error }),
+    };
+    if service.backend.chet.reserve(&command).is_err() {
+        let _ = admissions.take_chet_reply(epoch, ticket);
+        return Ok(failed("chet_busy", "Chet already has a holder"));
+    }
+    drop(admissions);
+    let service = Arc::clone(service);
+    tokio::task::spawn_blocking(move || {
+        let chet = &service.backend.chet;
+        let result = match chet.execute(&service.home, command) {
+            Ok(value) => Response::ChetReply {
+                value,
+                occupied: chet.state() != super::protocol::ChetState::Empty,
+            },
+            Err(_) => failed("chet_unavailable", "Chet operation could not be confirmed"),
+        };
+        let _ = send.send(result);
+    });
+    Ok(Response::ChetAdmitted { epoch, ticket })
+}
+
+async fn take_chet_reply(
+    service: &Service,
+    epoch: u64,
+    ticket: uuid::Uuid,
+) -> io::Result<Response> {
+    let mut changed = service.epoch_changed.subscribe();
+    let claim = service
+        .admissions
+        .lock()
+        .map_err(lock_error)?
+        .take_chet_reply(epoch, ticket);
+    let receive = match claim {
+        Ok(receive) => receive,
+        Err(error) => return Ok(Response::Failed { error }),
+    };
+    let reply = tokio::select! {
+        _ = changed.changed() => None,
+        reply = receive => reply.ok(),
+        _ = tokio::time::sleep(std::time::Duration::from_secs(120)) => None,
+    };
+    service
+        .admissions
+        .lock()
+        .map_err(lock_error)?
+        .require_current(epoch)
+        .map_err(io::Error::other)?;
+    Ok(reply.unwrap_or_else(|| failed("chet_reply_unavailable", "Chet reply is unconfirmed")))
+}
+
 async fn write_one(stream: &mut UnixStream, response: &Response) -> io::Result<()> {
     let mut bytes = serde_json::to_vec(&response).map_err(io::Error::other)?;
     if bytes.len() >= MAX_FRAME_BYTES {
@@ -698,6 +773,7 @@ impl Drop for StreamLease {
                 if !admissions.close(epoch) {
                     return false;
                 }
+                self.service.backend.chet.detach();
                 self.service.backend.group_terminals.request_epoch(0);
                 self.service.epoch_changed.send_replace(0);
                 true
@@ -742,6 +818,46 @@ fn lock_error<T>(_: std::sync::PoisonError<T>) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn losing_control_fences_an_already_claimed_chet_reply() {
+        let temp = tempfile::tempdir().expect("isolated home");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let mut admissions = Admissions::new("test".into());
+        let epoch = admissions.acquire().expect("control");
+        let (ticket, _reply) = admissions.reserve_chet_reply(epoch, 1).expect("claim");
+        let service = Arc::new(Service {
+            home,
+            admissions: Mutex::new(admissions),
+            backend: Arc::new(Backend::default()),
+            address: Address {
+                owner_id: "holder".into(),
+                instance: "test".into(),
+                contract: CONTRACT,
+                pid: std::process::id(),
+                socket: temp.path().join("unused"),
+            },
+            stopped: Notify::new(),
+            epoch_changed: tokio::sync::watch::channel(epoch).0,
+        });
+        let pending = take_chet_reply(&service, epoch, ticket);
+        tokio::pin!(pending);
+        tokio::select! {
+            biased;
+            _ = &mut pending => panic!("private reply must still be pending"),
+            _ = tokio::task::yield_now() => {}
+        }
+        drop(StreamLease {
+            service: service.clone(),
+            epoch: Some(epoch),
+        });
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), pending)
+                .await
+                .expect("losing control must wake pending reads")
+                .is_err()
+        );
+    }
 
     #[tokio::test]
     async fn mcp_registration_uses_the_native_peer_while_start_and_control_are_pending() {

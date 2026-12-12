@@ -216,7 +216,7 @@ pub(crate) const MANAGED_AGENT_DELEGATION_ATTACHED_METHOD: &str =
     "cccc/managedAgent/delegationAttached";
 const CODEX_TURN_CORRELATION_KEY: &str = "cccc_turn_correlation_id";
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct LaunchConfig {
     pub workdir: PathBuf,
     pub runtime: ActorRuntime,
@@ -287,7 +287,7 @@ enum SessionPurpose {
     VoiceSecretary,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TurnReceipt {
     pub delegation_id: String,
     pub thread_id: String,

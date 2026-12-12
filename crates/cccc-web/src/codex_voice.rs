@@ -26,6 +26,7 @@ mod chet_events;
 pub(crate) mod chet_lifecycle;
 #[cfg(all(test, unix))]
 mod grok_tests;
+mod held;
 mod notifications;
 pub(crate) use notifications::notification_result_text;
 mod persistence;
@@ -75,19 +76,7 @@ pub(crate) struct AnalystInfo {
     pub manual_task_id: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-pub(crate) struct ManualAnalystTask {
-    pub id: String,
-    pub text: String,
-    pub call_generation: Option<String>,
-    pub status: String,
-    pub result: String,
-    pub error: String,
-    #[serde(skip)]
-    turn_id: String,
-    #[serde(skip)]
-    projected: bool,
-}
+use cccc_daemon::session_owner::chet::manual::ManualAnalystTask;
 
 #[derive(Debug, Clone)]
 pub(crate) struct VoiceState {
@@ -124,7 +113,7 @@ pub(crate) struct AnalystRuntime {
     analyst: Arc<CodexVoiceAnalyst>,
     launch_runtime: ResolvedAgentRuntime,
     provider_workspace_path: Option<serde_json::Value>,
-    terminal_gate: Mutex<()>,
+    terminal: cccc_daemon::session_owner::chet::terminal::Terminal,
     terminal_retired: AtomicBool,
     chet_live: StdMutex<std::collections::HashMap<uuid::Uuid, chet_events::LivePhase>>,
     chet_voice: StdMutex<std::collections::HashMap<String, uuid::Uuid>>,
@@ -215,6 +204,7 @@ pub(crate) struct CodexVoiceSessions {
     state: Arc<Mutex<ManagedState>>,
     // Registration must see the current owner even while an earlier input
     // holds state awaiting a provider receipt. Updated by set_chet_owner.
+    daemon_owned: Arc<AtomicBool>,
     registration_owner: Arc<StdMutex<Weak<AnalystRuntime>>>,
     restart_phase: Arc<AtomicU8>,
     cleanup_gate: Arc<Mutex<()>>,

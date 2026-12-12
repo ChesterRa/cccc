@@ -3,8 +3,8 @@ use cccc_core::GroupDoc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub(super) const CONTRACT: u32 = 2;
-pub(super) const ACCEPTED_CONTRACTS: &[u32] = &[1, CONTRACT];
+pub(super) const CONTRACT: u32 = 3;
+pub(super) const ACCEPTED_CONTRACTS: &[u32] = &[1, 2, CONTRACT];
 pub(super) const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
 /// An operation belongs to one live owner instance and one control stream.
@@ -92,6 +92,9 @@ pub(super) enum PreparedLaunch {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum Mutation {
+    Chet {
+        command: Value,
+    },
     BrowserEnsure {
         spec: super::browser::BrowserLaunchSpec,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -175,6 +178,10 @@ impl Mutation {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub(super) enum Request {
+    ChetReply {
+        epoch: u64,
+        ticket: uuid::Uuid,
+    },
     BrowserResources,
     McpRegister {
         report: cccc_core::owned_mcp::Registration,
@@ -228,6 +235,14 @@ pub(super) enum Request {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub(super) enum Response {
+    ChetAdmitted {
+        epoch: u64,
+        ticket: uuid::Uuid,
+    },
+    ChetReply {
+        value: Value,
+        occupied: bool,
+    },
     BrowserResources {
         resources: Vec<super::browser::BrowserResource>,
     },
@@ -410,8 +425,19 @@ pub(super) struct ExecutionFact {
     pub state: OperationState,
 }
 
+/// Deliberately omit private session IDs, inputs, approvals, and outcomes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ChetState {
+    Empty,
+    Starting,
+    Held,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct OwnerSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chet: Option<ChetState>,
     pub actors: Vec<ActorSnapshot>,
     pub browsers: Vec<BrowserSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

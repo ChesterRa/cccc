@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 mod analyst;
 mod call;
 mod delegation;
+mod handle;
 mod lease;
 mod projection;
 mod provider;
@@ -31,12 +32,17 @@ pub use provider::{
     validate_realtime_voice,
 };
 
-/// One globally scoped, resumable Codex analysis runtime behind the Voice surface.
-///
-/// This runtime deliberately outlives individual microphone calls. The Web
-/// owner keeps one instance warm and may wrap it in multiple short-lived
-/// [`CodexVoiceCall`] values over time.
-pub struct CodexVoiceAnalyst {
+/// A handle to Chet's execution. Calls and Web connections can come and go
+/// while the original owner retains the process, queue and approvals.
+pub struct CodexVoiceAnalyst(Binding);
+
+enum Binding {
+    Local(LocalAnalyst),
+    Managed(Arc<crate::session_owner::chet::Remote>),
+}
+
+struct LocalAnalyst {
+    instance: String,
     session: Arc<AnalystSession>,
     lifecycle: Arc<AnalystLifecycle>,
     group_terminal_lease: std::sync::Mutex<Option<cccc_client::DaemonStream>>,

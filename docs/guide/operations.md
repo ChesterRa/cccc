@@ -93,11 +93,16 @@ yourself keep running. On Linux and Apple Silicon Macs running the native arm64 
 `cccc daemon stop --keep-agents` also keeps managed agents running. See
 [Keeping agents across a restart](#keeping-agents-across-a-restart).
 
+**Upgrading from 0.4.70?** Let Chet finish first. In that release, stopping
+the Web service interrupts Chet even with `--keep-agents`. The next time
+you give Chet work, it tries to resume the saved conversation.
+
 | Part | After the daemon starts again |
 | --- | --- |
 | Groups, messages, tasks, context, automation rules | Kept; they are files in `CCCC_HOME`. Each Group keeps its state, and the agents of a stopped Group are not started. |
 | Message delivery | Delivery, read and reply records are kept. Send messages not yet handed over are delivered. A handoff without a recorded result becomes uncertain and is not resent; see [Delivery and recovery](runtimes.md#delivery-and-recovery). |
 | Agents CCCC manages | CCCC tries to start the enabled agents of a running Group again; in a paused Group, headless agents are not started. The live terminal, its input mode and its output buffer are not carried over, and a turn that was running does not continue. Whether an agent picks up its previous conversation depends on its [runtime](runtimes.md). With durable persistence on, earlier terminal output stays readable ([Terminal history](terminal-history.md#cursor-and-restart-boundaries)). |
+| Chet | When you keep agents (Linux, and Apple Silicon Macs running the native arm64 build), Chet keeps running with its current turn and any approval it is waiting for. Requests already in Chet's queue stay there under the same rules, and the Web does not submit them again. Otherwise CCCC stops Chet: a turn that was running does not continue, and waiting requests are not run or sent again. Chet starts again when it is next given work and tries to resume the saved conversation, as its other starts do. A Chet you stopped stays stopped. |
 | [Sessions you started](local-sessions.md) | They keep running, but CCCC tool calls fail while the daemon is down. Their receive channel reconnects after start, and messages waiting for them are delivered. Paired remote device sessions are hosted by the daemon: restarting only Web keeps direct device connections up, while restarting the daemon closes the gateway on shutdown and restores a configured gateway with enabled devices once the daemon listener is ready. |
 | Automation | Rules and their schedule clocks are kept. An enabled rule whose clock fell due while the daemon was down fires once, on the first scheduler tick that can carry it out: nothing runs while its Group is paused or stopped, and a notification with no enabled recipient waits. Resuming a paused Group resets the clocks, so runs missed while it was paused are skipped. |
 | [Voice secretary](voice-secretary.md) | Its shared conversation is not restored. |
@@ -116,6 +121,12 @@ started keep running with their terminal and output, and a turn that was running
 continues. `cccc daemon start` lists the members it found. Web reconnects to
 their retained browser pages when it starts. A message whose
 delivery was in progress is settled after the start and is not sent twice.
+
+Starting with 0.4.71, Chet is kept the same way. Its current turn continues. Requests already in
+Chet's queue stay there under the same rules, and the Web does not submit them
+again. An approval Chet is waiting for stays open until you answer it; CCCC
+never answers one for you. A realtime call ends when CCCC restarts, and
+anything the call had not yet handed to Chet does not carry over.
 
 On Linux the same choice also keeps Group terminals running. In the Web update
 dialog choose **Keep agents and Group terminals running**. After restarting
@@ -204,6 +215,14 @@ on Apple Silicon where offered. Choose **Restart agents** to restart them
 along with CCCC. In the terminal, the choices are **Keep agents and restart
 CCCC** (where offered) and **Restart agents with CCCC**. The Web reconnects
 at the same address and shows the result.
+
+Starting with 0.4.71, the daemon manages Chet. Closing or restarting only
+the Web service leaves Chet and its work running, and the Web reconnects to it
+when it starts. Group messages to `@chet` sent while the Web service is down
+are handled once it is back. When the daemon and the Web service are started
+separately, Chet finds its Runtime and that Runtime's configuration through the
+daemon's environment; a Web service started with a different environment does
+not change it.
 
 To run multiple instances on one machine, use a distinct `CCCC_HOME` and Web
 port for each. A restart only reconnects to sessions in its own home. Instances

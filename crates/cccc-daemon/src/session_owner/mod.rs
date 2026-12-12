@@ -12,6 +12,9 @@ pub mod browser;
 #[cfg(unix)]
 mod browser_backend;
 pub(crate) mod browser_operations;
+pub mod chet;
+mod chet_routing;
+pub(crate) use chet_routing::{drain_chet, route_chet};
 #[cfg(unix)]
 mod client;
 #[cfg(all(test, unix))]

@@ -30,12 +30,30 @@ fn json(text: &str) -> Value {
 fn this_release_takes_over_contract_1_owners() {
     assert_eq!(
         ACCEPTED_CONTRACTS,
-        [1, CONTRACT],
+        [1, 2, CONTRACT],
         "a new owner contract decides what happens to owners kept from the previous release \
          (see Contract versions in docs/standards/CCCC_SESSION_OWNER_V1.md); keep \
          fixtures/contract1 as the sample of contract 1 instead of regenerating it"
     );
-    assert_eq!(CONTRACT, 2);
+    assert_eq!(CONTRACT, 3);
+}
+
+#[test]
+fn contract_2_keeps_group_terminals_without_implying_a_chet_holder() {
+    let mut v2 = json(SNAPSHOT);
+    v2["group_terminals"] = serde_json::json!([]);
+    let Response::Snapshot { snapshot } = reread::<Response>(&v2).expect("contract 2 snapshot")
+    else {
+        panic!("expected snapshot");
+    };
+    assert_eq!(snapshot.chet, None);
+    let mut v3 = v2;
+    v3["chet"] = serde_json::json!("held");
+    let Response::Snapshot { snapshot } = reread::<Response>(&v3).expect("contract 3 snapshot")
+    else {
+        panic!("expected snapshot");
+    };
+    assert_eq!(snapshot.chet, Some(super::protocol::ChetState::Held));
 }
 
 #[test]

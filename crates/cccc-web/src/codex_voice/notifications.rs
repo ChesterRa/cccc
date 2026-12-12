@@ -4,21 +4,7 @@ use cccc_core::voice_notifications as store;
 use cccc_daemon::experimental_codex_voice::VoiceDelegationAdmission;
 use std::time::Duration;
 
-pub(crate) fn notification_result_text(status: &str, result: &str) -> String {
-    if status == "completed" && !result.trim().is_empty() {
-        return result.to_owned();
-    }
-    // Source-bearing updates need a readable answer even when a formal
-    // request joined the turn and Chet's history records a true completion.
-    let status = if status == "completed" {
-        "failed"
-    } else {
-        status
-    };
-    format!(
-        "The work on this update did not complete ({status}). Check the source messages; do not report it as completed."
-    )
-}
+pub(crate) use cccc_daemon::session_owner::chet::history::notification_result_text;
 
 impl ActiveSession {
     pub(crate) fn start_notifications(
@@ -101,7 +87,9 @@ impl ActiveSession {
                     delegation_id,
                     text,
                 } => {
-                    let delivered = analyst.submit_native_voice_input(&text).await;
+                    let delivered = analyst
+                        .submit_native_voice_input(&delegation_id, &text)
+                        .await;
                     if !matches!(delivered, Ok(true)) {
                         let rolled_back =
                             analyst.analyst.reject_native_input(&delegation_id).await?;

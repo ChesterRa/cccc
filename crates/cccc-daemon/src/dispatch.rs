@@ -44,6 +44,7 @@ pub(crate) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
             object(json!({"home": home.root(), "environment": "CCCC_HOME"}))
         }),
         "shutdown" | "shutdown_preserving_agents" => Operation::new(Policy::GlobalWrite, shutdown),
+        "chet_runtime" => Operation::new(Policy::ResourceOwned, crate::session_owner::chet::handle),
         "browser_resources" => Operation::new(
             Policy::Read,
             crate::session_owner::browser_operations::handle,

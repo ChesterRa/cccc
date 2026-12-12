@@ -546,12 +546,12 @@ pub(super) async fn serve(
                         // it is distinct from the user's spoken transcript. Queue
                         // this before admission so lifecycle facts stay correlated.
                         if !session.analyst().expect("assistant call")
-                            .record_voice_delegation(call.provider(), &generation, &provider) {
+                            .record_voice_delegation(call.provider(), &generation, &provider).await {
                             state.codex_voice.mark_chet_history_write_failed();
                         }
                         match call.route_provider_event(&generation, provider_event, &conversation).await {
                             Ok(Some(VoiceDelegationAdmission::NativeInput { delegation_id, text })) => {
-                                let delivery = session.analyst().expect("assistant call").submit_native_voice_input(&text).await;
+                                let delivery = session.analyst().expect("assistant call").submit_native_voice_input(&delegation_id, &text).await;
                                 if !matches!(delivery, Ok(true)) {
                                     let rolled_back = call
                                         .reject_native_delegation(&generation, &delegation_id)
@@ -794,8 +794,8 @@ pub(super) async fn serve(
         binding
             .cancelled
             .store(true, std::sync::atomic::Ordering::Release);
-        // The active native writer observes this cancellation even while
-        // blocked on the terminal. Settle its admission before releasing the lease.
+        // Cancel before a PTY write starts. Once admitted, let the holder
+        // finish that input transaction before releasing the lease.
         drop(binding.admission.lock().await);
     }
     // The shutdown subscriber may retire the call before the socket loop

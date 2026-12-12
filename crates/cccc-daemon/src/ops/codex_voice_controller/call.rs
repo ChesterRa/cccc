@@ -257,7 +257,6 @@ impl CodexVoiceCall {
         // namespace must not consume that provider's 256-byte ID budget.
         let admission = self
             .require_analyst()?
-            .lifecycle
             .admit_input(
                 &delegation.id,
                 &self.delegation_input(&delegation.text, conversation),
@@ -277,8 +276,7 @@ impl CodexVoiceCall {
     ) -> Result<bool> {
         self.require_generation(expected_generation)?;
         self.require_analyst()?
-            .lifecycle
-            .reject_native_voice(delegation_id)
+            .reject_native_input(delegation_id)
             .await
     }
 
@@ -292,6 +290,7 @@ impl CodexVoiceCall {
         validate_delegation(delegation)?;
         let admission = self
             .require_analyst()?
+            .local()
             .lifecycle
             .admit_voice(
                 &delegation.id,
@@ -303,6 +302,7 @@ impl CodexVoiceCall {
             VoiceDelegationAdmission::NativeInput { delegation_id, .. } => {
                 let _ = self
                     .require_analyst()?
+                    .local()
                     .lifecycle
                     .reject_native_voice(&delegation_id)
                     .await?;
@@ -328,6 +328,7 @@ impl CodexVoiceCall {
     ) -> Result<()> {
         self.require_generation(expected_generation)?;
         self.require_analyst()?
+            .local()
             .lifecycle
             .steer_voice(delegation_id, text)
             .await
@@ -337,6 +338,7 @@ impl CodexVoiceCall {
     pub async fn cancel(&self, expected_generation: &str, delegation_id: &str) -> Result<()> {
         self.require_generation(expected_generation)?;
         self.require_analyst()?
+            .local()
             .lifecycle
             .cancel_voice(delegation_id)
             .await?;
@@ -348,7 +350,7 @@ impl CodexVoiceCall {
         let Some(analyst) = self.analyst() else {
             return Ok(false);
         };
-        analyst.lifecycle.cancel_current().await
+        analyst.cancel_current().await
     }
 
     pub async fn follow_analyst_turn(&self, receipt: &TurnReceipt) {

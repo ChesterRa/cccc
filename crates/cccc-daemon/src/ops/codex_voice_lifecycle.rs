@@ -11,12 +11,14 @@ pub use queue::GroupWaitDeadline;
 mod tests;
 #[cfg(test)]
 pub(crate) use tests::collect_normalized_events_for_test;
+#[cfg(all(test, unix))]
+pub(crate) use tests::test_session as lifecycle_test_session;
 mod turn_wait;
 mod turns;
 
 const EVENT_CAPACITY: usize = 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AnalystTurnOrigin {
     Voice,
     RealtimeVoice,
@@ -60,7 +62,7 @@ impl AnalystTurnOrigin {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum AnalystLifecycleEvent {
     Started {
         receipt: TurnReceipt,
@@ -86,7 +88,8 @@ pub enum AnalystLifecycleEvent {
         speakable: bool,
     },
     NeedsAttention {
-        code: &'static str,
+        #[serde(deserialize_with = "attention_code")]
+        code: AttentionCode,
     },
     Disconnected,
     /// All events observed for an explicitly stopped owner have been published.
@@ -97,8 +100,20 @@ pub enum AnalystLifecycleEvent {
     },
 }
 
+type AttentionCode = &'static str;
+
+// Closed list of diagnostic codes allowed on the private owner channel.
+fn attention_code<'de, D: serde::Deserializer<'de>>(de: D) -> Result<&'static str, D::Error> {
+    match <String as serde::Deserialize>::deserialize(de)?.as_str() {
+        "unexpected_approval" => Ok("unexpected_approval"),
+        "analyst_event_gap" => Ok("analyst_event_gap"),
+        "actor_result_return_failed" => Ok("actor_result_return_failed"),
+        _ => Err(serde::de::Error::custom("unknown analyst attention code")),
+    }
+}
+
 /// A host error after an admission attempt does not prove what the Runtime did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AnalystCompletionSource {
     Runtime,
     HostNotStarted,
@@ -108,7 +123,7 @@ pub enum AnalystCompletionSource {
     HostUnconfirmed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum VoiceDelegationAdmission {
     Turn(TurnReceipt),
     NativeInput {

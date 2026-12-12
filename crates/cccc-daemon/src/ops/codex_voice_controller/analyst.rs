@@ -11,12 +11,25 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-impl CodexVoiceAnalyst {
-    pub async fn launch(home: &HomeLayout, config: LaunchConfig) -> Result<Self> {
+impl LocalAnalyst {
+    pub async fn launch(
+        home: &HomeLayout,
+        config: LaunchConfig,
+        host: BTreeMap<String, String>,
+    ) -> Result<Self> {
         let instance = uuid::Uuid::new_v4().simple().to_string();
-        let session = AnalystSession::launch_with_group_terminal(home, config, Some(&instance))
-            .await
-            .context("launch global Voice Analyst")?;
+        let session =
+            AnalystSession::launch_with_group_terminal(home, config, Some(&instance), host)
+                .await
+                .context("launch global Voice Analyst")?;
+        let mut analyst = Self::from_session(session);
+        analyst.instance = instance;
+        analyst.renew_lease(home).await;
+        Ok(analyst)
+    }
+
+    pub(super) async fn renew_lease(&self, home: &HomeLayout) {
+        let instance = &self.instance;
         let request = DaemonRequest {
             v: 1,
             op: CHET_LEASE_OP.into(),
@@ -32,15 +45,21 @@ impl CodexVoiceAnalyst {
             .await
             .ok()
             .and_then(|(response, stream)| response.ok.then_some(stream));
-        let mut analyst = Self::from_session(session);
-        analyst.group_terminal_lease = Mutex::new(lease);
-        Ok(analyst)
+        // A Web-only reattach sees the same daemon, which refuses a
+        // duplicate registration. Keep the original lease in that case.
+        if let Some(lease) = lease {
+            *self
+                .group_terminal_lease
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(lease);
+        }
     }
 
     pub(super) fn from_session(session: AnalystSession) -> Self {
         let session = Arc::new(session);
         let lifecycle = AnalystLifecycle::start(Arc::clone(&session));
         Self {
+            instance: String::new(),
             session,
             lifecycle,
             group_terminal_lease: Mutex::new(None),

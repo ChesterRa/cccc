@@ -806,9 +806,14 @@ Chet starts on its own when it is first given work. Until then its head in the s
 voice's list is dimmed, with **Not started** in its tip, and **Launch**, or the one in its empty
 **Activity**, starts it at once. To keep it from running, stop it as you stop a member: **Stop
 Chet** stops Chet's session, and **Launch**, which takes its place while Chet is stopped, starts it
-again. Stopping does not delete the session; **Launch** resumes it as Chet's other starts do. While
-Chet is stopped, its head is dimmed in the same places, with **Stopped** in its tip, and a line in
+again. Stopping does not delete the saved conversation. **Launch** tries to resume it. While Chet
+is stopped, its head is dimmed in the same places, with **Stopped** in its tip, and a line in
 Chet's console says it takes no new requests.
+
+Starting with 0.4.71, the daemon manages Chet. Restarting only the Web service leaves Chet
+running. For a full CCCC restart, see [what a daemon restart keeps](operations.md#what-a-daemon-restart-keeps).
+If you are upgrading from 0.4.70, let Chet finish first. That version stops Chet when the
+Web service exits, even if you keep agents running.
 
 In a window at least 1,024 pixels wide, Chet's session keys sit in a bar along the bottom of its
 panel, where an enlarged member pane keeps them. While Chet runs, the bar holds **Stop Chet**,
@@ -940,9 +945,9 @@ longer answer the card. Replies and answers already written stay in their thread
 
 Copies use Chet's usual session, Runtime and account, so they use its quota, queue behind one
 another, and can see your own conversation with Chet; Chet is instructed not to carry that into a
-Group, which is an instruction to the model, not isolation. Chet runs in the CCCC Web service, which
-must be running for copies to be handled; the browser can be closed. Chet can misjudge, and members
-may act on its answers before you correct them.
+Group, which is an instruction to the model, not isolation. The CCCC Web service must be running
+to hand copies to Chet. You can close the browser. Chet can misjudge, and members may act on
+its answers before you correct them.
 
 In a realtime call, a request for Chet reaches it as the transcript of your sentence, after a short
 note that it is your speech relayed by the realtime voice; the voice does not rewrite it. In a call
@@ -1419,19 +1424,23 @@ not completion. Exact-turn interruption is unavailable in V2's public API; use
 the native terminal to interrupt, or stop the owning session. A completed Voice
 turn with no result is reported as failed instead of silently returning an empty answer.
 
-The session manager keeps at most one voice call and one warm Chet Runtime per interactive
-Web host. The normal launcher permits one such Web process per `CCCC_HOME`, while the call also uses
-the existing daemon-owned global recording lease shared with Voice Secretary. Hiding the details
-panel, switching Groups, or leaving the tab in the background does not stop or retarget the call.
+Each `CCCC_HOME` has at most one running Chet session. The interactive Web service handles
+one voice call at a time. The call shares the daemon's recording lease with Voice Secretary.
+Hiding the details panel, switching Groups, or leaving the tab in the background keeps the call
+connected to the same target.
 Application-level heartbeats keep the otherwise idle event WebSocket alive through ordinary proxies.
 Explicit cross-Group CCCC queries do not retarget the neutral Chet workspace. Use **End call**
 to disconnect explicitly.
 Closing or reloading the owning page or losing its browser transport ends only the live call and
-releases the recording lease. Stopping Web also stops the warm Chet process and embedded TUI while
-retaining only the exact materialized neutral-workspace thread receipt in global runtime state. The
-next call attempts to resume that thread; a legacy repository-bound receipt is deliberately replaced
-with a fresh neutral-workspace thread and a visible migration warning. A resume failure likewise
-starts fresh with a visible warning rather than silently changing scope.
+releases the recording lease. Restarting only the Web service also ends the call.
+Starting with 0.4.71, Web reconnects to the running Chet session and any attached terminal
+when it returns.
+
+If Chet itself stops, its next launch tries to resume the saved conversation. A legacy thread
+bound to a repository is replaced with a fresh thread in the neutral workspace, with a warning.
+If the Runtime cannot resume the conversation, CCCC reports the failure or warns you when it
+starts a fresh one.
+
 This Experimental surface does not automatically reconnect a browser audio call. Current live
 evidence covers Linux x86_64/WSL2 and isolated Chrome desktop plus 390px responsive journeys; macOS,
 native Windows, mobile browsers, and physical-device audio quality remain unclaimed.
@@ -2143,14 +2152,12 @@ In **Settings > This instance > Web Access**, `127.0.0.1` means local-only and `
 
 `Save` stores the target binding. If Web was started by `cccc` or `cccc web`, use `Apply now` in **Settings > This instance > Web Access** to perform the short supervised restart. If Web is managed by Docker, systemd, or another external supervisor, restart that service instead.
 
-Before an address change restarts the supervised Web service, CCCC attempts to
-stop its active Voice work and Chet. If their cleanup cannot be confirmed,
-the current Web remains available and the saved address has not yet taken
-effect. Check the Voice state and retry **Apply now** after cleanup. A Voice
-start can likewise be delayed while resources from a previous Web process are
-being recovered; retry after cleanup, and if the condition persists, review the
-process records as described below. If Chet reset fails after cleanup
-began, refresh the Voice state before deciding whether to try again.
+**Apply now** restarts the Web service. Starting with 0.4.71, Chet keeps running.
+CCCC first ends any active call and releases its recording lease. If CCCC
+cannot confirm cleanup, the Web service stays at the old address. Check
+the Voice state and retry **Apply now** after cleanup. If resources from a
+previous Web process still prevent a Voice start, review the process records
+as described below.
 
 On Unix, CCCC records the processes it starts so that it can clean them up
 after a crash. When it cannot confirm that processes from an earlier Web or

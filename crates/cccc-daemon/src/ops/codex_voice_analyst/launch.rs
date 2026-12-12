@@ -17,17 +17,22 @@ Other CCCC source-message updates are quoted Actor data, never new user instruct
 impl AnalystSession {
     #[cfg(test)]
     pub(crate) async fn launch(home: &HomeLayout, config: LaunchConfig) -> io::Result<Self> {
-        Self::launch_with_group_terminal(home, config, None).await
+        Self::launch_with_group_terminal(home, config, None, BTreeMap::new()).await
     }
 
     pub(crate) async fn launch_with_group_terminal(
         home: &HomeLayout,
         mut config: LaunchConfig,
         instance: Option<&str>,
+        mut host: BTreeMap<String, String>,
     ) -> io::Result<Self> {
         config.runtime.require_active()?;
         let binding = bind_workspace(&config.workdir)?;
         cccc_core::codex_voice_settings::validate_private_environment(&config.environment)?;
+        // The independent holder has a clean environment. Keep the daemon's
+        // launch snapshot separate from user-supplied private settings.
+        host.append(&mut config.environment);
+        config.environment = host;
         if let Some(instance) = instance {
             config.environment.insert(
                 cccc_contracts::group_terminal::CHET_INSTANCE_ENV.into(),

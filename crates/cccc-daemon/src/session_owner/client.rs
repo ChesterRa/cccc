@@ -157,11 +157,48 @@ impl Client {
         }
     }
 
+    pub(super) fn submit_chet(&self, command: serde_json::Value) -> io::Result<(u64, uuid::Uuid)> {
+        if self.address.contract < 3 {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Chet holder protocol is unavailable",
+            ));
+        }
+        match self.change(Mutation::Chet { command })? {
+            Response::ChetAdmitted { epoch, ticket } => Ok((epoch, ticket)),
+            Response::Failed { error } => Err(failure(error)),
+            _ => Err(invalid_response()),
+        }
+    }
+
+    pub(super) fn receive_chet(
+        &self,
+        (epoch, ticket): (u64, uuid::Uuid),
+    ) -> io::Result<(serde_json::Value, bool)> {
+        let mut connection = Connection::connect(&self.address)?;
+        connection.verify(&self.address)?;
+        connection
+            .0
+            .get_mut()
+            .set_read_timeout(Some(Duration::from_secs(120)))?;
+        match connection.exchange(&Request::ChetReply { epoch, ticket })? {
+            Response::ChetReply { value, occupied } => Ok((value, occupied)),
+            Response::Failed { error } => Err(failure(error)),
+            _ => Err(invalid_response()),
+        }
+    }
+
     fn check_snapshot(&self, snapshot: &OwnerSnapshot) -> io::Result<()> {
-        if snapshot.group_terminals.is_some() != (self.address.contract == CONTRACT) {
+        if snapshot.group_terminals.is_some() != (self.address.contract >= 2) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Group terminal ownership is missing or inconsistent with the holder contract",
+            ));
+        }
+        if snapshot.chet.is_some() != (self.address.contract >= 3) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Chet ownership is missing or inconsistent with the holder contract",
             ));
         }
         if snapshot.browsers.iter().any(|browser| {
@@ -493,6 +530,14 @@ impl Client {
             .control
             .lock()
             .map_err(|_| io::Error::other("owner client lock poisoned"))?;
+        if current.is_none()
+            && matches!(&mutation, Mutation::Chet { command } if super::chet::is_query(command))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "Chet control is unavailable",
+            ));
+        }
         self.acquire(&mut current)?;
         let control = current.as_mut().expect("control installed");
         control.next_sequence = control

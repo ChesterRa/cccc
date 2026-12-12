@@ -113,7 +113,7 @@ pub(crate) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained
         return super::controller::initialize(home);
     }
     {
-        let _ = home;
+        super::chet_routing::initialize_local(home)?;
         Ok(super::StartupRetained::default())
     }
 }
@@ -361,6 +361,7 @@ pub(crate) fn finish(
     if enabled(home) {
         return super::controller::finish(home, mode, request_id);
     }
+    super::chet_routing::stop_in_process_chet(home)?;
     Ok(super::ShutdownReport::new(
         std::process::id(),
         request_id,

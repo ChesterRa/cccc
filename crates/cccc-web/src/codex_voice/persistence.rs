@@ -18,6 +18,7 @@ pub(super) struct ControlledResume {
     workdir: PathBuf,
     launch: [u8; 32],
     identity: String,
+    managed: bool,
 }
 
 impl std::fmt::Display for ControlledResume {
@@ -32,14 +33,35 @@ impl std::fmt::Debug for ControlledResume {
     }
 }
 
+fn launch_rejection(error: anyhow::Error) -> anyhow::Error {
+    use cccc_daemon::session_owner::chet::LaunchRejection;
+    match error.downcast_ref::<LaunchRejection>() {
+        Some(LaunchRejection::SettingsChanged) => {
+            chet_lifecycle::ChetAdmissionGate::RestartRequired.into()
+        }
+        Some(LaunchRejection::SettingsUnavailable) => {
+            chet_lifecycle::ChetAdmissionGate::SettingsUnavailable.into()
+        }
+        _ => error,
+    }
+}
+
 impl ControlledResume {
+    pub(super) async fn still_current(&self, home: &HomeLayout) -> bool {
+        !self.managed
+            || CodexVoiceAnalyst::launch_identity(home, self.launch)
+                .await
+                .is_ok_and(|id| id == self.identity)
+    }
+
     pub(super) fn current_runtime(&self, home: &HomeLayout) -> Option<ResolvedAgentRuntime> {
         use cccc_core::codex_voice_settings as settings;
         let saved = settings::load(home).ok()?;
         let environment = settings::private_environment(home).ok()?;
         let runtime = settings::resolve_existing(home, &saved, &environment).ok()?;
         if runtime.fingerprint() != self.launch
-            || runtime.identity_fingerprint_at(&self.workdir).ok()? != self.identity
+            || (!self.managed
+                && runtime.identity_fingerprint_at(&self.workdir).ok()? != self.identity)
             || !self.workdir.is_dir()
         {
             return None;
@@ -76,13 +98,24 @@ pub(super) fn analyst_runtime(home: &HomeLayout) -> Result<ResolvedAgentRuntime>
         .context("resolve Voice Analyst runtime configuration")
 }
 
+#[cfg(test)]
 pub(super) async fn launch_analyst(home: &HomeLayout) -> Result<AnalystRuntime> {
+    launch_for(home, false).await
+}
+
+pub(super) async fn launch_for(home: &HomeLayout, managed: bool) -> Result<AnalystRuntime> {
     let workdir = cccc_core::codex_voice_settings::workdir(home)
         .context("prepare neutral Voice Analyst working directory")?;
     let runtime = analyst_runtime(home)?;
-    let identity_fingerprint = runtime
-        .identity_fingerprint_at(&workdir)
-        .context("fingerprint Voice Analyst launch inputs")?;
+    let identity_fingerprint = if managed {
+        CodexVoiceAnalyst::launch_identity(home, runtime.fingerprint())
+            .await
+            .map_err(launch_rejection)?
+    } else {
+        runtime
+            .identity_fingerprint_at(&workdir)
+            .context("fingerprint Voice Analyst launch inputs")?
+    };
     let (resume, warning) = resumable_thread(home, &workdir, &identity_fingerprint)?;
     if let Some(resume) = resume {
         if runtime.runtime == ActorRuntime::Grok {
@@ -91,6 +124,7 @@ pub(super) async fn launch_analyst(home: &HomeLayout) -> Result<AnalystRuntime> 
             grok_provider_cwd(&workdir, resume.grok_workspace_key())?;
         }
         match launch_exact(
+            managed,
             home,
             workdir.clone(),
             runtime.clone(),
@@ -102,6 +136,12 @@ pub(super) async fn launch_analyst(home: &HomeLayout) -> Result<AnalystRuntime> 
         {
             Ok(analyst) => return Ok(analyst),
             Err(error)
+                if error.is::<cccc_daemon::session_owner::chet::OwnerUnavailable>()
+                    || error.is::<chet_lifecycle::ChetAdmissionGate>() =>
+            {
+                return Err(error);
+            }
+            Err(error)
                 if runtime.runtime.is_headless_acp(runtime.runtime_mode)
                     || runtime.runtime == ActorRuntime::Pi =>
             {
@@ -110,11 +150,13 @@ pub(super) async fn launch_analyst(home: &HomeLayout) -> Result<AnalystRuntime> 
                     workdir,
                     launch: runtime.fingerprint(),
                     identity: identity_fingerprint,
+                    managed,
                 }));
             }
             Err(error) => {
                 tracing::warn!(%error, "Voice Analyst resume failed; starting fresh");
                 return launch_exact(
+                    managed,
                     home,
                     workdir,
                     runtime,
@@ -126,15 +168,24 @@ pub(super) async fn launch_analyst(home: &HomeLayout) -> Result<AnalystRuntime> 
             }
         }
     }
-    launch_exact(home, workdir, runtime, None, "waiting", warning).await
+    launch_exact(managed, home, workdir, runtime, None, "waiting", warning).await
 }
 
+#[cfg(test)]
 pub(super) async fn launch_fresh_analyst(
     home: &HomeLayout,
     warning: String,
 ) -> Result<AnalystRuntime> {
+    launch_fresh_for(home, warning, false).await
+}
+pub(super) async fn launch_fresh_for(
+    home: &HomeLayout,
+    warning: String,
+    managed: bool,
+) -> Result<AnalystRuntime> {
     let runtime = analyst_runtime(home)?;
     launch_exact(
+        managed,
         home,
         cccc_core::codex_voice_settings::workdir(home)?,
         runtime,
@@ -146,6 +197,7 @@ pub(super) async fn launch_fresh_analyst(
 }
 
 pub(super) async fn launch_exact(
+    managed: bool,
     home: &HomeLayout,
     workdir: PathBuf,
     runtime: ResolvedAgentRuntime,
@@ -168,6 +220,7 @@ pub(super) async fn launch_exact(
     } else {
         None
     };
+    let resume_identity = resume.as_ref().and_then(|target| target.identity.clone());
     if let Some(resume) = resume {
         config.resume_thread_id = Some(resume.thread_id);
         config.grok_resume_workspace_path = resume.provider_workspace_path;
@@ -182,24 +235,30 @@ pub(super) async fn launch_exact(
     {
         return Err(chet_lifecycle::ChetAdmissionGate::RestartRequired.into());
     }
-    let analyst = CodexVoiceAnalyst::launch(home, config)
-        .await
-        .map_err(|error| {
-            if runtime.runtime != ActorRuntime::Hermes {
-                return error;
+    let analyst = if managed {
+        CodexVoiceAnalyst::launch_managed(home, config, resume_identity).await
+    } else {
+        CodexVoiceAnalyst::launch(home, config).await
+    }
+    .map_err(|error| {
+        use cccc_daemon::session_owner::chet::OwnerUnavailable;
+        let error = launch_rejection(error);
+        if error.is::<chet_lifecycle::ChetAdmissionGate>() {
+            return error;
+        }
+        if runtime.runtime != ActorRuntime::Hermes || error.is::<OwnerUnavailable>() {
+            return error;
+        }
+        use cccc_daemon::experimental_codex_voice::{HermesLaunchFailure, hermes_setup_required};
+        let cause = error.downcast_ref::<std::io::Error>().and_then(|io| {
+            if hermes_setup_required(io) {
+                Some(HermesLaunchFailure::Setup)
+            } else {
+                io.get_ref()?.downcast_ref::<HermesLaunchFailure>().copied()
             }
-            use cccc_daemon::experimental_codex_voice::{
-                HermesLaunchFailure, hermes_setup_required,
-            };
-            let cause = error.downcast_ref::<std::io::Error>().and_then(|io| {
-                if hermes_setup_required(io) {
-                    Some(HermesLaunchFailure::Setup)
-                } else {
-                    io.get_ref()?.downcast_ref::<HermesLaunchFailure>().copied()
-                }
-            });
-            anyhow::Error::new(cause.unwrap_or(HermesLaunchFailure::Start))
-        })?;
+        });
+        anyhow::Error::new(cause.unwrap_or(HermesLaunchFailure::Start))
+    })?;
     Ok(AnalystRuntime::new(
         linked.then(|| home.clone()),
         workdir,
@@ -214,6 +273,7 @@ pub(super) async fn launch_exact(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ResumeTarget {
     pub(super) thread_id: String,
+    pub(super) identity: Option<String>,
     pub(super) provider_workspace_path: Option<Value>,
 }
 
@@ -318,6 +378,7 @@ fn matching_thread(
     (
         Some(ResumeTarget {
             thread_id: persisted.thread_id,
+            identity: Some(persisted.identity_fingerprint),
             provider_workspace_path: persisted.provider_workspace_path,
         }),
         String::new(),
@@ -338,10 +399,13 @@ pub(super) fn persist_analyst(
             root: analyst.workdir.to_string_lossy().into_owned(),
             thread_id: analyst.analyst.thread_id().to_owned(),
             provider_workspace_path: analyst.provider_workspace_path.clone(),
-            identity_fingerprint: analyst
-                .launch_runtime()
-                .identity_fingerprint_at(&analyst.workdir)
-                .context("fingerprint Voice Analyst launch inputs")?,
+            identity_fingerprint: match analyst.analyst.held_launch() {
+                Some(held) => held.identity.clone(),
+                None => analyst
+                    .launch_runtime()
+                    .identity_fingerprint_at(&analyst.workdir)
+                    .context("fingerprint Voice Analyst launch inputs")?,
+            },
             materialized: materialized && analyst.analyst.resumable(),
             updated_at: cccc_contracts::utc_now(),
         },

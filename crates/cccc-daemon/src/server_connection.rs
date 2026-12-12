@@ -67,6 +67,23 @@ where
                 continue;
             }
         };
+        if *shutdown.borrow()
+            && !matches!(
+                request.op.as_str(),
+                "chet_history_voice_delegation"
+                    | "chet_history_receipt"
+                    | "chet_history_result"
+                    | "chet_history_not_started"
+                    | "chet_group_wait_expired"
+            )
+        {
+            write_response(
+                stream.get_mut(),
+                &DaemonResponse::failure("daemon_stopping", "daemon shutdown is in progress"),
+            )
+            .await?;
+            break;
+        }
         if request.op == "events_stream" {
             return crate::server_events_stream::handle(
                 stream,
@@ -447,6 +464,45 @@ mod tests {
             status.result["statuses"][&source]["user_request"]["reply_event_id"],
             winner.result["event"]["id"]
         );
+    }
+
+    #[tokio::test]
+    async fn stopping_accepts_only_chet_settlements_and_keeps_their_authority_checks() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let (client, server) = tokio::io::duplex(4096);
+        let (shutdown, _) = watch::channel(true);
+        let lock = DispatchLocks::default();
+        let task = tokio::spawn(async move { handle(server, home, &shutdown, &lock).await });
+        let mut client = BufReader::new(client);
+        for op in [
+            "chet_history_voice_delegation",
+            "chet_history_receipt",
+            "chet_history_result",
+            "chet_history_not_started",
+            "chet_group_wait_expired",
+            "chet_runtime",
+        ] {
+            let request = json!({"v":1,"op":op,"args":{}});
+            client
+                .get_mut()
+                .write_all(format!("{request}\n").as_bytes())
+                .await
+                .expect("request");
+            let mut response = String::new();
+            client.read_line(&mut response).await.expect("read");
+            let response: Value = serde_json::from_str(&response).expect("response");
+            assert_eq!(
+                response["error"]["code"],
+                if op == "chet_runtime" {
+                    "daemon_stopping"
+                } else {
+                    "permission_denied"
+                }
+            );
+        }
+        task.await.expect("join").expect("finished");
     }
 
     #[tokio::test]
