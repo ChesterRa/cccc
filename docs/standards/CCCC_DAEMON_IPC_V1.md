@@ -867,6 +867,43 @@ cannot confirm retirement, `chet_stop_failed` preserves the pause and the
 same owner for retry. An interrupted HTTP caller does not cancel an admitted
 start or stop. Read-only Web and exhibit cannot perform these actions.
 
+An Analyst snapshot includes the `runtime` of its actual owner. Chet status
+reports that same `runtime` with the owner's `generation`. If a linked Runtime
+Profile no longer resolves to that owner's launch configuration (including
+private environment values), status adds `restart_required: true`. Reading
+status MUST NOT start a process. Saved settings and readiness describe a
+potential launch and MUST NOT supply the label of a running session.
+
+Until the user restarts Chet, new inputs MUST NOT switch that owner or use
+its stale Profile. New private requests return `chet_restart_required`
+before registration, subject to the same UUID reconciliation as a pause.
+Group sources wait without a dispatch claim. Voice handoffs, structured
+input and terminal input are also gated. Cancellation and Stop remain
+available. A change in Profile name alone does not require a restart.
+
+Interactive administrators can `POST /api/v1/chet/restart` with
+`{generation: string, discard_current_work?: boolean}`. A stale generation
+returns `chet_generation_changed`. This operation uses the saved settings
+inside the same serialized replacement as `PUT /api/v1/codex_voice/analyst-settings`.
+Both reject an active call (`codex_voice_call_active`) and require explicit
+consent to discard active or queued work (`codex_voice_settings_busy`).
+An explicit restart replaces even an unchanged launch. Success reports
+`analyst`, `restarted`, `started_new_session` and `discarded_work`. A changed
+provider identity cannot reuse the previous provider session. Retiring a
+generation fences its pending admissions as for Stop, without setting the
+manual pause. A failed replacement MUST NOT relaunch a superseded Profile
+using private values retained by the old session.
+
+Before applying a change to Hermes or restarting it, Chet checks the selected
+Hermes profile for conflicts without removing any entry. Failure leaves a
+running owner in place. Launch still checks the profile it actually uses.
+The Web API distinguishes `hermes_mcp_entry_conflict`, `hermes_cli_missing`,
+`hermes_profile_unavailable`, `hermes_setup_required`,
+`hermes_gateway_unavailable` and `hermes_start_failed`. Save and Restart
+errors in these categories include `details.previous_runtime_status`
+(`unchanged`, `restored`, `stopped` or `none`). Start uses `start_problem.code`.
+These errors MUST NOT include raw provider output or private configuration.
+
 While explicitly paused, Chet does not start for private text, a voice handoff,
 a Group `@chet` or its thread continuation, or an Unattended copy. Valid Group
 sources can still register and wait without a dispatch claim. Revalidation,
@@ -5633,7 +5670,7 @@ Notes:
   authenticate, start sessions or write provider state. Web MUST distinguish
   loading, failed or unknown detection from a negative result and provide an
   explicit read-only recheck. Profile editing remains independent of host installation.
-- Voice Analyst Runtime settings MUST NOT change while a Realtime Voice call is active. After the call stops, active or queued Analyst work MUST block an ordinary settings update rather than being discarded implicitly. An interactive administrator MAY explicitly confirm discarding that work as part of the same settings transaction; CCCC MUST then stop the old managed session before applying the replacement and MUST report whether unfinished work was discarded. Candidate-launch failure MUST restore the prior settings and Runtime, but MUST NOT claim that explicitly discarded work was recovered.
+- Voice Analyst Runtime settings MUST NOT change while a Realtime Voice call is active. After the call stops, active or queued Analyst work MUST block an ordinary settings update rather than being discarded implicitly. An interactive administrator MAY explicitly confirm discarding that work as part of the same settings transaction; CCCC MUST then stop the old managed session before applying the replacement and MUST report whether unfinished work was discarded. If a settings change fails during launch, CCCC MUST restore the prior settings and attempt to restore the prior Runtime unless its linked Profile has changed or cannot be verified. It MUST NOT claim that explicitly discarded work was recovered. An explicit Restart has no prior settings to restore and MUST NOT automatically retry the failed launch.
 - Web Voice requests share one lifecycle gate with Web Access Apply. While Voice is stopping or a Web restart is being prepared, Voice start, Analyst settings and reset requests MUST fail with 409 `codex_voice_restarting` (`retryable: true`). While cleanup of earlier Voice resources is unconfirmed (the call, the Analyst, or process groups recorded by an earlier Web host), they MUST fail with 503 `codex_voice_recovery_pending`: `retryable: true` when starting Voice again retries that cleanup, and `retryable: false` when a reset or replacement had begun and its outcome is unconfirmed, so the client checks Voice status first. Apply MUST stop the active Voice call and Analyst before it requests a Web restart. If that cleanup is unconfirmed, Apply returns the same error, the current Web keeps serving and the saved binding does not take effect.
 - Claude transcript entries MUST use the provider `promptId` as the durable provider-turn identity and MUST NOT infer identity from the Agent View summary headline. A human prompt observed before control acceptance is an external turn. Because the authenticated `reply` response does not expose that `promptId`, CCCC MAY return a stable local turn receipt as soon as the control request is accepted, but Voice ownership, progress, and results become authoritative only when the next transcript user record exactly matches the one pending controlled prompt and supplies its provider identifier. A competing prompt plus successful control acceptance is ambiguous and MUST invalidate the managed session rather than replaying the delivery. A controlled request that never starts, or settles without exposing the matching transcript, MUST fail within bounded post-acceptance or post-settlement intervals; active provider work MUST NOT expire solely because its turn is long. `turn_duration`, the provider interruption marker, and an explicit failure record are terminal authority. The state file and selected transcript file identity MUST be revalidated while following the session. An active transcript MAY relocate inside the configured Claude project store only after the old path disappears, a unique same-session file is found, and its entire consumed byte prefix matches the observer’s retained SHA-256 digest. The reader MUST preserve its byte offset and partial record without replaying history. A missing or incomplete relocation destination MUST settle within a bounded 10-second grace period; sustained loss, consumed-history mismatch, ambiguous candidates, same-path replacement, truncation of the active file, or malformed tail records MUST invalidate the session. Relocation alone MUST NOT stop or recreate the provider session.
 - A managed-runtime native-terminal delivery MUST wait for the TUI's advertised input mode before writing any payload; a PTY handle alone does not prove input readiness. Readiness waiting MUST be bounded and cancellable and MUST NOT inject a probe prompt, fall through on timeout, or wait for provider work to finish. Actor deliveries remain unaccepted on readiness failure; Voice native-input deliveries report an explicit error without writing the payload.
@@ -6479,6 +6516,7 @@ Result:
 {
   profile: Record<string, unknown>
   usage: Array<{
+    consumer?: "voice_secretary" | "chet"
     group_id: string
     group_title?: string
     actor_id: string
@@ -6538,6 +6576,10 @@ Args:
 
 Notes:
 - Default behavior rejects delete when the profile is still used by linked actors (`profile_in_use`).
+- While Chet's saved settings reference the exact Profile (scope, owner and
+  ID), usage includes `consumer: "chet"` with empty group and actor IDs.
+  Deletion MUST return `profile_in_use_by_chet` before detaching any other
+  consumer, even with `force_detach`. Select another Profile in Chet first.
 - With `force_detach: true`, linked actors are converted to custom first, then the profile is deleted.
 
 Result:

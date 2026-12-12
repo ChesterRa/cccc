@@ -59,12 +59,30 @@ pub struct RuntimeProfileConfig {
     pub environment: BTreeMap<String, String>,
 }
 
+/// A change of Chet's binding can still roll back after the new settings
+/// are written. Keep both Profiles available until that decision is final.
+pub fn try_chet_binding_lock(home: &HomeLayout) -> io::Result<std::fs::File> {
+    crate::fs::try_exclusive_lock(&home.root().join("state/actor_profiles/.chet-binding.lock"))?
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Chet's Runtime Profile is being changed. Try again shortly.",
+            )
+        })
+}
+
 impl ProfileStore {
     pub fn new(home: HomeLayout) -> io::Result<Self> {
         home.initialize().map_err(io::Error::other)?;
         let store = Self { home };
         store.migrate_legacy_env()?;
         Ok(store)
+    }
+
+    /// Read profiles already resolved for a running session without initializing
+    /// a store or running a migration during status polling.
+    pub(crate) fn existing(home: &HomeLayout) -> Self {
+        Self { home: home.clone() }
     }
 
     pub fn list(&self) -> io::Result<Vec<Value>> {
@@ -382,7 +400,19 @@ impl ProfileStore {
                 }
             }
         }
-        let secretary = crate::settings::load(&self.home)?.voice_secretary;
+        let settings = crate::settings::load(&self.home)?;
+        let chet = &settings.codex_voice.analyst;
+        if chet.uses_profile()
+            && chet.profile_id == profile_id
+            && chet.profile_scope == scope
+            && chet.profile_owner == owner_id
+        {
+            usage.push(
+                json!({"consumer":"chet","group_id":"","group_title":"Entire instance",
+                "actor_id":"","actor_title":"Chet"}),
+            );
+        }
+        let secretary = settings.voice_secretary;
         if secretary.profile_id == profile_id
             && secretary.profile_scope == scope
             && secretary.profile_owner == owner_id

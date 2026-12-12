@@ -56,6 +56,66 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
     })
 }
 
+/// Only these categories cross the Chet API. CLI diagnostics can contain
+/// paths, command output and private configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HermesLaunchFailure {
+    EntryConflict,
+    MissingCli,
+    Profile,
+    Setup,
+    Gateway,
+    Start,
+}
+
+impl HermesLaunchFailure {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::EntryConflict => "hermes_mcp_entry_conflict",
+            Self::MissingCli => "hermes_cli_missing",
+            Self::Profile => "hermes_profile_unavailable",
+            Self::Setup => "hermes_setup_required",
+            Self::Gateway => "hermes_gateway_unavailable",
+            Self::Start => "hermes_start_failed",
+        }
+    }
+
+    pub(crate) fn from_profile(error: OpError) -> Self {
+        match error.code.as_str() {
+            "hermes_mcp_entry_conflict" => Self::EntryConflict,
+            "hermes_cli_missing" => Self::MissingCli,
+            _ => Self::Profile,
+        }
+    }
+}
+
+impl std::fmt::Display for HermesLaunchFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::EntryConflict => "This Hermes profile already defines a cccc MCP server. Choose a separate Hermes profile without that entry.",
+            Self::MissingCli => "The Hermes CLI was not found. Check its installation and command.",
+            Self::Profile => "Hermes could not read the selected profile. Check its name and configuration.",
+            Self::Setup => "Complete initial setup in Hermes before starting Chet.",
+            Self::Gateway => "Chet could not connect to the Hermes Gateway. Check the profile and update Hermes.",
+            Self::Start => "Hermes could not open the Chet session. Check the command and Hermes setup.",
+        })
+    }
+}
+
+impl std::error::Error for HermesLaunchFailure {}
+
+/// Inspect the selected profile before retiring a working session. Do not
+/// configure a launcher or remove a legacy entry during this check.
+pub fn check_hermes_profile(
+    command: &[String],
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<(), HermesLaunchFailure> {
+    session_command(None, command, cwd, env)
+        .map(|_| ())
+        .map_err(HermesLaunchFailure::from_profile)
+}
+
 /// Prepares a Hermes session and returns the command to launch.
 ///
 /// Without `-p`, Hermes rereads its sticky profile (`hermes profile use`) on
@@ -74,6 +134,15 @@ pub(super) fn prepare_session_launch(
     cwd: &Path,
     env: &BTreeMap<String, String>,
 ) -> Result<Vec<String>, OpError> {
+    session_command(Some(home), command, cwd, env)
+}
+
+fn session_command(
+    launch: Option<&HomeLayout>,
+    command: &[String],
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<Vec<String>, OpError> {
     let mut command = if command.is_empty() {
         cccc_runtime::default_command(ActorRuntime::Hermes)
     } else {
@@ -85,7 +154,12 @@ pub(super) fn prepare_session_launch(
     };
     let preferred = resolve(env);
     let mut env = env.clone();
-    let cccc = crate::ops::codex_mcp::configure_actor_cli(home, &mut env).map_err(OpError::io)?;
+    let cccc = match launch {
+        Some(home) => {
+            crate::ops::codex_mcp::configure_actor_cli(home, &mut env).map_err(OpError::io)?
+        }
+        None => crate::ops::codex_mcp::set_actor_cli(&mut env),
+    };
     let hermes = preferred
         .or_else(|| {
             crate::ops::codex_mcp::resolve_launch_fallback(
@@ -118,11 +192,15 @@ pub(super) fn prepare_session_launch(
     if let Some(profile) = &pinned {
         command.splice(1..1, ["--profile".to_owned(), profile.clone()]);
     }
-    Cli {
+    let selected = Cli {
         profile: pinned.as_deref().or(cli.profile),
         ..cli
+    };
+    if let Some(home) = launch {
+        selected.retire(home, path)?;
+    } else {
+        selected.inspect(path)?;
     }
-    .retire(home, path)?;
     Ok(command)
 }
 

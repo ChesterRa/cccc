@@ -497,6 +497,7 @@ fn public_voice_payloads_do_not_expose_local_paths_or_codex_commands() {
         )),
     });
     let analyst = analyst_info_value(AnalystInfo {
+        runtime: cccc_contracts::ActorRuntime::Codex,
         structured: false,
         queued_inputs: 0,
         permissions: vec![],

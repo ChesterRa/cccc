@@ -281,7 +281,14 @@ impl AnalystSession {
             .await;
             protocol.close().await;
             process.stop()?;
-            (ManagedProtocol::Hermes(gateway?), None)
+            let gateway = gateway.map_err(|error| {
+                if purpose == SessionPurpose::VoiceAnalyst {
+                    io::Error::other(crate::ops::hermes_runtime::HermesLaunchFailure::Gateway)
+                } else {
+                    error
+                }
+            })?;
+            (ManagedProtocol::Hermes(gateway), None)
         } else {
             if let Some(receipt) = receipt {
                 protocol.set_prompt_receipt(receipt);

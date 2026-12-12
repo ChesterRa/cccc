@@ -191,6 +191,38 @@ impl ChetHttpFixture {
         }
     }
 
+    fn link_runtime_profile(
+        &self,
+    ) -> (cccc_core::profiles::ProfileStore, BTreeMap<String, String>) {
+        let profiles =
+            cccc_core::profiles::ProfileStore::new(self.home.clone()).expect("profile store");
+        let settings = cccc_core::codex_voice_settings::load(&self.home).expect("fixture settings");
+        let env = cccc_core::codex_voice_settings::private_environment(&self.home)
+            .expect("fixture environment");
+        profiles
+            .upsert(
+                json!({
+                    "id": "ap_chet", "name": "Chet fixture", "runtime": settings.runtime,
+                    "runtime_mode": settings.runtime_mode, "command": settings.command
+                })
+                .as_object()
+                .expect("profile object")
+                .clone(),
+                None,
+            )
+            .expect("create shared profile");
+        profiles
+            .replace_secrets("ap_chet", env.clone())
+            .expect("initial profile environment");
+        let linked = AgentRuntimeSettings {
+            profile_id: "ap_chet".into(),
+            ..Default::default()
+        };
+        cccc_core::codex_voice_settings::save(&self.home, &linked)
+            .expect("bind Chet to the profile");
+        (profiles, env)
+    }
+
     fn configure_opencode(&self) -> PathBuf {
         let executable = self._temp.path().join("opencode");
         std::fs::write(
@@ -333,6 +365,58 @@ fn opencode_fixture_requests(root: &Path) -> Vec<Value> {
         .lines()
         .map(|line| serde_json::from_str(line).expect("fixture HTTP request"))
         .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chet_checks_a_linked_profile_while_opencode_admission_is_pending() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::chet_checks_a_linked_profile_while_opencode_admission_is_pending",
+    ) {
+        return;
+    }
+    let f = ChetHttpFixture::new().await;
+    let root = f.configure_opencode();
+    let (profiles, env) = f.link_runtime_profile();
+    let first = uuid::Uuid::new_v4();
+    let second = uuid::Uuid::new_v4();
+    let submit = |id: uuid::Uuid, text: &'static str| {
+        f.request(
+            "POST",
+            "/api/v1/chet/inputs",
+            json!({"id":id,"request":{"text":text,"context":null}}),
+        )
+    };
+    assert!(submit(first, "DELAY_ADMISSION").await.0.is_success());
+    wait_opencode_fixture(|| root.join("admission-started").exists()).await;
+    // The first registration is durable, but its admission still holds the
+    // manager lock. Neither a second registration nor a retry can wait on it.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        assert!(submit(second, "SECOND").await.0.is_success());
+        let mut changed = env.clone();
+        changed.insert("CHET_FIXTURE_SETTING".into(), "changed".into());
+        profiles
+            .replace_secrets("ap_chet", changed)
+            .expect("change linked profile");
+        let (_, retry) = submit(second, "SECOND").await;
+        assert_eq!(retry["result"]["registration"], "existing");
+        let third = uuid::Uuid::new_v4();
+        let (_, refused) = submit(third, "THIRD").await;
+        assert_eq!(refused["error"]["code"], "chet_restart_required");
+        let (_, lookup) = f
+            .request("GET", &format!("/api/v1/chet/inputs/{third}"), json!(null))
+            .await;
+        assert!(lookup["result"]["records"].is_null());
+    })
+    .await
+    .expect("registration must not wait for the OpenCode receipt");
+    profiles
+        .replace_secrets("ap_chet", env)
+        .expect("restore linked profile");
+    std::fs::write(root.join("release-admission"), "go").expect("release receipt");
+    f.wait_for(first, "result").await;
+    f.wait_for(second, "result").await;
+    assert_eq!(opencode_fixture_requests(&root).len(), 2);
+    f.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4360,4 +4444,170 @@ signal.signal(signal.SIGTERM, slow_stop)
     assert!(state.analyst.is_none(), "Analyst shutdown must finish");
     drop(state);
     original_sessions.state.lock().await.analyst = None;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chet_restarts_only_the_selected_generation_after_a_profile_change() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::chet_restarts_only_the_selected_generation_after_a_profile_change",
+    ) {
+        return;
+    }
+    let f = ChetHttpFixture::new().await;
+    let (profiles, mut env) = f.link_runtime_profile();
+    let (_, start) = f.request("POST", "/api/v1/chet/start", json!({})).await;
+    let generation = start["result"]["generation"].as_str().expect("started");
+    assert_eq!(start["result"]["runtime"], "devin");
+    assert!(start["result"].get("restart_required").is_none());
+    let epoch = f.state.codex_voice.chet_epoch();
+    assert_eq!(
+        profiles.usage("ap_chet").expect("profile usage")[0]["consumer"],
+        "chet"
+    );
+    for force in [false, true] {
+        let (_, response) = f
+            .request(
+                "DELETE",
+                &format!("/api/v1/profiles/ap_chet?scope=global&force_detach={force}"),
+                json!(null),
+            )
+            .await;
+        assert_eq!(
+            response["error"]["code"], "profile_in_use_by_chet",
+            "{response}"
+        );
+    }
+    env.insert("CHET_FIXTURE_SETTING".into(), "changed".into());
+    profiles
+        .replace_secrets("ap_chet", env)
+        .expect("update profile environment");
+    let (_, status) = f.request("GET", "/api/v1/chet/status", json!(null)).await;
+    assert_eq!(status["result"]["runtime"], "devin");
+    assert_eq!(status["result"]["restart_required"], true);
+    let id = uuid::Uuid::new_v4();
+    let (_, refused) = f
+        .request(
+            "POST",
+            "/api/v1/chet/inputs",
+            json!({"id":id,"request":{"text":"hold","context":null}}),
+        )
+        .await;
+    assert_eq!(refused["error"]["code"], "chet_restart_required");
+    let (_, lookup) = f
+        .request("GET", &format!("/api/v1/chet/inputs/{id}"), json!(null))
+        .await;
+    assert!(lookup["result"]["records"].is_null());
+    assert!(matches!(
+        f.state
+            .codex_voice
+            .prepare_chet_for_group_input(&f.home)
+            .await,
+        Ok(None)
+    ));
+    let (_, stale) = f
+        .request(
+            "POST",
+            "/api/v1/chet/restart",
+            json!({"generation":"stale"}),
+        )
+        .await;
+    assert_eq!(stale["error"]["code"], "chet_generation_changed");
+    assert_eq!(f.state.codex_voice.chet_epoch(), epoch);
+    let (_, restart) = f
+        .request(
+            "POST",
+            "/api/v1/chet/restart",
+            json!({"generation":generation}),
+        )
+        .await;
+    assert_eq!(restart["result"]["restarted"], true, "{restart}");
+    assert_eq!(restart["result"]["analyst"]["runtime"], "devin");
+    let next = restart["result"]["analyst"]["generation"]
+        .as_str()
+        .expect("new generation");
+    assert_ne!(generation, next);
+    assert_ne!(epoch, f.state.codex_voice.chet_epoch());
+    let (_, status) = f.request("GET", "/api/v1/chet/status", json!(null)).await;
+    assert!(status["result"].get("restart_required").is_none());
+    let (_, same) = f
+        .request("POST", "/api/v1/chet/restart", json!({"generation":next}))
+        .await;
+    assert_eq!(same["result"]["restarted"], true);
+    assert_ne!(same["result"]["analyst"]["generation"], next);
+    f.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hermes_preflight_refuses_conflicts_before_replacing_or_saving() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::hermes_preflight_refuses_conflicts_before_replacing_or_saving",
+    ) {
+        return;
+    }
+    let f = ChetHttpFixture::new().await;
+    let root = f._temp.path();
+    let hermes = root.join("hermes");
+    let path = root.join("config.yaml");
+    let content = r#"{"mcp_servers":{"cccc":{"command":"private-fixture-command"}}}"#;
+    std::fs::write(&path, content).expect("write conflicting profile");
+    let script = format!(
+        r#"#!/bin/sh
+case " $* " in
+  *' config path '*) echo '{}' ;;
+  *' config get '*) echo private-fixture-content ;;
+  *) exit 1 ;;
+esac
+"#,
+        path.display()
+    );
+    std::fs::write(&hermes, script).expect("write Hermes fixture");
+    std::fs::set_permissions(&hermes, std::fs::Permissions::from_mode(0o700))
+        .expect("make Hermes fixture executable");
+    let update = json!({
+        "settings": {"runtime": "hermes", "runtime_mode": "acp", "command": [hermes, "--tui"]},
+        "environment_set": {"HERMES_HOME": root}
+    });
+    let (_, start) = f.request("POST", "/api/v1/chet/start", json!({})).await;
+    let generation = start["result"]["generation"]
+        .as_str()
+        .expect("current generation");
+    let epoch = f.state.codex_voice.chet_epoch();
+    for previous in ["unchanged", "none"] {
+        let (_, result) = f
+            .request(
+                "PUT",
+                "/api/v1/codex_voice/analyst-settings",
+                update.clone(),
+            )
+            .await;
+        assert_eq!(
+            result["error"]["code"], "hermes_mcp_entry_conflict",
+            "{result}"
+        );
+        assert_eq!(
+            result["error"]["details"]["previous_runtime_status"],
+            previous
+        );
+        assert!(!result.to_string().contains("private-fixture"));
+        assert!(!result.to_string().contains(&root.display().to_string()));
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read profile after rejection"),
+            content
+        );
+        assert_eq!(
+            cccc_core::codex_voice_settings::load(&f.home)
+                .expect("read unchanged Chet settings")
+                .runtime,
+            ActorRuntime::Devin
+        );
+        let (_, status) = f.request("GET", "/api/v1/chet/status", json!(null)).await;
+        if previous == "unchanged" {
+            assert_eq!(status["result"]["generation"], generation);
+            assert_eq!(epoch, f.state.codex_voice.chet_epoch());
+            f.request("POST", "/api/v1/chet/stop", json!({})).await;
+        } else {
+            assert_eq!(status["result"]["manually_stopped"], true);
+        }
+    }
+    f.stop().await;
 }

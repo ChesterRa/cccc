@@ -2,7 +2,7 @@
 import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { chetConversationStub } from "../../features/chet/chetTestSupport";
+import { chetConversationStub, chetPanelSettingsProps } from "../../features/chet/chetTestSupport";
 import type { ChetRequestItem } from "../../features/chet/chetTimeline";
 import type { CodexVoiceSessionController } from "../../features/codexVoice/useCodexVoiceSessionController";
 import { useGroupStore, useUIStore } from "../../stores";
@@ -189,6 +189,7 @@ async function show(item: ChetRequestItem, open = vi.fn()) {
   await act(async () =>
     root.render(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         isOpen
         isDark={false}
         isSmallScreen={false}

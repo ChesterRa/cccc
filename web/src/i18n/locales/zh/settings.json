@@ -48,7 +48,6 @@
     "webAccess": "Web 访问",
     "webModels": "Web 模型",
     "update": "更新",
-    "chet": "Chet",
     "voice": "语音",
     "sessionAccess": "会话接入"
   },
@@ -245,6 +244,8 @@
     "deleteInUseEntryActor": "智能体：{{actor}}",
     "deleteInUseMore": "…（另外 {{count}} 条）",
     "deleteInUseForce": "仍要删除并将这些智能体自动转为自定义吗？",
+    "deleteInUseByChet": "Chet 正在使用这份配置，不能删除。请先点 Chet 面板顶部的名字或铅笔，换用其他配置后再删除。",
+    "chetUsage": "整个实例 · Chet",
     "viewUsage": "使用情况",
     "usageDialogTitle": "“{{name}}” 的关联智能体",
     "usageEmpty": "当前没有关联智能体。",
@@ -2038,9 +2039,6 @@
     },
     "deliveryHint": "Webhook 通知成功后，仍需等待 Bot 领取任务。"
   },
-  "chetSettings": {
-    "description": "你的全局助手，跨所有组工作。实时通话可以对接 Chet，也可以对接名单里的组员；通话的设置在「语音」页。"
-  },
   "voiceSettings": {
     "claudeTrustHint": "首次使用 Claude 前，请用对应的 CLAUDE_CONFIG_DIR 信任一次 $CCCC_HOME/voice-secretary/jobs。后续任务沿用父目录信任；设置时无需发送模型任务。",
     "nativePermissionHint": "一个常驻对话处理各工作组任务，CCCC 固定每项结果的去向。原生文件和网络访问遵循运行时权限。",
@@ -2066,7 +2064,7 @@
     "asr": "识别服务",
     "sharedAsrHint": "识别属于语音秘书；供应商凭据和本地模型全局共享。",
     "realtime": "实时通话",
-    "realtimeHint": "实时通话可以对接 Chet 或各组运行中的成员。通话偏好与通话播报对每通通话都生效，自动保存。Chet 自己的设置在「Chet」页。",
+    "realtimeHint": "实时通话可以对接 Chet 或各组运行中的成员。通话偏好与通话播报对每通通话都生效，自动保存。点 Chet 面板顶部的名字或铅笔即可编辑它的配置。",
     "discardChanges": "放弃尚未保存的语音设置？",
     "waitForSave": "请等待当前保存或检查完成。",
     "groupHint": "本组保留文档、转写和工作规则；任务由全局语音秘书处理，运行时与模型统一配置。",

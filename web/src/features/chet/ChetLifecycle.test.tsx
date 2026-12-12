@@ -3,10 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { ChetStatus } from "../../services/api/chet";
-import {
-  CodexVoiceAnalystPane,
-  CodexVoiceAnalystSummaryBar,
-} from "../codexVoice/CodexVoiceConsolePanes";
+import { CodexVoiceAnalystPane, ChetActivityToggle } from "../codexVoice/CodexVoiceConsolePanes";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
 import { ChetConversationPane } from "./ChetConversationPane";
 import { ChetLifecycleKey } from "./ChetLifecycleKey";
@@ -135,33 +132,35 @@ it("reads the stop flag and the confirmed session, a busy owner first", () => {
   expect(all.filter(chetLifecycleHeld)).toEqual(["paused_busy", "busy", "unknown"]);
 });
 
-it("offers a member's start and stop keys, and keeps the last ones unusable while held", () => {
-  const show = (chet: ChetConversation, offerStop = false, offerStart = true) => {
+it("selects launch, running actions or stop retry and keeps the last control while held", () => {
+  const show = (chet: ChetConversation) => {
     act(() =>
-      root.render(<ChetLifecycleKey chet={chet} offerStart={offerStart} offerStop={offerStop} />),
+      root.render(
+        <ChetLifecycleKey chet={chet}>
+          <span>Actions</span>
+        </ChetLifecycleKey>,
+      ),
     );
     return keys();
   };
   expect(show(settled("stopped"))).toEqual({ start: "usable", stop: null });
   expect(show(settled("not_started"))).toEqual({ start: "usable", stop: null });
   expect(show(settled("stop_pending"))).toEqual({ start: null, stop: "usable" });
-  // Stopping a running Chet is offered only where it is asked for.
   expect(show(settled("running"))).toEqual({ start: null, stop: null });
-  expect(show(settled("running"), true)).toEqual({ start: null, stop: "usable" });
-  // Where the pane itself offers Launch, the header offers only stopping.
-  expect(show(settled("not_started"), true, false)).toEqual({ start: null, stop: null });
-  expect(show(settled("stopped", { lifecycleAction: "start" }), true, false)).toEqual({
+  expect(host.textContent).toContain("Actions");
+  expect(show(settled("running", { lifecycleAction: "stop" }))).toEqual({
     start: null,
-    stop: null,
+    stop: "disabled",
   });
-  expect(show(settled("stop_pending"), true, false)).toEqual({ start: null, stop: "usable" });
+  expect(host.textContent).toContain("modals:codexVoicePhase.stopping");
 
   const held = (lifecycle: ChetLifecycle, last: ChetLifecycle | null) =>
     chetConversationStub({ lifecycle, settledLifecycle: last });
-  expect(show(held("busy", "running"), true)).toEqual({ start: null, stop: "disabled" });
+  expect(show(held("busy", "running"))).toEqual({ start: null, stop: null });
+  expect(host.textContent).toContain("Actions");
   expect(show(held("paused_busy", "stopped"))).toEqual({ start: "disabled", stop: null });
   expect(show(held("unknown", "stop_pending"))).toEqual({ start: null, stop: "disabled" });
-  expect(show(held("busy", null), true)).toEqual({ start: null, stop: null });
+  expect(show(held("busy", null))).toEqual({ start: null, stop: null });
 
   // A start under way says so and cannot be pressed again.
   expect(show(settled("stopped", { lifecycleAction: "start" }))).toEqual({
@@ -188,8 +187,6 @@ function renderConversation(chet: ChetConversation, controller = controllerStub(
         chet={chet}
         isDark={false}
         visible
-        analystExpanded={false}
-        onToggleAnalyst={vi.fn()}
         onReviewRecovery={vi.fn()}
       />,
     ),
@@ -202,7 +199,8 @@ it("puts a stop that has not finished ahead of the old work on the phone's line"
   const line = host.querySelector("[data-chet-lifecycle]");
   expect(line?.getAttribute("data-chet-lifecycle")).toBe("stop_pending");
   expect(line?.textContent).toContain("chet.lifecycle.stopPendingNote");
-  expect(line?.querySelector<HTMLButtonElement>("[data-chet-stop]")?.disabled).toBe(false);
+  // The retry is in Chet's title bar, on phones as on desktops.
+  expect(line?.querySelector("[data-chet-stop]")).toBeNull();
   expect(host.querySelector("[data-chet-working]")).toBeNull();
   // Nothing new can be sent; the draft stays.
   const send = buttonByText("chet.composer.send")!;
@@ -213,13 +211,13 @@ it("puts a stop that has not finished ahead of the old work on the phone's line"
   expect(host.querySelector("[data-chet-lifecycle]")?.textContent).toContain(
     "chet.lifecycle.stoppedNote",
   );
-  expect(keys()).toEqual({ start: "usable", stop: null });
+  expect(keys()).toEqual({ start: null, stop: null });
 
   // Running: the working line keeps the cancel key, now words only.
   renderConversation(settled("running", { draft: "hello" }), working);
   expect(host.querySelector("[data-chet-lifecycle]")).toBeNull();
   const cancel = host.querySelector("[data-chet-working]")?.querySelector("button");
-  expect(cancel?.textContent).toBe("acpControls.cancel");
+  expect(cancel?.textContent).toBe("actors:acpControls.cancel");
   expect(cancel?.querySelector("svg")).toBeNull();
   expect(buttonByText("chet.composer.send")?.disabled).toBe(false);
 
@@ -288,30 +286,28 @@ it("fills the Activity pane of a Chet that is not running, with its one Launch k
   expect(keys()).toEqual({ start: "usable", stop: null });
   expect(host.textContent).not.toContain("phase");
 
-  // Until this page lets go of the last session, the header says the stop, with the one key,
-  // and offers no new session in its place.
+  // Until this page lets go of the last session, the header says the stop; the keys, and a new
+  // session, are in Chet's title bar.
   pane(settled("stopped"));
   expect(host.querySelector("[data-chet-lifecycle-note]")?.textContent).toBe(
     "chet.lifecycle.stoppedNote",
   );
-  expect(host.querySelectorAll("[data-chet-start]")).toHaveLength(1);
-  expect(keys()).toEqual({ start: "usable", stop: null });
+  expect(keys()).toEqual({ start: null, stop: null });
   expect(buttonByText("codexVoiceNewAnalyst")).toBeUndefined();
 
-  // A stop that has not finished keeps its warning and its retry in the header.
+  // A stop that has not finished keeps its warning in the header.
   pane(settled("stop_pending"));
   expect(host.querySelector("[data-chet-lifecycle-note]")?.textContent).toBe(
     "chet.lifecycle.stopPendingNote",
   );
-  expect(keys()).toEqual({ start: null, stop: "usable" });
+  expect(keys()).toEqual({ start: null, stop: null });
 
   // While Chet's owner is busy, maybe starting, the pane does not say Chet has not started;
-  // the header holds the last Launch key, unusable, so a start under way stays in sight.
+  // the title bar keeps the last Launch key in sight (see ChetHeadActions).
   pane(chetConversationStub({ lifecycle: "busy", settledLifecycle: "not_started" }), noSession);
   expect(host.textContent).not.toContain("chet.lifecycle.notStartedTitle");
   expect(host.textContent).toContain("codexVoiceAnalystEmptyTitle");
-  expect(host.querySelectorAll("[data-chet-start]")).toHaveLength(1);
-  expect(keys()).toEqual({ start: "disabled", stop: null });
+  expect(keys()).toEqual({ start: null, stop: null });
   pane(
     chetConversationStub({
       lifecycle: "busy",
@@ -320,20 +316,25 @@ it("fills the Activity pane of a Chet that is not running, with its one Launch k
     }),
     noSession,
   );
-  expect(host.querySelectorAll("[data-chet-start]")).toHaveLength(1);
-  expect(host.textContent).toContain("actors:launching");
+  expect(keys()).toEqual({ start: null, stop: null });
   expect(host.textContent).not.toContain("chet.lifecycle.stoppedNote");
 
+  // Running: the header keeps the phase and the key that cancels work; Chet's other keys,
+  // a new session among them, are in its title bar.
   pane(settled("running"));
   expect(host.querySelector("[data-chet-lifecycle-note]")).toBeNull();
   expect(host.textContent).toContain("phase");
-  expect(buttonByText("codexVoiceNewAnalyst")).toBeDefined();
-  expect(keys()).toEqual({ start: null, stop: "usable" });
+  expect(buttonByText("codexVoiceNewAnalyst")).toBeUndefined();
+  expect(keys()).toEqual({ start: null, stop: null });
 
-  pane(settled("running"), controllerStub({ analystWorking: true }));
-  const cancel = buttonByText("codexVoiceCancelInvestigation");
+  const working = controllerStub({ analystWorking: true });
+  pane(settled("running"), working);
+  const cancel = buttonByText("actors:acpControls.cancel");
+  expect(cancel).toBeDefined();
+  act(() => cancel!.click());
+  expect(working.cancelInvestigation).toHaveBeenCalledOnce();
   expect(cancel?.querySelector("svg")).toBeNull();
-  expect(keys()).toEqual({ start: null, stop: "usable" });
+  expect(keys()).toEqual({ start: null, stop: null });
 
   // A host without Chet's lifecycle offers neither key.
   pane(undefined);
@@ -343,14 +344,14 @@ it("fills the Activity pane of a Chet that is not running, with its one Launch k
 it("lets the collapsed Activity bar say why Chet takes no requests", () => {
   act(() =>
     root.render(
-      <CodexVoiceAnalystSummaryBar
+      <ChetActivityToggle
         controller={controllerStub()}
         analystPhase="phase"
         notReady
         attentionCount={0}
-        errorText=""
+        expanded={false}
         hasNewResult={false}
-        onExpand={vi.fn()}
+        onToggle={vi.fn()}
         lifecycle="paused_busy"
       />,
     ),

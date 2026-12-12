@@ -19,9 +19,6 @@ vi.mock("./modals/settings/VoiceSettingsTab", () => ({
   },
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("./modals/settings/ChetSettingsTab", () => ({
-  ChetSettingsTab: () => <div data-chet-settings />,
-}));
 vi.mock("../services/api", async (original) => ({
   ...(await original<typeof import("../services/api")>()),
   fetchWebAccessSession: async () => ({
@@ -70,13 +67,8 @@ async function render(groupId?: string) {
   );
 }
 
-it("opens Chet's own settings and uses Voice for a realtime call problem", async () => {
-  useModalStore.getState().openSettingsTarget({ scope: "global", tab: "chet" });
+it("uses Voice for a realtime call problem and has no Chet page", async () => {
   await render("g1");
-  await vi.waitFor(() => expect(host.querySelector("[data-chet-settings]")).not.toBeNull());
-  expect(host.querySelector("[data-voice-settings]")).toBeNull();
-  expect(setAnalystSettingsActive).toHaveBeenLastCalledWith(true);
-
   await act(async () =>
     useModalStore
       .getState()
@@ -85,15 +77,18 @@ it("opens Chet's own settings and uses Voice for a realtime call problem", async
   await vi.waitFor(() =>
     expect(host.querySelector('[data-voice-settings="realtime"]')).not.toBeNull(),
   );
-  expect(host.querySelector("[data-chet-settings]")).toBeNull();
-  expect(setAnalystSettingsActive).toHaveBeenLastCalledWith(false);
+  expect(host.textContent).not.toContain("tabs.chet");
+  expect(setAnalystSettingsActive).not.toHaveBeenCalled();
 });
 
-it("restores Chet's settings and keeps the Voice Secretary audio deep link", async () => {
-  writeSettingsLastLocation({ scope: "global", globalTab: "chet", groupTab: "guidance" });
-  expect(readSettingsLastLocation(true).globalTab).toBe("chet");
+it("opens Account for a Chet page saved by an older Web and keeps the Voice Secretary audio deep link", async () => {
+  // Chet is edited from its own panel now; a stored "chet" location falls back.
+  window.localStorage.setItem(
+    "cccc.settings.lastLocation.v1",
+    JSON.stringify({ scope: "global", globalTab: "chet", groupTab: "guidance" }),
+  );
+  expect(readSettingsLastLocation(true).globalTab).toBe("account");
   await render();
-  await vi.waitFor(() => expect(host.querySelector("[data-chet-settings]")).not.toBeNull());
 
   await act(async () =>
     useModalStore

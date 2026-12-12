@@ -153,6 +153,7 @@ fn delete(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .map_err(OpError::io)?
         .ok_or_else(|| OpError::new("not_found", "profile not found"))?;
     super::profile_access::require_write(request, &profile)?;
+    let _binding = cccc_core::profiles::try_chet_binding_lock(home).map_err(OpError::io)?;
     let usage = profiles
         .usage_ref(
             &profile_id,
@@ -160,6 +161,14 @@ fn delete(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             &profile_owner(request),
         )
         .map_err(OpError::io)?;
+    // Check every consumer before detaching any of them. A custom copy of
+    // Chet's private Profile would also change who can access its credentials.
+    if usage.iter().any(|linked| linked["consumer"] == "chet") {
+        return Err(OpError::new(
+            "profile_in_use_by_chet",
+            "Select another Runtime in Chet before deleting this Profile.",
+        ));
+    }
     let force_detach = bool_arg(request, "force_detach", false);
     if !usage.is_empty() && !force_detach {
         return Err(OpError::new(

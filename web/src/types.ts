@@ -477,7 +477,8 @@ export type ActorProfile = {
 };
 
 export type ActorProfileUsage = {
-  consumer?: "voice_secretary";
+  /** Set for a global user of the Profile; its Group and actor fields are then empty. */
+  consumer?: "voice_secretary" | "chet";
   group_id: string;
   group_title?: string;
   actor_id: string;

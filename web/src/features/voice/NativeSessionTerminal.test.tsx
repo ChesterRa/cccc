@@ -97,3 +97,48 @@ it("leaves a terminal that never showed a screen to the full disconnected view",
   expect(notice()).toBeNull();
   expect(host.textContent).toContain("codexVoiceTerminalDisconnected");
 });
+
+it("loans its interrupt key only while an attached terminal is visible and writable", async () => {
+  const sendInterrupt = vi.fn();
+  const publish = vi.fn();
+  const render = async (visible: boolean, readOnly: boolean, writable: boolean, ready = true) => {
+    connection.state = {
+      connectionStatus: "connected",
+      terminalReady: ready,
+      terminalWritable: writable,
+      sendInterrupt,
+    };
+    await act(async () =>
+      root.render(
+        <NativeSessionTerminal
+          generation="gen-1"
+          scopeId="codex-voice"
+          isVisible={visible}
+          readOnly={readOnly}
+          onInterruptChange={publish}
+          buildWebSocketUrl={() => "ws://127.0.0.1/unused"}
+          lifecycleHint=""
+          rejectedHint="rejected"
+          reconnectHint="reconnect-hint"
+        />,
+      ),
+    );
+  };
+  await render(false, false, true);
+  await render(true, true, true);
+  await render(true, false, false);
+  await render(true, false, true, false);
+  expect(publish).not.toHaveBeenCalled();
+  await render(true, false, true);
+  expect(host.textContent).not.toContain("Ctrl+C");
+  expect(publish).toHaveBeenLastCalledWith({ generation: "gen-1", sendInterrupt });
+  await render(false, false, true);
+  expect(publish).toHaveBeenLastCalledWith(null);
+  await render(true, false, true);
+  await render(true, false, false);
+  expect(publish).toHaveBeenLastCalledWith(null);
+  await render(true, false, true);
+  await act(async () => root.render(null));
+  expect(publish).toHaveBeenLastCalledWith(null);
+  expect(sendInterrupt).not.toHaveBeenCalled();
+});

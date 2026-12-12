@@ -33,6 +33,7 @@ export function VoiceAcpConsole({
   isDark,
   onAnalystSnapshot,
   showReadStatus = true,
+  inputBlocked = "",
 }: {
   analyst: CodexVoiceAnalystInfo;
   visible: boolean;
@@ -40,6 +41,8 @@ export function VoiceAcpConsole({
   isDark?: boolean;
   onAnalystSnapshot: (analyst: CodexVoiceAnalystInfo, confirmedControl?: boolean) => void;
   showReadStatus?: boolean;
+  /** Why the session takes no new input now; its text is kept and shown instead of the hint. */
+  inputBlocked?: string;
 }) {
   const { t } = useTranslation("actors");
   const [current, setCurrent] = useState(analyst);
@@ -120,7 +123,7 @@ export function VoiceAcpConsole({
     }
   }
   function submit() {
-    if (busy || !text.trim()) return;
+    if (busy || !text.trim() || inputBlocked) return;
     // An uncertain HTTP response must not silently retarget the retry to a
     // replacement call. Editing the draft constitutes an explicit new input.
     if (submissionScope.current?.inputId !== inputId)
@@ -250,14 +253,17 @@ export function VoiceAcpConsole({
             submit();
           }}
         >
-          <p className="text-xs text-[var(--color-text-muted)]">
-            {t(
-              submissionScope.current && submissionScope.current.callGeneration !== callGeneration
-                ? "acpControls.retryScopeHint"
-                : callGeneration
-                  ? "acpControls.currentCallHint"
-                  : "acpControls.localHint",
-            )}
+          <p
+            className={`text-xs ${inputBlocked ? "text-amber-700 dark:text-amber-300" : "text-[var(--color-text-muted)]"}`}
+          >
+            {inputBlocked ||
+              t(
+                submissionScope.current && submissionScope.current.callGeneration !== callGeneration
+                  ? "acpControls.retryScopeHint"
+                  : callGeneration
+                    ? "acpControls.currentCallHint"
+                    : "acpControls.localHint",
+              )}
           </p>
           <div className="glass-input flex min-w-0 flex-wrap items-end gap-2 rounded-xl p-2 focus-within:!border-[var(--color-border-focus)] focus-within:!shadow-[var(--focus-ring)]">
             <Textarea
@@ -290,7 +296,7 @@ export function VoiceAcpConsole({
               type="submit"
               className="ml-auto shrink-0 max-sm:min-w-11 max-sm:px-0"
               aria-label={t("acpControls.submitInvestigation")}
-              disabled={busy || !text.trim()}
+              disabled={busy || !text.trim() || Boolean(inputBlocked)}
             >
               <SendIcon size={16} className="sm:hidden" aria-hidden="true" />
               <span className="max-sm:hidden">{t("acpControls.submitInvestigation")}</span>

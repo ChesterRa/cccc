@@ -447,3 +447,31 @@ fn status_reports_a_profile_hermes_cannot_resolve() {
         },
     );
 }
+
+#[test]
+fn chet_checks_its_selected_profile_without_removing_even_a_legacy_entry() {
+    isolated(
+        "chet_checks_its_selected_profile_without_removing_even_a_legacy_entry",
+        |home, root| {
+            let legacy = seed(root, None, cccc_entry(root));
+            let other = seed(root, Some("other"), json!({"command":"/someone/else"}));
+            let before = std::fs::read(&legacy).expect("read original profile");
+            check_hermes_profile(&member(&["hermes"]), root, &BTreeMap::new())
+                .expect("recognize the legacy CCCC entry");
+            let conflict = check_hermes_profile(
+                &member(&["hermes", "--profile", "other", "--tui"]),
+                root,
+                &BTreeMap::new(),
+            )
+            .expect_err("reject the conflicting named profile");
+            assert_eq!(conflict, HermesLaunchFailure::EntryConflict);
+            assert!(!conflict.to_string().contains(&other.display().to_string()));
+            assert_eq!(
+                std::fs::read(legacy).expect("reread legacy profile"),
+                before
+            );
+            assert_eq!(removals(root), 0);
+            assert!(!home.daemon_dir().join("path-entry").exists());
+        },
+    );
+}

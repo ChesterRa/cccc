@@ -669,7 +669,6 @@
   },
   "codexVoiceNewAnalyst": "New session",
   "codexVoiceNewAnalystConfirm": "Start a new Chet session? The current session will no longer be used here.",
-  "codexVoiceCancelInvestigation": "Cancel task",
   "codexVoiceAudioSettings": "Audio settings",
   "codexVoiceSettings": "Chet settings",
   "codexVoiceSettingsVoiceAudio": "Call preferences",
@@ -709,7 +708,7 @@
   "codexVoiceAnalystSettingsApplyRestart": "Save & restart",
   "codexVoiceAnalystSettingsSaving": "Saving…",
   "codexVoiceAnalystSettingsApplyHint": "Saving restarts Chet if it is running. A compatible, resumable session is kept; changing the runtime configuration may start a new session. Later Profile edits apply on the next start.",
-  "codexVoiceAnalystSettingsCallActive": "End the call before applying Chet's runtime settings.",
+  "codexVoiceAnalystSettingsCallActive": "You can edit during a call; save after the call ends.",
   "codexVoiceAnalystSettingsWorkActive": "Chet still has active or queued work. Applying now will stop that work and discard its unfinished result.",
   "codexVoiceAnalystSettingsDiscardConfirm": "Chet still has active or queued work. Stop it and apply these settings? Its unfinished result will be discarded.",
   "codexVoiceAnalystSettingsDiscarded": "Settings applied; Chet's unfinished work was stopped.",
@@ -767,6 +766,7 @@
     "codex_voice_setup_failed": "Voice configuration could not be loaded. Check Voice settings.",
     "codex_voice_analyst_start_failed": "Chet could not start. Check its Runtime Profile.",
     "chet_stopped": "Chet is stopped. Launch Chet first.",
+    "chet_restart_required": "Chet's settings changed. Restart Chet before handing it work; end the call first, then restart.",
     "codex_voice_analyst_start_timeout": "Chet timed out while starting. Check its Runtime and try again.",
     "claude_workspace_untrusted": "Claude Code has not trusted Chet's working folder. Open Chet for instructions.",
     "codex_voice_recording_busy": "Another voice session still holds recording access. Stop it or wait briefly, then try again.",
@@ -974,12 +974,49 @@
     "skipped_other": "{{count}} records can't be shown.",
     "writeFailed": "Some records may not have been saved.",
     "startUntrusted": "Claude Code hasn't trusted Chet's working folder {{workspace}}. Open Claude once in that folder, with the same Claude installation and settings folder, accept the trust prompt, then send again.",
-    "startHermesSetup": "Hermes needs initial setup before Chet can start. Finish Hermes setup in a terminal on the host machine, then try again.",
     "startTimeout": "Chet timed out while starting. Check the configured runtime and try again.",
     "startFailed": "Chet couldn't start. Check the configured runtime, sign-in status, and host logs, then try again.",
+    "callHoldsChet": "A call is using Chet. End the call before restarting Chet or starting a new session.",
+    "newSessionWorking": "Chet is working. Stop its current work before starting a new session.",
+    "restartConfirm": "Restart Chet? If its settings changed, it may start a new session.",
+    "restarting": "Restarting…",
+    "restartFailed": "The restart didn't complete: {{error}}",
+    "restartGenerationChanged": "Chet changed sessions in the meantime, so it wasn't restarted. Try again if you still need to.",
+    "restartRequired": {
+      "notice": "Chet is still running {{runtime}}. The saved settings take effect after a restart; until then it takes no new input.",
+      "unknownRuntime": "its previous Runtime",
+      "composer": "Settings changed. Restart Chet to send; your draft is kept."
+    },
+    "restarted": {
+      "sameSession": "Chet restarted.",
+      "newSession": "Chet restarted in a new session.",
+      "discarded": "Chet restarted; its unfinished work was asked to stop."
+    },
+    "edit": {
+      "menu": "Edit Chet's settings",
+      "title": "Edit Chet",
+      "running": "Running now: {{runtime}}.",
+      "restartRequired": "The saved settings aren't in effect yet; restart to apply them."
+    },
+    "hermes": {
+      "hermes_mcp_entry_conflict": "The selected Hermes configuration already has an MCP entry named cccc, which conflicts with Chet's, so Hermes didn't start. You don't need to delete it; use a Hermes Profile without it. If you have none, run hermes profile create cccc-chet --no-alias in a terminal on the host (it can reuse your sign-in and model; don't add --clone).\nThen, in Edit, choose Custom, select Hermes Agent as the Runtime, clear \"Use runtime default command\" and enter hermes --profile cccc-chet --tui. For a Profile you already have, replace cccc-chet with its name.",
+      "hermes_profile_unavailable": "The Hermes Profile Chet uses doesn't exist or has a configuration error. Run hermes profile list in a terminal on the host to check, or pick another Profile in Edit.",
+      "hermes_cli_missing": "The host running CCCC can't find the Hermes command. Install Hermes, or enter its full path in Edit.",
+      "hermes_setup_required": "Hermes needs initial setup before Chet can start. Finish Hermes setup in a terminal on the host machine, then try again.",
+      "hermes_gateway_unavailable": "The Hermes Gateway isn't ready, so Chet can't reach Hermes. Check in a terminal on the host that Hermes opens normally, then try again.",
+      "hermes_start_failed": "Hermes didn't start. Run Hermes once in a terminal on the host to check that it opens normally, then try again."
+    },
+    "hermesFailure": "{{previous}}\n{{problem}}",
+    "previousRuntime": {
+      "unchanged": "The Chet that was running is unaffected and still runs.",
+      "restored": "The previous settings and Chet were restored.",
+      "stopped": "The previous Chet couldn't be restored either and isn't running; fix the settings, then launch it again."
+    },
     "lifecycle": {
+      "actions": "Actions",
+      "retryStop": "Retry stop",
       "stoppedNote": "Chet is stopped: it takes no new requests and won't start on its own.",
-      "stopPendingNote": "New requests are paused, but Chet hasn't stopped yet. Press Quit again.",
+      "stopPendingNote": "New requests are paused, but Chet hasn't stopped yet. Select Retry stop.",
       "pausedBusyNote": "New requests are paused; checking Chet's status.",
       "paused": "Paused",
       "notStarted": "Not started",
@@ -990,7 +1027,7 @@
       "stop": "Stop Chet",
       "startFailed": "The start request didn't complete: {{error}}",
       "stopFailed": "The stop request didn't complete: {{error}}",
-      "stopUnconfirmed": "CCCC couldn't confirm that Chet stopped. Press Quit again.",
+      "stopUnconfirmed": "CCCC couldn't confirm that Chet stopped. Select Retry stop.",
       "settingsUnavailable": "Can't read Chet's settings, so it can't be started or stopped right now."
     },
     "you": "You",

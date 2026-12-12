@@ -103,8 +103,36 @@ pub(super) async fn launch_exact(
         config.resume_thread_id = Some(resume.thread_id);
         config.grok_resume_workspace_path = resume.provider_workspace_path;
     }
-    let analyst = CodexVoiceAnalyst::launch(home, config).await?;
+    // Retiring the old owner can take time. Do not start a provider with
+    // credentials that were replaced in the shared Profile during that wait.
+    let settings = cccc_core::codex_voice_settings::load(home)?;
+    let linked = settings.uses_profile();
+    if linked
+        && cccc_core::codex_voice_settings::resolve_existing(home, &settings, &Default::default())?
+            != runtime
+    {
+        return Err(chet_lifecycle::ChetAdmissionGate::RestartRequired.into());
+    }
+    let analyst = CodexVoiceAnalyst::launch(home, config)
+        .await
+        .map_err(|error| {
+            if runtime.runtime != ActorRuntime::Hermes {
+                return error;
+            }
+            use cccc_daemon::experimental_codex_voice::{
+                HermesLaunchFailure, hermes_setup_required,
+            };
+            let cause = error.downcast_ref::<std::io::Error>().and_then(|io| {
+                if hermes_setup_required(io) {
+                    Some(HermesLaunchFailure::Setup)
+                } else {
+                    io.get_ref()?.downcast_ref::<HermesLaunchFailure>().copied()
+                }
+            });
+            anyhow::Error::new(cause.unwrap_or(HermesLaunchFailure::Start))
+        })?;
     Ok(AnalystRuntime::new(
+        linked.then(|| home.clone()),
         workdir,
         analyst,
         runtime,

@@ -3,6 +3,8 @@ import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import { microphoneNeedsSecureContext } from "./codexVoiceMedia";
 import { formatCodexVoiceName } from "./codexVoicePreferences";
+import { chetHermesFailureText, chetHermesProblemText } from "../chet/chetHermesProblemText";
+import { isHermesStartProblemCode } from "../../services/api/chet";
 
 /** Active-call metadata takes precedence over the next-call selection. */
 export function codexVoiceDisplayIdentity(
@@ -97,7 +99,7 @@ export function codexVoiceErrorText(
     .toLowerCase();
   if (isAcpAuthenticationCode(normalized) || normalized === "runtime_retired")
     return t(`common:daemonErrors.${normalized}`);
-  if (normalized === "hermes_setup_required") return t("chet.startHermesSetup");
+  if (isHermesStartProblemCode(normalized)) return chetHermesProblemText(t, normalized);
   if (normalized === "provider_error" && providerCode) {
     return t("codexVoiceErrors.provider_error_with_code", { code: providerCode });
   }
@@ -114,6 +116,8 @@ export function codexVoiceSettingsErrorText(
   if (code === "codex_voice_call_active") return t("codexVoiceAnalystSettingsCallActive");
   if (code === "codex_voice_settings_busy") return t("codexVoiceAnalystSettingsWorkActive");
   if (code === "codex_voice_settings_unavailable") return t("codexVoiceAnalystSettingsUnavailable");
+  const hermes = chetHermesFailureText(t, code, details);
+  if (hermes) return hermes;
   if (isAcpAuthenticationCode(code)) {
     const guidance = codexVoiceErrorText(t, code);
     return (details as { previous_runtime_stopped?: unknown } | null | undefined)

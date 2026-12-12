@@ -138,7 +138,11 @@ async fn register(state: &AppState, input: &SubmitInput) -> ApiResult {
 
 /// A retry of a known request keeps its original registration even while
 /// Chet is stopped. Confirm an existing record through its original writer.
-async fn register_while_stopped(state: &AppState, input: &SubmitInput) -> ApiResult {
+async fn reconcile_refused(
+    state: &AppState,
+    input: &SubmitInput,
+    gate: ChetAdmissionGate,
+) -> ApiResult {
     let found = api::call(
         state,
         "chet_history_find",
@@ -147,7 +151,7 @@ async fn register_while_stopped(state: &AppState, input: &SubmitInput) -> ApiRes
     .await
     .map_err(|_| unknown_registration())?;
     match found.0["result"].get("records") {
-        Some(serde_json::Value::Null) => Err(ChetAdmissionGate::Stopped.api_error()),
+        Some(serde_json::Value::Null) => Err(gate.api_error()),
         Some(serde_json::Value::Array(records)) if !records.is_empty() => {
             let existing = register(state, input).await?;
             if existing.0["result"]["registration"] == "existing" {
@@ -178,14 +182,22 @@ async fn submit(State(state): State<AppState>, Json(input): Json<SubmitInput>) -
         let registration_gate = state.codex_voice.lock_chet_registration().await;
         match chet_lifecycle::manually_stopped(&state.home) {
             Ok(true) => {
-                let _ = send.send(register_while_stopped(&state, &input).await);
+                let _ =
+                    send.send(reconcile_refused(&state, &input, ChetAdmissionGate::Stopped).await);
                 return;
             }
             Err(gate) => {
                 let _ = send.send(Err(gate.api_error()));
                 return;
             }
-            Ok(false) => {}
+            Ok(false) => {
+                if state.codex_voice.chet_needs_restart() {
+                    let _ = send.send(
+                        reconcile_refused(&state, &input, ChetAdmissionGate::RestartRequired).await,
+                    );
+                    return;
+                }
+            }
         }
         let registered = register(&state, &input).await;
         drop(registration_gate);

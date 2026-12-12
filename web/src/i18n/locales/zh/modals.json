@@ -669,7 +669,6 @@
   },
   "codexVoiceNewAnalyst": "新建会话",
   "codexVoiceNewAnalystConfirm": "确定新建 Chet 会话吗？当前会话将不再用于这里。",
-  "codexVoiceCancelInvestigation": "取消任务",
   "codexVoiceAudioSettings": "音频设置",
   "codexVoiceSettings": "Chet 设置",
   "codexVoiceSettingsVoiceAudio": "通话偏好",
@@ -709,7 +708,7 @@
   "codexVoiceAnalystSettingsApplyRestart": "保存并重启",
   "codexVoiceAnalystSettingsSaving": "正在保存…",
   "codexVoiceAnalystSettingsApplyHint": "保存会重启已启动的 Chet；可恢复且兼容的会话会保留，更换运行环境可能新建会话。Profile 的后续修改在下次启动时生效。",
-  "codexVoiceAnalystSettingsCallActive": "请先结束通话，再应用 Chet 的 Runtime 设置。",
+  "codexVoiceAnalystSettingsCallActive": "通话中可以先改；结束通话后再保存。",
   "codexVoiceAnalystSettingsWorkActive": "Chet 仍有正在执行或排队的工作；现在应用会停止这些工作并丢弃未完成结果。",
   "codexVoiceAnalystSettingsDiscardConfirm": "Chet 仍有正在执行或排队的工作。确定停止这些工作并应用新设置吗？未完成结果将被丢弃。",
   "codexVoiceAnalystSettingsDiscarded": "设置已应用；Chet 未完成的工作已停止。",
@@ -767,6 +766,7 @@
     "codex_voice_setup_failed": "无法读取 Voice 配置，请检查语音设置。",
     "codex_voice_analyst_start_failed": "Chet 未能启动，请检查其 Runtime Profile。",
     "chet_stopped": "Chet 已停止，请先启动 Chet。",
+    "chet_restart_required": "Chet 的设置已更改，要重启 Chet 后才能交给它；请先结束通话再重启。",
     "codex_voice_analyst_start_timeout": "Chet 启动超时，请检查其 Runtime 后重试。",
     "claude_workspace_untrusted": "Claude Code 尚未信任 Chet 的工作目录。请打开 Chet 查看处理方法。",
     "codex_voice_recording_busy": "另一个语音会话仍占用录音。请先停止该会话，或稍等片刻后重试。",
@@ -974,12 +974,49 @@
     "skipped_other": "有 {{count}} 条记录无法显示。",
     "writeFailed": "部分记录可能未保存。",
     "startUntrusted": "Claude Code 还没有信任 Chet 的工作目录 {{workspace}}。请用同一个 Claude 安装和设置目录，在该目录里打开一次 Claude，接受信任提示，然后重新发送。",
-    "startHermesSetup": "Hermes 尚未完成初始配置，Chet 暂时无法启动。请先在运行 CCCC 的主机终端里完成 Hermes 的初始配置，然后再重试。",
     "startTimeout": "Chet 启动超时。请检查所选运行时状态后重试。",
     "startFailed": "Chet 启动失败。请检查所选运行时、登录状态或主机日志后重试。",
+    "callHoldsChet": "通话正在使用 Chet，结束通话后才能重启或新建会话。",
+    "newSessionWorking": "Chet 正在工作。先停止当前工作，再新建会话。",
+    "restartConfirm": "重启 Chet？设置有变化时，可能会新建会话。",
+    "restarting": "正在重启…",
+    "restartFailed": "重启没有完成：{{error}}",
+    "restartGenerationChanged": "Chet 在这期间换了会话，没有重启。需要的话请再试一次。",
+    "restartRequired": {
+      "notice": "Chet 仍在用 {{runtime}} 运行。保存的设置要重启后才生效，在那之前它不接新输入。",
+      "unknownRuntime": "原来的 Runtime",
+      "composer": "设置已更改，重启 Chet 后才能发送。草稿会保留。"
+    },
+    "restarted": {
+      "sameSession": "Chet 已重启。",
+      "newSession": "Chet 已重启，并新建了会话。",
+      "discarded": "Chet 已重启；已请求中断未完成的工作。"
+    },
+    "edit": {
+      "menu": "编辑 Chet 配置",
+      "title": "编辑 Chet",
+      "running": "当前运行：{{runtime}}。",
+      "restartRequired": "保存的设置还没生效，需要重启。"
+    },
+    "hermes": {
+      "hermes_mcp_entry_conflict": "所选的 Hermes 配置里已有名为 cccc 的 MCP 条目，和 Chet 要用的冲突，所以没能启动。不用删它，改用一份不含该条目的 Hermes Profile；没有的话，在主机终端运行 hermes profile create cccc-chet --no-alias（可沿用登录和模型，不要加 --clone）。\n然后在编辑里选「自定义」，Runtime 选 Hermes Agent，取消「使用 runtime 默认命令」，命令填 hermes --profile cccc-chet --tui；用已有的 Profile 时，把 cccc-chet 换成它的名字。",
+      "hermes_profile_unavailable": "Chet 指定的 Hermes Profile 不存在或配置有误。请在主机终端运行 hermes profile list 查看，或在编辑里改用别的 Profile。",
+      "hermes_cli_missing": "运行 CCCC 的主机上找不到 Hermes 命令。请先安装 Hermes，或在编辑里填写它的完整路径。",
+      "hermes_setup_required": "Hermes 尚未完成初始配置，Chet 暂时无法启动。请先在运行 CCCC 的主机终端里完成 Hermes 的初始配置，然后再重试。",
+      "hermes_gateway_unavailable": "Hermes Gateway 没有就绪，Chet 连不上 Hermes。请在主机终端确认 Hermes 能正常打开后重试。",
+      "hermes_start_failed": "Hermes 没能启动。请在主机终端运行一次 Hermes，确认它能正常打开后重试。"
+    },
+    "hermesFailure": "{{previous}}\n{{problem}}",
+    "previousRuntime": {
+      "unchanged": "原来的 Chet 没有受影响，仍在运行。",
+      "restored": "已恢复原来的设置和 Chet。",
+      "stopped": "原来的 Chet 也没能恢复，现在没有运行；改好设置后可以重新启动。"
+    },
     "lifecycle": {
+      "actions": "操作",
+      "retryStop": "重试停止",
       "stoppedNote": "Chet 已停止：不接新请求，也不会自动启动。",
-      "stopPendingNote": "新请求已暂停，但 Chet 还没停下。请再停一次。",
+      "stopPendingNote": "新请求已暂停，但 Chet 还没停下。请选择「重试停止」。",
       "pausedBusyNote": "新请求已暂停，正在确认 Chet 的状态。",
       "paused": "暂停接收",
       "notStarted": "未启动",
@@ -990,7 +1027,7 @@
       "stop": "停止 Chet",
       "startFailed": "启动请求没有完成：{{error}}",
       "stopFailed": "停止请求没有完成：{{error}}",
-      "stopUnconfirmed": "没有确认 Chet 已停止，请再停一次。",
+      "stopUnconfirmed": "没有确认 Chet 已停止，请选择「重试停止」。",
       "settingsUnavailable": "读不到 Chet 的设置，暂时不能启动或停止。"
     },
     "you": "你",

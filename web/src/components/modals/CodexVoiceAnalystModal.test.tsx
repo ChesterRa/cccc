@@ -2,7 +2,7 @@ import { createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { CodexVoiceAnalystModal } from "./CodexVoiceAnalystModal";
-import { chetConversationStub } from "../../features/chet/chetTestSupport";
+import { chetConversationStub, chetPanelSettingsProps } from "../../features/chet/chetTestSupport";
 import { voiceController } from "../../features/codexVoice/voiceControllerTestSupport";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -34,6 +34,7 @@ describe("CodexVoiceAnalystModal", () => {
     const markup = (working: boolean, analystWorking: boolean) =>
       renderToStaticMarkup(
         <CodexVoiceAnalystModal
+          {...chetPanelSettingsProps()}
           chet={chetConversationStub({ working })}
           isOpen
           isDark={false}
@@ -50,6 +51,7 @@ describe("CodexVoiceAnalystModal", () => {
   it("names a missing Antigravity CLI with the shared missing-runtime text", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark={false}
@@ -71,6 +73,7 @@ describe("CodexVoiceAnalystModal", () => {
   it("shows Chet's own failed action once, even when it repeats the runtime problem", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark={false}
@@ -94,6 +97,7 @@ describe("CodexVoiceAnalystModal", () => {
   it("leaves a call's own failure to the call panel", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark={false}
@@ -116,6 +120,7 @@ describe("CodexVoiceAnalystModal", () => {
     });
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark={false}
@@ -132,6 +137,7 @@ describe("CodexVoiceAnalystModal", () => {
   it("presents one global console without a Focus Group surface", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark={false}
@@ -143,7 +149,10 @@ describe("CodexVoiceAnalystModal", () => {
 
     expect(html).toContain("chet.conversation");
     expect(html).toContain("chet.activity");
-    expect(html).toContain('aria-label="codexVoiceSettings"');
+    // Editing stays with the title. No session menu is needed before launch.
+    expect(html).toContain('aria-label="modals:chet.edit.menu"');
+    expect(html).not.toContain('aria-label="actors:actorControls"');
+    expect(html).not.toContain('aria-label="codexVoiceSettings"');
     // Calls start from the realtime voice's own entry, not from Chet's console.
     expect(html).not.toContain("chat:voiceTarget.start");
     expect(html).not.toContain("codexVoiceStop");
@@ -155,6 +164,7 @@ describe("CodexVoiceAnalystModal", () => {
   it("names only Chet's runtime when it is not ready; the call's login stays with the call", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark={false}
@@ -180,6 +190,7 @@ describe("CodexVoiceAnalystModal", () => {
   it("keeps the embedded Analyst terminal collapsed and disconnected by default", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark
@@ -208,6 +219,7 @@ describe("CodexVoiceAnalystModal", () => {
   it("shows a call's lines saved to Chet's history, and nothing a member call keeps on the page", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark={false}
@@ -252,6 +264,7 @@ describe("CodexVoiceAnalystModal", () => {
   it("shows a concise terminal placeholder before the first investigation", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark={false}

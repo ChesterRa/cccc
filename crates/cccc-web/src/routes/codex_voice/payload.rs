@@ -20,6 +20,7 @@ pub(super) fn info_value(info: SessionInfo) -> Value {
 pub(super) fn analyst_info_value(info: AnalystInfo) -> Value {
     json!({
         "generation":info.generation,
+        "runtime":info.runtime,
         "tui_ready":info.tui_ready,
         "phase":info.phase,
         "last_result":info.last_result,

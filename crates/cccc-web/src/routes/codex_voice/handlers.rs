@@ -20,7 +20,7 @@ use crate::codex_voice::{RealtimeTarget, StartOutcome};
 mod attach_deadline;
 pub(super) mod notifications;
 mod settings;
-pub(super) use settings::{analyst_settings, update_analyst_settings};
+pub(super) use settings::{analyst_settings, restart_chet, update_analyst_settings};
 
 pub(super) async fn structured_control(
     State(state): State<AppState>,
@@ -75,9 +75,11 @@ pub(super) async fn structured_control(
         )
         .await
         .map_err(|error| {
-            crate::codex_voice::restart::api_error(&error).unwrap_or_else(|| {
-                ApiError::unavailable("analyst_control_failed", error.to_string())
-            })
+            crate::codex_voice::restart::api_error(&error)
+                .or_else(|| crate::codex_voice::chet_lifecycle::api_error(&error))
+                .unwrap_or_else(|| {
+                    ApiError::unavailable("analyst_control_failed", error.to_string())
+                })
         })?;
     let analyst = state
         .codex_voice
@@ -293,6 +295,9 @@ pub(super) async fn reset_analyst(
         .await
         .map_err(|error| {
             if let Some(error) = crate::codex_voice::restart::api_error(&error) {
+                return error;
+            }
+            if let Some(error) = crate::codex_voice::start_error::replacement_api_error(&error) {
                 return error;
             }
             if let Some(error) = authentication_api_error(&error) {

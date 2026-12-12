@@ -501,9 +501,10 @@ export default function App({
 
   const voiceAllowed = !webReadOnly && canManageGroups && !connectEmbedded;
   const codexVoice = useCodexVoiceShell(voiceAllowed, { openMessage: openMessageWindow });
+  // Chet takes no work after a failed start or while saved settings wait for a restart.
   const chetAttention = useChetAttention(
     codexVoice.controller,
-    Boolean(codexVoice.chet.status?.start_problem),
+    Boolean(codexVoice.chet.status?.start_problem || codexVoice.chet.status?.restart_required),
   );
   const showChetAttention = voiceAllowed && chetAttention;
   const voiceMenuKey = voiceAllowed ? (

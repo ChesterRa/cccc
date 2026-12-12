@@ -40,11 +40,6 @@ const TranscriptTab = lazy(() =>
 const GuidanceTab = lazy(() =>
   import("./modals/settings/GuidanceTab").then((module) => ({ default: module.GuidanceTab })),
 );
-const ChetSettingsTab = lazy(() =>
-  import("./modals/settings/ChetSettingsTab").then((module) => ({
-    default: module.ChetSettingsTab,
-  })),
-);
 const VoiceSettingsTab = lazy(() =>
   import("./modals/settings/VoiceSettingsTab").then((module) => ({
     default: module.VoiceSettingsTab,
@@ -493,7 +488,6 @@ export function SettingsModal({
             { id: "account" as const, label: t("tabs.account") },
             { id: "capabilities" as const, label: t("tabs.capabilities") },
             { id: "actorProfiles" as const, label: t("tabs.actorProfiles") },
-            { id: "chet" as const, label: t("tabs.chet") },
             { id: "voice" as const, label: t("tabs.voice") },
           ]
         : []),
@@ -591,14 +585,6 @@ export function SettingsModal({
     ...(canCopyGroups ? [{ id: "copyGroups" as const, label: t("tabs.copyGroups") }] : []),
   ];
   const tabs = scope === "group" ? groupTabs : globalScopeEnabled ? globalTabs : [];
-  const chetSettingsActive =
-    isOpen && scope === "global" && globalSettingsEnabled && globalTab === "chet";
-  const setAnalystSettingsActive = codexVoice.setAnalystSettingsActive;
-  useEffect(() => {
-    if (!chetSettingsActive) return;
-    setAnalystSettingsActive(true);
-    return () => setAnalystSettingsActive(false);
-  }, [chetSettingsActive, setAnalystSettingsActive]);
   const visibleGroupTab = groupTab === "copyGroups" && !canCopyGroups ? "guidance" : groupTab;
   const activeTab = scope === "group" ? visibleGroupTab : globalTab;
   const mobilePanelTab = phoneLayout && tabs.some((tab) => tab.id === activeTab);
@@ -909,15 +895,6 @@ export function SettingsModal({
                     isDark={isDark}
                     isActive={scope === "global" && activeTab === "actorProfiles"}
                     scope="global"
-                  />
-                )}
-
-                {activeTab === "chet" && scope === "global" && globalSettingsEnabled && (
-                  <ChetSettingsTab
-                    form={codexVoice.analystSettings}
-                    controller={codexVoice.controller}
-                    isActive={isOpen}
-                    onBeforeLeaveChange={registerBeforeLeave}
                   />
                 )}
 

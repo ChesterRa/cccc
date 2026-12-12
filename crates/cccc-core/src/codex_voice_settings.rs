@@ -237,10 +237,33 @@ pub fn resolve(
     settings: &AgentRuntimeSettings,
     custom_environment: &BTreeMap<String, String>,
 ) -> io::Result<ResolvedAgentRuntime> {
+    resolve_runtime(home, settings, custom_environment, true)
+}
+
+/// Compare with a live launch without creating directories or migrating secrets.
+pub fn resolve_existing(
+    home: &HomeLayout,
+    settings: &AgentRuntimeSettings,
+    custom_environment: &BTreeMap<String, String>,
+) -> io::Result<ResolvedAgentRuntime> {
+    resolve_runtime(home, settings, custom_environment, false)
+}
+
+fn resolve_runtime(
+    home: &HomeLayout,
+    settings: &AgentRuntimeSettings,
+    custom_environment: &BTreeMap<String, String>,
+    initialize: bool,
+) -> io::Result<ResolvedAgentRuntime> {
     let settings = normalize(settings.clone())?;
     configured_runtime(home, &settings)?.require_active()?;
     let mut resolved = if settings.uses_profile() {
-        let profile = ProfileStore::new(home.clone())?
+        let store = if initialize {
+            ProfileStore::new(home.clone())?
+        } else {
+            ProfileStore::existing(home)
+        };
+        let profile = store
             .runtime_ref(
                 &settings.profile_id,
                 &settings.profile_scope,

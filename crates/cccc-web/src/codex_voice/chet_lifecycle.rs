@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ChetAdmissionGate {
     Stopped,
+    RestartRequired,
     SettingsUnavailable,
 }
 
@@ -14,13 +15,16 @@ impl ChetAdmissionGate {
     pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Stopped => "chet_stopped",
+            Self::RestartRequired => "chet_restart_required",
             Self::SettingsUnavailable => "chet_settings_unavailable",
         }
     }
 
     pub(crate) fn api_error(self) -> ApiError {
         match self {
-            Self::Stopped => ApiError::conflict(self.code(), self.to_string(), json!({})),
+            Self::Stopped | Self::RestartRequired => {
+                ApiError::conflict(self.code(), self.to_string(), json!({}))
+            }
             Self::SettingsUnavailable => ApiError::unavailable(self.code(), self.to_string()),
         }
     }
@@ -29,6 +33,9 @@ impl ChetAdmissionGate {
 impl std::fmt::Display for ChetAdmissionGate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::RestartRequired => {
+                "Chet's Runtime Profile has changed. Restart Chet before sending a request."
+            }
             Self::Stopped => "Chet is stopped. Start Chet before sending a request.",
             Self::SettingsUnavailable => "CCCC could not confirm Chet's settings.",
         })
@@ -92,6 +99,30 @@ impl CodexVoiceSessions {
         self.cleanup_gate.lock().await
     }
 
+    /// Publish the same owner for registration without extending its lifetime.
+    /// Only the holder of the manager lock can replace or retire it.
+    pub(super) fn set_chet_owner(
+        &self,
+        state: &mut ManagedState,
+        owner: Option<Arc<AnalystRuntime>>,
+    ) {
+        let mut current = self
+            .registration_owner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *current = owner.as_ref().map(Arc::downgrade).unwrap_or_default();
+        state.analyst = owner;
+    }
+
+    pub(crate) fn chet_needs_restart(&self) -> bool {
+        let owner = self
+            .registration_owner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .upgrade();
+        owner.is_some_and(|owner| owner.restart_required())
+    }
+
     pub(crate) fn chet_user_status(&self, home: &HomeLayout) -> Result<Value, ChetAdmissionGate> {
         let state = self.state.try_lock().ok();
         let paused = manually_stopped(home)?;
@@ -101,6 +132,12 @@ impl CodexVoiceSessions {
     fn chet_lifecycle_status(&self, state: Option<&ManagedState>, paused: bool) -> Value {
         let mut status = self.chet_status_locked(state);
         status["manually_stopped"] = json!(paused);
+        if let Some(owner) = state.and_then(|state| state.analyst.as_ref()) {
+            status["runtime"] = json!(owner.launch_runtime.runtime);
+            if owner.restart_required() {
+                status["restart_required"] = json!(true);
+            }
+        }
         status
     }
 
@@ -264,7 +301,7 @@ impl CodexVoiceSessions {
         terminal?;
         runtime?;
         expiries?;
-        state.analyst = None;
+        self.set_chet_owner(state, None);
         Ok(())
     }
 }

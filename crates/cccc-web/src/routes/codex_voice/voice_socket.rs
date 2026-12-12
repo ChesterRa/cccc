@@ -537,6 +537,11 @@ pub(super) async fn serve(
                                 continue;
                             }
                         };
+                        if session.analyst().expect("assistant call").restart_required() {
+                            if !send_delegation_receipt(&mut socket, call.provider(), &provider.id, false).await { break; }
+                            if !send_error(&mut socket, "chet_restart_required", "Restart Chet to apply its updated Runtime Profile.").await { break; }
+                            continue;
+                        }
                         // Record what the Voice provider asked the Analyst to do;
                         // it is distinct from the user's spoken transcript. Queue
                         // this before admission so lifecycle facts stay correlated.

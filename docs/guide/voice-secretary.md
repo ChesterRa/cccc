@@ -64,9 +64,9 @@ All voice settings use **Settings → This instance → Voice**, with two tabs:
 **Realtime calls** and **Voice Secretary**. Realtime calls has the call's voice service and
 speaking voice, response detail and speaking style, and call announcements; they apply to every
 call, whoever it talks to. Secretary has Runtime/model, capture and recognition, and
-document-processing sections. Chet, the global assistant, has its own page,
-**Settings → This instance → Chet**, with its Runtime and Unattended mode. The Secretary's and
-Chet's runtime forms use the same direct/Profile choices, but credentials, contexts and results
+document-processing sections. In Chet's own panel, select Chet's name to edit its Runtime
+or the switch in the header to change Unattended mode. Chet and the Secretary
+have the same direct/Profile choices. Their credentials, contexts and results
 stay separate.
 The shared **Audio devices** section above the two tabs owns microphone and speaker
 choices for both workflows and all Groups in the current browser. The Secretary's
@@ -140,8 +140,8 @@ The gear in either workspace scrolls to the corresponding feature tab;
 returns without ending a call, recording or task. Recognition choices, document
 update preferences and call preferences save automatically. Runtime/credential drafts
 and Secretary work rules have separate explicit Save/Discard controls. A preference
-save never submits the Runtime or credentials. Chet drafts survive closing settings;
-unsaved Secretary/ASR drafts prompt before leaving.
+save never submits the Runtime or credentials. Unsaved Secretary/ASR drafts
+prompt before leaving. Closing Chet's editor discards unsaved changes.
 
 Choose a model through the custom launch command (for example `--model ...` where
 supported) or the Runtime's native configuration. Linked Profiles use their command

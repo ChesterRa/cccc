@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { CodexVoiceAnalystModal } from "../../components/modals/CodexVoiceAnalystModal";
 import { useCodexVoiceSessionController } from "./useCodexVoiceSessionController";
-import { chetConversationStub } from "../chet/chetTestSupport";
+import { chetConversationStub, chetPanelSettingsProps } from "../chet/chetTestSupport";
 
 const fixture = vi.hoisted(() => ({
   active: vi.fn(),
@@ -148,6 +148,7 @@ function App() {
     <>
       <audio ref={current.audioRef} />
       <CodexVoiceAnalystModal
+        {...chetPanelSettingsProps()}
         chet={chetConversationStub()}
         isOpen
         isDark={false}

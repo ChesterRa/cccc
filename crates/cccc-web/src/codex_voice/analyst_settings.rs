@@ -1,9 +1,60 @@
 use super::*;
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use cccc_contracts::AgentRuntimeSettings;
 use std::collections::BTreeMap;
 
+enum AnalystChange {
+    Save {
+        settings: AgentRuntimeSettings,
+        environment_set: BTreeMap<String, String>,
+        environment_unset: Vec<String>,
+        environment_clear: bool,
+    },
+    Restart {
+        generation: String,
+    },
+}
+
+pub(super) async fn preflight(
+    home: &HomeLayout,
+    runtime: &ResolvedAgentRuntime,
+    running: bool,
+) -> Result<()> {
+    if runtime.runtime != cccc_contracts::ActorRuntime::Hermes {
+        return Ok(());
+    }
+    let cwd = cccc_core::codex_voice_settings::workdir(home)?;
+    let runtime = runtime.clone();
+    tokio::task::spawn_blocking(move || {
+        cccc_daemon::experimental_codex_voice::check_hermes_profile(
+            &runtime.command,
+            &cwd,
+            &runtime.environment,
+        )
+    })
+    .await?
+    .context(if running {
+        start_error::PreviousRuntime::Unchanged
+    } else {
+        start_error::PreviousRuntime::None
+    })
+}
+
 impl CodexVoiceSessions {
+    pub(crate) async fn restart_analyst(
+        &self,
+        home: &HomeLayout,
+        generation: String,
+        discard_current_work: bool,
+    ) -> Result<AnalystSettingsOutcome> {
+        self.change_analyst(
+            home,
+            AnalystChange::Restart { generation },
+            discard_current_work,
+        )
+        .await
+    }
+
     pub(crate) async fn apply_analyst_settings(
         &self,
         home: &HomeLayout,
@@ -15,19 +66,32 @@ impl CodexVoiceSessions {
     ) -> Result<AnalystSettingsOutcome> {
         let settings = cccc_core::codex_voice_settings::normalize(settings)
             .context("validate Chet's Runtime settings")?;
+        self.change_analyst(
+            home,
+            AnalystChange::Save {
+                settings,
+                environment_set,
+                environment_unset,
+                environment_clear,
+            },
+            discard_current_work,
+        )
+        .await
+    }
+
+    async fn change_analyst(
+        &self,
+        home: &HomeLayout,
+        change: AnalystChange,
+        discard_current_work: bool,
+    ) -> Result<AnalystSettingsOutcome> {
         self.ensure_open()?;
         let sessions = self.clone();
         let home = home.clone();
+        // Once admitted, finish the change even if the browser disconnects.
         tokio::spawn(async move {
             sessions
-                .apply_analyst_settings_transaction(
-                    &home,
-                    settings,
-                    environment_set,
-                    environment_unset,
-                    environment_clear,
-                    discard_current_work,
-                )
+                .apply_analyst_settings_transaction(&home, change, discard_current_work)
                 .await
         })
         .await
@@ -37,12 +101,10 @@ impl CodexVoiceSessions {
     async fn apply_analyst_settings_transaction(
         &self,
         home: &HomeLayout,
-        settings: AgentRuntimeSettings,
-        environment_set: BTreeMap<String, String>,
-        environment_unset: Vec<String>,
-        environment_clear: bool,
+        change: AnalystChange,
         discard_current_work: bool,
     ) -> Result<AnalystSettingsOutcome> {
+        let _registration = self.cleanup_gate.lock().await;
         // Serialize the read/compare/write/restart transaction. Reading the two files before this
         // lock would let concurrent administrators restore or overwrite one another's settings.
         let mut state = self.state.lock().await;
@@ -52,25 +114,52 @@ impl CodexVoiceSessions {
         }
         let previous_settings = cccc_core::codex_voice_settings::load(home)?;
         let previous_environment = cccc_core::codex_voice_settings::private_environment(home)?;
-        if settings.uses_profile()
-            && (environment_clear || !environment_set.is_empty() || !environment_unset.is_empty())
-        {
-            bail!("Runtime Profile environment is managed in Settings > Runtime Profiles");
-        }
-        let environment_base = if environment_clear {
-            BTreeMap::new()
-        } else {
-            previous_environment.clone()
+        let restart = matches!(change, AnalystChange::Restart { .. });
+        let (settings, environment) = match change {
+            AnalystChange::Restart { generation } => {
+                if state
+                    .analyst
+                    .as_ref()
+                    .is_none_or(|current| current.analyst.generation() != generation)
+                {
+                    return Err(start_error::GenerationChanged.into());
+                }
+                (previous_settings.clone(), previous_environment.clone())
+            }
+            AnalystChange::Save {
+                settings,
+                environment_clear,
+                environment_set,
+                environment_unset,
+            } => {
+                if settings.uses_profile()
+                    && (environment_clear
+                        || !environment_set.is_empty()
+                        || !environment_unset.is_empty())
+                {
+                    bail!("Runtime Profile environment is managed in Settings > Runtime Profiles");
+                }
+                let environment_base = if environment_clear {
+                    BTreeMap::new()
+                } else {
+                    previous_environment.clone()
+                };
+                let environment = cccc_core::codex_voice_settings::patched_private_environment(
+                    &environment_base,
+                    environment_set,
+                    &environment_unset,
+                )?;
+                (settings, environment)
+            }
         };
-        let environment = cccc_core::codex_voice_settings::patched_private_environment(
-            &environment_base,
-            environment_set,
-            &environment_unset,
-        )?;
+        let _binding = (settings.uses_profile() || previous_settings.uses_profile())
+            .then(|| cccc_core::profiles::try_chet_binding_lock(home))
+            .transpose()?;
         let same_configuration =
             settings == previous_settings && environment == previous_environment;
         let runtime = cccc_core::codex_voice_settings::resolve(home, &settings, &environment);
-        if same_configuration
+        if !restart
+            && same_configuration
             && runtime
                 .as_ref()
                 .err()
@@ -89,7 +178,7 @@ impl CodexVoiceSessions {
             .analyst
             .as_ref()
             .is_none_or(|analyst| analyst.matches_launch(candidate_runtime.fingerprint()));
-        if same_configuration && analyst_matches {
+        if !restart && same_configuration && analyst_matches {
             return Ok(AnalystSettingsOutcome {
                 analyst: state.analyst.as_ref().map(|analyst| analyst.info()),
                 restarted: false,
@@ -99,6 +188,17 @@ impl CodexVoiceSessions {
         }
 
         let previous = state.analyst.clone();
+        validate_replacement(state.active.is_some(), false, discard_current_work)?;
+        preflight(home, &candidate_runtime, previous.is_some()).await?;
+        self.ensure_open()?;
+        if settings.uses_profile()
+            && candidate_runtime
+                != cccc_core::codex_voice_settings::resolve_existing(home, &settings, &environment)?
+        {
+            return Err(chet_lifecycle::ChetAdmissionGate::RestartRequired.into());
+        }
+        // Native terminal turns can start while the external profile check
+        // is running. Get the current consent requirement after that wait.
         let analyst_busy = if let Some(previous) = previous.as_ref() {
             previous.analyst.is_busy().await
         } else {
@@ -112,14 +212,22 @@ impl CodexVoiceSessions {
             );
         }
 
-        save_configuration(
-            home,
-            &settings,
-            &environment,
-            &previous_settings,
-            &previous_environment,
-        )?;
-        let Some(previous) = state.analyst.clone() else {
+        if !same_configuration {
+            save_configuration(
+                home,
+                &settings,
+                &environment,
+                &previous_settings,
+                &previous_environment,
+            )?;
+        }
+        let rollback = || -> Result<()> {
+            if !same_configuration {
+                restore_configuration(home, &previous_settings, &previous_environment)?;
+            }
+            Ok(())
+        };
+        let Some(previous) = previous else {
             // While Chet is stopped, clear any prior start problem whenever the
             // saved configuration changes, except keep `claude_workspace_untrusted`
             // until Chet leaves Claude (unrelated Claude tweaks do not resolve trust).
@@ -160,18 +268,21 @@ impl CodexVoiceSessions {
             previous_resume.clone()
         };
         let resumed = resume.is_some();
-        if previous.retire_for_replacement(true).await.is_err() {
+        self.chet_admission_epoch.fetch_add(1, Ordering::AcqRel);
+        if self
+            .retire_chet_owner(home, &mut state, true)
+            .await
+            .is_err()
+        {
             let pending = self.replacement_recovery_pending();
-            if restore_configuration(home, &previous_settings, &previous_environment).is_err() {
+            if rollback().is_err() {
                 cccc_runtime::diagnostic(format_args!(
                     "[cccc] Voice settings rollback failed; verify the saved configuration"
                 ));
             }
             return Err(pending.into());
         }
-        state.analyst = None;
-
-        let workdir = cccc_core::codex_voice_settings::workdir(home)?;
+        let workdir = previous.workdir.clone();
         let warning = if identity_changed && materialized {
             "analyst_configuration_started_new_session".to_owned()
         } else {
@@ -186,95 +297,72 @@ impl CodexVoiceSessions {
             warning,
         )
         .await;
-        let replacement = match candidate {
-            Ok(candidate) => Arc::new(candidate),
-            Err(candidate_error) => {
-                restore_configuration(home, &previous_settings, &previous_environment)?;
-                let restored = match persistence::launch_exact(
-                    home,
-                    workdir,
-                    previous_runtime,
-                    previous_resume,
-                    if materialized { "ready" } else { "waiting" },
-                    "analyst_configuration_rollback".into(),
-                )
-                .await
-                {
-                    Ok(restored) => Arc::new(restored),
-                    Err(restore_error) => {
-                        let reason = start_error::authentication_refused(&candidate_error);
-                        if reason.is_some()
-                            && reason == start_error::authentication_refused(&restore_error)
-                        {
-                            return Err(
-                                candidate_error.context(start_error::PreviousRuntimeStopped)
-                            );
+        let candidate_error = match candidate {
+            Ok(owner) => {
+                let replacement = Arc::new(owner);
+                self.set_chet_owner(&mut state, Some(Arc::clone(&replacement)));
+                replacement
+                    .start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
+                match persistence::persist_analyst(home, &replacement, resumed) {
+                    Ok(()) => {
+                        return Ok(AnalystSettingsOutcome {
+                            analyst: Some(replacement.info()),
+                            restarted: true,
+                            started_new_session: identity_changed && materialized,
+                            discarded_work: analyst_busy,
+                        });
+                    }
+                    Err(error) => {
+                        if replacement.retire_for_replacement(false).await.is_err() {
+                            let pending = self.replacement_recovery_pending();
+                            if rollback().is_err() {
+                                tracing::warn!("Could not restore Chet's previous settings");
+                            }
+                            return Err(pending.into());
                         }
-                        return Err(anyhow!(
-                            "Chet's new Runtime failed: {candidate_error}; the previous Runtime could not be restored: {restore_error}"
-                        ));
+                        self.set_chet_owner(&mut state, None);
+                        error.context("persist replacement Chet session receipt")
                     }
-                };
-                state.analyst = Some(Arc::clone(&restored));
-                restored.start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
-                if let Err(error) = persistence::persist_analyst(home, &restored, materialized) {
-                    if restored.retire_for_replacement(false).await.is_err() {
-                        return Err(self.replacement_recovery_pending().into());
-                    }
-                    state.analyst = None;
-                    return Err(error.context("persist restored Chet session receipt"));
                 }
-                return Err(candidate_error.context(
-                    "Chet settings were rejected; previous settings and Runtime were restored",
-                ));
+            }
+            Err(error) => error,
+        };
+        rollback()?;
+        // The reference may still be the same while its command or private
+        // environment has changed. Never relaunch with revoked credentials.
+        if previous.restart_required() || restart {
+            return Err(candidate_error.context(start_error::PreviousRuntime::Stopped));
+        }
+        let restored = match persistence::launch_exact(
+            home,
+            workdir,
+            previous_runtime,
+            previous_resume,
+            if materialized { "ready" } else { "waiting" },
+            "analyst_configuration_rollback".into(),
+        )
+        .await
+        {
+            Ok(restored) => Arc::new(restored),
+            Err(restore_error) => {
+                let reason = start_error::authentication_refused(&candidate_error);
+                if reason.is_some() && reason == start_error::authentication_refused(&restore_error)
+                {
+                    return Err(candidate_error.context(start_error::PreviousRuntimeStopped));
+                }
+                return Err(candidate_error.context(start_error::PreviousRuntime::Stopped));
             }
         };
-        state.analyst = Some(Arc::clone(&replacement));
-        replacement.start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
-        if let Err(error) = persistence::persist_analyst(home, &replacement, resumed) {
-            if replacement.retire_for_replacement(false).await.is_err() {
-                let pending = self.replacement_recovery_pending();
-                if restore_configuration(home, &previous_settings, &previous_environment).is_err() {
-                    cccc_runtime::diagnostic(format_args!(
-                        "[cccc] Voice settings rollback failed; verify the saved configuration"
-                    ));
-                }
-                return Err(pending.into());
+        self.set_chet_owner(&mut state, Some(Arc::clone(&restored)));
+        restored.start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
+        if persistence::persist_analyst(home, &restored, materialized).is_err() {
+            if restored.retire_for_replacement(false).await.is_err() {
+                return Err(self.replacement_recovery_pending().into());
             }
-            state.analyst = None;
-            restore_configuration(home, &previous_settings, &previous_environment)?;
-            let restored = Arc::new(
-                persistence::launch_exact(
-                    home,
-                    workdir,
-                    previous_runtime,
-                    previous_resume,
-                    if materialized { "ready" } else { "waiting" },
-                    "analyst_configuration_rollback".into(),
-                )
-                .await
-                .context("restore the previous Chet session after receipt persistence failed")?,
-            );
-            state.analyst = Some(Arc::clone(&restored));
-            restored.start_monitor(home.clone(), Arc::clone(&self.chet_history_write_failed));
-            if let Err(restore_error) = persistence::persist_analyst(home, &restored, materialized)
-            {
-                if restored.retire_for_replacement(false).await.is_err() {
-                    return Err(self.replacement_recovery_pending().into());
-                }
-                state.analyst = None;
-                return Err(restore_error.context("persist restored Chet session receipt"));
-            }
-            return Err(error.context("persist replacement Chet session receipt"));
+            self.set_chet_owner(&mut state, None);
+            return Err(candidate_error.context(start_error::PreviousRuntime::Stopped));
         }
-        let info = replacement.info();
-        state.analyst = Some(replacement);
-        Ok(AnalystSettingsOutcome {
-            analyst: Some(info),
-            restarted: true,
-            started_new_session: identity_changed && materialized,
-            discarded_work: analyst_busy,
-        })
+        Err(candidate_error.context(start_error::PreviousRuntime::Restored))
     }
 }
 

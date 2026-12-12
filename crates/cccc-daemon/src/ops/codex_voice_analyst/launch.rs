@@ -71,7 +71,8 @@ impl AnalystSession {
             })
             .await
             .map_err(io::Error::other)?
-            .map_err(|error| io::Error::other(error.message))?;
+            .map_err(crate::ops::hermes_runtime::HermesLaunchFailure::from_profile)
+            .map_err(io::Error::other)?;
         }
         let session = match config.runtime {
             ActorRuntime::Antigravity => {

@@ -798,13 +798,36 @@ arrive independently, so their display order does not establish a one-to-one rel
 #### Starting and stopping Chet
 
 Chet starts on its own when it is first given work. Until then its head in the sidebar and in the
-voice's list is dimmed, with **Not started** in its tip, and **Launch** in Chet's **Activity**
-starts it at once. To keep it from running, stop it as you stop a member: **Quit** in the header
-of Chet's **Activity** stops Chet's session, and **Launch** starts it again. Stopping does not
-delete the session; **Launch** resumes it as Chet's other starts do. While Chet is stopped, its
-head is dimmed in the same places, with **Stopped** in its tip, and a line in Chet's console says
-it takes no new requests, with **Launch** beside it: in Chet's **Activity**, on the **Activity**
-bar when that is collapsed, and on a phone at the foot of the **Conversation** tab.
+voice's list is dimmed, with **Not started** in its tip, and **Launch**, or the one in its empty
+**Activity**, starts it at once. To keep it from running, stop it as you stop a member: **Stop
+Chet** stops Chet's session, and **Launch**, which takes its place while Chet is stopped, starts it
+again. Stopping does not delete the session; **Launch** resumes it as Chet's other starts do. While
+Chet is stopped, its head is dimmed in the same places, with **Stopped** in its tip, and a line in
+Chet's console says it takes no new requests.
+
+In a window at least 1,024 pixels wide, Chet's session keys sit in a bar along the bottom of its
+panel, where an enlarged member pane keeps them. While Chet runs, the bar holds **Stop Chet**,
+**⌃C**, **Relaunch**, **New session** and **Edit**. While Chet is stopped or not yet started, it
+holds **Launch** and **Edit**. **⌃C** sends Ctrl+C to Chet's terminal. As on a member, it is
+available only while that terminal is shown in **Activity**, connected, and open for typing.
+**Edit** opens Chet's settings. When the panel is narrow, **Relaunch**, **New session** and
+**Edit** show only their icons, with their names in the tips.
+
+At the top of the panel, **Show activity** sits beside Chet's name. It becomes **Hide activity**
+when the **Activity** pane is open, and it stays in place either way. The **Unattended** switch and
+the key that minimizes Chet are on the right.
+
+In a narrower window and on phones there is no bottom bar. Chet's name with a pencil opens its
+settings. The button on the right of the title bar reads **Launch** while Chet is stopped, and
+**Actions** while it runs. **Actions** holds **New session**, **Relaunch** and, below a separator,
+**Stop Chet**.
+
+The key that cancels Chet's current work is beside that work, on its working line or at the top of
+**Activity**. It stops the work and leaves Chet running. It also cancels inputs queued behind that work, except Group messages waiting
+behind your own request. A call is ended from the call panel. **Relaunch** asks first and, when Chet has work in hand, asks again
+before discarding it; it can start a new session when the settings changed. While a call holds
+Chet, **New session** and **Relaunch** wait for the call to end, and **New session** also waits
+while Chet works.
 
 A stopped Chet stays stopped, also after CCCC restarts, until you launch it, and its history stays
 readable. Nothing starts it meanwhile: you cannot send it text, and a realtime call can still be
@@ -813,14 +836,16 @@ another application starts in assistant mode, which runs on Chet, is refused. Gr
 `@chet` are kept and handled as usual after you launch Chet; a message already handed to Chet is
 not sent again. Stopping ends the work under way: requests still waiting are marked as not
 started and are not sent again, and work already handed over whose result CCCC cannot confirm is
-marked unconfirmed. With Hermes Agent, **Quit**, **New session** and a settings change that restarts
+marked unconfirmed. With Hermes Agent, **Stop Chet**, **New session**, **Relaunch** and a settings change that restarts
 Chet first send Ctrl+C to ask Hermes to interrupt a turn you typed in Chet's terminal, as a member's
 **Quit** does, and then close the terminal; CCCC cannot confirm that Hermes stopped that turn.
 During a call from the realtime voice, stopping Chet takes it off the call and
 the call goes on; an assistant-mode call from another application ends.
 
 If CCCC cannot confirm that Chet's session ended, Chet still takes no new requests, its tip says
-**Paused**, and its line asks you to press **Quit** again.
+**Paused**, and **Retry stop** takes the place of **Actions** in its title bar. The bottom bar then
+holds only **Retry stop** and **Edit**. While Chet is stopping, it holds only that progress and
+**Edit**.
 
 #### Messages from Groups
 
@@ -927,9 +952,13 @@ while both panes retain a readable minimum width. Resizing does not reconnect th
 **Activity** is hidden, Chet's panel is only as wide as its conversation pane; showing **Activity**
 widens the panel to the right, and the conversation keeps its width. On narrow screens,
 **Conversation** and **Activity** switch between the two panes.
-Chet's gear, and a warning that Chet itself is not ready, open **Settings → Chet**: Chet's
-**Runtime** and **Unattended** mode. **Runtime** is what runs Chet for typed and spoken requests
-alike. Runtime drafts survive tab changes and closing Settings until explicitly saved or discarded.
+**Edit** in Chet's bottom bar opens Chet's **Runtime** in a dialog over Chet's panel, as a
+member's settings open from its pane. In a narrower window, Chet's name with a pencil opens the same
+dialog. A warning that Chet itself is not ready opens it too.
+**Runtime** is what runs Chet for typed and spoken requests alike. The dialog names the Runtime
+running now; closing it without saving drops the draft. You can edit during a call and save after
+it ends. A Profile Chet uses lists **Chet** under its usage, and cannot be deleted until Chet no
+longer uses it.
 The realtime voice's settings are in **Settings → Voice → Realtime calls**, which the call panel's
 **Voice settings** link opens; they apply to every call, whoever it talks to. Microphone and
 supported speaker choices are shared with Voice Secretary in Voice's audio section.
@@ -1311,14 +1340,20 @@ Profile store, and Web receives key names only. Applying a valid setting while i
 managed host and resumes the same materialized Chet session. Runtime settings cannot change while
 Realtime Voice is connected. If Chet still has active or queued work after voice stops, Web
 shows that distinct state and asks once before stopping the old managed host, discarding the unfinished
-result, and applying the new settings. An effective Runtime Profile
-command/environment change replaces the warm host the next time CCCC prepares Chet for work while
-retaining the same session when its runtime identity is unchanged; name, submit, and capability-only edits do not
-restart this host. Changing the selected runtime, any effective Claude launch setting or private environment,
+result, and applying the new settings. When a Runtime Profile that Chet uses changes its effective command or
+private environment, the running Chet keeps the values it started with and takes no new work:
+Chet's panel says which Runtime still runs, the input, terminal and **New session** wait, and
+Chet's entry shows that it needs a look, until you press **Relaunch**. Name, submit, and
+capability-only edits need no relaunch. Changing the selected runtime, any effective Claude launch setting or private environment,
 `CODEX_HOME`, `GROK_HOME`, OpenCode's storage/config
 roots (including `OPENCODE_DB`), Kilo's storage/config roots (including `KILO_DB`), `HOME`, or `USERPROFILE` changes that identity and starts a new session after explicit
-confirmation in Custom mode. A failed candidate launch restores the prior settings and runtime, but
-work explicitly discarded before the switch cannot be recovered. Browser-local audio choices apply
+confirmation in Custom mode. A failed candidate launch restores the prior settings and, where it can, the prior runtime; for a
+Hermes Agent failure, the message also says whether the running Chet was unchanged, restored, or
+could not be restored and is stopped. Work explicitly discarded before the switch cannot be recovered. Before switching to
+Hermes Agent, CCCC checks the selected Hermes configuration and leaves the running Chet alone when
+it finds a problem there, such as a conflicting `cccc` MCP entry, which is reported with how to use
+a separate Hermes profile (see [Runtimes](runtimes.md)); a problem that shows only when Hermes
+starts, such as an unavailable Gateway, is reported after the switch. Browser-local audio choices apply
 to the next call.
 
 User requests and source-message updates enter the same Runtime admission path immediately; the

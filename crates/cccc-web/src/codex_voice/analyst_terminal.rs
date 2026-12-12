@@ -106,6 +106,7 @@ impl AnalystRuntime {
         {
             return Ok(());
         }
+        self.require_current_profile()?;
         let command = self.analyst.tui_command();
         let root = self.workdir.clone();
         let env = self.analyst.tui_environment();

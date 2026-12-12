@@ -1,7 +1,15 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshIcon, TerminalIcon } from "../../components/Icons";
 import { useAgentTerminalConnection } from "../../components/agentTerminal/useAgentTerminalConnection";
@@ -17,6 +25,9 @@ export type NativeTerminalControls = {
   writable: boolean;
   connected: boolean;
 };
+
+/** Lets a surrounding action bar host the terminal's interrupt key. */
+export type TerminalInterrupt = { generation: string; sendInterrupt(): void };
 
 type Props = {
   generation: string;
@@ -35,6 +46,7 @@ type Props = {
   transformInputRef?: { current: ((data: string) => string) | null };
   /** A Group terminal's collaboration state, as the connection's checks report it. */
   onCollaboration?: (collaboration: Record<string, unknown>) => void;
+  onInterruptChange?: (target: TerminalInterrupt | null) => void;
   /** Replaces the default footer. */
   renderFooter?: (controls: NativeTerminalControls) => ReactNode;
 };
@@ -55,6 +67,7 @@ export function NativeSessionTerminal({
   transformInputRef,
   onCollaboration,
   renderFooter,
+  onInterruptChange,
 }: Props) {
   const { t } = useTranslation("modals");
   const { t: tActors } = useTranslation("actors");
@@ -192,6 +205,20 @@ export function NativeSessionTerminal({
     onCollaboration,
   });
 
+  // Only advertise a visible, attached writer. The connection also verifies ownership at click time.
+  const canInterrupt =
+    isVisible &&
+    isRunning &&
+    !readOnly &&
+    connectionStatus === "connected" &&
+    terminalReady &&
+    terminalWritable;
+  useLayoutEffect(() => {
+    if (!onInterruptChange || !canInterrupt) return;
+    onInterruptChange({ generation, sendInterrupt });
+    return () => onInterruptChange(null);
+  }, [onInterruptChange, canInterrupt, generation, sendInterrupt]);
+
   useEffect(() => {
     const terminal = terminalRef.current;
     if (!terminal) return;
@@ -272,7 +299,7 @@ export function NativeSessionTerminal({
           writable: terminalWritable,
           connected: connectionStatus === "connected" && terminalReady,
         })
-      ) : (
+      ) : onInterruptChange ? null : (
         // The hint and Ctrl+C belong to the pane, so they take its colours, not the terminal's.
         <footer className="flex flex-none items-center justify-between gap-3 border-t border-[var(--glass-border-subtle)] px-3 py-2">
           <p

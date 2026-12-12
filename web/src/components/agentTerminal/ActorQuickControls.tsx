@@ -1,8 +1,7 @@
-import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, MousePointer2 } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
-import { CollapseIcon, ExpandIcon, LcdIcon, PlayIcon, VoiceMoreIcon } from "../Icons";
+import { CollapseIcon, ExpandIcon, LcdIcon, PlayIcon } from "../Icons";
+import { ActorMenu, actorMenuItemClass } from "./ActorMenu";
 import { framedTouchIconKey, framedTouchKeyGap } from "../ui/toolbarKey";
 
 const button = `flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-tertiary)] hover:bg-[var(--glass-tab-bg)] hover:text-[var(--color-text-primary)] disabled:opacity-35 focus-visible:outline-2 ${framedTouchIconKey}`;
@@ -103,18 +102,7 @@ export function ActorQuickControls({
       ? "dotsResume"
       : "dotsEnable"
     : "launchAgentLabel";
-  const [open, setOpen] = useState(false);
-  const openingDialog = useRef(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const item =
-    "flex min-h-8 w-full items-center rounded-md px-2 py-1.5 text-left text-xs hover:bg-[var(--glass-tab-bg)] disabled:opacity-35 focus-visible:outline-2";
-  const run = (action: () => void, dialog = false) => {
-    openingDialog.current = dialog;
-    // Give the dialog a stable return target before this menu unmounts.
-    if (dialog) triggerRef.current?.focus();
-    setOpen(false);
-    action();
-  };
+  const item = actorMenuItemClass;
   return (
     <div
       className={`ml-auto flex shrink-0 items-center @min-[480px]/actor-view:gap-0.5 ${framedTouchKeyGap}`}
@@ -170,99 +158,74 @@ export function ActorQuickControls({
         )
       ) : null}
       {!readOnly ? (
-        <Popover
-          open={open}
-          onOpenChange={(value) => {
-            openingDialog.current = false;
-            setOpen(value);
-          }}
+        <ActorMenu
+          label={t("actorControls", { actor: actorTitle })}
+          title={actorTitle}
+          triggerClassName={button}
+          badge={
+            unreadCount > 0 ? (
+              <span
+                className="absolute right-0 top-0 h-1.5 w-1.5 rounded-full bg-amber-500"
+                data-terminal-unread
+                aria-label={t("unreadMessages", { count: unreadCount })}
+              />
+            ) : null
+          }
         >
-          <PopoverTrigger asChild>
-            <button
-              ref={triggerRef}
-              className={`${button} relative`}
-              data-lcd-key
-              title={t("actorControls", { actor: actorTitle })}
-              aria-label={t("actorControls", { actor: actorTitle })}
-            >
-              <VoiceMoreIcon size={15} />
-              {unreadCount > 0 ? (
-                <span
-                  className="absolute right-0 top-0 h-1.5 w-1.5 rounded-full bg-amber-500"
-                  data-terminal-unread
-                  aria-label={t("unreadMessages", { count: unreadCount })}
-                />
+          {(run) => (
+            <>
+              {running && hasTerminal ? (
+                <button
+                  className={item}
+                  disabled={!connected || !writable || busy}
+                  onClick={() => run(onInterrupt)}
+                >
+                  {t("sendInterruptLabel")}
+                </button>
               ) : null}
-            </button>
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            sideOffset={4}
-            className="w-48 max-h-[min(440px,70vh,var(--radix-popover-content-available-height))] rounded-xl p-1.5"
-            data-lcd-menu
-            aria-label={t("actorControls", { actor: actorTitle })}
-            onEscapeKeyDown={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              if (event.key === "Tab") event.stopPropagation();
-            }}
-            onCloseAutoFocus={(event) => {
-              if (openingDialog.current) event.preventDefault();
-            }}
-          >
-            <div className="truncate border-b border-[var(--glass-border-subtle)] px-2 py-1.5 text-xs font-semibold">
-              {actorTitle}
-            </div>
-            {running && hasTerminal ? (
+              {!running && !retired ? (
+                <button className={item} disabled={busy} onClick={() => run(onLaunch)}>
+                  {t(startLabel)}
+                </button>
+              ) : null}
+              {canStartNewSession && !retired ? (
+                <button className={item} disabled={busy} onClick={() => run(onNewSession)}>
+                  {t("newSession")}
+                </button>
+              ) : null}
+              {running && !pauseCcccAccess && !retired ? (
+                <button className={item} disabled={busy} onClick={() => run(onRestart)}>
+                  {t("relaunch")}
+                </button>
+              ) : null}
+              <button className={item} disabled={busy} onClick={() => run(onEdit, true)}>
+                {t("editAgentConfig")}
+              </button>
+              <button className={item} onClick={() => run(onInbox, true)}>
+                {t("inbox")}
+                {unreadCount > 0 ? ` · ${unreadCount > 99 ? "99+" : unreadCount}` : ""}
+              </button>
+              <div className="my-1 border-t border-[var(--glass-border-subtle)]" />
+              {running ? (
+                <button
+                  className={item}
+                  disabled={busy}
+                  title={pauseCcccAccess ? t("dotsPauseHint") : undefined}
+                  onClick={() => run(onStop)}
+                >
+                  {t(pauseCcccAccess ? "dotsPause" : "quitAgent")}
+                </button>
+              ) : null}
               <button
-                className={item}
-                disabled={!connected || !writable || busy}
-                onClick={() => run(onInterrupt)}
-              >
-                {t("sendInterruptLabel")}
-              </button>
-            ) : null}
-            {!running && !retired ? (
-              <button className={item} disabled={busy} onClick={() => run(onLaunch)}>
-                {t(startLabel)}
-              </button>
-            ) : null}
-            {canStartNewSession && !retired ? (
-              <button className={item} disabled={busy} onClick={() => run(onNewSession)}>
-                {t("newSession")}
-              </button>
-            ) : null}
-            {running && !pauseCcccAccess && !retired ? (
-              <button className={item} disabled={busy} onClick={() => run(onRestart)}>
-                {t("relaunch")}
-              </button>
-            ) : null}
-            <button className={item} disabled={busy} onClick={() => run(onEdit, true)}>
-              {t("editAgentConfig")}
-            </button>
-            <button className={item} onClick={() => run(onInbox, true)}>
-              {t("inbox")}
-              {unreadCount > 0 ? ` · ${unreadCount > 99 ? "99+" : unreadCount}` : ""}
-            </button>
-            <div className="my-1 border-t border-[var(--glass-border-subtle)]" />
-            {running ? (
-              <button
-                className={item}
+                className={`${item} destructive-key text-rose-600 dark:text-rose-400`}
                 disabled={busy}
-                title={pauseCcccAccess ? t("dotsPauseHint") : undefined}
-                onClick={() => run(onStop)}
+                onClick={() => run(onRemove)}
               >
-                {t(pauseCcccAccess ? "dotsPause" : "quitAgent")}
+                {t("removeAgent")}
               </button>
-            ) : null}
-            <button
-              className={`${item} destructive-key text-rose-600 dark:text-rose-400`}
-              disabled={busy}
-              onClick={() => run(onRemove)}
-            >
-              {t("removeAgent")}
-            </button>
-          </PopoverContent>
-        </Popover>
+            </>
+          )}
+        </ActorMenu>
       ) : null}
       <ActorPaneSizeButton
         actorTitle={actorTitle}

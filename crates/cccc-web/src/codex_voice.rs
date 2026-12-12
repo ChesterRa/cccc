@@ -60,6 +60,7 @@ pub(crate) struct SessionInfo {
 
 #[derive(Debug, Clone)]
 pub(crate) struct AnalystInfo {
+    pub runtime: cccc_contracts::ActorRuntime,
     pub generation: String,
     pub tui_ready: bool,
     pub phase: String,
@@ -118,6 +119,7 @@ struct AnalystSnapshot {
 }
 
 pub(crate) struct AnalystRuntime {
+    profile_home: Option<HomeLayout>,
     workdir: PathBuf,
     analyst: Arc<CodexVoiceAnalyst>,
     launch_runtime: ResolvedAgentRuntime,
@@ -201,6 +203,9 @@ pub(crate) struct AnalystSettingsOutcome {
 #[derive(Clone)]
 pub(crate) struct CodexVoiceSessions {
     state: Arc<Mutex<ManagedState>>,
+    // Registration must see the current owner even while an earlier input
+    // holds state awaiting a provider receipt. Updated by set_chet_owner.
+    registration_owner: Arc<StdMutex<Weak<AnalystRuntime>>>,
     restart_phase: Arc<AtomicU8>,
     cleanup_gate: Arc<Mutex<()>>,
     chet_preparing: Arc<StdMutex<std::collections::HashSet<uuid::Uuid>>>,

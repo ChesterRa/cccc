@@ -2,6 +2,7 @@ use super::start_error::StartStage;
 use super::*;
 use anyhow::{Context, Result, anyhow, bail};
 use cccc_contracts::codex_voice::{VoiceCallMode, VoiceHandoffContext};
+use cccc_daemon::experimental_codex_voice::{AcpAuthenticationRequired, HermesLaunchFailure};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
@@ -317,6 +318,12 @@ impl CodexVoiceSessions {
                 analyst
             }
         };
+        analyst
+            .require_current_profile()
+            .map_err(|gate| NotStarted {
+                reason: gate.code(),
+                error: gate.into(),
+            })?;
         let _admission = binding.admission.lock().await;
         check()?;
         if binding.cancelled.load(Ordering::Acquire) {
@@ -398,6 +405,12 @@ impl CodexVoiceSessions {
         let custom_environment = cccc_core::codex_voice_settings::private_environment(home)?;
         let analyst_runtime =
             cccc_core::codex_voice_settings::resolve(home, &analyst_settings, &custom_environment)?;
+        if let Some(owner) = state.analyst.as_ref()
+            && owner.profile_home.is_some()
+            && owner.launch_runtime != analyst_runtime
+        {
+            return Err(chet_lifecycle::ChetAdmissionGate::RestartRequired.into());
+        }
         let resuming_from_pause = explicit_start && chet_lifecycle::manually_stopped(home)?;
         let sessions = self.clone();
         let analyst_home = home.clone();
@@ -438,7 +451,7 @@ impl CodexVoiceSessions {
                         if previous.retire_for_replacement(false).await.is_err() {
                             return Err(sessions.replacement_recovery_pending().into());
                         }
-                        state.analyst = None;
+                        sessions.set_chet_owner(&mut state, None);
                     }
                 }
                 let analyst = Arc::new(
@@ -446,7 +459,7 @@ impl CodexVoiceSessions {
                         .await
                         .context("launch persistent Voice Analyst")?,
                 );
-                state.analyst = Some(Arc::clone(&analyst));
+                sessions.set_chet_owner(&mut state, Some(Arc::clone(&analyst)));
                 analyst.start_monitor(
                     analyst_home.clone(),
                     Arc::clone(&sessions.chet_history_write_failed),
@@ -463,7 +476,7 @@ impl CodexVoiceSessions {
                     } else if analyst.retire_for_replacement(false).await.is_err() {
                         return Err(sessions.replacement_recovery_pending().into());
                     }
-                    state.analyst = None;
+                    sessions.set_chet_owner(&mut state, None);
                     return Err(error.context("persist replacement Voice Analyst receipt"));
                 }
                 // Give the replacement owner the same observations made
@@ -681,7 +694,12 @@ impl CodexVoiceSessions {
         if epoch.is_some_and(|expected| expected != self.chet_epoch()) {
             return Err(ChetSubmitError::NotStarted);
         }
-        if chet_lifecycle::manually_stopped(home).map_err(|_| ChetSubmitError::NotStarted)? {
+        if chet_lifecycle::manually_stopped(home).map_err(|_| ChetSubmitError::NotStarted)?
+            || state
+                .analyst
+                .as_ref()
+                .is_some_and(|owner| owner.restart_required())
+        {
             return Ok(None);
         }
         let (state, analyst) = self
@@ -690,6 +708,9 @@ impl CodexVoiceSessions {
             .map_err(|_| ChetSubmitError::NotStarted)?;
         self.ensure_open()
             .map_err(|_| ChetSubmitError::NotStarted)?;
+        if analyst.restart_required() {
+            return Ok(None);
+        }
         Ok(Some(PreparedChet { state, analyst }))
     }
 
@@ -721,6 +742,12 @@ impl CodexVoiceSessions {
                 Ok((state, analyst))
             }
             Err(error) => {
+                if let Some(gate) = error.downcast_ref::<chet_lifecycle::ChetAdmissionGate>() {
+                    return Err(RealtimeChetSubmitError::NotStarted {
+                        reason: gate.code(),
+                        error,
+                    });
+                }
                 let problem = chet_start_problem(&error);
                 let reason = match problem
                     .as_ref()
@@ -733,12 +760,13 @@ impl CodexVoiceSessions {
                     Some(cccc_contracts::RetiredRuntime::CODE) => {
                         cccc_contracts::RetiredRuntime::CODE
                     }
-                    Some(code) => {
-                        cccc_daemon::experimental_codex_voice::AcpAuthenticationRequired::from_code(
-                            code,
-                        )
-                        .map_or("codex_voice_analyst_start_failed", |reason| reason.code())
-                    }
+                    Some(code) => error
+                        .downcast_ref::<HermesLaunchFailure>()
+                        .map(|reason| reason.code())
+                        .or_else(|| {
+                            AcpAuthenticationRequired::from_code(code).map(|reason| reason.code())
+                        })
+                        .unwrap_or("codex_voice_analyst_start_failed"),
                 };
                 self.record_chet_start_problem(home, attempted_runtime, problem)
                     .await;
@@ -989,6 +1017,7 @@ impl CodexVoiceSessions {
                 } else {
                     None
                 };
+                analyst.require_current_profile()?;
                 let id = format!("manual-input:{input_id}");
                 let text = text.trim();
                 let newly_registered = analyst
@@ -1103,6 +1132,9 @@ fn chet_start_problem(error: &anyhow::Error) -> Option<serde_json::Value> {
     {
         return None;
     }
+    if let Some(problem) = error.downcast_ref::<HermesLaunchFailure>() {
+        return Some(serde_json::json!({"code": problem.code()}));
+    }
     if let Some(workspace) = error.chain().find_map(|cause| {
         let io = cause.downcast_ref::<std::io::Error>()?;
         cccc_daemon::experimental_codex_voice::untrusted_claude_workspace(io)
@@ -1142,6 +1174,7 @@ mod current_tests {
 
     fn info(phase: &str) -> AnalystInfo {
         AnalystInfo {
+            runtime: cccc_contracts::ActorRuntime::Codex,
             last_error: String::new(),
             manual_task_id: None,
             manual_tasks: vec![],

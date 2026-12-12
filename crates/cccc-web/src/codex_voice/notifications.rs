@@ -78,6 +78,7 @@ impl ActiveSession {
             if !self.info().connected
                 || *self.notification_paused.borrow()
                 || !principal.current_admin(home)?
+                || analyst.restart_required()
             {
                 break;
             }

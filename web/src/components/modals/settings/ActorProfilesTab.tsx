@@ -683,6 +683,11 @@ export function ActorProfilesTab({
       if (!isCurrent()) return;
       if (!resp.ok) {
         const code = String(resp.error?.code || "").trim();
+        // Chet has no custom fallback to convert to, so the user switches it first.
+        if (code === "profile_in_use_by_chet") {
+          setErr(t("actorProfiles.deleteInUseByChet"));
+          return;
+        }
         if (code === "profile_in_use") {
           const details = resp.error?.details as { usage?: ActorProfileUsage[] } | undefined;
           const usage = Array.isArray(details?.usage) ? details.usage : [];
@@ -690,6 +695,7 @@ export function ActorProfilesTab({
             .slice(0, 6)
             .map((item) => {
               if (item.consumer === "voice_secretary") return t("voiceSettings.profileUsage");
+              if (item.consumer === "chet") return t("actorProfiles.chetUsage");
               const gid = String(item.group_id || "").trim();
               const aid = String(item.actor_id || "").trim();
               if (!gid || !aid) return "";
@@ -720,10 +726,12 @@ export function ActorProfilesTab({
           if (!forceResp.ok) {
             if (isCurrent()) {
               setErr(
-                scopeRequestError(
-                  forceResp.error?.code,
-                  forceResp.error?.message || t("actorProfiles.deleteFailed"),
-                ),
+                forceResp.error?.code === "profile_in_use_by_chet"
+                  ? t("actorProfiles.deleteInUseByChet")
+                  : scopeRequestError(
+                      forceResp.error?.code,
+                      forceResp.error?.message || t("actorProfiles.deleteFailed"),
+                    ),
               );
             }
             return;
@@ -783,6 +791,7 @@ export function ActorProfilesTab({
       const lines = usage
         .map((item) => {
           if (item.consumer === "voice_secretary") return t("voiceSettings.profileUsage");
+          if (item.consumer === "chet") return t("actorProfiles.chetUsage");
           const gid = String(item.group_id || "").trim();
           const aid = String(item.actor_id || "").trim();
           if (!gid || !aid) return "";

@@ -37,6 +37,7 @@ impl AnalystSnapshot {
 
 impl AnalystRuntime {
     pub(super) fn new(
+        profile_home: Option<HomeLayout>,
         workdir: PathBuf,
         analyst: CodexVoiceAnalyst,
         launch_runtime: ResolvedAgentRuntime,
@@ -45,6 +46,7 @@ impl AnalystRuntime {
         warning: String,
     ) -> Self {
         Self {
+            profile_home,
             workdir,
             analyst: Arc::new(analyst),
             launch_runtime,
@@ -76,6 +78,26 @@ impl AnalystRuntime {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .reusable_for_call()
+    }
+
+    /// Shared Profiles can change outside Chet's own settings transaction.
+    /// Check resolved launch inputs, including private values (a secret-only
+    /// change need not advance the Profile revision). Never start a provider.
+    pub(crate) fn restart_required(&self) -> bool {
+        let Some(home) = &self.profile_home else {
+            return false;
+        };
+        let current = cccc_core::codex_voice_settings::load(home).and_then(|settings| {
+            cccc_core::codex_voice_settings::resolve_existing(home, &settings, &Default::default())
+        });
+        !current.is_ok_and(|runtime| runtime == self.launch_runtime)
+    }
+
+    pub(super) fn require_current_profile(&self) -> Result<(), chet_lifecycle::ChetAdmissionGate> {
+        if self.restart_required() {
+            return Err(chet_lifecycle::ChetAdmissionGate::RestartRequired);
+        }
+        Ok(())
     }
 
     pub(super) fn matches_launch(&self, fingerprint: [u8; 32]) -> bool {
@@ -126,6 +148,7 @@ impl AnalystRuntime {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         AnalystInfo {
+            runtime: self.launch_runtime.runtime,
             generation: self.analyst.generation().to_owned(),
             tui_ready: self.analyst.tui_ready(),
             phase: snapshot.phase.clone(),

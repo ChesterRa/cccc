@@ -91,6 +91,7 @@ async fn voice_sockets_revoke_idle_terminals_and_report_notification_failure() {
         .await
         .expect("fake Analyst");
     let runtime = Arc::new(AnalystRuntime::new(
+        None,
         workdir,
         analyst,
         launch_runtime,

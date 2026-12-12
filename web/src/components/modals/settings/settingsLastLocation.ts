@@ -25,7 +25,6 @@ const globalTabIds = new Set<GlobalTabId>([
   "webAccess",
   "sessionAccess",
   "webModels",
-  "chet",
   "voice",
   "update",
   "developer",

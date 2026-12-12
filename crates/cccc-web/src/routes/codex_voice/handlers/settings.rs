@@ -171,36 +171,65 @@ pub(in crate::routes::codex_voice) async fn update_analyst_settings(
             body.environment_clear,
             body.discard_current_work,
         )
-        .await
-        .map_err(|error| {
-            if let Some(error) = crate::codex_voice::restart::api_error(&error) {
-                return error;
-            }
-            if let Some(error) = crate::codex_voice::start_error::authentication_api_error(&error) {
-                return error;
-            }
-            if let Some(error) = crate::codex_voice::start_error::retired_runtime_api_error(&error)
-            {
-                return error;
-            }
-            let message = error.to_string();
-            tracing::warn!(%error, "Voice Analyst settings update failed");
-            if message.contains("Stop the active") {
-                ApiError::conflict(
-                    "codex_voice_call_active",
-                    "Stop the active voice call before applying Chet settings.",
-                    json!({}),
-                )
-            } else if message.contains("Wait for or cancel") {
-                ApiError::conflict(
-                    "codex_voice_settings_busy",
-                    "Chet still has active or queued work.",
-                    json!({}),
-                )
-            } else {
-                ApiError::bad_code("codex_voice_settings_invalid", message, json!({}))
-            }
-        })?;
+        .await;
+    replacement_response(outcome)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::routes::codex_voice) struct RestartChet {
+    generation: String,
+    #[serde(default)]
+    discard_current_work: bool,
+}
+
+pub(in crate::routes::codex_voice) async fn restart_chet(
+    State(state): State<AppState>,
+    Json(body): Json<RestartChet>,
+) -> ApiResult {
+    require_interactive_web(&state)?;
+    replacement_response(
+        state
+            .codex_voice
+            .restart_analyst(&state.home, body.generation, body.discard_current_work)
+            .await,
+    )
+}
+
+fn replacement_response(
+    outcome: anyhow::Result<crate::codex_voice::AnalystSettingsOutcome>,
+) -> ApiResult {
+    let outcome = outcome.map_err(|error| {
+        if let Some(error) = crate::codex_voice::start_error::replacement_api_error(&error) {
+            return error;
+        }
+        if let Some(error) = crate::codex_voice::restart::api_error(&error) {
+            return error;
+        }
+        if let Some(error) = crate::codex_voice::start_error::authentication_api_error(&error) {
+            return error;
+        }
+        if let Some(error) = crate::codex_voice::start_error::retired_runtime_api_error(&error) {
+            return error;
+        }
+        let message = error.to_string();
+        tracing::warn!(%error, "Voice Analyst settings update failed");
+        if message.contains("Stop the active") {
+            ApiError::conflict(
+                "codex_voice_call_active",
+                "Stop the active voice call before applying Chet settings.",
+                json!({}),
+            )
+        } else if message.contains("Wait for or cancel") {
+            ApiError::conflict(
+                "codex_voice_settings_busy",
+                "Chet still has active or queued work.",
+                json!({}),
+            )
+        } else {
+            ApiError::bad_code("codex_voice_settings_invalid", message, json!({}))
+        }
+    })?;
     Ok(success(json!({
         "analyst":outcome.analyst.map(payload::analyst_info_value),
         "restarted":outcome.restarted,

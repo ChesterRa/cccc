@@ -7,7 +7,7 @@ import type { CodexVoiceAnalystInfo } from "../../services/api/codexVoice";
 import { CodexVoiceAnalystModal } from "../../components/modals/CodexVoiceAnalystModal";
 vi.mock("./CodexVoiceMessageSources", () => ({ CodexVoiceMessageSources: () => null }));
 import { useCodexVoiceSessionController } from "./useCodexVoiceSessionController";
-import { chetConversationStub } from "../chet/chetTestSupport";
+import { chetConversationStub, chetPanelSettingsProps } from "../chet/chetTestSupport";
 
 const fixture = vi.hoisted(() => ({
   analyst: null as CodexVoiceAnalystInfo | null,
@@ -159,6 +159,7 @@ it("surfaces a new ACP approval while the owned-call Analyst is collapsed", asyn
         <audio ref={controller.audioRef} />
         <button onClick={() => void controller.start()}>start</button>
         <CodexVoiceAnalystModal
+          {...chetPanelSettingsProps()}
           chet={chetConversationStub()}
           isOpen
           isDark={false}

@@ -669,7 +669,6 @@
   },
   "codexVoiceNewAnalyst": "新しいセッション",
   "codexVoiceNewAnalystConfirm": "新しい Chet セッションを開始しますか？現在のセッションはここでは使われなくなります。",
-  "codexVoiceCancelInvestigation": "タスクをキャンセル",
   "codexVoiceAudioSettings": "音声設定",
   "codexVoiceSettings": "Chet の設定",
   "codexVoiceSettingsVoiceAudio": "通話の好み",
@@ -709,7 +708,7 @@
   "codexVoiceAnalystSettingsApplyRestart": "保存して再起動",
   "codexVoiceAnalystSettingsSaving": "保存中…",
   "codexVoiceAnalystSettingsApplyHint": "保存すると起動中の Chet が再起動します。再開可能で互換性のあるセッションは引き継がれますが、実行環境の変更時は新しいセッションになる場合があります。以後の Profile 編集は次回起動時に反映されます。",
-  "codexVoiceAnalystSettingsCallActive": "Chet のランタイム設定を適用する前に通話を終了してください。",
+  "codexVoiceAnalystSettingsCallActive": "通話中も編集できます。保存は通話が終わってからです。",
   "codexVoiceAnalystSettingsWorkActive": "Chet には実行中または待機中の作業があります。今すぐ適用すると、その作業を停止して未完了の結果を破棄します。",
   "codexVoiceAnalystSettingsDiscardConfirm": "Chet には実行中または待機中の作業があります。停止してこの設定を適用しますか？未完了の結果は破棄されます。",
   "codexVoiceAnalystSettingsDiscarded": "設定を適用し、Chet の未完了の作業を停止しました。",
@@ -767,6 +766,7 @@
     "codex_voice_setup_failed": "Voice の設定を読み込めませんでした。音声設定を確認してください。",
     "codex_voice_analyst_start_failed": "Chet を起動できませんでした。Runtime Profile を確認してください。",
     "chet_stopped": "Chet は停止中です。先に Chet を起動してください。",
+    "chet_restart_required": "Chet の設定が変わりました。仕事を渡すには Chet の再起動が必要です。通話を終えてから再起動してください。",
     "codex_voice_analyst_start_timeout": "Chet の起動がタイムアウトしました。Runtime を確認して再試行してください。",
     "claude_workspace_untrusted": "Claude Code は Chet の作業フォルダーをまだ信頼していません。Chet を開いて手順を確認してください。",
     "codex_voice_recording_busy": "別の音声セッションが録音を使用中です。そのセッションを停止するか、少し待ってから再試行してください。",
@@ -974,12 +974,49 @@
     "skipped_other": "{{count}} 件の記録を表示できません。",
     "writeFailed": "一部の記録が保存されていない可能性があります。",
     "startUntrusted": "Claude Code が Chet の作業フォルダ {{workspace}} をまだ信頼していません。同じ Claude のインストールと設定フォルダで、そのフォルダで一度 Claude を開き、信頼の確認を承認してから、もう一度送信してください。",
-    "startHermesSetup": "Chet を起動する前に Hermes の初期設定が必要です。ホストマシンのターミナルで Hermes の初期設定を完了してから、もう一度お試しください。",
     "startTimeout": "Chet の起動がタイムアウトしました。設定されたランタイムを確認してから、もう一度お試しください。",
     "startFailed": "Chet を起動できませんでした。設定されたランタイム、サインイン状態、ホストのログを確認してから、もう一度お試しください。",
+    "callHoldsChet": "通話で Chet を使用中です。再起動や新しいセッションは通話を終えてからにしてください。",
+    "newSessionWorking": "Chet は作業中です。現在の作業を止めてから新しいセッションを始めてください。",
+    "restartConfirm": "Chet を再起動しますか？設定が変わっている場合は、新しいセッションになることがあります。",
+    "restarting": "再起動中…",
+    "restartFailed": "再起動を完了できませんでした：{{error}}",
+    "restartGenerationChanged": "その間に Chet のセッションが変わったため、再起動していません。必要ならもう一度お試しください。",
+    "restartRequired": {
+      "notice": "Chet はまだ {{runtime}} で動いています。保存した設定は再起動後に反映され、それまでは新しい入力を受け付けません。",
+      "unknownRuntime": "以前の Runtime",
+      "composer": "設定が変わりました。送信するには Chet を再起動してください。下書きは残ります。"
+    },
+    "restarted": {
+      "sameSession": "Chet を再起動しました。",
+      "newSession": "Chet を新しいセッションで再起動しました。",
+      "discarded": "Chet を再起動しました。未完了の作業には中断を求めました。"
+    },
+    "edit": {
+      "menu": "Chet の設定を編集",
+      "title": "Chet を編集",
+      "running": "現在の実行：{{runtime}}。",
+      "restartRequired": "保存した設定はまだ反映されていません。再起動が必要です。"
+    },
+    "hermes": {
+      "hermes_mcp_entry_conflict": "選択した Hermes の設定に cccc という MCP エントリがすでにあり、Chet が使うものと競合したため起動できませんでした。削除は不要です。このエントリを含まない Hermes プロファイルを使ってください。なければホストのターミナルで hermes profile create cccc-chet --no-alias を実行します（ログインとモデルを引き継げます。--clone は付けないでください）。\nそのうえで編集で「カスタム」を選び、Runtime に Hermes Agent を選んで「ランタイム既定コマンドを使う」をオフにし、コマンドに hermes --profile cccc-chet --tui と入力します。既存のプロファイルを使う場合は、cccc-chet をその名前に置き換えてください。",
+      "hermes_profile_unavailable": "Chet が使う Hermes プロファイルが存在しないか、設定に誤りがあります。ホストのターミナルで hermes profile list を実行して確認するか、編集で別のプロファイルを選んでください。",
+      "hermes_cli_missing": "CCCC を動かしているホストで Hermes コマンドが見つかりません。Hermes をインストールするか、編集でそのフルパスを入力してください。",
+      "hermes_setup_required": "Chet を起動する前に Hermes の初期設定が必要です。ホストマシンのターミナルで Hermes の初期設定を完了してから、もう一度お試しください。",
+      "hermes_gateway_unavailable": "Hermes Gateway の準備ができていないため、Chet が Hermes に接続できません。ホストのターミナルで Hermes が正常に開くことを確認してから、もう一度お試しください。",
+      "hermes_start_failed": "Hermes を起動できませんでした。ホストのターミナルで一度 Hermes を実行し、正常に開くことを確認してから、もう一度お試しください。"
+    },
+    "hermesFailure": "{{previous}}\n{{problem}}",
+    "previousRuntime": {
+      "unchanged": "実行中だった Chet には影響がなく、そのまま動いています。",
+      "restored": "以前の設定と Chet を元に戻しました。",
+      "stopped": "以前の Chet も元に戻せず、いまは動いていません。設定を直してから、もう一度起動してください。"
+    },
     "lifecycle": {
+      "actions": "操作",
+      "retryStop": "再度停止",
       "stoppedNote": "Chet は停止中です。新しい依頼を受け付けず、自動では起動しません。",
-      "stopPendingNote": "新しい依頼の受付は止めましたが、Chet はまだ停止していません。もう一度停止してください。",
+      "stopPendingNote": "新しい依頼の受付は止めましたが、Chet はまだ停止していません。「再度停止」を選んでください。",
       "pausedBusyNote": "新しい依頼の受付を止めています。Chet の状態を確認中です。",
       "paused": "受付停止中",
       "notStarted": "未起動",
@@ -990,7 +1027,7 @@
       "stop": "Chet を停止",
       "startFailed": "起動の要求が完了しませんでした：{{error}}",
       "stopFailed": "停止の要求が完了しませんでした：{{error}}",
-      "stopUnconfirmed": "Chet の停止を確認できませんでした。もう一度停止してください。",
+      "stopUnconfirmed": "Chet の停止を確認できませんでした。「再度停止」を選んでください。",
       "settingsUnavailable": "Chet の設定を読み込めないため、今は起動も停止もできません。"
     },
     "you": "あなた",

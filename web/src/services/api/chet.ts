@@ -1,4 +1,5 @@
 import { apiJson, type ApiResponse } from "./base";
+import type { CodexVoiceAnalystInfo } from "./codexVoice";
 import {
   type AcpAuthenticationCode,
   isAcpAuthenticationCode,
@@ -89,10 +90,27 @@ export type ChetRecord =
     })
   | (Base & { kind: "transcript"; transcript: ChetTranscript });
 
+/**
+ * Why Hermes could not start for Chet. The host names the case and never echoes Hermes's own
+ * text, paths or credentials.
+ */
+export const HERMES_START_PROBLEM_CODES = [
+  "hermes_mcp_entry_conflict",
+  "hermes_profile_unavailable",
+  "hermes_cli_missing",
+  "hermes_setup_required",
+  "hermes_gateway_unavailable",
+  "hermes_start_failed",
+] as const;
+export type HermesStartProblemCode = (typeof HERMES_START_PROBLEM_CODES)[number];
+export function isHermesStartProblemCode(code: unknown): code is HermesStartProblemCode {
+  return (HERMES_START_PROBLEM_CODES as readonly unknown[]).includes(code);
+}
+
 /** A recognized reason the last Chet start failed. */
 export type ChetStartProblem =
   | { code: "claude_workspace_untrusted"; workspace: string }
-  | { code: "hermes_setup_required" }
+  | { code: HermesStartProblemCode }
   | { code: AcpAuthenticationCode }
   | { code: "start_timeout" }
   | { code: "runtime_retired" }
@@ -102,13 +120,12 @@ function startProblem(value: unknown): ChetStartProblem | null | undefined {
   if (value === undefined || value === null) return null;
   if (!isObject(value) || !isString(value.code)) return undefined;
   if (isAcpAuthenticationCode(value.code)) return { code: value.code };
+  if (isHermesStartProblemCode(value.code)) return { code: value.code };
   switch (value.code) {
     case "claude_workspace_untrusted":
       return isString(value.workspace)
         ? { code: "claude_workspace_untrusted", workspace: value.workspace }
         : { code: "start_failed" };
-    case "hermes_setup_required":
-      return { code: "hermes_setup_required" };
     case "start_timeout":
       return { code: "start_timeout" };
     case "runtime_retired":
@@ -138,6 +155,13 @@ export type ChetStatus = {
    * the stop has not finished yet.
    */
   manually_stopped: boolean;
+  /** The Runtime the running Chet was started with; absent while none runs. */
+  runtime?: string;
+  /**
+   * The saved settings or the shared Profile they use changed after this Chet started. It keeps
+   * its old Runtime and takes no new input until it is restarted.
+   */
+  restart_required?: boolean;
 };
 
 export type ChetSources = ReadonlyMap<string, ChetGroupSource>;
@@ -362,6 +386,8 @@ function chetStatus(response: ApiResponse<unknown>): ApiResponse<ChetStatus> {
       start_problem: startProblem(value.start_problem) ?? null,
       owner_busy: value.owner_busy === true,
       manually_stopped: value.manually_stopped,
+      ...(isString(value.runtime) && value.runtime ? { runtime: value.runtime } : {}),
+      restart_required: value.restart_required === true,
     },
   };
 }
@@ -376,6 +402,31 @@ export async function fetchChetStatus(signal?: AbortSignal): Promise<ApiResponse
  */
 export async function startChet(): Promise<ApiResponse<ChetStatus>> {
   return chetStatus(await apiJson<unknown>("/api/v1/chet/start", { method: "POST" }));
+}
+
+/** What applying settings or a restart did, as the host reports it. */
+export type ChetApplyOutcome = {
+  analyst: CodexVoiceAnalystInfo | null;
+  restarted: boolean;
+  started_new_session: boolean;
+  discarded_work: boolean;
+};
+
+/**
+ * Restarts the running Chet named by `generation` with its saved settings. A Chet that has
+ * changed since answers `chet_generation_changed`; one with work asks for `discardCurrentWork`.
+ */
+export async function restartChet(
+  generation: string,
+  discardCurrentWork = false,
+): Promise<ApiResponse<ChetApplyOutcome>> {
+  return apiJson<ChetApplyOutcome>("/api/v1/chet/restart", {
+    method: "POST",
+    body: JSON.stringify({
+      generation,
+      ...(discardCurrentWork ? { discard_current_work: true } : {}),
+    }),
+  });
 }
 
 /**
@@ -422,6 +473,7 @@ const REFUSED_BEFORE_REGISTRATION = new Set([
   "codex_voice_recovery_pending",
   "codex_voice_restarting",
   "chet_stopped",
+  "chet_restart_required",
 ]);
 
 export function chetSubmissionRefused(code: string): boolean {

@@ -111,6 +111,8 @@ export type CodexVoiceCallInfo = {
 
 export type CodexVoiceAnalystInfo = {
   generation: string;
+  /** The Runtime this session runs. The saved settings may name another until a restart. */
+  runtime?: string;
   tui_ready: boolean;
   structured?: boolean;
   queued_inputs?: number;

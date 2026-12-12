@@ -1,11 +1,12 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { TerminalIcon } from "../../components/Icons";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
-import { RUNTIME_INFO } from "../../types";
-import { ChetLifecycleKey, ChetLifecycleNote } from "../chet/ChetLifecycleKey";
-import { chetLifecycleNoteKey, chetPause, type ChetLifecycle } from "../chet/chetLifecycle";
+import { structuredVoiceRuntimeLabel } from "../voice/voiceRuntimeOptions";
+import { ChetLifecycleKey, ChetLifecycleNote, ChetStopWorkButton } from "../chet/ChetLifecycleKey";
+import { chetLifecycleNoteKey, type ChetLifecycle } from "../chet/chetLifecycle";
+import { chetWarningNeedsUser } from "../chet/chetWarnings";
 import type { ChetConversation } from "../chet/useChetConversation";
 import type { CodexVoiceAnalystInfo, CodexVoiceCallInfo } from "../../services/api/codexVoice";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
@@ -13,96 +14,98 @@ import { useAnalystSnapshotPolling } from "./useAnalystSnapshotPolling";
 import { VoiceAcpConsole } from "./VoiceAcpConsole";
 import { VoiceAnalystTerminal } from "./VoiceAnalystTerminal";
 
-/** One line for a collapsed Analyst: what it is, whether it is ready, and what needs the user. */
-export function CodexVoiceAnalystSummaryBar({
+type InterruptChange = ComponentProps<typeof VoiceAnalystTerminal>["onInterruptChange"];
+
+/** One disclosure stays beside the name while the panel widens to show Activity. */
+export function ChetActivityToggle({
   controller,
   analystPhase,
   notReady,
   attentionCount,
-  errorText,
   hasNewResult,
-  onExpand,
-  actions,
-  lifecycle = "running",
+  expanded,
+  onToggle,
+  lifecycle,
 }: {
   controller: CodexVoiceSessionController;
   analystPhase: string;
   notReady: boolean;
   attentionCount: number;
-  errorText: string;
   hasNewResult: boolean;
-  onExpand(): void;
-  /** Controls for the Analyst's current work, before the expand action. */
-  actions?: ReactNode;
-  /** A stop's line replaces readiness and phase: a stopped Chet is neither. */
-  lifecycle?: ChetLifecycle;
+  expanded: boolean;
+  onToggle(): void;
+  lifecycle: ChetLifecycle;
 }) {
   const { t } = useTranslation("modals");
-  const runtime = controller.readiness?.analyst_runtime;
-  const runtimeLabel = runtime ? RUNTIME_INFO[runtime]?.label || runtime : "";
-  const noteKey = chetLifecycleNoteKey(lifecycle);
-  const lifecycleNote = noteKey ? t(noteKey) : "";
+  const runtime = controller.analyst?.runtime;
+  const runtimeLabel = runtime ? structuredVoiceRuntimeLabel(runtime, "chet") : "";
+  const note = chetLifecycleNoteKey(lifecycle);
+  const phase = controller.analyst?.phase;
+  const shortPhase =
+    phase === "waiting" || phase === "ready" ? t("codexVoiceReadinessOk") : analystPhase;
+  const summary = note
+    ? t(note)
+    : notReady
+      ? t("codexVoiceAnalystNotReady")
+      : [runtimeLabel, shortPhase].filter(Boolean).join(" · ");
+  const label = t(expanded ? "codexVoiceHideAnalyst" : "codexVoiceShowAnalyst");
+  const attention = attentionCount
+    ? t("codexVoiceAnalystNeedsInput", { count: attentionCount })
+    : hasNewResult
+      ? t("codexVoiceAnalystNewResult")
+      : "";
   return (
     <div
-      data-codex-voice-analyst-bar
-      className="hidden min-h-[52px] flex-none flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--glass-border-subtle)] px-5 py-2 text-xs lg:flex"
+      className="flex min-w-0 flex-1 items-center gap-2 text-xs"
+      data-codex-voice-analyst-bar={!expanded || undefined}
     >
-      <TerminalIcon
-        size={15}
-        aria-hidden="true"
-        className="flex-none text-[var(--color-accent-primary)]"
-      />
-      <span className="font-semibold text-[var(--color-text-primary)]">{t("chet.activity")}</span>
-      {runtimeLabel ? (
-        <span className="text-[var(--color-text-muted)]">· {runtimeLabel}</span>
-      ) : null}
-      {lifecycleNote ? (
-        <ChetLifecycleNote lifecycle={lifecycle} className="min-w-0 truncate" title={lifecycleNote}>
-          · {lifecycleNote}
-        </ChetLifecycleNote>
-      ) : notReady ? (
-        <span className="text-amber-700 dark:text-amber-300" data-status-tone="warning">
-          · {t("codexVoiceAnalystNotReady")}
-        </span>
-      ) : analystPhase ? (
-        <span className="min-w-0 truncate text-[var(--color-text-muted)]">· {analystPhase}</span>
-      ) : null}
-      {attentionCount ? (
-        <span
-          className="rounded-full bg-amber-400/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-200"
-          data-pending-state
-        >
-          {t("codexVoiceAnalystNeedsInput", { count: attentionCount })}
-        </span>
-      ) : null}
-      {errorText ? (
-        <span
-          className="min-w-0 max-w-full truncate text-rose-600 dark:text-rose-300"
-          data-status-tone="error"
-          title={errorText}
-        >
-          {errorText}
-        </span>
-      ) : null}
-      {hasNewResult ? (
-        <span className="rounded-full bg-[var(--glass-tab-bg-active)] px-2 py-0.5 font-semibold text-[var(--color-accent-primary)]">
-          {t("codexVoiceAnalystNewResult")}
-        </span>
-      ) : null}
-      <span className="ml-auto flex flex-wrap items-center gap-1">
-        {actions}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onExpand}
-          aria-expanded={false}
-          aria-controls="codex-voice-analyst-pane"
-          data-lcd-key
-        >
-          {t("codexVoiceShowAnalyst")}
-        </Button>
-      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        data-lcd-key
+        className="relative shrink-0 @max-[240px]/chetTitle:!px-1.5"
+        title={expanded ? label : [label, attention, summary].filter(Boolean).join(" · ")}
+        aria-label={label}
+        aria-expanded={expanded}
+        aria-controls="codex-voice-analyst-pane"
+        onClick={onToggle}
+      >
+        <TerminalIcon size={16} className="@min-[240px]/chetTitle:hidden" aria-hidden="true" />
+        <span className="@max-[240px]/chetTitle:hidden">{label}</span>
+        {!expanded && attention ? (
+          <span
+            data-status-dot="attention"
+            className="absolute right-0 top-0 h-1.5 w-1.5 rounded-full bg-amber-500"
+            aria-hidden="true"
+          />
+        ) : null}
+      </Button>
+      {!expanded &&
+        (note ? (
+          <ChetLifecycleNote
+            lifecycle={lifecycle}
+            className="min-w-0 truncate @max-[180px]/chetTitle:sr-only"
+            title={summary}
+          >
+            {summary}
+          </ChetLifecycleNote>
+        ) : (
+          <span
+            className="min-w-0 truncate text-[var(--color-text-muted)] @max-[180px]/chetTitle:sr-only"
+            title={summary}
+          >
+            {attention && (
+              <span
+                data-pending-state
+                className="mr-2 font-semibold text-[var(--color-accent-primary)]"
+              >
+                {attention}
+              </span>
+            )}
+            {summary}
+          </span>
+        ))}
     </div>
   );
 }
@@ -112,6 +115,7 @@ export function CodexVoiceAnalystPane({
   analystPhase,
   visible,
   terminalVisible,
+  onInterruptChange,
   isDark,
   notReady = false,
   chet,
@@ -120,12 +124,13 @@ export function CodexVoiceAnalystPane({
   analystPhase: string;
   visible: boolean;
   terminalVisible: boolean;
+  onInterruptChange?: InterruptChange;
   isDark?: boolean;
   notReady?: boolean;
   /** Chet's start and stop; without it the pane offers neither. */
   chet?: Pick<
     ChetConversation,
-    "lifecycle" | "settledLifecycle" | "lifecycleAction" | "startChet" | "stopChet"
+    "lifecycle" | "settledLifecycle" | "lifecycleAction" | "startChet" | "stopChet" | "status"
   >;
 }) {
   const { t } = useTranslation("modals");
@@ -138,15 +143,15 @@ export function CodexVoiceAnalystPane({
   const idle =
     chet && !analyst && (lifecycle === "not_started" || lifecycle === "stopped") ? chet : null;
   const noteKey = idle ? "" : chetLifecycleNoteKey(lifecycle);
-  const runtime = controller.readiness?.analyst_runtime;
-  const runtimeLabel = runtime ? RUNTIME_INFO[runtime]?.label || runtime : "";
-  const cancelLabel = t(
-    analyst?.structured ? "actors:acpControls.cancel" : "codexVoiceCancelInvestigation",
-  );
+  const runtime = analyst?.runtime;
+  const runtimeLabel = runtime ? structuredVoiceRuntimeLabel(runtime, "chet") : "";
+  // Settings changed after this session started: it takes no new input until a restart, but
+  // its output stays readable and its current work can still be stopped.
+  const inputBlocked = chet?.status?.restart_required ? t("chet.restartRequired.composer") : "";
 
   return (
     <section
-      className={`${visible ? "flex" : "hidden"} min-h-0 min-w-0 flex-col lg:flex`}
+      className={`${visible ? "flex" : "hidden"} min-h-0 min-w-0 flex-col`}
       id="codex-voice-analyst-pane"
       aria-labelledby="codex-voice-analyst-heading"
     >
@@ -183,37 +188,9 @@ export function CodexVoiceAnalystPane({
           ) : null}
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
-          {/* Words only: an icon would make it look like stopping Chet beside it. */}
           {controller.analystWorking ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="max-sm:min-h-11"
-              data-lcd-key
-              onClick={() => void controller.cancelInvestigation()}
-            >
-              {cancelLabel}
-            </Button>
-          ) : analyst && !idle && !chetPause(lifecycle) ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="max-sm:min-h-11"
-              data-lcd-key
-              disabled={controller.isEngaged}
-              onClick={() => {
-                if (window.confirm(t("codexVoiceNewAnalystConfirm"))) {
-                  void controller.startNewAnalyst();
-                }
-              }}
-            >
-              {t("codexVoiceNewAnalyst")}
-            </Button>
+            <ChetStopWorkButton controller={controller} className="max-sm:min-h-11" />
           ) : null}
-          {/* Launch is the pane's while it shows Chet not running; held states keep it here. */}
-          {chet ? <ChetLifecycleKey chet={chet} offerStart={!idle} offerStop /> : null}
         </div>
       </PaneHeader>
 
@@ -223,7 +200,10 @@ export function CodexVoiceAnalystPane({
           className="flex-none border-b border-[var(--glass-border-subtle)] px-5 py-2.5"
           role="status"
         >
-          <SettingsNotice tone="warning" className="break-words">
+          <SettingsNotice
+            tone={chetWarningNeedsUser(analyst?.warning) ? "warning" : "info"}
+            className="break-words"
+          >
             {controller.analystWarning}
           </SettingsNotice>
         </div>
@@ -250,9 +230,11 @@ export function CodexVoiceAnalystPane({
             key={analyst.generation}
             analyst={analyst}
             isVisible={terminalVisible}
+            onInterruptChange={onInterruptChange}
             runtime={runtime}
             call={controller.owned ? controller.call : null}
             onAnalystSnapshot={controller.updateAnalystSnapshot}
+            readOnly={Boolean(inputBlocked)}
           />
         ) : analyst?.structured ? (
           <VoiceAcpConsole
@@ -263,9 +245,17 @@ export function CodexVoiceAnalystPane({
             isDark={isDark}
             onAnalystSnapshot={controller.updateAnalystSnapshot}
             showReadStatus={controller.owned}
+            inputBlocked={inputBlocked}
           />
         ) : analyst?.tui_ready ? (
-          <VoiceAnalystTerminal analyst={analyst} isVisible={terminalVisible} runtime={runtime} />
+          <VoiceAnalystTerminal
+            key={analyst.generation}
+            analyst={analyst}
+            isVisible={terminalVisible}
+            onInterruptChange={onInterruptChange}
+            runtime={runtime}
+            readOnly={Boolean(inputBlocked)}
+          />
         ) : (
           <PaneEmptyState
             icon={<TerminalIcon size={22} />}
@@ -289,19 +279,31 @@ function StructuredAnalystTerminal({
   runtime,
   call,
   onAnalystSnapshot,
+  onInterruptChange,
+  readOnly,
 }: {
   analyst: CodexVoiceAnalystInfo;
   isVisible: boolean;
   runtime?: string;
   call: CodexVoiceCallInfo | null;
   onAnalystSnapshot: (analyst: CodexVoiceAnalystInfo) => void;
+  onInterruptChange?: InterruptChange;
+  readOnly: boolean;
 }) {
   useAnalystSnapshotPolling({
     generation: analyst.generation,
     active: isVisible || call?.analyst_generation === analyst.generation,
     onSnapshot: onAnalystSnapshot,
   });
-  return <VoiceAnalystTerminal analyst={analyst} isVisible={isVisible} runtime={runtime} />;
+  return (
+    <VoiceAnalystTerminal
+      analyst={analyst}
+      isVisible={isVisible}
+      onInterruptChange={onInterruptChange}
+      runtime={runtime}
+      readOnly={readOnly}
+    />
+  );
 }
 
 function PaneHeader({ className = "flex", children }: { className?: string; children: ReactNode }) {

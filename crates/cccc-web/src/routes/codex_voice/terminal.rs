@@ -212,6 +212,14 @@ async fn handle_input(
     };
     match opcode {
         b'0' if attachment_writable && !payload.is_empty() => {
+            if payload != b"\x03" && session.restart_required() {
+                return send_input_error(
+                    socket,
+                    "chet_restart_required",
+                    "Restart Chet to apply its updated Runtime Profile.",
+                )
+                .await;
+            }
             if !session.analyst().terminal_input_allowed().await {
                 *writable = false;
                 let payload = json!({"terminal_writable":false});

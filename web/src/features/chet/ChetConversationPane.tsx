@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
@@ -8,50 +8,21 @@ import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSes
 import { useVoiceViewedChetResults } from "../codexVoice/useVoiceViewedMessages";
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import { ChetComposer } from "./ChetComposer";
-import { ChetLifecycleKey, ChetLifecycleNote } from "./ChetLifecycleKey";
+import { ChetLifecycleNote, ChetStopWorkButton } from "./ChetLifecycleKey";
 import { chetLifecycleNoteKey, chetPause } from "./chetLifecycle";
 import { ChetTimeline } from "./ChetTimelineView";
 import { savedTurnsNotYetLoaded } from "./chetTimeline";
-import type { ChetConversation } from "./useChetConversation";
+import type { ChetConversation, ChetLifecycleFailure } from "./useChetConversation";
+import { chetHermesFailureText, chetHermesProblemText } from "./chetHermesProblemText";
 
-/**
- * Stops the shared Analyst's current work and its queue, whichever request started it. Words
- * only: an icon would make it look like stopping Chet itself.
- */
-export function ChetStopWorkButton({
-  controller,
-  className,
-}: {
-  controller: CodexVoiceSessionController;
-  className?: string;
-}) {
-  const { t } = useTranslation("actors");
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      data-lcd-key
-      className={className}
-      onClick={() => void controller.cancelInvestigation()}
-    >
-      {t("acpControls.cancel")}
-    </Button>
-  );
-}
-
-/**
- * Chet's conversation: one timeline above the composer. While the Analyst works, phones get
- * a stop line here; desktops find the same control on the Analyst bar.
- */
+/** Keep cancellation by the work, even when the Activity pane is out of sight. */
 export function ChetConversationPane({
   controller,
   chet,
   isDark,
   visible,
-  analystExpanded,
-  onToggleAnalyst,
-  analystBar,
+  desktopActivity,
+  activityError,
   onReviewRecovery,
   onOpenGroupMessage,
   onBringToTerminal,
@@ -60,9 +31,9 @@ export function ChetConversationPane({
   chet: ChetConversation;
   isDark: boolean;
   visible: boolean;
-  analystExpanded: boolean;
-  onToggleAnalyst(): void;
-  analystBar?: ReactNode;
+  /** Narrow screens switch tabs instead. */
+  desktopActivity?: "open" | "closed";
+  activityError?: string;
   onReviewRecovery(owners: ProcessRecoveryOwner[]): void;
   /** Opens a message in its Group; without it, Group messages offer no way there. */
   onOpenGroupMessage?: (groupId: string, eventId: string) => void;
@@ -81,8 +52,13 @@ export function ChetConversationPane({
     switch (problem.code) {
       case "claude_workspace_untrusted":
         return t("chet.startUntrusted", { workspace: problem.workspace });
+      case "hermes_mcp_entry_conflict":
+      case "hermes_profile_unavailable":
+      case "hermes_cli_missing":
       case "hermes_setup_required":
-        return t("chet.startHermesSetup");
+      case "hermes_gateway_unavailable":
+      case "hermes_start_failed":
+        return chetHermesProblemText(t, problem.code);
       case "runtime_retired":
         return t(`common:daemonErrors.${problem.code}`);
       case "start_timeout":
@@ -93,35 +69,20 @@ export function ChetConversationPane({
   };
   const notices = [
     startNotice(chet.status?.start_problem),
+    activityError,
     chet.status?.history_write_failed ? t("chet.writeFailed") : "",
     chet.historyError ? t("chet.historyUnavailable", { error: chet.historyError }) : "",
     chet.statusError ? statusFailureText(t, chet.statusError) : "",
     chet.lifecycleError ? lifecycleFailureText(t, chet.lifecycleError) : "",
   ].filter(Boolean);
-  // Phones keep Chet's stop on this pane's bottom line; desktops show it on the Activity bar.
   const lifecycleNote = chetLifecycleNoteKey(chet.lifecycle);
   return (
     <section
       ref={paneRef}
-      className={`${visible ? "flex" : "hidden"} min-h-0 min-w-0 flex-col lg:flex`}
+      className={`${visible ? "flex" : "hidden"} min-h-0 min-w-0 flex-col`}
       id="codex-voice-conversation-pane"
       aria-label={t("chet.conversation")}
     >
-      {analystExpanded ? (
-        <div className="hidden min-h-14 flex-none items-center justify-end gap-3 border-b border-[var(--glass-border-subtle)] px-4 py-2 sm:px-5 lg:flex">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onToggleAnalyst}
-            aria-expanded
-            aria-controls="codex-voice-analyst-pane"
-            data-lcd-key
-          >
-            {t("codexVoiceHideAnalyst")}
-          </Button>
-        </div>
-      ) : null}
       {/* Above the scrolling timeline, so a reader at its end still sees them. */}
       {notices.length ? (
         <div
@@ -131,7 +92,9 @@ export function ChetConversationPane({
           <SettingsNotice tone="warning">
             <div className="space-y-1 break-words">
               {notices.map((notice) => (
-                <p key={notice}>{notice}</p>
+                <p key={notice} className="whitespace-pre-line">
+                  {notice}
+                </p>
               ))}
             </div>
           </SettingsNotice>
@@ -169,18 +132,19 @@ export function ChetConversationPane({
       />
       {/* A stop that has not finished comes first: the old work may still run. */}
       {chetPause(chet.lifecycle) ? (
+        !desktopActivity && (
+          <div
+            className="flex flex-none flex-wrap items-center gap-2 border-t border-[var(--glass-border-subtle)] px-4 py-1.5"
+            data-chet-lifecycle={chet.lifecycle}
+          >
+            <ChetLifecycleNote lifecycle={chet.lifecycle} className="min-w-0 flex-1">
+              {t(lifecycleNote)}
+            </ChetLifecycleNote>
+          </div>
+        )
+      ) : controller.analystWorking && desktopActivity !== "open" ? (
         <div
-          className="flex flex-none flex-wrap items-center gap-2 border-t border-[var(--glass-border-subtle)] px-4 py-1.5 lg:hidden"
-          data-chet-lifecycle={chet.lifecycle}
-        >
-          <ChetLifecycleNote lifecycle={chet.lifecycle} className="min-w-0 flex-1">
-            {t(lifecycleNote)}
-          </ChetLifecycleNote>
-          <ChetLifecycleKey chet={chet} className="ml-auto !min-h-8" />
-        </div>
-      ) : controller.analystWorking ? (
-        <div
-          className="flex flex-none flex-wrap items-center gap-2 border-t border-[var(--glass-border-subtle)] px-4 py-1.5 text-xs text-[var(--color-text-muted)] lg:hidden"
+          className="flex flex-none flex-wrap items-center gap-2 border-t border-[var(--glass-border-subtle)] px-4 py-1.5 text-xs text-[var(--color-text-muted)]"
           data-chet-working
         >
           <span
@@ -193,7 +157,6 @@ export function ChetConversationPane({
           <ChetStopWorkButton controller={controller} className="ml-auto !min-h-8" />
         </div>
       ) : null}
-      {analystBar}
       <ChetComposer
         draft={chet.draft}
         storageAvailable={chet.storageAvailable}
@@ -203,7 +166,13 @@ export function ChetConversationPane({
         onSend={chet.send}
         onDismissProblem={chet.clearComposerProblem}
         onReviewRecovery={onReviewRecovery}
-        sendBlocked={chetPause(chet.lifecycle) ? t(lifecycleNote) : ""}
+        sendBlocked={
+          chetPause(chet.lifecycle)
+            ? t(lifecycleNote)
+            : chet.status?.restart_required
+              ? t("chet.restartRequired.composer")
+              : ""
+        }
       />
     </section>
   );
@@ -217,15 +186,22 @@ function statusFailureText(t: Translate, failure: { code: string; message: strin
     : t("chet.statusUnavailable", { error: failure.message || failure.code });
 }
 
-/** A start or stop the next status will not explain; host details stay as the host wrote them. */
-function lifecycleFailureText(
-  t: Translate,
-  failure: { action: "start" | "stop"; code: string; message: string },
-): string {
+/** A lifecycle change the next status will not explain; host details stay as the host wrote them. */
+function lifecycleFailureText(t: Translate, failure: ChetLifecycleFailure): string {
   if (failure.code === "chet_settings_unavailable") return t("chet.lifecycle.settingsUnavailable");
   if (failure.code === "codex_voice_recovery_pending") return t("chet.errors.recoveryPending");
   if (failure.code === "chet_start_failed") return t("chet.startFailed");
   if (failure.code === "chet_stop_failed") return t("chet.lifecycle.stopUnconfirmed");
+  if (failure.action === "restart") {
+    const hermes = chetHermesFailureText(t, failure.code, failure.details);
+    if (hermes) return hermes;
+    if (failure.code === "chet_generation_changed") return t("chet.restartGenerationChanged");
+    if (failure.code === "codex_voice_call_active") return t("chet.callHoldsChet");
+    if (failure.code === "codex_voice_settings_busy") {
+      return t("codexVoiceAnalystSettingsWorkActive");
+    }
+    return t("chet.restartFailed", { error: failure.message || failure.code });
+  }
   return t(
     failure.action === "start" ? "chet.lifecycle.startFailed" : "chet.lifecycle.stopFailed",
     { error: failure.message || failure.code },

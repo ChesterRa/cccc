@@ -6,7 +6,7 @@ import type { CodexVoiceAnalystInfo } from "../../services/api/codexVoice";
 import type { CodexVoiceSessionController } from "../../features/codexVoice/useCodexVoiceSessionController";
 import { controlCodexVoiceAnalyst, fetchActiveCodexVoiceCall } from "../../services/api/codexVoice";
 import { CodexVoiceAnalystModal } from "./CodexVoiceAnalystModal";
-import { chetConversationStub } from "../../features/chet/chetTestSupport";
+import { chetConversationStub, chetPanelSettingsProps } from "../../features/chet/chetTestSupport";
 
 const backend = vi.hoisted(() => ({ analyst: null as CodexVoiceAnalystInfo | null }));
 vi.mock("../../services/api/chet", async (original) => ({
@@ -39,6 +39,7 @@ function fixtureController(): CodexVoiceSessionController {
     call: null,
     analyst: {
       generation: "fixture-acp",
+      runtime: "antigravity",
       structured: true,
       tui_ready: false,
       phase: "working",
@@ -143,6 +144,7 @@ describe("Voice ACP console in the complete modal", () => {
     await act(async () =>
       root.render(
         <CodexVoiceAnalystModal
+          {...chetPanelSettingsProps()}
           isOpen={isOpen}
           isDark={false}
           isSmallScreen={!desktop}
@@ -170,8 +172,8 @@ describe("Voice ACP console in the complete modal", () => {
     const bar = host.querySelector("[data-codex-voice-analyst-bar]");
     expect(bar?.textContent).toContain("codexVoiceAnalystNeedsInput");
     expect(bar?.textContent).toContain("Antigravity");
-    expect(host.querySelector("#codex-voice-analyst-pane")?.parentElement?.className).toBe(
-      "hidden",
+    expect(host.querySelector("#codex-voice-analyst-pane")?.classList.contains("hidden")).toBe(
+      true,
     );
     expect(fetchActiveCodexVoiceCall).toHaveBeenCalledTimes(1);
     // The call's own state is announced by the voice entry, not by Chet's console.

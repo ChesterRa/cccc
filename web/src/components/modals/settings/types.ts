@@ -24,7 +24,6 @@ export type GlobalTabId =
   | "webAccess"
   | "sessionAccess"
   | "webModels"
-  | "chet"
   | "voice"
   | "update"
   | "developer";

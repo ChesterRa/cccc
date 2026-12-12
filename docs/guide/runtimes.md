@@ -591,7 +591,7 @@ Install the current official CLI and log in with its native command (for example
 
 If Copilot, Kimi Code, Kiro or Droid refuses to open a session because it is not signed in, that agent pauses instead of failing the Group start: the other agents start, and messages for it wait. Its status names the fix on the CCCC host: `copilot login`, `kimi login` or `kiro-cli login` (Kiro also accepts `KIRO_API_KEY` in its environment), or a valid `FACTORY_API_KEY` in Droid's environment. Start the agent again after signing in. When you start or restart one of these agents yourself and it fails this way, the error shows the sign-in command with a copy button; for Droid it shows the step as text. Chet shows the step in its start error. A Voice Secretary task fails before any prompt is sent, and its diagnostic gives the step. These refusals were checked with no credentials and no network on Linux x86-64 with Copilot 1.0.121, Kimi Code 2.9.0, Kiro 3.8.2 and Droid 1.28.0; completing a sign-in was not part of the check. In the same kind of check, Devin 3000.16.16 and Auggie 1.2.3 still opened a session, so that start produced no sign-in refusal to pause on; what their first task does then was not checked.
 
-The same ACP adapters are available in **Chet** and **Voice Secretary** settings. Only ACP Profiles for these Runtimes are eligible; a native TUI Profile is not a Chet adapter. Realtime Voice credentials remain independent. Chet input is serialized and its queue, progress, pending decisions and cancel action remain visible.
+The same ACP adapters are available in **Chet** and **Voice Secretary** settings. For Runtimes with an ACP mode, select an ACP Profile. Grok Build and Hermes Agent also accept Profiles saved in the other mode. Realtime Voice credentials remain independent. Chet input is serialized and its queue, progress, pending decisions and cancel action remain visible.
 
 Never-attempted empty agent / Chet sessions may be recreated on restart; the adapter does not assume a returned session ID is already durable. Before the first prompt is sent, CCCC persists that it has been attempted. A failed resume of an attempted or uncertain session reports an error; it never silently creates another session or resends an uncertain task. Use **New session** / Chet reset explicitly after reviewing the failure.
 
@@ -639,7 +639,23 @@ dashboard. Agents use Hermes's ACP tool set (`platform_toolsets.acp`).
 
 On the first start after upgrading from CCCC 0.4.58, a default-mode Hermes agent starts a new conversation. An agent already using explicit ACP mode also starts a new conversation once because its launch configuration changed. Later starts can resume that conversation.
 
-Each agent gets its own CCCC MCP server inside its session, so its CCCC identity is its own. Hermes gives every enabled `mcp_servers` entry of a profile to every session in that profile, so do not add a `cccc` server to the profile. Before an agent starts, CCCC removes the entry earlier CCCC versions saved in the profile's config file. It refuses to start while Hermes reads any other `cccc` entry for the profile, enabled or not, and says where to remove it; for an entry in the config file, that is `hermes --profile NAME config unset mcp_servers.cccc`. `cccc runtime hermes prepare` does the same removal on demand, and `cccc runtime hermes status` reports what the profile holds. Your other MCP servers stay available to the agent; this is not strict MCP or filesystem isolation.
+Hermes shares enabled MCP servers across a profile. CCCC supplies a
+session-specific `cccc` server so each agent has its own identity. Before
+launch, CCCC removes an old profile entry only if it recognizes the one
+previous CCCC versions wrote. It refuses to start with any other `cccc`
+entry, even a disabled one. Run `cccc runtime hermes status` to check the
+profile selected by your shell. Other MCP servers can still be available
+to agents using that profile.
+
+When you switch Chet to Hermes, CCCC checks for this conflict before
+stopping the running session. To keep the existing entry, choose a Hermes
+profile without it. For example, if you don't have one, run
+`hermes profile create cccc-chet --no-alias` on the host. This can reuse
+login information and model settings. Avoid cloning the conflicting
+profile. In Chet's editor, select **Custom**, choose **Hermes Agent** as
+the runtime and set the custom command to `hermes --profile cccc-chet --tui`.
+This leaves the usual Hermes profile selected for your shell. Without
+`--yolo`, Hermes can ask for confirmation in the terminal.
 
 Before restoring attempted work, CCCC verifies the session ID and workspace
 through `session/list`. It reports a startup error if Hermes cannot verify or
@@ -648,8 +664,8 @@ terminal. After a Gateway disconnect CCCC tries to reattach to the same session.
 If Hermes cannot confirm a submitted turn's outcome, CCCC leaves it unconfirmed
 and does not replay its input. Stopping an agent requests cancellation of any
 turn CCCC submitted and records whether Hermes confirms settlement. If the
-agent has a terminal, Stop also sends Ctrl+C to it. Chet's **Quit**,
-**New session** and a settings change that restarts Chet do the same for
+agent has a terminal, Stop also sends Ctrl+C to it. Chet's **Stop Chet**,
+**New session**, **Relaunch** and a settings change that restarts Chet do the same for
 Chet's terminal. CCCC leaves the Gateway running for the other clients of the
 same profile.
 

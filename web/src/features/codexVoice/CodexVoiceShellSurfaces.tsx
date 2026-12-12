@@ -26,6 +26,8 @@ export function CodexVoiceOverlays({
         isSmallScreen={isSmallScreen}
         controller={voice.controller}
         chet={voice.chet}
+        settingsForm={voice.analystSettings}
+        onSettingsActiveChange={voice.setAnalystSettingsActive}
         onClose={voice.closeDetails}
         onOpenSource={voice.openSourceMessage}
         onOpenGroupTerminal={onOpenGroupTerminal}

@@ -174,8 +174,6 @@ it("renders saved requests and answers in the conversation pane", () => {
         chet={chet}
         isDark={false}
         visible
-        analystExpanded={false}
-        onToggleAnalyst={vi.fn()}
         onReviewRecovery={vi.fn()}
       />,
     ),
@@ -230,8 +228,6 @@ it("says which folder Claude must trust before Chet can start", () => {
         chet={chet}
         isDark={false}
         visible
-        analystExpanded={false}
-        onToggleAnalyst={vi.fn()}
         onReviewRecovery={vi.fn()}
       />,
     ),
@@ -240,7 +236,9 @@ it("says which folder Claude must trust before Chet can start", () => {
 });
 
 it.each([
-  ["hermes_setup_required", "chet.startHermesSetup"],
+  ["hermes_setup_required", "modals:chet.hermes.hermes_setup_required"],
+  ["hermes_mcp_entry_conflict", "modals:chet.hermes.hermes_mcp_entry_conflict"],
+  ["hermes_gateway_unavailable", "modals:chet.hermes.hermes_gateway_unavailable"],
   ["start_timeout", "chet.startTimeout"],
   ["start_failed", "chet.startFailed"],
 ] as const)("explains recognized start problem %s in the conversation pane", (code, key) => {
@@ -289,8 +287,6 @@ it.each([
         chet={chet}
         isDark={false}
         visible
-        analystExpanded={false}
-        onToggleAnalyst={vi.fn()}
         onReviewRecovery={vi.fn()}
       />,
     ),

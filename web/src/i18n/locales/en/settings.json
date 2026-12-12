@@ -51,7 +51,6 @@
     "webAccess": "Web Access",
     "webModels": "Web Models",
     "update": "Update",
-    "chet": "Chet",
     "voice": "Voice",
     "sessionAccess": "Session access"
   },
@@ -248,6 +247,8 @@
     "deleteInUseEntryActor": "Agent: {{actor}}",
     "deleteInUseMore": "... (+{{count}} more)",
     "deleteInUseForce": "Delete anyway and convert linked agents to custom?",
+    "deleteInUseByChet": "Chet uses this Profile. Select Chet's name or the pencil in its title bar and switch to another Profile before deleting this one.",
+    "chetUsage": "Entire instance · Chet",
     "viewUsage": "Usage",
     "usageDialogTitle": "Linked agents for \"{{name}}\"",
     "usageEmpty": "No linked agents.",
@@ -2041,9 +2042,6 @@
     },
     "deliveryHint": "A successful Webhook notification waits for the Bot to claim the task."
   },
-  "chetSettings": {
-    "description": "Your global assistant across Groups. Realtime calls can talk to Chet or to any listed member; their settings are under Voice."
-  },
   "voiceSettings": {
     "claudeTrustHint": "Before using Claude, trust $CCCC_HOME/voice-secretary/jobs once with the configured CLAUDE_CONFIG_DIR. New tasks then share that parent trust; no model prompt is needed for setup.",
     "nativePermissionHint": "One persistent conversation handles tasks across Groups. CCCC fixes each result’s destination. Native file and network access follows the Runtime’s permissions.",
@@ -2069,7 +2067,7 @@
     "asr": "Recognition services",
     "sharedAsrHint": "Recognition is part of Voice Secretary; provider credentials and local models are shared.",
     "realtime": "Realtime calls",
-    "realtimeHint": "Realtime calls can talk to Chet or to the running members of your Groups. Call preferences and announcements apply to every call and save automatically. Chet's own settings are under Chet.",
+    "realtimeHint": "Realtime calls can talk to Chet or to the running members of your Groups. Call preferences and announcements apply to every call and save automatically. Select Chet's name or the pencil in its title bar to edit its settings.",
     "discardChanges": "Discard unsaved voice settings?",
     "waitForSave": "Wait for the current save or check to finish.",
     "groupHint": "This Group owns its documents, transcripts and work rules. A single global Voice Secretary handles its tasks; runtime and model settings are shared.",

@@ -134,17 +134,24 @@ impl CodexVoiceSessions {
             .filter(|analyst| analyst.analyst.generation() == analyst_generation)
             .cloned()
             .ok_or_else(|| anyhow!("Voice Analyst is no longer active"))?;
+        let settings = cccc_core::codex_voice_settings::load(home)?;
+        let runtime = cccc_core::codex_voice_settings::configured_runtime(home, &settings)?;
+        runtime.require_active()?;
+        previous.require_current_profile()?;
+        if runtime == cccc_contracts::ActorRuntime::Hermes {
+            analyst_settings::preflight(home, &previous.launch_runtime, true).await?;
+            previous.require_current_profile()?;
+        }
         if previous.analyst.is_busy().await {
             bail!(
                 "Wait for or cancel the current Voice Analyst investigation before starting a new Analyst session"
             );
         }
-        let settings = cccc_core::codex_voice_settings::load(home)?;
-        cccc_core::codex_voice_settings::configured_runtime(home, &settings)?.require_active()?;
         // Reserve the owner before releasing the state lock. Once admitted,
         // finish the reset even if the HTTP caller disconnects; its outcome
         // may then be unknown to that caller, but it must not spawn twice.
         self.reserve_cleanup(false)?;
+        self.chet_admission_epoch.fetch_add(1, Ordering::AcqRel);
         let sessions = Arc::clone(self);
         let home = home.clone();
         drop(state);
@@ -175,6 +182,7 @@ impl CodexVoiceSessions {
                 .await
                 .map_err(|error| {
                     if start_error::authentication_refused(&error).is_some()
+                        || error.is::<cccc_daemon::experimental_codex_voice::HermesLaunchFailure>()
                         || start_error::retired_runtime(&error).is_some()
                     {
                         // Both the old owner and the rejected startup are gone.
@@ -189,7 +197,7 @@ impl CodexVoiceSessions {
                 })?);
             // Retain the new owner before any further fallible operation, so a
             // failed persistence step can be cleaned on the next user retry.
-            state.analyst = Some(Arc::clone(&replacement));
+            sessions.set_chet_owner(&mut state, Some(Arc::clone(&replacement)));
             persistence::persist_analyst(&home, &replacement, false).map_err(|_| {
                 cccc_runtime::diagnostic(format_args!(
                     "[cccc] Voice reset could not persist its replacement; recovery is pending"
@@ -264,7 +272,7 @@ impl CodexVoiceSessions {
                     .as_ref()
                     .is_some_and(|current| Arc::ptr_eq(current, &analyst))
                 {
-                    state.analyst = None;
+                    self.set_chet_owner(&mut state, None);
                 }
             }
             if first_error.is_none() {
@@ -287,6 +295,7 @@ impl Default for CodexVoiceSessions {
     fn default() -> Self {
         Self {
             state: Arc::new(Mutex::new(ManagedState::default())),
+            registration_owner: Arc::new(StdMutex::new(Weak::new())),
             restart_phase: Arc::new(AtomicU8::new(restart::OPEN)),
             cleanup_gate: Arc::new(Mutex::new(())),
             chet_preparing: Arc::new(StdMutex::new(std::collections::HashSet::new())),
