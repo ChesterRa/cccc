@@ -6286,6 +6286,14 @@ Recovery status describes the native source independently of Actor access and Gr
 
 `checked` means qualification completed; it does not itself mean the channel is connected. Inconclusive qualification returns `unavailable`, retains previous readiness evidence, and still returns a freshly read recovery projection for the captured member. Claude and unavailable lifecycle records return `not_checked` without qualification. After qualification, the operation MUST recheck the Actor's source, generation and runtime before projecting its details; replacement fails with `local_session_changed`. Unreadable recovery metadata remains an error. The Web port MUST reconfirm administrator access after awaiting recovery/refresh and discard mismatched or stale results.
 
+For a local Codex member, a completed refresh adds top-level
+`receive_state: "thread_not_loaded"` only when the same check exhausted the
+shared server's loaded-thread list without finding that thread. The exact
+authorized registration must still be live and disconnected. A rejected
+queue lookup, an inconclusive check, a changed registration, and a passive
+recovery read MUST NOT report this reason. It describes the shared server's
+thread list, not the state of a terminal window or its startup options.
+
 Web recovery uses one explicit **Refresh status** action. Only a confirmed local Codex source qualifies for this POST. Other sources, including paired Codex, use the passive recovery GET. A POST for a paired source also returns `refresh_status: "not_checked"` without qualification. Initial/visibility and relevant Actor/Group changes perform passive GETs, not periodic polling. Expanding details does not make another request. Online details default to collapsed. Inconclusive qualification displays its result and the validated snapshot without a second GET or automatic qualification retry. Lost access, changed binding and failed reads clear private details. A stale offline pane is not proof that an End/disable has not occurred.
 
 Restored readiness lets the independent delivery owner continue previously

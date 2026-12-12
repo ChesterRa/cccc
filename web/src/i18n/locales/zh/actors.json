@@ -500,6 +500,7 @@
         "deviceDisconnected": "在配对设备上重新打开原对话并连接 CCCC。如果它作为新会话出现，请编辑此成员，选中该会话，再点「切换运行方式」。",
         "device_access_ended": "如果设备已解除配对，请重新配对。设备上的对话连上 CCCC 后，编辑此成员，选中该设备上的会话，再点「切换运行方式」。",
         "disconnectedCodex": "如果会话还开在连接共享 app-server 的 Codex 中，请先刷新状态；仍收不到时，在该会话发一条消息尝试重连（会启动一次模型回合）。如果已关闭，核对历史后用下方命令恢复；必要时开启 daemon_auto_start。",
+        "threadNotLoadedCodex": "Codex 的共享后台没有加载这个会话，CCCC 暂时无法送达消息。如果原窗口还开着，等当前工作结束后先退出。在原目录用下方命令恢复同一会话，先别加 -c 参数。发一条消息完成登记（会调用模型），再刷新状态。",
         "hostExitedCodex": "CCCC 连接的 Codex 进程已不在。如果原会话仍打开，在该会话发送一条消息以尝试重连（会启动一次模型回合）；如果已关闭，请先核对历史，再用下方命令恢复。",
         "sessionEndedCodex": "Codex 报告会话已结束。如果原会话仍打开，在该会话发送一条消息以尝试重连（会启动一次模型回合）；如果已关闭，请先核对历史，再用下方命令恢复。",
         "host_exited": "原进程已退出，可使用下方命令恢复会话。",
@@ -527,6 +528,10 @@
       "refresh": "刷新状态",
       "sourceLabel": "来源",
       "refreshHint": "检查接收通道；恢复可用后，已授权的待办可能继续执行。",
+      "codexFaq": {
+        "title": "为什么 Codex 能聊天，却收不到 CCCC 消息？",
+        "body": "CCCC 通过 Codex 的共享后台（app-server）送信。窗口单独运行时，你仍能聊天，但共享后台找不到这个会话，CCCC 就无法投递。\n\n已知的一种情况：Linux 上的 Codex CLI 0.177.3，启动或恢复时如果命令行带了 -c model_context_window=…，即使开启了 daemon_auto_start，窗口也可能单独运行。需要这个设置的话，把 model_context_window 写进 Codex 的 config.toml 顶层（第一个 [分区] 之前），启动命令里不要再带这一项。\n\n如果是这种情况，按上面的提示恢复同一会话即可，不用重启整个共享后台。"
+      },
       "piReconnect": "恢复原 Pi 会话后，请重载其 CCCC 集成。原会话无法继续时，管理员可选择“切换运行方式”。",
       "opencodeReconnect": "在原来的本地后端和 CCCC 插件配置下恢复 OpenCode 会话。原会话无法继续时，管理员可选择“切换运行方式”。"
     }

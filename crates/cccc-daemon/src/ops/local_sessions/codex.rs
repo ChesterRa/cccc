@@ -1,5 +1,6 @@
 use super::transport::Outcome;
 use cccc_core::{HomeLayout, local_sessions};
+use cccc_runtime::NativeCodexReadiness;
 use std::io;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,7 +29,7 @@ pub(super) fn runtime() -> io::Result<&'static Runtime> {
 pub(super) fn refresh(
     home: &HomeLayout,
     session: &local_sessions::NativeSession,
-) -> io::Result<()> {
+) -> io::Result<Option<NativeCodexReadiness>> {
     runtime()?.block_on(async {
         let _permit = QUALIFICATION
             .acquire()
@@ -42,19 +43,20 @@ async fn recheck(
     home: HomeLayout,
     session: local_sessions::NativeSession,
     restore: bool,
-) -> io::Result<()> {
-    let ready = match (&session.codex_program, &session.codex_home) {
-        (Some(program), Some(codex_home)) => {
-            cccc_runtime::native_codex_can_receive(
+) -> io::Result<Option<NativeCodexReadiness>> {
+    let check = match (&session.codex_program, &session.codex_home) {
+        (Some(program), Some(codex_home)) => Some(
+            cccc_runtime::native_codex_readiness(
                 program,
                 codex_home,
                 std::path::Path::new(&session.cwd),
                 &session.native_session_id,
             )
-            .await?
-        }
-        _ => false,
+            .await?,
+        ),
+        _ => None,
     };
+    let ready = check == Some(NativeCodexReadiness::Ready);
     if !ready || restore {
         tokio::task::spawn_blocking(move || {
             local_sessions::set_codex_receive_ready(&home, &session, ready)
@@ -62,7 +64,7 @@ async fn recheck(
         .await
         .map_err(|_| io::Error::other("Native readiness update unavailable"))??;
     }
-    Ok(())
+    Ok(check)
 }
 
 fn ready_session(

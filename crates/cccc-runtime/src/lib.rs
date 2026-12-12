@@ -17,7 +17,7 @@ mod native_codex;
 pub mod process_children;
 pub mod process_recovery;
 pub use native_codex::{
-    NativeCodexSessionInfo, NativeCodexSteerOutcome, native_codex_can_receive,
+    NativeCodexReadiness, NativeCodexSessionInfo, NativeCodexSteerOutcome, native_codex_readiness,
     native_codex_receive_state, native_codex_session_info, native_codex_try_steer,
 };
 #[cfg(all(test, windows))]

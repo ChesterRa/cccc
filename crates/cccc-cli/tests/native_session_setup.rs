@@ -1933,6 +1933,72 @@ fn ordinary_codex_setup_allows_unrelated_empty_names_without_overwriting_native_
 }
 
 #[tokio::test]
+async fn refreshing_a_codex_member_reports_only_confirmed_missing_threads() {
+    let fixture = CodexSetupFixture::new("overwrite");
+    let home = fixture.home("receive-check");
+    fixture.hook(
+        &home,
+        "codex",
+        std::process::id(),
+        "native-fixture",
+        "SessionStart",
+    );
+    let _daemon = fixture.daemon(&home);
+    let created = fixture
+        .request(
+            &home,
+            "local_session_conversation",
+            json!({"source_ids":["codex:native-fixture"]}),
+        )
+        .await;
+    let args = json!({
+        "by":"user", "group_id":created["group_id"], "actor_id":created["group"]["actors"][0]["id"]
+    });
+    for (loaded, queue, status, state) in [
+        ("missing", "ready", "checked", "disconnected"),
+        ("paged", "ready", "checked", "connected"),
+        ("ready", "unavailable", "unavailable", "connected"),
+        ("ready", "unsupported", "checked", "disconnected"),
+        ("unavailable", "ready", "unavailable", "disconnected"),
+    ] {
+        cccc_core::fs::write_json(
+            &fixture.provider.join("capability.json"),
+            &json!({"loaded":loaded,"queue":queue}),
+        )
+        .expect("set native qualification");
+        let before = fixture.native_calls().len();
+        let result = fixture
+            .request(&home, "local_session_refresh", args.clone())
+            .await;
+        assert_eq!(result["refresh_status"], status);
+        assert_eq!(result["recovery"]["state"], state);
+        if loaded == "missing" {
+            assert_eq!(result["receive_state"], "thread_not_loaded");
+        } else {
+            assert!(result.get("receive_state").is_none());
+        }
+        let passive = fixture
+            .request(&home, "local_session_recovery", args.clone())
+            .await;
+        assert_eq!(passive["recovery"], result["recovery"]);
+        assert!(passive.get("receive_state").is_none());
+        let calls = fixture.native_calls();
+        let methods = calls[before..]
+            .iter()
+            .map(|call| call["method"].as_str().expect("method"))
+            .collect::<Vec<_>>();
+        let mut expected = vec!["proxy", "initialize", "initialized", "thread/loaded/list"];
+        if loaded == "paged" {
+            expected.push("thread/loaded/list");
+        }
+        if matches!(loaded, "ready" | "paged") {
+            expected.push("thread/queue/list");
+        }
+        assert_eq!(methods, expected, "one read-only check");
+    }
+}
+
+#[tokio::test]
 async fn native_backlogs_drain_past_the_queue_and_startup_page_without_manual_redispatch() {
     use std::collections::HashSet;
     use std::time::{Duration, Instant};

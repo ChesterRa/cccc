@@ -16,6 +16,15 @@ use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
 mod receive_diagnostic;
 pub use receive_diagnostic::native_codex_receive_state;
 
+/// A definitive result from the shared server. A failed lookup is an I/O
+/// error, never proof that the thread is absent.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeCodexReadiness {
+    Ready,
+    ThreadNotLoaded,
+    QueueRejected,
+}
+
 pub struct NativeCodexSessionInfo {
     pub can_receive: bool,
     /// Optional creation origin, never receive or identity authority.
@@ -268,18 +277,14 @@ impl NativeProxy {
     }
 }
 
-/// A readiness snapshot, not a promise of queue admission or model consumption.
-/// `Ok(false)` is negative capability evidence; I/O, timeout, internal errors and
-/// malformed replies leave capability unknown and must not retire native identity.
-pub async fn native_codex_can_receive(
+/// Keep thread membership distinct from queue support without a second probe.
+pub async fn native_codex_readiness(
     program: &Path,
     codex_home: &Path,
     cwd: &Path,
     thread_id: &str,
-) -> io::Result<bool> {
-    Ok(inspect(program, codex_home, cwd, thread_id, false)
-        .await?
-        .can_receive)
+) -> io::Result<NativeCodexReadiness> {
+    Ok(inspect(program, codex_home, cwd, thread_id, false).await?.0)
 }
 
 /// Capture an optional display hint during lifecycle registration only.
@@ -289,7 +294,11 @@ pub async fn native_codex_session_info(
     cwd: &Path,
     thread_id: &str,
 ) -> io::Result<NativeCodexSessionInfo> {
-    inspect(program, codex_home, cwd, thread_id, true).await
+    let (readiness, origin) = inspect(program, codex_home, cwd, thread_id, true).await?;
+    Ok(NativeCodexSessionInfo {
+        can_receive: readiness == NativeCodexReadiness::Ready,
+        origin,
+    })
 }
 
 async fn inspect(
@@ -298,53 +307,14 @@ async fn inspect(
     cwd: &Path,
     thread_id: &str,
     include_origin: bool,
-) -> io::Result<NativeCodexSessionInfo> {
+) -> io::Result<(NativeCodexReadiness, Option<String>)> {
     let check = async {
         let mut proxy = NativeProxy::connect(program, codex_home, cwd).await?;
 
-        let mut id = 1;
-        let mut params = json!({});
-        let mut cursors = HashSet::new();
-        loop {
-            id += 1;
-            let page: Option<Page<String>> =
-                request(&mut proxy.socket, id, "thread/loaded/list", params).await?;
-            let Some(page) = page else {
-                return Err(io::Error::other("Native loaded-thread lookup failed"));
-            };
-            let cursor = page.cursor()?;
-            if page.data.iter().any(|id| id == thread_id) {
-                break;
-            }
-            let Some(cursor) = cursor else {
-                return Ok((false, proxy, id));
-            };
-            if !cursors.insert(cursor.to_owned()) {
-                return Err(invalid_response());
-            }
-            params = json!({"cursor":cursor});
-        }
-
-        // Queue qualification is independent of loaded-thread membership.
-        // Public queue/list can include native UserInput even at limit=1. Skip
-        // every item during deserialization: never retain or expose its payload.
-        let queue: Option<Page<IgnoredAny>> = request(
-            &mut proxy.socket,
-            id + 1,
-            "thread/queue/list",
-            json!({"threadId":thread_id,"limit":1}),
-        )
-        .await?;
-        let can_receive = match queue {
-            Some(page) => {
-                page.cursor()?;
-                true
-            }
-            None => false,
-        };
-        Ok((can_receive, proxy, id + 1))
+        let (readiness, id) = qualify(&mut proxy.socket, thread_id).await?;
+        Ok::<_, io::Error>((readiness, proxy, id))
     };
-    let (can_receive, mut proxy, id) = tokio::time::timeout(Duration::from_secs(2), check)
+    let (readiness, mut proxy, id) = tokio::time::timeout(Duration::from_secs(2), check)
         .await
         .map_err(|_| {
         io::Error::new(
@@ -373,10 +343,54 @@ async fn inspect(
     } else {
         None
     };
-    Ok(NativeCodexSessionInfo {
-        can_receive,
-        origin,
-    })
+    Ok((readiness, origin))
+}
+
+// Return the last request ID so a lifecycle hook can read the optional origin.
+async fn qualify<S: AsyncRead + AsyncWrite + Unpin>(
+    socket: &mut WebSocketStream<S>,
+    thread_id: &str,
+) -> io::Result<(NativeCodexReadiness, u64)> {
+    let mut id = 1;
+    let mut params = json!({});
+    let mut cursors = HashSet::new();
+    loop {
+        id += 1;
+        let page: Option<Page<String>> = request(socket, id, "thread/loaded/list", params).await?;
+        let Some(page) = page else {
+            return Err(io::Error::other("Native loaded-thread lookup failed"));
+        };
+        let cursor = page.cursor()?;
+        if page.data.iter().any(|id| id == thread_id) {
+            break;
+        }
+        let Some(cursor) = cursor else {
+            return Ok((NativeCodexReadiness::ThreadNotLoaded, id));
+        };
+        if !cursors.insert(cursor.to_owned()) {
+            return Err(invalid_response());
+        }
+        params = json!({"cursor":cursor});
+    }
+
+    // Queue qualification is independent of loaded-thread membership.
+    // Public queue/list can include native UserInput even at limit=1. Skip
+    // every item during deserialization: never retain or expose its payload.
+    let queue: Option<Page<IgnoredAny>> = request(
+        socket,
+        id + 1,
+        "thread/queue/list",
+        json!({"threadId":thread_id,"limit":1}),
+    )
+    .await?;
+    let readiness = match queue {
+        Some(page) => {
+            page.cursor()?;
+            NativeCodexReadiness::Ready
+        }
+        None => NativeCodexReadiness::QueueRejected,
+    };
+    Ok((readiness, id + 1))
 }
 
 #[derive(Deserialize)]

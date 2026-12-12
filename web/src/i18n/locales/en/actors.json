@@ -500,6 +500,7 @@
         "deviceDisconnected": "On the paired device, reopen the original conversation and connect it to CCCC. If it appears as a new session, edit this member, select that session, then choose Switch runtime.",
         "device_access_ended": "If the device is no longer paired, pair it again. Once its conversation is connected, edit this member, select the session on that device, then choose Switch runtime.",
         "disconnectedCodex": "If the session is open in Codex on the shared app-server, refresh its status. If it still cannot receive, send a message there to try reconnecting (this starts a model turn). If closed, check its history and resume it below; enable daemon_auto_start if needed.",
+        "threadNotLoadedCodex": "Codex's shared backend hasn't loaded this session, so CCCC can't deliver messages to it for now. If the original window is still open, wait for its current work to finish, then quit it. Resume the same session in its directory with the command below, without adding -c options for now. Send one message to register it (this calls the model), then refresh.",
         "hostExitedCodex": "The Codex process CCCC was using is gone. If this session is still open, send a message there to let it reconnect; this starts a model turn. If it is closed, check its history and resume it below.",
         "sessionEndedCodex": "Codex reported this session ended. If it is still open, send a message there to let it reconnect; this starts a model turn. If it is closed, check its history before resuming it below.",
         "host_exited": "The original process has exited. Resume the session using the command below.",
@@ -527,6 +528,10 @@
       "refresh": "Refresh status",
       "sourceLabel": "Source",
       "refreshHint": "Rechecks reception. Queued work may continue after reconnection.",
+      "codexFaq": {
+        "title": "Why can Codex chat but not receive CCCC messages?",
+        "body": "CCCC delivers through Codex's shared backend (app-server). When a window runs on its own, you can still chat, but the shared backend can't find this session, so CCCC can't deliver to it.\n\nOne known case: on Linux, Codex CLI 0.177.3 started or resumed with -c model_context_window=… on the command line can run on its own even with daemon_auto_start enabled. If you need that setting, put model_context_window at the top level of Codex's config.toml (before the first [section]) and leave it out of the launch command.\n\nIf that's the case, resume the same session as the hint above describes. You don't need to restart the whole shared backend."
+      },
       "piReconnect": "After resuming the original Pi session, reload its CCCC integration. If it cannot continue, an administrator can choose Switch runtime.",
       "opencodeReconnect": "Resume the original OpenCode session with its local backend and CCCC plugin. If it cannot continue, an administrator can choose Switch runtime."
     }

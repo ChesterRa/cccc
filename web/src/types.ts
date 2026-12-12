@@ -1881,6 +1881,8 @@ export interface LocalSessionRecovery {
   remote?: true;
   /** Explicit qualification result; recovery data is revalidated independently. */
   refresh_status?: "checked" | "unavailable" | "not_checked";
+  /** Set only by a completed refresh that found the shared Codex backend without this thread. */
+  receive_state?: "thread_not_loaded";
   recovery: {
     state:
       | "connected"

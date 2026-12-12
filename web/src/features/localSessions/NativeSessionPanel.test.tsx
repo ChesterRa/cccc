@@ -28,6 +28,8 @@ import { NativeSessionPanel } from "./NativeSessionPanel";
 
 type Props = ComponentProps<typeof NativeSessionPanel>;
 const GROUP_ID = "g_original";
+// The recovery section, not the question about Codex receiving shown above it.
+const RECOVERY_DETAILS = "details:not([data-codex-receive-faq])";
 const nativeActor: Actor = {
   id: "native",
   generation: "generation-original",
@@ -151,7 +153,7 @@ async function advance(milliseconds: number) {
 }
 
 async function expand(open: boolean) {
-  const details = host.querySelector("details")!;
+  const details = host.querySelector<HTMLDetailsElement>(RECOVERY_DETAILS)!;
   await act(async () => {
     if (details.open !== open) details.querySelector("summary")!.click();
   });
@@ -202,7 +204,7 @@ it.each(["device", undefined] as const)(
     expect(host.textContent).toContain(local.recovery.hints.deviceDisconnected);
     expect(host.textContent).not.toContain(local.recovery.hints.disconnectedCodex);
     expect(host.textContent).not.toContain("/only/on/laptop");
-    expect(host.querySelector("details")).toBeNull();
+    expect(host.querySelector<HTMLDetailsElement>(RECOVERY_DETAILS)).toBeNull();
 
     mocks.load.mockResolvedValueOnce({
       ...deviceResponse,
@@ -603,16 +605,16 @@ it("never schedules periodic reads, including while a read is slow, and ignores 
 it("defaults connected guidance to collapsed and offline guidance to expanded; opening does not make requests", async () => {
   mocks.load.mockResolvedValueOnce(recoveryResponse({ state: "connected" }));
   await render({ actor: { ...nativeActor, enabled: true, running: true } });
-  expect(host.querySelector("details")?.open).toBe(false);
+  expect(host.querySelector<HTMLDetailsElement>(RECOVERY_DETAILS)?.open).toBe(false);
   expect(host.textContent).toContain(enActors.nativeSession.recovery.freshnessHint);
   await expand(true);
-  expect(host.querySelector("details")?.open).toBe(true);
+  expect(host.querySelector<HTMLDetailsElement>(RECOVERY_DETAILS)?.open).toBe(true);
   await expand(false);
   await expand(true);
   expect(mocks.load).toHaveBeenCalledOnce();
   expect(mocks.refresh).not.toHaveBeenCalled();
   await render({ actor: { ...nativeActor, generation: "offline-generation" } });
-  expect(host.querySelector("details")?.open).toBe(true);
+  expect(host.querySelector<HTMLDetailsElement>(RECOVERY_DETAILS)?.open).toBe(true);
 });
 
 it("reads again on Actor running/enabled and current Group state/running changes, not unrelated snapshots", async () => {
@@ -959,4 +961,94 @@ it("reads the Actor list once after a confirmed Codex refresh, never after reads
   );
   await clickButton("Refresh status");
   expect(mocks.refreshActors).toHaveBeenCalledOnce();
+});
+
+it.each(["en", "zh", "ja"] as const)(
+  "says how to resume a Codex window off the shared backend only from that check, in %s",
+  async (language) => {
+    await i18n.changeLanguage(language);
+    const hints = locales[language].actors.nativeSession.recovery.hints;
+    const notLoaded = () => {
+      const response = recoveryResponse();
+      return {
+        ...response,
+        result: { ...response.result, receive_state: "thread_not_loaded" as const },
+      };
+    };
+    await render();
+    expect(host.textContent).toContain(hints.disconnectedCodex);
+    // The question about why stays folded until opened, and opening it asks nothing.
+    const faq = locales[language].actors.nativeSession.recovery.codexFaq;
+    const question = host.querySelector<HTMLDetailsElement>("details[data-codex-receive-faq]")!;
+    expect(question.querySelector("summary")?.textContent).toBe(faq.title);
+    expect(question.open).toBe(false);
+    const calls = mocks.load.mock.calls.length + mocks.refresh.mock.calls.length;
+    await act(async () => question.querySelector("summary")!.click());
+    expect(question.open).toBe(true);
+    expect(question.textContent).toContain(faq.body);
+    expect(mocks.load.mock.calls.length + mocks.refresh.mock.calls.length).toBe(calls);
+
+    mocks.refresh.mockResolvedValueOnce(notLoaded());
+    await clickButton(locales[language].actors.nativeSession.recovery.refresh);
+    expect(host.textContent).toContain(hints.threadNotLoadedCodex);
+    expect(host.textContent).not.toContain(hints.disconnectedCodex);
+    // The resume command it points to is in view.
+    expect(host.querySelector<HTMLDetailsElement>(RECOVERY_DETAILS)?.open).toBe(true);
+    expect(host.querySelector("pre code")?.textContent).toBe(originalCommand);
+
+    // A later read that is not the member stopping receiving does not carry it over.
+    await render({ actor: { ...nativeActor, running: true } });
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain(hints.disconnectedCodex);
+    expect(host.textContent).not.toContain(hints.threadNotLoadedCodex);
+
+    // Nor does an inconclusive check, or one that finds the session connected.
+    const inconclusive = notLoaded();
+    inconclusive.result.refresh_status = "unavailable";
+    const connected = notLoaded();
+    connected.result.recovery.state = "connected";
+    for (const response of [inconclusive, connected]) {
+      mocks.refresh.mockResolvedValueOnce(response);
+      await clickButton(locales[language].actors.nativeSession.recovery.refresh);
+      expect(host.textContent).not.toContain(hints.threadNotLoadedCodex);
+    }
+    // A connected member has no question to answer.
+    expect(host.querySelector("details[data-codex-receive-faq]")).toBeNull();
+    await i18n.changeLanguage("en");
+  },
+);
+
+it("keeps the reason through the member update its own check causes", async () => {
+  const hints = enActors.nativeSession.recovery.hints;
+  const response = recoveryResponse();
+  mocks.refresh.mockResolvedValueOnce({
+    ...response,
+    result: { ...response.result, receive_state: "thread_not_loaded" as const },
+  });
+  const live = { ...nativeActor, enabled: true, running: true };
+  await render({ actor: live });
+  await clickButton("Refresh status");
+  expect(mocks.refreshActors).toHaveBeenCalledWith(GROUP_ID);
+  // The check marked the member unable to receive; the list update reaches the panel.
+  await render({ actor: { ...live, running: false } });
+  expect(mocks.load).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain(hints.threadNotLoadedCodex);
+
+  // Another change of the member is a different read, and drops it.
+  await render({ actor: { ...live, running: false, enabled: false } });
+  expect(mocks.load).toHaveBeenCalledTimes(3);
+  expect(host.textContent).not.toContain(hints.threadNotLoadedCodex);
+
+  // The same stop read finding the member connected drops it too.
+  await render({ actor: live });
+  const again = recoveryResponse();
+  mocks.refresh.mockResolvedValueOnce({
+    ...again,
+    result: { ...again.result, receive_state: "thread_not_loaded" as const },
+  });
+  await clickButton("Refresh status");
+  expect(host.textContent).toContain(hints.threadNotLoadedCodex);
+  mocks.load.mockResolvedValueOnce(recoveryResponse({ state: "connected" }));
+  await render({ actor: { ...live, running: false } });
+  expect(host.textContent).not.toContain(hints.threadNotLoadedCodex);
 });

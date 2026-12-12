@@ -301,6 +301,24 @@ Online recovery details default to collapsed. The pane reads on visibility and r
 
 For a live Codex source, **Refresh status** explicitly rechecks the existing receive channel. Claude, Pi and OpenCode refresh read the current recovery record. Neither starts/resumes a session or replays failed/ambiguous deliveries. An inconclusive Codex check keeps a concise failure message alongside the freshly validated recovery record, without another GET or automatic retry. Lost access, a changed binding or an unreadable recovery record clears private details. Ended, exited and disabled identity is not revived by this button.
 
+When a local Codex session is disconnected, expand the question in the
+agent panel to see why the CLI can still chat while CCCC cannot deliver
+messages.
+
+If **Refresh status** says that Codex's shared server has not loaded this thread,
+the CLI may still be usable but unable to receive CCCC messages. On Linux with
+Codex CLI 0.177.3, passing `-c model_context_window=…` on the command line
+can cause this even with `daemon_auto_start` enabled. To keep that setting,
+put `model_context_window` in the top level of the appropriate Codex config
+file and omit the override from the launch command.
+
+Let any work finish and exit the original CLI before resuming the same thread
+with **Copy command** below. Submit one message in the resumed session to
+register it (this runs a model turn), then refresh its status. With an existing
+shared server you can explicitly connect using
+`codex --remote unix:// resume '<native-thread-id>'` in the same directory and
+environment. You do not need to restart the shared server for this recovery.
+
 Restoring readiness can let previously authorized pending work continue through the normal delivery worker, including in other Groups sharing that source. The refresh operation itself does not enqueue or replay messages; pause membership access or the Group first if pending work should remain paused.
 
 The pane offers **Copy directory** and **Copy command**, using the last working directory and native ID registered by CCCC. The snippet includes this CCCC instance and any captured provider configuration directory. Its shell label comes from the CCCC host: Bash/zsh on Linux/macOS, PowerShell on native Windows. Run the command on the original machine and configuration, not necessarily the device displaying the Web page. The Web only displays/copies it; it does not execute it. Recovery details are not available to Group-scoped Web users or Exhibit viewers.

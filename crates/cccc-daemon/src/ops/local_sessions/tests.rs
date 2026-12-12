@@ -2803,6 +2803,21 @@ fn native_codex_missing_program_recovers_once() {
 }
 
 #[test]
+fn codex_without_a_program_was_not_checked_and_has_no_thread_diagnosis() {
+    let fixture = CodexDeliveryFixture::new();
+    let home = &fixture.fixture.home;
+    let mut session = fixture.fixture.source.clone();
+    session.codex_program = None;
+    session.codex_can_receive = false;
+    native::write(home, session).expect("record without a Codex program");
+    let args = json!({"group_id":fixture.group.group_id,"actor_id":fixture.group.actors[0].id,"by":"user"});
+    let result = refresh(home, &req("local_session_refresh", args)).expect("recovery");
+    assert_eq!(result["refresh_status"], "not_checked");
+    assert_eq!(result["recovery"]["state"], "disconnected");
+    assert!(!result.contains_key("receive_state"));
+}
+
+#[test]
 fn native_refresh_returns_revalidated_details_on_unknown_qualification_and_fences_replacement() {
     if isolated_codex_test(
         "native_refresh_returns_revalidated_details_on_unknown_qualification_and_fences_replacement",
@@ -2817,6 +2832,7 @@ fn native_refresh_returns_revalidated_details_on_unknown_qualification_and_fence
     let refreshed =
         refresh(home, &req("local_session_refresh", args.clone())).expect("validated snapshot");
     assert_eq!(refreshed["refresh_status"], "unavailable");
+    assert!(!refreshed.contains_key("receive_state"));
     assert_eq!(refreshed["recovery"], before["recovery"]);
     assert_eq!(refreshed["source_id"], before["source_id"]);
     assert!(

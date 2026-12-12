@@ -20,53 +20,15 @@ pub async fn native_codex_receive_state(
                 });
             }
         };
-        qualify(&mut proxy.socket, thread).await
+        Ok::<_, io::Error>(match qualify(&mut proxy.socket, thread).await?.0 {
+            NativeCodexReadiness::Ready => ReceiveState::Ready,
+            NativeCodexReadiness::ThreadNotLoaded => ReceiveState::ThreadNotLoaded,
+            NativeCodexReadiness::QueueRejected => ReceiveState::ReceiveCheckFailed,
+        })
     };
     match tokio::time::timeout(Duration::from_secs(2), check).await {
         Ok(Ok(state)) => state,
         _ => ReceiveState::ReceiveCheckFailed,
-    }
-}
-
-async fn qualify<S: AsyncRead + AsyncWrite + Unpin>(
-    socket: &mut WebSocketStream<S>,
-    thread: &str,
-) -> io::Result<ReceiveState> {
-    let mut id = 1;
-    let mut params = json!({});
-    let mut cursors = HashSet::new();
-    loop {
-        id += 1;
-        let Some(page): Option<Page<String>> =
-            request(socket, id, "thread/loaded/list", params).await?
-        else {
-            return Ok(ReceiveState::ReceiveCheckFailed);
-        };
-        let cursor = page.cursor()?;
-        if page.data.iter().any(|id| id == thread) {
-            break;
-        }
-        let Some(cursor) = cursor else {
-            return Ok(ReceiveState::ThreadNotLoaded);
-        };
-        if !cursors.insert(cursor.to_owned()) {
-            return Err(invalid_response());
-        }
-        params = json!({"cursor":cursor});
-    }
-    let queue: Option<Page<IgnoredAny>> = request(
-        socket,
-        id + 1,
-        "thread/queue/list",
-        json!({"threadId":thread,"limit":1}),
-    )
-    .await?;
-    match queue {
-        Some(page) => {
-            page.cursor()?;
-            Ok(ReceiveState::Ready)
-        }
-        None => Ok(ReceiveState::ReceiveCheckFailed),
     }
 }
 
@@ -128,8 +90,8 @@ mod tests {
             server.send(Message::Text(json!({"id":queue["id"],"result":{"data":[{"text":"PRIVATE_NATIVE_PAYLOAD"}],"nextCursor":null}}).to_string().into())).await.expect("queue available");
         });
         assert_eq!(
-            qualify(&mut client, "native").await.expect("diagnose"),
-            ReceiveState::ThreadNotLoaded
+            qualify(&mut client, "native").await.expect("diagnose").0,
+            NativeCodexReadiness::ThreadNotLoaded
         );
         let queue: Option<Page<IgnoredAny>> = request(
             &mut client,

@@ -364,16 +364,23 @@ fn refresh(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     use cccc_contracts::local_session::LocalSessionRefreshStatus as Status;
     let (actor, runtime) = recovery_actor(home, request)?;
     let mut status = Status::NotChecked;
+    let mut unloaded = None;
     if runtime == LocalSessionRuntime::Codex
         && !cccc_core::session_nodes::is_remote_source(&actor.external_session_id)
     {
         match cccc_core::local_sessions::read(home, &actor.external_session_id) {
-            Ok(session) if session.runtime == runtime && session.host.alive() => {
-                status = if codex::refresh(home, &session).is_ok() {
-                    Status::Checked
-                } else {
-                    Status::Unavailable
-                };
+            Ok(mut session) if session.runtime == runtime && session.host.alive() => {
+                match codex::refresh(home, &session) {
+                    Ok(Some(check)) => {
+                        status = Status::Checked;
+                        if check == cccc_runtime::NativeCodexReadiness::ThreadNotLoaded {
+                            session.codex_can_receive = false;
+                            unloaded = Some(session);
+                        }
+                    }
+                    Ok(None) => status = Status::NotChecked,
+                    Err(_) => status = Status::Unavailable,
+                }
             }
             // Projection below handles ended, exited or missing metadata. A
             // qualification query must never revive those lifecycle records.
@@ -394,6 +401,18 @@ fn refresh(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         ));
     }
     let mut result = recovery_for_actor(home, request, current, current_runtime)?;
+    // The same actor can re-register its thread on another endpoint during
+    // the check. Only explain a disconnection of the exact source we probed.
+    if let Some(expected) = unloaded
+        && result["recovery"]["state"] == "disconnected"
+        && cccc_core::local_sessions::read(home, &expected.source_id)
+            .is_ok_and(|session| session == expected && session.host.alive())
+    {
+        result.insert(
+            "receive_state".into(),
+            json!(cccc_contracts::source_control::ReceiveState::ThreadNotLoaded),
+        );
+    }
     result.insert("refresh_status".into(), json!(status));
     Ok(result)
 }

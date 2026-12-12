@@ -74,6 +74,8 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
   const [refreshOutcome, setRefreshOutcome] = useState<
     "connected" | "unavailable" | "failed" | null
   >(null);
+  // Belongs to one completed check only: any later read, failure or rebinding clears it.
+  const [threadNotLoaded, setThreadNotLoaded] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [copyResult, setCopyResult] = useState<{
     field: "cwd" | "command";
@@ -84,6 +86,10 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
   const requestSeq = useRef(0);
   const refreshInFlight = useRef(false);
   const expansionChosen = useRef(false);
+  // A check that finds the thread unloaded marks a receiving member unable to receive. The read
+  // that brings that change keeps the reason; any other read drops it.
+  const keepReasonOnStop = useRef(false);
+  const lastRunning = useRef(actor.running);
 
   useEffect(() => {
     active.current = true;
@@ -94,7 +100,7 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
   }, []);
 
   const load = useCallback(
-    async (refresh = false) => {
+    async (refresh = false, stoppedReceiving = false) => {
       // A runtime update caused by qualification must not supersede its result.
       if (refreshInFlight.current) return;
       const request = ++requestSeq.current;
@@ -105,6 +111,9 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
       } else setLoading(true);
       setReadFailed(false);
       setCopyResult(null);
+      const keepReason = !refresh && stoppedReceiving && keepReasonOnStop.current;
+      keepReasonOnStop.current = false;
+      if (!keepReason) setThreadNotLoaded(false);
       let confirmedRefresh = false;
       try {
         const response = await (refresh
@@ -123,6 +132,15 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
           throw new Error("Recovery binding could not be confirmed");
         }
         setProjection(response.result);
+        const disconnected = response.result.recovery.state === "disconnected";
+        if (refresh) {
+          const notLoaded =
+            response.result.refresh_status === "checked" &&
+            response.result.receive_state === "thread_not_loaded" &&
+            disconnected;
+          setThreadNotLoaded(notLoaded);
+          keepReasonOnStop.current = notLoaded;
+        } else if (keepReason) setThreadNotLoaded(disconnected);
         confirmedRefresh = refresh;
         const connected = response.result.recovery.state === "connected";
         if (!expansionChosen.current) setExpanded(!connected || qualificationUnavailable);
@@ -139,6 +157,8 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
           setProjection(null);
           setCopyResult(null);
           setRefreshOutcome(refresh ? "failed" : null);
+          setThreadNotLoaded(false);
+          keepReasonOnStop.current = false;
           if (!refresh) setReadFailed(true);
         }
       } finally {
@@ -158,7 +178,9 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
   );
 
   useEffect(() => {
-    void load();
+    const stoppedReceiving = lastRunning.current === true && actor.running === false;
+    lastRunning.current = actor.running;
+    void load(false, stoppedReceiving);
   }, [load, actor.running, actor.enabled, groupState, groupRunning]);
 
   const copy = async (field: "cwd" | "command", value: string) => {
@@ -175,7 +197,9 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
   const hint = recovery
     ? device && recovery.state === "disconnected"
       ? "deviceDisconnected"
-      : (localCodex && codexRecoveryHints[recovery.state]) || recovery.state
+      : localCodex && threadNotLoaded
+        ? "threadNotLoadedCodex"
+        : (localCodex && codexRecoveryHints[recovery.state]) || recovery.state
     : undefined;
   const busy = loading || refreshing;
 
@@ -225,6 +249,16 @@ function RecoveryGuidance({ actor, groupId }: { actor: Actor; groupId: string })
       ) : null}
       {hint && (!refreshOutcome || (localCodex && refreshOutcome !== "connected")) ? (
         <p>{t(`nativeSession.recovery.hints.${hint}`)}</p>
+      ) : null}
+      {localCodex && recovery?.state === "disconnected" ? (
+        <details data-codex-receive-faq>
+          <summary className="cursor-pointer font-medium text-[var(--color-text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+            {t("nativeSession.recovery.codexFaq.title")}
+          </summary>
+          <p className="mt-2 whitespace-pre-line text-xs">
+            {t("nativeSession.recovery.codexFaq.body")}
+          </p>
+        </details>
       ) : null}
       {actor.enabled === false || groupState === "paused" || groupState === "stopped" ? (
         <p className="text-xs">{t("nativeSession.recovery.admissionHint")}</p>
