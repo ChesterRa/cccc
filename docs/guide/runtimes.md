@@ -61,7 +61,7 @@ Use the same `VIBE_HOME` when configuring the provider and starting the member. 
 - **TUI.** The default command is `vibe --auto-approve`. CCCC supplies the member's MCP server through the launch environment and preserves Vibe's configuration file. Complete any first-run prompts in the terminal. CCCC holds pending messages until Vibe shows a ready input box or you choose **Done, send now** once you can enter a prompt.
 - **ACP.** CCCC uses protocol 1 and `vibe-acp`. It selects Vibe's advertised Auto-approve policy after creating or resuming the session, before delivering a prompt. Vibe's project trust and administrator configuration still apply. If the default Mistral provider lacks credentials, configure Vibe and start the member explicitly to release pending messages. Chet accepts Vibe in ACP mode.
 
-Vibe is available for members and Chet. Linux x86-64 validation used Vibe 3.1.5 with a loopback model fixture. A signed-in user later reported no problems with either mode. [Vibe 3.1.5](https://github.com/mistralai/mistral-vibe/releases/tag/v3.1.5) · [Vibe approval policies](https://docs.mistral.ai/vibe/code/safety-approvals-permissions)
+Vibe is available for members and Chet. Linux x86-64 validation used Vibe 3.1.5 with a loopback model fixture, and a signed-in user later reported no problems with either mode. On Vibe 3.2.3 the same fixture's member checks for both modes, and Chet's sign-in and reply checks, also pass. [Vibe 3.1.5](https://github.com/mistralai/mistral-vibe/releases/tag/v3.1.5) · [Vibe 3.2.3](https://github.com/mistralai/mistral-vibe/releases/tag/v3.2.3) · [Vibe approval policies](https://docs.mistral.ai/vibe/code/safety-approvals-permissions)
 
 ## Autonomy Defaults
 

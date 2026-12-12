@@ -274,14 +274,8 @@ pub(crate) fn ready(runtime: ActorRuntime, rows: &[String]) -> bool {
             // The entry box is already drawn during initialization. The
             // surrounding prompt, status footer and completed render are
             // required before automatic input can be sent.
-            lines.windows(6).any(|frame| {
-                frame[0].starts_with('─')
-                    && frame[1] == ">"
-                    && frame[2].is_empty()
-                    && frame[3].is_empty()
-                    && horizontal_rule(frame[4])
-                    && frame[5].contains("ctx ")
-            }) && !has("Initializing")
+            vibe_input(&lines)
+                && !has("Initializing")
                 && !has("Trust this folder")
                 && !has("Trust this project")
                 && !has("Trust this workspace")
@@ -371,6 +365,26 @@ fn bordered_input(lines: &[&str], input: &str) -> bool {
 
 fn horizontal_rule(line: &str) -> bool {
     line.chars().take(8).count() == 8 && line.chars().all(|ch| matches!(ch, '─' | '━'))
+}
+
+/// Vibe's empty input: a rule carrying the model and approval policy, a lone `>`,
+/// a closing rule and the footer with the context meter. Vibe 3.1.5 leaves two
+/// empty rows under the prompt and 3.2.3 none; the closing rule can carry a key
+/// hint such as "Ctrl+X navigate".
+fn vibe_input(lines: &[&str]) -> bool {
+    (0..lines.len()).any(|top| {
+        if !lines[top].starts_with('─') || lines.get(top + 1) != Some(&">") {
+            return false;
+        }
+        let closing = (top + 2..lines.len().min(top + 5)).find(|&row| !lines[row].is_empty());
+        closing.is_some_and(|row| {
+            lines[row].starts_with('─')
+                && lines[row].ends_with('─')
+                && lines
+                    .get(row + 1)
+                    .is_some_and(|footer| footer.contains("ctx "))
+        })
+    })
 }
 
 /// An empty input drawn as a shaded block: a half-block top edge, a lone "┃" bar and
@@ -485,14 +499,37 @@ mod tests {
 
     #[test]
     fn vibe_does_not_release_the_composer_while_starting_or_in_a_trust_dialog() {
-        let composer =
-            "───────  · auto approve ─\n>\n\n\n─────────────────────\nproject  ctx  0/16.4k";
-        assert!(screen(ActorRuntime::Vibe, composer));
-        for message in ["⠋ Initializing…", "Trust this project?"] {
-            assert!(!screen(
-                ActorRuntime::Vibe,
-                &format!("{message}\n{composer}")
-            ));
+        // Vibe 3.1.5, then 3.2.3 as CCCC's terminal showed it, then 3.2.3 with a
+        // key hint in the closing rule.
+        for composer in [
+            "───────  · auto approve ─\n>\n\n\n─────────────────────\nproject  ctx  0/16.4k",
+            "────────── fixture-initial[off] · auto approve ─\n>\n────────────────────\n← sessions · /trial/project      ctx        0/16.4k",
+            "────────── Mistral Large 4[high] · auto approve ─\n>\n─────────── Ctrl+X navigate ─\n← sessions · ~/ws      ctx        0/400k",
+        ] {
+            assert!(screen(ActorRuntime::Vibe, composer), "{composer}");
+            for message in [
+                "⠋ Initializing…",
+                "Trust this project?",
+                "Trust this folder?",
+            ] {
+                assert!(!screen(
+                    ActorRuntime::Vibe,
+                    &format!("{message}\n{composer}")
+                ));
+            }
+        }
+        // Vibe 3.2.3 draws the entry box before its footer shows the context meter.
+        assert!(!screen(
+            ActorRuntime::Vibe,
+            "────────── accept edits ─\n>\n────────────────────\n← sessions · ~/ws"
+        ));
+        // A prompt that is not directly under a rule, and one with more empty rows
+        // than Vibe draws, are not its entry box.
+        for text in [
+            ">\n────────────────────\nproject  ctx  0/16.4k",
+            "────────── · auto approve ─\n>\n\n\n\n────────────────────\nproject  ctx  0/16.4k",
+        ] {
+            assert!(!screen(ActorRuntime::Vibe, text), "{text}");
         }
     }
 
