@@ -21,7 +21,7 @@ import {
   GroupTerminalCollaborationControls,
   headerButton,
 } from "./GroupTerminalCollaboration";
-import { inviteeName, type GroupTerminalMember } from "./groupTerminalCollaboration";
+import { inviteeName, type GroupTerminalMember } from "./groupTerminalCollaborationModel";
 import { terminalText } from "./groupTerminalText";
 import {
   EXITED_AT_START,

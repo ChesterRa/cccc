@@ -81,7 +81,7 @@ vi.mock("../voice/NativeSessionTerminal", () => ({
 }));
 
 import { GroupTerminalPane } from "./GroupTerminalPane";
-import { parseGroupTerminalCollaboration } from "./groupTerminalCollaboration";
+import { parseGroupTerminalCollaboration } from "./groupTerminalCollaborationModel";
 import { EMPTY_GROUP_TERMINAL, useGroupTerminalStore } from "./groupTerminalStore";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

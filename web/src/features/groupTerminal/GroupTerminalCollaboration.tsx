@@ -10,7 +10,7 @@ import {
   mayJoinGroupTerminal,
   type GroupTerminalCollaboration,
   type GroupTerminalMember,
-} from "./groupTerminalCollaboration";
+} from "./groupTerminalCollaborationModel";
 import { useGroupTerminalStore } from "./groupTerminalStore";
 
 /** Where the guide tells a member that kept running through an update to reload its tools. */

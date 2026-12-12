@@ -4,7 +4,7 @@ import {
   inviteeName,
   latestWriteKey,
   parseGroupTerminalCollaboration,
-} from "./groupTerminalCollaboration";
+} from "./groupTerminalCollaborationModel";
 
 it("reads the daemon's collaboration state and ignores what it does not know", () => {
   const state = parseGroupTerminalCollaboration({

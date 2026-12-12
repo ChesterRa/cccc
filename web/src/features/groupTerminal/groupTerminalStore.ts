@@ -17,7 +17,7 @@ import {
   latestWriteKey,
   parseGroupTerminalCollaboration,
   type GroupTerminalCollaboration,
-} from "./groupTerminalCollaboration";
+} from "./groupTerminalCollaborationModel";
 
 export type GroupTerminalFailure = {
   action: "status" | "start" | "stop";
