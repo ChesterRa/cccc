@@ -3617,7 +3617,12 @@ Claude Secretary sessions use strict MCP configuration. Copilot Secretary sessio
 inspect the CLI's configuration catalog, disable other named servers and built-in
 MCPs for that process, and inject the task server. Catalog failure stops startup
 before a prompt. These controls MUST NOT edit user MCP configuration or change
-Actor/Analyst launch behavior. Other native providers may inherit user MCP services;
+Actor/Analyst launch behavior.
+Before creating its session grant, a new Hermes Secretary session MUST select
+the same profile for cleanup and ACP as described under `runtime_hermes_prepare`.
+A conflict or cancellation observed during preparation MUST prevent issuing
+the grant and launching ACP. Reusing a resident does not repeat the cleanup.
+Hermes and other native providers may still inherit user MCP services;
 task instructions prohibit using them, without claiming a vendor sandbox.
 
 Global acceptance intent and its target/guidance are persisted with the canonical
@@ -6139,7 +6144,12 @@ Result:
 Notes:
 - Each Hermes member receives its own CCCC MCP server, with its own identity, in the `mcpServers` of its ACP `session/new` or `session/load`. Hermes attaches every enabled `mcp_servers` entry of a profile to every session created in that profile, so CCCC never saves a `cccc` entry there.
 - `config_path` is the path `hermes config path` prints, so a sticky `hermes profile use` selection counts, and `config_path_verified` is true. When Hermes cannot report it (no CLI, or a profile it cannot resolve), `config_path` is only where the default profile keeps its file, `$HERMES_HOME/config.yaml`, then `~/.hermes/config.yaml`, and `config_path_verified` is false.
-- `persistent_entry` describes the `cccc` entry Hermes reads for the profile. Whether one exists comes from Hermes (`hermes config get mcp_servers.cccc --json`, which reads the profile's effective configuration, managed layers included); whether CCCC wrote it comes only from the profile's own config file. `absent`: Hermes reads none. `cccc_written`: the config file holds exactly what earlier CCCC versions saved: the running CCCC executable as `command`, `args: ["mcp"]`, `env` holding only the `${CCCC_HOME}`, `${CCCC_GROUP_ID}` and `${CCCC_ACTOR_ID}` placeholders, optionally `enabled: true`, and no other field; the next member start or `runtime_hermes_prepare` removes it. `conflict`: any other `cccc` entry, in the file or from another layer, enabled or not. `unreadable`: Hermes reads an entry but the config file cannot be read or parsed. `unknown`: the check could not run. The last three make `launch_ready` false, with the reason in `error`, and CCCC leaves the configuration unchanged. MCP servers declared by Hermes plugins are not checked.
+- `persistent_entry` classifies the `cccc` server in the selected profile. CCCC checks the effective definition with `hermes config get mcp_servers.cccc --json` and the entry in the profile's own file. Status and Chet's preflight MUST NOT change the file.
+  - `absent` means Hermes reads no such entry.
+  - `cccc_written` means both definitions identify a local CCCC MCP launch command, regardless of its author, installation directory, enabled flag, environment or additional options. A CCCC launcher (including the Windows script and executable names or a path resolving to the running executable) takes `mcp` as its first argument. The older Python invocation starts with `python -m cccc.ports.mcp.main`, including versioned interpreters. The launcher need not still exist. CCCC MUST NOT execute the saved command to identify it.
+  - `conflict` covers other programs, URLs and definitions supplied only by another layer. This includes an effective URL overriding a local CCCC command.
+  - `unreadable` means Hermes reads an entry but the profile file cannot be read or parsed. `unknown` means the check could not run.
+  - For `conflict`, `unreadable` and `unknown`, `launch_ready` is false, `error` gives the reason and CCCC leaves the configuration unchanged. MCP servers declared by Hermes plugins are not checked.
 - Each `issues` item is the error code a member start would fail with: `hermes_cli_missing`, `hermes_profile_unavailable`, `hermes_profile_mismatch`, `hermes_mcp_entry_conflict`, `hermes_config_unreadable` or `hermes_config_invalid`.
 - CCCC does not create or select a Hermes profile. `HERMES_HOME`, when supplied by the user, is treated as ordinary runtime environment. Explicit Actor/Profile environment takes precedence over the host default.
 
@@ -6166,7 +6176,7 @@ Result:
 
 Notes:
 - Without `-p`, Hermes rereads its sticky profile selection (`hermes profile use`) on every command. This operation, and every member start whose command names no profile, therefore first pins the profile Hermes selects: CCCC reads `hermes config path`, takes the profile of that file (`default` for the Hermes home itself), confirms that `hermes --profile NAME config path` reports the same file (`hermes_profile_mismatch` otherwise, with nothing changed), and runs every later command with `--profile NAME`. A member start also adds `--profile NAME` to that launch's command, so the ACP process, first setup and every reopening of the member's terminal use the same profile; the member's saved command is unchanged. A HERMES_HOME that names a profile directory (its parent directory is `profiles`) makes Hermes skip the sticky selection, so CCCC pins nothing then.
-- Before a Hermes member or Chet starts, CCCC pins the profile the same way and applies the same check and cleanup to that profile. When Hermes reads no `cccc` entry, the check is one `hermes config get` call, and `config_path` is omitted. CCCC removes a `cccc_written` entry with `hermes --profile NAME config unset mcp_servers.cccc`, which removes only that key (`hermes mcp remove` would also delete OAuth data kept under the server's name), and checks the profile again rather than trust the exit status.
+- Before a Hermes member, Chet or Voice Secretary starts a new process, CCCC pins the profile the same way and applies the same check and cleanup to that profile. When Hermes reads no `cccc` entry, the check is one `hermes config get` call, and `config_path` is omitted. CCCC removes a `cccc_written` entry with `hermes --profile NAME config unset mcp_servers.cccc`, which removes only that key (`hermes mcp remove` would also delete OAuth data kept under the server's name), and checks the profile again rather than trust the exit status.
 - A start, or this operation, fails with `hermes_cli_missing` when no Hermes CLI is found, `hermes_profile_unavailable` when Hermes cannot resolve the profile or report its configuration, `hermes_profile_mismatch` when the named profile resolves to another file, `hermes_mcp_entry_conflict`, `hermes_config_unreadable` or `hermes_config_invalid` for a `conflict` or `unreadable` entry, and `hermes_mcp_cleanup_failed` when a removal did not take effect. CCCC changes the configuration only by removing a `cccc_written` entry.
 - Hermes and other runtime MCP configuration/check helpers are finite commands: input, both output streams, and exit share a deadline. Their owned process group / Windows Job is released on completion or timeout. Captured output is bounded to 2,000,000 bytes per stream; oversized output is an explicit command error, never partial setup evidence.
 

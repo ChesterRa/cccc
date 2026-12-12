@@ -3,15 +3,14 @@ use serde_yaml::Value as YamlValue;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::{PLACEHOLDERS, SERVER};
+use super::SERVER;
 
 /// The `cccc` server entry of one Hermes config.
 pub(super) enum PersistentEntry {
     Absent,
-    /// Exactly what earlier CCCC versions wrote: this CCCC's start command,
-    /// `mcp`, the three identity placeholders and nothing else.
-    WrittenByCccc,
-    /// Anything else named `cccc`: other fields, another path, fixed values.
+    /// The local server launches the CCCC MCP, possibly from a previous installation.
+    CcccCommand,
+    /// A different service using the same name.
     Other,
 }
 
@@ -53,38 +52,52 @@ pub(super) fn persistent_entry(path: &Path) -> Result<PersistentEntry, OpError> 
     };
     Ok(match entry {
         None => PersistentEntry::Absent,
-        Some(entry) if written_by_cccc(entry) => PersistentEntry::WrittenByCccc,
+        Some(entry) if launches_cccc_mcp(entry) => PersistentEntry::CcccCommand,
         Some(_) => PersistentEntry::Other,
     })
 }
 
-fn written_by_cccc(entry: &YamlValue) -> bool {
-    let Some(entry) = entry.as_mapping() else {
+/// Identify the tool, not one installation of it. An upgrade can move or
+/// remove the old launcher. Hermes can also keep a disabled entry or append
+/// the old installer's --env options to the argument list.
+pub(super) fn launches_cccc_mcp(entry: &YamlValue) -> bool {
+    let (Some(command), Some(args)) = (
+        entry.get("command").and_then(YamlValue::as_str),
+        entry.get("args").and_then(YamlValue::as_sequence),
+    ) else {
         return false;
     };
-    let field = |name: &str| entry.get(key(name));
-    let known_fields = entry
-        .keys()
-        .all(|name| matches!(name.as_str(), Some("command" | "args" | "env" | "enabled")));
-    let command = field("command")
-        .and_then(YamlValue::as_str)
-        .is_some_and(is_current_cccc);
-    let args = field("args")
-        .and_then(YamlValue::as_sequence)
-        .is_some_and(|args| matches!(args.as_slice(), [arg] if arg.as_str() == Some("mcp")));
-    let env = field("env")
-        .and_then(YamlValue::as_mapping)
-        .is_some_and(|env| {
-            env.len() == PLACEHOLDERS.len()
-                && PLACEHOLDERS.iter().all(|(name, value)| {
-                    env.get(key(name)).and_then(YamlValue::as_str) == Some(*value)
+    if command.is_empty() || entry.get("url").is_some() {
+        return false;
+    }
+    let name = command
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match args.first().and_then(YamlValue::as_str) {
+        Some("mcp") => {
+            matches!(
+                name.as_str(),
+                "cccc" | "cccc.exe" | "cccc.cmd" | "cccc.bat" | "cccc-script.py"
+            ) || is_current_cccc(command)
+        }
+        // Older Python installs without a cccc script used the interpreter.
+        Some("-m") => {
+            let interpreter = name.strip_suffix(".exe").unwrap_or(&name);
+            args.get(1).and_then(YamlValue::as_str) == Some("cccc.ports.mcp.main")
+                && interpreter.strip_prefix("python").is_some_and(|version| {
+                    version.is_empty()
+                        || version.split('.').all(|part| {
+                            !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
+                        })
                 })
-        });
-    let enabled = field("enabled").is_none_or(|enabled| enabled.as_bool() == Some(true));
-    known_fields && command && args && env && enabled
+        }
+        _ => false,
+    }
 }
 
-/// The saved command is the CCCC that starts members now (the same file).
+/// A custom launcher name or symlink can still resolve to this CCCC.
 fn is_current_cccc(command: &str) -> bool {
     let Some(current) = crate::ops::codex_mcp::resolve_cccc_executable() else {
         return false;

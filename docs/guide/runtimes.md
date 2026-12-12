@@ -587,7 +587,7 @@ cccc actor add hermes-worker --runtime hermes --runtime-mode acp
 cccc actor add droid-worker --runtime droid --runtime-mode acp
 ```
 
-Install the current official CLI and log in with its native command (for example `copilot login` or `devin auth login`). CCCC does not copy credentials or change global MCP files, apart from removing the Hermes `cccc` entry earlier CCCC versions saved (see below). Each agent gets a separate provider session and explicit CCCC MCP identity. Copilot uses process-local MCP configuration; Devin, Kimi Code, Auggie, Kiro, Hermes and Droid accept session-injected MCP. The adapter disables Copilot and Auggie executable auto-updaters inside managed launches. Read-only installation detection does not certify login or successful tasks.
+Install the current official CLI and log in with its native command (for example `copilot login` or `devin auth login`). CCCC does not copy credentials or change global MCP files, apart from removing a shared CCCC launch command from the selected Hermes profile (see below). Each agent gets a separate provider session and explicit CCCC MCP identity. Copilot uses process-local MCP configuration; Devin, Kimi Code, Auggie, Kiro, Hermes and Droid accept session-injected MCP. The adapter disables Copilot and Auggie executable auto-updaters inside managed launches. Read-only installation detection does not certify login or successful tasks.
 
 If Copilot, Kimi Code, Kiro or Droid refuses to open a session because it is not signed in, that agent pauses instead of failing the Group start: the other agents start, and messages for it wait. Its status names the fix on the CCCC host: `copilot login`, `kimi login` or `kiro-cli login` (Kiro also accepts `KIRO_API_KEY` in its environment), or a valid `FACTORY_API_KEY` in Droid's environment. Start the agent again after signing in. When you start or restart one of these agents yourself and it fails this way, the error shows the sign-in command with a copy button; for Droid it shows the step as text. Chet shows the step in its start error. A Voice Secretary task fails before any prompt is sent, and its diagnostic gives the step. These refusals were checked with no credentials and no network on Linux x86-64 with Copilot 1.0.121, Kimi Code 2.9.0, Kiro 3.8.2 and Droid 1.28.0; completing a sign-in was not part of the check. In the same kind of check, Devin 3000.16.16 and Auggie 1.2.3 still opened a session, so that start produced no sign-in refusal to pause on; what their first task does then was not checked.
 
@@ -639,13 +639,23 @@ dashboard. Agents use Hermes's ACP tool set (`platform_toolsets.acp`).
 
 On the first start after upgrading from CCCC 0.4.58, a default-mode Hermes agent starts a new conversation. An agent already using explicit ACP mode also starts a new conversation once because its launch configuration changed. Later starts can resume that conversation.
 
-Hermes shares enabled MCP servers across a profile. CCCC supplies a
-session-specific `cccc` server so each agent has its own identity. Before
-launch, CCCC removes an old profile entry only if it recognizes the one
-previous CCCC versions wrote. It refuses to start with any other `cccc`
-entry, even a disabled one. Run `cccc runtime hermes status` to check the
-profile selected by your shell. Other MCP servers can still be available
-to agents using that profile.
+Chet and multiple Group members can use the same Hermes profile at the
+same time. Hermes shares the profile's MCP servers across sessions. CCCC
+gives each session its own tools and identity so that replies come from
+the right agent.
+
+When a member, Chet or the Voice Secretary starts, CCCC automatically
+removes a profile-wide `mcp_servers.cccc` entry that runs `cccc mcp` or
+its older Python equivalent.
+This works even if the old program moved, the entry is disabled, or it
+specifies a fixed agent identity. The removal also affects standalone
+Hermes sessions that relied on that entry. CCCC leaves the other servers
+and other profiles alone.
+
+A different program or URL called `cccc`, or a definition supplied only by
+an administrator, can still prevent startup. CCCC leaves those entries in
+place. Run `cccc runtime hermes status` to check the profile your shell
+selects without changing it.
 
 When you switch Chet to Hermes, CCCC checks for this conflict before
 stopping the running session. To keep the existing entry, choose a Hermes

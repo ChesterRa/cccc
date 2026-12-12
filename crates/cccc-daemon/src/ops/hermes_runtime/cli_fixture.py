@@ -71,6 +71,7 @@ if argv[:2] == ["config", "get"] and argv[3:] == ["--json"]:
     if name not in servers:
         print(f"Config key not set: {argv[2]}", file=sys.stderr)
         sys.exit(1)
+    print("Fixture notice before the result")
     print(json.dumps(servers[name]))
     sys.exit(0)
 

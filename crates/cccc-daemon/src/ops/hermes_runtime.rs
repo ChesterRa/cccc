@@ -22,11 +22,6 @@ use config::{PersistentEntry, find_executable, hermes_home, persistent_entry};
 use process::run;
 
 pub(super) const SERVER: &str = "cccc";
-pub(super) const PLACEHOLDERS: [(&str, &str); 3] = [
-    ("CCCC_HOME", "${CCCC_HOME}"),
-    ("CCCC_GROUP_ID", "${CCCC_GROUP_ID}"),
-    ("CCCC_ACTOR_ID", "${CCCC_ACTOR_ID}"),
-];
 
 const ENTRY_KEY: &str = "mcp_servers.cccc";
 const CLI_TIMEOUT: Duration = Duration::from_secs(60);
@@ -124,10 +119,8 @@ pub fn check_hermes_profile(
 /// member's terminal use the same one; the member's saved command is unchanged.
 ///
 /// Hermes attaches every enabled `mcp_servers` entry of a profile to every
-/// session in it, so a persistent `cccc` entry would hand every member one
-/// CCCC identity. CCCC injects its server into each member's own session
-/// instead: it removes the entry earlier CCCC versions wrote, and refuses to
-/// start past any other `cccc` server rather than guess whose it is.
+/// session in it. Remove the old profile-wide CCCC command so each session
+/// gets only its own CCCC identity. Leave unrelated servers alone.
 pub(super) fn prepare_session_launch(
     home: &HomeLayout,
     command: &[String],
@@ -207,8 +200,8 @@ fn session_command(
 /// What a check finds in the profile a [`Cli`] runs in.
 enum Finding {
     Absent,
-    /// The entry earlier CCCC versions wrote, in this config file.
-    WrittenByCccc(PathBuf),
+    /// A profile-wide launcher for the CCCC MCP in this config file.
+    CcccCommand(PathBuf),
 }
 
 /// The Hermes CLI as a member, or the user's own shell, runs it.
@@ -230,12 +223,16 @@ impl Cli<'_> {
         run(self.hermes, &argv, self.cwd, input, self.env, CLI_TIMEOUT).map_err(OpError::io)
     }
 
-    /// The config Hermes itself reads, a sticky `hermes profile use` included.
-    fn config_path(&self) -> Result<PathBuf, OpError> {
-        let output = self.run(&["config", "path"], None)?;
+    fn last_output_line(output: &Value) -> Option<&str> {
         output["stdout"]
             .as_str()
             .and_then(|stdout| stdout.lines().map(str::trim).rfind(|line| !line.is_empty()))
+    }
+
+    /// The config Hermes itself reads, a sticky `hermes profile use` included.
+    fn config_path(&self) -> Result<PathBuf, OpError> {
+        let output = self.run(&["config", "path"], None)?;
+        Self::last_output_line(&output)
             .map(PathBuf::from)
             .filter(|path| output["returncode"] == 0 && path.is_absolute())
             .ok_or_else(|| profile_unavailable(&output))
@@ -283,40 +280,56 @@ impl Cli<'_> {
         }
     }
 
-    /// Whether Hermes's effective config for this profile, managed layers
-    /// included, defines a `cccc` server, enabled or not.
-    fn effective_entry(&self) -> Result<bool, OpError> {
+    /// Check the effective command too: a managed server may shadow a
+    /// removable local one. Never include the entry's contents in diagnostics.
+    fn effective_entry(&self) -> Result<PersistentEntry, OpError> {
         let output = self.run(&["config", "get", ENTRY_KEY, "--json"], None)?;
         if output["returncode"] == 0 {
-            return Ok(true);
+            let entry = Self::last_output_line(&output)
+                .and_then(|text| serde_json::from_str::<serde_yaml::Value>(text).ok());
+            return Ok(if entry.as_ref().is_some_and(config::launches_cccc_mcp) {
+                PersistentEntry::CcccCommand
+            } else {
+                PersistentEntry::Other
+            });
         }
         if output["stderr"]
             .as_str()
             .is_some_and(|stderr| stderr.contains("Config key not set"))
         {
-            return Ok(false);
+            return Ok(PersistentEntry::Absent);
         }
         Err(profile_unavailable(&output))
     }
 
-    /// Only the user's own config file can show that CCCC wrote an entry;
-    /// what Hermes reports as effective decides whether one exists at all.
+    /// Only the selected profile's own file can identify a removable command.
+    /// Hermes reports whether a server exists in the effective configuration.
     fn inspect(&self, path: Option<PathBuf>) -> Result<Finding, OpError> {
-        if !self.effective_entry()? {
+        let effective = self.effective_entry()?;
+        if matches!(effective, PersistentEntry::Absent) {
             return Ok(Finding::Absent);
         }
         let path = match path {
             Some(path) => path,
             None => self.config_path()?,
         };
-        self.classify(&path)
+        let finding = self.classify(&path)?;
+        if matches!(finding, Finding::CcccCommand(_)) && matches!(effective, PersistentEntry::Other)
+        {
+            return Err(entry_elsewhere(&path));
+        }
+        Ok(finding)
     }
 
     fn classify(&self, path: &Path) -> Result<Finding, OpError> {
         match persistent_entry(path)? {
-            PersistentEntry::WrittenByCccc => Ok(Finding::WrittenByCccc(path.to_path_buf())),
+            PersistentEntry::CcccCommand => Ok(Finding::CcccCommand(path.to_path_buf())),
             PersistentEntry::Other => Err(entry_conflict(path, &self.removal())),
-            PersistentEntry::Absent if self.effective_entry()? => Err(entry_elsewhere(path)),
+            PersistentEntry::Absent
+                if !matches!(self.effective_entry()?, PersistentEntry::Absent) =>
+            {
+                Err(entry_elsewhere(path))
+            }
             PersistentEntry::Absent => Ok(Finding::Absent),
         }
     }
@@ -330,14 +343,14 @@ impl Cli<'_> {
     }
 
     fn retire(&self, home: &HomeLayout, path: Option<PathBuf>) -> Result<Value, OpError> {
-        let Finding::WrittenByCccc(path) = self.inspect(path)? else {
+        let Finding::CcccCommand(path) = self.inspect(path)? else {
             return Ok(json!({"persistent_entry":"absent"}));
         };
         let lock = home.daemon_dir().join("hermes-runtime-setup.lock");
         with_exclusive_lock(&lock, || Ok(self.remove(&path))).map_err(OpError::io)?
     }
 
-    /// Remove the entry CCCC wrote from `path`, the config file of this profile.
+    /// Remove the CCCC command from this profile after rechecking under the lock.
     fn remove(&self, path: &Path) -> Result<Value, OpError> {
         // Another member's start may have removed it while this one waited.
         if matches!(self.classify(path)?, Finding::Absent) {
@@ -349,7 +362,7 @@ impl Cli<'_> {
         // Read again rather than trust the exit status.
         match self.classify(path)? {
             Finding::Absent => Ok(json!({"persistent_entry":"removed","config_path":path})),
-            Finding::WrittenByCccc(_) => Err(OpError::new(
+            Finding::CcccCommand(_) => Err(OpError::new(
                 "hermes_mcp_cleanup_failed",
                 format!(
                     "Hermes kept the 'cccc' MCP entry in {}: {}",
@@ -384,7 +397,7 @@ fn entry_conflict(path: &Path, removal: &str) -> OpError {
     OpError::new(
         "hermes_mcp_entry_conflict",
         format!(
-            "{} has a 'cccc' MCP server, and CCCC cannot confirm who wrote it. When it is enabled, Hermes gives it to every session of this profile, so every member would act as the same CCCC identity. Remove it with {removal}, then start the member again.",
+            "{} defines a 'cccc' MCP server that CCCC does not recognize as its own command. Choose another Hermes profile or review the entry before removing it with {removal}.",
             path.display()
         ),
     )
@@ -394,7 +407,7 @@ fn entry_elsewhere(path: &Path) -> OpError {
     OpError::new(
         "hermes_mcp_entry_conflict",
         format!(
-            "Hermes reads a 'cccc' MCP server for the profile of {} that is not a plain entry in that file, for example one from a managed configuration layer, and CCCC cannot confirm who wrote it. When it is enabled, Hermes gives it to every session of this profile, so every member would act as the same CCCC identity. Remove it where it is defined, then start the member again.",
+            "Hermes reads a 'cccc' MCP server that is not a plain entry in {}. It may come from a managed configuration layer. Choose another profile or review it where it is defined.",
             path.display()
         ),
     )
@@ -474,7 +487,7 @@ fn status(home: &HomeLayout) -> OpResult {
     let (persistent_entry, error) = match entry {
         Ok(Finding::Absent) => ("absent", None),
         // Removed when a member next starts, or by prepare.
-        Ok(Finding::WrittenByCccc(_)) => ("cccc_written", None),
+        Ok(Finding::CcccCommand(_)) => ("cccc_written", None),
         Err(error) => {
             let entry = match error.code.as_str() {
                 "hermes_mcp_entry_conflict" => "conflict",

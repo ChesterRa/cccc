@@ -56,24 +56,7 @@ impl AnalystSession {
             cccc_core::voice_notifications::ORIGIN_ENV.into(),
             origin.clone(),
         );
-        if config.runtime == ActorRuntime::Hermes {
-            let home = home.clone();
-            let workdir = binding.root.clone();
-            let command = config.command;
-            let environment = config.environment.clone();
-            config.command = tokio::task::spawn_blocking(move || {
-                crate::ops::hermes_runtime::prepare_session_launch(
-                    &home,
-                    &command,
-                    &workdir,
-                    &environment,
-                )
-            })
-            .await
-            .map_err(io::Error::other)?
-            .map_err(crate::ops::hermes_runtime::HermesLaunchFailure::from_profile)
-            .map_err(io::Error::other)?;
-        }
+        prepare_hermes(home, &binding, &mut config).await?;
         let session = match config.runtime {
             ActorRuntime::Antigravity => {
                 Self::launch_antigravity(
@@ -507,6 +490,30 @@ impl AnalystSession {
     pub(crate) fn supports_steer(&self) -> bool {
         self.runtime == cccc_contracts::ActorRuntime::Codex
     }
+}
+
+/// Resolve the profile and retire an old CCCC launcher before giving
+/// Hermes the tools for this particular Chet or Secretary session.
+pub(super) async fn prepare_hermes(
+    home: &HomeLayout,
+    binding: &WorkspaceBinding,
+    config: &mut LaunchConfig,
+) -> io::Result<()> {
+    if config.runtime != ActorRuntime::Hermes {
+        return Ok(());
+    }
+    let home = home.clone();
+    let workdir = binding.root.clone();
+    let command = std::mem::take(&mut config.command);
+    let environment = config.environment.clone();
+    config.command = tokio::task::spawn_blocking(move || {
+        crate::ops::hermes_runtime::prepare_session_launch(&home, &command, &workdir, &environment)
+    })
+    .await
+    .map_err(io::Error::other)?
+    .map_err(crate::ops::hermes_runtime::HermesLaunchFailure::from_profile)
+    .map_err(io::Error::other)?;
+    Ok(())
 }
 
 pub(super) fn bind_workspace(root: &Path) -> io::Result<WorkspaceBinding> {

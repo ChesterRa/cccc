@@ -169,24 +169,67 @@ fn member_start_removes_only_the_entry_cccc_wrote() {
 }
 
 #[test]
+fn previous_launchers_are_retired_only_when_starting() {
+    isolated(
+        "previous_launchers_are_retired_only_when_starting",
+        |home, root| {
+            let mut moved = cccc_entry(root);
+            moved["command"] = json!("/old/cccc");
+            let cases = [
+                moved,
+                json!({"command":"cccc","args":["mcp"],"timeout":30}),
+                json!({"command":r"C:\old\CCCC.EXE","args":["mcp"],"enabled":false}),
+                json!({"command":r"C:\old\python.exe","args":["-m","cccc.ports.mcp.main"]}),
+                json!({"command":"/old/bin/python3.12","args":["-m","cccc.ports.mcp.main"]}),
+                // Older Hermes setup could consume --env as part of --args.
+                json!({"command":"/old/cccc","enabled":false,
+                "args":["mcp","--env","CCCC_HOME=/old","CCCC_GROUP_ID=g_probe","CCCC_ACTOR_ID=hermes-probe"]}),
+                json!({"command":"cccc","args":["mcp"],"env":{"CCCC_ACTOR_ID":"peer1"}}),
+            ];
+            for (index, entry) in cases.into_iter().enumerate() {
+                let path = seed(root, None, entry);
+                let before = std::fs::read(&path).expect("read original profile");
+                check_hermes_profile(&member(&["hermes"]), root, &BTreeMap::new())
+                    .expect("Chet accepts the old launcher");
+                assert_eq!(std::fs::read(&path).expect("after Chet check"), before);
+                assert_eq!(removals(root), index);
+                start(home, root, &["hermes"]).expect("start replaces the old launcher");
+                assert_eq!(removals(root), index + 1);
+                let config = stored(&path);
+                assert!(config["mcp_servers"].get("cccc").is_none());
+                assert_eq!(
+                    config["mcp_servers"]["unrelated"]["args"],
+                    json!(["preserve"])
+                );
+                assert_eq!(config["model"]["model"], "preserve-model");
+            }
+        },
+    );
+}
+
+#[test]
 fn member_start_refuses_any_other_cccc_entry() {
     isolated("member_start_refuses_any_other_cccc_entry", |home, root| {
-        let mut fixed_identity = cccc_entry(root);
-        fixed_identity["env"]["CCCC_ACTOR_ID"] = json!("peer1");
-        let mut old_path = cccc_entry(root);
-        old_path["command"] = json!("/old/cccc");
-        let mut extra_field = cccc_entry(root);
-        extra_field["timeout"] = json!(30);
-        let mut disabled = cccc_entry(root);
-        disabled["enabled"] = json!(false);
-        for entry in [fixed_identity, old_path, extra_field, disabled] {
+        let mut other = cccc_entry(root);
+        other["command"] = json!("/old/not-cccc");
+        for entry in [
+            other,
+            json!({"command":"cccc","args":["version"]}),
+            json!({"command":"python","args":["-m","other"]}),
+            json!({"command":"/other/tool","args":["-m","cccc.ports.mcp.main"]}),
+            json!({"command":"cccc","args":["mcp"],"url":"https://example.invalid"}),
+            json!({"url":"https://example.invalid","enabled":false}),
+            json!({"command":"cccc","args":"mcp"}),
+        ] {
             let path = seed(root, None, entry.clone());
             let before = std::fs::read(&path).expect("seeded config");
             let error = start(home, root, &["hermes"])
                 .expect_err("an entry CCCC did not write blocks the start");
             assert_eq!(error.code, "hermes_mcp_entry_conflict", "{entry}");
             assert!(
-                error.message.contains("cannot confirm who wrote it")
+                error
+                    .message
+                    .contains("does not recognize as its own command")
                     && error
                         .message
                         .contains("`hermes --profile default config unset mcp_servers.cccc`"),
@@ -377,6 +420,30 @@ fn an_entry_hermes_reads_from_another_layer_is_reported_not_removed() {
 }
 
 #[test]
+fn a_managed_url_shadowing_an_old_command_blocks_chet_before_replacement() {
+    isolated(
+        "a_managed_url_shadowing_an_old_command_blocks_chet_before_replacement",
+        |home, root| {
+            let local = seed(root, None, json!({"command":"/old/cccc","args":["mcp"]}));
+            let before = std::fs::read(&local).expect("local config");
+            let managed = json!({"mcp_servers":{"cccc":{"url":"https://example.invalid"}}});
+            std::fs::write(local.with_file_name("managed.json"), managed.to_string())
+                .expect("managed config");
+            assert_eq!(status(home).expect("status")["launch_ready"], false);
+            let problem = check_hermes_profile(&member(&["hermes"]), root, &BTreeMap::new())
+                .expect_err("reject managed URL at preflight");
+            assert_eq!(problem, HermesLaunchFailure::EntryConflict);
+            let error =
+                start(home, root, &["hermes"]).expect_err("managed URL shadows local command");
+            assert_eq!(error.code, "hermes_mcp_entry_conflict");
+            assert!(!error.message.contains("example.invalid"));
+            assert_eq!(std::fs::read(local).expect("read local config"), before);
+            assert_eq!(removals(root), 0);
+        },
+    );
+}
+
+#[test]
 fn removal_that_does_not_take_effect_fails_the_start() {
     isolated(
         "removal_that_does_not_take_effect_fails_the_start",
@@ -392,7 +459,9 @@ fn removal_that_does_not_take_effect_fails_the_start() {
 #[test]
 fn ops_report_per_session_injection() {
     isolated("ops_report_per_session_injection", |home, root| {
-        let path = seed(root, None, cccc_entry(root));
+        let mut old = cccc_entry(root);
+        old["command"] = json!("/old/cccc");
+        let path = seed(root, None, old);
         let before = status(home).expect("status");
         assert_eq!(before["mcp"]["mode"], "injected_per_session");
         assert_eq!(before["mcp"]["persistent_entry"], "cccc_written");
@@ -408,7 +477,7 @@ fn ops_report_per_session_injection() {
         assert_eq!(prepared["cleanup"]["persistent_entry"], "removed");
         assert_eq!(prepared["status"]["mcp"]["persistent_entry"], "absent");
         let mut other = cccc_entry(root);
-        other["command"] = json!("/old/cccc");
+        other["command"] = json!("/unrelated/server");
         seed(root, None, other);
         let blocked = status(home).expect("status");
         assert_eq!(blocked["launch_ready"], false);

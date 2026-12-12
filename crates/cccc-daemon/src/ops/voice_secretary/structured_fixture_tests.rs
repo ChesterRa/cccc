@@ -2,6 +2,7 @@ use super::*;
 use cccc_client::DaemonClient;
 use cccc_contracts::RuntimeMode;
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn all_structured_adapters_run_fixed_tasks_without_analyst_authority() {
@@ -81,7 +82,7 @@ async fn all_structured_adapters_run_fixed_tasks_without_analyst_authority() {
         let command = vec![executable.to_string_lossy().into_owned()];
         let profiles = ProfileStore::new(home.clone()).expect("profiles");
         let profile=profiles.upsert(json!({"name":"Offline structured Secretary","runtime":runtime,"runtime_mode":mode,"command":command}).as_object().expect("profile").clone(),None).expect("profile");
-        let environment = json!({"HOME":provider,"CODEX_HOME":provider.join("codex"),"CLAUDE_CONFIG_DIR":provider.join("claude"),"GROK_HOME":provider.join("grok"),"XDG_CONFIG_HOME":provider.join("config"),"XDG_DATA_HOME":provider.join("data"),"FIXTURE_HOME":home.root(),"FIXTURE_EVENTS":events,"SECRETARY_FIXTURE_RUNTIME":serde_json::to_value(runtime).expect("runtime")});
+        let environment = json!({"HOME":provider,"CODEX_HOME":provider.join("codex"),"CLAUDE_CONFIG_DIR":provider.join("claude"),"GROK_HOME":provider.join("grok"),"HERMES_HOME":provider.join("hermes"),"XDG_CONFIG_HOME":provider.join("config"),"XDG_DATA_HOME":provider.join("data"),"FIXTURE_HOME":home.root(),"FIXTURE_EVENTS":events,"SECRETARY_FIXTURE_RUNTIME":serde_json::to_value(runtime).expect("runtime")});
         profiles
             .update_secrets(
                 profile["id"].as_str().expect("id"),
@@ -433,6 +434,260 @@ async fn a_sign_in_refusal_fails_the_task_with_the_steps_before_any_prompt() {
     let trace = std::fs::read_to_string(events.join("startup-trace.jsonl")).expect("trace");
     assert!(trace.contains("\"acp:session/new\""), "{trace}");
     assert!(!trace.contains("session/prompt"), "{trace}");
+    client
+        .call(&DaemonRequest {
+            v: 1,
+            op: "shutdown".into(),
+            args: serde_json::Map::new(),
+        })
+        .await
+        .expect("shutdown");
+    tokio::time::timeout(Duration::from_secs(10), daemon)
+        .await
+        .expect("bounded shutdown")
+        .expect("daemon task")
+        .expect("daemon");
+}
+
+/// The Hermes calls the fixture saw, split into configuration calls and session starts.
+fn hermes_calls(events: &Path) -> (Vec<Value>, Vec<Value>) {
+    std::fs::read_to_string(events.join("hermes-calls.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("Hermes call"))
+        .partition(|call| {
+            let args = call["args"].as_array().expect("arguments");
+            let start = if args.first().and_then(Value::as_str) == Some("--profile") {
+                2
+            } else {
+                0
+            };
+            args.get(start).and_then(Value::as_str) == Some("config")
+        })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hermes_secretary_retires_the_old_cccc_entry_and_stops_at_a_conflict_or_cancel() {
+    const CHILD: &str = "CCCC_SECRETARY_HERMES_PROFILE_FIXTURE";
+    if std::env::var_os(CHILD).is_none() {
+        let temp = tempfile::tempdir().expect("launcher");
+        let launcher = temp.path().join("cccc");
+        std::fs::write(&launcher, "#!/bin/sh\nexit 0\n").expect("launcher");
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700)).expect("mode");
+        let output = std::process::Command::new(std::env::current_exe().expect("test"))
+            .args(["--exact", "ops::voice_secretary::tests::structured_fixture_tests::a_hermes_secretary_retires_the_old_cccc_entry_and_stops_at_a_conflict_or_cancel", "--nocapture"])
+            .env(CHILD, "1").env("CCCC_LAUNCHER_PATH", &launcher)
+            .output().expect("isolated fixture");
+        // A renamed or moved test must not pass by running nothing.
+        assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let temp = tempfile::Builder::new()
+        .prefix("cccc-s-hermes-")
+        .tempdir_in("/tmp")
+        .expect("fixture");
+    let home = HomeLayout::from_path(temp.path().join("cccc")).expect("home");
+    home.initialize().expect("init");
+    // The fixture takes its runtime from its file name.
+    let executable = temp.path().join("hermes");
+    std::fs::write(&executable, include_str!("structured_fixture.py")).expect("provider fixture");
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).expect("mode");
+    let events = temp.path().join("events");
+    std::fs::create_dir(&events).expect("events");
+    let provider = temp.path().join("provider");
+    let hermes_home = provider.join("hermes");
+    std::fs::create_dir_all(&hermes_home).expect("Hermes home");
+    let config_file = hermes_home.join("config.yaml");
+    let seed = |cccc: Value| {
+        let config = json!({"model":{"model":"preserve-model"},"mcp_servers":{
+            "cccc":cccc,
+            "unrelated":{"command":"/unrelated/server","args":["preserve"],"enabled":false}
+        }});
+        std::fs::write(&config_file, serde_json::to_vec(&config).expect("config"))
+            .expect("seed Hermes config");
+    };
+    // The entry CCCC 0.4.58 and earlier wrote for every session in the profile.
+    seed(json!({
+        "command":std::env::var("CCCC_LAUNCHER_PATH").expect("fixture CCCC"),
+        "args":["mcp"],
+        "env":{"CCCC_HOME":"${CCCC_HOME}","CCCC_GROUP_ID":"${CCCC_GROUP_ID}","CCCC_ACTOR_ID":"${CCCC_ACTOR_ID}"}
+    }));
+    let profiles = ProfileStore::new(home.clone()).expect("profiles");
+    let profile = profiles
+        .upsert(
+            json!({"name":"Hermes Secretary","runtime":ActorRuntime::Hermes,"runtime_mode":RuntimeMode::Acp,"command":[executable.to_string_lossy()]})
+                .as_object()
+                .expect("profile")
+                .clone(),
+            None,
+        )
+        .expect("profile");
+    let profile_id = profile["id"].as_str().expect("id");
+    // The diagnostic redacts every value set here, so none may be a word of it.
+    let environment = json!({"HOME":provider,"HERMES_HOME":hermes_home,"XDG_CONFIG_HOME":provider.join("config"),"XDG_DATA_HOME":provider.join("data"),"FIXTURE_HOME":home.root(),"FIXTURE_EVENTS":events});
+    profiles
+        .update_secrets(
+            profile_id,
+            environment.as_object().expect("env"),
+            &[],
+            false,
+        )
+        .expect("isolated environment");
+    let group = GroupStore::new(home.clone())
+        .expect("groups")
+        .create("A", "")
+        .expect("A")
+        .group_id;
+    request(
+        &home,
+        "voice_secretary_settings_update",
+        json!({"settings":{"profile_id":profile_id}}),
+    )
+    .expect("configure");
+    assert!(
+        !events.join("hermes-calls.jsonl").exists(),
+        "saving the settings runs no Hermes command"
+    );
+    let daemon = tokio::spawn(crate::server::run(home.clone()));
+    wait_until(|| crate::DaemonPaths::new(home.clone()).address.exists()).await;
+    let client = DaemonClient::new(home.clone());
+    let jobs = SecretaryTaskStore::new(home.clone());
+    let grant = jobs.session_grant_file();
+    let ask = |text: &'static str| {
+        let client = &client;
+        let group = &group;
+        async move {
+            let reply = client
+                .call(&DaemonRequest {
+                    v: 1,
+                    op: "assistant_voice_document_instruction".into(),
+                    args: json!({"group_id":group,"instruction":text,"document_path":"","input_append_id":text})
+                        .as_object()
+                        .expect("args")
+                        .clone(),
+                })
+                .await
+                .expect("source");
+            assert!(reply.ok, "source rejected");
+            reply.result["secretary_task_id"]
+                .as_str()
+                .expect("task")
+                .to_owned()
+        }
+    };
+
+    // A new session first retires the old entry, then starts in the pinned profile.
+    let id = ask("First question").await;
+    wait_until(|| {
+        jobs.load(&id).is_ok_and(|t| {
+            t.phase == SecretaryTaskPhase::Done && t.cleanup_confirmed && !t.projected_at.is_empty()
+        })
+    })
+    .await;
+    let config: Value = cccc_core::fs::read_json(&config_file).expect("Hermes config");
+    assert!(config["mcp_servers"].get("cccc").is_none(), "{config}");
+    assert_eq!(
+        config["mcp_servers"]["unrelated"]["args"],
+        json!(["preserve"])
+    );
+    assert_eq!(config["model"]["model"], "preserve-model");
+    let (configuration, starts) = hermes_calls(&events);
+    assert!(
+        configuration.iter().all(|call| call["grant"] == false),
+        "the Hermes CLI never sees the task grant: {configuration:?}"
+    );
+    let unset = |calls: &[Value]| {
+        calls
+            .iter()
+            .filter(|call| {
+                call["args"]
+                    .as_array()
+                    .is_some_and(|a| a.contains(&json!("unset")))
+            })
+            .count()
+    };
+    assert_eq!(unset(&configuration), 1);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    assert_eq!(
+        starts[0]["args"].as_array().expect("arguments")[..2],
+        [json!("--profile"), json!("default")]
+    );
+
+    // A conflicting entry stops the next session before its grant or process.
+    let conflict = json!({"command":"/someone/else","args":["serve"]});
+    seed(conflict);
+    let before = std::fs::read(&config_file).expect("conflicting config");
+    profiles
+        .update_secrets(
+            profile_id,
+            json!({"SECRETARY_FIXTURE_ROUND":"second-start"})
+                .as_object()
+                .expect("patch"),
+            &[],
+            false,
+        )
+        .expect("start a new session");
+    let id = ask("Second question").await;
+    wait_until(|| {
+        jobs.load(&id)
+            .is_ok_and(|t| t.phase == SecretaryTaskPhase::Failed && t.cleanup_confirmed)
+    })
+    .await;
+    let task = jobs.load(&id).expect("task");
+    assert!(
+        task.diagnostic
+            .contains("already defines a cccc MCP server"),
+        "{}",
+        task.diagnostic
+    );
+    assert!(!grant.exists(), "no grant for a session that did not start");
+    assert_eq!(std::fs::read(&config_file).expect("kept config"), before);
+    let (configuration, starts) = hermes_calls(&events);
+    assert_eq!(unset(&configuration), 1);
+    assert_eq!(starts.len(), 1, "no Hermes session started: {starts:?}");
+
+    // Cancelling while Hermes reports its profile settles the task without a grant
+    // or a session, even though the profile is clean again.
+    std::fs::write(&config_file, b"{}").expect("clean Hermes config");
+    profiles
+        .update_secrets(
+            profile_id,
+            json!({"SECRETARY_FIXTURE_HERMES_HOLD":"held-start"})
+                .as_object()
+                .expect("patch"),
+            &[],
+            false,
+        )
+        .expect("hold the next profile check");
+    let id = ask("Third question").await;
+    wait_until(|| events.join("hermes-held").exists()).await;
+    let cancelled = client
+        .call(&DaemonRequest {
+            v: 1,
+            op: "voice_secretary_task_cancel".into(),
+            args: json!({"group_id":group,"task_id":id})
+                .as_object()
+                .expect("args")
+                .clone(),
+        })
+        .await
+        .expect("cancel");
+    assert!(cancelled.ok);
+    std::fs::write(events.join("hermes-release"), b"").expect("release Hermes");
+    wait_until(|| {
+        jobs.load(&id)
+            .is_ok_and(|t| t.phase == SecretaryTaskPhase::Cancelled && t.cleanup_confirmed)
+    })
+    .await;
+    assert!(!grant.exists(), "no grant after a cancelled start");
+    let (_, starts) = hermes_calls(&events);
+    assert_eq!(starts.len(), 1, "no Hermes session started: {starts:?}");
     client
         .call(&DaemonRequest {
             v: 1,
