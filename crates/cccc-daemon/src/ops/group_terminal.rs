@@ -11,7 +11,7 @@ use super::operation::{Operation, Policy};
 mod agent;
 mod chet;
 mod storage;
-pub(crate) use agent::refresh_invitation;
+pub(crate) use agent::{refresh_invitation, revoke_managed_invitation};
 pub(crate) use chet::ChetLease;
 #[cfg(unix)]
 pub(crate) use storage::owned as uses_owner;

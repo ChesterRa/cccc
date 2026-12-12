@@ -340,7 +340,10 @@ dimmed. The invited agent reads the screen before it types, and an input is refu
 when new input arrived after that read, when CCCC detects a command you have partly typed,
 or while it detects that the shell is waiting for hidden input such as a password. Editing a
 partly typed line can leave agent input blocked even if you delete all the text. At a shell
-prompt, use Ctrl+C to cancel the line before handing the terminal back. You can pause its
+prompt, use Ctrl+C to cancel the line before handing the terminal back. CCCC watches only the
+prompt of the terminal's own shell, not a shell, REPL or SSH session started inside it, and on
+Windows it cannot detect a partly typed line or hidden input at all, so cancel the line yourself
+before you invite an agent or step away. You can pause its
 input, see its recent inputs, end the collaboration, or invite someone else instead. It may ask to
 be the only one typing for a step: while you allow that, your own keys are ignored until the agent
 releases the step, the time runs out, or you choose **Unlock**.

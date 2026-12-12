@@ -93,6 +93,29 @@ fn invited_member() -> (Terminal, DaemonRequest) {
 }
 
 #[test]
+fn group_stop_revokes_only_the_invitation_of_a_member_it_stops() {
+    let (terminal, _) = invited_member();
+    let store = GroupStore::new(terminal.home.clone()).expect("store");
+    let mut group = store.load(&terminal.group).expect("group");
+    let stop = request("group_stop", json!({"group_id":terminal.group,"by":"user"}));
+
+    // An external member's process is outside the Group's lifecycle.
+    assert!(dispatch(&terminal.home, &stop).ok);
+    let invited = group_terminal::current_agent(&terminal.group).expect("still invited");
+
+    // Install a managed member with the same id. No poll or housekeeping
+    // should be needed to invalidate an invitation held by the PTY.
+    group.actors[0].external_session_id.clear();
+    store.save(&group).expect("managed member");
+    assert_eq!(
+        group_terminal::current_agent(&terminal.group),
+        Some(invited)
+    );
+    assert!(dispatch(&terminal.home, &stop).ok);
+    assert!(group_terminal::current_agent(&terminal.group).is_none());
+}
+
+#[test]
 fn removing_a_source_ends_its_invitation_and_discards_an_in_flight_read() {
     let (terminal, read) = invited_member();
     assert!(dispatch(&terminal.home, &read).ok);

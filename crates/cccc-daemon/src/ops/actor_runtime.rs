@@ -721,6 +721,7 @@ pub(crate) fn stop_all() -> Result<Vec<SessionStatus>, cccc_runtime::RuntimeErro
 }
 
 pub fn stop_group(home: &HomeLayout, group: &GroupDoc) -> Result<Vec<SessionStatus>, OpError> {
+    super::group_terminal::revoke_managed_invitation(home, group);
     super::dots_events::invalidate_group(home, group)?;
     super::grok_webhook::invalidate_group(home, group)?;
     super::local_headless::stop_group(&group.group_id).map_err(OpError::io)?;

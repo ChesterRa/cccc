@@ -818,9 +818,10 @@ pub(super) async fn serve(
     }
     drop(realtime);
     drop(relay);
+    // A member call can acquire or release Chet after the socket opens.
     log_disconnect(
         &generation,
-        info.analyst_generation.as_deref(),
+        session.info().analyst_generation.as_deref(),
         end_reason,
         started,
         close_code,

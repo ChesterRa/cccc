@@ -52,6 +52,20 @@ pub(super) fn invite(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     object(status)
 }
 
+/// The shell outlives a Group stop. Invalidate queued writes before stopping
+/// the invited process. Neither Chet nor an external session stops here.
+pub(crate) fn revoke_managed_invitation(home: &HomeLayout, group: &GroupDoc) {
+    if let Some(agent) = storage::current_agent(home, &group.group_id)
+        && let GroupTerminalInvitee::Member { actor_id } = &agent.invitee
+        && group
+            .actors
+            .iter()
+            .any(|actor| &actor.id == actor_id && actor.external_session_id.is_empty())
+    {
+        storage::revoke_invitation(home, &group.group_id, &agent);
+    }
+}
+
 pub(crate) fn refresh_invitation(home: &HomeLayout, group: &GroupDoc) {
     let Some(agent) = storage::current_agent(home, &group.group_id) else {
         return;

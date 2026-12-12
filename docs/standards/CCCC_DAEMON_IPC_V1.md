@@ -7999,7 +7999,10 @@ at once by the write itself, under the same Group write permit as the unread
 tick, rather than after the idle delay or at the next tick; the write issues
 only Mail notices, and only for that Mail's recipients. Working or
 unknown Runtime states use `mail_notice_after_seconds`; native PTY output is not
-an idle detector. New Antigravity PTY launches skip lifecycle hook installation
+an idle detector. A running execution observed through the Hermes Gateway
+precludes idle even when it was started in the terminal. Such a turn does
+not by itself become a CCCC task or a target for cancellation.
+New Antigravity PTY launches skip lifecycle hook installation
 and launch binding and use ordinary Mail timing. A retained Antigravity PTY
 with an existing matching binding can still report
 `effective_working_reason="antigravity_hook"` until the process restarts.
@@ -9350,7 +9353,10 @@ Group and matches any member or launch stamp supplied by the host.
   make the line available for an agent write. Common history, completion,
   search and yank keys can also put input on an empty line. A submit, interrupt or change of
   foreground process group clears this observation. Bracketed paste is data.
-  Losing local session access revokes the invitation. A pending read MUST
+  Losing local session access revokes the invitation. A Group stop MUST
+  attempt to revoke the invited managed member before stopping its process.
+  Failure to reach the terminal owner does not block the stop. A Group stop
+  leaves Chet and externally owned sessions running. A pending read MUST
   recheck access before returning terminal output, including a fresh read
   accompanying a refused write.
   `output_after_input` reports an observation of output arrival.

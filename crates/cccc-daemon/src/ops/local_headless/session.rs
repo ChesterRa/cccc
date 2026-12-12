@@ -91,6 +91,23 @@ impl Session {
         }
     }
 
+    /// A turn typed in the shared Hermes terminal occupies the session
+    /// without belonging to a CCCC task. Keep the underlying task state
+    /// intact so completion or a new Gateway snapshot restores it.
+    pub(super) fn observed_status(&self) -> Option<super::HeadlessStatus> {
+        let mut state = self.status.lock().ok()?.clone();
+        if state.status == "idle"
+            && let Some((active, observed_at)) = self.managed.hermes_execution()
+        {
+            if active {
+                state.status = "working".into();
+            }
+            // Both timestamps are produced by utc_now, with fixed precision.
+            state.updated_at = state.updated_at.max(observed_at);
+        }
+        Some(state)
+    }
+
     pub(super) fn set_status(&self, status: &str, task_id: Option<String>) {
         self.set_status_with_reason(status, task_id, None);
     }

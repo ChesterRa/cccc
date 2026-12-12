@@ -1,6 +1,8 @@
 use super::connection::{Connection, Launch};
 use super::projection::{self, Outcome, TurnEvent};
-use super::{CancelTarget, CancelledBeforeStart, Command, Permission, PromptState, Reply};
+use super::{
+    CancelTarget, CancelledBeforeStart, Command, Permission, PromptState, Reply, SessionExecution,
+};
 use crate::ops::codex_voice_analyst::{
     AnalystEvent, MANAGED_AGENT_DISCONNECTED_METHOD, SessionPurpose,
 };
@@ -32,7 +34,7 @@ pub(super) struct Worker {
     purpose: SessionPurpose,
     events: broadcast::Sender<AnalystEvent>,
     prompt_state: watch::Sender<PromptState>,
-    pub(super) session_execution: watch::Sender<Option<u64>>,
+    pub(super) session_execution: watch::Sender<SessionExecution>,
     receipt: Arc<PromptReceipt>,
     permissions: Arc<Mutex<BTreeMap<String, Permission>>>,
     admission: Option<Admission>,
@@ -69,7 +71,7 @@ impl Worker {
             purpose,
             events,
             prompt_state,
-            session_execution: watch::channel(execution).0,
+            session_execution: watch::channel(SessionExecution::new(execution)).0,
             receipt,
             permissions,
             admission: None,
@@ -415,14 +417,14 @@ impl Worker {
             let execution = event["execution_generation"].as_u64();
             if event["type"] == "message.start" {
                 if execution.is_some() {
-                    self.session_execution.send_replace(execution);
+                    self.observe_execution(execution);
                 }
                 record_session_turn(&self.receipt);
             } else if event["type"] == "message.complete"
                 && execution.is_some()
-                && *self.session_execution.borrow() == execution
+                && self.session_execution.borrow().generation == execution
             {
-                self.session_execution.send_replace(None);
+                self.observe_execution(None);
             }
         }
         if event["type"] == "approval.settled"
@@ -633,6 +635,13 @@ impl Worker {
         None
     }
 
+    fn observe_execution(&self, generation: Option<u64>) {
+        if self.session_execution.borrow().generation != generation {
+            self.session_execution
+                .send_replace(SessionExecution::new(generation));
+        }
+    }
+
     async fn restore(&mut self, connection: Connection, snapshot: &Value) -> io::Result<()> {
         let (epoch, sequence) = watermark(snapshot)?;
         self.connection = connection;
@@ -642,7 +651,7 @@ impl Worker {
         if execution.is_some() {
             record_session_turn(&self.receipt);
         }
-        self.session_execution.send_replace(execution);
+        self.observe_execution(execution);
         self.clear_permissions();
         let Some(id) = self
             .admission
@@ -837,7 +846,7 @@ async fn native_turns_guard_replacement_without_becoming_chet_prompts() {
         cccc_core::fs::read_json::<Value>(&path).expect("updated receipt")["materialized"],
         true
     );
-    assert_eq!(*observed.borrow(), Some(2));
+    assert_eq!(observed.borrow().generation, Some(2));
     for (frame, expected) in [
         (event(1, 1, 2, "message.complete"), None),
         (event(2, 1, 3, "message.start"), Some(3)),
@@ -846,7 +855,7 @@ async fn native_turns_guard_replacement_without_becoming_chet_prompts() {
         (event(4, 1, 2, "message.complete"), Some(3)), // previous turn
     ] {
         worker.observe(frame).await.expect("session event");
-        assert_eq!(*observed.borrow(), expected);
+        assert_eq!(observed.borrow().generation, expected);
     }
     assert!(
         !worker
@@ -858,7 +867,7 @@ async fn native_turns_guard_replacement_without_becoming_chet_prompts() {
         .observe(event(5, 1, 3, "message.complete"))
         .await
         .expect("manual completion");
-    assert_eq!(*observed.borrow(), None);
+    assert_eq!(observed.borrow().generation, None);
 
     // Turns can start or end while the socket is down, with no CCCC
     // admission to reconcile on either reconnect.
@@ -877,7 +886,7 @@ async fn native_turns_guard_replacement_without_becoming_chet_prompts() {
             .observe(event(6, 1, 4, "message.complete"))
             .await
             .expect("replay");
-        assert_eq!(*observed.borrow(), running.then_some(4));
+        assert_eq!(observed.borrow().generation, running.then_some(4));
     }
     assert!(*prompt_state.borrow() == PromptState::Idle);
     assert!(matches!(

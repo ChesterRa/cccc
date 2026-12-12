@@ -203,8 +203,11 @@ impl AnalystSession {
         }
     }
 
-    pub(crate) fn hermes_execution_active(&self) -> bool {
-        matches!(&self.protocol, ManagedProtocol::Hermes(gateway) if gateway.execution_active())
+    pub(crate) fn hermes_execution(&self) -> Option<(bool, String)> {
+        match &self.protocol {
+            ManagedProtocol::Hermes(gateway) => Some(gateway.execution()),
+            _ => None,
+        }
     }
 
     pub(crate) async fn interrupt(

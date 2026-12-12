@@ -41,7 +41,9 @@ pub(crate) fn held_batch(events: &[Event], now: DateTime<Utc>) -> bool {
 impl Session {
     pub(super) fn ready_for_mail_notice(&self) -> bool {
         self.active_turn.lock().is_ok_and(|turn| turn.is_none())
-            && self.status.lock().is_ok_and(|state| state.status == "idle")
+            && self
+                .observed_status()
+                .is_some_and(|state| state.status == "idle")
     }
 
     /// Submit `events` unless they are held notices the Actor is not ready

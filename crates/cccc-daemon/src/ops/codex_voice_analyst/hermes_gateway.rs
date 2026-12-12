@@ -24,9 +24,25 @@ pub(super) struct HermesGateway {
     task: Mutex<Option<JoinHandle<()>>>,
     running: Arc<AtomicBool>,
     prompt_state: watch::Receiver<PromptState>,
-    session_execution: watch::Receiver<Option<u64>>,
+    session_execution: watch::Receiver<SessionExecution>,
     receipt: Arc<PromptReceipt>,
     permissions: Arc<Mutex<BTreeMap<String, Permission>>>,
+}
+
+// The transition time travels with the observation. Giving each status
+// read a fresh timestamp would make a stale read win over a later event.
+struct SessionExecution {
+    generation: Option<u64>,
+    observed_at: String,
+}
+
+impl SessionExecution {
+    fn new(generation: Option<u64>) -> Self {
+        Self {
+            generation,
+            observed_at: cccc_contracts::utc_now(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -152,8 +168,12 @@ impl HermesGateway {
         *self.prompt_state.borrow() == PromptState::Open
     }
 
-    pub(super) fn execution_active(&self) -> bool {
-        self.session_execution.borrow().is_some()
+    pub(super) fn execution(&self) -> (bool, String) {
+        let observation = self.session_execution.borrow();
+        (
+            observation.generation.is_some(),
+            observation.observed_at.clone(),
+        )
     }
 
     pub(super) fn permissions(&self) -> Vec<Value> {

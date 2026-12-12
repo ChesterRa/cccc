@@ -124,6 +124,43 @@ async fn serve(socket: TcpStream, root: PathBuf) {
         {
             break;
         }
+        if method == "session.resume" && root.join("v3_gateway_native_turn").exists() {
+            // A turn typed in the Hermes terminal, with no CCCC submission: it
+            // runs until the test releases it.
+            let release = root.join("v3_gateway_native_turn_release");
+            if !release.exists() {
+                for (kind, payload) in [
+                    ("message.start", json!({})),
+                    (
+                        "message.complete",
+                        json!({"outcome":"completed","text":"native"}),
+                    ),
+                ] {
+                    if kind == "message.complete" {
+                        let deadline =
+                            std::time::Instant::now() + std::time::Duration::from_secs(10);
+                        while !release.exists() && std::time::Instant::now() < deadline {
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        }
+                    }
+                    sequence += 1;
+                    if emit(
+                        &mut socket,
+                        session,
+                        sequence,
+                        1,
+                        "manual-admission",
+                        kind,
+                        payload,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+        }
         let mut frames = Vec::new();
         if method == "prompt.submit" {
             frames.extend([

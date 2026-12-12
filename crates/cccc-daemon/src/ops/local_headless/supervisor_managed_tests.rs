@@ -1515,6 +1515,60 @@ mod structured_admission {
     }
 
     #[test]
+    fn hermes_reports_a_terminal_typed_turn_as_work_without_owning_it() {
+        let fixture = Fixture::build(
+            ActorRuntime::Hermes,
+            RuntimeMode::Default,
+            &["v3_gateway_native_turn"],
+        );
+        let group = fixture.group.group_id.clone();
+        let status = || local_headless::status(&group, "worker").expect("running");
+        let cancellable = || {
+            local_headless::structured_state(&group, "worker").expect("running")["working"]
+                .as_bool()
+                .expect("working")
+        };
+        // Hermes runs a turn typed in its terminal: the member shows as working
+        // and a Mail notice waits, but CCCC owns no task it could cancel.
+        fixture.wait(|| status().status == "working");
+        let working = status();
+        assert!(working.task_id.is_none());
+        assert!(!cancellable(), "a typed turn is not CCCC's to cancel");
+        assert!(!local_headless::ready_for_mail_notice(&group, "worker"));
+
+        std::fs::write(
+            fixture.temp.path().join("v3_gateway_native_turn_release"),
+            "",
+        )
+        .expect("finish the typed turn");
+        fixture.wait(|| status().status == "idle");
+        // Each change carries its own time, so views ordering updates by time
+        // do not keep showing the earlier state.
+        let at = |state: &local_headless::HeadlessStatus| {
+            chrono::DateTime::parse_from_rfc3339(&state.updated_at).expect("status time")
+        };
+        assert!(at(&status()) > at(&working), "{working:?}");
+        assert!(local_headless::ready_for_mail_notice(&group, "worker"));
+        assert!(!cancellable());
+
+        // CCCC submitted nothing and recorded no turn of its own.
+        assert!(
+            !fixture
+                .temp
+                .path()
+                .join("v3_gateway_requests.jsonl")
+                .exists()
+        );
+        assert!(
+            !fixture
+                .journal()
+                .iter()
+                .any(|row| row["type"] == "headless.turn.started")
+        );
+        local_headless::stop(&group, "worker").expect("stop");
+    }
+
+    #[test]
     fn hermes_permissions_follow_the_owned_execution_and_its_one_time_policy() {
         for allow_once in [false, true] {
             let (fixture, mut actor) = Fixture::unstarted(

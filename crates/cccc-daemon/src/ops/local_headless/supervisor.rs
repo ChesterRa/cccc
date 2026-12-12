@@ -651,13 +651,13 @@ pub fn status(group_id: &str, actor_id: &str) -> Option<HeadlessStatus> {
     }
     let item = lookup(&(group_id.to_owned(), actor_id.to_owned()))?;
     let running = item.running();
-    let state = item.status.lock().ok()?;
+    let state = item.observed_status()?;
     if !running && state.status != "error" {
         return None;
     }
     // A failed teardown retains an owned job whose execution is unverified.
     // Keep its error visible instead of projecting it as successfully stopped.
-    Some(state.clone())
+    Some(state)
 }
 
 #[cfg(test)]
