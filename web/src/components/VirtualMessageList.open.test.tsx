@@ -1,0 +1,116 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import type { LedgerEvent } from "../types";
+import { VirtualMessageList } from "./VirtualMessageList";
+import type { VirtualMessageListProps } from "./virtualMessageList/types";
+
+// Keep the real virtualizer and record which messages it mounts before the
+// first scheduled scroll. Checking only the eventual position misses a second render.
+const mounted = vi.hoisted(() => [] as string[]);
+vi.mock("./MessageBubble", () => ({
+  MessageBubble: ({ event }: { event: LedgerEvent }) => {
+    mounted.push(String(event.id));
+    return null;
+  },
+}));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+
+let host: HTMLDivElement;
+let root: Root;
+const messages: LedgerEvent[] = Array.from({ length: 120 }, (_, i) => ({
+  id: "m" + i,
+  kind: "chat.message",
+  by: "agent",
+  data: { text: "a line\n".repeat(1 + (i % 5)) },
+}));
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function openList(options: Partial<VirtualMessageListProps> = {}) {
+  mounted.length = 0;
+  await act(async () => {
+    root.render(
+      <VirtualMessageList
+        messages={messages}
+        actors={[]}
+        agentStates={[]}
+        taskById={new Map()}
+        isDark={false}
+        groupId="group"
+        groupLabelById={{}}
+        onReply={vi.fn()}
+        onShowRecipients={vi.fn()}
+        showScrollButton={false}
+        onScrollButtonClick={vi.fn()}
+        chatUnreadCount={0}
+        {...options}
+      />,
+    );
+  });
+}
+
+it.each(["ready", "loading"])(
+  "mounts the newest messages first when the live tail is %s on entry",
+  async (state) => {
+    if (state === "loading") await openList({ messages: [] });
+    await openList();
+    expect(mounted).toContain("m119");
+    expect(mounted).not.toContain("m0");
+  },
+);
+
+it.each([
+  { initialScrollOffsetPx: 0 },
+  { initialScrollTargetId: "m4" },
+  { initialScrollAnchorId: "m5" },
+  { contextWindow: true },
+  { hasActiveFilters: true },
+  { chatUnreadCount: 1 },
+  { showScrollButton: true },
+])("keeps the existing opening position for %o", async (props) => {
+  await openList(props);
+  expect(mounted).toContain("m0");
+  expect(mounted).not.toContain("m119");
+});
+
+it("does not jump to the end when an open list becomes virtual", async () => {
+  await openList({ messages: messages.slice(0, 79) });
+  await openList();
+  expect(mounted).toContain("m0");
+  expect(mounted).not.toContain("m119");
+});
+
+it("starts inside the conversation at a saved offset", async () => {
+  await openList({ initialScrollAnchorId: "m42", initialScrollOffsetPx: 6000 });
+  expect(mounted.length).toBeGreaterThan(0);
+  expect(mounted).not.toContain("m0");
+  expect(mounted).not.toContain("m119");
+});
+
+it("respects a scroll gesture before the first messages arrive", async () => {
+  await openList({ messages: [] });
+  const log = host.querySelector(".chat-reading-scroller")!;
+  await act(async () => {
+    log.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 }));
+  });
+  await openList();
+  expect(mounted).toContain("m0");
+  expect(mounted).not.toContain("m119");
+});

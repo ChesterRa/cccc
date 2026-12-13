@@ -177,6 +177,16 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     getEstimatedSize,
   } = useVirtualScrollState(displayMessages, resetKey);
 
+  // A view the reader only looks at writes no snapshot, so returning keeps the saved place;
+  // once they act here, snapshots carry this view and the message being read.
+  const {
+    engagedRef,
+    touchedIdRef,
+    scrollIntentAtRef,
+    scrollIntentStartTopRef,
+    scrollIntentIdRef,
+  } = useReadingEngagement(parentRef);
+
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: displayMessages.length,
@@ -195,7 +205,25 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       }
       return height;
     },
-    initialOffset: Math.max(0, Number(initialScrollOffsetPx) || 0),
+    // Start a new live view at its estimated end instead of mounting rows at
+    // the top first. The virtualizer asks again when a short list grows past
+    // the threshold, so never move a reader who is already in the view.
+    initialOffset: (): number => {
+      if (
+        initialScrollOffsetPx != null ||
+        initialScrollAnchorId ||
+        initialScrollTargetId ||
+        contextWindow ||
+        hasActiveFilters ||
+        chatUnreadCount > 0 ||
+        showScrollButton ||
+        didInitialScrollRef.current ||
+        engagedRef.current
+      ) {
+        return Math.max(0, Number(initialScrollOffsetPx) || 0);
+      }
+      return virtualizer.getTotalSize();
+    },
     overscan: VIRTUAL_OVERSCAN_ROWS,
     paddingStart: 72 + topInset,
     paddingEnd: bottomInset,
@@ -218,15 +246,6 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     );
   }, []);
 
-  // A view the reader only looks at writes no snapshot, so returning keeps the saved place;
-  // once they act here, snapshots carry this view and the message being read.
-  const {
-    engagedRef,
-    touchedIdRef,
-    scrollIntentAtRef,
-    scrollIntentStartTopRef,
-    scrollIntentIdRef,
-  } = useReadingEngagement(parentRef);
   useMarginWheel(parentRef);
   const consumedContextScrollIntentRef = useRef(0);
   const awaitingLiveEndRef = useRef(false);
