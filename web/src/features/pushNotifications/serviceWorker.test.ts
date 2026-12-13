@@ -130,30 +130,30 @@ describe("push-only service worker", () => {
   });
 
   // The former capability center address now opens the workbench, which can show the message.
-  it.each(["https://cccc.example/ui/", "https://cccc.example/ui/capabilities?group_id=g-1"])(
-    "sends a click to an existing workbench at %s and focuses it",
-    async (url) => {
-      const w = worker();
-      const focus = vi.fn().mockResolvedValue(undefined);
-      const postMessage = vi.fn((_: unknown, ports: { postMessage(data: unknown): void }[]) => {
-        ports[0].postMessage({ handled: true });
-      });
-      w.matchAll.mockResolvedValue([{ url, focus, postMessage }]);
-      await click(w.handlers.get("notificationclick")!, { group_id: "g-1", event_id: "event-1" });
-      expect(postMessage).toHaveBeenCalledOnce();
-      expect(postMessage.mock.calls[0][0]).toEqual(
-        expect.objectContaining({ type: "cccc:push:open", group_id: "g-1", event_id: "event-1" }),
-      );
-      const timing = postMessage.mock.calls[0][0] as { started_at_ms: number; deadline_ms: number };
-      expect(timing.started_at_ms).toBeGreaterThan(0);
-      expect(timing.deadline_ms - timing.started_at_ms).toBe(650);
-      expect(focus).toHaveBeenCalledOnce();
-      expect(focus.mock.invocationCallOrder[0]).toBeLessThan(
-        postMessage.mock.invocationCallOrder[0],
-      );
-      expect(w.openWindow).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    "https://cccc.example/",
+    "https://cccc.example/ui/",
+    "https://cccc.example/ui/index.html",
+    "https://cccc.example/ui/capabilities?group_id=g-1",
+  ])("queues the target before bringing the workbench at %s forward", async (url) => {
+    const w = worker();
+    const focus = vi.fn().mockResolvedValue(undefined);
+    const postMessage = vi.fn((_: unknown, ports: { postMessage(data: unknown): void }[]) => {
+      ports[0].postMessage({ handled: true });
+    });
+    w.matchAll.mockResolvedValue([{ url, focus, postMessage }]);
+    await click(w.handlers.get("notificationclick")!, { group_id: "g-1", event_id: "event-1" });
+    expect(postMessage).toHaveBeenCalledOnce();
+    expect(postMessage.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ type: "cccc:push:open", group_id: "g-1", event_id: "event-1" }),
+    );
+    const timing = postMessage.mock.calls[0][0] as { started_at_ms: number; deadline_ms: number };
+    expect(timing.started_at_ms).toBeGreaterThan(0);
+    expect(timing.deadline_ms - timing.started_at_ms).toBe(650);
+    expect(focus).toHaveBeenCalledOnce();
+    expect(postMessage.mock.invocationCallOrder[0]).toBeLessThan(focus.mock.invocationCallOrder[0]);
+    expect(w.openWindow).not.toHaveBeenCalled();
+  });
 
   it("does not replace an existing page when focus resolves after the timeout", async () => {
     vi.useFakeTimers();
@@ -179,7 +179,7 @@ describe("push-only service worker", () => {
     }
   });
 
-  it("does not replace a focused page that cannot acknowledge the click", async () => {
+  it("wakes the page without waiting for a reply or opening a second window", async () => {
     vi.useFakeTimers();
     try {
       const w = worker();
@@ -190,10 +190,11 @@ describe("push-only service worker", () => {
         group_id: "g-1",
         event_id: "event-1",
       });
-      await vi.advanceTimersByTimeAsync(651);
-      await completion;
+      await vi.advanceTimersByTimeAsync(0);
       expect(focus).toHaveBeenCalledOnce();
       expect(postMessage).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(651);
+      await completion;
       expect(w.openWindow).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -259,7 +260,7 @@ describe("push-only service worker", () => {
     }
   });
 
-  it("hands the target to an open page after focusing used up the click's time", async () => {
+  it("delivers to the selected page even when focus never resolves", async () => {
     vi.useFakeTimers();
     try {
       const w = worker();
@@ -274,10 +275,11 @@ describe("push-only service worker", () => {
         group_id: "g-1",
         event_id: "event-1",
       });
-      await vi.advanceTimersByTimeAsync(800);
-      await completion;
+      await vi.advanceTimersByTimeAsync(500);
       expect(focus).toHaveBeenCalledOnce();
       expect(postMessage).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(300);
+      await completion;
       expect(postMessage.mock.calls[0][0]).toEqual(
         expect.objectContaining({ type: "cccc:push:open", group_id: "g-1", event_id: "event-1" }),
       );
@@ -383,6 +385,8 @@ describe("push-only service worker", () => {
       { url: "https://cccc.example/ui/connect?frame=1", focus: elsewhere },
       { url: "https://cccc.example/ui/connect/", focus: elsewhere },
       { url: "https://cccc.example/ui/push/", focus: elsewhere },
+      { url: "https://cccc.example/ui/logo.png", focus: elsewhere },
+      { url: "https://cccc.example/ui/assets/index.js", focus: elsewhere },
       { url: "https://cccc.example/ui/?group=g-2", focus, postMessage },
     ]);
     await click(w.handlers.get("notificationclick")!, { group_id: "g-1", event_id: "event-1" });
@@ -395,7 +399,10 @@ describe("push-only service worker", () => {
   it("opens the workbench when only other CCCC pages are open", async () => {
     const w = worker();
     const elsewhere = vi.fn();
-    w.matchAll.mockResolvedValue([{ url: "https://cccc.example/ui/push", focus: elsewhere }]);
+    w.matchAll.mockResolvedValue([
+      { url: "https://cccc.example/ui/push", focus: elsewhere },
+      { url: "https://cccc.example/ui/manifest.webmanifest", focus: elsewhere },
+    ]);
     await click(w.handlers.get("notificationclick")!, { group_id: "g-1", event_id: "event-1" });
     expect(elsewhere).not.toHaveBeenCalled();
     expect(w.openWindow).toHaveBeenCalledExactlyOnceWith(

@@ -212,17 +212,18 @@ the page reloads.
   message is then in its Group's chat (a request also under Waiting for
   you). Where the link replaces an open CCCC page, as in a Home Screen web
   app, an unsent draft there can be lost.
-- Other browsers hand the same message to CCCC's service worker. Opening the
-  notification then brings an open CCCC page forward and shows the message
-  there, or opens a page at it when none is open; other CCCC pages that
-  cannot show it are passed over. A page the browser reports as open
-  is not reloaded, so a draft there is kept. A page that wakes from the
-  background still goes to the message if it hears of the click within about
-  ten seconds; an older click arriving after a newer one is ignored. When the
-  page does not answer in time, or the browser does not report its pages in
-  time, the page stays as it is and the message is in its Group's chat (a
-  request also under Waiting for you). A browser that leaves an open page
-  unreported, as older iOS versions can, may open or reload a page.
+- Other browsers hand the same message to CCCC's service worker. It sends the
+  target to one open workbench and immediately asks the browser to bring it
+  forward. It skips static assets and embedded frames. If the browser promptly
+  reports no open workbench, CCCC asks it to open the message link. A browser
+  that omits an open page, as older iOS versions can, may reuse or reload it.
+  CCCC does not replace a reported workbench or try a second tab if the first
+  one is slow. A waking page can accept the click for about a minute and
+  ignores a click older than one it has already received. While loading a
+  message, the page can keep its link in the address for a reload if there is
+  no previous message window or link to preserve. A reload before the page
+  takes the target can still lose the jump. The message remains in its Group's
+  chat and an open request in **Waiting for you**.
 - The notification carries the Group's title, the sender and up to 140
   characters of the question's prompt or the message text, which a locked
   screen may show. Payloads are encrypted for the browser (RFC 8291) and signed

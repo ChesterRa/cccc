@@ -53,6 +53,8 @@ function canReceiveNavigation(client) {
     return (
       url.origin === self.location.origin &&
       (url.pathname === "/" || path === "/ui" || path.startsWith("/ui/")) &&
+      // Static assets can be open in their own tabs, but cannot handle a click.
+      (url.pathname === "/ui/index.html" || !url.pathname.split("/").pop().includes(".")) &&
       !OTHER_PAGES.some((page) => path === page || path.startsWith(`${page}/`))
     );
   } catch {
@@ -105,19 +107,17 @@ function askClient(client, target, deadline, startedAt) {
   });
 }
 
-// Focusing first helps resume a backgrounded mobile page before we send it the target. The
-// target goes to the page even once the click's time has passed, as long as the page would
-// still act on it: a page or browser slow to respond after the click reads it when it can.
-// The clock is checked each time because a timer can run late in a paused worker.
+// Queue the target before focus can trigger a reload of this document. Wake the
+// page in the same turn: a suspended page may need focus to process the message.
 async function showInPage(client, target, deadline, startedAt) {
-  const current = () => Date.now() <= deadline + LATE_CLICK_MS;
-  if (!current()) return;
+  if (Date.now() > deadline + LATE_CLICK_MS) return;
+  const delivery = target && askClient(client, target, deadline, startedAt);
   try {
     await untilDeadline(client.focus(), Math.min(deadline, Date.now() + 200));
   } catch {
-    // We can still message an already-open page if focusing is denied.
+    // The existing page can still handle the message if focus is denied.
   }
-  if (target && current()) await askClient(client, target, deadline, startedAt);
+  await delivery;
 }
 
 async function openTarget(target) {

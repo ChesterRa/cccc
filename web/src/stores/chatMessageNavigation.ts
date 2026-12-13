@@ -35,22 +35,49 @@ export function revealMessageConversation(groupId: string, external: boolean): v
     resources.setOpen(groupId, false);
 }
 
-/** Leave a cold link intact. A warm Group switch clears the former Group's center. */
-export function selectMessageUrlGroup(groupId: string): void {
+/** Leave an existing link in the same Group intact. */
+export function selectMessageUrlGroup(
+  groupId: string,
+  opening?: { eventId: string; signal: AbortSignal },
+): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
-  if (url.searchParams.get("group") === groupId) return;
-  url.searchParams.set("group", groupId);
-  url.searchParams.delete("event");
-  url.searchParams.delete("tab");
-  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  if (url.searchParams.get("group") === groupId) {
+    if (!opening || url.searchParams.has("event") || url.searchParams.has("tab")) return;
+  }
+  // A reload during the read must still know which message to show. A failed
+  // or cancelled read may only retire its own provisional address.
+  setMessageUrl(url, groupId, opening?.eventId);
+  if (opening) {
+    opening.signal.addEventListener(
+      "abort",
+      () => {
+        const current = new URL(window.location.href);
+        if (
+          current.searchParams.get("group") === groupId &&
+          current.searchParams.get("event") === opening.eventId
+        )
+          setMessageUrl(current, groupId);
+      },
+      { once: true },
+    );
+  }
 }
 
 export function showMessageWindowInUrl(groupId: string, eventId: string): void {
   if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
+  setMessageUrl(new URL(window.location.href), groupId, eventId);
+}
+
+function setMessageUrl(url: URL, groupId: string, eventId?: string): void {
   url.searchParams.set("group", groupId);
-  url.searchParams.set("event", eventId);
-  url.searchParams.set("tab", "chat");
-  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  if (eventId) {
+    url.searchParams.set("event", eventId);
+    url.searchParams.set("tab", "chat");
+  } else {
+    url.searchParams.delete("event");
+    url.searchParams.delete("tab");
+  }
+  if (url.href !== window.location.href)
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
 }

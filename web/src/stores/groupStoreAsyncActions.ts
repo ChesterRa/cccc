@@ -768,7 +768,6 @@ export function createGroupStoreAsyncActions(
       const requestId = beginGroupRequestEpoch(chatWindowRequestEpochByGroup, gid);
       stopChatWindowRead(gid);
       revealMessageConversation(gid, go);
-      selectMessageUrlGroup(gid);
 
       const canLandLocally = () =>
         go && !!get().chatByGroup[gid]?.events.some((event) => isVisibleChatEvent(event, eid));
@@ -787,15 +786,21 @@ export function createGroupStoreAsyncActions(
               isChatWindowLoading: !value.local,
             }) ?? state,
         );
+      const controller = pending.local ? null : new AbortController();
+      if (controller) chatWindowReaders.set(gid, controller);
+      selectMessageUrlGroup(
+        gid,
+        go && controller && !get().chatByGroup[gid]?.chatWindow
+          ? { eventId: eid, signal: controller.signal }
+          : undefined,
+      );
       updatePending(pending);
-      if (pending.local) return true;
+      if (!controller) return true;
 
       const stillPending = () =>
         get().chatByGroup[gid]?.chatWindowPending?.requestId === requestId &&
         isLatestGroupRequestEpoch(chatWindowRequestEpochByGroup, gid, requestId);
       if (!stillPending()) return true;
-      const controller = new AbortController();
-      chatWindowReaders.set(gid, controller);
       const cancelled = new Promise<api.ApiResponse<never>>((resolve) => {
         controller.signal.addEventListener("abort", () => resolve(abortedResponse()), {
           once: true,
