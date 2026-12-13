@@ -40,7 +40,7 @@ pub(super) fn upload(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             }));
         }
         super::reject_chet_cross_group(home, request, &by)?;
-        return object(json!({"ready":true}));
+        return pending_relay(home, &event, &destination_id);
     }
     super::reject_chet_cross_group(home, request, &by)?;
     let destination = store(home)?
@@ -48,7 +48,12 @@ pub(super) fn upload(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .map_err(OpError::not_found)?;
     let mut data = super::upload_preflight_data(request);
     data.remove("dst_group_id");
-    super::message_validation::normalize_scope(&destination, &mut data)?;
+    super::message_validation::normalize_cross_group(
+        home,
+        &source.group_id,
+        &destination,
+        &mut data,
+    )?;
     crate::ops::messaging_recipients::apply_cross_group_recipient(&destination, &mut data)?;
     crate::ops::messaging_recipients::normalize_chat_preflight(
         &destination,
@@ -121,7 +126,13 @@ pub(super) fn accepted_reply(home: &HomeLayout, event: &Event, reply_to: &str) -
                     "transport":"local","duplicate":true
                 }
             })),
-            None => object(json!({"ready":true})),
+            None => pending_relay(home, event, destination),
         },
     )
+}
+
+fn pending_relay(home: &HomeLayout, event: &Event, destination: &str) -> OpResult {
+    let group = store(home)?.load(destination).map_err(OpError::not_found)?;
+    super::message_validation::check_pending_relay(&group, event)?;
+    object(json!({"ready":true}))
 }

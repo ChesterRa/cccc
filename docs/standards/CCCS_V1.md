@@ -134,6 +134,14 @@ When a send request omits recipients or supplies an empty list, the daemon MUST 
 **Actor IDs**
 - Example: `"peer-1"`, `"claude-1"`
 
+For replies within one instance, a concrete Actor ID from the parent
+event's `by` or `data.to` identifies a member of that Group. An ID in
+`data.dst_to` on the outgoing source record identifies a member of the
+destination Group. If the ID is absent, the daemon MUST
+NOT resolve it as another Actor's display name. This applies whether
+the caller repeats the ID or the daemon supplies it by default.
+The caller may explicitly choose a different recipient by ID.
+
 **Selectors (MUST start with `@`)**
 - `@all`: all visible collaboration actors in the group
 - `@peers`: all visible peer actors

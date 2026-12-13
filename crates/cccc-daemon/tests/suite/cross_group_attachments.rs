@@ -91,6 +91,119 @@ fn cross_group_reply_delivers_its_files_to_both_groups_and_settles_the_obligatio
 }
 
 #[test]
+fn both_copies_of_a_cross_group_message_keep_the_original_member_ids() {
+    let f = fixture();
+    call(
+        &f.home,
+        "actor_add",
+        json!({"group_id":f.origin,"actor_id":"author","by":"user"}),
+    );
+    let sent = call(
+        &f.home,
+        "send_cross_group",
+        json!({
+            "group_id":f.origin,"dst_group_id":f.receiver,"by":"author",
+            "to":["receiver"],"text":"First","message_mode":"send"
+        }),
+    );
+    let outgoing = &sent.result["src_event"]["id"];
+    let incoming = &sent.result["dst_event"]["id"];
+    let reply = json!({"group_id":f.receiver,"by":"user","reply_to":incoming,"text":"Response","message_mode":"mail","client_id":"prior"});
+    let delivered = call(&f.home, "reply", reply.clone());
+    for (group, id) in [(&f.origin, "author"), (&f.receiver, "receiver")] {
+        call(
+            &f.home,
+            "actor_add",
+            json!({"group_id":group,"actor_id":"other","title":id,"by":"user"}),
+        );
+        call(
+            &f.home,
+            "actor_remove",
+            json!({"group_id":group,"actor_id":id,"by":"user"}),
+        );
+    }
+    let before = (f.count(&f.origin), f.count(&f.receiver));
+    let replay = call(&f.home, "reply", reply);
+    assert_eq!(replay.result["dst_event"], delivered.result["dst_event"]);
+
+    for (op, source, destination, mut args) in [
+        (
+            "reply",
+            &f.receiver,
+            &f.origin,
+            json!({"group_id":f.receiver,"by":"user","reply_to":incoming}),
+        ),
+        (
+            "send_cross_group",
+            &f.origin,
+            &f.receiver,
+            json!({
+                "group_id":f.origin,"by":"user","dst_group_id":f.receiver,"reply_to":outgoing,"to":["receiver"]
+            }),
+        ),
+    ] {
+        args["message_mode"] = json!("mail");
+        let mut preflight = args.clone();
+        preflight["operation"] = json!(op);
+        preflight["has_attachments"] = json!(true);
+        let denied = call_raw(&f.home, "message_upload_preflight", preflight);
+        assert_eq!(
+            denied.error.expect("preflight rejected").code,
+            "invalid_recipient"
+        );
+        let blob = blobs::store(&f.home, source, source.as_bytes()).expect("source file");
+        args["attachments"] = json!([{"path":blob.path,"kind":"file","title":"notes.txt"}]);
+        let denied = call_raw(&f.home, op, args);
+        assert_eq!(
+            denied.error.expect("reply rejected").code,
+            "invalid_recipient"
+        );
+        assert!(blobs::resolve(&f.home, destination, &blob.path).is_err());
+    }
+    assert_eq!((f.count(&f.origin), f.count(&f.receiver)), before);
+}
+
+#[test]
+fn interrupted_relay_cannot_change_its_recorded_destination_on_retry() {
+    let f = fixture();
+    let mut saved = cccc_contracts::Event::new("chat.message", &f.origin);
+    saved.by = "user".into();
+    saved.data = json!({
+        "client_id":"pending","message_mode":"send","text":"Transfer","to":["user"],
+        "dst_group_id":f.receiver,"dst_to":["former"],"dst_message_mode":"send"
+    })
+    .as_object()
+    .expect("source event fields")
+    .clone();
+    ledger::append(
+        &f.store.ledger_path(&f.origin).expect("source ledger path"),
+        &saved,
+    )
+    .expect("source only");
+    call(
+        &f.home,
+        "actor_add",
+        json!({"group_id":f.receiver,"actor_id":"current","title":"Former","by":"user"}),
+    );
+    let before = (f.count(&f.origin), f.count(&f.receiver));
+    let mut retry = json!({"group_id":f.origin,"by":"user","dst_group_id":f.receiver,
+        "text":"Transfer","to":["former"],"client_id":"pending","message_mode":"send"});
+    let failed = call_raw(&f.home, "send_cross_group", retry.clone());
+    assert_eq!(
+        failed.error.expect("retry rejected").code,
+        "invalid_recipient"
+    );
+    retry["operation"] = json!("send_cross_group");
+    retry["has_attachments"] = json!(true);
+    let failed = call_raw(&f.home, "message_upload_preflight", retry);
+    assert_eq!(
+        failed.error.expect("retry preflight rejected").code,
+        "invalid_recipient"
+    );
+    assert_eq!((f.count(&f.origin), f.count(&f.receiver)), before);
+}
+
+#[test]
 fn a_cross_group_reply_by_short_id_records_full_parents_once() {
     let f = fixture();
     let sent = call(

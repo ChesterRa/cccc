@@ -1762,6 +1762,14 @@ For concrete delegated work that needs an owner, done criterion, evidence, hando
 ### Replying
 
 Choose **Reply** on a message to quote it and reply in the composer.
+If two agents share a name, look for their IDs in the recipient list and
+sender filter. A member whose name looks like a selector such as `@all`
+also shows an ID. Choosing that member addresses just that agent.
+
+When the author leaves the Group, their old messages no longer offer
+**Quick reply**. To continue with a different agent, use **Reply** and
+choose that agent explicitly. Starting with 0.4.71, a reply to the missing
+ID is refused even if a current agent uses that ID as a display name.
 
 **Quick reply**, in the **More** menu of a message from one of the Group's agents, sends a ready
 reply at once without the composer, under the caption **Quick reply · sends immediately**. It

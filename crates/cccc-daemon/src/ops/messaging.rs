@@ -221,8 +221,9 @@ fn send_cross_group_with_reply(
     if existing_source.is_none() {
         super::message_metadata::add_sender_snapshot(&source, &by, &mut delivery_data);
     }
-    if existing_source.is_some() {
+    if let Some(record) = &existing_source {
         // The accepted source event is authoritative on a relay retry.
+        message_validation::check_pending_relay(&destination, record)?;
         delivery_data.remove("require_peer_insight");
         if let Some(destination_recipients) = delivery_data.remove("dst_to") {
             delivery_data.insert("to".into(), destination_recipients);
@@ -252,7 +253,12 @@ fn send_cross_group_with_reply(
     delivery_data.remove("to_group_id");
     // The destination's normal send must not reject its scope after the source
     // audit has already been recorded. Blob references are placed below.
-    message_validation::normalize_scope(&destination, &mut delivery_data)?;
+    message_validation::normalize_cross_group(
+        home,
+        &source.group_id,
+        &destination,
+        &mut delivery_data,
+    )?;
     // A relay retry re-verifies from the accepted source event's records.
     let attachments = cross_group_attachments::verify(home, &source.group_id, &mut delivery_data)?;
     super::messaging_recipients::apply_cross_group_recipient(&destination, &mut delivery_data)?;
@@ -755,16 +761,7 @@ fn preflight_upload_reply(home: &HomeLayout, request: &DaemonRequest) -> OpResul
     let routed = routed_reply_recipients(&forwarded.args);
     if !routed.is_empty() {
         reject_remote_reply_route(request)?;
-        let destination = cross_group_reply_destination(home, &forwarded, &target, &routed)?;
-        let mut cross_group = forwarded.clone();
-        cross_group.args.remove("reply_to");
-        cross_group
-            .args
-            .insert("dst_group_id".into(), json!(destination));
-        cross_group.args.insert(
-            "to".into(),
-            json!(routed.iter().map(|(_, actor)| actor).collect::<Vec<_>>()),
-        );
+        let cross_group = cross_group_reply_request(home, &forwarded, &target, &routed)?;
         return cross_group_preflight::upload(home, &cross_group);
     }
     let mut data = upload_preflight_data(&forwarded);
@@ -926,7 +923,7 @@ fn reply(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let routed = routed_reply_recipients(&forwarded.args);
     if !routed.is_empty() {
         reject_remote_reply_route(request)?;
-        return reply_cross_group(home, &forwarded, &group, &target, &routed);
+        return reply_cross_group(home, &forwarded, &target, &routed);
     }
     send_with_audience_policy(home, &forwarded, "chat.message", false, None, service_reply)
 }
@@ -1025,12 +1022,12 @@ pub(crate) fn reply_crosses_groups(home: &HomeLayout, request: &DaemonRequest) -
 }
 
 /// The one origin Group a routed reply may go back to.
-fn cross_group_reply_destination(
+fn cross_group_reply_request(
     home: &HomeLayout,
     forwarded: &DaemonRequest,
     target: &Event,
     routed: &[(String, String)],
-) -> Result<String, OpError> {
+) -> Result<DaemonRequest, OpError> {
     if routed.len() != recipient_tokens(&forwarded.args).len() {
         return Err(OpError::new(
             "invalid_recipient",
@@ -1072,46 +1069,29 @@ fn cross_group_reply_destination(
             "the reply target is not a delivery from that group",
         ));
     }
-    Ok(destinations.remove(0))
+    // Preflight and delivery must both validate the IDs against the same
+    // parent in the origin Group before resolving any display names.
+    let mut request = forwarded.clone();
+    request
+        .args
+        .insert("dst_group_id".into(), json!(destinations.remove(0)));
+    request.args.insert(
+        "to".into(),
+        json!(routed.iter().map(|(_, actor)| actor).collect::<Vec<_>>()),
+    );
+    request
+        .args
+        .insert("reply_to".into(), json!(source_event_id));
+    Ok(request)
 }
 
 fn reply_cross_group(
     home: &HomeLayout,
     forwarded: &DaemonRequest,
-    group: &GroupDoc,
     target: &Event,
     routed: &[(String, String)],
 ) -> OpResult {
-    let destination = cross_group_reply_destination(home, forwarded, target, routed)?;
-    let recipients = routed
-        .iter()
-        .map(|(_, actor)| actor.clone())
-        .collect::<Vec<_>>();
-    let mut request = forwarded.clone();
-    request.args = forwarded
-        .args
-        .iter()
-        .filter(|(key, _)| !matches!(key.as_str(), "to" | "reply_to"))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    request
-        .args
-        .insert("group_id".into(), json!(group.group_id));
-    request
-        .args
-        .insert("dst_group_id".into(), json!(destination));
-    request.args.insert("to".into(), json!(recipients));
-    if let Some(source_event_id) = target
-        .data
-        .get("src_event_id")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-    {
-        // The far-side copy threads under the origin group's source event.
-        request
-            .args
-            .insert("reply_to".into(), json!(source_event_id));
-    }
+    let request = cross_group_reply_request(home, forwarded, target, routed)?;
     let mut result = send_cross_group_with_reply(home, &request, Some(&target.id))?;
     // reply returns the caller's local event, as it does for local and Connect replies.
     if let Some(event) = result.get("source_event").cloned() {

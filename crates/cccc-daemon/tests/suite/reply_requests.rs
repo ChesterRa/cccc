@@ -109,6 +109,116 @@ impl Fixture {
     }
 }
 
+#[test]
+fn a_reply_never_substitutes_a_title_for_a_departed_participant_id() {
+    let f = Fixture::new();
+    f.add_actor("former");
+    let from = f.ok(
+        "send",
+        json!({
+            "by":"former", "to":["user"], "message_mode":"send", "text":"From former"
+        }),
+    )["event"]["id"]
+        .clone();
+    let own = f.ok(
+        "send",
+        json!({
+            "by":"user", "to":["former"], "message_mode":"mail", "text":"To former"
+        }),
+    )["event"]["id"]
+        .clone();
+    let mut reply = json!({
+        "by":"user", "reply_to":from, "text":"Thanks", "message_mode":"mail", "client_id":"accepted"
+    });
+    let accepted = f.ok("reply", reply.clone());
+    assert_eq!(accepted["event"]["data"]["to"], json!(["former"]));
+    let mut upload =
+        json!({"operation":"reply", "by":"user", "reply_to":from, "has_attachments":true});
+    assert_eq!(
+        f.ok("message_upload_preflight", upload.clone())["ready"],
+        true
+    );
+
+    f.ok("actor_remove", json!({"actor_id":"former","by":"user"}));
+    f.ok(
+        "actor_add",
+        json!({"actor_id":"other","title":"Former","by":"user","runtime":"custom"}),
+    );
+    let groups = GroupStore::new(f.home.clone()).expect("store");
+    groups
+        .mutate(&f.group_id, |group| {
+            group.state = cccc_contracts::GroupState::Paused;
+            group
+                .actors
+                .iter_mut()
+                .find(|a| a.id == "other")
+                .expect("new member")
+                .enabled = false;
+            Ok(())
+        })
+        .expect("pause");
+    let before = std::fs::read(f.ledger_path()).expect("ledger");
+
+    // An already accepted request keeps its original receipt.
+    assert_eq!(f.ok("reply", reply.clone())["event"], accepted["event"]);
+    upload["client_id"] = json!("accepted");
+    assert_eq!(
+        f.ok("message_upload_preflight", upload.clone())["duplicate"],
+        true
+    );
+    upload
+        .as_object_mut()
+        .expect("upload request")
+        .remove("client_id");
+    assert_eq!(
+        f.fail("message_upload_preflight", upload.clone()).code,
+        "invalid_recipient"
+    );
+    reply["client_id"] = json!("new");
+    assert_eq!(f.fail("reply", reply.clone()).code, "invalid_recipient");
+    for (parent, to) in [
+        (from.clone(), json!(["former"])),
+        (from.clone(), json!(["@former"])),
+        (from.clone(), json!(["lead", "former"])),
+        (own.clone(), json!(["former"])),
+    ] {
+        for op in ["reply", "send"] {
+            let args =
+                json!({"by":"user","text":"Check","message_mode":"send","reply_to":parent,"to":to});
+            let mut check = args.clone();
+            check["operation"] = json!(op);
+            check["has_attachments"] = json!(true);
+            assert_eq!(
+                f.fail("message_upload_preflight", check).code,
+                "invalid_recipient"
+            );
+            assert_eq!(f.fail(op, args).code, "invalid_recipient");
+        }
+    }
+    reply["reply_to"] = own;
+    assert_eq!(f.fail("reply", reply.clone()).code, "invalid_recipient");
+    assert_eq!(std::fs::read(f.ledger_path()).expect("ledger"), before);
+    let unchanged = groups.load(&f.group_id).expect("group");
+    assert_eq!(unchanged.state, cccc_contracts::GroupState::Paused);
+    assert!(
+        !cccc_core::actors::find(&unchanged, "other")
+            .expect("member after rejected reply")
+            .enabled
+    );
+
+    // A deliberate redirect by ID and a fresh send by title still work.
+    reply["to"] = json!(["other"]);
+    assert_eq!(
+        f.ok("reply", reply)["event"]["data"]["to"],
+        json!(["other"])
+    );
+    let fresh = f.ok(
+        "send",
+        json!({"by":"user","text":"New","message_mode":"mail","to":["former"]}),
+    );
+    assert_eq!(fresh["event"]["data"]["to"], json!(["other"]));
+}
+
 fn choice() -> Value {
     json!({
         "v": 1,

@@ -1,8 +1,9 @@
-use cccc_core::{GroupDoc, HomeLayout};
+use cccc_contracts::Event;
+use cccc_core::{GroupDoc, HomeLayout, actors, ledger};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-use crate::dispatch::OpError;
+use crate::dispatch::{OpError, store};
 
 pub(super) fn normalize(
     home: &HomeLayout,
@@ -14,9 +15,96 @@ pub(super) fn normalize(
     data.remove("_cccc_web_binding");
     data.remove("_cccc_native_binding");
     normalize_destination(data)?;
+    check_reply_participants(home, group, None, data)?;
     normalize_scoped_path(group, Some(by), data)?;
     normalize_attachments(home, group, data)?;
     super::install_command::prepare(data);
+    Ok(())
+}
+
+// Only an absent member ID could be reinterpreted as a title. The user,
+// selectors and qualified identities have their own routing rules.
+fn missing_ids<'a>(
+    group: &'a GroupDoc,
+    tokens: Option<&'a Value>,
+) -> impl Iterator<Item = &'a str> {
+    tokens
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|token| !token.eq_ignore_ascii_case("@chet"))
+        .map(|token| token.trim_start_matches('@'))
+        .filter(move |id| !actors::visible(group).any(|actor| actor.id == *id))
+        .filter(|id| actors::validate_actor_id(id).is_ok())
+}
+
+fn missing_recipient(id: &str) -> OpError {
+    OpError::new(
+        "invalid_recipient",
+        format!(
+            "Recipient {id} is no longer a member of this Group. Choose a current member by ID or ask the user to relay the message."
+        ),
+    )
+}
+
+// A stored destination audience has already been resolved. If delivery
+// was interrupted, retry those IDs only, even for an unthreaded message.
+pub(super) fn check_pending_relay(group: &GroupDoc, source: &Event) -> Result<(), OpError> {
+    if let Some(id) = missing_ids(group, source.data.get("dst_to")).next() {
+        return Err(missing_recipient(id));
+    }
+    Ok(())
+}
+
+// Apply the same rule to replies and sends with reply_to, before either
+// upload or delivery. Ordinary sends and exact IDs need no parent lookup.
+fn check_reply_participants(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    source_group_id: Option<&str>,
+    data: &Map<String, Value>,
+) -> Result<(), OpError> {
+    let Some(reply_to) = data
+        .get("reply_to")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    else {
+        return Ok(());
+    };
+    let mut missing = missing_ids(group, data.get("to")).peekable();
+    if missing.peek().is_none() {
+        return Ok(());
+    }
+    let groups = store(home)?;
+    let lookup = |group_id: &str| {
+        let path = groups.ledger_path(group_id).map_err(OpError::io)?;
+        ledger::find_event(&path, reply_to).map_err(OpError::io)
+    };
+    // A reply to an incoming copy has its parent in the destination Group.
+    // Replying to our own outgoing copy instead repeats its saved dst_to.
+    let (author, audience) = if let Some(parent) = lookup(&group.group_id)? {
+        (Some(parent.by), parent.data.get("to").cloned())
+    } else if let Some(source) = source_group_id
+        && let Some(parent) = lookup(source)?
+        && parent.data.get("dst_group_id").and_then(Value::as_str) == Some(group.group_id.as_str())
+    {
+        (None, parent.data.get("dst_to").cloned())
+    } else {
+        return Ok(());
+    };
+    let audience = audience
+        .as_ref()
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if let Some(id) = missing.find(|id| {
+        author.as_deref() == Some(*id) || audience.iter().any(|member| member.as_str() == Some(*id))
+    }) {
+        return Err(missing_recipient(id));
+    }
     Ok(())
 }
 
@@ -43,10 +131,13 @@ pub(super) fn normalize_destination(data: &mut Map<String, Value>) -> Result<(),
     Ok(())
 }
 
-pub(super) fn normalize_scope(
+pub(super) fn normalize_cross_group(
+    home: &HomeLayout,
+    source_group_id: &str,
     group: &GroupDoc,
     data: &mut Map<String, Value>,
 ) -> Result<(), OpError> {
+    check_reply_participants(home, group, Some(source_group_id), data)?;
     normalize_scoped_path(group, None, data)
 }
 

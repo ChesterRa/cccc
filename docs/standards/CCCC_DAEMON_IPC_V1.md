@@ -7442,9 +7442,10 @@ Insight, and content, without waking actors, changing group state, writing the
 ledger, storing blobs, or starting delivery. `send` and `reply` additionally
 perform successful-idempotency lookup and MUST return a duplicate result before
 an upload is committed. `send_cross_group` returns a duplicate only when the
-destination copy exists; an accepted send interrupted before that copy returns
-`ready: true` so the commit completes it; a `reply` whose accepted local
-cross-group copy lacks its far copy is handled the same way. A `reply` routed back to a local
+destination copy exists. If an accepted cross-group send or reply lacks
+that copy, preflight verifies its recorded destination IDs. A missing member
+fails with `invalid_recipient`. Otherwise it returns `ready: true` so the
+commit can complete delivery. A `reply` routed back to a local
 cross-group origin is validated as that cross-group send. Connect reply uploads use the canonical reply authorization. The HTTP port MUST discard its staged files on rejection
 or duplicate replay. The eventual operation MUST validate again at the commit
 boundary; preflight is not a reservation.
@@ -7546,6 +7547,14 @@ the qualified destination and participant from the original local event, as
 specified in [CCCC_CONNECT_V1.md](CCCC_CONNECT_V1.md). Historical manual Bridge
 routes are rejected; their provenance sender is never a local recipient token.
 
+When a new local reply addresses a concrete Actor ID from the parent event's
+`by` or `data.to`, that ID must still belong to a visible Group member.
+An absent ID fails the entire request with `invalid_recipient`, even if
+another member has that display name. The same rule applies to an ID written
+as `@<id>`, a local `send` with `reply_to` and both operations' upload
+preflight. Selectors and unrelated explicit recipients keep their usual
+meaning. An accepted retry returns the recorded event as before.
+
 Args:
 ```ts
 {
@@ -7592,7 +7601,15 @@ default recipient is `user`. The user's default recipient is the original
 requester (CCCS §6.4).
 
 Local cross-group replies route qualified recipients back to the parent message's
-source Group. Both ledger copies MUST reference their own Group's parent event:
+source Group. Apply the same ID check there, using its copy of the parent.
+When replying to the outgoing record via `send_cross_group`, check the
+original `dst_to` against that destination Group. This check precedes copying
+attachments or recording either side. An interrupted relay whose source
+record already exists MUST retain its stored destination IDs. If one has
+disappeared, refuse the missing copy with `invalid_recipient`. An already
+delivered retry still returns both records.
+
+Both ledger copies MUST reference their own Group's parent event:
 `reply_to` in the caller's Group and `dst_reply_to` for the destination parent on
 the source audit record. Retries reuse these persisted identities. Mixed local
 and cross-group audiences, or another destination Group, are rejected before
