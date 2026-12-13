@@ -67,12 +67,10 @@ pub(crate) async fn build(
         .map(Vec::as_slice)
         .unwrap_or_default();
 
-    let context = daemon(
-        client,
-        "context_get",
-        request_args(&group_id, &actor_id, binding, native_binding),
-    )
-    .await?;
+    // Rank the complete list, without a second copy of the tasks in the board.
+    let mut context_args = request_args(&group_id, &actor_id, binding, native_binding);
+    context_args.insert("detail".into(), json!("summary"));
+    let context = daemon(client, "context_get", context_args).await?;
 
     let mut inbox_args = request_args(&group_id, &actor_id, binding, native_binding);
     inbox_args.insert(

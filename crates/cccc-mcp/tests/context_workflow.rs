@@ -259,6 +259,24 @@ async fn declared_context_tools_preserve_authority_recovery_and_query_semantics(
             .join("context/tasks/T001.yaml");
         let original = std::fs::read(&path).expect("task bytes");
         std::fs::write(&path, "[damaged fixture").expect("damage fixture");
+        // The member's progress and its version do not require the task files.
+        let unaffected = tool(
+            &home,
+            id,
+            "peer",
+            "cccc_agent_state",
+            json!({"include_warm":false}),
+        )
+        .await;
+        assert_eq!(payload(&unaffected), payload(&own));
+        for (name, args) in [
+            ("cccc_bootstrap", json!({})),
+            ("cccc_coordination", json!({"action":"get"})),
+            ("cccc_agent_state", json!({"action":"update","focus":"blocked"})),
+        ] {
+            let rejected = tool(&home, id, "peer", name, args).await;
+            assert_eq!(rejected["result"]["structuredContent"]["error"]["code"], "io_error", "{name}");
+        }
         let failed = tool(&home, id, "peer", "cccc_task", json!({"action":"list"})).await;
         assert_eq!(failed["result"]["isError"], true);
         assert_eq!(
@@ -560,6 +578,30 @@ async fn context_get_pages_a_captured_board_within_its_byte_bound() {
         );
         assert!(overview.get("board").is_none());
         assert!(overview["coordination"].get("tasks").is_none());
+
+        // Recovery ranks tasks beyond the first page, including dependencies
+        // completed before archival. Its preview still has the next step.
+        let dir = groups.group_dir(id).expect("group").join("context/tasks");
+        cccc_core::fs::write_yaml(
+            &dir.join("T998.yaml"),
+            &json!({"id":"T998","status":"archived","archived_from":"done"}),
+        )
+        .expect("completed prerequisite");
+        cccc_core::fs::write_yaml(
+            &dir.join("T999.yaml"),
+            &json!({
+                "id":"T999","status":"active","assignee":"peer","rev":47,
+                "blocked_by":["T998"],"title":"Review the draft",
+                "checklist":[{"id":"s","text":"Check the figures","status":"in_progress"}]
+            }),
+        )
+        .expect("late assignment");
+        let recovered = tool(&home, id, "peer", "cccc_bootstrap", json!({})).await;
+        let first = &payload(&recovered)["recovery"]["task_slice"]["assigned_active"][0];
+        assert_eq!(first["id"], "T999");
+        assert_eq!(first["rev"], 47);
+        assert_eq!(first["open_blocked_by"], json!([]));
+        assert_eq!(first["checklist"][0]["text"], "Check the figures");
     })
     .await;
     daemon_task.abort();

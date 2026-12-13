@@ -185,6 +185,9 @@ fn context_action(
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_else(|| "get".into());
     if namespace != "task" && matches!(action_name.as_str(), "get" | "list") {
+        if namespace == "agent_state" {
+            args.insert("detail".into(), Value::String("overview".into()));
+        }
         return Ok(("context_get".into(), args));
     }
     // The daemon revalidates the caller on the outer request before executing any operation.
@@ -426,7 +429,7 @@ pub(crate) fn connect_destination(args: &mut Map<String, Value>) -> Result<bool,
 mod tests {
     use super::daemon_call;
     use crate::argument_normalization::normalize_message_author;
-    use serde_json::{Map, json};
+    use serde_json::{Map, Value, json};
 
     #[test]
     fn a_tool_caller_cannot_take_a_browser_turn_back() {
@@ -841,6 +844,12 @@ mod tests {
                 ("cccc_task", json!({"action":"list","attention":"handoff"})),
                 ("cccc_task", json!({"action":"get","task_id":"T001"})),
                 (
+                    "cccc_agent_state",
+                    json!({"action":"get","actor_id":"lead"}),
+                ),
+                ("cccc_agent_state", json!({"action":"list"})),
+                ("cccc_coordination", json!({"action":"get"})),
+                (
                     "cccc_task",
                     json!({"action":"update","task_id":"T001","notes":"review","status":"active"}),
                 ),
@@ -861,7 +870,14 @@ mod tests {
                     assert_eq!(request.get(field), Some(value), "{tool} {field}");
                 }
                 if matches!(input["action"].as_str(), Some("get" | "list")) {
-                    assert_eq!(op, "task_list");
+                    if tool == "cccc_task" {
+                        assert_eq!(op, "task_list");
+                    } else {
+                        assert_eq!(op, "context_get");
+                        let detail = (tool == "cccc_agent_state").then_some("overview");
+                        assert_eq!(request.get("detail").and_then(Value::as_str), detail);
+                        assert_eq!(request.get("actor_id"), input.get("actor_id"));
+                    }
                     continue;
                 }
                 assert_eq!(op, "context_sync");
