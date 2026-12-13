@@ -1,6 +1,7 @@
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 
+import { hasSectionBreak } from "../../utils/helpMarkdown";
 import { RolePresetPicker } from "../RolePresetPicker";
 import { Textarea } from "../ui/textarea";
 
@@ -49,6 +50,11 @@ export function ActorNotesField({
         spellCheck={false}
         disabled={disabled}
       />
+      {hasSectionBreak(value) ? (
+        <div role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+          {t("actorNotesSectionBreak")}
+        </div>
+      ) : null}
       {children}
     </div>
   );

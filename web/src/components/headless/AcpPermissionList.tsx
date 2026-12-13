@@ -40,8 +40,18 @@ export function AcpPermissionList({
             key={request.request_id}
             className="rounded-lg border border-amber-500/25 p-3 text-sm"
           >
-            <p className="text-xs text-[var(--color-text-muted)]">{t("acpControls.permission")}</p>
-            <p className="mt-1 break-words">{request.title || request.kind}</p>
+            <p className="text-xs text-[var(--color-text-muted)]">
+              {t(request.choices ? "acpControls.question" : "acpControls.permission")}
+            </p>
+            <p
+              className={
+                request.choices
+                  ? "mt-1 max-h-40 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  : "mt-1 break-words"
+              }
+            >
+              {request.title || request.kind}
+            </p>
             {request.details != null && (
               <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">
                 {typeof request.details === "string"
@@ -50,21 +60,39 @@ export function AcpPermissionList({
               </pre>
             )}
             <div className="mt-2 flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={disabled}
-                onClick={() => onRespond(request.request_id, true)}
-              >
-                {t("acpControls.allow")}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={disabled}
-                onClick={() => onRespond(request.request_id, false)}
-              >
-                {t("acpControls.deny")}
-              </Button>
+              {request.choices ? (
+                request.choices.map((label, index) => (
+                  <Button
+                    key={index}
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="max-w-full whitespace-pre-wrap [overflow-wrap:anywhere]"
+                    disabled={disabled}
+                    onClick={() => onInteract(request.request_id, { choice_index: index })}
+                  >
+                    {label}
+                  </Button>
+                ))
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => onRespond(request.request_id, true)}
+                  >
+                    {t("acpControls.allow")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={disabled}
+                    onClick={() => onRespond(request.request_id, false)}
+                  >
+                    {t("acpControls.deny")}
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         ),

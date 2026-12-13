@@ -298,6 +298,7 @@ export type AcpQuestion = {
   allowMultiple?: boolean;
 };
 export type AcpInteractionResponse =
+  | { choice_index: number }
   | {
       outcome:
         | { outcome: "answered"; answers: { questionId: string; selectedOptionIds: string[] }[] }
@@ -311,6 +312,8 @@ export type AcpPermission = {
   title: string;
   kind: string;
   details?: unknown;
+  // Request-local labels in display order. The session owner retains the wire IDs.
+  choices?: string[];
   questions?: AcpQuestion[];
   plan?: string;
   overview?: string;

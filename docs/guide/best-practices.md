@@ -124,6 +124,12 @@ You can show different content to different roles using conditional markers:
 
 In the Web structured Help editor, these untagged sections are surfaced as `Common Notes`, while the tagged blocks are surfaced as role sections and agent notes.
 
+Use `###` for headings inside a role or agent note. A line starting with
+`## ` opens another section, even inside a code fence. Indent a literal
+example by one space. The structured editor keeps the draft and asks you to
+correct the line before saving or switching to raw Markdown. In raw Markdown
+you can still edit the entire document, including section boundaries.
+
 #### How Agents Consume Help
 
 Agents access help content through MCP tools:

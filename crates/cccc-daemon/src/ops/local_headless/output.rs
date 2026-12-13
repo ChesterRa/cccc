@@ -106,7 +106,7 @@ const WRITTEN_AT_LAUNCH: [&str; 4] = ["CCCC_HOME", "CCCC_GROUP_ID", "CCCC_ACTOR_
 /// value of the member's explicit launch environment is private, except the
 /// fields the launch overwrites. Inherited values count under credential names
 /// or when they carry authorization headers or URLs with user information.
-pub(super) fn journal_private_values(
+pub(in crate::ops) fn journal_private_values(
     snapshot: &BTreeMap<String, String>,
     launch_environment: &BTreeMap<String, String>,
     process_environment: impl IntoIterator<Item = (String, String)>,

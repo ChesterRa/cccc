@@ -628,6 +628,12 @@ The adapter targets current official ACP interfaces: [Copilot](https://docs.gith
 
 The adapter uses the current TypeScript [Kimi Code](https://github.com/MoonshotAI/kimi-code). Its default command is `kimi --auto`, which uses ACP mode `auto` (Never Ask). An explicit `kimi --yolo` command uses ACP mode `yolo` (Ask When Needed). `--plan` keeps planning mode. Kimi applies the requested policy and owns any remaining interaction. The mappings were checked on Kimi Code 2.8.1 with a loopback model. Explicit models are selected through the advertised model configuration after both new and loaded sessions. [Kimi command options](https://github.com/MoonshotAI/kimi-code/blob/62402f1/docs/en/reference/kimi-command.md)
 
+When an interactive ACP session asks a question with several one-time choices,
+select the answer on the **Answer required** card. For example, Kimi Code can
+offer several answers and **Skip**. CCCC sends just the option you choose.
+If an older page only offers **Allow once** and **Deny**, reopen the controls.
+A session process that predates this change needs a restart to supply the choices.
+
 If you use several CCCC data directories, Kimi Code 2.6.3 also loads its
 user-level MCP configuration when starting an ACP session. A `cccc` entry
 that points to a stopped daemon in another directory can delay the first

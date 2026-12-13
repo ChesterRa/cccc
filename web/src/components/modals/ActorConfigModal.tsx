@@ -34,6 +34,7 @@ import { createPortal } from "react-dom";
 import * as api from "../../services/api";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { formatCapabilityIdInput, parseCapabilityIdInput } from "../../utils/capabilityAutoload";
+import { trimBlock } from "../../utils/helpMarkdown";
 import { formatDaemonError } from "../../utils/daemonErrorText";
 import { commandInError } from "../../utils/commandError";
 import { CommandErrorBody } from "../CommandErrorBody";
@@ -1467,7 +1468,8 @@ function EditActorConfigModal({
     JSON.stringify(parseCapabilityIdInput(baseline.current.capabilityAutoloadText));
   const basicsChanged =
     title.trim() !== baseline.current.title.trim() ||
-    (baseline.current.notesLoaded && actorNotes.trim() !== baseline.current.actorNotes.trim());
+    (baseline.current.notesLoaded &&
+      trimBlock(actorNotes) !== trimBlock(baseline.current.actorNotes));
   const otherChanges =
     scopeUnavailable ||
     hasSecretChanges ||

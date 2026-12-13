@@ -65,7 +65,7 @@ export function ActorAcpControls({
   }
   if (readOnly || !state || (!state.working && !state.permissions.length && !error)) return null;
   return (
-    <div className="flex-none space-y-2 border-t border-[var(--glass-border-subtle)] p-3">
+    <div className="min-h-0 space-y-2 overflow-y-auto border-t border-[var(--glass-border-subtle)] p-3">
       <AcpPermissionList
         key={state.generation}
         permissions={state.permissions}

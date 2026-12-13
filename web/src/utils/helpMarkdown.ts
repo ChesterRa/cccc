@@ -21,7 +21,8 @@ type TaggedSection = {
   body: string;
 };
 
-const H2_RE = /^##(?!#)\s+.*$/;
+// Match the same prefix and Unicode whitespace as cccc-core's is_h2.
+const H2_RE = /^##\p{White_Space}/u;
 const ROLE_TAG_RE = /^##\s*@role:\s*(\w+)\s*$/i;
 const ACTOR_TAG_RE = /^##\s*@actor:\s*(\S+)(?:\s+(.*\S))?\s*$/i;
 const PET_TAG_RE = /^##\s*@pet\s*:?\s*$/i;
@@ -45,8 +46,26 @@ function splitSections(markdown: string): string[] {
   return sections;
 }
 
-function trimBlock(text: string): string {
-  return String(text || "").trim();
+/** Whether saving this text inside a scoped block would end the block early. */
+export function hasSectionBreak(text: string): boolean {
+  return String(text || "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .some((line) => H2_RE.test(line));
+}
+
+/**
+ * Trims like `String.trim`, except that an indented first line which would read as a
+ * level-2 heading keeps its indentation, so rebuilding the file cannot split the block.
+ * Matches `trim_block` in cccc-core.
+ */
+export function trimBlock(text: string): string {
+  const raw = String(text || "");
+  const trimmed = raw.trim();
+  if (!H2_RE.test(trimmed.split("\n", 1)[0] || "")) return trimmed;
+  const end = raw.trimEnd();
+  const contentStart = end.length - end.trimStart().length;
+  return end.slice(end.lastIndexOf("\n", contentStart - 1) + 1);
 }
 
 function parseTaggedSection(section: string): TaggedSection | null {
@@ -69,7 +88,7 @@ function parseTaggedSection(section: string): TaggedSection | null {
     const actorId = String(actorMatch[1] || "").trim();
     const inlineBody = String(actorMatch[2] || "").trim();
     const bodyLines = lines.slice(1);
-    const body = trimBlock([inlineBody, ...bodyLines].filter(Boolean).join("\n"));
+    const body = trimBlock([inlineBody, bodyLines.join("\n")].filter(Boolean).join("\n"));
     return {
       kind: actorId ? "actor" : "extra",
       key: actorId ? `actor:${actorId}` : "actor:",
@@ -132,7 +151,7 @@ export function parseHelpMarkdown(markdown: string): ParsedHelpMarkdown {
     extraTaggedBlocks.push(tagged.raw);
   }
 
-  const common = commonSections.join("\n\n").trim();
+  const common = trimBlock(commonSections.join("\n\n"));
   return { common, foreman, peer, voiceSecretary, actorNotes, extraTaggedBlocks };
 }
 
@@ -176,10 +195,13 @@ export function buildHelpMarkdown(input: {
   for (const actorId of orderedActorIds) {
     const body = trimBlock(actorNotes[actorId]);
     if (!body) continue;
-    parts.push(`## @actor: ${actorId}\n\n${body}`);
+    // A legacy note written on its tag line keeps that form; on a line of its own a
+    // leading level-2 heading would start a new section.
+    if (H2_RE.test(body.split("\n", 1)[0])) parts.push(`## @actor: ${actorId} ${body}`);
+    else parts.push(`## @actor: ${actorId}\n\n${body}`);
   }
   parts.push(...extraTaggedBlocks);
-  const out = parts.filter(Boolean).join("\n\n").trim();
+  const out = trimBlock(parts.filter(Boolean).join("\n\n"));
   return out ? `${out}\n` : "";
 }
 

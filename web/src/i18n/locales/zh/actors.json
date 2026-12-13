@@ -316,6 +316,7 @@
   "actorNotesHint": "这个智能体的稳定行为说明。",
   "newActorNotesHint": "这个智能体的稳定行为说明。",
   "actorNotesPlaceholder": "只描述这个智能体的局部职责、边界和偏好行为……",
+  "actorNotesSectionBreak": "这段提示词里的二级标题（##）会结束当前区段。请改用三级标题（###）再保存。",
   "rolePreset": "行为预置",
   "rolePresetHint": "从已保存的行为预置开始。",
   "rolePresetNone": "不选择预置",

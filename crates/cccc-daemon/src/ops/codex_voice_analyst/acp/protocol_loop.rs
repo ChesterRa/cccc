@@ -4,7 +4,9 @@ use super::events::{
 };
 use super::framing::{parse_frame, write_message};
 use super::pending::PendingKind;
-use super::permissions::{pending_request, permission_response, take_finished_request};
+use super::permissions::{
+    Permissions, pending_request, permission_response, take_finished_request,
+};
 use super::{
     AcpCommand, AnalystEvent, MANAGED_AGENT_DISCONNECTED_METHOD, PermissionPolicy, PrivateValues,
     PromptCompletion, TurnEnd,
@@ -55,7 +57,7 @@ pub(super) async fn run(
     runtime: &'static str,
     permission_policy: PermissionPolicy,
     prompt_completion: PromptCompletion,
-    permissions: Arc<Mutex<std::collections::BTreeMap<String, Value>>>,
+    permissions: Arc<Mutex<Permissions>>,
     prompt_receipt: SharedPromptReceipt,
     private_values: PrivateValues,
     open_prompt: Arc<AtomicBool>,
@@ -91,7 +93,7 @@ pub(super) async fn run(
             Ordering::Release,
         );
         if active.is_none()
-            && let Err(error) = expire_permissions(&stdin, &permissions, false).await
+            && let Err(error) = expire_permissions(&stdin, &permissions).await
         {
             break error.to_string();
         }
@@ -253,7 +255,7 @@ pub(super) async fn run(
                         let _ = response.send(Err(io::Error::new(io::ErrorKind::InvalidInput, "ACP cancel targets a different pending input")));
                         continue;
                     }
-                    if let Err(error) = expire_permissions(&stdin,&permissions,true).await {
+                    if let Err(error) = expire_permissions(&stdin,&permissions).await {
                         let _ = response.send(Err(error));
                         break "ACP pending approvals could not be cancelled".into();
                     }
@@ -284,13 +286,15 @@ pub(super) async fn run(
                         let _ = response.send(Err(io::Error::new(io::ErrorKind::NotFound,"Permission request is no longer pending")));
                         continue;
                     };
-                    if request["_cccc_turn_id"].as_str() != active.as_ref().map(|turn| turn.turn_id.as_str()) || cancelling_turn_id.is_some() {
+                    if Some(request.turn_id.as_str()) != active.as_ref().map(|turn| turn.turn_id.as_str()) || cancelling_turn_id.is_some() {
                         let _ = response.send(Err(io::Error::new(io::ErrorKind::NotFound,"ACP interaction belongs to a retired turn")));
                         continue;
                     }
-                    let result = reply["allow"].as_bool().map(|allow| permission_response(&request, if allow { PermissionPolicy::AllowOnce } else { PermissionPolicy::Reject }).0).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"Tool permission requires boolean allow"));
-                    let result = match result { Ok(result) => result, Err(error) => { let _ = response.send(Err(error)); continue; } };
-                    let result = write_message(&stdin, json!({"jsonrpc":"2.0","id":request["id"],"result":result})).await;
+                    let result = match request.answer(&reply) {
+                        Ok(result) => result,
+                        Err(error) => { let _ = response.send(Err(error)); continue; }
+                    };
+                    let result = write_message(&stdin, json!({"jsonrpc":"2.0","id":request.message["id"],"result":result})).await;
                     let failed = result.is_err();
                     if result.is_ok() {
                         let still_waiting = if let Ok(mut items) = permissions.lock() { items.remove(&request_id); !items.is_empty() } else { false };
@@ -456,7 +460,7 @@ pub(super) async fn run(
                                 continue;
                             }
                             if permission_policy == PermissionPolicy::Interactive {
-                                let (token, permission) = pending_request(&message, &active.as_ref().expect("live ACP permission").turn_id);
+                                let (token, permission) = pending_request(message, &active.as_ref().expect("live ACP permission").turn_id);
                                 if let Ok(mut items) = permissions.lock() { items.insert(token, permission); }
                                 publish_permission_status(&events, &generation, &session_id, true);
                                 let _ = events.send(AnalystEvent {generation:generation.clone(),requested_delegation_id:None,message:json!({"method":"cccc/approvalRequired","params":{"threadId":session_id}})});
@@ -543,7 +547,7 @@ pub(super) async fn run(
                                 Some((request, !items.is_empty()))
                             });
                             if let Some((request, still_waiting)) = closed {
-                                if let Err(error) = cancel_permission(&stdin, &request["id"]).await {
+                                if let Err(error) = cancel_permission(&stdin, &request.message["id"]).await {
                                     break error.to_string();
                                 }
                                 publish_permission_status(&events, &generation, &session_id, still_waiting);
@@ -877,24 +881,16 @@ async fn cancel_permission(stdin: &Arc<Mutex<ChildStdin>>, id: &Value) -> io::Re
 
 async fn expire_permissions(
     stdin: &Arc<Mutex<ChildStdin>>,
-    permissions: &Arc<Mutex<std::collections::BTreeMap<String, Value>>>,
-    all: bool,
+    permissions: &Arc<Mutex<Permissions>>,
 ) -> io::Result<()> {
     let expired = {
         let mut items = permissions
             .lock()
             .map_err(|_| io::Error::other("ACP permission state lock poisoned"))?;
-        let keys = items
-            .iter()
-            .filter(|(_, message)| all || message["_cccc_turn_id"].is_string())
-            .map(|(key, _)| key.clone())
-            .collect::<Vec<_>>();
-        keys.into_iter()
-            .filter_map(|key| items.remove(&key))
-            .collect::<Vec<_>>()
+        std::mem::take(&mut *items)
     };
-    for message in expired {
-        cancel_permission(stdin, &message["id"]).await?;
+    for request in expired.into_values() {
+        cancel_permission(stdin, &request.message["id"]).await?;
     }
     Ok(())
 }

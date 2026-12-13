@@ -264,13 +264,119 @@ async fn interaction_fixture(runtime: ActorRuntime) -> (tempfile::TempDir, Analy
     config.runtime_mode = RuntimeMode::Acp;
     config.command = vec![program];
     config.environment = environment(temp.path());
-    let session = AnalystSession::launch(&home, config).await.expect("launch");
+    let host = BTreeMap::from([
+        ("SHLVL".to_owned(), "1".to_owned()),
+        (
+            "FIXTURE_API_TOKEN".to_owned(),
+            "private-host-value".to_owned(),
+        ),
+    ]);
+    config
+        .environment
+        .insert("CUSTOM".to_owned(), "private-config-value".to_owned());
+    let session = AnalystSession::launch_with_group_terminal(&home, config, None, host)
+        .await
+        .expect("launch");
     cccc_core::fs::write_json(
         &home.daemon_dir().join("codex_voice_analyst.json"),
         &json!({"thread_id":session.thread_id(),"materialized":false}),
     )
     .expect("isolated host receipt");
     (temp, session)
+}
+
+fn wire_replies(root: &Path) -> Vec<Value> {
+    std::fs::read_to_string(root.join("fixture_requests.jsonl"))
+        .expect("frames")
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).expect("wire frame"))
+        .filter(|r| r.get("result").is_some())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interactive_choices_require_an_explicit_answer_on_the_pending_request() {
+    let (temp, session) = interaction_fixture(ActorRuntime::Devin).await;
+    let ManagedProtocol::Acp(protocol) = &session.protocol else {
+        panic!("ACP")
+    };
+    let generation = session.generation();
+    session
+        .start_turn(generation, "turn", "HOLD")
+        .await
+        .expect("start");
+    let question = json!({"id":"ask","method":"session/request_permission","params":{
+        "toolCall":{"toolCallId":"q","title":"AskUserQuestion",
+            "rawInput":{"summary":["private-config-value","private-host-value"]},
+            "content":[{"type":"content","content":{"type":"text","text":"Which option 1 or 2?"}}]},
+        "options":[
+            {"optionId":"q0_opt_0","kind":"allow_once","name":"Option 1"},
+            {"optionId":"q0_opt_1","kind":"allow_once","name":"Option 2"},
+            {"optionId":"q0_skip","kind":"reject_once","name":"Skip"}
+        ]
+    }});
+    for index in [1, 2] {
+        protocol
+            .request(
+                "fixture/notify",
+                json!({"frames":[question]}),
+                Duration::from_secs(3),
+            )
+            .await
+            .expect("question");
+        let card = wait_interaction(&session).await;
+        let token = card["request_id"].as_str().expect("token");
+        assert_eq!(card["title"], "Which option 1 or 2?");
+        assert_eq!(
+            card["details"],
+            json!({"summary":["[redacted]", "[redacted]"]})
+        );
+        assert_eq!(card["choices"], json!(["Option 1", "Option 2", "Skip"]));
+        let legacy = session
+            .respond_permission(generation, token, true)
+            .await
+            .expect_err("old-style answer must leave the question pending");
+        assert_eq!(legacy.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(
+            legacy
+                .to_string()
+                .contains("Choose an option from the current request")
+        );
+        assert!(
+            session
+                .respond_interaction(generation, token, json!({"choice_index":3}))
+                .await
+                .is_err()
+        );
+        assert_eq!(session.permissions(), vec![card.clone()]);
+
+        let reply = json!({"choice_index":index});
+        session
+            .respond_interaction(generation, token, reply.clone())
+            .await
+            .expect("answer");
+        assert!(session.permissions().is_empty());
+        assert_eq!(
+            session
+                .respond_interaction(generation, token, reply)
+                .await
+                .expect_err("already answered")
+                .kind(),
+            std::io::ErrorKind::NotFound
+        );
+    }
+    protocol
+        .request("fixture/finish", json!({}), Duration::from_secs(3))
+        .await
+        .expect("finish");
+    assert_eq!(
+        wire_replies(temp.path()),
+        [
+            json!({"jsonrpc":"2.0","id":"ask","result":{"outcome":{"outcome":"selected","optionId":"q0_opt_1"}}}),
+            json!({"jsonrpc":"2.0","id":"ask","result":{"outcome":{"outcome":"selected","optionId":"q0_skip"}}}),
+        ]
+    );
+    session.stop(generation).await.expect("stop");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -462,15 +568,8 @@ async fn externally_settled_approval_retires_only_its_own_token_and_rpc() {
         terminal(&mut events).await["params"]["turn"]["status"],
         "completed"
     );
-    let frames =
-        std::fs::read_to_string(temp.path().join("fixture_requests.jsonl")).expect("frames");
-    let replies: Vec<_> = frames
-        .lines()
-        .map(|s| serde_json::from_str::<Value>(s).expect("wire frame"))
-        .filter(|r| r.get("result").is_some())
-        .collect();
     assert_eq!(
-        replies,
+        wire_replies(temp.path()),
         vec![
             json!({"jsonrpc":"2.0","id":0,"result":{"outcome":{"outcome":"cancelled"}}}),
             json!({"jsonrpc":"2.0","id":"rpc-b","result":{"outcome":{"outcome":"selected","optionId":"once"}}}),

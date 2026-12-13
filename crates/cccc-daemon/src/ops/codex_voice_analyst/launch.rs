@@ -31,6 +31,13 @@ impl AnalystSession {
         cccc_core::codex_voice_settings::validate_private_environment(&config.environment)?;
         // The independent holder has a clean environment. Keep the daemon's
         // launch snapshot separate from user-supplied private settings.
+        // The control card must not mask an answer such as "Option 1" because
+        // a non-sensitive host variable (for example SHLVL) happens to be 1.
+        let permission_private_values = super::super::local_headless::journal_private_values(
+            &config.environment,
+            &host,
+            std::iter::empty(),
+        );
         host.append(&mut config.environment);
         config.environment = host;
         if let Some(instance) = instance {
@@ -62,7 +69,7 @@ impl AnalystSession {
             origin.clone(),
         );
         prepare_hermes(home, &binding, &mut config).await?;
-        let session = match config.runtime {
+        let mut session = match config.runtime {
             ActorRuntime::Antigravity => {
                 Self::launch_antigravity(
                     home,
@@ -181,6 +188,9 @@ impl AnalystSession {
                 format!("Voice Analyst has no managed-session adapter for {runtime:?}"),
             )),
         }?;
+        if let ManagedProtocol::Acp(protocol) = &mut session.protocol {
+            protocol.permission_private_values = permission_private_values;
+        }
         if let Err(error) = cccc_core::voice_notifications::register_origin(
             home,
             &origin,

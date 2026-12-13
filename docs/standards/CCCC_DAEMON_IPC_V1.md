@@ -2879,6 +2879,10 @@ Create or replace one existing actor's scoped note in the canonical group help
 document. Only `user` or the foreman may mutate actor notes. The daemon MUST
 preserve common, role, other-actor, Voice Secretary, and unknown tagged blocks,
 write atomically, and MUST NOT create a Context or actor-record copy.
+If a line of `content` starts a new section (`##` at the start of a line
+followed by whitespace), the daemon MUST return `invalid_args` and leave the
+document unchanged. This rule also applies to lines inside code fences.
+Indented examples and level-three headings stay within the note.
 
 Args:
 ```ts
@@ -8883,6 +8887,18 @@ business task succeeded or that the provider process stopped.
 #### `headless_control_state` / `headless_control`
 
 Read returns `{ state: null | { generation, runtime, runtime_mode, runner, running, working, permissions } }` for the actual managed session. `working` reports whether a cancel had a target when read: a running turn or, for an ACP session, a prompt CCCC finished writing that has not ended, including before the provider reports the turn started. A prompt whose write has not completed does not count. `{ action:"cancel" }` acts on the turn current when the daemon handles it, which may have ended since the read. The Web port exposes GET/POST `/api/v1/groups/{group_id}/actors/{actor_id}/headless/control`. Read does not create a session. Write requires `by="user"`, exact `generation` and `{ action:"permission", request_id, allow:boolean }`, `{ action:"interaction", request_id, response }` or `{ action:"cancel" }`. Permission metadata contains the pending operation for user review, never private environment/configuration. For a still-running Cursor CLI session retained during an upgrade, pending `cursor/ask_question` and `cursor/create_plan` requests remain explicit user decisions. Metadata uses `kind=question` with `questions` or `kind=plan` with `overview` / `plan`; responses contain the documented Cursor `outcome` (answered/skipped/cancelled or accepted/rejected/cancelled). Answers MUST match all pending question IDs and allowed option IDs/cardinality. CCCC MUST bind pending interactions to the active session generation and turn, retire them on cancellation/completion/disconnect, and reject arbitrary RPC replies. Pi extension interactions use `kind=pi_confirm`, `pi_select`, `pi_input` or `pi_editor` with bounded provider title/message/options/placeholder/prefill. Confirmation uses the permission action with boolean `allow`; select/input/editor use the interaction action with `{value:string}` or `{cancelled:true}`. Unrecognized fields MUST NOT be forwarded to the provider. Select values MUST match an advertised option. These are explicit extension decisions, not a claim of native filesystem sandboxing. Voice structured controls use the same interaction action and validator. `request_id` MUST be an opaque CCCC-generated token unique to each pending interaction and bound to its exact turn; clients MUST echo it unchanged. Provider JSON-RPC ids remain private to the adapter and MUST NOT serve as these tokens, because providers may reuse them across turns. Stale tokens, generations and settled requests fail without modifying another session. Cancellation stops the current turn; ordinary queued Group messages remain owned by the ledger.
+
+For interactive ACP `session/request_permission` requests with multiple
+`allow_once` or multiple `reject_once` options, the `kind="permission"` entry
+includes `choices: string[]` in provider order. The title carries the question
+text when available. The list includes only named one-time options with IDs.
+The user answers through `action="interaction"` with
+`response: { choice_index: number }`, a zero-based index into that request's
+`choices`. The session owner MUST send the corresponding original `optionId`.
+It MUST reject a boolean, an out-of-range index or an ambiguous ID without
+answering or retiring the request. Neither Actor nor Chet controls can grant
+a persistent permission through this choice. Ordinary allow/deny requests and
+automatic policies retain their existing behavior.
 
 For Pi, `permissions` lists only interactions whose provider-supplied timeout
 has yet to elapse, together with interactions that have no timeout. Expired

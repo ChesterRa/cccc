@@ -174,6 +174,50 @@ it("edits help by scope with one-tap choices and saves only the changed block", 
   expect(raw[0].value).toContain("Lead the work");
 });
 
+it("keeps an edited scope that would end at a level-2 heading in place and unsaved", async () => {
+  await mount();
+  const helpCard = cards()[1];
+  const editor = () => helpCard.querySelectorAll("textarea")[0];
+  await act(async () => radio("Peer One").click());
+  await type(editor(), "Check the record.\n## Next steps\nReport to the lead.");
+  expect(helpCard.textContent).toContain("actors:actorNotesSectionBreak");
+
+  // Another scope does not lift the check on the edited one.
+  await act(async () => radio("guidance.commonNotesTitle").click());
+  expect(helpCard.textContent).not.toContain("actors:actorNotesSectionBreak");
+  await act(async () => button("common:save", helpCard).click());
+  expect(api.updateGroupPrompt).not.toHaveBeenCalled();
+  expect(radio("Peer One").getAttribute("aria-checked")).toBe("true");
+  expect(editor().value).toContain("## Next steps");
+
+  // Raw mode would show the block already split, so the switch waits for the fix.
+  await act(async () => radio("guidance.rawView").click());
+  expect(radio("guidance.structuredView").getAttribute("aria-checked")).toBe("true");
+
+  await type(editor(), "Check the record.\n### Next steps\nReport to the lead.");
+  expect(helpCard.textContent).not.toContain("actors:actorNotesSectionBreak");
+  await act(async () => button("common:save", helpCard).click());
+  expect(api.updateGroupPrompt).toHaveBeenCalledWith(
+    "g",
+    "help",
+    expect.stringContaining("## @actor: peer-1\n\nCheck the record.\n### Next steps"),
+    { editorMode: "structured", changedBlocks: ["actor:peer-1"] },
+  );
+});
+
+it("still checks a scope edited in structured view after a raw edit", async () => {
+  await mount();
+  const helpCard = cards()[1];
+  await act(async () => radio("guidance.rawView").click());
+  await type(helpCard.querySelectorAll("textarea")[0], "Shared notes, revised");
+  await act(async () => radio("guidance.structuredView").click());
+  await act(async () => radio("Peer One").click());
+  await type(helpCard.querySelectorAll("textarea")[0], "Intro\n## Next steps");
+  await act(async () => button("common:save", helpCard).click());
+  expect(api.updateGroupPrompt).not.toHaveBeenCalled();
+  expect(radio("Peer One").getAttribute("aria-checked")).toBe("true");
+});
+
 it("gives the expanded editor its own ids so its labels reach the dialog's controls", async () => {
   await mount();
   for (const index of [0, 1]) {

@@ -316,6 +316,7 @@
   "actorNotesHint": "このエージェントの安定したガイダンスです。",
   "newActorNotesHint": "このエージェントの安定したガイダンスです。",
   "actorNotesPlaceholder": "このエージェントだけの責務・境界・望ましい振る舞いを記述します……",
+  "actorNotesSectionBreak": "見出し（##）を使うとこのセクションが終了します。見出しを ### に変更してから保存してください。",
   "rolePreset": "振る舞いプリセット",
   "rolePresetHint": "保存済みの振る舞いプリセットから始めます。",
   "rolePresetNone": "プリセットなし",

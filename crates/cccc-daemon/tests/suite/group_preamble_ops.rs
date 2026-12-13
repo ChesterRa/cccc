@@ -434,6 +434,72 @@ fn actor_notes_and_help_select_members_by_exact_id() {
 }
 
 #[test]
+fn a_scoped_note_cannot_end_its_block_with_a_level_two_heading() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let group = store.create("headings", "").expect("group");
+    store
+        .mutate(&group.group_id, |doc| {
+            for id in ["lead", "writer", "tester"] {
+                doc.actors.push(Actor::new(id));
+            }
+            Ok(())
+        })
+        .expect("actors");
+    let gid = group.group_id.as_str();
+    let set = |content: &str| {
+        call(
+            &home,
+            "actor_notes_set",
+            json!({"group_id":gid,"target_actor_id":"writer","content":content,"by":"lead"}),
+        )
+    };
+    let help_for = |actor: &str| {
+        let response = call(&home, "group_help_get", json!({"group_id":gid,"by":actor}));
+        assert!(response.ok, "{:?}", response.error);
+        response.result["markdown"]
+            .as_str()
+            .expect("markdown")
+            .to_owned()
+    };
+
+    let before = read_help(&store, gid).expect("read help").content;
+    let rejected = set("Check the local record.\n## Next steps\nReport only to the lead.");
+    assert_eq!(error_code(&rejected), Some("invalid_args"));
+    assert!(
+        rejected
+            .error
+            .as_ref()
+            .is_some_and(|error| error.message.contains("###"))
+    );
+    assert_eq!(read_help(&store, gid).expect("read help").content, before);
+
+    let accepted = set("Check the local record.\n### Next steps\nReport only to the lead.");
+    assert!(accepted.ok, "{:?}", accepted.error);
+    assert!(help_for("writer").contains("Report only to the lead."));
+    assert!(!help_for("tester").contains("Report only to the lead."));
+
+    // An indented sample line is kept literally and stays in the block.
+    let sample = set("Example:\n ## sample heading");
+    assert!(sample.ok, "{:?}", sample.error);
+    assert_eq!(sample.result["content"], "Example:\n ## sample heading");
+    assert!(!help_for("tester").contains("sample heading"));
+
+    let cleared = call(
+        &home,
+        "actor_notes_clear",
+        json!({"group_id":gid,"target_actor_id":"writer","by":"lead"}),
+    );
+    assert!(cleared.ok, "{:?}", cleared.error);
+    for actor in ["writer", "tester"] {
+        let markdown = help_for(actor);
+        assert!(!markdown.contains("sample heading"), "{actor}");
+        assert!(!markdown.contains("Report only to the lead."), "{actor}");
+    }
+}
+
+#[test]
 fn context_sync_rejects_the_removed_actor_notes_dialect() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");

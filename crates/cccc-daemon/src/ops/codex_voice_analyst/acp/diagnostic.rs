@@ -33,7 +33,7 @@ pub(crate) fn sanitize_multiline(text: &str, private_values: &[String]) -> Strin
     redact(text, private_values).chars().take(LIMIT).collect()
 }
 
-fn redact(text: &str, private_values: &[String]) -> String {
+pub(super) fn redact(text: &str, private_values: &[String]) -> String {
     // Match against the original text: truncation or one replacement must not split
     // another secret (including multiline private values and short values inside JWTs).
     let mut spans = Vec::new();

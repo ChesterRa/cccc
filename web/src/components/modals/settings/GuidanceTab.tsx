@@ -6,6 +6,7 @@ import { useModalA11y } from "../../../hooks/useModalA11y";
 import type { Actor } from "../../../types";
 import {
   buildHelpMarkdown,
+  hasSectionBreak,
   parseHelpMarkdown,
   type HelpChangedBlock,
   type ParsedHelpMarkdown,
@@ -267,8 +268,14 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
     }
   };
 
+  const changeHelpViewMode = (mode: HelpViewMode) => {
+    if (mode === "raw" && stopAtBrokenHelpScope()) return;
+    setHelpViewMode(mode);
+  };
+
   const saveHelp = async () => {
     if (!groupId || !prompts) return;
+    if (stopAtBrokenHelpScope()) return;
     const isCurrent = beginOperation();
     try {
       const resp = await api.updateGroupPrompt(
@@ -554,10 +561,19 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
     };
   });
 
+  const helpScopes = [commonScope, foremanScope, peerScope, ...actorScopes, ...orphanActorScopes];
   const selectedHelpScopeItem =
-    [commonScope, foremanScope, peerScope, ...actorScopes, ...orphanActorScopes].find(
-      (item) => item.id === selectedHelpScope,
-    ) || commonScope;
+    helpScopes.find((item) => item.id === selectedHelpScope) || commonScope;
+
+  // Raw edits reset the changed blocks. Check all scoped edits since then, even on another tab.
+  const breaksScope = (item: (typeof helpScopes)[number]) =>
+    item.id !== "common" && helpChangedBlocks.includes(item.id) && hasSectionBreak(item.value);
+
+  const stopAtBrokenHelpScope = () => {
+    const broken = helpScopes.find(breaksScope);
+    if (broken) setSelectedHelpScope(broken.id);
+    return !!broken;
+  };
 
   const updateSelectedHelpScopeValue = (value: string) => {
     if (selectedHelpScopeItem.id === "common") {
@@ -613,7 +629,7 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
             { value: "structured", label: t("guidance.structuredView", "Structured") },
             { value: "raw", label: t("guidance.rawView", "Raw Markdown") },
           ]}
-          onChange={setHelpViewMode}
+          onChange={changeHelpViewMode}
         />
       </SettingsRow>
       {helpViewMode === "structured" ? (
@@ -666,6 +682,11 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
               placeholder={selectedHelpScopeItem.placeholder}
               spellCheck={false}
             />
+            {breaksScope(selectedHelpScopeItem) ? (
+              <div role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                {t("actors:actorNotesSectionBreak")}
+              </div>
+            ) : null}
           </div>
         </SettingsRow>
       ) : (

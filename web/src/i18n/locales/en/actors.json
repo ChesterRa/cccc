@@ -316,6 +316,7 @@
   "actorNotesHint": "Stable guidance for this agent.",
   "newActorNotesHint": "Stable guidance for this agent.",
   "actorNotesPlaceholder": "Describe only this agent's local responsibilities, boundaries, and preferred behavior…",
+  "actorNotesSectionBreak": "A level-2 heading (##) ends this section. Use a level-3 heading (###) and save again.",
   "rolePreset": "Behavior Preset",
   "rolePresetHint": "Start from a saved behavior preset.",
   "rolePresetNone": "No preset",

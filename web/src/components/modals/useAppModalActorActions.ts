@@ -26,7 +26,12 @@ import {
   refreshRuntimeSwitchGroup,
 } from "../../features/runtimeSwitch/runtimeSwitchState";
 import { normalizeCapabilityIdList, parseCapabilityIdInput } from "../../utils/capabilityAutoload";
-import { parseHelpMarkdown, updateActorHelpNote } from "../../utils/helpMarkdown";
+import {
+  hasSectionBreak,
+  parseHelpMarkdown,
+  trimBlock,
+  updateActorHelpNote,
+} from "../../utils/helpMarkdown";
 import { parsePrivateEnvSetText } from "../../utils/privateEnvInput";
 import { runtimeDetectionKey } from "../../utils/runtimeDetection";
 import { canonicalGrokBotUrl, isGrokBotUrl } from "../../utils/webModelTargetDraft";
@@ -178,7 +183,7 @@ export function useAppModalActorActions(args: {
         const parsed = parseHelpMarkdown(helpContent);
         const note = String(parsed.actorNotes[aid] || "");
         if (seq !== editActorNotesSeqRef.current) return;
-        editActorNotesBaselineRef.current = note.trim();
+        editActorNotesBaselineRef.current = trimBlock(note);
         setEditActorNotes(note);
       } catch {
         if (seq === editActorNotesSeqRef.current) {
@@ -199,7 +204,6 @@ export function useAppModalActorActions(args: {
     async (groupId: string, actorId: string, note: string, actorOrder?: string[]) => {
       const gid = String(groupId || "").trim();
       const aid = String(actorId || "").trim();
-      const nextNote = String(note || "").trim();
       if (!gid || !aid) return { ok: false as const, error: "missing actor or group" };
 
       const promptsResp = await api.fetchGroupPrompts(gid);
@@ -211,7 +215,7 @@ export function useAppModalActorActions(args: {
       }
 
       const currentHelpContent = String(promptsResp.result?.help?.content || "");
-      const nextHelpContent = updateActorHelpNote(currentHelpContent, aid, nextNote, actorOrder);
+      const nextHelpContent = updateActorHelpNote(currentHelpContent, aid, note, actorOrder);
       const helpResp = await api.updateGroupPrompt(gid, "help", nextHelpContent, {
         editorMode: "structured",
         changedBlocks: [`actor:${aid}`],
@@ -303,8 +307,8 @@ export function useAppModalActorActions(args: {
     const currentCapabilityAutoload = normalizeCapabilityIdList(
       (savedActor as { capability_autoload?: unknown[] })?.capability_autoload,
     );
-    const currentActorNotes = String(editActorNotesBaselineRef.current || "").trim();
-    const nextActorNotes = String(editActorNotes || "").trim();
+    const currentActorNotes = editActorNotesBaselineRef.current;
+    const nextActorNotes = trimBlock(editActorNotes);
     const nextRuntime = String(
       mode === "profile" ? selectedProfile?.runtime || currentRuntime : editActorRuntime || "codex",
     ).trim();
@@ -345,6 +349,10 @@ export function useAppModalActorActions(args: {
         profileOwner: String(savedActor.profile_owner || "").trim(),
       });
     const actorNotesChanged = nextActorNotes !== currentActorNotes;
+    // Checked before any confirmation or write, so a rejected note changes nothing.
+    if (actorNotesChanged && hasSectionBreak(nextActorNotes)) {
+      throw new Error(t("actorNotesSectionBreak"));
+    }
     const hasActorMutation =
       convertToCustom ||
       runtimeChanged ||
@@ -707,6 +715,9 @@ export function useAppModalActorActions(args: {
   const handleSaveEditActorBasics = async () => {
     if (!selectedGroupId || !editingActor) return;
     if (editActorNotesError) throw new Error(t("actorNotesLoadFailed"));
+    const notes = trimBlock(editActorNotes);
+    const notesChanged = notes !== editActorNotesBaselineRef.current;
+    if (notesChanged && hasSectionBreak(notes)) throw new Error(t("actorNotesSectionBreak"));
     const groupId = selectedGroupId;
     const actorId = editingActor.id;
     const visit = ++editActorVisitRef.current;
@@ -723,8 +734,7 @@ export function useAppModalActorActions(args: {
             api.actorWithAvatar(groupId, { ...response.result.actor, role: editingActor.role }),
           );
       }
-      const notes = editActorNotes.trim();
-      if (notes !== editActorNotesBaselineRef.current.trim()) {
+      if (notesChanged) {
         const response = await persistActorNotes(
           groupId,
           actorId,
@@ -983,7 +993,7 @@ export function useAppModalActorActions(args: {
     const origin = readWorkAreaPosition();
     const actorId = resolveNewActorId(newActorId, suggestedActorId);
     const secretsText = String(newActorSecretsSetText || "");
-    const actorNotes = String(newActorNotes || "").trim();
+    const actorNotes = trimBlock(newActorNotes);
     const selectedProfile =
       actorProfiles.find(
         (item) => actorProfileIdentityKey(item) === String(newActorProfileId || "").trim(),
@@ -992,6 +1002,11 @@ export function useAppModalActorActions(args: {
 
     if (newActorUseProfile && !selectedProfile) {
       setAddActorError(t("selectProfileFirst"));
+      return false;
+    }
+    // Before the Actor is created, so a rejected note leaves no half-made member.
+    if (hasSectionBreak(actorNotes)) {
+      setAddActorError(t("actorNotesSectionBreak"));
       return false;
     }
 

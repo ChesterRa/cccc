@@ -59,6 +59,37 @@ describe("ACP user decisions", () => {
         />,
       ),
     );
+  it("returns the position of the chosen one-time option, including distinct ways to decline", async () => {
+    const permission = {
+      request_id: "choose",
+      kind: "permission",
+      title: "Which option?",
+      choices: ["Alpha", "Beta", "Skip"],
+    };
+    await render([permission]);
+    const buttons = () => [...host.querySelectorAll("button")];
+    expect(host.textContent).toContain("acpControls.question");
+    expect(host.textContent).toContain("Which option?");
+    expect(buttons().map((b) => b.textContent)).toEqual(permission.choices);
+    expect(onInteract).not.toHaveBeenCalled();
+    await act(async () => buttons()[1].click());
+    expect(onInteract).toHaveBeenCalledExactlyOnceWith("choose", { choice_index: 1 });
+    const plan = { ...permission, request_id: "review", choices: ["Accept", "Revise", "Exit"] };
+    await render([plan]);
+    await act(async () => buttons()[2].click());
+    expect(onInteract).toHaveBeenLastCalledWith("review", { choice_index: 2 });
+    await render([plan], "one", true);
+    expect(buttons().every((b) => b.disabled)).toBe(true);
+    expect(onRespond).not.toHaveBeenCalled();
+  });
+  it("keeps ordinary permissions on the allow and deny controls", async () => {
+    await render([{ request_id: "tool", kind: "permission", title: "Read" }]);
+    const buttons = [...host.querySelectorAll("button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["acpControls.allow", "acpControls.deny"]);
+    await act(async () => buttons[1].click());
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith("tool", false);
+    expect(onInteract).not.toHaveBeenCalled();
+  });
   it("requires explicit choices for every question and preserves multiple selections", async () => {
     await render([request]);
     const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;

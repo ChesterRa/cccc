@@ -7,8 +7,9 @@ use cccc_core::active;
 use cccc_core::actors;
 use cccc_core::group_prompts::{
     BUILTIN_HELP_MARKDOWN, DEFAULT_PREAMBLE_BODY, HELP_FILENAME, PREAMBLE_FILENAME,
-    compose_effective_help_markdown, delete_help, delete_preamble, parse_help_markdown, read_help,
-    read_preamble, select_help_markdown, update_actor_help_note, write_help, write_preamble,
+    SECTION_BREAK_MESSAGE, breaks_section, compose_effective_help_markdown, delete_help,
+    delete_preamble, parse_help_markdown, read_help, read_preamble, select_help_markdown,
+    update_actor_help_note, write_help, write_preamble,
 };
 use cccc_core::ledger;
 use cccc_core::permissions;
@@ -455,6 +456,9 @@ fn actor_notes_write(home: &HomeLayout, request: &DaemonRequest, clear: bool) ->
             "actor_not_found",
             format!("actor not found: {requested}"),
         ));
+    }
+    if breaks_section(&content) {
+        return Err(OpError::new("invalid_args", SECTION_BREAK_MESSAGE));
     }
     let help = help_source(home, &group_id)?;
     let actor_order = group
