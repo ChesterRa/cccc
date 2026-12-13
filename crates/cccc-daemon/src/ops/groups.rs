@@ -297,18 +297,6 @@ fn load_help_group(home: &HomeLayout, group_id: &str) -> Result<GroupDoc, OpErro
         .map_err(|_| OpError::new("group_not_found", format!("group not found: {group_id}")))
 }
 
-fn canonical_actor_id(group: &GroupDoc, value: &str, extras: &[String]) -> String {
-    let value = value.trim();
-    group
-        .actors
-        .iter()
-        .map(|actor| actor.id.as_str())
-        .chain(extras.iter().map(String::as_str))
-        .find(|candidate| candidate.eq_ignore_ascii_case(value))
-        .unwrap_or(value)
-        .to_owned()
-}
-
 fn caller_role(group: &GroupDoc, by: &str) -> Result<Option<ActorRole>, OpError> {
     if matches!(by, "user" | "system") {
         return Ok(None);
@@ -335,19 +323,11 @@ fn help_get(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let actor = if actor_id.trim().is_empty() {
         None
     } else {
-        Some(
-            group
-                .actors
-                .iter()
-                .find(|actor| actor.id.eq_ignore_ascii_case(actor_id.trim()))
-                .ok_or_else(|| {
-                    OpError::new("actor_not_found", format!("actor not found: {actor_id}"))
-                })?,
-        )
+        Some(actors::find(&group, actor_id.trim()).ok_or_else(|| {
+            OpError::new("actor_not_found", format!("actor not found: {actor_id}"))
+        })?)
     };
-    if role == Some(ActorRole::Peer)
-        && actor.is_some_and(|actor| !actor.id.eq_ignore_ascii_case(&by))
-    {
+    if role == Some(ActorRole::Peer) && actor.is_some_and(|actor| actor.id != by) {
         return Err(OpError::new(
             "permission_denied",
             "actors can only read their own effective help",
@@ -404,7 +384,7 @@ fn authorize_actor_notes(
                 "listing all actor notes requires foreman or user access",
             ));
         }
-        if !target_actor_id.eq_ignore_ascii_case(by) {
+        if target_actor_id != by {
             return Err(OpError::new(
                 "permission_denied",
                 "actors can only read their own actor notes",
@@ -419,35 +399,30 @@ fn actor_notes_get(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = load_help_group(home, &group_id)?;
     let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     let requested = string_arg(request, "target_actor_id").unwrap_or_default();
+    let target = requested.trim();
+    authorize_actor_notes(&group, &by, target, false)?;
     let help = help_source(home, &group_id)?;
     let parsed = parse_help_markdown(&help.content);
-    let actor_ids = group
-        .actors
-        .iter()
-        .map(|actor| actor.id.clone())
-        .collect::<Vec<_>>();
-    let extras = parsed
-        .actor_notes
-        .keys()
-        .filter(|actor_id| !actor_ids.contains(actor_id))
-        .cloned()
-        .collect::<Vec<_>>();
-    let target = canonical_actor_id(&group, &requested, &extras);
-    authorize_actor_notes(&group, &by, &target, false)?;
-    if !requested.trim().is_empty() {
+    if !target.is_empty() {
         return object(json!({
             "target_actor_id": target,
-            "content": parsed.actor_notes.get(&target).cloned().unwrap_or_default(),
+            "content": parsed.actor_notes.get(target).cloned().unwrap_or_default(),
             "source": help.source,
             "path": help.path,
         }));
     }
-    let mut ordered = actor_ids;
-    for actor_id in extras {
-        if !ordered.contains(&actor_id) {
-            ordered.push(actor_id);
-        }
-    }
+    let mut ordered = group
+        .actors
+        .iter()
+        .map(|actor| actor.id.clone())
+        .collect::<Vec<_>>();
+    let historical = parsed
+        .actor_notes
+        .keys()
+        .filter(|actor_id| actors::find(&group, actor_id).is_none())
+        .cloned()
+        .collect::<Vec<_>>();
+    ordered.extend(historical);
     object(json!({
         "actor_notes": ordered.into_iter().map(|actor_id| json!({
             "content": parsed.actor_notes.get(&actor_id).cloned().unwrap_or_default(),
@@ -474,8 +449,8 @@ fn actor_notes_write(home: &HomeLayout, request: &DaemonRequest, clear: bool) ->
     let group = load_help_group(home, &group_id)?;
     let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     authorize_actor_notes(&group, &by, &requested, true)?;
-    let target = canonical_actor_id(&group, &requested, &[]);
-    if !group.actors.iter().any(|actor| actor.id == target) {
+    let target = requested.trim();
+    if actors::find(&group, target).is_none() {
         return Err(OpError::new(
             "actor_not_found",
             format!("actor not found: {requested}"),
@@ -487,7 +462,7 @@ fn actor_notes_write(home: &HomeLayout, request: &DaemonRequest, clear: bool) ->
         .iter()
         .map(|actor| actor.id.clone())
         .collect::<Vec<_>>();
-    let next = update_actor_help_note(&help.content, &target, &content, &actor_order);
+    let next = update_actor_help_note(&help.content, target, &content, &actor_order);
     let changed = next != help.content;
     if changed {
         let group_store = store(home)?;
@@ -504,7 +479,7 @@ fn actor_notes_write(home: &HomeLayout, request: &DaemonRequest, clear: bool) ->
     let parsed = parse_help_markdown(&refreshed.content);
     object(json!({
         "target_actor_id": target,
-        "content": parsed.actor_notes.get(&target).cloned().unwrap_or_default(),
+        "content": parsed.actor_notes.get(target).cloned().unwrap_or_default(),
         "source": refreshed.source,
         "path": refreshed.path,
         "changed": changed,

@@ -280,7 +280,7 @@ fn assemble_payload(
         "next_calls": {
             "help": "cccc_help()  # when a CCCC route or state boundary is unclear",
             "context_get": "cccc_context_get(detail=\"overview\")  # brief, agent states",
-            "tasks": "cccc_task()  # open tasks, one row each; pass task_id to read one in full",
+            "tasks": "cccc_task()  # recovery is a preview. Page open tasks as needed and read task_id before acting on a handoff.",
             "connect": "cccc_connect()  # discover accessible remote Groups/Actors; use both instance_id and target_group_id for an external_groups entry",
             "inbox_read": "cccc_inbox_read()",
         }
@@ -395,12 +395,7 @@ fn build_recovery_pack(
         .into_iter()
         .flatten()
         .filter_map(Value::as_object)
-        .find(|state| {
-            state
-                .get("id")
-                .and_then(Value::as_str)
-                .is_some_and(|id| id.eq_ignore_ascii_case(actor_id))
-        });
+        .find(|state| state.get("id").and_then(Value::as_str) == Some(actor_id));
     let raw_hot = actor_state
         .and_then(|state| state.get("hot"))
         .and_then(Value::as_object);
@@ -418,7 +413,8 @@ fn build_recovery_pack(
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let (assigned_active, attention) = task_slice(tasks, actor_id);
+    let current = hot.get("active_task_id").and_then(Value::as_str);
+    let (assigned_active, attention) = task_slice(tasks, actor_id, current);
     let updated_at = actor_state
         .and_then(|state| state.get("updated_at"))
         .cloned()
@@ -547,7 +543,7 @@ fn mind_context_mini(source: Option<&Map<String, Value>>) -> Value {
     ])))
 }
 
-fn task_slice(tasks: &[Value], actor_id: &str) -> (Vec<Value>, Vec<Value>) {
+fn task_slice(tasks: &[Value], actor_id: &str, current: Option<&str>) -> (Vec<Value>, Vec<Value>) {
     let mut assigned = Vec::new();
     let mut actor_attention = Vec::new();
     let mut waiting_user = Vec::new();
@@ -560,17 +556,35 @@ fn task_slice(tasks: &[Value], actor_id: &str) -> (Vec<Value>, Vec<Value>) {
         let assignee = string_value(task.get("assignee")).unwrap_or_default();
         let handoff_to = string_value(task.get("handoff_to")).unwrap_or_default();
         let waiting_on = lower_string(task.get("waiting_on"));
-        let slim = slim_task(task);
         if assignee == actor_id && status == "active" {
-            assigned.push(slim);
+            assigned.push(task);
         } else if assignee == actor_id || handoff_to == actor_id || waiting_on == "actor" {
-            actor_attention.push(slim);
+            actor_attention.push(task);
         } else if waiting_on == "user" {
-            waiting_user.push(slim);
+            waiting_user.push(task);
         } else if cccc_core::context::task_is_blocked(task) {
-            globally_blocked.push(slim);
+            globally_blocked.push(task);
         }
     }
+
+    // The recovery budget can leave just the first row of either list.
+    // A personal pointer can order owned work, but cannot grant ownership.
+    assigned.sort_by_cached_key(|task| {
+        let waiting = task.get("waiting_on").and_then(Value::as_str) == Some("user")
+            || cccc_core::context::task_is_blocked(task);
+        let in_progress = checklist(task).any(|step| step_status(step) == "in_progress");
+        (
+            waiting,
+            task.get("id").and_then(Value::as_str) != current,
+            !in_progress,
+        )
+    });
+    actor_attention.sort_by_key(|task| {
+        (
+            task.get("handoff_to").and_then(Value::as_str) != Some(actor_id),
+            task.get("assignee").and_then(Value::as_str) != Some(actor_id),
+        )
+    });
 
     let mut seen = HashSet::new();
     let primary = take_unique(&assigned, 3, &mut seen);
@@ -588,7 +602,11 @@ fn task_slice(tasks: &[Value], actor_id: &str) -> (Vec<Value>, Vec<Value>) {
     (primary, attention)
 }
 
-fn take_unique(items: &[Value], limit: usize, seen: &mut HashSet<String>) -> Vec<Value> {
+fn take_unique(
+    items: &[&Map<String, Value>],
+    limit: usize,
+    seen: &mut HashSet<String>,
+) -> Vec<Value> {
     if limit == 0 {
         return Vec::new();
     }
@@ -598,7 +616,7 @@ fn take_unique(items: &[Value], limit: usize, seen: &mut HashSet<String>) -> Vec
         if id.is_empty() || !seen.insert(id.to_owned()) {
             continue;
         }
-        output.push(item.clone());
+        output.push(slim_task(item));
         if output.len() >= limit {
             break;
         }
@@ -606,24 +624,34 @@ fn take_unique(items: &[Value], limit: usize, seen: &mut HashSet<String>) -> Vec
     output
 }
 
-fn slim_task(task: &Map<String, Value>) -> Value {
-    let checklist = task
-        .get("checklist")
+fn checklist(task: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {
+    task.get("checklist")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(Value::as_object)
+}
+
+fn step_status(step: &Map<String, Value>) -> &str {
+    step.get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("pending")
+}
+
+fn slim_task(task: &Map<String, Value>) -> Value {
+    let mut steps: Vec<_> = checklist(task).collect();
+    if steps.iter().any(|step| step_status(step) != "done") {
+        steps.retain(|step| step_status(step) != "done");
+        steps.sort_by_key(|step| step_status(step) != "in_progress");
+    }
+    let checklist = steps
+        .into_iter()
         .take(3)
         .map(|item| {
             Value::Object(clean_object(Map::from_iter([
                 ("id".into(), trimmed_value(item.get("id"), 64)),
                 ("text".into(), trimmed_value(item.get("text"), 120)),
-                (
-                    "status".into(),
-                    Value::String(
-                        string_value(item.get("status")).unwrap_or_else(|| "pending".into()),
-                    ),
-                ),
+                ("status".into(), Value::String(step_status(item).to_owned())),
             ])))
         })
         .collect::<Vec<_>>();
@@ -1598,12 +1626,101 @@ mod tests {
             .expect("read");
         assert_eq!(slim_task(&loaded.tasks[0])["rev"], 0);
     }
+
+    #[test]
+    fn recovery_keeps_the_callers_current_work_and_direct_handoff_when_space_is_tight() {
+        let mut context = fixture_context();
+        context["agent_states"] = json!([
+            {"id":"WRITER","hot":{"active_task_id":"T1","focus":"other"}},
+            {"id":"writer","hot":{"active_task_id":"T6","focus":"own"}}
+        ]);
+        context["coordination"]["tasks"] = json!([
+            {"id":"T1","status":"active","assignee":"writer","waiting_on":"user"},
+            {"id":"T2","status":"active","assignee":"writer","waiting_on":"external"},
+            {"id":"T3","status":"active","assignee":"writer","open_blocked_by":["T1"]},
+            {"id":"T4","status":"active","assignee":"writer"},
+            {"id":"T5","status":"active","assignee":"writer","checklist":[{"text":"second","status":"in_progress"}]},
+            {"id":"T6","status":"active","assignee":"writer","rev":7,"blocked_by":["T0"],"open_blocked_by":[],
+             "checklist":[
+                {"text":"inspect","status":"done"},{"text":"build","status":"done"},{"text":"test","status":"done"},
+                {"text":"publish"},{"text":"review","status":"in_progress"},{"text":"sign off","status":"pending"}
+             ]},
+            {"id":"T7","status":"active","waiting_on":"actor"},
+            {"id":"T8","status":"active","waiting_on":"actor"},
+            {"id":"T9","status":"planned","assignee":"writer","waiting_on":"actor"},
+            {"id":"T10","status":"active","assignee":"lead","handoff_to":"writer","waiting_on":"actor"}
+        ]);
+        let pack = build_recovery_pack(&context, "writer", &Map::new(), Utc::now());
+        assert_eq!(pack["agent_state"]["hot"]["focus"], "own");
+        let tasks = &pack["tasks"];
+        let active = &tasks["assigned_active"];
+        assert_eq!(active[0]["id"], "T6");
+        assert_eq!(active[0]["rev"], 7);
+        assert_eq!(active[0]["open_blocked_by"], json!([]));
+        assert_eq!(
+            active[0]["checklist"],
+            json!([
+                {"text":"review","status":"in_progress"},
+                {"text":"publish","status":"pending"},
+                {"text":"sign off","status":"pending"}
+            ])
+        );
+        assert_eq!(active[1]["id"], "T5");
+        assert_eq!(active[2]["id"], "T4");
+        assert_eq!(tasks["attention"][0]["id"], "T10");
+        assert_eq!(tasks["attention"][1]["id"], "T9");
+
+        // Long rules and task notes leave room for only one step in the preview.
+        context["coordination"]["brief"]["constraints"] = json!(vec![
+            "保留接手人的原始说明。"
+                .repeat(14);
+            MAX_RECOVERY_CONSTRAINTS
+        ]);
+        for task in context["coordination"]["tasks"]
+            .as_array_mut()
+            .expect("tasks")
+        {
+            task["notes"] = json!("按记录核对。".repeat(40));
+        }
+        let tight = build_recovery_pack(&context, "writer", &Map::new(), Utc::now());
+        assert!(estimate_tokens(&tight) <= RECOVERY_TOKEN_BUDGET);
+        let first = &tight["tasks"]["assigned_active"][0];
+        assert_eq!(first["id"], "T6");
+        assert_eq!(
+            first["checklist"],
+            json!([{"text":"review","status":"in_progress"}])
+        );
+        assert_eq!(tight["tasks"]["attention"][0]["id"], "T10");
+
+        let missing = build_recovery_pack(&context, "Writer", &Map::new(), Utc::now());
+        assert_eq!(missing["agent_state"]["id"], "Writer");
+        assert!(missing["agent_state"]["hot"].get("focus").is_none());
+        assert_eq!(missing["context_hygiene"]["present"], false);
+    }
+
+    #[test]
+    fn a_stale_pointer_cannot_promote_waiting_or_unowned_work() {
+        let tasks = [
+            json!({"id":"T1","status":"active","assignee":"peer","waiting_on":"user"}),
+            json!({"id":"T2","status":"active","assignee":"peer","blocked_by":["T1"]}),
+            json!({"id":"T3","status":"active","assignee":"peer","checklist":[{"text":"finished","status":"done"}]}),
+            json!({"id":"T4","status":"done","assignee":"peer"}),
+            json!({"id":"T5","status":"active","assignee":"other"}),
+        ];
+        for current in ["T1", "T2", "T4", "T5", "missing"] {
+            let (active, _) = task_slice(&tasks, "peer", Some(current));
+            assert_eq!(active.len(), 3);
+            assert_eq!(active[0]["id"], "T3");
+            assert_eq!(active[0]["checklist"][0]["text"], "finished");
+        }
+    }
+
     #[test]
     fn completed_dependencies_do_not_enter_the_blocked_recovery_slice() {
         let done = json!({"id":"T2","status":"planned","blocked_by":["T1"],"open_blocked_by":[]});
         let missing =
             json!({"id":"T3","status":"planned","blocked_by":["T99"],"open_blocked_by":["T99"]});
-        let (_, attention) = task_slice(&[done.clone(), missing], "peer");
+        let (_, attention) = task_slice(&[done.clone(), missing], "peer", None);
         assert_eq!(attention.len(), 1);
         assert_eq!(attention[0]["id"], "T3");
         assert_eq!(

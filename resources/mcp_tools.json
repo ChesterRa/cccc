@@ -2607,7 +2607,7 @@
         },
         "handoff_to": {
           "type": "string",
-          "description": "Actor the task is handed to: a current member actor_id or \"user\". Only the foreman, the user, the assignee or the handoff target may update, move, restore or delete a task; a peer may self-assign a planned or active task with neither an assignee nor a handoff target."
+          "description": "Current member ID or \"user\". This leaves assignee unchanged. Notify the recipient with the task ID. Only the assignee, recipient, foreman or user may update, move, restore or delete. A peer may claim a planned or active task with neither field set."
         },
         "notes": {
           "type": "string",
@@ -2799,7 +2799,7 @@
         },
         "actor_id": {
           "type": "string",
-          "description": "With action=get, the member whose state to read; leave it out to read your own. update and clear always act on your own state."
+          "description": "For get, use the exact member ID or omit it for yourself. Update and clear always act on your own state."
         },
         "action": {
           "type": "string",

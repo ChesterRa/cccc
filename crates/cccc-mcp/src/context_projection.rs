@@ -118,12 +118,9 @@ fn project_agent_state(result: &mut Map<String, Value>, arguments: &Map<String, 
     let include_warm = bool_argument(arguments, "include_warm", true);
 
     let projection = if let Some(target) = target {
-        let state = states.into_iter().find(|state| {
-            state
-                .get("id")
-                .and_then(Value::as_str)
-                .is_some_and(|id| id.trim().eq_ignore_ascii_case(target))
-        });
+        let state = states
+            .into_iter()
+            .find(|state| state.get("id").and_then(Value::as_str) == Some(target));
         Map::from_iter([
             ("version".into(), version),
             (
@@ -278,12 +275,13 @@ mod tests {
         let mut result = object(json!({
             "version": "v2",
             "agent_states": [
-                {"id": "peer-a", "hot": {"focus": "a"}, "warm": {"large": "payload"}, "updated_at": "now"},
+                {"id": "PEER-B", "hot": {"focus": "a"}, "warm": {"large": "payload"}, "updated_at": "now"},
                 {"id": "peer-b", "hot": {"focus": "b"}, "warm": {"large": "payload"}, "updated_at": "later"}
             ],
             "coordination": {"large": "payload"}
         }));
-        let arguments = object(json!({"actor_id": "PEER-B", "include_warm": false}));
+        let mut missing = result.clone();
+        let arguments = object(json!({"actor_id": "peer-b", "include_warm": false}));
 
         apply("cccc_agent_state", &mut result, &arguments);
 
@@ -293,6 +291,13 @@ mod tests {
         assert_eq!(result["agent_state"]["updated_at"], json!("later"));
         assert!(result["agent_state"].get("warm").is_none());
         assert!(!result.contains_key("coordination"));
+
+        apply(
+            "cccc_agent_state",
+            &mut missing,
+            &object(json!({"actor_id":"Peer-b"})),
+        );
+        assert_eq!(missing.get("agent_state"), Some(&Value::Null));
     }
 
     #[test]

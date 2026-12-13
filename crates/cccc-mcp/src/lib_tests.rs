@@ -248,6 +248,17 @@ fn paired_catalog_describes_identity_without_changing_management_targets() {
         .find(|tool| tool["name"] == "cccc_actor")
         .expect("actor tool")["inputSchema"]["properties"]["actor_id"]
         .clone();
+    let state_target = catalog
+        .iter()
+        .find(|tool| tool["name"] == "cccc_agent_state")
+        .expect("agent state tool")["inputSchema"]["properties"]["actor_id"]
+        .clone();
+    assert!(
+        state_target["description"]
+            .as_str()
+            .expect("state description")
+            .contains("exact member ID")
+    );
     crate::describe_paired_identity(&mut catalog);
     for tool in catalog {
         let props = &tool["inputSchema"]["properties"];
@@ -261,6 +272,8 @@ fn paired_catalog_describes_identity_without_changing_management_targets() {
         }
         if tool["name"] == "cccc_actor" {
             assert_eq!(props["actor_id"], actor_target);
+        } else if tool["name"] == "cccc_agent_state" {
+            assert_eq!(props["actor_id"], state_target);
         } else if props.get("actor_id").is_some() {
             assert!(
                 props["actor_id"]["description"]

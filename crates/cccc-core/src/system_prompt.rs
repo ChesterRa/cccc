@@ -11,7 +11,7 @@ pub const EXISTING_MESSAGE_REPLY_GUIDANCE: &str =
     "For an existing event, use cccc_message_reply instead of cccc_message_send.";
 /// A reply cannot carry a question, so this follows the reply rule.
 pub const USER_QUESTION_GUIDANCE: &str = "When the user's decision or information is needed, send a new request_reply message to user with a question (options for a choice, free text otherwise) unless the user asked for another channel. Do not ask what you can responsibly decide yourself.";
-pub const TASK_GUIDANCE: &str = "Track user requests and commitments that need multiple steps, coordination or follow-up in `cccc_task`: reuse a matching task, otherwise create one; keep one task per coherent piece of work, with routine steps in its checklist. Update it when you start, hand off, get blocked or a decision changes it, and close it with the outcome once its last step is done. Quick answers need no task.";
+pub const TASK_GUIDANCE: &str = "Use `cccc_task` for requests and commitments needing multiple steps, coordination or follow-up. Reuse a matching task or create one per outcome. List steps in its checklist. Update it on start, handoff, a block or a changed decision. Close it with the result once its last step is done. Before pausing, continue any independent work already authorized. Quick answers need no task.";
 pub const BACKLOG_GUIDANCE: &str = "An observed issue or a user's idea that you defer and judge worth keeping goes in the project's already configured backlog file through `cccc_backlog`: reuse a matching entry and say why it waits and when to revisit; recording it does not start the work. When a decision or finished work settles an entry, close it with the outcome.";
 
 #[must_use]

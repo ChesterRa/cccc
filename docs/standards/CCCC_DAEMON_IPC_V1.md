@@ -2819,6 +2819,11 @@ MCP addenda are outside this operation and MAY be appended by the MCP adapter.
 only its own actor view and MUST NOT use this operation to read another actor's
 scoped note.
 
+Effective help and single-actor note reads, writes and clears use the exact,
+case-sensitive Actor ID. For example, `Writer` and `writer` can have separate
+instructions. A lookup MUST NOT substitute another member's block when the
+requested ID has no note.
+
 Args:
 ```ts
 { group_id: string; actor_id?: string; by?: string }
@@ -8499,8 +8504,19 @@ Notes:
   `task_list`, plus `<list>_total` when the list is longer) and `tasks_summary`, while
   `cccc_agent_state(action="get")` returns only `version` plus the selected
   `agent_state` (or `agent_states` when no actor is selected). `include_warm=false`
-  keeps only `id`, `hot`, and `updated_at`. Coordination attention lists only open
+  keeps only `id`, `hot`, and `updated_at`. Both this lookup and
+  `cccc_bootstrap.recovery.self_state` use the exact, case-sensitive Actor ID.
+  A missing state stays absent even if a differently cased ID has a state.
+  Coordination attention lists only open
   tasks, and `tasks_summary` counts every status, archived included.
+- The bounded `cccc_bootstrap.recovery.task_slice` is a preview. Among active
+  assignments it favors work without a recorded wait or open dependency, then
+  the member's current task and work in progress. Direct handoffs and other
+  assignments to that member precede general waiting items in attention.
+  Checklist previews show in-progress steps first, then other unfinished steps,
+  retaining completed steps only for a fully checked list. These choices do not
+  change ownership, order on the task board, or permission to proceed. Read a
+  task in full before replacing its checklist.
 
 #### `context_sync`
 

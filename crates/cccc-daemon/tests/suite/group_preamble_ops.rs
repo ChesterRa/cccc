@@ -284,6 +284,156 @@ fn actor_notes_and_effective_help_share_one_permissioned_document() {
 }
 
 #[test]
+fn actor_notes_and_help_select_members_by_exact_id() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let group = store.create("case", "").expect("group");
+    store
+        .mutate(&group.group_id, |doc| {
+            for id in ["lead", "writer", "Writer", "WRITER"] {
+                doc.actors.push(Actor::new(id));
+            }
+            Ok(())
+        })
+        .expect("actors");
+    let gid = group.group_id.as_str();
+    let note = |target: &str| {
+        call(
+            &home,
+            "actor_notes_get",
+            json!({"group_id":gid,"target_actor_id":target,"by":"lead"}),
+        )
+    };
+
+    // Only WRITER has a note so far: the other two must not borrow it.
+    let set = call(
+        &home,
+        "actor_notes_set",
+        json!({"group_id":gid,"target_actor_id":"WRITER","content":"Bread.","by":"lead"}),
+    );
+    assert!(set.ok, "{:?}", set.error);
+    assert_eq!(set.result["target_actor_id"], "WRITER");
+    assert_eq!(note("writer").result["content"], "");
+    assert_eq!(note("Writer").result["content"], "");
+
+    for (id, content) in [
+        ("writer", "Fruit."),
+        ("Writer", "Water."),
+        ("WRITER", "Bread."),
+    ] {
+        let set = call(
+            &home,
+            "actor_notes_set",
+            json!({"group_id":gid,"target_actor_id":id,"content":content,"by":"lead"}),
+        );
+        assert!(set.ok, "{:?}", set.error);
+        assert_eq!(set.result["target_actor_id"], id);
+    }
+    let listed = call(
+        &home,
+        "actor_notes_get",
+        json!({"group_id":gid,"by":"lead"}),
+    );
+    assert!(listed.ok, "{:?}", listed.error);
+    let listed = listed.result["actor_notes"]
+        .as_array()
+        .expect("actor notes")
+        .iter()
+        .map(|row| {
+            (
+                row["actor_id"].as_str().unwrap_or_default().to_owned(),
+                row["content"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        listed,
+        [
+            ("lead", ""),
+            ("writer", "Fruit."),
+            ("Writer", "Water."),
+            ("WRITER", "Bread.")
+        ]
+        .map(|(id, content)| (id.to_owned(), content.to_owned()))
+    );
+
+    for (id, own, others) in [
+        ("writer", "Fruit.", ["Water.", "Bread."]),
+        ("Writer", "Water.", ["Fruit.", "Bread."]),
+        ("WRITER", "Bread.", ["Fruit.", "Water."]),
+    ] {
+        let read = call(
+            &home,
+            "actor_notes_get",
+            json!({"group_id":gid,"target_actor_id":id,"by":id}),
+        );
+        assert!(read.ok, "{:?}", read.error);
+        assert_eq!(read.result["content"], own);
+        let help = call(&home, "group_help_get", json!({"group_id":gid,"by":id}));
+        assert!(help.ok, "{:?}", help.error);
+        assert_eq!(help.result["actor_id"], id);
+        let markdown = help.result["markdown"].as_str().expect("markdown");
+        assert!(markdown.contains(own), "{id}: {markdown}");
+        for other in others {
+            assert!(!markdown.contains(other), "{id} saw {other}");
+        }
+    }
+
+    // Surrounding whitespace is still trimmed; a case variant of a peer is not that peer.
+    assert_eq!(note(" Writer ").result["content"], "Water.");
+    let crossed = call(
+        &home,
+        "actor_notes_get",
+        json!({"group_id":gid,"target_actor_id":"writer","by":"Writer"}),
+    );
+    assert_eq!(error_code(&crossed), Some("permission_denied"));
+    let crossed_help = call(
+        &home,
+        "group_help_get",
+        json!({"group_id":gid,"actor_id":"writer","by":"Writer"}),
+    );
+    assert_eq!(error_code(&crossed_help), Some("permission_denied"));
+    let unknown_set = call(
+        &home,
+        "actor_notes_set",
+        json!({"group_id":gid,"target_actor_id":"wRiTeR","content":"x","by":"lead"}),
+    );
+    assert_eq!(error_code(&unknown_set), Some("actor_not_found"));
+    let unknown_help = call(
+        &home,
+        "group_help_get",
+        json!({"group_id":gid,"actor_id":"wRiTeR","by":"lead"}),
+    );
+    assert_eq!(error_code(&unknown_help), Some("actor_not_found"));
+
+    let cleared = call(
+        &home,
+        "actor_notes_clear",
+        json!({"group_id":gid,"target_actor_id":"Writer","by":"user"}),
+    );
+    assert!(cleared.ok, "{:?}", cleared.error);
+    assert_eq!(cleared.result["target_actor_id"], "Writer");
+    assert_eq!(note("writer").result["content"], "Fruit.");
+    assert_eq!(note("Writer").result["content"], "");
+    assert_eq!(note("WRITER").result["content"], "Bread.");
+
+    // A note kept for a removed member is read back under its original ID only.
+    let current = read_help(&store, gid)
+        .expect("read help")
+        .content
+        .expect("overlay");
+    write_help(
+        &store,
+        gid,
+        &format!("{current}\n## @actor: Former\n\nArchived.\n"),
+    )
+    .expect("write historical note");
+    assert_eq!(note("Former").result["content"], "Archived.");
+    assert_eq!(note("former").result["content"], "");
+}
+
+#[test]
 fn context_sync_rejects_the_removed_actor_notes_dialect() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
