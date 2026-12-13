@@ -1681,6 +1681,8 @@ mod tests {
                 "cccc_capability_use",
                 json!({"capability_id":"pack:group-runtime"}),
             ),
+            ("cccc_task", json!({"action":"list"})),
+            ("cccc_agent_state", json!({"action":"clear"})),
             ("cccc_bootstrap", json!({})),
             ("cccc_file", json!({"path":"fixture.txt"})),
         ] {

@@ -184,11 +184,23 @@ fn context_action(
         .remove("action")
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_else(|| "get".into());
-    if namespace == "task" {
-        return task_action(args, &action_name);
-    }
-    if action_name == "get" || action_name == "list" {
+    if namespace != "task" && matches!(action_name.as_str(), "get" | "list") {
         return Ok(("context_get".into(), args));
+    }
+    // The daemon revalidates the caller on the outer request before executing any operation.
+    let mut request = Map::new();
+    for key in [
+        "group_id",
+        "by",
+        "_cccc_native_binding",
+        "_cccc_web_binding",
+    ] {
+        if let Some(value) = args.remove(key) {
+            request.insert(key.into(), value);
+        }
+    }
+    if namespace == "task" {
+        return task_action(args, &action_name, request);
     }
     let op_name = match (namespace, action_name.as_str()) {
         ("coordination", "update_brief" | "brief") => "coordination.brief.update",
@@ -201,16 +213,7 @@ fn context_action(
         }
         _ => return Err(format!("unsupported {namespace} action: {action_name}")),
     };
-    let group_id = args.get("group_id").cloned();
-    let by = args.get("by").cloned();
     args.insert("op".into(), Value::String(op_name.into()));
-    let mut request = Map::new();
-    if let Some(value) = group_id {
-        request.insert("group_id".into(), value);
-    }
-    if let Some(value) = by {
-        request.insert("by".into(), value);
-    }
     request.insert("ops".into(), Value::Array(vec![Value::Object(args)]));
     Ok(("context_sync".into(), request))
 }
@@ -218,16 +221,11 @@ fn context_action(
 fn task_action(
     mut args: Map<String, Value>,
     action_name: &str,
+    mut request: Map<String, Value>,
 ) -> Result<(String, Map<String, Value>), String> {
-    let group_id = args.remove("group_id");
-    let by = args.remove("by");
     args.remove("actor_id");
     args.remove("include_archived");
     if matches!(action_name, "get" | "list") {
-        let mut request = Map::new();
-        if let Some(value) = group_id {
-            request.insert("group_id".into(), value);
-        }
         let task_id = match args.remove("task_id") {
             None | Some(Value::Null) => None,
             Some(Value::String(value)) if value.trim().is_empty() => None,
@@ -349,13 +347,6 @@ fn task_action(
             operations.push(Value::Object(args));
         }
         _ => return Err(format!("unsupported task action: {action_name}")),
-    }
-    let mut request = Map::new();
-    if let Some(value) = group_id {
-        request.insert("group_id".into(), value);
-    }
-    if let Some(value) = by {
-        request.insert("by".into(), value);
     }
     request.insert("ops".into(), Value::Array(operations));
     Ok(("context_sync".into(), request))
@@ -839,6 +830,82 @@ mod tests {
             assert_eq!(args["by"], "backend");
             assert_eq!(args["source_event_id"], "event-1");
         }
+    }
+
+    #[test]
+    fn context_mappings_keep_the_callers_binding_on_the_daemon_request() {
+        for key in ["_cccc_native_binding", "_cccc_web_binding"] {
+            let caller = json!({"group_id":"g_test","by":"peer",(key):{"actor_id":"peer"}});
+            let caller = caller.as_object().expect("caller");
+            for (tool, input) in [
+                ("cccc_task", json!({"action":"list","attention":"handoff"})),
+                ("cccc_task", json!({"action":"get","task_id":"T001"})),
+                (
+                    "cccc_task",
+                    json!({"action":"update","task_id":"T001","notes":"review","status":"active"}),
+                ),
+                ("cccc_coordination", json!({"action":"update_brief"})),
+                (
+                    "cccc_agent_state",
+                    json!({"action":"update","actor_id":"peer"}),
+                ),
+                (
+                    "cccc_agent_state",
+                    json!({"action":"clear","actor_id":"peer"}),
+                ),
+            ] {
+                let mut args = input.as_object().expect("arguments").clone();
+                args.extend(caller.clone());
+                let (op, request) = daemon_call(tool, args).expect("context mapping");
+                for (field, value) in caller {
+                    assert_eq!(request.get(field), Some(value), "{tool} {field}");
+                }
+                if matches!(input["action"].as_str(), Some("get" | "list")) {
+                    assert_eq!(op, "task_list");
+                    continue;
+                }
+                assert_eq!(op, "context_sync");
+                for change in request["ops"].as_array().expect("operations") {
+                    for field in caller.keys() {
+                        assert!(change.get(field).is_none(), "{tool} leaked {field}");
+                    }
+                }
+                if tool == "cccc_agent_state" {
+                    assert_eq!(request["ops"][0]["actor_id"], "peer");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stopped_web_actor_cannot_finish_pending_task_reads_or_writes() {
+        use crate::local_tools::authority_tests::Fixture;
+        use cccc_contracts::DaemonRequest;
+
+        let fixture = Fixture::new();
+        let capture = |input| {
+            let (op, args) = daemon_call("cccc_task", fixture.args(input)).expect("mapping");
+            DaemonRequest { v: 1, op, args }
+        };
+        let list = capture(json!({"action":"list"}));
+        let create = capture(json!({"action":"create","title":"Review","assignee":"dots"}));
+        let execute = |request| cccc_daemon::handle_request(&fixture.home, request);
+        assert!(execute(&create).ok);
+        let before = execute(&list);
+        assert!(before.ok);
+        assert_eq!(before.result["tasks"][0]["title"], "Review");
+
+        fixture.stop();
+        for request in [&list, &create] {
+            let response = execute(request);
+            assert!(!response.ok);
+            assert_eq!(response.error.expect("denied").code, "permission_denied");
+        }
+        let stored = cccc_core::context::ContextStore::new(fixture.home.clone())
+            .expect("store")
+            .load(&fixture.group_id)
+            .expect("context");
+        assert_eq!(stored.tasks.len(), 1);
     }
 
     #[test]
