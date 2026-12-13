@@ -14,6 +14,7 @@ import {
   writeSettingsLastLocation,
 } from "./modals/settings/settingsLastLocation";
 import { ModalFrame } from "./modals/ModalFrame";
+import { PendingJumpNotice } from "./modals/PendingJumpNotice";
 import { SettingsNotice } from "./modals/settings/SettingsKit";
 import { SettingsNavigation } from "./modals/settings/SettingsNavigation";
 import { useSettingsDiagnostics } from "./modals/settings/useSettingsDiagnostics";
@@ -427,6 +428,7 @@ export function SettingsModal({
     [],
   );
   const saveGroupSettings = async (patch: Partial<GroupSettings>) => {
+    if (!settings) return;
     const context = saveContextRef.current;
     setSaveFeedback(null);
     try {
@@ -452,12 +454,13 @@ export function SettingsModal({
   // A save bar is live only when its fields differ from the saved Group settings, read with
   // the same defaults the drafts start from.
   const deliveryDirty =
-    mailNoticeAfterSeconds !== (settings?.mail_notice_after_seconds ?? 1800) ||
-    mailNoticeIdleAfterSeconds !== (settings?.mail_notice_idle_after_seconds ?? 60) ||
-    replyNoticeAfterSeconds !== (settings?.reply_notice_after_seconds ?? 900);
-  const messagingDirty = defaultSendTo !== (settings?.default_send_to || "foreman");
+    !!settings &&
+    (mailNoticeAfterSeconds !== (settings.mail_notice_after_seconds ?? 1800) ||
+      mailNoticeIdleAfterSeconds !== (settings.mail_notice_idle_after_seconds ?? 60) ||
+      replyNoticeAfterSeconds !== (settings.reply_notice_after_seconds ?? 900));
+  const messagingDirty = !!settings && defaultSendTo !== (settings.default_send_to || "foreman");
   const transcriptDirty =
-    terminalVisibility !== (settings?.terminal_transcript_visibility || "foreman");
+    !!settings && terminalVisibility !== (settings.terminal_transcript_visibility || "foreman");
 
   const handleSaveDeliverySettings = async () => {
     await saveGroupSettings({
@@ -1038,6 +1041,7 @@ export function SettingsModal({
           </div>
         </div>
       </div>
+      <PendingJumpNotice />
     </ModalFrame>
   );
 }

@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import type { Actor } from "../types";
 import { useComposerStore } from "./useComposerStore";
+import { useFormStore } from "./useFormStore";
 import { useGroupStore } from "./useGroupStore";
+import { useModalStore } from "./useModalStore";
 
 describe("group selection", () => {
   const actors: Actor[] = [
@@ -27,6 +29,32 @@ describe("group selection", () => {
     expect(state.actors).toBe(actors);
     expect(state.selectedGroupActorsHydrating).toBe(false);
     expect(state.selectedGroupActorStatusProvisional).toBe(false);
+  });
+
+  it.each(["g_other", ""])("retires Group-bound forms before switching to %s", (next) => {
+    const modal = useModalStore.getState();
+    const form = useFormStore.getState();
+    try {
+      modal.openModal("groupEdit");
+      modal.openExistingSessions("g_active");
+      modal.setEditingActor(actors[0]);
+      form.setNewActorId("newbie");
+      form.setNewActorNotes("only for the current Group");
+      useGroupStore.getState().setSelectedGroupId("g_active");
+      expect(useModalStore.getState().modals.groupEdit).toBe(true);
+      expect(useModalStore.getState().editingActor).toBe(actors[0]);
+      expect(useFormStore.getState().newActorId).toBe("newbie");
+      useGroupStore.getState().setSelectedGroupId(next);
+      expect(useModalStore.getState()).toMatchObject({
+        modals: { groupEdit: false, addActor: false },
+        editingActor: null,
+        existingSessionsGroupId: null,
+      });
+      expect(useFormStore.getState()).toMatchObject({ newActorId: "", newActorNotes: "" });
+    } finally {
+      useModalStore.setState(modal, true);
+      useFormStore.setState(form, true);
+    }
   });
 
   it("still repairs composer ownership during an idempotent group selection", () => {

@@ -33,6 +33,7 @@ type PresentationAttentionState = Record<string, Record<string, boolean>>;
 type VisiblePresentationResource = { groupId: string; slotId: string };
 
 interface ModalState {
+  cancelPendingJump: (() => void) | null;
   // Modal visibility state
   modals: {
     context: boolean;
@@ -104,7 +105,26 @@ interface ModalState {
   setEditingActor: (actor: Actor | null) => void;
 }
 
+// These editors act on the selected Group. A notification must not change it
+// underneath a draft, even if another editor is covering the first one.
+export function hasGroupEditor({ modals, editingActor }: ModalState): boolean {
+  return modals.settings || modals.groupEdit || modals.addActor || !!editingActor;
+}
+
+// A Group may also disappear or lose access during editing. Retire the old
+// forms before a different Group (possibly with the same Actor IDs) takes over.
+export function retireGroupEditors(): void {
+  const { modals, editingActor, closeModal, setEditingActor } = useModalStore.getState();
+  if (modals.groupEdit) closeModal("groupEdit");
+  if (editingActor) setEditingActor(null);
+  if (modals.addActor) {
+    closeModal("addActor");
+    useFormStore.getState().resetAddActorForm();
+  }
+}
+
 export const useModalStore = create<ModalState>((set) => ({
+  cancelPendingJump: null,
   modals: {
     context: false,
     settings: false,

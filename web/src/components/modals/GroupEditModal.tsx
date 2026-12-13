@@ -9,6 +9,7 @@ import { Surface } from "../ui/surface";
 import { Textarea } from "../ui/textarea";
 import { HoverTooltip } from "../HoverTooltip";
 import { ModalFrame } from "./ModalFrame";
+import { PendingJumpNotice } from "./PendingJumpNotice";
 
 export interface GroupEditModalProps {
   isOpen: boolean;
@@ -246,6 +247,7 @@ export function GroupEditModal({
           </Surface>
         </div>
       </div>
+      <PendingJumpNotice />
     </ModalFrame>
   );
 }

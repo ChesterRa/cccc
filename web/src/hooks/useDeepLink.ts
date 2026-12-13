@@ -8,8 +8,13 @@ import type { GroupMeta } from "../types";
 import { apiJson } from "../services/api/base";
 import type { ChatWindowOptions } from "../stores/groupStoreCore";
 import { selectMessageUrlGroup } from "../stores/chatMessageNavigation";
+import { hasGroupEditor, useModalStore } from "../stores/useModalStore";
 import { useUIStore } from "../stores/useUIStore";
-import { onPushTarget, type PushMessageTarget } from "../features/pushNotifications/navigation";
+import {
+  LATE_CLICK_MS,
+  onPushTarget,
+  type PushMessageTarget,
+} from "../features/pushNotifications/navigation";
 import {
   beginMessageJumpNavigation,
   cancelMessageJumpTrace,
@@ -77,7 +82,10 @@ export function useDeepLink({
   groupsRef.current = groups;
   const selectedGroupRef = useRef(selectedGroupId);
   selectedGroupRef.current = selectedGroupId;
-  const [pushTarget, setPushTarget] = useState<PushMessageTarget | null>(null);
+  const [click, setPushTarget] = useState<(PushMessageTarget & { heldIn?: string }) | null>(null);
+  const editing = useModalStore(hasGroupEditor);
+  const leftEditorGroup = click?.heldIn !== undefined && click.heldIn !== selectedGroupId;
+  const pushTarget = editing || leftEditorGroup ? null : click;
   const [urlLookupGroup, setUrlLookupGroup] = useState<string | null>(null);
   const pendingNavigation = useWorkspaceNavigation((state) => state.pending);
   const localWorkspaceHiddenRef = useRef(localWorkspaceHidden);
@@ -94,7 +102,8 @@ export function useDeepLink({
         workerToPageMs:
           startedAt === undefined ? null : Math.max(0, Math.round(Date.now() - startedAt)),
         isCurrentGroup: () => selectedGroupRef.current === groupId,
-        isWaitingForUser: () => !!useWorkspaceNavigation.getState().pending,
+        isWaitingForUser: () =>
+          hasGroupEditor(useModalStore.getState()) || !!useWorkspaceNavigation.getState().pending,
       });
     },
     [],
@@ -167,10 +176,43 @@ export function useDeepLink({
         messageRequestRef.current += 1;
         deepLinkRef.current = null;
         setUrlLookupGroup(null);
-        setPushTarget(target);
+        setPushTarget(
+          hasGroupEditor(useModalStore.getState())
+            ? { ...target, heldIn: selectedGroupRef.current }
+            : target,
+        );
       }),
     [startTrace],
   );
+
+  // Keep just the latest click while the user finishes editing. Never change
+  // the destination of Save or apply an old click after a forced Group change.
+  useEffect(() => {
+    if (!click || (!editing && !leftEditorGroup)) return;
+    const cancel = () => {
+      setPushTarget((current) => (current === click ? null : current));
+      cancelMessageJumpTrace();
+    };
+    const remaining = click.deadline + LATE_CLICK_MS - Date.now();
+    if (leftEditorGroup || remaining <= 0) {
+      cancel();
+      return;
+    }
+    if (click.heldIn === undefined) {
+      setPushTarget((current) =>
+        current === click ? { ...click, heldIn: selectedGroupId } : current,
+      );
+      return;
+    }
+    // Keep cancellation inside the editor even if a copy or save action
+    // replaces the page's transient feedback.
+    useModalStore.setState({ cancelPendingJump: cancel });
+    const timer = window.setTimeout(cancel, remaining);
+    return () => {
+      window.clearTimeout(timer);
+      useModalStore.setState({ cancelPendingJump: null });
+    };
+  }, [click, editing, leftEditorGroup, selectedGroupId]);
 
   // Opening a remote Group, or the list of waiting requests, is a newer choice
   // than a link still waiting for its Group, so the link must not take the page
@@ -179,18 +221,27 @@ export function useDeepLink({
   useEffect(() => {
     const opened = localWorkspaceHidden && !localWorkspaceHiddenRef.current;
     localWorkspaceHiddenRef.current = localWorkspaceHidden;
-    if (!opened || !deepLinkRef.current) return;
+    if (!opened || (!deepLinkRef.current && !click)) return;
     // Its Group lookup is retired at once, so a late failure cannot report.
     lookupVersionRef.current += 1;
     deepLinkRef.current = null;
+    setPushTarget(null);
     setUrlLookupGroup(null);
     cancelMessageJumpTrace();
-  }, [localWorkspaceHidden]);
+  }, [localWorkspaceHidden, click]);
 
   // Apply deep link after groups are loaded
   useEffect(() => {
     const dl = deepLinkRef.current;
     if (!dl) return;
+    if (hasGroupEditor(useModalStore.getState())) {
+      // An editor opened while a startup link was still waiting for its Group.
+      lookupVersionRef.current += 1;
+      deepLinkRef.current = null;
+      setUrlLookupGroup(null);
+      cancelMessageJumpTrace();
+      return;
+    }
     const gid = String(dl.groupId || "").trim();
     const eid = String(dl.eventId || "").trim();
     if (!gid) {
@@ -359,6 +410,12 @@ export function useDeepLink({
   useEffect(() => {
     if (!pushTarget || groups.length === 0 || pendingNavigation) return;
     if (useWorkspaceNavigation.getState().pending) return;
+    if (hasGroupEditor(useModalStore.getState())) return;
+    if (pushTarget.heldIn !== undefined && Date.now() > pushTarget.deadline + LATE_CLICK_MS) {
+      setPushTarget((current) => (current === pushTarget ? null : current));
+      cancelMessageJumpTrace();
+      return;
+    }
     const groupExists = () =>
       (getGroupsSnapshot?.() ?? groupsRef.current).some(
         (group) => group.group_id === pushTarget.groupId,
@@ -370,7 +427,13 @@ export function useDeepLink({
       }
       return;
     }
+    const version = lookupVersionRef.current;
     requestWorkspaceNavigation(() => {
+      if (lookupVersionRef.current !== version) return;
+      if (hasGroupEditor(useModalStore.getState())) {
+        setPushTarget(pushTarget);
+        return;
+      }
       // Group access can change while the discard dialog is open.
       if (!groupExists()) {
         showError(t("notifications.groupNotFound", { groupId: pushTarget.groupId }));

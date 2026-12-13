@@ -4,6 +4,8 @@
     "groupsUnavailable": "グループを読み込めませんでした。通知をもう一度開いてください。",
     "groupsUnavailableForLink": "グループを読み込めなかったため、リンクを開けませんでした。もう一度お試しください。",
     "messageUnavailable": "このメッセージを表示できませんでした。",
+    "afterEditing": "通知を押してから1分以内にこの画面を閉じると、メッセージが開きます。",
+    "cancelJump": "移動をキャンセル",
     "retryMessage": "再試行"
   },
   "messageActions": "その他",

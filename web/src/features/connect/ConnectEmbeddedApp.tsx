@@ -1,5 +1,6 @@
 import {
   requestWorkspaceNavigation,
+  setWorkspaceDirty,
   useWorkspaceNavigation,
 } from "../../stores/workspaceNavigation";
 import {
@@ -16,7 +17,7 @@ import { fetchGroups } from "../../services/api";
 import { useGroupStore } from "../../stores";
 import { useComposerStore } from "../../stores/useComposerStore";
 import { usePendingPageWork } from "../../stores/usePendingPageWork";
-import { useModalStore } from "../../stores/useModalStore";
+import { hasGroupEditor, useModalStore } from "../../stores/useModalStore";
 import { hasUnsentComposerWork } from "./composerWork";
 import { isTransientApiFailure } from "../../utils/transientApiFailure";
 import { acceptsFrameMessage, CONNECT_CHANNEL, readFrameProof, type FrameProof } from "./protocol";
@@ -242,6 +243,20 @@ export function ConnectEmbeddedApp() {
     };
   }, [proof, send, expire, terminate]);
 
+  // The host's sidebar stays clickable above an embedded editor. Guard both
+  // selection in this frame and leaving the frame. Release synchronously: a
+  // save can open another view in the same turn that closes the editor.
+  useEffect(() => {
+    const owner = Symbol("embedded Group editor");
+    const sync = () => setWorkspaceDirty(owner, hasGroupEditor(useModalStore.getState()));
+    sync();
+    const unsubscribe = useModalStore.subscribe(sync);
+    return () => {
+      unsubscribe();
+      setWorkspaceDirty(owner, false);
+    };
+  }, []);
+
   // Switching instances destroys this document without a beforeunload event.
   // Keep reporting through the sign-in gate: a send can fail after it unmounts
   // the workbench, and its recovery snapshot is still owned by this page.
@@ -299,6 +314,11 @@ function AdmittedWorkbench({
     appliedRequest.current = selection.revision;
     const targetExists = groups.some((g) => g.group_id === selection.groupId);
     const apply = () => {
+      // The sidebar stays live while the user considers discarding an edit.
+      // Never discard for a superseded selection or a Group no longer listed.
+      if (appliedRequest.current !== selection.revision) return;
+      const current = useGroupStore.getState();
+      if (targetExists && !current.groups.some((g) => g.group_id === selection.groupId)) return;
       // A new navigation closes the previous Group's dialog. Repeated frame
       // messages in the same revision cannot reopen a dialog the user dismissed.
       useModalStore
@@ -306,8 +326,8 @@ function AdmittedWorkbench({
         .setGroupConnections(
           targetExists && selection.action === "connections" ? selection.groupId : null,
         );
-      if (targetExists && useGroupStore.getState().selectedGroupId !== selection.groupId) {
-        useGroupStore.getState().setSelectedGroupId(selection.groupId);
+      if (targetExists && current.selectedGroupId !== selection.groupId) {
+        current.setSelectedGroupId(selection.groupId);
       }
     };
     if (targetExists && useGroupStore.getState().selectedGroupId !== selection.groupId)

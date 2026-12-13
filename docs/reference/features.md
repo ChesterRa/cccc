@@ -219,11 +219,16 @@ the page reloads.
   that omits an open page, as older iOS versions can, may reuse or reload it.
   CCCC does not replace a reported workbench or try a second tab if the first
   one is slow. A waking page can accept the click for about a minute and
-  ignores a click older than one it has already received. While loading a
-  message, the page can keep its link in the address for a reload if there is
-  no previous message window or link to preserve. A reload before the page
-  takes the target can still lose the jump. The message remains in its Group's
-  chat and an open request in **Waiting for you**.
+  ignores a click older than one it has already received. If Settings, the
+  Group editor or an Add or Edit Agent dialog is open, it waits for the
+  dialogs to close before following the latest click. The same one-minute
+  limit applies. You can cancel the jump and continue editing. A connected
+  workbench asks before a Group change from the host sidebar and reports
+  open editors to the host so it can ask before leaving the instance.
+  While loading a message, the page can keep its link in the address for a
+  reload if there is no previous message window or link to preserve. A
+  reload before the page takes the target can still lose the jump. The
+  message remains in its Group's chat and an open request in **Waiting for you**.
 - The notification carries the Group's title, the sender and up to 140
   characters of the question's prompt or the message text, which a locked
   screen may show. Payloads are encrypted for the browser (RFC 8291) and signed

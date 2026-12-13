@@ -1960,6 +1960,13 @@ not replayed; a sender restart or handover can also leave a gap. During a
 temporary push-service failure, up to 10 unanswered
 requests per browser are retried while the service runs; older requests may
 be dropped. The push service and device may also delay or discard notifications.
+If a notification reaches an open CCCC page while you are in Settings,
+editing a Group or adding or editing an agent, the page keeps your work in
+the current Group. Finish and close the dialogs within about a minute of
+the click to continue to the last message you clicked. Select **Cancel jump**
+to stay where you are. With an editor open on a connected instance, CCCC
+asks before leaving the instance or switching Groups from the host sidebar.
+
 Check **Waiting for you** if a notification does not open its request. On
 Safari 18.5 or later for Mac, and in iPhone or iPad Home Screen apps on iOS 18.4
 or later, opening a notification tries to load CCCC at its message; in a Home

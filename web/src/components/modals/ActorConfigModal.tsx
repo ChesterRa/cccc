@@ -76,6 +76,7 @@ import { useGroupStore, useModalStore, useUIStore } from "../../stores";
 import { SUPPORTED_RUNTIMES } from "../../types";
 import { isGrokBotUrl } from "../../utils/webModelTargetDraft";
 import { ModalFrame } from "./ModalFrame";
+import { PendingJumpNotice } from "./PendingJumpNotice";
 import { SettingsNotice } from "./settings/SettingsKit";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 
@@ -1171,6 +1172,7 @@ function CreateActorConfigModal({
           </div>
         );
       })()}
+      <PendingJumpNotice />
     </ModalFrame>
   );
 }
@@ -2985,6 +2987,7 @@ function EditActorConfigModal({
             document.body,
           )
         : null}
+      <PendingJumpNotice />
     </ModalFrame>
   );
 }

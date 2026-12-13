@@ -71,7 +71,7 @@ describe("settings draft and save continuity", () => {
     window.localStorage.clear();
     useModalStore.setState({ settingsTarget: null });
   });
-  const render = async (value = settings, groupId = "g1") => {
+  const render = async (value: GroupSettings | null = settings, groupId = "g1") => {
     await act(async () =>
       root.render(
         <SettingsModal
@@ -90,6 +90,17 @@ describe("settings draft and save continuity", () => {
     );
     await vi.waitFor(() => expect(host.textContent).toContain("Save messaging"));
   };
+  it("cannot save a previous Group's draft while the new settings are loading", async () => {
+    await render();
+    await act(async () => tabs.messaging!.setDefaultSendTo("broadcast"));
+    expect(tabs.messaging!.dirty).toBe(true);
+    await render(null, "g2");
+    expect(tabs.messaging!.dirty).toBe(false);
+    await act(async () => tabs.messaging!.onSave());
+    expect(save).not.toHaveBeenCalled();
+    await render(settings, "g2");
+    expect(tabs.messaging!.defaultSendTo).toBe("foreman");
+  });
   it("keeps dirty fields through refresh while accepting changes to clean fields", async () => {
     await render();
     await act(async () => tabs.messaging!.setDefaultSendTo("broadcast"));

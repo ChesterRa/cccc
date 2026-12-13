@@ -4,6 +4,8 @@
     "groupsUnavailable": "Could not load groups. Please open the notification again.",
     "groupsUnavailableForLink": "Could not load groups to open this link. Please try again.",
     "messageUnavailable": "Could not open this message.",
+    "afterEditing": "Close this dialog within a minute of clicking the notification to open the message.",
+    "cancelJump": "Cancel jump",
     "retryMessage": "Try again"
   },
   "messageActions": "More",

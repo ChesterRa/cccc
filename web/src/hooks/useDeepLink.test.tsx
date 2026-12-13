@@ -3,7 +3,8 @@ import { act, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { useDeepLink } from "./useDeepLink";
-import type { GroupMeta } from "../types";
+import { PendingJumpNotice } from "../components/modals/PendingJumpNotice";
+import type { Actor, GroupMeta } from "../types";
 import { apiJson } from "../services/api/base";
 import {
   finishWorkspaceNavigation,
@@ -12,6 +13,7 @@ import {
   useWorkspaceNavigation,
 } from "../stores/workspaceNavigation";
 import { useUIStore } from "../stores/useUIStore";
+import { useModalStore } from "../stores/useModalStore";
 import { receivePushTargets } from "../features/pushNotifications/navigation";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const translate = vi.hoisted(
@@ -27,6 +29,7 @@ afterEach(async () => {
   vi.mocked(apiJson).mockReset();
   window.history.replaceState({}, "", "/");
   useWorkspaceNavigation.setState({ owners: new Set(), pending: null });
+  useModalStore.setState(useModalStore.getInitialState(), true);
   useUIStore.setState({ notice: null });
   if (serviceWorkerDescriptor)
     Object.defineProperty(navigator, "serviceWorker", serviceWorkerDescriptor);
@@ -257,6 +260,135 @@ it("opens a worker notification without discarding unsaved work", async () => {
   expect(new URLSearchParams(location.search).has("event")).toBe(false);
   expect(error).not.toHaveBeenCalled();
 });
+
+async function mountEditingPage() {
+  const dialog = document.createElement("div");
+  const container = new EventTarget();
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: container });
+  window.history.replaceState({}, "", "/?group=a");
+  const message = vi.fn().mockResolvedValue(true);
+  const error = vi.fn();
+  const groups = [{ group_id: "a" }, { group_id: "b" }] as GroupMeta[];
+  let selected = "";
+  let select!: (id: string) => void;
+  function Probe() {
+    const [id, setId] = useState("a");
+    selected = id;
+    select = setId;
+    useDeepLink({
+      groups,
+      groupsLoaded: true,
+      selectedGroupId: id,
+      setSelectedGroupId: setId,
+      openChatWindow: message,
+      showError: error,
+      setActiveTab: vi.fn(),
+    });
+    return <PendingJumpNotice />;
+  }
+  root = createRoot(dialog);
+  await act(async () => root.render(<Probe />));
+  let deadline = Date.now() + 1000;
+  const click = async (groupId = "b", eventId = "target") => {
+    await act(async () => {
+      expect(
+        pushMessage(
+          container,
+          { type: "cccc:push:open", v: 1, group_id: groupId, event_id: eventId },
+          undefined,
+          ++deadline,
+        ),
+      ).toHaveBeenCalledExactlyOnceWith({ handled: true });
+    });
+  };
+  return { click, selected: () => selected, select, groups, message, error, dialog };
+}
+
+it.each(["settings", "groupEdit", "addActor", "editActor"] as const)(
+  "keeps Save in its original Group until %s closes, then opens the notification",
+  async (editor) => {
+    const modal = useModalStore.getState();
+    if (editor === "editActor") modal.setEditingActor({ id: "helper" } as Actor);
+    else modal.openModal(editor);
+    const page = await mountEditingPage();
+    await page.click();
+    expect(page.selected()).toBe("a");
+    expect(location.search).toBe("?group=a");
+    expect(page.message).not.toHaveBeenCalled();
+    expect(page.dialog.querySelector("button")?.textContent).toBe("notifications.cancelJump");
+    await act(async () => {
+      if (editor === "editActor") modal.setEditingActor(null);
+      else modal.closeModal(editor);
+    });
+    expect(page.selected()).toBe("b");
+    expect(page.message).toHaveBeenCalledExactlyOnceWith("b", "target", { mode: "go" });
+    expect(page.dialog.querySelector("button")).toBeNull();
+  },
+);
+
+it("waits for the last editor and still asks about unsaved files for the latest click", async () => {
+  const modal = useModalStore.getState();
+  modal.openModal("settings");
+  modal.openModal("groupEdit");
+  const page = await mountEditingPage();
+  setWorkspaceDirty(Symbol("file"), true);
+  await page.click();
+  await act(async () => modal.closeModal("groupEdit"));
+  await page.click("a", "new");
+  expect(useWorkspaceNavigation.getState().pending).toBeNull();
+  expect(page.message).not.toHaveBeenCalled();
+  await act(async () => modal.closeModal("settings"));
+  expect(useWorkspaceNavigation.getState().pending).not.toBeNull();
+  expect(page.message).not.toHaveBeenCalled();
+  await act(async () => finishWorkspaceNavigation(true));
+  expect(page.message).toHaveBeenCalledExactlyOnceWith("a", "new", { mode: "go" });
+});
+
+it("does not switch behind an editor opened during a pending discard confirmation", async () => {
+  const page = await mountEditingPage();
+  const owner = Symbol("file");
+  setWorkspaceDirty(owner, true);
+  await page.click();
+  expect(useWorkspaceNavigation.getState().pending).not.toBeNull();
+  await act(async () => {
+    useModalStore.getState().openModal("addActor");
+    finishWorkspaceNavigation(true);
+    setWorkspaceDirty(owner, false);
+  });
+  expect(page.selected()).toBe("a");
+  expect(page.message).not.toHaveBeenCalled();
+  await act(async () => useModalStore.getState().closeModal("addActor"));
+  expect(page.message).toHaveBeenCalledExactlyOnceWith("b", "target", { mode: "go" });
+});
+
+it.each(["cancel", "expired", "forced switch", "access lost"])(
+  "does not follow a held notification after %s",
+  async (reason) => {
+    const modal = useModalStore.getState();
+    modal.openModal("settings");
+    const page = await mountEditingPage();
+    await page.click();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      if (reason === "expired") clock.mockReturnValue(Date.now() + 65_000);
+      if (reason === "access lost") page.groups.pop();
+      useUIStore
+        .getState()
+        .showNotice({ message: "Other notice", actionLabel: "OK", onAction: vi.fn() });
+      if (reason === "cancel") await act(async () => page.dialog.querySelector("button")!.click());
+      await act(async () => {
+        if (reason === "forced switch") page.select("other");
+        modal.closeModal("settings");
+      });
+      expect(page.selected()).toBe(reason === "forced switch" ? "other" : "a");
+      expect(page.message).not.toHaveBeenCalled();
+      if (reason === "access lost") expect(page.error).toHaveBeenCalledWith("Group not found: b");
+      expect(useUIStore.getState().notice?.message).toBe("Other notice");
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);
 
 it("offers a manual retry when opening a notification's message fails", async () => {
   const container = new EventTarget();

@@ -8,7 +8,12 @@ import { useGroupStore } from "../../stores";
 import { useModalStore } from "../../stores/useModalStore";
 import { useComposerStore } from "../../stores/useComposerStore";
 import { beginPendingPageWork, usePendingPageWork } from "../../stores/usePendingPageWork";
-import { setWorkspaceDirty, useWorkspaceNavigation } from "../../stores/workspaceNavigation";
+import {
+  finishWorkspaceNavigation,
+  requestWorkspaceNavigation,
+  setWorkspaceDirty,
+  useWorkspaceNavigation,
+} from "../../stores/workspaceNavigation";
 import { frameAccessPaused } from "./frameAccess";
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), admitted: true }));
@@ -77,6 +82,71 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
 });
+
+it("asks the parent to protect Group edits until the last editor closes", async () => {
+  await act(async () => root.render(<ConnectEmbeddedApp />));
+  const modal = useModalStore.getState();
+  try {
+    await act(async () => modal.openModal("settings"));
+    await act(async () => modal.openModal("groupEdit"));
+    await act(async () => modal.closeModal("settings"));
+    expect(parent.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "workspace_dirty", dirty: true }),
+      "https://entry.test",
+    );
+    const reveal = vi.fn();
+    await act(async () => {
+      modal.closeModal("groupEdit");
+      requestWorkspaceNavigation(reveal);
+    });
+    expect(reveal).toHaveBeenCalledOnce();
+    expect(parent.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "workspace_dirty", dirty: false }),
+      "https://entry.test",
+    );
+  } finally {
+    await act(async () => useModalStore.setState(modal, true));
+  }
+});
+
+it("protects a new agent draft on a sidebar switch within the same instance", async () => {
+  await act(async () => root.render(<ConnectEmbeddedApp />));
+  await select(1, "a");
+  await act(async () => useModalStore.getState().openModal("addActor"));
+  await select(2, "b");
+  expect(useWorkspaceNavigation.getState().pending).not.toBeNull();
+  await act(async () => finishWorkspaceNavigation(false));
+  expect(useGroupStore.getState().selectedGroupId).toBe("a");
+  expect(useModalStore.getState().modals.addActor).toBe(true);
+  await select(3, "b");
+  await act(async () => finishWorkspaceNavigation(true));
+  expect(useGroupStore.getState().selectedGroupId).toBe("b");
+  expect(useModalStore.getState().modals.addActor).toBe(false);
+  expect(useWorkspaceNavigation.getState().owners.size).toBe(0);
+});
+
+it.each(["removed", "superseded"])(
+  "keeps the editor if the destination is %s during confirmation",
+  async (reason) => {
+    await act(async () => root.render(<ConnectEmbeddedApp />));
+    await select(1, "a");
+    const modal = useModalStore.getState();
+    try {
+      await act(async () => modal.openModal("groupEdit"));
+      await select(2, "b");
+      expect(useWorkspaceNavigation.getState().pending).not.toBeNull();
+      if (reason === "removed")
+        await act(async () => useGroupStore.setState({ groups: [{ group_id: "a" }] }));
+      else await select(3, "a");
+      await act(async () => finishWorkspaceNavigation(true));
+      expect(useGroupStore.getState().selectedGroupId).toBe("a");
+      expect(useModalStore.getState().modals.groupEdit).toBe(true);
+      expect(useModalStore.getState().groupConnectionsId).not.toBe("b");
+    } finally {
+      await act(async () => useModalStore.setState(modal, true));
+    }
+  },
+);
 
 it("reports in-flight page work after the workbench unmounts and until it settles", async () => {
   await act(async () => root.render(<ConnectEmbeddedApp />));

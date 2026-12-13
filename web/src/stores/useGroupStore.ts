@@ -42,6 +42,7 @@ import {
 import { createGroupStoreAsyncActions } from "./groupStoreAsyncActions";
 import type { GroupState } from "./groupStoreTypes";
 import { useComposerStore } from "./useComposerStore";
+import { retireGroupEditors } from "./useModalStore";
 import {
   clearEmptyStreamingEventsForActorPatch,
   clearStreamingEventsForActorPatch,
@@ -238,7 +239,10 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   setSelectedGroupId: (id) => {
     const gid = String(id || "").trim();
     const previousGroupId = get().selectedGroupId;
-    if (previousGroupId && previousGroupId !== gid) get().settleChatWindowPending(previousGroupId);
+    if (previousGroupId && previousGroupId !== gid) {
+      retireGroupEditors();
+      get().settleChatWindowPending(previousGroupId);
+    }
     syncComposerToSelectedGroup(gid);
     saveSelectedGroupId(gid);
     set((state) => {
