@@ -509,6 +509,10 @@ narrows the list (the search ends at a space). Choosing one inserts its ID as pl
 To create a task, choose **New task** under **Project Context** → **Tasks**, then mention it with `#`.
 From the CLI, `cccc tracked-send` creates a task and sends one message linked to it in a single
 step; agents do the same with the `cccc_tracked_send` tool.
+In the full message delivered to an agent, task references show the ID alongside the title when
+both are available. For a message copied from another Group, the ID belongs to the source Group.
+The message lists the first four visible references. If any later visible task references
+have an ID, the message also lists the last of those.
 
 **A task's conversation.** Choose **View conversation** in a task's details, and the chat shows
 only that task's messages. The filters make way for a bar that names

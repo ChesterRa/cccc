@@ -2725,7 +2725,7 @@ fn tracked_send_creates_links_and_recovers_idempotently() {
         "group_id": group_id,
         "by": "user",
         "to": ["worker"],
-        "title": "Follow up",
+        "title": "Fix delivery",
         "text": "Use the earlier task as background",
         "refs": [first.result["task_ref"]],
         "idempotency_key": "tracked-with-reference"
@@ -2736,6 +2736,20 @@ fn tracked_send_creates_links_and_recovers_idempotently() {
         linked.result["event"]["data"]["refs"],
         json!([first.result["task_ref"], linked.result["task_ref"]])
     );
+    let history = call(
+        &home,
+        "message_history",
+        json!({"group_id":group_id,"by":"worker","actor_id":"worker","event_id":linked.result["event_id"]}),
+    );
+    let delivered = history.result["delivery_text"]
+        .as_str()
+        .expect("delivery text");
+    for id in [
+        task_id,
+        linked.result["task_id"].as_str().expect("linked task"),
+    ] {
+        assert!(delivered.contains(&format!("task_ref: {id} · Fix delivery")));
+    }
     let linked_replay = call(&home, "tracked_send", args_with_reference);
     assert_eq!(linked_replay.result["replayed"], true);
     assert_eq!(linked_replay.result["event_id"], linked.result["event_id"]);

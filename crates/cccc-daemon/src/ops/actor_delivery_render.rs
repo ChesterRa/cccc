@@ -407,7 +407,7 @@ mod tests {
             "[cccc] user → peer1 [event_id=event-123 sent=2026-10-28T01:45:03Z reply_required]:\n"
         ));
         assert!(!rendered.contains("REPLY REQUIRED (event_id="));
-        assert!(rendered.contains("task_ref: Fix send"));
+        assert!(rendered.contains("task_ref: task-1 · Fix send"));
         assert!(rendered.contains("cccc_file(action=\"read\", group_id=\"g_test\""));
         assert!(rendered.contains("screen.png (42 bytes) [state/blobs/abc]"));
         assert!(rendered.contains(cccc_core::peer_insight::PEER_PERSPECTIVE_AGENT_LABEL));

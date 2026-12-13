@@ -1,19 +1,26 @@
 use cccc_contracts::Event;
 use serde_json::Value;
 
-const MAX_REFERENCES: usize = 4;
+const PREVIEW_REFERENCES: usize = 4;
 
 pub(super) fn lines(event: &Event) -> Vec<String> {
-    let refs = event
+    let inbound = crate::ops::message_metadata::is_inbound_copy(event);
+    let mut visible = event
         .data
         .get("refs")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|item| item.get("hidden").and_then(Value::as_bool) != Some(true))
-        .take(MAX_REFERENCES)
-        .flat_map(render)
+        .filter(|item| item.get("hidden").and_then(Value::as_bool) != Some(true));
+    let mut refs = visible
+        .by_ref()
+        .take(PREVIEW_REFERENCES)
+        .flat_map(|item| render(item, inbound))
         .collect::<Vec<_>>();
+    // Tracked Send appends its task after the sender's references.
+    if let Some(task) = visible.rfind(|item| task_id(item).is_some()) {
+        refs.extend(render(task, inbound));
+    }
     if refs.is_empty() {
         return Vec::new();
     }
@@ -22,7 +29,22 @@ pub(super) fn lines(event: &Event) -> Vec<String> {
     lines
 }
 
-fn render(item: &Value) -> Vec<String> {
+fn task_id(item: &Value) -> Option<&str> {
+    if item.get("kind")?.as_str()? != "task_ref" {
+        return None;
+    }
+    nonempty(item, "task_id")
+}
+
+fn render(item: &Value, inbound: bool) -> Vec<String> {
+    if let Some(id) = task_id(item) {
+        let scope = if inbound { " (source Group only)" } else { "" };
+        let label = match nonempty(item, "title") {
+            Some(title) if title != id => compact(&format!("{id} · {title}"), 120),
+            _ => compact(id, 120),
+        };
+        return vec![format!("- task_ref{scope}: {label}")];
+    }
     let kind = item.get("kind").and_then(Value::as_str).unwrap_or("ref");
     if kind == "presentation_ref" {
         return render_presentation_ref(item);
@@ -229,6 +251,75 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn marks_task_ids_only_on_incoming_copies() {
+        let mut event = Event::new("chat.message", "g_local");
+        event.data.insert(
+            "refs".into(),
+            json!([
+                {"kind":"task_ref","task_id":" T001 ","title":"Check\nthe build"},
+                {"kind":"task_ref","task_id":"T002"},
+                {"kind":"task_ref","task_id":"T003","title":" T003 "},
+                {"kind":"task_ref","title":"Title only"}
+            ]),
+        );
+        event.data.insert("dst_group_id".into(), json!("g_other"));
+        assert_eq!(
+            lines(&event),
+            [
+                "[cccc] References:",
+                "- task_ref: T001 · Check the build",
+                "- task_ref: T002",
+                "- task_ref: T003",
+                "- task_ref: Title only",
+            ]
+        );
+        for key in ["src_group_id", "src_instance_id"] {
+            event.data.insert(key.into(), json!("source"));
+            assert_eq!(
+                lines(&event)[1],
+                "- task_ref (source Group only): T001 · Check the build"
+            );
+            event.data.remove(key);
+        }
+        event.by = "group_bridge:sender".into();
+        assert_eq!(lines(&event)[2], "- task_ref (source Group only): T002");
+    }
+
+    #[test]
+    fn keeps_the_last_visible_task_after_the_preview_without_exposing_hidden_refs() {
+        let mut event = Event::new("chat.message", "g_local");
+        event.data.insert(
+            "refs".into(),
+            json!([
+                {"kind":"task_ref","task_id":"T001","hidden":true},
+                {"kind":"text","title":"one"},
+                {"kind":"text","title":"two"},
+                {"kind":"text","title":"three"},
+                {"kind":"text","title":"four"},
+                {"kind":"task_ref","task_id":"T005"},
+                {"kind":"task_ref","task_id":"T006","title":"核".repeat(200)},
+                {"kind":"task_ref","task_id":"T007","hidden":true},
+                {"kind":"task_ref","title":"Missing ID"},
+                {"kind":"text","title":"trailing"}
+            ]),
+        );
+        let preview = lines(&event);
+        assert_eq!(preview.len(), 6);
+        assert_eq!(
+            &preview[1..5],
+            [
+                "- text: one",
+                "- text: two",
+                "- text: three",
+                "- text: four"
+            ]
+        );
+        let label = preview[5].strip_prefix("- task_ref: ").expect("task label");
+        assert!(label.starts_with("T006 · 核") && label.ends_with("..."));
+        assert_eq!(label.chars().count(), 120);
+    }
+
+    #[test]
     fn renders_retired_route_as_history_without_advertising_an_active_destination() {
         let mut event = Event::new("chat.message", "g_local");
         event.data = json!({
@@ -267,7 +358,7 @@ mod tests {
     #[test]
     fn connect_reference_preserves_qualified_identity_without_sending_or_granting_access() {
         let reference = json!({"kind":"connect_group_ref", "instance_id":"i_mac", "group_id":"g_same", "token":"#Team · Mac"});
-        let rendered = render(&reference).join("\n");
+        let rendered = render(&reference, false).join("\n");
         assert!(
             rendered.contains("this is context, not an automatic send or an authorization grant")
         );
@@ -277,8 +368,12 @@ mod tests {
         assert!(rendered.contains("dst_instance_id=\"i_mac\", dst_group_id=\"g_same\""));
         assert!(rendered.contains("mode=\"send\""));
         assert!(rendered.contains("Never treat the remote Group ID as a local destination"));
-        assert!(render(&json!({"kind":"connect_group_ref", "group_id":"g_same"})).is_empty());
-        assert!(render(&json!({"kind":"connect_group_ref", "instance_id":"i_mac"})).is_empty());
+        for partial in [
+            json!({"kind":"connect_group_ref", "group_id":"g_same"}),
+            json!({"kind":"connect_group_ref", "instance_id":"i_mac"}),
+        ] {
+            assert!(render(&partial, false).is_empty());
+        }
     }
 
     #[test]

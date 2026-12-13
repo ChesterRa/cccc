@@ -1354,7 +1354,7 @@ fn headless_turn_uses_complete_envelope_and_control_semantics() {
         "(reply:source-e)",
         "quoted",
         "spec.md",
-        "task_ref: Review",
+        "task_ref: t_1 · Review",
         "challenge the boundary",
     ] {
         assert!(
