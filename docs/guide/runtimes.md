@@ -614,6 +614,12 @@ The same ACP adapters are available in **Chet** and **Voice Secretary** settings
 
 Never-attempted empty agent / Chet sessions may be recreated on restart; the adapter does not assume a returned session ID is already durable. Before the first prompt is sent, CCCC persists that it has been attempted. A failed resume of an attempted or uncertain session reports an error; it never silently creates another session or resends an uncertain task. Use **New session** / Chet reset explicitly after reviewing the failure.
 
+If you answer an ACP approval in another client, the Runtime may report
+that the request has ended. When CCCC can match that update to one pending
+approval, it stops accepting answers to that request. The card disappears
+when the view receives the updated state. Other approvals in the same turn
+stay available.
+
 Default commands keep the Runtime's normal autonomy policy: `copilot --allow-all` and `devin --permission-mode dangerous`. An explicit command without those flags retains interactive tool approval. Common model/permission options are accepted; transport, working directory, prompt, resume and CCCC MCP are host-owned, so shell wrappers and those conflicting flags are rejected. Explicit model choices are applied when sessions start/resume; do not assume the model last picked in a TUI is inherited. Devin accepts an exact model ID or advertised name from `devin models`; its terminal fuzzy aliases (such as `opus`) are not ACP configuration values. CCCC maps names using the server catalog and does not guess or silently select a default. With no explicit model, provider configuration/session defaults apply. No duplicated model-selection panel is introduced.
 
 The adapter targets current official ACP interfaces: [Copilot](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) and [Devin](https://docs.devin.ai/cli/acp/zed). Offline fixtures validate host lifecycle, identity, uncertain delivery and user interactions. Earlier isolated CCCC adapter tasks passed agent MCP identity, the assistant Runtime lifecycle/MCP, independent sessions, empty restart and populated resume on Devin 3000.11.3; those tests did not cover Chet's new text and history interface. Copilot 1.0.91 completed two turns, but probe setup errors prevented successful MCP routing acceptance; this remains a validation gap, not evidence of a provider defect. Model-setting protocol checks do not submit tasks. Additional live permission/cancellation cases, native Windows/macOS and real Realtime calls are not fully validated.

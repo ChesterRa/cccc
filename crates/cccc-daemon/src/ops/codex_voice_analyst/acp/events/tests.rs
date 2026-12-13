@@ -215,7 +215,7 @@ fn empty_grok_turn_uses_persisted_start_boundary_and_ignores_older_activity() {
             &mut active,
             &mut calls,
             &[],
-        )
+        );
     };
     send(
         json!({"method":"session/update","params":{"sessionId":"session-1",

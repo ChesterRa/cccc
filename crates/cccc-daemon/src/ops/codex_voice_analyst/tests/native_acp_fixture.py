@@ -99,6 +99,13 @@ for line in sys.stdin:
             if "HOLD" not in text:
                 finish()
         continue
+    elif method == "fixture/notify":
+        # Respond only after all frames have been sent, so tests can inspect
+        # the client's state without racing the provider's stdout reader.
+        for frame in params["frames"]:
+            frame["params"].setdefault("sessionId", session_id)
+            emit(frame)
+        result = {}
     elif method == "fixture/finish":
         finish()
         result = {}

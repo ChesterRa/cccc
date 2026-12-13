@@ -257,6 +257,22 @@ async fn native_acp_actors_isolate_empty_and_attempted_sessions_and_inject_mcp()
     }
 }
 
+async fn interaction_fixture(runtime: ActorRuntime) -> (tempfile::TempDir, AnalystSession) {
+    let (temp, home, program) = fixture(runtime);
+    let mut config = LaunchConfig::new(temp.path());
+    config.runtime = runtime;
+    config.runtime_mode = RuntimeMode::Acp;
+    config.command = vec![program];
+    config.environment = environment(temp.path());
+    let session = AnalystSession::launch(&home, config).await.expect("launch");
+    cccc_core::fs::write_json(
+        &home.daemon_dir().join("codex_voice_analyst.json"),
+        &json!({"thread_id":session.thread_id(),"materialized":false}),
+    )
+    .expect("isolated host receipt");
+    (temp, session)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reused_provider_ids_never_accept_retired_interaction_replies() {
     for (runtime, text) in [
@@ -264,18 +280,7 @@ async fn reused_provider_ids_never_accept_retired_interaction_replies() {
         (ActorRuntime::Copilot, "PERMISSION"),
         (ActorRuntime::Devin, "PERMISSION"),
     ] {
-        let (temp, home, program) = fixture(runtime);
-        let mut config = LaunchConfig::new(temp.path());
-        config.runtime = runtime;
-        config.runtime_mode = RuntimeMode::Acp;
-        config.command = vec![program];
-        config.environment = environment(temp.path());
-        let session = AnalystSession::launch(&home, config).await.expect("launch");
-        cccc_core::fs::write_json(
-            &home.daemon_dir().join("codex_voice_analyst.json"),
-            &json!({"thread_id":session.thread_id(),"materialized":false}),
-        )
-        .expect("isolated host receipt");
+        let (_temp, session) = interaction_fixture(runtime).await;
         let mut events = session.subscribe();
         session
             .start_turn(session.generation(), "old-request", text)
@@ -323,6 +328,156 @@ async fn reused_provider_ids_never_accept_retired_interaction_replies() {
         );
         session.stop(session.generation()).await.expect("stop");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn externally_settled_approval_retires_only_its_own_token_and_rpc() {
+    let (temp, session) = interaction_fixture(ActorRuntime::Devin).await;
+    let ManagedProtocol::Acp(protocol) = &session.protocol else {
+        panic!("ACP")
+    };
+    let mut events = session.subscribe();
+    let generation = session.generation();
+    session
+        .start_turn(generation, "turn", "HOLD")
+        .await
+        .expect("start");
+    let notify = |frames: Value| {
+        protocol.request(
+            "fixture/notify",
+            json!({"frames":frames}),
+            Duration::from_secs(3),
+        )
+    };
+    let request = |id: Value, call: &str| {
+        json!({"id":id,"method":"session/request_permission","params":{
+            "toolCall":{"toolCallId":call,"title":"Edit","rawInput":call},
+            "options":[{"optionId":"once","kind":"allow_once"}]
+        }})
+    };
+    let update = |call: &str, status: &str| {
+        json!({"method":"session/update","params":{
+            "_meta":{"promptId":"live"},
+            "update":{"sessionUpdate":"tool_call_update","toolCallId":call,"status":status}
+        }})
+    };
+    notify(json!([
+        request(json!(0), "first"),
+        request(json!("rpc-b"), "second")
+    ]))
+    .await
+    .expect("both pending");
+    let pending = session.permissions();
+    assert_eq!(pending.len(), 2);
+    let token = |call: &str| {
+        pending
+            .iter()
+            .find(|r| r["details"] == call)
+            .expect("matching call")["request_id"]
+            .as_str()
+            .expect("token")
+            .to_owned()
+    };
+    let first = token("first");
+    let second = token("second");
+
+    let mut replay = update("first", "failed");
+    replay["params"]["_meta"]["isReplay"] = json!(true);
+    let mut foreign = update("second", "failed");
+    foreign["params"]["sessionId"] = json!("unrelated");
+    let mut old = update("first", "failed");
+    old["params"]["_meta"]["promptId"] = json!("older");
+    notify(json!([
+        update("first", "in_progress"),
+        replay,
+        foreign,
+        old,
+        update("other", "completed")
+    ]))
+    .await
+    .expect("ignored terminals");
+    assert_eq!(session.permissions(), pending);
+
+    // The other viewer answered. Hermes closes the approval with a titleless
+    // failed update even when the underlying edit itself succeeded.
+    notify(json!([
+        update("first", "failed"),
+        update("first", "failed")
+    ]))
+    .await
+    .expect("remote answer");
+    assert_eq!(session.permissions().len(), 1);
+    assert_eq!(session.permissions()[0]["request_id"], second);
+    let stale = session.respond_permission(generation, &first, false).await;
+    let stale_interaction = session
+        .respond_interaction(generation, &first, json!({"allow":true}))
+        .await;
+    for reply in [stale, stale_interaction] {
+        assert_eq!(
+            reply.expect_err("retired request").kind(),
+            std::io::ErrorKind::NotFound
+        );
+    }
+    session
+        .respond_permission(generation, &second, true)
+        .await
+        .expect("remaining request");
+    // A result for an already answered call is a no-op. A provider can
+    // also report a finished call directly, without a prior announcement.
+    let mut complete = update("third", "completed");
+    complete["params"]["update"]["sessionUpdate"] = json!("tool_call");
+    notify(json!([
+        update("second", "completed"),
+        request(json!(9), "third"),
+        complete
+    ]))
+    .await
+    .expect("late completion and separate announcement");
+    assert!(session.permissions().is_empty());
+    let mut flags = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        assert_ne!(event.message["method"], "turn/completed");
+        if event.message["method"] == "thread/status/changed" {
+            flags.push(event.message["params"]["status"]["activeFlags"].clone());
+        }
+    }
+    // A and B pending, A closed elsewhere, B answered here, C raised and closed.
+    let waiting = json!(["waitingOnApproval"]);
+    assert_eq!(
+        flags,
+        [
+            waiting.clone(),
+            waiting.clone(),
+            waiting.clone(),
+            json!([]),
+            waiting,
+            json!([])
+        ]
+    );
+    protocol
+        .request("fixture/finish", json!({}), Duration::from_secs(3))
+        .await
+        .expect("finish");
+    assert_eq!(
+        terminal(&mut events).await["params"]["turn"]["status"],
+        "completed"
+    );
+    let frames =
+        std::fs::read_to_string(temp.path().join("fixture_requests.jsonl")).expect("frames");
+    let replies: Vec<_> = frames
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).expect("wire frame"))
+        .filter(|r| r.get("result").is_some())
+        .collect();
+    assert_eq!(
+        replies,
+        vec![
+            json!({"jsonrpc":"2.0","id":0,"result":{"outcome":{"outcome":"cancelled"}}}),
+            json!({"jsonrpc":"2.0","id":"rpc-b","result":{"outcome":{"outcome":"selected","optionId":"once"}}}),
+            json!({"jsonrpc":"2.0","id":9,"result":{"outcome":{"outcome":"cancelled"}}}),
+        ]
+    );
+    session.stop(generation).await.expect("stop");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

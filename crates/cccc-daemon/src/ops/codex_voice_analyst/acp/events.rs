@@ -21,23 +21,25 @@ pub(super) struct ToolCall {
     pub(super) raw_input: Value,
 }
 
+/// Return the ID of a finished call only after accepting this notification
+/// for the current session and turn. A permission can end without a title.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn handle_notification(
+pub(super) fn handle_notification<'a>(
     method: &str,
-    message: &Value,
+    message: &'a Value,
     events: &broadcast::Sender<AnalystEvent>,
     generation: &str,
     session_id: &str,
     active: &mut Option<ActiveTurn>,
     tool_calls: &mut HashMap<String, ToolCall>,
     private_values: &[String],
-) {
+) -> Option<&'a str> {
     if message
         .pointer("/params/_meta/isReplay")
         .and_then(Value::as_bool)
         == Some(true)
     {
-        return;
+        return None;
     }
     if session_id.is_empty()
         || message
@@ -46,7 +48,7 @@ pub(super) fn handle_notification(
             .and_then(Value::as_str)
             != Some(session_id)
     {
-        return;
+        return None;
     }
     if method == "session/update" {
         let update = &message["params"]["update"];
@@ -57,7 +59,7 @@ pub(super) fn handle_notification(
                 .zip(sequence)
                 .is_some_and(|(start, observed)| observed < start)
             {
-                return;
+                return None;
             }
             if update["sessionUpdate"] == "user_message_chunk"
                 && turn.provider_start_sequence.is_none()
@@ -78,7 +80,7 @@ pub(super) fn handle_notification(
             {
                 // Delayed activity from another provider turn cannot become this
                 // turn's result (or overwrite its completion identity).
-                return;
+                return None;
             }
             turn.provider_prompt_id = Some(prompt_id.to_owned());
         }
@@ -104,7 +106,9 @@ pub(super) fn handle_notification(
                     publish_agent_delta(update, events, generation, session_id, active.as_ref());
                 }
             }
-            "tool_call" if active.as_ref().is_some_and(|turn| turn.admitted) => {
+            "tool_call" | "tool_call_update"
+                if active.as_ref().is_some_and(|turn| turn.admitted) =>
+            {
                 remember_tool_call(update, tool_calls);
                 publish_tool_activity(
                     update,
@@ -114,11 +118,9 @@ pub(super) fn handle_notification(
                     session_id,
                     active.as_ref(),
                 );
-            }
-            "tool_call_update" => {
-                if active.as_ref().is_some_and(|turn| turn.admitted) {
-                    remember_tool_call(update, tool_calls);
-                    publish_tool_activity(
+                if update["sessionUpdate"] == "tool_call_update" && update["status"] == "completed"
+                {
+                    publish_mcp_result(
                         update,
                         tool_calls,
                         events,
@@ -126,16 +128,11 @@ pub(super) fn handle_notification(
                         session_id,
                         active.as_ref(),
                     );
-                    if update.get("status").and_then(Value::as_str) == Some("completed") {
-                        publish_mcp_result(
-                            update,
-                            tool_calls,
-                            events,
-                            generation,
-                            session_id,
-                            active.as_ref(),
-                        );
-                    }
+                }
+                if matches!(tool_phase(update), Some("completed" | "failed")) {
+                    return update["toolCallId"]
+                        .as_str()
+                        .filter(|id| !id.trim().is_empty());
                 }
             }
             "turn_completed" => settle_from_update(
@@ -148,7 +145,7 @@ pub(super) fn handle_notification(
             ),
             _ => {}
         }
-        return;
+        return None;
     }
     if matches!(
         method,
@@ -169,6 +166,7 @@ pub(super) fn handle_notification(
     // Grok emits `prompt_complete` as a fire-and-forget duplicate of the
     // persisted `turn_completed` update. It can arrive after the next turn has
     // started and carries no CCCC turn id, so it must never settle `active`.
+    None
 }
 
 const MAX_TOOL_TITLE_CHARS: usize = 400;
@@ -424,6 +422,23 @@ pub(super) fn publish(events: &broadcast::Sender<AnalystEvent>, generation: &str
         message,
         requested_delegation_id: None,
     });
+}
+
+pub(super) fn publish_permission_status(
+    events: &broadcast::Sender<AnalystEvent>,
+    generation: &str,
+    session_id: &str,
+    waiting: bool,
+) {
+    let flag = waiting.then_some("waitingOnApproval");
+    publish(
+        events,
+        generation,
+        json!({
+            "method":"thread/status/changed",
+            "params":{"threadId":session_id,"status":{"type":"active","activeFlags":flag.as_slice()}}
+        }),
+    );
 }
 
 pub(super) fn publish_approval_required(
