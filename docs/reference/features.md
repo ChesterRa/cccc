@@ -225,10 +225,12 @@ the page reloads.
   limit applies. You can cancel the jump and continue editing. A connected
   workbench asks before a Group change from the host sidebar and reports
   open editors to the host so it can ask before leaving the instance.
-  While loading a message, the page can keep its link in the address for a
-  reload if there is no previous message window or link to preserve. A
-  reload before the page takes the target can still lose the jump. The
-  message remains in its Group's chat and an open request in **Waiting for you**.
+  While loading a message or waiting in the background, the page can keep
+  its link in the address for a reload if there is no previous message
+  window or link to preserve. Finding the message in a background list
+  does not finish the jump. A reload before the page takes the target can
+  still lose the jump. The message remains in its Group's chat and an open
+  request in **Waiting for you**.
 - The notification carries the Group's title, the sender and up to 140
   characters of the question's prompt or the message text, which a locked
   screen may show. Payloads are encrypted for the browser (RFC 8291) and signed

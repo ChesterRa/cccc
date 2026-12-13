@@ -121,6 +121,29 @@ interface UseChatTabOptions {
   scrollRef?: React.MutableRefObject<HTMLDivElement | null>;
 }
 
+// A waking tab can reload as it becomes visible. A row in its background
+// list is not a landing yet. Let the page keep its message link through that
+// transition, without delaying jumps on a page already in the foreground.
+function useMessageLandingReady(active: boolean) {
+  const [waiting, setWaiting] = useState(false);
+  useLayoutEffect(() => {
+    if (!active) return;
+    let frame = 0;
+    const changed = () => {
+      cancelAnimationFrame(frame);
+      if (document.hidden) setWaiting(true);
+      else frame = requestAnimationFrame(() => setWaiting(document.hidden));
+    };
+    setWaiting(document.hidden);
+    document.addEventListener("visibilitychange", changed);
+    return () => {
+      document.removeEventListener("visibilitychange", changed);
+      cancelAnimationFrame(frame);
+    };
+  }, [active]);
+  return !active || (!waiting && !document.hidden);
+}
+
 export function useChatTab({
   selectedGroupId,
   selectedGroupRunning,
@@ -836,13 +859,16 @@ export function useChatTab({
   const contextCenterInLive =
     !!chatWindow &&
     unfilteredLiveChatMessages.some((event) => event.id === chatWindow.centerEventId);
+  const opening = chatWindowPending ?? chatWindow;
+  const landingReady = useMessageLandingReady(opening?.mode === "go" && !opening.restore);
   // A message asked for from outside the conversation (a notification, link, panel or source
   // key) lands in the live list as soon as it is there, whether it was already loaded or arrives
   // while its context is read: in place when the view shows it, otherwise in All. Pinned,
   // Waiting for you and Attachments are server projections and always give way to All.
   useLayoutEffect(() => {
     const pending = chatWindowPending;
-    if (!selectedGroupId || !pending || pending.mode !== "go" || pending.restore) return;
+    if (!landingReady || !selectedGroupId || !pending || pending.mode !== "go" || pending.restore)
+      return;
     const state = useGroupStore.getState();
     const bucket = selectChatBucketState(state, selectedGroupId);
     if (
@@ -894,7 +920,15 @@ export function useChatTab({
       requestId: ++nextLiveJumpIdRef.current,
       filter: inPlace ? shown : "all",
     });
-  }, [chatWindowPending, closeChatWindow, events, pinnedTabOffered, selectedGroupId, webReadOnly]);
+  }, [
+    chatWindowPending,
+    closeChatWindow,
+    events,
+    landingReady,
+    pinnedTabOffered,
+    selectedGroupId,
+    webReadOnly,
+  ]);
 
   const handleContextReady = useCallback(() => {
     if (!chatWindow || !selectedGroupId || !contextCenterInLive) return;
@@ -960,6 +994,7 @@ export function useChatTab({
   ]);
   // A message still on its way owns the next landing; the window on screen stays as it is.
   const onContextReady =
+    landingReady &&
     inChatWindow &&
     !chatWindowPending &&
     hasLoadedTail &&
@@ -1133,6 +1168,7 @@ export function useChatTab({
     ],
   );
   const onReachedContextEnd =
+    landingReady &&
     inChatWindow &&
     chatWindow &&
     (chatWindow.hasMoreAfter

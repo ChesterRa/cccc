@@ -84,15 +84,15 @@ function splitFetchedActors(actors: Actor[]): { actors: Actor[]; internalRuntime
 }
 
 const loadGroupAbortControllers = new Map<string, AbortController>();
-const chatWindowReaders = new Map<string, AbortController>();
+const chatWindowReaders = new Map<string, () => void>();
 const CHAT_WINDOW_NOTICE_DELAY_MS = 400;
 const CHAT_WINDOW_TIMEOUT_MS = 10_000;
 
 function stopChatWindowRead(groupId: string): void {
-  const controller = chatWindowReaders.get(groupId);
-  if (!controller) return;
+  const stop = chatWindowReaders.get(groupId);
+  if (!stop) return;
   chatWindowReaders.delete(groupId);
-  controller.abort();
+  stop();
 }
 
 function abortStaleLoadGroupRequests(activeGroupId: string): void {
@@ -787,13 +787,18 @@ export function createGroupStoreAsyncActions(
             }) ?? state,
         );
       const controller = pending.local ? null : new AbortController();
-      if (controller) chatWindowReaders.set(gid, controller);
-      selectMessageUrlGroup(
-        gid,
-        go && controller && !get().chatByGroup[gid]?.chatWindow
-          ? { eventId: eid, signal: controller.signal }
-          : undefined,
-      );
+      // The tab can wake with the message already cached. The jump owns its
+      // link independently of the read, which can time out after live arrival.
+      const needsLink =
+        go &&
+        !get().chatByGroup[gid]?.chatWindow &&
+        (!pending.local || (typeof document !== "undefined" && document.hidden));
+      const releaseLink = selectMessageUrlGroup(gid, needsLink ? eid : undefined);
+      const stop = () => {
+        controller?.abort();
+        releaseLink?.();
+      };
+      if (controller || releaseLink) chatWindowReaders.set(gid, stop);
       updatePending(pending);
       if (!controller) return true;
 
@@ -886,7 +891,9 @@ export function createGroupStoreAsyncActions(
         window.clearTimeout(waitHint);
         const ui = useUIStore.getState();
         if (ui.notice === waitingNotice) ui.dismissNotice();
-        if (chatWindowReaders.get(gid) === controller) chatWindowReaders.delete(gid);
+        // A tail response may have found the target before the page can
+        // display it. The pending jump still owns cancellation until it lands.
+        if (chatWindowReaders.get(gid) === stop && !stillPending()) chatWindowReaders.delete(gid);
       }
     },
 

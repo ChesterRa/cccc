@@ -35,33 +35,28 @@ export function revealMessageConversation(groupId: string, external: boolean): v
     resources.setOpen(groupId, false);
 }
 
-/** Leave an existing link in the same Group intact. */
+/** Leave an existing link in the same Group intact. Only a new link needs cleanup. */
 export function selectMessageUrlGroup(
   groupId: string,
-  opening?: { eventId: string; signal: AbortSignal },
-): void {
+  openingEvent?: string,
+): (() => void) | undefined {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
   if (url.searchParams.get("group") === groupId) {
-    if (!opening || url.searchParams.has("event") || url.searchParams.has("tab")) return;
+    if (!openingEvent || url.searchParams.has("event") || url.searchParams.has("tab")) return;
   }
   // A reload during the read must still know which message to show. A failed
   // or cancelled read may only retire its own provisional address.
-  setMessageUrl(url, groupId, opening?.eventId);
-  if (opening) {
-    opening.signal.addEventListener(
-      "abort",
-      () => {
-        const current = new URL(window.location.href);
-        if (
-          current.searchParams.get("group") === groupId &&
-          current.searchParams.get("event") === opening.eventId
-        )
-          setMessageUrl(current, groupId);
-      },
-      { once: true },
-    );
-  }
+  setMessageUrl(url, groupId, openingEvent);
+  if (!openingEvent) return;
+  return () => {
+    const current = new URL(window.location.href);
+    if (
+      current.searchParams.get("group") === groupId &&
+      current.searchParams.get("event") === openingEvent
+    )
+      setMessageUrl(current, groupId);
+  };
 }
 
 export function showMessageWindowInUrl(groupId: string, eventId: string): void {

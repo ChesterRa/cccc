@@ -206,6 +206,69 @@ it("lands a loaded message in place without a window and stops waiting for it", 
   expect(new URLSearchParams(location.search).has("event")).toBe(false);
 });
 
+it.each(["cached", "incoming"])(
+  "keeps the %s target in the address until a foreground frame can present it",
+  async (source) => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const event = source === "cached" ? "2" : "4";
+    history.replaceState({}, "", `/?group=a&event=${event}&tab=chat`);
+    await awaitMessage(event, { local: source === "cached" });
+    if (source === "incoming")
+      await act(async () => useGroupStore.getState().appendEvent(message(event), "a"));
+    expect(chat.liveJumpActive).toBe(false);
+    expect(useGroupStore.getState().chatByGroup.a.chatWindowPending?.centerEventId).toBe(event);
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      hidden.mockReturnValue(false);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(new URLSearchParams(location.search).get("event")).toBe(event);
+      await act(async () => {
+        vi.advanceTimersToNextFrame();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(chat.chatInitialScrollAnchorId).toBe(event);
+    expect(useGroupStore.getState().chatByGroup.a.chatWindowPending).toBeNull();
+    expect(location.search).toBe("?group=a");
+  },
+);
+
+it("leaves a loaded message window in place while the page is hidden", async () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  await act(async () =>
+    useGroupStore.getState().setChatWindow({ ...groupWindow(), mode: "go" }, "a"),
+  );
+  expect(chat.onContextReady).toBeUndefined();
+  expect(chat.onReachedContextEnd).toBeUndefined();
+  expect(chat.inChatWindow).toBe(true);
+  hidden.mockReturnValue(false);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  expect(chat.onContextReady).toBeTypeOf("function");
+  await act(async () => chat.onContextReady?.());
+  expect(chat.chatInitialScrollAnchorId).toBe("2");
+  expect(location.search).toBe("?group=a");
+});
+
+it("does not land an old target after the reader leaves during wake-up", async () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  await awaitMessage("2");
+  hidden.mockReturnValue(false);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    useGroupStore.getState().setSelectedGroupId("b");
+    history.replaceState({}, "", "/?group=b&event=new");
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  expect(location.search).toBe("?group=b&event=new");
+  expect(chat.liveJumpActive).toBe(false);
+});
+
 it("opens a loaded message at the reading top, not at another place the chat saved", async () => {
   await act(async () =>
     useUIStore
