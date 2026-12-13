@@ -38,13 +38,17 @@ pub fn project_task_dependencies(tasks: &mut [Map<String, Value>]) {
     }
 }
 
-/// Unresolved dependencies or an explicit external/Actor wait need attention.
 /// An unprojected task has no evidence that its dependencies are complete.
-pub fn task_is_blocked(task: &Map<String, Value>) -> bool {
+pub fn task_has_open_dependencies(task: &Map<String, Value>) -> bool {
     task.get("open_blocked_by")
         .or_else(|| task.get("blocked_by"))
         .and_then(Value::as_array)
         .is_some_and(|ids| !ids.is_empty())
+}
+
+/// Unresolved dependencies or an explicit external/Actor wait need attention.
+pub fn task_is_blocked(task: &Map<String, Value>) -> bool {
+    task_has_open_dependencies(task)
         || matches!(
             task.get("waiting_on").and_then(Value::as_str),
             Some("actor" | "external")

@@ -567,21 +567,31 @@ fn task_slice(tasks: &[Value], actor_id: &str, current: Option<&str>) -> (Vec<Va
         }
     }
 
+    // A handoff waiting for an Actor may need this recipient's attention.
+    // It remains blocked on the board and still depends on any unfinished prerequisites.
+    let waiting = |task: &Map<String, Value>, direct: bool| match task
+        .get("waiting_on")
+        .and_then(Value::as_str)
+    {
+        Some("user") => true,
+        Some("actor") if direct => cccc_core::context::task_has_open_dependencies(task),
+        _ => cccc_core::context::task_is_blocked(task),
+    };
     // The recovery budget can leave just the first row of either list.
     // A personal pointer can order owned work, but cannot grant ownership.
     assigned.sort_by_cached_key(|task| {
-        let waiting = task.get("waiting_on").and_then(Value::as_str) == Some("user")
-            || cccc_core::context::task_is_blocked(task);
         let in_progress = checklist(task).any(|step| step_status(step) == "in_progress");
         (
-            waiting,
+            waiting(task, false),
             task.get("id").and_then(Value::as_str) != current,
             !in_progress,
         )
     });
     actor_attention.sort_by_key(|task| {
+        let direct = task.get("handoff_to").and_then(Value::as_str) == Some(actor_id);
         (
-            task.get("handoff_to").and_then(Value::as_str) != Some(actor_id),
+            !direct,
+            waiting(task, direct),
             task.get("assignee").and_then(Value::as_str) != Some(actor_id),
         )
     });
@@ -1713,6 +1723,41 @@ mod tests {
             assert_eq!(active[0]["id"], "T3");
             assert_eq!(active[0]["checklist"][0]["text"], "finished");
         }
+    }
+
+    #[test]
+    fn a_handoff_can_need_its_recipient_even_while_the_owner_waits() {
+        let tasks = [
+            json!({"id":"T1","status":"planned","handoff_to":"reader","waiting_on":"external"}),
+            json!({"id":"T2","status":"planned","handoff_to":"reader","waiting_on":"user"}),
+            json!({"id":"T3","status":"active","handoff_to":"reader","waiting_on":"actor","blocked_by":["T1"]}),
+            json!({"id":"T4","status":"active","handoff_to":"reader","waiting_on":"actor","open_blocked_by":["T2"]}),
+            json!({"id":"T5","status":"planned","assignee":"owner","handoff_to":"reader",
+                "waiting_on":"actor","blocked_by":["T0"],"open_blocked_by":[]}),
+            json!({"id":"T6","status":"active","handoff_to":"reader"}),
+        ];
+        let (_, attention) = task_slice(&tasks, "reader", None);
+        assert_eq!(attention.len(), 2);
+        assert_eq!(attention[0]["id"], "T5");
+        assert_eq!(attention[0]["assignee"], "owner");
+        assert_eq!(attention[0]["waiting_on"], "actor");
+        assert!(cccc_core::context::task_is_blocked(
+            tasks[4].as_object().expect("handed-off task")
+        ));
+        assert_eq!(attention[1]["id"], "T6");
+    }
+
+    #[test]
+    fn planned_assignments_without_waits_follow_direct_handoffs() {
+        let tasks = [
+            json!({"id":"T1","status":"planned","assignee":"reader","waiting_on":"actor","handoff_to":"other"}),
+            json!({"id":"T2","status":"planned","assignee":"reader","waiting_on":"user"}),
+            json!({"id":"T3","status":"planned","assignee":"reader"}),
+            json!({"id":"T4","status":"planned","handoff_to":"reader","waiting_on":"external"}),
+        ];
+        let (_, attention) = task_slice(&tasks, "reader", None);
+        assert_eq!(attention[0]["id"], "T4");
+        assert_eq!(attention[1]["id"], "T3");
     }
 
     #[test]

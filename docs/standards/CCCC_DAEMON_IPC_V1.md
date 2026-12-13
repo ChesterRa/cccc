@@ -8517,6 +8517,9 @@ Notes:
   assignments it favors work without a recorded wait or open dependency, then
   the member's current task and work in progress. Direct handoffs and other
   assignments to that member precede general waiting items in attention.
+  Within each class, waits and unresolved dependencies come last. A direct
+  handoff with `waiting_on=actor` can call for the recipient's attention now
+  if its dependencies are complete. It still counts as blocked on the board.
   Checklist previews show in-progress steps first, then other unfinished steps,
   retaining completed steps only for a fully checked list. These choices do not
   change ownership, order on the task board, or permission to proceed. Read a
