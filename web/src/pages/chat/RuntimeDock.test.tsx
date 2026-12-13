@@ -66,7 +66,12 @@ async function render(
     );
   });
 }
-const badge = () => host.querySelector<HTMLElement>('span[title*="unread mail"]');
+const badge = () => host.querySelector('[data-mark="mail"]');
+const queueBadge = () => host.querySelector('[data-mark="queue"]');
+function memberStatus() {
+  const id = host.querySelector(".lcd-member-cell button")?.getAttribute("aria-describedby");
+  return document.getElementById(id!)!.textContent;
+}
 const activity = () => host.querySelector('.lcd-member-ring[data-ring="moving"]');
 
 beforeEach(() => {
@@ -92,8 +97,7 @@ afterEach(async () => {
 it("shows the authoritative unread total even when no Mail is loaded", async () => {
   await render();
   expect(badge()?.textContent).toBe("2");
-  expect(badge()?.title).toBe("2 unread mail");
-  expect(host.querySelector(".sr-only")?.textContent).toContain("2 unread mail");
+  expect(memberStatus()).toContain("2 unread mail");
   await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
   expect(mocks.open).toHaveBeenCalledWith("alpha");
 });
@@ -111,7 +115,7 @@ it("uses refreshed unread counts instead of stale loaded read markers", async ()
   ];
   await render({ unread_count: 123 });
   expect(badge()?.textContent).toBe("99+");
-  expect(badge()?.title).toBe("123 unread mail");
+  expect(memberStatus()).toContain("123 unread mail");
   await render({ unread_count: 0 });
   expect(badge()).toBeNull();
 });
@@ -133,20 +137,19 @@ it("labels an observed PTY sign-in wait before and during the CCCC startup wait"
     },
   };
   await render(report);
-  const button = host.querySelector("button");
-  expect(button?.title).toContain("actors:terminalReported.auth");
-  expect(button?.title).not.toContain("actors:runtimeStartupInputPending");
+  expect(memberStatus()).toContain("actors:terminalReported.auth");
+  expect(memberStatus()).not.toContain("actors:runtimeStartupInputPending");
   await act(async () => {
     vi.advanceTimersByTime(8000);
   });
-  expect(button?.title).toContain("actors:runtimeStartupInputPending");
-  expect(button?.title).toContain("actors:terminalReported.auth");
+  expect(memberStatus()).toContain("actors:runtimeStartupInputPending");
+  expect(memberStatus()).toContain("actors:terminalReported.auth");
   await render({
     ...report,
     runtime_startup_input: undefined,
     effective_working_reason: "antigravity_hook",
   });
-  expect(host.querySelector("button")?.title).not.toContain("actors:terminalReported.auth");
+  expect(memberStatus()).not.toContain("actors:terminalReported.auth");
 });
 
 it("shows confirmation from refreshed Actors and keeps the existing terminal entry", async () => {
@@ -263,22 +266,20 @@ it("follows locally observed activity without inventing duration from a backend 
   mocks.workingState = "working";
   await render();
   expect(activity()).not.toBeNull();
-  expect(host.querySelector("button")?.title).toContain("Working");
+  expect(memberStatus()).toContain("Working");
 });
 
 it("preserves separate unread and queue totals without changing the button size", async () => {
   await render({ runtime: "web_model", unread_count: 123, web_model_queued_count: 120 });
   expect(badge()?.textContent).toBe("99+");
-  const queue = host.querySelector<HTMLElement>('span[title*="queued for next turn"]');
-  expect(queue?.textContent).toBe("99+");
-  expect(queue?.title).toBe("120 queued for next turn");
+  expect(queueBadge()?.textContent).toBe("99+");
   const buttonClass = host.querySelector("button")?.className;
-  expect(host.querySelector("button")?.title).toContain("123 unread mail");
-  expect(host.querySelector("button")?.title).toContain("120 queued for next turn");
+  expect(memberStatus()).toContain("123 unread mail");
+  expect(memberStatus()).toContain("120 queued for next turn");
   await render({ runtime: "web_model", unread_count: 0, web_model_queued_count: 0 });
   expect(host.querySelector("button")?.className).toBe(buttonClass);
   expect(badge()).toBeNull();
-  expect(host.querySelector('span[title*="queued for next turn"]')).toBeNull();
+  expect(queueBadge()).toBeNull();
 });
 
 it("refreshes counts and activity when switching Groups with the same Actor ID", async () => {
@@ -286,7 +287,7 @@ it("refreshes counts and activity when switching Groups with the same Actor ID",
   await render({ runtime: "web_model", unread_count: 0, effective_working_state: "idle" }, "g2");
   expect(badge()).toBeNull();
   expect(activity()).toBeNull();
-  expect(host.querySelector('span[title*="queued for next turn"]')).toBeNull();
+  expect(queueBadge()).toBeNull();
 });
 
 it.each(["headless", "pty"] as const)(
@@ -308,9 +309,9 @@ it.each(["headless", "pty"] as const)(
     await render({ runner, runner_effective: runner, effective_working_state: "error" }, "g1", [
       card,
     ]);
-    expect(host.querySelector("button")?.title).toContain("Error");
-    expect(host.querySelector(".sr-only")?.textContent).toContain("Error");
-    expect(host.querySelector("button")?.title).not.toContain("Stopped");
+    expect(memberStatus()).toContain("Error");
+    expect(host.querySelector(".lcd-member")?.getAttribute("data-tone")).toBe("attention");
+    expect(memberStatus()).not.toContain("Stopped");
     expect(getRuntimeRingTone({ actor, runner, liveWorkCard: card }, true, "error")).toBe(
       "attention",
     );
@@ -318,7 +319,7 @@ it.each(["headless", "pty"] as const)(
     await render({ runner, runner_effective: runner, effective_working_state: "working" }, "g1", [
       failedCard,
     ]);
-    expect(host.querySelector("button")?.title).toContain("Working");
+    expect(memberStatus()).toContain("Working");
     expect(activity()).not.toBeNull();
     expect(getRuntimeRingTone({ actor, runner, liveWorkCard: failedCard }, true, "working")).toBe(
       "active",
@@ -343,11 +344,11 @@ it.each(["headless", "pty"] as const)(
     };
     mocks.workingState = "unobservable";
     await render(unknown);
-    const title = host.querySelector("button")?.title || "";
-    expect(title).toContain("Unknown");
-    expect(title).toContain(diagnostic);
-    expect(title).not.toContain("Running");
-    expect(title).not.toContain("Stopped");
+    const status = memberStatus();
+    expect(status).toContain("Unknown");
+    expect(status).toContain(diagnostic);
+    expect(status).not.toContain("Running");
+    expect(status).not.toContain("Stopped");
     expect(
       getRuntimeRingTone(
         { actor: { ...actor, ...unknown }, runner, liveWorkCard: null },
@@ -394,13 +395,13 @@ it.each(["headless", "pty"] as const)(
       effective_working_state: "idle",
     };
     await render({ ...recovered, effective_working_state: "error" }, "g1", [card]);
-    expect(host.querySelector("button")?.title).toContain("Error");
+    expect(memberStatus()).toContain("Error");
 
     for (const phase of ["failed", "pending"] as const) {
       const previous = { ...card, phase };
       await render(recovered, "g1", [previous]);
-      expect.soft(host.querySelector("button")?.title).toContain("Running");
-      expect.soft(host.querySelector(".sr-only")?.textContent).toContain("Running");
+      expect.soft(memberStatus()).toContain("Running");
+      expect.soft(host.querySelector(".lcd-member")?.getAttribute("data-tone")).toBe("idle");
       expect(activity()).toBeNull();
       expect
         .soft(
@@ -442,8 +443,8 @@ it.each([
       pendingEventId: "",
     };
     await render(current, "g1", [card]);
-    expect.soft(host.querySelector("button")?.title).toContain(label);
-    expect.soft(host.querySelector(".sr-only")?.textContent).toContain(label);
+    expect.soft(memberStatus()).toContain(label);
+    expect.soft(host.querySelector(".lcd-member")?.getAttribute("data-tone")).toBe(tone);
     expect(activity()).toBeNull();
     expect
       .soft(
@@ -455,8 +456,8 @@ it.each([
 
 it("does not show a retired browser queue badge on a native Grok Actor", async () => {
   await render({ runtime: "grok_web_model", web_model_queued_count: 4, unread_count: 2 });
-  expect(host.querySelector('span[title*="queued for next turn"]')).toBeNull();
-  expect(host.querySelector("button")?.title).not.toContain("queued for next turn");
+  expect(queueBadge()).toBeNull();
+  expect(memberStatus()).not.toContain("queued for next turn");
   expect(badge()?.textContent).toBe("2");
 });
 

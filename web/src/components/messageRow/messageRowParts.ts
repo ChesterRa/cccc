@@ -46,6 +46,7 @@ export function useMessageRowNames(
       const sourceName = text(data.source_user_name);
       return getSenderDisplayName({
         senderId: id,
+        actors,
         senderActor: actorById.get(id) ?? null,
         senderTitle: isChetMessage(event, generation)
           ? isChetAnswer(event)
@@ -59,7 +60,7 @@ export function useMessageRowNames(
         displayNameMap,
       });
     },
-    [actorById, displayNameMap, generation, groupLabelById, nameOf, t],
+    [actorById, actors, displayNameMap, generation, groupLabelById, nameOf, t],
   );
   return { nameOf, senderOf };
 }

@@ -103,7 +103,8 @@ export function TranscriptTab({
                   setTerminalVisibility(value);
               }}
               ariaLabel={t("transcript.visibilityLabel")}
-              className={inputClass()}
+              // The chosen option's explanation is the policy itself: wrap it rather than cut it.
+              className={`${inputClass()} [&>span]:whitespace-normal`}
               wrapOptionLabels
             />
           </div>

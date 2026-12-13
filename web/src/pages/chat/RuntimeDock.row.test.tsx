@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { URL as NodeURL } from "node:url";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -22,7 +24,7 @@ vi.mock("../../stores", async () => ({
   selectChatBucketState: () => ({ events: [] }),
 }));
 vi.mock("../../components/ActorAvatar", () => ({ ActorAvatar: () => <span>avatar</span> }));
-vi.mock("./RuntimeDockTicker", () => ({ RuntimeDockTicker: () => null }));
+vi.mock("./RuntimeDockTicker", () => ({ RuntimeDockTicker: () => <span data-ticker /> }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
@@ -74,7 +76,6 @@ async function render(
   await act(async () => {
     root.render(
       <RuntimeDock
-        placement="row"
         groupId={groupId}
         runtimeActors={actors}
         liveWorkCards={liveWorkCards}
@@ -405,40 +406,68 @@ it("lists the hidden members in +N and opens the chosen one", async () => {
   expect(document.body.querySelector(".lcd-members-popover")).toBeNull();
 });
 
-it("keeps Add outside the scrolling member strip on phones, and preserves the desktop placement", async () => {
-  const renderDock = async (isSmallScreen: boolean, readOnly = false) => {
-    await act(async () => {
-      root.render(
-        <RuntimeDock
-          groupId="g1"
-          runtimeActors={[actor("alpha"), actor("beta"), actor("gamma")]}
-          liveWorkCards={[]}
-          isDark={false}
-          isSmallScreen={isSmallScreen}
-          readOnly={readOnly}
-          actorStatusProvisional={false}
-          onAddAgent={mocks.add}
-          onOpenRuntimeActor={mocks.open}
-        />,
-      );
-    });
-  };
-  await renderDock(true);
-  let strip = host.querySelector<HTMLElement>("[data-runtime-dock-strip]")!;
-  let add = host.querySelector<HTMLButtonElement>("[data-lcd-dock-add]")!;
-  expect(strip.contains(add)).toBe(false);
-  expect(strip.querySelectorAll("[data-lcd-dock-button]")).toHaveLength(3);
-  await act(async () => add.click());
-  expect(mocks.add).toHaveBeenCalledOnce();
-
-  await renderDock(false);
-  strip = host.querySelector<HTMLElement>("[data-runtime-dock-strip]")!;
-  add = host.querySelector<HTMLButtonElement>("[data-lcd-dock-add]")!;
-  expect(strip.contains(add)).toBe(true);
-
-  await renderDock(true, true);
-  expect(host.querySelector("[data-lcd-dock-add]")).toBeNull();
+it("distinguishes a folded member even if the other member with the same name fits", async () => {
+  await render([actor("a", { title: "Reader" }), actor("b", { title: "Reader" })]);
+  await relayout(1);
+  await act(async () => more()!.click());
+  const listed = document.querySelector<HTMLButtonElement>(".lcd-members-popover button")!;
+  expect(listed.querySelector(".lcd-member-name")?.textContent).toBe("Reader · b");
+  expect(listed.getAttribute("aria-label")).toContain("Reader · b");
+  await act(async () => listed.click());
+  expect(mocks.open).toHaveBeenCalledExactlyOnceWith("b");
 });
+
+it("keeps the list within the space beside its trigger and lets long names wrap", async () => {
+  const titles = ["release_check_mobile_01", "release_check_mobile_02"];
+  await render([actor("first"), ...titles.map((title) => actor(title))]);
+  await relayout(1);
+  await act(async () => more()!.click());
+  const list = document.querySelector<HTMLElement>(".lcd-members-popover")!;
+  expect(list.style.overflowY).toBe("auto");
+  const labels = [...list.querySelectorAll(".lcd-member-name")];
+  expect(labels.map((label) => label.textContent)).toEqual(titles);
+
+  // The LCD rule overrides the popover utility. happy-dom cannot lay out a short viewport.
+  const css = readFileSync(new NodeURL("../../styles/lcd.css", import.meta.url), "utf8");
+  const cap = css.match(/\.lcd-members-popover\s*\{[^}]*max-height:([^;}]+)/)?.[1];
+  expect(cap).toContain("var(--radix-popover-content-available-height)");
+  expect(css).toMatch(/\.lcd-member-name\s*\{[^}]*overflow-wrap:\s*anywhere/);
+});
+
+it.each([true, false])(
+  "keeps Add beside the folded row and hides it in read-only mode (phone %s)",
+  async (isSmallScreen) => {
+    const renderDock = async (readOnly: boolean) => {
+      await act(async () => {
+        root.render(
+          <RuntimeDock
+            groupId="g1"
+            runtimeActors={[actor("alpha"), actor("beta"), actor("gamma")]}
+            liveWorkCards={[]}
+            isDark={false}
+            isSmallScreen={isSmallScreen}
+            readOnly={readOnly}
+            actorStatusProvisional={false}
+            onAddAgent={mocks.add}
+            onOpenRuntimeActor={mocks.open}
+          />,
+        );
+      });
+    };
+    mocks.visible = 1;
+    await renderDock(false);
+    expect(Boolean(host.querySelector("[data-ticker]"))).toBe(isSmallScreen);
+    expect(more()?.textContent).toBe("+2");
+    const add = host.querySelector<HTMLButtonElement>(".lcd-member-add")!;
+    expect(more()?.nextElementSibling).toBe(add);
+    await act(async () => add.click());
+    expect(mocks.add).toHaveBeenCalledOnce();
+
+    await renderDock(true);
+    expect(host.querySelector(".lcd-member-add")).toBeNull();
+    expect(more()?.textContent).toBe("+2");
+  },
+);
 
 it("summarizes only hidden attention and updates when its actor changes state", async () => {
   const alpha = actor("alpha", { effective_working_state: "stuck" });

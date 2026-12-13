@@ -10,6 +10,30 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const message = (id: string, by = "peer", data: Record<string, unknown> = {}) =>
   ({ id, kind: "chat.message", by, data: { text: id, ...data } }) as unknown as LedgerEvent;
 
+it("only gives sender actions to an exact current ID, even when names are reused", async () => {
+  const lookalike = { id: "other", title: "Sam" };
+  const upper = { id: "Sam", title: "Editor" };
+  const lower = { id: "sam", title: "Reviewer" };
+  const messages = [message("m1", "sam", { sender_title: "Reviewer" })];
+  const root = createRoot(document.createElement("div"));
+  let members = new Map<string, Actor>();
+  function Probe({ actors }: { actors: Actor[] }) {
+    members = useVirtualMessageMetadata(messages, actors, []).actorById;
+    return null;
+  }
+  try {
+    await act(async () => root.render(<Probe actors={[lookalike, upper, lower]} />));
+    expect(members.get("Sam")).toBe(upper);
+    expect(members.get("sam")).toBe(lower);
+    await act(async () => root.render(<Probe actors={[upper, lookalike]} />));
+    expect(members.has("sam")).toBe(false);
+    expect(members.get("Sam")).toBe(upper);
+    expect(members.get("other")).toBe(lookalike);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 // Every message row receives the name map. A new message without a Group Bridge alias keeps it,
 // so the map alone no longer re-renders the rows; any change of a name shows in the same render.
 it("keeps the display-name map for new messages and updates it when a name changes", async () => {

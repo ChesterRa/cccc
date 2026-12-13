@@ -58,14 +58,14 @@ describe("messageBubble model", () => {
   });
 
   it("prefers actor title when computing sender display name", () => {
+    const actor = { id: "architect", title: "架构设计专家" };
     expect(
-      getSenderDisplayName(
-        typedFixture<Parameters<typeof getSenderDisplayName>[0]>({
-          senderId: "architect",
-          senderActor: { id: "architect", title: "架构设计专家" },
-          displayNameMap: new Map([["architect", "Architect"]]),
-        }),
-      ),
+      getSenderDisplayName({
+        senderId: "architect",
+        senderActor: actor,
+        actors: [actor],
+        displayNameMap: new Map([["architect", "Architect"]]),
+      }),
     ).toBe("架构设计专家");
   });
 
@@ -74,6 +74,7 @@ describe("messageBubble model", () => {
       getSenderDisplayName({
         senderId: "group_bridge:12D3KooWAXEk8Zw3BMLku6AGNrctVsC9beZsAAEttE798N5HYf1a",
         senderActor: null,
+        actors: [],
         senderTitle: "",
         remoteSourceName: "CCCC Cross Test",
         displayNameMap: new Map(),

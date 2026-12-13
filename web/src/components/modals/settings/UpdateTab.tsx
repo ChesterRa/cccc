@@ -502,6 +502,8 @@ function UpdateAction({
       </div>
     );
   }
+  // The confirmation names the choices by the labels on their buttons.
+  const keepLabel = t(keepsTerminals ? "update.keepAgentsAndTerminals" : "update.keepAgents");
   switch (phase.kind) {
     case "confirming":
       return (
@@ -519,7 +521,7 @@ function UpdateAction({
                     className={primaryButtonClass()}
                     onClick={() => onUpdate(phase.target, "keep")}
                   >
-                    {t(keepsTerminals ? "update.keepAgentsAndTerminals" : "update.keepAgents")}
+                    {keepLabel}
                   </button>
                   <button
                     type="button"
@@ -541,9 +543,13 @@ function UpdateAction({
             </>
           }
         >
-          {t(releaseKeep ? "update.confirmKeep" : "update.confirmText", {
-            version: phase.target.version,
-          })}{" "}
+          {releaseKeep
+            ? t("update.confirmKeep", {
+                version: phase.target.version,
+                keep: keepLabel,
+                restart: t("update.restartAgents"),
+              })
+            : t("update.confirmText", { version: phase.target.version })}{" "}
           {terminalsNote(t, releaseKeep && keepsTerminals)}
         </SettingsNotice>
       );

@@ -1855,15 +1855,18 @@
 :root[data-ui-style="lcd"] .lcd-member[data-listed] {
   justify-content: flex-start;
   width: 100%;
-  height: 2.5rem;
-  padding: 0 0.75ch;
+  height: auto;
+  padding: 0.25rem 0.75ch;
+  border: 0;
 }
 
+/* Names can differ only at the end. Touch users cannot hover to recover a hidden suffix. */
 :root[data-ui-style="lcd"] .lcd-member-name {
   min-width: 0;
-  max-width: 16ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  line-height: 1.25;
   font-weight: 600;
 }
 
@@ -2007,8 +2010,8 @@
 :root[data-ui-style="lcd"] .lcd-members-popover {
   width: auto;
   min-width: 12rem;
-  max-width: min(24rem, calc(100vw - 2rem));
-  max-height: min(60vh, 24rem);
+  max-width: min(24rem, calc(100vw - 16px));
+  max-height: min(60vh, 24rem, var(--radix-popover-content-available-height));
   overflow-y: auto;
   border: 1px solid var(--lcd-edge);
   border-radius: 0;
@@ -2493,45 +2496,10 @@
   color: var(--lcd-ink);
 }
 
-/* Phones keep the classic dock's place and order; the avatar tile replaces the ring. */
-/* Tailwind's scale utilities set the separate `scale` property, which `transform: none`
-   does not clear; the LCD keys keep their size when opened, hovered or pressed. */
-:root[data-ui-style="lcd"] [data-lcd-scope] :is([data-lcd-dock-button], [data-lcd-dock-add]) {
-  border-radius: 0;
-  --tw-shadow: 0 0 #0000;
-  transform: none;
-  scale: none;
-  transition: none;
-}
-
-/* Tile states, shared by header tiles and the phone dock: a thin plate edge when idle,
-   dimmed when stopped, as in the classic dock. Busy and attention lines sit outside the
-   tile, with the motion rules (lcdMotion.css). */
-:root[data-ui-style="lcd"] :is(.lcd-member, [data-lcd-dock-button])[data-tone="stopped"] .lcd-tile {
+/* Stopped members and a closed Group terminal retain their keys in the row. */
+:root[data-ui-style="lcd"] .lcd-member[data-tone="stopped"] .lcd-tile {
   filter: grayscale(1);
   opacity: 0.45;
-}
-
-/* An open member inspector uses the pressed tool state. The tile still shows runtime status. */
-:root[data-ui-style="lcd"] [data-lcd-scope] :is(.lcd-member, [data-lcd-dock-button])[data-active] {
-  background: var(--lcd-sel-bg);
-  color: var(--lcd-sel-fg);
-}
-
-/* An empty slot, the size of a tile, as in the header strip. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-lcd-dock-add] > span {
-  border-color: var(--lcd-rule-strong);
-  border-style: dashed;
-  border-radius: 0;
-  background: transparent;
-  color: var(--lcd-ink);
-}
-
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-dock-badge] {
-  border: 1px solid var(--lcd-ink);
-  border-radius: 0;
-  background: var(--lcd-bg);
-  color: var(--lcd-ink);
 }
 
 /* Pixel type in one place only: the brand, at a whole multiple of its grid at 100% text size.

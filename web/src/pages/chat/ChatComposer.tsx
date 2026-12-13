@@ -46,6 +46,8 @@ import {
 } from "./mentionMenuPosition";
 import { ChatMentionMenu } from "./ChatMentionMenu";
 import { useComposerMentionInput } from "./useComposerMentionInput";
+import { useActorDisplayNameMap } from "../../hooks/useActorDisplayName";
+import { memberLabel } from "../../utils/memberDisplayNames";
 import { useGroupTaskIndex } from "../../hooks/chat/useGroupTaskIndex";
 import {
   extractMessageTaskCandidateIds,
@@ -503,13 +505,14 @@ export function ChatComposer({
     void refreshSettings(selectedGroupId);
   }, [groupSettings, refreshSettings, selectedGroupId]);
 
-  // Get display name for reply target
+  const memberNames = useActorDisplayNameMap(actors);
+  // A remote reply can carry a display name rather than a local member ID.
   const replyByDisplayName = useMemo(() => {
     if (!replyTarget?.by) return "";
-    if (replyTarget.by === "user") return "user";
-    const actor = actors.find((a) => a.id === replyTarget.by);
-    return actor?.title || replyTarget.by;
-  }, [replyTarget, actors]);
+    if (replyTarget.connectInstanceId || replyTarget.remoteDstGroupId || replyTarget.toChet)
+      return replyTarget.by;
+    return memberNames.get(replyTarget.by) || replyTarget.by;
+  }, [replyTarget, memberNames]);
   const quotedPresentationRefLabel = useMemo(
     () => (quotedPresentationRef ? getPresentationRefChipLabel(quotedPresentationRef) : ""),
     [quotedPresentationRef],
@@ -996,10 +999,16 @@ export function ChatComposer({
   }, [actors, destGroupId, selectedGroupId, toTokens]);
   const recipientTitles = [
     ...visibleUnavailableRecipients.map((name) => t("unavailableRecipient", { name })),
-    ...toTokens.map((token) => actors.find((actor) => actor.id === token)?.title || token),
+    ...toTokens.map((token) => memberNames.get(token) || token),
   ];
+  // The narrow summary can ellipsize the distinguishing suffix. Lead with the ID there.
+  const first = visibleUnavailableRecipients.length
+    ? undefined
+    : actors.find((actor) => actor.id === toTokens[0]);
+  const firstLabel =
+    first && memberLabel(first) !== recipientTitles[0] ? first.id : recipientTitles[0];
   const compactRecipients = recipientTitles.length
-    ? `${recipientTitles[0]}${recipientTitles.length > 1 ? ` +${recipientTitles.length - 1}` : ""}`
+    ? `${firstLabel}${recipientTitles.length > 1 ? ` +${recipientTitles.length - 1}` : ""}`
     : "";
   useComposerTextareaAutoResize({
     composerRef,
@@ -1218,7 +1227,9 @@ export function ChatComposer({
               >
                 <span>
                   {t("retiredRecipients", {
-                    names: retiredRecipients.map((actor) => actor.title || actor.id).join(", "),
+                    names: retiredRecipients
+                      .map((actor) => memberNames.get(actor.id) || actor.id)
+                      .join(", "),
                   })}
                 </span>
                 <button

@@ -55,6 +55,30 @@ it("lists each sender once with the foreman role on the person's row", () => {
   expect(checked()).toEqual([]);
 });
 
+it("keeps lookalikes distinct, including a departed sender, and filters by ID", () => {
+  const roster = [
+    { id: "first", title: "Review" },
+    { id: "second", title: "review" },
+    { id: "third", title: "gone" },
+    { id: "fourth", title: "senderUser" },
+  ];
+  act(() => root.render(<Harness roster={roster} initial={["gone"]} />));
+  act(() => trigger().click());
+  expect(choices().map((input) => input.closest("label")?.textContent)).toEqual([
+    "senderUser",
+    "Review · first",
+    "review · second",
+    "gone · third",
+    "senderUser · fourth",
+    "ID gone",
+  ]);
+  choose("second");
+  choose("gone");
+  expect(checked()).toEqual(["second"]);
+  expect(trigger().textContent).toBe("second");
+  expect(trigger().getAttribute("aria-label")).toContain("review · second");
+});
+
 it("keeps the popup open while toggling several senders and shows the count", () => {
   act(() => root.render(<Harness />));
   act(() => trigger().click());

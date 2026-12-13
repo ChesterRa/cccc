@@ -168,10 +168,12 @@ export function ComposerSendControl({
           {/* Which key sends, as a setting rather than a fourth way to send; this browser
               remembers the choice. The hint says how to start a new line with it. */}
           <div className="mt-1.5 border-t border-[var(--glass-border-subtle)] px-3 pt-2.5 pb-1.5">
-            <div className="flex items-center justify-between gap-3">
+            {/* Keys take their own widths; if the label and keys still do not fit, the keys
+                move to the next line rather than covering the label. */}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
               <span
                 id={sendKeyLabelId}
-                className="min-w-0 whitespace-nowrap text-xs text-[var(--color-text-secondary)]"
+                className="shrink-0 whitespace-nowrap text-xs text-[var(--color-text-secondary)]"
               >
                 {t("sendKeyOptions")}
               </span>
@@ -179,7 +181,7 @@ export function ComposerSendControl({
                 role="group"
                 aria-labelledby={sendKeyLabelId}
                 data-composer-send-key
-                className="grid shrink-0 grid-cols-2 rounded-[10px] bg-[var(--glass-tab-bg)] p-[3px]"
+                className="grid shrink-0 grid-flow-col auto-cols-max rounded-[10px] bg-[var(--glass-tab-bg)] p-[3px]"
               >
                 {(
                   [

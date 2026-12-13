@@ -1,4 +1,5 @@
 import type { Actor, LedgerEvent } from "../../types";
+import { CHAT_RESERVED_NAMES, labelWithId, memberLabel } from "../../utils/memberDisplayNames";
 import { getRecipientDisplayName } from "../../hooks/useActorDisplayName";
 
 const NO_NAMES: Map<string, string> = new Map();
@@ -45,6 +46,7 @@ export function buildToLabel({
 export function getSenderDisplayName({
   senderId,
   senderActor,
+  actors,
   senderTitle,
   remoteSourceName,
   groupLabelById = {},
@@ -52,6 +54,7 @@ export function getSenderDisplayName({
 }: {
   senderId: string;
   senderActor: Actor | null;
+  actors: readonly Actor[];
   senderTitle?: string;
   remoteSourceName?: string;
   groupLabelById?: Record<string, string>;
@@ -68,12 +71,24 @@ export function getSenderDisplayName({
       String(senderTitle || "").trim() || String(senderActor?.title || "").trim() || senderActorId;
     return `${senderGroupLabel}::${senderActorLabel}`;
   }
-  return (
-    String(senderTitle || "").trim() ||
-    String(senderActor?.title || "").trim() ||
-    displayNameMap.get(senderId) ||
-    senderId
-  );
+  const snapshot = String(senderTitle || "").trim();
+  const current = displayNameMap.get(senderId);
+  // A local sender can have been renamed or removed. Keep the recorded name and
+  // distinguish it from a different member who uses that name today.
+  if (!senderId.includes(":") && !senderId.startsWith("@") && senderId !== "system") {
+    const label = memberLabel({ id: senderId, title: snapshot || senderActor?.title });
+    if (senderActor && memberLabel(senderActor) === label) {
+      // An alias must not replace the member's title. Use the map only to qualify it.
+      return current === labelWithId(label, senderId) ? current : label;
+    }
+    const key = label.toLowerCase();
+    if (
+      CHAT_RESERVED_NAMES.some((name) => name.toLowerCase() === key) ||
+      actors.some((actor) => actor.id !== senderId && memberLabel(actor).toLowerCase() === key)
+    )
+      return labelWithId(label, senderId);
+  }
+  return snapshot || String(senderActor?.title || "").trim() || current || senderId;
 }
 
 export function buildVisibleReadStatusEntries(

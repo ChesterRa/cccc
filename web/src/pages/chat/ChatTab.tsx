@@ -2001,7 +2001,6 @@ export function ChatTab({
                             data-runtime-dock-keyboard-hidden={hideDockForKeyboard || undefined}
                           >
                             <RuntimeDock
-                              placement="row"
                               motionVisible={!hideMemberDock}
                               groupId={selectedGroupId}
                               runtimeActors={runtimeActors}
@@ -2066,7 +2065,6 @@ export function ChatTab({
                   <div className="chat-reading-width flex min-w-0 items-end">
                     <div className="min-w-0 flex-1 py-1">
                       <RuntimeDock
-                        placement="row"
                         motionVisible={!hideDockForKeyboard}
                         groupId={selectedGroupId}
                         runtimeActors={runtimeActors}

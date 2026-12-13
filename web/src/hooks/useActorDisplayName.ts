@@ -1,22 +1,21 @@
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import type { Actor } from "../types";
 import { CHET_NAME, CHET_PRINCIPAL } from "../utils/chetIdentity";
+import { CHAT_RESERVED_NAMES, memberDisplayNames } from "../utils/memberDisplayNames";
 
-/**
- * Creates a lookup map from actor ID to display name (title or id).
- * Memoized to avoid recreating on every render.
- */
-export function useActorDisplayNameMap(actors: Actor[]): Map<string, string> {
-  return useMemo(() => {
-    const map = new Map<string, string>();
-    for (const actor of actors) {
-      const id = String(actor.id || "");
-      if (id) {
-        map.set(id, actor.title || id);
-      }
-    }
-    return map;
-  }, [actors]);
+/** Keep labels stable across message updates, and distinct from selectors and the reader. */
+export function useActorDisplayNameMap(
+  actors: readonly Pick<Actor, "id" | "title">[],
+): Map<string, string> {
+  const { t } = useTranslation("chat");
+  const user = t("senderUser");
+  const you = t("messageAuthorYou");
+  const system = t("searchSenderSystem");
+  return useMemo(
+    () => memberDisplayNames(actors, [...CHAT_RESERVED_NAMES, user, you, system]),
+    [actors, user, you, system],
+  );
 }
 
 /**

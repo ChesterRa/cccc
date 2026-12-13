@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { CHAT_RESERVED_NAMES, memberDisplayNames } from "../../utils/memberDisplayNames";
 import { buildToLabel, computeObligationSummary, getSenderDisplayName } from "./model";
 
 function labelFor(recipients: string[] | undefined): string {
@@ -48,9 +49,63 @@ describe("buildToLabel", () => {
 });
 
 describe("getSenderDisplayName", () => {
+  it("names local members without confusing them with a service or a broadcast", () => {
+    const actors = [
+      { id: "one", title: "Review" },
+      { id: "two", title: "Review" },
+      { id: "wide", title: "@all" },
+      { id: "helper", title: "Chet" },
+      { id: "renamed", title: "New name" },
+      { id: "newcomer", title: "Former" },
+    ];
+    const displayNameMap = memberDisplayNames(actors, CHAT_RESERVED_NAMES);
+    const sender = (senderId: string, senderTitle?: string) =>
+      getSenderDisplayName({
+        senderId,
+        senderTitle,
+        senderActor: actors.find((a) => a.id === senderId) ?? null,
+        actors,
+        displayNameMap,
+      });
+    expect(sender("one", "Review")).toBe("Review · one");
+    expect(sender("two")).toBe("Review · two");
+    expect(sender("renamed", "Review")).toBe("Review · renamed");
+    expect(sender("renamed", "Before")).toBe("Before");
+    expect(sender("gone", "Review")).toBe("Review · gone");
+    expect(sender("former")).toBe("ID former");
+    expect(sender("removed", "@all")).toBe("@all · removed");
+    expect(sender("wide", "@all")).toBe("@all · wide");
+    expect(sender("helper", "Chet")).toBe("Chet · helper");
+    expect(sender("svc:chet", "Chet")).toBe("Chet");
+    expect(sender("svc:chet")).toBe("svc:chet");
+    expect(sender("connect:peer", "Review")).toBe("Review");
+    expect(sender("group_bridge:peer", "Review")).toBe("Review");
+  });
+
+  it("keeps a stored destination name independent of this Group's roster", () => {
+    const route = {
+      dstGroupId: "other",
+      dstTo: ["one"],
+      recipients: ["one"],
+      displayNameMap: new Map([["one", "@all · one"]]),
+      groupLabelById: {},
+      userLabel: "You",
+    };
+    expect(buildToLabel({ ...route, hasDestination: false })).toBe("@all · one");
+    expect(buildToLabel({ ...route, hasDestination: true })).toBe("one");
+    expect(
+      buildToLabel({
+        ...route,
+        hasDestination: true,
+        destinationNames: new Map([["one", "Remote"]]),
+      }),
+    ).toBe("Remote");
+  });
+
   it("replaces a cross-group sender group id with its display name", () => {
     expect(
       getSenderDisplayName({
+        actors: [],
         senderId: "g_source::master",
         senderActor: null,
         groupLabelById: { g_source: "wechat-agent" },
@@ -62,6 +117,7 @@ describe("getSenderDisplayName", () => {
   it("uses the sender snapshot title for the actor part", () => {
     expect(
       getSenderDisplayName({
+        actors: [],
         senderId: "g_source::master",
         senderActor: null,
         senderTitle: "主控",
@@ -74,6 +130,7 @@ describe("getSenderDisplayName", () => {
   it("keeps the canonical sender id when the group name is unavailable", () => {
     expect(
       getSenderDisplayName({
+        actors: [],
         senderId: "g_source::master",
         senderActor: null,
         groupLabelById: {},

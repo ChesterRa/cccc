@@ -151,6 +151,46 @@ it("keeps the full layout with its Send key while a send is in flight", async ()
   }
 });
 
+it("keeps the member ID in a compact summary and distinguishes a chip from @all", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  useComposerStore.setState({ composerText: "" });
+  const originalRefreshSettings = useGroupStore.getState().refreshSettings;
+  useGroupStore.setState({ refreshSettings: async () => {} });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    const actors = [
+      { id: "west", title: "Review" },
+      { id: "east", title: "Review" },
+      { id: "only", title: "@all" },
+    ];
+    await act(async () => root.render(<Harness actors={actors} initialTokens={["east"]} />));
+    const summary = host.querySelector<HTMLButtonElement>(".compact-composer-recipients")!;
+    expect(summary.textContent).toBe("east");
+    expect(summary.title).toBe("Review · east");
+    await act(async () => summary.click());
+    const chips = [
+      ...host.querySelectorAll<HTMLButtonElement>("[data-composer-recipient-row] [aria-pressed]"),
+    ];
+    expect(chips.map((b) => b.textContent)).toEqual(
+      expect.arrayContaining(["@all", "@all · only", "Review · east", "Review · west"]),
+    );
+    expect(chips.find((b) => b.textContent === "Review · east")?.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    await act(async () => chips.find((b) => b.textContent === "@all · only")!.click());
+    expect(chips.find((b) => b.textContent === "@all")?.getAttribute("aria-pressed")).toBe("false");
+    expect(chips.find((b) => b.textContent === "@all · only")?.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    useGroupStore.setState({ refreshSettings: originalRefreshSettings });
+    host.remove();
+  }
+});
+
 it("keeps an unavailable recipient visible when the mobile composer is compact", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   useComposerStore.setState({ composerText: "" });

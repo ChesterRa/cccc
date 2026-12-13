@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { CloseIcon } from "../../components/Icons";
 import { ScrollFade } from "../../components/ScrollFade";
+import { useActorDisplayNameMap } from "../../hooks/useActorDisplayName";
 import type { Actor } from "../../types";
 import { classNames } from "../../utils/classNames";
 import { CHET_SELECTOR } from "../../utils/chetIdentity";
@@ -37,6 +38,7 @@ export function ComposerRecipientsRow({
   onClearRecipients,
 }: ComposerRecipientsRowProps) {
   const { t } = useTranslation("chat");
+  const names = useActorDisplayNameMap(actors);
   const popover = useRecipientPopover({ isSmallScreen });
   const lastSelected = useRef<HTMLButtonElement | null>(null);
   const fadeWidth = 20;
@@ -156,7 +158,7 @@ export function ComposerRecipientsRow({
                   disabled={actorChipDisabled}
                   aria-pressed={active}
                 >
-                  <span className="truncate">{actor.title || id}</span>
+                  <span className="truncate">{names.get(id) || id}</span>
                 </button>
               );
             })}

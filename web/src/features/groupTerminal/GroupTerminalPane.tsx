@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ClipboardIcon, CopyIcon, CloseIcon, StopIcon, TerminalIcon } from "../../components/Icons";
 import { ActorPaneSizeButton } from "../../components/agentTerminal/ActorQuickControls";
@@ -13,6 +21,7 @@ import { framedTouchKeyGap } from "../../components/ui/toolbarKey";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { getGroupTerminalWebSocketUrl } from "../../services/api/groupTerminal";
 import { copyTextToClipboard } from "../../utils/copy";
+import { memberDisplayNames } from "../../utils/memberDisplayNames";
 import { isTerminalReport } from "../../utils/terminalConnection";
 import { NativeSessionTerminal, type NativeTerminalControls } from "../voice/NativeSessionTerminal";
 import { controlCharacter, terminalKeySequence, type TerminalKey } from "./groupTerminalKeys";
@@ -21,7 +30,11 @@ import {
   GroupTerminalCollaborationControls,
   headerButton,
 } from "./GroupTerminalCollaboration";
-import { inviteeName, type GroupTerminalMember } from "./groupTerminalCollaborationModel";
+import {
+  inviteeName,
+  mayJoinGroupTerminal,
+  type GroupTerminalMember,
+} from "./groupTerminalCollaborationModel";
 import { terminalText } from "./groupTerminalText";
 import {
   EXITED_AT_START,
@@ -142,7 +155,18 @@ export function GroupTerminalPane({
   const ctrlHeldRef = useRef(false);
   const lockHeldRef = useRef(false);
   const { generation, running, pending, failure, prepared, collaboration } = entry;
-  const name = inviteeName(collaboration, members, t("groupTerminal.chet"));
+  const chet = t("groupTerminal.chet");
+  const invited = collaboration?.invited;
+  const invitedId = invited?.kind === "member" ? invited.actor_id : null;
+  const memberNames = useMemo(() => {
+    const candidates = members.filter(mayJoinGroupTerminal);
+    // A hidden invitee still owns the invitation. Include its ID only for naming.
+    if (invitedId && !candidates.some((member) => member.id === invitedId)) {
+      candidates.push({ id: invitedId });
+    }
+    return memberDisplayNames(candidates, [chet]);
+  }, [members, invitedId, chet]);
+  const name = inviteeName(collaboration, memberNames, chet);
   const lockHeld = Boolean(name && collaboration?.lock?.held);
   // Without a status, the closed view cannot say the terminal is closed. Opening stays
   // possible after any failure, as it returns the running terminal when there is one.
@@ -382,6 +406,7 @@ export function GroupTerminalPane({
             collaboration={collaboration}
             name={name}
             members={members}
+            memberNames={memberNames}
             labelled={!compact}
           />
         ) : null}

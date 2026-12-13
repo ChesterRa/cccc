@@ -122,13 +122,13 @@ export function canJoinGroupTerminal(member: GroupTerminalMember): boolean {
 /** The invited agent's name as the user knows it, or null when no one is invited. */
 export function inviteeName(
   collaboration: GroupTerminalCollaboration | null,
-  members: GroupTerminalMember[],
+  memberNames: ReadonlyMap<string, string>,
   chet: string,
 ): string | null {
   const invited = collaboration?.invited;
   if (!invited) return null;
   if (invited.kind === "chet") return chet;
-  return members.find((member) => member.id === invited.actor_id)?.title || invited.actor_id;
+  return memberNames.get(invited.actor_id) || invited.actor_id;
 }
 
 /** Tells two inputs apart: the newest one, or none. */

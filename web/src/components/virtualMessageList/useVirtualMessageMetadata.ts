@@ -25,17 +25,9 @@ export function useVirtualMessageMetadata(
     return values;
   }, [agentStates]);
 
-  const actorById = useMemo(() => {
-    const values = new Map<string, Actor>();
-    for (const actor of actors || []) {
-      const id = String(actor.id || "").trim();
-      const title = String(actor.title || "").trim();
-      for (const key of [id, title, id.toLowerCase(), title.toLowerCase()]) {
-        if (key && !values.has(key)) values.set(key, actor);
-      }
-    }
-    return values;
-  }, [actors]);
+  // event.by is a principal ID. A title matching a departed sender must
+  // never make that sender eligible for a quick reply or terminal action.
+  const actorById = useMemo(() => new Map(actors.map((actor) => [actor.id, actor])), [actors]);
 
   const actorDisplayNames = useActorDisplayNameMap(actors);
   const displayNameMap = useMemo(() => {

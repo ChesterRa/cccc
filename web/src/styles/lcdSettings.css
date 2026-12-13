@@ -28,8 +28,11 @@
    language: selection role 1), not a pair of reversed keys. The group's name under its
    label takes the label's colour. The keys keep no side padding: the sidebar is too
    narrow for the strip's usual 12px with the longer English and Japanese labels. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-scope-switch] {
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-nav] [data-settings-scope-switch] {
   gap: 1.25rem;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-settings-scope-switch] {
   padding: 0;
   border-width: 0;
   border-radius: 0;

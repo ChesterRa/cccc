@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountIcon, ChevronDownIcon } from "../../components/Icons";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import type { ChatSenderFilter as SenderFilter } from "../../stores/useUIStore";
+import { useActorDisplayNameMap } from "../../hooks/useActorDisplayName";
+import { memberLabel } from "../../utils/memberDisplayNames";
 import type { Actor } from "../../types";
 import { classNames } from "../../utils/classNames";
 
@@ -20,21 +22,26 @@ export function ChatSenderFilter({
   const trigger = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const filtered = value.length > 0;
+  // A selected, departed sender must still be identifiable and possible to uncheck.
+  const senders = useMemo(() => {
+    const sorted = [...actors].sort(
+      (a, b) => Number(b.role === "foreman") - Number(a.role === "foreman"),
+    );
+    for (const id of value) {
+      if (id !== "user" && !sorted.some((actor) => actor.id === id)) sorted.push({ id });
+    }
+    return sorted;
+  }, [actors, value]);
+  const names = useActorDisplayNameMap(senders);
   const options = [
     { id: "user", label: t("senderUser"), foreman: false },
-    ...[...actors]
-      .sort((a, b) => Number(b.role === "foreman") - Number(a.role === "foreman"))
-      .map((actor) => ({
-        id: actor.id,
-        label: actor.title || actor.id,
-        foreman: actor.role === "foreman",
-      })),
+    ...senders.map((actor) => ({
+      id: actor.id,
+      label: names.get(actor.id) || actor.id,
+      foreman: actor.role === "foreman",
+    })),
   ];
-  // Keep selected historical identities available to uncheck after an Actor is removed.
-  for (const id of value) {
-    if (!options.some((option) => option.id === id))
-      options.push({ id, label: id, foreman: false });
-  }
+  const selected = value.length === 1 ? senders.find((actor) => actor.id === value[0]) : undefined;
   const triggerLabel =
     value.length === 1
       ? options.find((option) => option.id === value[0])!.label
@@ -71,7 +78,7 @@ export function ChatSenderFilter({
               />
             )}
             <span className={filtered ? "truncate" : "hidden truncate md:inline"}>
-              {triggerLabel}
+              {selected && memberLabel(selected) !== triggerLabel ? selected.id : triggerLabel}
             </span>
             <ChevronDownIcon
               size={14}
@@ -175,7 +182,7 @@ export function ChatSenderFilter({
                   }
                   className="size-4 shrink-0 accent-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2"
                 />
-                <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{option.label}</span>
                 {option.foreman ? (
                   <span className="shrink-0 rounded bg-[var(--glass-tab-bg)] px-1.5 py-0.5 text-[11px] text-[var(--color-text-tertiary)]">
                     {t("senderForeman")}

@@ -145,7 +145,7 @@ export function SettingsNavigation({
                 disabled={!groupId}
                 className={`${mobileScopeButtonClass(scope === "group")} disabled:opacity-40`}
               >
-                <span className="min-w-0 truncate">{t("navigation.thisGroup")}</span>
+                <span className="min-w-0">{t("navigation.thisGroup")}</span>
               </button>
 
               <button

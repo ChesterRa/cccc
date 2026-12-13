@@ -4,7 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { NativeTerminalControls } from "../voice/NativeSessionTerminal";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { name?: string }) =>
+      key === "groupTerminal.chet" ? "Chet" : values?.name ? `${key} ${values.name}` : key,
+  }),
+}));
 const api = vi.hoisted(() => {
   type Status = {
     group_id: string;
@@ -81,7 +86,10 @@ vi.mock("../voice/NativeSessionTerminal", () => ({
 }));
 
 import { GroupTerminalPane } from "./GroupTerminalPane";
-import { parseGroupTerminalCollaboration } from "./groupTerminalCollaborationModel";
+import {
+  parseGroupTerminalCollaboration,
+  type GroupTerminalMember,
+} from "./groupTerminalCollaborationModel";
 import { EMPTY_GROUP_TERMINAL, useGroupTerminalStore } from "./groupTerminalStore";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -367,7 +375,10 @@ const button = (label: string) =>
   )!;
 
 /** Shows the terminal with this collaboration state, as the daemon reports it. */
-async function collaborate(state: Record<string, unknown>) {
+async function collaborate(
+  state: Record<string, unknown>,
+  roster: GroupTerminalMember[] = members,
+) {
   useGroupTerminalStore.setState({
     byGroup: {
       g1: {
@@ -381,10 +392,65 @@ async function collaborate(state: Record<string, unknown>) {
   });
   await act(async () =>
     root.render(
-      <GroupTerminalPane groupId="g1" titleId="title" isVisible density="full" members={members} />,
+      <GroupTerminalPane groupId="g1" titleId="title" isVisible density="full" members={roster} />,
     ),
   );
 }
+
+it("distinguishes invitees before a switch and keeps the selected ID for the request", async () => {
+  const roster = [
+    { id: "a", title: "Editor", running: true },
+    { id: "b", title: "Editor", running: true },
+    { id: "c", title: "Chet", running: true },
+    { id: "d", title: "Editor", running: false },
+  ];
+  await collaborate({ invited: null }, roster);
+  await act(async () => button("groupTerminal.invite").click());
+  expect(button("Chet")).toBeTruthy();
+  expect(button("Editor · d").getAttribute("aria-disabled")).toBe("true");
+  await act(async () => button("Chet · c").click());
+  expect(api.inviteToGroupTerminal).toHaveBeenCalledWith("g1", "gen-1", {
+    kind: "member",
+    actor_id: "c",
+  });
+
+  await collaborate({ invited: { kind: "member", actor_id: "a" } }, roster.slice(0, 2));
+  const details = host.querySelector<HTMLButtonElement>("[data-group-terminal-invitee] button")!;
+  expect(details.textContent).toContain("Editor · a");
+  await act(async () => details.click());
+  expect(document.querySelector("[data-group-terminal-recent]")?.textContent).toContain(
+    "Editor · a",
+  );
+  expect(document.querySelector("[data-group-terminal-switch]")?.textContent).not.toContain(
+    "Editor · a",
+  );
+  await act(async () => button("Editor · b").click());
+  expect(api.inviteToGroupTerminal).toHaveBeenLastCalledWith("g1", "gen-1", {
+    kind: "member",
+    actor_id: "b",
+  });
+});
+
+it("keeps the hidden invitee's name and lock without adding it to the switch list", async () => {
+  const lock = {
+    request_id: "req-1",
+    reason: "review",
+    minutes: 1,
+    expires_at_ms: Date.now() + 60000,
+    held: true,
+  };
+  await collaborate({ invited: { kind: "member", actor_id: "chet" }, lock }, []);
+  expect(host.querySelector("[data-group-terminal-lock-held]")?.textContent).toContain("ID chet");
+  await typed("x");
+  expect(sent).toEqual([""]);
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>("[data-group-terminal-invitee] button")!.click(),
+  );
+  expect(document.querySelector("[data-group-terminal-switch]")?.textContent).not.toContain(
+    "ID chet",
+  );
+  expect(button("Chet")).toBeTruthy();
+});
 
 it("invites a member or Chet from the title bar", async () => {
   await collaborate({ invited: null });
@@ -392,7 +458,7 @@ it("invites a member or Chet from the title bar", async () => {
   await act(async () => button("groupTerminal.invite").click());
   // Opening the menu reads the status again, for Chet's current state.
   expect(api.fetchGroupTerminalStatus).toHaveBeenCalledWith("g1");
-  expect(button("groupTerminal.chet").getAttribute("aria-disabled")).toBeNull();
+  expect(button("Chet").getAttribute("aria-disabled")).toBeNull();
   // A stopped member is shown dimmed with the reason and does nothing; the terminal
   // never takes a Web Model agent, so that one is not listed at all.
   const stopped = button("Stopped writer");
@@ -416,7 +482,7 @@ it("dims Chet when the status read says it cannot be invited", async () => {
     result: { group_id: "g1", running: true, generation: "gen-1", chet_available: false },
   });
   await act(async () => button("groupTerminal.invite").click());
-  const chet = button("groupTerminal.chet");
+  const chet = button("Chet");
   expect(chet.getAttribute("aria-disabled")).toBe("true");
   expect(chet.title).toBe("groupTerminal.collabChetUnavailable");
   await act(async () => chet.click());
@@ -425,14 +491,14 @@ it("dims Chet when the status read says it cannot be invited", async () => {
   const labels = [...document.querySelectorAll("[data-group-terminal-invite-menu] button")].map(
     (item) => item.textContent,
   );
-  expect(labels).toEqual(["Reviewer", "Stopped writer", "groupTerminal.chet"]);
+  expect(labels).toEqual(["Reviewer", "Stopped writer", "Chet"]);
 });
 
 it("offers Chet again when a later read fails or does not say", async () => {
   await collaborate({ invited: null });
   const chetDisabled = async () => {
     await act(async () => button("groupTerminal.invite").click());
-    const state = button("groupTerminal.chet").getAttribute("aria-disabled");
+    const state = button("Chet").getAttribute("aria-disabled");
     await act(async () => button("groupTerminal.invite").click());
     return state;
   };
@@ -502,13 +568,13 @@ it("invites someone else directly from the invitee's details", async () => {
     host.querySelector<HTMLButtonElement>("[data-group-terminal-invitee] button")!.click(),
   );
   const switchTo = document.querySelector("[data-group-terminal-switch]")!;
-  expect(switchTo.textContent).toContain("groupTerminal.chet");
+  expect(switchTo.textContent).toContain("Chet");
   // The current invitee is not offered; a stopped member is shown dimmed, with the same hint.
   expect(switchTo.textContent).not.toContain("Reviewer");
   expect(button("Stopped writer").getAttribute("aria-disabled")).toBe("true");
   expect(switchTo.textContent).toContain("groupTerminal.inviteStoppedHint");
   expect(switchTo.textContent).not.toContain("Web helper");
-  await act(async () => button("groupTerminal.chet").click());
+  await act(async () => button("Chet").click());
   expect(api.inviteToGroupTerminal).toHaveBeenCalledWith("g1", "gen-1", { kind: "chet" });
 });
 
@@ -542,9 +608,7 @@ it("lets the user confirm an unfinished paste is handled", async () => {
 it("follows the collaboration state the connection reports", async () => {
   await collaborate({ invited: null });
   await act(async () => reportCollaboration({ rev: 2, invited: { kind: "chet" } }));
-  expect(host.querySelector("[data-group-terminal-invitee]")?.textContent).toContain(
-    "groupTerminal.chet",
-  );
+  expect(host.querySelector("[data-group-terminal-invitee]")?.textContent).toContain("Chet");
   await act(async () => reportCollaboration({ rev: 1, invited: null }));
   expect(host.querySelector("[data-group-terminal-invitee]")).toBeTruthy();
 });

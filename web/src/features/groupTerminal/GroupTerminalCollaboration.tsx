@@ -46,6 +46,7 @@ type ControlsProps = {
   /** The invited agent's name, or null when no one is invited. */
   name: string | null;
   members: GroupTerminalMember[];
+  memberNames: ReadonlyMap<string, string>;
   /** Name the invite button in words: a phone shows no hover title. Not in grid tiles. */
   labelled?: boolean;
 };
@@ -56,6 +57,7 @@ export function GroupTerminalCollaborationControls({
   collaboration,
   name,
   members,
+  memberNames,
   labelled = false,
 }: ControlsProps) {
   const { t } = useTranslation("chat");
@@ -84,7 +86,7 @@ export function GroupTerminalCollaborationControls({
   const memberChoice = (member: GroupTerminalMember, unavailable?: string): Choice => ({
     // A member may be called "chet"; the prefix keeps it apart from Chet's row.
     key: `member:${member.id}`,
-    label: member.title || member.id,
+    label: memberNames.get(member.id) || member.id,
     invitee: { kind: "member", actor_id: member.id },
     unavailable,
   });
@@ -126,7 +128,7 @@ export function GroupTerminalCollaborationControls({
           void invite(groupId, choice.invitee);
         }}
       >
-        <span className="min-w-0 truncate">{choice.label}</span>
+        <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{choice.label}</span>
       </button>
     ));
   // A phone shows no hover title, so one line says what the dimmed entries mean.
@@ -162,7 +164,12 @@ export function GroupTerminalCollaborationControls({
             {labelled ? <span aria-hidden="true">{t("groupTerminal.inviteShort")}</span> : null}
           </button>
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-64 p-1.5" data-group-terminal-invite-menu>
+        <PopoverContent
+          align="end"
+          collisionPadding={8}
+          className="min-w-[min(16rem,calc(100vw-16px))] max-w-[min(24rem,calc(100vw-16px))] p-1.5"
+          data-group-terminal-invite-menu
+        >
           <div className="px-3 pb-1 pt-1.5 text-xs text-[var(--color-text-secondary)]">
             {t("groupTerminal.inviteMenu")}
           </div>
@@ -201,10 +208,11 @@ export function GroupTerminalCollaborationControls({
           </PopoverTrigger>
           <PopoverContent
             align="end"
+            collisionPadding={8}
             className="w-80 max-w-[calc(100vw-1.5rem)] p-3"
             data-group-terminal-recent
           >
-            <div className="mb-2 text-xs font-medium text-[var(--color-text-secondary)]">
+            <div className="mb-2 text-xs font-medium text-[var(--color-text-secondary)] [overflow-wrap:anywhere]">
               {t("groupTerminal.recentInputs", { name })}
             </div>
             {writes.length === 0 ? (

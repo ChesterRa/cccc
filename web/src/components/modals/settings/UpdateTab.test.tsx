@@ -263,7 +263,10 @@ it("offers keeping agents through a release update when the host can, checked on
   await click("update.check");
   expect(button("update.updateAndRestart")).toBeUndefined();
   await click("update.updateNow");
-  expect(text()).toContain('update.confirmKeep {"version":"0.4.59"}');
+  // The sentence names the choices by the labels on their buttons.
+  expect(text()).toContain(
+    'update.confirmKeep {"version":"0.4.59","keep":"update.keepAgents","restart":"update.restartAgents"}',
+  );
   // Keeping agents alone still ends the shells.
   expect(text()).toContain("update.terminalsEnd");
   expect(button("update.updateNow")).toBeUndefined();
@@ -288,6 +291,7 @@ it("names the Group terminals on the keep choice when the host keeps them too", 
   await click("update.updateNow");
   expect(button("update.keepAgents")).toBeUndefined();
   expect(button("update.keepAgentsAndTerminals")).toBeDefined();
+  expect(text()).toContain('"keep":"update.keepAgentsAndTerminals"');
   expect(text()).toContain('update.terminalsEndOnRestart {"restart":"update.restartAgents"}');
 
   // The restart into a rebuilt program asks the same host.

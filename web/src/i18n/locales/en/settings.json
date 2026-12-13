@@ -1466,7 +1466,7 @@
     "dismissNoticeFailed": "Could not dismiss the update notice. Try again.",
     "updateAndRestart": "Update and restart agents",
     "confirmText": "CCCC stops, installs {{version}} and starts again at the same address. Running agents restart with it. This page loses its connection until CCCC is back, then shows the result here.",
-    "confirmKeep": "CCCC stops, installs {{version}} and starts again at the same address. With Keep agents running, CCCC first downloads the release and checks that the agents can be kept; if they cannot, CCCC and its agents keep running. With Restart agents, running agents restart with it. This page loses its connection until CCCC is back, then shows the result here.",
+    "confirmKeep": "CCCC stops, installs {{version}} and starts again at the same address. With {{keep}}, CCCC first downloads the release and checks that the agents can be kept; if they cannot, CCCC and its agents keep running. With {{restart}}, running agents restart with it. This page loses its connection until CCCC is back, then shows the result here.",
     "updateNow": "Update now",
     "preparing": "Preparing {{version}}: downloading and checking it. CCCC keeps running meanwhile.",
     "updating": "Updating to {{version}}. The result appears here when CCCC is back.",
