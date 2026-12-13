@@ -6,6 +6,264 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.71]
+
+### Added
+
+- A shell terminal for each Group, for the instance's administrators. **Open terminal** in the
+  Runtime Dock's terminal tile starts the account's login shell, or PowerShell on Windows, in the
+  Group's workspace; exhibit pages, Group access tokens and Connect frames are refused. The shell
+  keeps running when the view or page closes and ends when it exits, when you close it after a
+  confirmation, when the Group is deleted or reset, or when CCCC stops; there is no idle timeout.
+  A second window watches read-only until it takes control. On a touch screen the terminal adds a
+  key row, **Select text** (up to 1,000 recent rows as plain text, with **Copy all**) and a paste
+  box where the browser does not let the page read the clipboard. **Bring to terminal** on a
+  supported single-line command in a reply places it in a bar under the terminal; pasting it sends
+  no Enter.
+- On a Linux host the session owner also holds Group shells. The restart
+  choice that keeps agents running is named **Keep agents and Group terminals running** and keeps
+  Group terminals too: reopening one reconnects to the same shell within the retained output
+  limit, while invitations, approved locks and earlier attachments end. The stop receipt version 2
+  lists stopped, kept and unconfirmed Group terminals beside the agents; a receipt without Group
+  terminals is still written as version 1. Group terminals on macOS and Windows end when CCCC
+  stops. Before an update or restart, the Web confirmation and the terminal interface's update
+  menu say whether open Group terminal shells will close.
+- **Invite** in the Group terminal's title bar lets one running local member, or Chet, use the new
+  MCP tool `cccc_group_terminal`, which reads the screen and writes to the Group terminal for the
+  current invitee only. Each write needs a version from the agent's latest read, and input arriving
+  after that read invalidates it. CCCC also refuses a write while the agent is paused, when it
+  detects a partly typed command at the shell's own prompt or a shell waiting for hidden input,
+  after an interrupted paste, and, on Linux, while another foreground program has unread raw input
+  with echo off. The prompt check does not work on Windows. The agent can ask to be the only one
+  typing for a step of up to 10 minutes. Inviting someone else, ending the collaboration, stopping
+  or restarting the member, Chet's instance ending, the terminal ending or a local session losing
+  its access to CCCC ends that agent's access; a read still waiting then returns nothing. Web Model
+  agents and sessions from other devices cannot be invited.
+- Daemon operations `group_terminal_status`, `group_terminal_start`, `group_terminal_stop`,
+  `group_terminal_attach`, `group_terminal_resize`, `group_terminal_attachment_status`,
+  `group_terminal_invite`, `group_terminal_end_collab`, `group_terminal_pause`,
+  `group_terminal_lock_decide`, `group_terminal_unlock`, `group_terminal_paste_clear` and
+  `group_terminal_agent`, and the internal streaming operation `group_terminal_chet_lease` for the
+  Chet host. `group_terminal_status` reports `chet_available` from the daemon's live Chet lease.
+  Generic terminal operations and the member terminal tool cannot reach a Group terminal. The
+  daemon IPC standard describes the operations and their error codes.
+- Realtime voice calls can talk to Chet or to a running local member. **Voice**, beside Chet at the
+  bottom of the sidebar, opens the **Realtime voice** call panel, which lists Chet and then the
+  running local members of started Groups. During a call, choosing another name switches the
+  target without hanging up; only the user chooses. A switch waits up to 8 seconds for both sides
+  to finish speaking and otherwise keeps the current agent, and a switch sent but not confirmed
+  within 5 seconds ends the call.
+  Each handoff sends that user turn's final transcript to the chosen agent. A nearby turn
+  neither blocks the handoff nor gets added to it. A member receives it as the user's Group
+  message marked **Via voice relay**. A sentence spoken across a switch, or one whose full
+  transcript CCCC cannot confirm, is not sent, and the call log asks for it again. The panel lists
+  what went to whom, replies and switches, and keeps them under **Last call** until the page's
+  next call or reload.
+- `GET /api/v1/codex_voice/targets` (daemon operation `voice_relay_targets`) lists the running local
+  members by Group. `POST /api/v1/codex_voice/calls` takes `target` (`{kind:"chet"}` or
+  `{kind:"member",group_id,actor_id}`), and call projections carry `target` and `target_revision`.
+  The call socket adds `switch_target`, `target_switching`, `target_changed`, `target_rejected` and
+  `switch_notice`, and may close with code 1000 and reason `call_stopped` after a host-side stop or
+  `server_shutdown` on an orderly Web shutdown. A voice-relayed request to a member is stored with
+  the transcript as `text` and `origin: "voice_relay"` in `chat.message.data`; the text delivered to
+  the agent starts with a fixed English note that it is the user's speech relayed by realtime
+  voice. When CCCC confirms how call work handed to Chet ended, its `reply_received` may carry
+  `chet_status` `failed`, `cancelled`, `not_started` or `completed_empty`. A call start blocked by
+  dictation reports `codex_voice_dictation_busy`.
+- **Stop Chet** and **Launch**. A stopped Chet stays stopped, also after CCCC restarts: its send key
+  is disabled while the draft is kept, `@chet` Group messages wait, and a realtime handoff to it is
+  not sent. Queued requests CCCC confirms were unsent are marked not started and not sent again.
+  `GET /api/v1/chet/status` gains a required `manually_stopped` flag, and `POST /api/v1/chet/start`
+  and `POST /api/v1/chet/stop` return the same shape. While Chet is stopped, new private text is
+  refused with `chet_stopped`, an identical retry returns the original registration, a realtime
+  handoff reports `chet_stopped` as `relay_outcome.reason`, and an assistant-mode call is refused.
+  The pause is saved in the global settings.
+- `POST /api/v1/chet/restart {generation, discard_current_work?}` relaunches the running Chet with
+  its saved settings; a stale `generation` is refused with `chet_generation_changed`. After a
+  failed resume of an ACP or Pi conversation, **Launch** retries it, and Chet status may include an
+  opaque `fresh_start_token`; with the user's confirmation, its value sent as `new_session_for` to
+  `POST /api/v1/chet/start` starts Chet without the previous conversation (**Start in a new
+  session**). A stale offer returns `chet_generation_changed`.
+- On desktop, Chet's session keys sit in a bar along the bottom of its panel, as on an enlarged
+  member pane: **Stop Chet**, **⌃C**, **Relaunch**, **New session** and **Edit** while it runs, and
+  **Launch** and **Edit** while it is stopped. Below 1,024 pixels and on phones, the title bar
+  keeps one compact layout with **Launch** or **Actions**. When CCCC could not confirm a stop,
+  **Retry stop** replaces the stop key.
+- Grok Build Actors and Runtime Profiles accept `runtime_mode` `default` (native TUI, `pty` runner)
+  or `acp` (CCCC-managed ACP session, `headless` runner), and the runtime list reports availability
+  for both. In ACP mode `term_attach` returns `not_pty_actor`, and a Group delivery reports
+  `channel_accepted` once ACP admits it.
+- Hermes Agent 1.0.2 support. A default-mode Hermes member, and Chet on Hermes, create or load one
+  session over ACP and then attach to the selected profile's local Hermes Gateway, where CCCC
+  submits, cancels and reports its own turns while Hermes's own terminal opens on the same
+  session. A Group delivery to a default-mode member reports `channel_accepted` once the Gateway
+  reports the admission `queued` or `started`. Once Chet's Hermes session and terminal are ready,
+  its analyst projection reports `structured=true` and `tui_ready=true`, and Chet's terminal
+  WebSocket attaches Hermes's native terminal. Members in ACP mode and the Voice Secretary stay on
+  `hermes acp`. The daemon IPC standard describes Gateway discovery, admission receipts,
+  reattachment without replay, approvals and stop evidence.
+- `POST /api/v1/local_sessions/recovery/{group_id}/{actor_id}/refresh` (daemon operation
+  `local_session_refresh`) adds top-level `receive_state: "thread_not_loaded"` for a local Codex
+  member when the shared app-server's whole loaded-thread list lacks the session while the member
+  is live and disconnected; the panel then says how to resume the same session, and a disconnected
+  local Codex member's panel explains why Codex can still chat while CCCC cannot deliver.
+
+### Changed
+
+- New session owners use contract 3, which adds Chet. The daemon accepts contracts 1, 2 and 3.
+  An attended update can refuse preservation with `chet_unconfirmed` while Chet is starting or
+  when multiple owners report a Chet session.
+- On phones, the task board puts the assignee beside search and frees up the status filter row.
+  Long names wrap in the picker. Empty columns on single-column phone boards keep their heading
+  and count as a drop target. In Terminals, a native session's **Refresh status** and the Grok
+  Bot actions share one button size. A connected local session keeps its reload hint inside the
+  recovery section.
+- Chet is managed by the daemon like a member agent. Restarting only the Web no longer stops it,
+  and on Linux and on Apple Silicon Macs running the native arm64 build, keeping agents through a
+  restart keeps Chet's current turn and open approvals; requests already in its queue stay under
+  the same rules and are not submitted again. Chet locates its Runtime through the daemon's
+  environment, not the Web's. The first restart from 0.4.70 cannot keep Chet. A realtime call
+  still ends on restart; a Chet the user stopped stays stopped.
+- Grok Build members default to the native TUI, where Group messages are typed into Grok's own
+  terminal and CCCC confirms only that they were written; ACP mode keeps the session on CCCC's
+  background connection with acceptance, progress and busy-time holding, and has no terminal. A
+  member saved before this version starts in TUI mode. A member with a saved conversation whose
+  Grok settings and working directory still match can continue it in either mode. For fresh
+  standard TUI launches, CCCC assigns an ID and checks `grok usage <id> 1` at the next start
+  before resuming that conversation in either mode. An inconclusive check retains the ID and
+  fails the start. Chet and the Voice Secretary use Grok Build in ACP mode only, and accept a
+  Grok Build Runtime Profile saved in either mode.
+- When CCCC starts Grok Build, it adds any missing `${NAME:-}` references for seven CCCC variables,
+  such as `CCCC_ACTOR_ID`, to the user-level `cccc` entry it manages in Grok's
+  `config.toml`, without saving values or changing other settings and comments. A project `cccc`
+  entry without these references, or a user-level one with a different command, arguments or
+  setting for those variables, is left unchanged and stops the launch.
+- When CCCC starts a Hermes member, Chet or the Voice Secretary, it removes the `mcp_servers.cccc`
+  key from the profile's `config.yaml` when that entry runs CCCC's own `cccc mcp`, including from an
+  older installation or a Python version of CCCC, a disabled entry or one with extra settings.
+  Previously only an entry running the current CCCC program with nothing added was removed, and
+  any other stopped a member or Chet with `hermes_mcp_entry_conflict`; the Voice Secretary did not
+  check the profile. A `cccc` server that runs another program, connects to a URL or is supplied
+  only by an administrator still stops the start. A Hermes session started outside CCCC with that
+  profile can no longer use the removed entry.
+- A turn typed in a Hermes terminal counts as work in progress: the member shows as working and
+  CCCC does not take over or cancel it, only early Mail notices are held back, Chet's **Relaunch**
+  and a restarting settings change ask before discarding it, and **New session** waits until it
+  ends. Chet's **Stop Chet**, **New session**, **Relaunch** and a restarting settings change, like a
+  member's **Quit**, send Ctrl+C to ask Hermes to interrupt such a turn; CCCC cannot confirm that
+  Hermes stopped it. The first request CCCC sends in a Hermes session starts with CCCC's role and
+  collaboration instructions. A default-mode Hermes member offers **New session**.
+- Chet and the realtime voice are separate. Chet's console has no call controls, and messages a
+  call reads out, and their delivery, moved to the call panel. **Settings → Voice** splits into
+  **Realtime calls** and **Voice Secretary**. **Call announcements** follow one list, with a row for
+  Chet's reports, on by default, including for settings saved by v0.4.70; voice notification
+  preferences gain `chet_enabled`. A call reads out only what arrives after it starts, and each
+  announcement carries its Group and sender, or Chet, for the voice to say first. Calls from the
+  voice entry request the `gpt-live-1.1-codex` voice model.
+- Voice state saved by this version, after Chet runs, a call is held or voice settings are saved,
+  cannot be read by v0.4.70: going back to v0.4.70, Chet fails to start and the voice announcement
+  settings do not load until this version runs again.
+- Chet's Runtime is edited in a dialog over Chet's panel, as a member's settings are, and names the
+  Runtime running now; closing it without saving drops the draft. Analyst projections carry
+  `runtime`, and `GET /api/v1/chet/status` adds `runtime` and, when a shared Runtime Profile
+  changed under the running Chet, `restart_required: true`; new private text is then refused with
+  `chet_restart_required` before registration. A Chet settings save or restart can fail with
+  `hermes_mcp_entry_conflict`, `hermes_profile_unavailable`, `hermes_cli_missing`,
+  `hermes_setup_required`, `hermes_gateway_unavailable` or `hermes_start_failed`, with
+  `details.previous_runtime_status` `unchanged`, `restored`, `stopped` or `none`; Chet's
+  `start_problem.code` uses the same names. Switching Chet to Hermes checks the selected
+  configuration before stopping the running Chet. Runtime Profile usage lists `consumer: "chet"`,
+  and deleting a Profile Chet uses, with or without `force_detach`, is refused with
+  `profile_in_use_by_chet`.
+- Selecting a member in the member bar switches to the Terminals view, turns to that member's page
+  and frames its pane, replacing the member popup. With the member bar shown, the Terminals view
+  starts with the composer hidden; **Message** opens it and **Hide** puts it away. A pane's maximize
+  key chooses **1 per page**; its restore key returns to the previous layout. On phones the member
+  bar puts members that do not fit behind **+N**, the Group terminal's title bar has two rows, and
+  a sideways swipe on a title bar turns the page.
+- After a dropped connection, a terminal keeps its screen and shows **Connecting…**, retries at once
+  when the browser reports the network back or the page becomes visible, resumes from the output it
+  already received when it can, and after repeated failures shows **Connection Lost** with
+  **Reconnect**. A refusal worth retrying is retried at most ten times with growing waits; refusals
+  that cannot succeed stop at once. The Voice Secretary pane stays read-only until the daemon
+  confirms that the connection can write.
+- On phones, the message sender filter shows an icon until a sender is chosen, so the filters fit
+  on one row at 390 px in English, Chinese and Japanese.
+- The scoped access token hint says that a token limited to selected Groups can still start and
+  operate agents in those Groups, and that agents run local commands as the account that runs
+  CCCC. The Web UI guide's security section repeats it.
+- Terminals in Chet's **Activity**, the Group terminal and the Voice Secretary no longer sit in a
+  darker frame, and in light themes a terminal's background reaches under its last row.
+- The Web UI guide gains a Group terminal section and describes the Terminals view's composer,
+  member bar and layout keys. The runtime and Web UI guides describe Hermes Agent 1.0.2's shared
+  Gateway session. The runtime guide no longer says that CCCC's tools for an Antigravity session
+  take precedence over a global or project `cccc` MCP entry (Antigravity CLI 1.5.26 renames a
+  colliding client server), and explains passing `--remote-control-name <name>` with
+  `--remote-control` to an Antigravity TUI agent (accepted by Antigravity CLI 1.5.28; ACP mode
+  rejects both flags).
+- Linux CI checks native empty sessions with Codex 0.177.3 and Claude Code 2.1.341.
+- DOMPurify, pulled in by Mermaid, is updated from 3.4.17 to 3.5.1.
+
+### Removed
+
+- **Settings → Chet**; Chet's Runtime is edited from Chet's panel.
+- `relay_group_id` and the relay call mode of realtime voice calls.
+- Grok Voice as a voice service: Grok Build 2.0 signs in with a session CCCC cannot use for it. The
+  voice provider catalog reports `unavailable_reason`, a saved Grok choice shows the reason, and a
+  valid Grok Voice Web start returns HTTP 503 `grok_voice_build_login_unsupported` before reserving
+  a call lease or reading Grok Voice credentials. Grok Build remains available as a Runtime.
+
+### Fixed
+
+- A reply addressed to a departed member's ID could go to another member
+  using that ID as a display name. CCCC now refuses that reply. The Web app
+  offers quick replies only for current members and distinguishes matching
+  names in chat, the member list and Group terminal invitations.
+- On small screens the member list stays within reach above a draft and
+  long names wrap. The send key options and terminal log visibility setting
+  stay readable at larger text sizes. The update confirmation names the
+  same restart choices as the buttons.
+- Fixed a Web build failure introduced during v0.4.71 development. Case-insensitive file systems
+  could resolve a Group terminal component import to its data model instead. Thanks to
+  [@nn9-muse](https://github.com/nn9-muse) for
+  [#262](https://github.com/ChesterRa/cccc/pull/262).
+- The desktop terminal grid now fills the frame. On touch screens an
+  agent action no longer overlaps its neighbour. Narrow phones have more room for the message
+  tools, and Group details show long paths in full with **Copy** beside each label.
+- The Web app clears only the notification target it handled. A second click received while
+  the page is still handling the first now keeps its own message target.
+- Failed and unconfirmed Voice handoffs quote the request when available. An unknown outcome
+  without a recipient no longer appears as a definite refusal.
+- Group messages to Grok Build 2.0.15 members reach Grok again. CCCC opened each member's session in
+  the background and attached Grok's terminal to it as well; the terminal stayed on Grok's notice
+  that another window had the session open, and messages written into it did not reach Grok. Chet
+  on Grok Build takes requests, including those that arrive while it is busy, as on other
+  runtimes. Chet's terminal WebSocket for a Grok session is refused with HTTP 409
+  `codex_voice_terminal_unavailable`, and the Secretary's answers with a
+  `voice_secretary_terminal_unavailable` error after connecting.
+- Grok Build members that CCCC starts use their CCCC tools under their own identity. Before, with
+  CCCC in its default home, a member's message could be recorded as from the user or from an
+  author named in the request, and one naming no Group could go to the active Group.
+- With Grok Build as the Voice Secretary, tasks finish and save their answers; Grok did not receive
+  the CCCC task grant required to save a result.
+- CCCC delivers pending messages when Mistral Vibe 3.2.3 shows its shorter empty input box in TUI
+  mode, instead of waiting for **Done, send now**. When Vibe 3.2.3 asks to sign in to Mistral, a
+  member in ACP mode pauses and shows how to set up Vibe on the CCCC host.
+- A terminal whose connection drop outlasted the retries was left with disabled keys until the page
+  was reloaded, and a retryable refusal was retried every second without end.
+- A message list shown again after the Terminals view follows the messages that arrived meanwhile
+  when the reader was at the latest one, instead of leaving a gap at the bottom.
+- In an agent's settings, a Group with no directory attached says **This Group has no directory
+  attached yet.** instead of asking to select another directory.
+- A failed answer to one of Chet's approval requests outside a call shows in Chet's activity, and
+  opening a new session after a confirmed Runtime change no longer marks Chet as needing a look.
+
+### Security
+
+- A Group access token can write only to the terminals of members in the Groups it allows. Before
+  the daemon writes terminal input or reports member terminal status, it checks that the member and
+  its terminal belong to that Group.
+
 ## [0.4.70]
 
 ### Added
