@@ -49,6 +49,10 @@ struct Work {
     /// Chet notes on it whether its message's wait ran out while a private
     /// input held the inbox, even before this worker reaches it.
     wait: Arc<GroupWaitDeadline>,
+    /// The sweep that queued it. Once an input of its Group is left
+    /// undispatched, later inputs of that Group from the same sweep wait for
+    /// the next one, which queues them all again in ledger order.
+    pass: u64,
 }
 
 /// How often the worker reads what each Group committed since the last sweep.
@@ -88,25 +92,40 @@ pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
         let worker_state = state.clone();
         let mut worker_shutdown = state.shutdown.subscribe();
         tokio::spawn(async move {
+            // Per Group, the latest sweep whose input was left undispatched. A later
+            // message of that Group must not reach Chet before an earlier one.
+            let mut held = HashMap::<String, u64>::new();
             loop {
                 let work = tokio::select! {
                     _ = worker_shutdown.recv() => return,
                     work = work_rx.recv() => match work { Some(work) => work, None => return },
                 };
                 let key = work.key.clone();
-                let attempted = match dispatch(&worker_state, work, &mut worker_shutdown).await {
-                    Ok(attempted) => attempted,
-                    Err(error) => {
-                        tracing::warn!(%error, "Chet Group input remains pending");
-                        false
+                let group_id = work.input.group_id.clone();
+                let pass = work.pass;
+                let attempted = if held.get(&group_id).is_some_and(|held| pass <= *held) {
+                    false
+                } else {
+                    held.remove(&group_id);
+                    match dispatch(&worker_state, work, &mut worker_shutdown).await {
+                        Ok(attempted) => attempted,
+                        Err(error) => {
+                            tracing::warn!(%error, "Chet Group input remains pending");
+                            false
+                        }
                     }
                 };
+                if !attempted {
+                    held.insert(group_id, pass);
+                }
                 if done_tx.send((key, attempted)).await.is_err() {
                     return;
                 }
             }
         });
         let mut rescan = true;
+        // Numbers the sweeps; work found between two sweeps belongs to the earlier.
+        let mut pass = 0u64;
         // Each Group's position in its ledger, so a sweep reads only what was
         // committed since the last one. The feed only shortens the wait: a
         // Group it has not discovered is still read here.
@@ -120,6 +139,7 @@ pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
         retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             if rescan {
+                pass += 1;
                 // A registered source can disappear while Web is offline or
                 // its Runtime is unavailable. It then cannot appear in the
                 // current Group sweep, so reconcile pending history first.
@@ -148,7 +168,7 @@ pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
                             }
                             let group_id = event.group_id.clone();
                             if let Err(error) =
-                                register_event(&state, &mut known, event, &work_tx).await
+                                register_event(&state, &mut known, event, &work_tx, pass).await
                             {
                                 tracing::warn!(%error, "Chet Group input remains pending");
                                 reread.insert(group_id);
@@ -182,7 +202,7 @@ pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
                         // No reread here: the next sweep reads this message if
                         // its cursor has not yet, and otherwise the sweep already
                         // tried it and scheduled any retry.
-                        if let Err(error) = register_event(&state, &mut known, event, &work_tx).await {
+                        if let Err(error) = register_event(&state, &mut known, event, &work_tx, pass).await {
                             tracing::warn!(%error, "Chet Group input remains pending");
                         }
                     }
@@ -671,6 +691,7 @@ async fn register_event(
     known: &mut HashMap<SourceKey, KnownInput>,
     event: Event,
     work: &mpsc::Sender<Work>,
+    pass: u64,
 ) -> Result<()> {
     if !may_be_input(&event) {
         return Ok(());
@@ -742,6 +763,7 @@ async fn register_event(
         input,
         event,
         wait,
+        pass,
     }) {
         Ok(()) => entry.queued = true,
         Err(mpsc::error::TrySendError::Full(_)) => {} // The next ledger sweep retries it.
@@ -1242,7 +1264,7 @@ mod tests {
 
         let (work_tx, mut work_rx) = mpsc::channel(1);
         assert!(
-            register_event(&state, &mut known, event.clone(), &work_tx)
+            register_event(&state, &mut known, event.clone(), &work_tx, 1)
                 .await
                 .is_err(),
             "an input not yet known to be attempted must still validate its sender"
@@ -1254,7 +1276,7 @@ mod tests {
                 .expect("known input")
                 .attempted
         );
-        register_event(&state, &mut known, event.clone(), &work_tx)
+        register_event(&state, &mut known, event.clone(), &work_tx, 1)
             .await
             .expect("completed input is not revalidated after its sender was removed");
         assert!(matches!(
@@ -1265,7 +1287,7 @@ mod tests {
         // the old generation's known input must not make it disappear.
         group.generation = Uuid::new_v4().simple().to_string();
         groups.save(&group).expect("new Group generation");
-        let changed = register_event(&state, &mut known, event, &work_tx)
+        let changed = register_event(&state, &mut known, event, &work_tx, 1)
             .await
             .expect_err("new Group generation must be inspected");
         assert!(

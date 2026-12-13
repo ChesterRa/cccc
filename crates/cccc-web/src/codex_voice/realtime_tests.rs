@@ -1133,13 +1133,23 @@ async fn formal_chet_closes_accepted_work_in_history_log_and_output() {
         Record::NotStarted { input_id, .. } => *input_id == input,
         _ => false,
     }));
-    assert_eq!(
-        voice_notifications::snapshot(&fixture.home)
-            .expect("reports")
-            .results
-            .len(),
-        5
-    );
+    // The reply above is read from Chet's history; the voice report comes from a
+    // separate scan of that history, so give it time to record the last result.
+    let results = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let results = voice_notifications::snapshot(&fixture.home)
+                .expect("reports")
+                .results
+                .len();
+            if results >= 5 {
+                break results;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("voice reports recorded");
+    assert_eq!(results, 5);
     let request_log = cccc_core::codex_voice_settings::workdir(&fixture.home)
         .expect("fixture workdir")
         .join("fixture_requests.jsonl");
