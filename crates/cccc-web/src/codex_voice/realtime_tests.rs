@@ -441,7 +441,11 @@ async fn formal_socket_records_and_delivers_only_to_the_selected_member() {
     .expect("scope attached");
     let selected = workspace.join("selected.txt");
     let other = workspace.join("other.txt");
-    const CAPTURE: &str = "import sys\nwith open(sys.argv[1], 'a', buffering=1) as output:\n print('ready', file=output)\n for line in sys.stdin: output.write(line)\n";
+    // Like the agent TUIs CCCC drives, the reader takes its terminal raw. A cooked
+    // terminal caps a line at MAX_CANON (1024 bytes on macOS) and drops the rest of
+    // the line, its Enter included, so the multi-kilobyte startup prompt would never
+    // end its line and every later message would be lost.
+    const CAPTURE: &str = "import codecs, os, sys, tty\ntty.setraw(0)\ndecode = codecs.getincrementaldecoder('utf-8')('replace').decode\nwith open(sys.argv[1], 'a', buffering=1) as output:\n print('ready', file=output)\n while data := os.read(0, 65536):\n  output.write(decode(data).replace('\\r', '\\n'))\n";
     for (id, path) in [("selected", &selected), ("other", &other)] {
         let mut actor = Actor::new(id);
         actor.title = "Same name".into();
