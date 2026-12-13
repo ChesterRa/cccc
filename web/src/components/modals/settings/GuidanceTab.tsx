@@ -78,7 +78,7 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
   const groupVisit = useRef({ groupId, request: 0 });
   if (groupVisit.current.groupId !== groupId) groupVisit.current = { groupId, request: 0 };
 
-  const ids = { preamble: useId(), helpMode: useId(), helpEditor: useId() };
+  const ids = { preamble: useId(), helpMode: useId(), helpEditor: useId(), helpAlert: useId() };
   // The expanded dialog renders a second copy of a card, so each copy needs its own ids
   // for labels to reach their own control.
   const idFor = (key: keyof typeof ids, expanded: boolean) =>
@@ -571,8 +571,14 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
 
   const stopAtBrokenHelpScope = () => {
     const broken = helpScopes.find(breaksScope);
-    if (broken) setSelectedHelpScope(broken.id);
-    return !!broken;
+    if (!broken) return false;
+    setSelectedHelpScope(broken.id);
+    // The alert may be in another scope that renders only after the selection changes.
+    const alertId = idFor("helpAlert", expandedKind === "help");
+    requestAnimationFrame(() => {
+      document.getElementById(alertId)?.scrollIntoView({ block: "nearest" });
+    });
+    return true;
   };
 
   const updateSelectedHelpScopeValue = (value: string) => {
@@ -673,6 +679,15 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
                   orphanActorScopes,
                 )
               : null}
+            {breaksScope(selectedHelpScopeItem) ? (
+              <div
+                id={idFor("helpAlert", expanded)}
+                role="alert"
+                className="scroll-mb-32 text-xs text-rose-600 dark:text-rose-400"
+              >
+                {t("actors:actorNotesSectionBreak")}
+              </div>
+            ) : null}
             <textarea
               id={idFor("helpEditor", expanded)}
               className={editorClass(expanded, "min-h-[320px]")}
@@ -682,11 +697,6 @@ export function GuidanceTab({ isDark, groupId }: { isDark: boolean; groupId?: st
               placeholder={selectedHelpScopeItem.placeholder}
               spellCheck={false}
             />
-            {breaksScope(selectedHelpScopeItem) ? (
-              <div role="alert" className="text-xs text-rose-600 dark:text-rose-400">
-                {t("actors:actorNotesSectionBreak")}
-              </div>
-            ) : null}
           </div>
         </SettingsRow>
       ) : (

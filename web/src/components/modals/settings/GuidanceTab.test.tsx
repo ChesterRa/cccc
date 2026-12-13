@@ -52,6 +52,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   await act(async () => root.unmount());
   host.remove();
 });
@@ -178,9 +179,13 @@ it("keeps an edited scope that would end at a level-2 heading in place and unsav
   await mount();
   const helpCard = cards()[1];
   const editor = () => helpCard.querySelectorAll("textarea")[0];
+  const reveal = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   await act(async () => radio("Peer One").click());
   await type(editor(), "Check the record.\n## Next steps\nReport to the lead.");
   expect(helpCard.textContent).toContain("actors:actorNotesSectionBreak");
+  await nextFrame();
+  expect(reveal).not.toHaveBeenCalled();
 
   // Another scope does not lift the check on the edited one.
   await act(async () => radio("guidance.commonNotesTitle").click());
@@ -189,10 +194,16 @@ it("keeps an edited scope that would end at a level-2 heading in place and unsav
   expect(api.updateGroupPrompt).not.toHaveBeenCalled();
   expect(radio("Peer One").getAttribute("aria-checked")).toBe("true");
   expect(editor().value).toContain("## Next steps");
+  await nextFrame();
+  const alert = helpCard.querySelector('[role="alert"]');
+  expect(alert?.nextElementSibling).toBe(editor());
+  expect(reveal.mock.contexts).toEqual([alert]);
 
   // Raw mode would show the block already split, so the switch waits for the fix.
   await act(async () => radio("guidance.rawView").click());
   expect(radio("guidance.structuredView").getAttribute("aria-checked")).toBe("true");
+  await nextFrame();
+  expect(reveal.mock.contexts).toEqual([alert, alert]);
 
   await type(editor(), "Check the record.\n### Next steps\nReport to the lead.");
   expect(helpCard.textContent).not.toContain("actors:actorNotesSectionBreak");
