@@ -205,23 +205,31 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       }
       return height;
     },
-    // Start a new live view at its estimated end instead of mounting rows at
-    // the top first. The virtualizer asks again when a short list grows past
-    // the threshold, so never move a reader who is already in the view.
+    // The virtualizer asks again when a short list grows past the threshold.
+    // Never move a reader who is already in the view.
     initialOffset: (): number => {
       if (
         initialScrollOffsetPx != null ||
-        initialScrollAnchorId ||
         initialScrollTargetId ||
         contextWindow ||
-        hasActiveFilters ||
-        chatUnreadCount > 0 ||
-        showScrollButton ||
         didInitialScrollRef.current ||
         engagedRef.current
       ) {
         return Math.max(0, Number(initialScrollOffsetPx) || 0);
       }
+      if (initialScrollAnchorId) {
+        if (!liveJumpActive) return 0;
+        const index = displayMessages.findIndex((message) => message.id === initialScrollAnchorId);
+        if (index < 0) return 0;
+        // Keep the jump target on screen as the live list replaces its context.
+        // Refresh estimates without getOffsetForIndex, which reads initialOffset.
+        virtualizer.getTotalSize();
+        return getScrollOffsetForMessageAnchor(
+          virtualizer.measurementsCache[index].start,
+          initialScrollAnchorOffsetPx ?? 0,
+        );
+      }
+      if (hasActiveFilters || chatUnreadCount > 0 || showScrollButton) return 0;
       return virtualizer.getTotalSize();
     },
     overscan: VIRTUAL_OVERSCAN_ROWS,

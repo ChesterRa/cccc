@@ -76,10 +76,44 @@ it.each(["ready", "loading"])(
   },
 );
 
+it("keeps the requested message in the first live range after leaving its context", async () => {
+  await openList({
+    viewKey: "group:window:m43",
+    messages: messages.slice(13, 74),
+    contextWindow: true,
+    initialScrollTargetId: "m43",
+  });
+  await openList({
+    viewKey: "group:live:jump:1",
+    liveJumpActive: true,
+    initialScrollAnchorId: "m43",
+    initialScrollAnchorOffsetPx: -101,
+    showScrollButton: true,
+    chatUnreadCount: 2,
+  });
+  expect(mounted).toContain("m43");
+  expect(mounted).not.toContain("m0");
+  expect(mounted).not.toContain("m119");
+});
+
+it("starts a jump within a filtered live list at the requested message", async () => {
+  await openList({ liveJumpActive: true, initialScrollAnchorId: "m72", hasActiveFilters: true });
+  expect(mounted).toContain("m72");
+  expect(mounted).not.toContain("m0");
+});
+
+it("keeps a jump to the last message within the live range", async () => {
+  await openList({ liveJumpActive: true, initialScrollAnchorId: "m119" });
+  expect(mounted).toContain("m119");
+  expect(mounted).not.toContain("m0");
+});
+
 it.each([
   { initialScrollOffsetPx: 0 },
+  { liveJumpActive: true, initialScrollAnchorId: "m43", initialScrollOffsetPx: 0 },
+  { liveJumpActive: true, initialScrollAnchorId: "missing" },
   { initialScrollTargetId: "m4" },
-  { initialScrollAnchorId: "m5" },
+  { initialScrollAnchorId: "m43" },
   { contextWindow: true },
   { hasActiveFilters: true },
   { chatUnreadCount: 1 },
