@@ -2769,11 +2769,11 @@ mod tests {
         );
         first.retire().expect("retire empty owner");
         let first_path = Paths::new(&home, &first.address.owner_id).expect("resolve owner paths");
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while first_path.address.exists() {
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        // Discovery still treats a locked owner as live after it removes its address.
+        assert!(
+            first.confirm_retirement(Instant::now() + Duration::from_secs(5)),
+            "the first fixture owner must finish retiring before discovery"
+        );
         initialize(&home).expect("initialize fixture state");
         let controller = for_home(&home).expect("registered home controller");
         controller
