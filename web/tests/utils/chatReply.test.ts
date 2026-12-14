@@ -65,13 +65,16 @@ describe("buildReplyComposerState", () => {
       typedFixture<ReplyGroupSettings>({ default_send_to: "foreman" }),
     );
 
-    expect(state?.destGroupId).toBe("g_7e3d34fa5b06");
-    expect(state?.toText).toBe("@foreman");
-    expect(state?.replyTarget?.remoteDstGroupId).toBe("g_7e3d34fa5b06");
-    expect(state?.replyTarget?.remoteDstTo).toEqual(["@foreman"]);
+    expect(state?.destGroupId).toBe("g-local");
+    expect(state?.toText).toBe("");
+    expect(state?.replyTarget?.crossGroup).toEqual({
+      groupId: "g_7e3d34fa5b06",
+      direction: "outgoing",
+      to: ["@foreman"],
+    });
   });
 
-  it("does not treat the local source event id as a remote reply anchor", () => {
+  it("keeps the local reply anchor separate from the destination", () => {
     const state = buildReplyComposerState(
       typedFixture<ReplyEvent>({
         id: "evt-local-source-only",
@@ -90,6 +93,10 @@ describe("buildReplyComposerState", () => {
     );
 
     expect(state?.replyTarget?.eventId).toBe("evt-local-source-only");
-    expect(state?.replyTarget?.remoteReplyToEventId).toBeUndefined();
+    expect(state?.replyTarget?.crossGroup).toEqual({
+      groupId: "g_remote",
+      direction: "outgoing",
+      to: ["@foreman"],
+    });
   });
 });

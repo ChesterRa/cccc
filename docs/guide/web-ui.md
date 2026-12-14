@@ -104,6 +104,10 @@ insight follows both. Messages have no background, and pointing at one changes o
 Sender, recipients, Mail mode and time share a compact header; delivery failures and reply/read
 status stay visible. On a phone, the sender, time and actions sit above the route, the message
 uses the available width, and the sender's insight is set apart below it.
+For a message you sent to a local agent, select its status below the text
+when shown, or choose **Show recipient status** in **More**. A successful delivery means
+the agent's Runtime accepted the message. The agent may still be working
+on an earlier request.
 A reply shows up to two lines of the message it answers; clicking or tapping that
 quote, or pressing Enter on it, opens the original message. With a mouse or trackpad
 and enough room in the message column, **Reply**, **Forward** and a copy icon appear
@@ -223,7 +227,9 @@ at the right end of the member bar opens it with the cursor in the text box, and
 away again; a mark on **Message** shows that a draft or attachment is waiting. Adding an
 attachment, a reply or a quote opens it, and it stays open while it records or sends. Opening
 it shrinks the panes on the current page without changing the page. Reading terminals or
-opening the composer leaves unread messages unread.
+opening the composer leaves unread messages unread. Sending from earlier in
+the conversation keeps the unread count until the view reaches the latest
+messages. If sending scrolls you there, the count clears as usual.
 Each Group remembers its usual view and terminal page in this browser, including after a
 page reload. Switching views keeps the draft, recipients, attachments and message reading position.
 
@@ -480,6 +486,13 @@ can access on this instance. On a phone, the sidebar button shows the total and 
 drawer. Each Group's count is part of its button. Select the button to open the Group.
 Answer in the list or choose **Show in chat** for context. Requests and their answers
 also appear in the conversation under **All**.
+
+If **Search Messages** fails to load while you are answering, it closes and
+you can finish your answer in the conversation.
+An unfinished answer, including choices, notes and attachments, blocks an automatic
+reload for an update. The answer stays in memory in this tab. Finish or copy your
+work before you refresh or close the tab. If the page asks you to retry the same
+answer after a lost confirmation, use that action to check the original submission.
 
 **Pinned** keeps the messages you need to come back to. Choose **Pin message** in a message's menu
 and a small pin follows its time. The **Pinned** tab shows how many the Group has and lists them in
@@ -1770,7 +1783,15 @@ If two agents share a name, look for their IDs in the recipient list and
 sender filter. A member whose name looks like a selector such as `@all`
 also shows an ID. Choosing that member addresses just that agent.
 
-When the author leaves the Group, their old messages no longer offer
+For messages between Groups on this instance, **Reply** shows the destination
+Group and keeps the recipients from the thread. This also works from your sent
+copy. Each Group's quote opens the original message in that Group. If a named
+recipient leaves, a new cross-Group reply cannot reach a member who later takes
+the same ID. To address someone else, choose **Cancel reply**. Your text and
+attachments stay in the composer so you can check the destination and send a
+new message.
+
+When an agent leaves this Group, their old messages no longer offer
 **Quick reply**. To continue with a different agent, use **Reply** and
 choose that agent explicitly. Starting with 0.4.71, a reply to the missing
 ID is refused even if a current agent uses that ID as a display name.
@@ -1971,6 +1992,8 @@ the click to continue to the last message you clicked. Select **Cancel jump**
 to stay where you are. With an editor open on a connected instance, CCCC
 asks before leaving the instance or switching Groups from the host sidebar.
 
+If CCCC cannot load the Group list for a notification, choose **Try again**.
+Clicking another notification while the lookup runs gives the newer click priority.
 Check **Waiting for you** if a notification does not open its request. On
 Safari 18.5 or later for Mac, and in iPhone or iPad Home Screen apps on iOS 18.4
 or later, opening a notification tries to load CCCC at its message; in a Home

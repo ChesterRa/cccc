@@ -95,8 +95,6 @@ export function retrySendKey(input: {
   crossTo: string[];
   messageMode: MessageMode;
   replyTarget: ReplyTarget;
-  remoteReplyGroupId: string;
-  remoteReplyTo: string[];
   refs: MessageRef[];
   sendPlanTargets: ComposerSendPlanTarget[];
 }): string {
@@ -108,8 +106,6 @@ export function retrySendKey(input: {
     input.messageMode,
     // The whole target: its quote and a remote parent that a later receipt can fill in are sent.
     input.replyTarget ?? null,
-    input.remoteReplyGroupId,
-    input.remoteReplyTo,
     input.refs,
     input.sendPlanTargets,
   ]);
@@ -125,8 +121,6 @@ export async function dispatchPreparedMessage(input: {
   localId: string;
   refs: MessageRef[];
   replyTarget: ReplyTarget;
-  remoteReplyGroupId: string;
-  remoteReplyTo: string[];
   sendPlanTargets: ComposerSendPlanTarget[];
   sendsCrossGroup: boolean;
   uploadSignal?: AbortSignal;
@@ -136,13 +130,13 @@ export async function dispatchPreparedMessage(input: {
   let successfulSendCount = 0;
   const replyMessageMode = normalizeReplyMessageMode(input.messageMode);
   const effectiveMessageMode = input.replyTarget ? replyMessageMode : input.messageMode;
-  if (input.replyTarget && input.remoteReplyGroupId) {
-    const recipients = input.remoteReplyTo.length > 0 ? input.remoteReplyTo : input.crossTo;
+  const thread = input.replyTarget?.crossGroup;
+  if (input.replyTarget && thread?.direction === "outgoing") {
     response = await api.sendCrossGroupMessage(
       input.selectedGroupId,
-      input.remoteReplyGroupId,
+      thread.groupId,
       input.text,
-      recipients.length > 0 ? recipients : ["@foreman"],
+      thread.to,
       replyMessageMode,
       files,
       {
@@ -157,7 +151,7 @@ export async function dispatchPreparedMessage(input: {
     response = await api.replyMessage(
       input.selectedGroupId,
       input.text,
-      input.localTo,
+      thread ? thread.to.map((id) => `${thread.groupId}::${id}`) : input.localTo,
       input.replyTarget.eventId,
       files,
       input.localId,

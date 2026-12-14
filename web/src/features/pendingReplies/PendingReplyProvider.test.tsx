@@ -2,6 +2,8 @@
 import { act, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { useComposerStore } from "../../stores/useComposerStore";
+import { usePendingPageWork } from "../../stores/usePendingPageWork";
 import { PendingReplyProvider } from "./PendingReplyProvider";
 import { PendingSummaryContext } from "./context";
 import { PendingReplyStoreContext, replyKey, type PendingReplyStoreApi } from "./store";
@@ -45,10 +47,13 @@ it.each(["permission_denied", "read_only"])(
           .setDraft(replyKey("a", "r"), { selection: { kind: "other" }, text: "private" }),
       );
       expect(Object.keys(store.getState().entries)).toHaveLength(1);
+      expect(usePendingPageWork.getState().hasUnsentReply?.()).toBe(true);
+      expect(usePendingPageWork.getState().owners.size).toBe(0);
 
       fetchSummary.mockResolvedValueOnce({ ok: false, error: { code: denialCode } });
       await act(async () => refresh!());
       expect(exposed).toBeNull();
+      expect(usePendingPageWork.getState().hasUnsentReply).toBeUndefined();
       expect(store.getState().entries).toEqual({});
 
       fetchSummary.mockResolvedValueOnce({ ok: false, error: { code: "NETWORK_ERROR" } });
@@ -58,9 +63,17 @@ it.each(["permission_denied", "read_only"])(
       await act(async () => refresh!());
       expect(exposed).toBe(store);
       expect(store.getState().entries).toEqual({});
+      const draft = { selection: null, text: "new draft" };
+      store.getState().setDraft(replyKey("a", "r"), draft);
+      expect(usePendingPageWork.getState().hasUnsentReply?.()).toBe(true);
+      useComposerStore.getState().forgetPersonDrafts();
+      expect(store.getState().entries).toEqual({});
+      expect(usePendingPageWork.getState().hasUnsentReply?.()).toBe(false);
     } finally {
       await act(async () => root.unmount());
       host.remove();
+      useComposerStore.setState(useComposerStore.getInitialState(), true);
     }
+    expect(usePendingPageWork.getState().hasUnsentReply).toBeUndefined();
   },
 );

@@ -73,16 +73,27 @@ pub(super) async fn route(
     if args.contains_key("reviewed_body") {
         return Err("invalid_args: reviewed_body requires a local CCCC workspace".into());
     }
+    let parent_read = name == "cccc_task" && crate::mapping::requests_task_parent(args)?;
     let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}});
     let response =
         cccc_client::session_node::call(&saved, &source.source_id, &source.revision, request)
             .await
             .map_err(|error| format!("Remote-session tool failed: {error}"))?;
-    response
+    checked_result(&response, parent_read).map(Some)
+}
+
+fn checked_result(response: &Value, parent_read: bool) -> Result<Value, ToolCallError> {
+    let result = response
         .get("result")
-        .cloned()
-        .map(Some)
-        .ok_or_else(|| "Remote-session tool returned no result".into())
+        .ok_or("Remote-session tool returned no result")?;
+    // The Hub already projected the reply. A missing field is different from an explicit null.
+    if parent_read
+        && result["isError"] != true
+        && result.pointer("/structuredContent/parent").is_none()
+    {
+        return Err(crate::task_summary::MISSING_PARENT_FIELD.into());
+    }
+    Ok(result.clone())
 }
 
 pub(super) fn append_memberships(
@@ -239,6 +250,26 @@ pub(super) async fn session(
 mod tests {
     use super::*;
     use cccc_core::local_sessions::NativeSession;
+
+    #[test]
+    fn remote_parent_read_preserves_errors_and_requires_a_field_on_success() {
+        let old = json!({"result":{"structuredContent":{"task":{"id":"T001"}}}});
+        assert_eq!(
+            checked_result(&old, false).expect("ordinary read"),
+            old["result"]
+        );
+        assert!(checked_result(&old, true).is_err());
+        for result in [
+            json!({"isError":true,"content":[{"type":"text","text":"access denied"}]}),
+            json!({"structuredContent":{"task":{"id":"T001"},"parent":null}}),
+            json!({"structuredContent":{"task":{"id":"T002"},"parent":{"id":"T001"}}}),
+        ] {
+            assert_eq!(
+                checked_result(&json!({"result":result}), true).expect("Hub reply"),
+                result
+            );
+        }
+    }
 
     fn fixture_source(home: &HomeLayout) -> NativeSession {
         NativeSession {

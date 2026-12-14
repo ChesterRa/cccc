@@ -7,6 +7,16 @@ use crate::dispatch::{OpError, OpResult, object, required_arg, store, string_arg
 /// Mirrors send_cross_group's checks so uploads are refused before any file
 /// is stored. Attachment bytes are verified again when the message is sent.
 pub(super) fn upload(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    check(home, request, true)
+}
+
+/// The same checks for a reply already routed to its origin Group, whose
+/// `reply_to` names the origin's parent and is not resolved again.
+pub(super) fn upload_routed_reply(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    check(home, request, false)
+}
+
+fn check(home: &HomeLayout, request: &DaemonRequest, direct: bool) -> OpResult {
     let source = super::load(home, request)?;
     let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     cccc_core::permissions::require_group_member(&source, &by)
@@ -19,11 +29,9 @@ pub(super) fn upload(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         &by,
         &request.args,
     ) {
-        if event.data.get("dst_group_id").and_then(Value::as_str) != Some(&destination_id) {
-            return Err(OpError::new(
-                "idempotency_conflict",
-                "client_id was already accepted for a different destination",
-            ));
+        super::reject_other_destination(&event, &destination_id)?;
+        if direct {
+            super::reject_changed_parent(home, &event, request)?;
         }
         // A delivered message replays its result. One interrupted after the
         // source entry is ready, so the commit completes the destination copy.
@@ -48,6 +56,17 @@ pub(super) fn upload(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .map_err(OpError::not_found)?;
     let mut data = super::upload_preflight_data(request);
     data.remove("dst_group_id");
+    // The send's own step: a reply to this Group's own outbound record is
+    // checked against the destination's delivered copy it will reference.
+    if direct {
+        super::map_own_relay_reply(
+            home,
+            request,
+            &source.group_id,
+            &destination.group_id,
+            &mut data,
+        )?;
+    }
     super::message_validation::normalize_cross_group(
         home,
         &source.group_id,
@@ -60,6 +79,12 @@ pub(super) fn upload(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         &format!("{}::{}", source.group_id, by),
         &mut data,
         false,
+    )?;
+    super::message_validation::check_reply_registrations(
+        home,
+        &destination,
+        data.get("reply_to"),
+        data.get("to"),
     )?;
     super::validate_upload_content(request, &data)?;
     object(json!({"ready":true}))
@@ -134,5 +159,12 @@ pub(super) fn accepted_reply(home: &HomeLayout, event: &Event, reply_to: &str) -
 fn pending_relay(home: &HomeLayout, event: &Event, destination: &str) -> OpResult {
     let group = store(home)?.load(destination).map_err(OpError::not_found)?;
     super::message_validation::check_pending_relay(&group, event)?;
+    // The commit resolves these stored IDs again; an accepted relay names them.
+    super::message_validation::check_reply_registrations(
+        home,
+        &group,
+        event.data.get("dst_reply_to"),
+        event.data.get("dst_to"),
+    )?;
     object(json!({"ready":true}))
 }

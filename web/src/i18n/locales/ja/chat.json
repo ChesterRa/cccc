@@ -1,7 +1,7 @@
 {
   "notifications": {
     "groupNotFound": "グループが見つかりません：{{groupId}}",
-    "groupsUnavailable": "グループを読み込めませんでした。通知をもう一度開いてください。",
+    "groupsUnavailable": "グループを読み込めませんでした。",
     "groupsUnavailableForLink": "グループを読み込めなかったため、リンクを開けませんでした。もう一度お試しください。",
     "messageUnavailable": "このメッセージを表示できませんでした。",
     "afterEditing": "通知を押してから1分以内にこの画面を閉じると、メッセージが開きます。",
@@ -626,6 +626,7 @@
   "changedShort": "変更: {{value}}",
   "reply": "返信",
   "replyTargetUnavailable": "このメッセージにはまだ返信できません。",
+  "crossGroupReplyUnavailable": "元のメッセージまたは宛先が無効なため、返信は届いていません。「返信をキャンセル」を選び、宛先を確認してから送信してください。",
   "sourceMessageNotLocal": "元のメッセージは、ローカルで開いていないリモートグループにあります: {{groupId}}",
   "messageAuthorYou": "あなた",
   "runtimeDockMembers": "メンバー",
@@ -730,6 +731,7 @@
   "streamFinalAnswerPending": "返信を作成中…",
   "streamWorkingPending": "処理中…",
   "searchMessages": "メッセージの検索",
+  "searchLoadFailed": "検索を読み込めませんでした。未送信の内容を送信またはコピーしてから、ページを更新してください。",
   "query": "クエリ",
   "searchPlaceholder": "検索テキスト (大文字と小文字は区別されません)…",
   "kind": "種類",

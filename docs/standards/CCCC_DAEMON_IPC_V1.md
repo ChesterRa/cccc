@@ -7760,8 +7760,32 @@ Notes:
   attachment contract.
 - Destination Group, recipient, message scope and attachment validation MUST precede the
   source append. Reusing an accepted `client_id` with a different
-  `dst_group_id` MUST fail with `idempotency_conflict`; a partial delivery retry
+  `dst_group_id`, or one accepted for a Connect send, MUST fail with
+  `idempotency_conflict`; a partial delivery retry
   keeps the accepted message's content, recipients and thread references.
+- A `reply_to` naming the caller Group's own source record for the same
+  `dst_group_id` continues the destination's thread. The destination copy's
+  `reply_to` is the copy the transport delivered there, found in the
+  destination ledger with `src_group_id` equal to the caller Group, the same
+  author, and `to` matching the source record's `dst_to` (on a record written
+  before `dst_to`, its `to`, unless that names `user`); the source record
+  keeps `reply_to` and `dst_reply_to` as for a routed reply. A local
+  cross-group reply, routed or direct, quotes the parent's text, or the title of
+  its first titled attachment when it has no text. Without that
+  delivered copy the request fails with `reply_target_unavailable` before any
+  write. Such a reply takes `send` or `mail` (`invalid_message_mode`
+  otherwise). For local cross-group replies, routed or direct, a recipient the
+  parent named as author or audience who has been removed and added again since
+  is another registration: `invalid_recipient`, also on upload preflight and when
+  completing an interrupted relay. Other `reply_to` values keep
+  their existing meaning. Reusing an accepted `client_id` with a different
+  `reply_to` MUST fail with `idempotency_conflict`. Upload preflight for
+  `send_cross_group` applies both checks.
+- A delivered copy is the record the local transport wrote: authored
+  `<source group>::<author>`, or carrying the earlier
+  `cross_group:<source event>:<destination group>` client ID. A manual forward
+  naming the same source is not a delivery: it does not satisfy a duplicate
+  retry, receive a cancellation or serve as a reply's parent.
 
 #### Agent Insight Profile marker
 
@@ -8569,6 +8593,7 @@ Args:
 {
   group_id: string
   task_id?: string
+  include_parent?: boolean // with task_id only, defaults to false
   task_ids?: string // comma-separated exact ids, at most 100
   status?: "planned" | "active" | "done" | "archived"
   statuses?: string // comma-separated statuses for an atomic multi-column page
@@ -8586,6 +8611,7 @@ Result:
 // Exact lookup when task_id is present:
 {
   task: Record<string, unknown> & { children: Array<Record<string, unknown>> }
+  parent?: Record<string, unknown> | null // present only with include_parent=true
   tasks_version: string
   delete_info: { allowed: boolean; total: number; reason: string }
 }
@@ -8659,6 +8685,11 @@ Notes:
 - `task_id` takes precedence over other arguments, followed by `task_ids`.
   `status` and `statuses` MUST NOT be combined. A `statuses` request reads one
   task snapshot and returns every requested column at the same `tasks_version`.
+- `include_parent=true` requires a nonblank `task_id`. Resolve the selected task's
+  current `parent_id` in the same snapshot. Return the direct parent record without
+  expanding its children or ancestors, or `parent: null` for a root task. A missing
+  referenced record fails with `task_not_found`. The response's `tasks_version`
+  covers both records. Each task keeps its own revision for subsequent writes.
 - `include_index=true` adds an unfiltered, non-archived, lightweight task index.
   It is intended for relationship selectors; it is not a substitute for exact
   task detail.
@@ -8682,6 +8713,14 @@ Notes:
   entry of `children` as the same summary row. A non-empty child list adds the same
   `note`. Read a subtask's notes and checklist with its own `task_id`. The daemon's
   response and Web task tree retain full child records.
+- On an exact MCP read, `include_parent=true` requests that same parent record.
+  Unless `include_archived=true`, the MCP tool still rejects an archived selected
+  task with `archived_hidden` and replaces an archived parent with `parent: null`
+  and `parent_hidden: "archived"`. An absent `parent` field does not establish that
+  a task has no parent. The tool rejects an incomplete combined read if the
+  daemon or remote Hub omits the requested field. The option is valid only
+  on reads by task ID. MCP rejects `include_parent=true` on writes before
+  dispatch, including when forwarding to a remote Hub.
 - For MCP task lists, a null or blank `task_id` counts as omitted and list filters
   remain in effect; a non-string, non-null value fails with `invalid_args`.
 - Filters are applied before pagination. Planned tasks sort newest-created first;

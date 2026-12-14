@@ -6,8 +6,9 @@ import { useRef, useEffect, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GroupMeta } from "../types";
 import { apiJson } from "../services/api/base";
-import type { ChatWindowOptions } from "../stores/groupStoreCore";
+import { refreshGroupsInFlight, type ChatWindowOptions } from "../stores/groupStoreCore";
 import { selectMessageUrlGroup } from "../stores/chatMessageNavigation";
+import { isTransientApiFailure } from "../utils/transientApiFailure";
 import { hasGroupEditor, useModalStore } from "../stores/useModalStore";
 import { useUIStore } from "../stores/useUIStore";
 import {
@@ -21,6 +22,8 @@ import {
   startMessageJumpTrace,
   startMessageWindowRequest,
 } from "../features/pushNotifications/messageJumpTrace";
+
+type PendingClick = PushMessageTarget & { heldIn?: string; version: number; recheck?: boolean };
 
 interface UseDeepLinkOptions {
   /** List of available groups */
@@ -50,6 +53,8 @@ interface UseDeepLinkOptions {
 }
 
 interface UseDeepLinkResult {
+  /** A confirmed manual choice, including choosing the already selected Group. */
+  selectGroup: (groupId: string) => void;
   /** Open a message in the chat window (handles cross-group navigation) */
   openMessageWindow: (groupId: string, eventId: string) => void;
   /** Parse deep link from URL on mount (call in initial load effect) */
@@ -72,17 +77,18 @@ export function useDeepLink({
   const urlParsedRef = useRef(false);
   const deepLinkRef = useRef<{ groupId: string; eventId: string } | null>(null);
   const lookupVersionRef = useRef(0);
+  const lookupDeadlineRef = useRef<{ version: number; until: number } | null>(null);
   const messageRequestRef = useRef(0);
   const retryMessageRef = useRef<(groupId: string, eventId: string) => void>(() => {});
   const jumpNoticeRef = useRef<{
-    groupId: string;
+    groupId: string | null;
     notice: NonNullable<ReturnType<typeof useUIStore.getState>["notice"]>;
   } | null>(null);
   const groupsRef = useRef(groups);
   groupsRef.current = groups;
   const selectedGroupRef = useRef(selectedGroupId);
   selectedGroupRef.current = selectedGroupId;
-  const [click, setPushTarget] = useState<(PushMessageTarget & { heldIn?: string }) | null>(null);
+  const [click, setPushTarget] = useState<PendingClick | null>(null);
   const editing = useModalStore(hasGroupEditor);
   const leftEditorGroup = click?.heldIn !== undefined && click.heldIn !== selectedGroupId;
   const pushTarget = editing || leftEditorGroup ? null : click;
@@ -112,15 +118,39 @@ export function useDeepLink({
   useEffect(
     () => () => {
       messageRequestRef.current += 1;
+      clearJumpNotice();
       cancelMessageJumpTrace();
     },
-    [],
+    [clearJumpNotice],
   );
 
   useEffect(() => {
-    if (jumpNoticeRef.current && jumpNoticeRef.current.groupId !== selectedGroupId)
-      clearJumpNotice();
+    const owner = jumpNoticeRef.current?.groupId;
+    if (owner != null && owner !== selectedGroupId) clearJumpNotice();
   }, [clearJumpNotice, selectedGroupId]);
+
+  const cancelPendingLink = useCallback(
+    (stayIn?: string) => {
+      lookupVersionRef.current += 1;
+      // Staying in this Group ends a pending switch, not a message read
+      // already under way here. That read can still offer its own retry.
+      if (!stayIn || stayIn !== selectedGroupRef.current) messageRequestRef.current += 1;
+      deepLinkRef.current = null;
+      setPushTarget(null);
+      setUrlLookupGroup(null);
+      if (!stayIn || jumpNoticeRef.current?.groupId !== stayIn) clearJumpNotice();
+      cancelMessageJumpTrace();
+    },
+    [clearJumpNotice],
+  );
+
+  const selectGroup = useCallback(
+    (groupId: string) => {
+      cancelPendingLink(groupId);
+      setSelectedGroupId(groupId);
+    },
+    [cancelPendingLink, setSelectedGroupId],
+  );
 
   const openTarget = useCallback(
     (groupId: string, eventId: string) => {
@@ -161,29 +191,29 @@ export function useDeepLink({
     setUrlLookupGroup(gid || null);
   }, [startTrace]);
 
+  const queueClick = useCallback(
+    (target: PushMessageTarget, retry = false) => {
+      clearJumpNotice();
+      startTrace(target.groupId, target.eventId, retry ? "retry" : "worker", target.startedAt);
+      messageRequestRef.current += 1;
+      deepLinkRef.current = null;
+      setUrlLookupGroup(null);
+      setPushTarget({
+        ...target,
+        version: ++lookupVersionRef.current,
+        heldIn: hasGroupEditor(useModalStore.getState()) ? selectedGroupRef.current : undefined,
+        recheck: retry,
+      });
+    },
+    [clearJumpNotice, startTrace],
+  );
+
   // A notification click is newer than the page's address, including one the page
   // took while it was starting. The address is read first (useAppChrome's startup
   // effect), so this effect must stay ahead of the one that applies the address:
   // that one can switch Groups or request the old message at once, which taking the
   // click afterwards could not undo.
-  useEffect(
-    () =>
-      onPushTarget((target) => {
-        startTrace(target.groupId, target.eventId, "worker", target.startedAt);
-        // Keep the most recent explicit click until groups have loaded and an
-        // earlier navigation confirmation, if any, has been resolved.
-        lookupVersionRef.current += 1;
-        messageRequestRef.current += 1;
-        deepLinkRef.current = null;
-        setUrlLookupGroup(null);
-        setPushTarget(
-          hasGroupEditor(useModalStore.getState())
-            ? { ...target, heldIn: selectedGroupRef.current }
-            : target,
-        );
-      }),
-    [startTrace],
-  );
+  useEffect(() => onPushTarget(queueClick), [queueClick]);
 
   // Keep just the latest click while the user finishes editing. Never change
   // the destination of Save or apply an old click after a forced Group change.
@@ -221,14 +251,8 @@ export function useDeepLink({
   useEffect(() => {
     const opened = localWorkspaceHidden && !localWorkspaceHiddenRef.current;
     localWorkspaceHiddenRef.current = localWorkspaceHidden;
-    if (!opened || (!deepLinkRef.current && !click)) return;
-    // Its Group lookup is retired at once, so a late failure cannot report.
-    lookupVersionRef.current += 1;
-    deepLinkRef.current = null;
-    setPushTarget(null);
-    setUrlLookupGroup(null);
-    cancelMessageJumpTrace();
-  }, [localWorkspaceHidden, click]);
+    if (opened) cancelPendingLink();
+  }, [localWorkspaceHidden, cancelPendingLink]);
 
   // Apply deep link after groups are loaded
   useEffect(() => {
@@ -330,7 +354,13 @@ export function useDeepLink({
       const gid = String(groupId || "").trim();
       const eid = String(eventId || "").trim();
       if (!gid || !eid) return;
-      const navigate = () => navigateToMessage(gid, eid);
+      const version = lookupVersionRef.current;
+      const navigate = () => {
+        if (lookupVersionRef.current !== version) return;
+        // An older notification must not occupy the lookup for this link.
+        setPushTarget(null);
+        navigateToMessage(gid, eid);
+      };
       if (selectedGroupId === gid) navigate();
       else requestWorkspaceNavigation(navigate);
     },
@@ -340,21 +370,18 @@ export function useDeepLink({
   useEffect(() => {
     const groupId = pushTarget?.groupId || urlLookupGroup;
     if (!groupId || !setGroups) return;
+    const version = lookupVersionRef.current;
+    if (pushTarget && pushTarget.version !== version) return;
     const before = getGroupsSnapshot?.() ?? groupsRef.current;
-    if (before.some((group) => group.group_id === groupId)) return;
+    if (!pushTarget?.recheck && before.some((group) => group.group_id === groupId)) return;
     // A link waits for the list the page loads anyway: every reload carries
     // the open Group in its address. Only a list already loaded can be
     // missing a Group made since; a notification is checked either way.
     if (!pushTarget && !groupsLoaded) return;
-    const unavailable = pushTarget
-      ? t("notifications.groupsUnavailable")
-      : t("notifications.groupsUnavailableForLink");
-    let cancelled = false;
     const controller = new AbortController();
-    const deadline = window.setTimeout(() => controller.abort(), 10000);
-    const version = lookupVersionRef.current;
     // A newer list must win even if its React render has not happened yet.
     const changed = () =>
+      controller.signal.aborted ||
       lookupVersionRef.current !== version ||
       (getGroupsSnapshot?.() ?? groupsRef.current) !== before;
     const clearTarget = () => {
@@ -364,16 +391,57 @@ export function useDeepLink({
         setUrlLookupGroup(null);
       }
     };
+    const unavailable = () => {
+      if (changed()) return;
+      clearTarget();
+      if (!pushTarget) {
+        showError(t("notifications.groupsUnavailableForLink"));
+        return;
+      }
+      const notice = {
+        message: t("notifications.groupsUnavailable"),
+        actionLabel: t("notifications.retryMessage"),
+        onAction: () => {
+          if (lookupVersionRef.current !== version || useUIStore.getState().notice !== notice)
+            return;
+          queueClick({ groupId, eventId: pushTarget.eventId, deadline: Date.now() }, true);
+        },
+      };
+      jumpNoticeRef.current = { groupId: null, notice };
+      useUIStore.getState().showNotice(notice);
+    };
+    let remaining = 10_000;
+    // A list refresh can restart the check, but not a notification's clock.
+    if (pushTarget) {
+      if (lookupDeadlineRef.current?.version !== version)
+        lookupDeadlineRef.current = { version, until: Date.now() + remaining };
+      remaining = lookupDeadlineRef.current.until - Date.now();
+    }
+    if (remaining <= 0) {
+      unavailable();
+      return;
+    }
+    const deadline = window.setTimeout(() => {
+      unavailable();
+      controller.abort();
+    }, remaining);
     void (async () => {
       try {
         const response = await apiJson<{ groups: GroupMeta[] }>("/api/v1/groups", {
           cache: "no-store",
           signal: controller.signal,
-        });
-        if (cancelled || changed()) return;
-        if (!response.ok || !Array.isArray(response.result.groups)) {
-          showError(unavailable);
-          clearTarget();
+        }).catch(() => null);
+        if (changed()) return;
+        if (!response?.ok || !Array.isArray(response.result?.groups)) {
+          // The workbench may still be loading a usable list. Let it publish
+          // the result itself; never apply a second copy or prolong the wait.
+          if (
+            pushTarget &&
+            (!response || (!response.ok && isTransientApiFailure(response.error)))
+          ) {
+            await refreshGroupsInFlight?.catch(() => undefined);
+          }
+          unavailable();
           return;
         }
         if (!response.result.groups.some((group) => group.group_id === groupId)) {
@@ -382,17 +450,16 @@ export function useDeepLink({
           return;
         }
         setGroups(response.result.groups);
-      } catch {
-        if (!cancelled && !changed()) {
-          showError(unavailable);
-          clearTarget();
+        if (pushTarget?.recheck) {
+          setPushTarget((current) =>
+            current === pushTarget ? { ...current, recheck: false } : current,
+          );
         }
       } finally {
         window.clearTimeout(deadline);
       }
     })();
     return () => {
-      cancelled = true;
       window.clearTimeout(deadline);
       controller.abort();
     };
@@ -403,12 +470,14 @@ export function useDeepLink({
     urlLookupGroup,
     setGroups,
     getGroupsSnapshot,
+    queueClick,
     showError,
     t,
   ]);
 
   useEffect(() => {
-    if (!pushTarget || groups.length === 0 || pendingNavigation) return;
+    if (!pushTarget || pushTarget.recheck || groups.length === 0 || pendingNavigation) return;
+    if (pushTarget.version !== lookupVersionRef.current) return;
     if (useWorkspaceNavigation.getState().pending) return;
     if (hasGroupEditor(useModalStore.getState())) return;
     if (pushTarget.heldIn !== undefined && Date.now() > pushTarget.deadline + LATE_CLICK_MS) {
@@ -455,5 +524,5 @@ export function useDeepLink({
     t,
   ]);
 
-  return { openMessageWindow, parseUrlDeepLink };
+  return { openMessageWindow, parseUrlDeepLink, selectGroup };
 }

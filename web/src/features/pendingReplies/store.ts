@@ -1,6 +1,10 @@
-import { createContext } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { PendingReplyAnswer } from "../../services/api/pendingReplies";
+import type { LedgerEvent } from "../../types";
+import type { LivePendingStatus } from "./liveStatusContext";
+import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
+import { pendingReplyView, withLiveReplyStatus } from "./model";
 import type { ReplyDraft, StructuredQuestion } from "./types";
 
 type Attempt = {
@@ -21,6 +25,8 @@ export type ReplyEntry = {
   closingToken?: string | null;
   closeError?: string | null;
   confirmed: boolean;
+  /** A server-confirmed outcome allows a reload. Keep the retained draft for display. */
+  resolvedElsewhere?: boolean;
 };
 
 export const EMPTY_REPLY_ENTRY: ReplyEntry = {
@@ -60,6 +66,58 @@ export function replyKey(groupId: string, eventId: string): string {
   return JSON.stringify([groupId, eventId]);
 }
 
+export function hasUnsentReplyDraft(entries: Record<string, ReplyEntry>): boolean {
+  return Object.values(entries).some(
+    ({ attempt, closed, draft, resolvedElsewhere }) =>
+      !closed &&
+      !resolvedElsewhere &&
+      Boolean(
+        attempt ||
+        draft.selection?.kind === "option" ||
+        /\P{White_Space}/u.test(draft.text) ||
+        /\P{White_Space}/u.test(draft.note ?? "") ||
+        draft.files?.length,
+      ),
+  );
+}
+
+/** The inbox filters out closed requests and the timeline virtualizes them.
+ * Observe their individual outcomes before either view drops the row. */
+export function useResolvedReplyDrafts(
+  groupId: string,
+  events: readonly LedgerEvent[],
+  live?: Record<string, LivePendingStatus>,
+) {
+  const store = useContext(PendingReplyStoreContext);
+  useEffect(() => {
+    if (!store || !groupId) return;
+    const { entries } = store.getState();
+    if (!hasUnsentReplyDraft(entries)) return;
+    let changed: Record<string, ReplyEntry> | undefined;
+    for (const event of events) {
+      if (!event.id || (event.group_id && event.group_id !== groupId)) continue;
+      const status = live?.[event.id]?.status;
+      if (!event._obligation_status?.user && !status?.obligation_status?.user) continue;
+      const key = replyKey(groupId, event.id);
+      const entry = entries[key];
+      if (!entry || entry.closed || entry.resolvedElsewhere) continue;
+      const merged = withLiveReplyStatus(event, status);
+      const state = pendingReplyView(merged)?.state;
+      if (state !== "answered" && state !== "withdrawn") continue;
+      // An answer can precede its matching receipt. The same client ID and files
+      // are still needed to retry, unless Chet already answered for the user.
+      if (
+        entry.attempt &&
+        !(state === "answered" && merged._user_request?.reply_by === CHET_PRINCIPAL)
+      )
+        continue;
+      changed ??= { ...entries };
+      changed[key] = { ...entry, resolvedElsewhere: true };
+    }
+    if (changed) store.setState({ entries: changed });
+  }, [store, groupId, events, live]);
+}
+
 /** In-memory only: drafts and retry identity survive virtual-row unmounts. */
 export function createPendingReplyStore(): PendingReplyStoreApi {
   let closeSeq = 0;
@@ -69,7 +127,12 @@ export function createPendingReplyStore(): PendingReplyStoreApi {
       set((state) => {
         const current = state.entries[key] ?? EMPTY_REPLY_ENTRY;
         if (current.attempt || current.closed || current.closingToken) return state;
-        return { entries: { ...state.entries, [key]: { ...current, draft, error: null } } };
+        return {
+          entries: {
+            ...state.entries,
+            [key]: { ...current, draft, error: null, resolvedElsewhere: false },
+          },
+        };
       }),
     setError: (key, error) =>
       set((state) => {
@@ -92,7 +155,10 @@ export function createPendingReplyStore(): PendingReplyStoreApi {
         ? { ...current.attempt, phase: "sending" }
         : { clientId: newId(), answer, files, question: question ?? null, phase: "sending" };
       set((state) => ({
-        entries: { ...state.entries, [key]: { ...current, attempt, error: null } },
+        entries: {
+          ...state.entries,
+          [key]: { ...current, attempt, error: null, resolvedElsewhere: false },
+        },
       }));
       return attempt;
     },

@@ -15,15 +15,13 @@ import { reloadForNewBuild } from "./features/connect/reloadPage";
 // Before anything renders, so that a notification click reaching a starting page is kept.
 receivePushTargets();
 
-const reloadForNewModules = () => reloadForNewBuild(window.sessionStorage);
-
 function reloadAfterStaleModuleError(error: unknown): boolean {
-  return recoverDynamicImportError(error, reloadForNewModules);
+  return recoverDynamicImportError(error, reloadForNewBuild);
 }
 
 // Without a reload the import fails with its own error, which the part that loads it can show.
 window.addEventListener("vite:preloadError", (event) => {
-  if (reloadForNewModules()) event.preventDefault();
+  if (reloadForNewBuild()) event.preventDefault();
 });
 
 // Development imports are not wrapped by Vite's production preload helper.

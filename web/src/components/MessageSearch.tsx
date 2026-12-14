@@ -924,7 +924,7 @@ function SearchBody({
   );
 }
 
-type MessageSearchProps = SearchPanelProps & {
+export type MessageSearchProps = SearchPanelProps & {
   top?: number;
   onResultsShownChange?: (shown: boolean) => void;
   /** With no filters row for the bar to lie over, as in a context, it takes its own line. */

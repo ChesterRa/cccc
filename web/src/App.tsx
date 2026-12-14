@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
+import i18n from "i18next";
 import { reloadPage } from "./features/connect/reloadPage";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { DropOverlay } from "./components/DropOverlay";
@@ -320,7 +321,10 @@ export default function App({
         groupSettings,
         groupDoc?.group_id === selectedGroupId ? chetGeneration(groupDoc) : "",
       );
-      if (!replyComposerState) return;
+      if (!replyComposerState) {
+        showError(i18n.t("chat:replyTargetUnavailable"));
+        return;
+      }
 
       if (replyComposerState.destGroupId) {
         setDestGroupId(replyComposerState.destGroupId);
@@ -338,6 +342,7 @@ export default function App({
       setDestGroupId,
       setReplyTarget,
       setReplyToText,
+      showError,
     ],
   );
 
@@ -392,7 +397,7 @@ export default function App({
   const localWorkspaceHidden = remoteSelected || pendingInboxOpen;
   const navigationGroupId = localWorkspaceHidden ? "" : selectedGroupId;
   const { selectLocal } = connect;
-  const showLocalGroup = useCallback(
+  const applyLocalGroup = useCallback(
     (groupId: string) => {
       selectLocal();
       useUIStore.getState().setPendingInboxOpen(false);
@@ -400,6 +405,27 @@ export default function App({
     },
     [selectLocal, setSelectedGroupId],
   );
+  const { dropOverlayOpen, handleAppendComposerFiles, resetDragDrop, WEB_MAX_FILE_MB } =
+    useDragDrop({ selectedGroupId: navigationGroupId });
+
+  const {
+    parseUrlDeepLink: parseMessageLink,
+    openMessageWindow,
+    selectGroup: showLocalGroup,
+  } = useDeepLink({
+    groups,
+    groupsLoaded,
+    setGroups,
+    getGroupsSnapshot,
+    selectedGroupId: navigationGroupId,
+    setSelectedGroupId: applyLocalGroup,
+    localWorkspaceHidden,
+    setActiveTab,
+    openChatWindow,
+    showError,
+  });
+  parseUrlDeepLinkRef.current = parseMessageLink;
+
   const [pendingMember, setPendingMember] = React.useState<{
     groupId: string;
     actorId: string;
@@ -416,22 +442,6 @@ export default function App({
     },
     [showLocalGroup],
   );
-  const { dropOverlayOpen, handleAppendComposerFiles, resetDragDrop, WEB_MAX_FILE_MB } =
-    useDragDrop({ selectedGroupId: navigationGroupId });
-
-  const { parseUrlDeepLink: parseMessageLink, openMessageWindow } = useDeepLink({
-    groups,
-    groupsLoaded,
-    setGroups,
-    getGroupsSnapshot,
-    selectedGroupId: navigationGroupId,
-    setSelectedGroupId: showLocalGroup,
-    localWorkspaceHidden,
-    setActiveTab,
-    openChatWindow,
-    showError,
-  });
-  parseUrlDeepLinkRef.current = parseMessageLink;
 
   const { handleTouchStart, handleTouchEnd } = useSwipeNavigation({
     tabs: allTabs,

@@ -135,6 +135,148 @@ fn send_cross_group(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     send_cross_group_with_reply(home, request, None)
 }
 
+/// The parent a direct cross-group send names in its own Group, a short ID
+/// resolved to the full one. An ID this Group does not hold is kept as given,
+/// with its existing meaning; an ambiguous prefix or a read failure is an error.
+pub(super) fn direct_send_parent(
+    home: &HomeLayout,
+    request: &DaemonRequest,
+) -> Result<Option<String>, OpError> {
+    let given = string_arg(request, "reply_to")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    match super::event_prefix::full_reply_target(home, request) {
+        Ok(resolved) => Ok(resolved.or(given)),
+        Err(error) if error.code == "event_not_found" => Ok(given),
+        Err(error) => Err(error),
+    }
+}
+
+/// An accepted direct cross-group send keeps the parent it was accepted with,
+/// named as given or by its resolved full ID. A retry naming it as accepted
+/// replays without resolving anything again.
+pub(super) fn reject_changed_parent(
+    home: &HomeLayout,
+    accepted: &Event,
+    request: &DaemonRequest,
+) -> Result<(), OpError> {
+    let parent = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    let accepted_parent = parent(accepted.data.get("reply_to"));
+    if accepted_parent == parent(request.args.get("reply_to"))
+        || accepted_parent == direct_send_parent(home, request)?
+    {
+        return Ok(());
+    }
+    Err(OpError::new(
+        "idempotency_conflict",
+        "client_id was already accepted for a different reply target",
+    ))
+}
+
+/// An accepted cross-group send may complete only toward the local destination
+/// it was accepted for; a Connect record with the same client ID is another.
+pub(super) fn reject_other_destination(
+    accepted: &Event,
+    destination_id: &str,
+) -> Result<(), OpError> {
+    if accepted.data.get("dst_group_id").and_then(Value::as_str) == Some(destination_id)
+        && !accepted.data.contains_key("connect_message")
+        && !accepted.data.contains_key("dst_instance_id")
+    {
+        return Ok(());
+    }
+    Err(OpError::new(
+        "idempotency_conflict",
+        "client_id was already accepted for a different destination",
+    ))
+}
+
+/// A new direct send replying to this Group's own record of a message it sent
+/// to the same destination continues that destination's thread, whose parent
+/// there is the copy the transport delivered. Writes that parent and the quote
+/// into the outgoing `data` and returns the local parent; any other parent
+/// keeps its existing meaning. Upload preflight and the send share this step.
+pub(super) fn map_own_relay_reply(
+    home: &HomeLayout,
+    request: &DaemonRequest,
+    source_id: &str,
+    destination_id: &str,
+    data: &mut Map<String, Value>,
+) -> Result<Option<String>, OpError> {
+    let Some(local_parent) = direct_send_parent(home, request)? else {
+        return Ok(None);
+    };
+    let parent = match find_event(home, source_id, &local_parent) {
+        Ok(parent) => parent,
+        Err(error) if error.code == "event_not_found" => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if parent.kind != "chat.message"
+        || parent.data.contains_key("connect_message")
+        || parent.data.contains_key("dst_instance_id")
+        || parent.data.get("dst_group_id").and_then(Value::as_str) != Some(destination_id)
+    {
+        return Ok(None);
+    }
+    // It is a reply in that thread, so it takes a reply's modes.
+    if !string_arg(request, "message_mode")
+        .map(|mode| mode.trim().to_ascii_lowercase())
+        .is_none_or(|mode| mode.is_empty() || matches!(mode.as_str(), "send" | "mail"))
+    {
+        return Err(OpError::new(
+            "invalid_message_mode",
+            "reply message_mode must be send or mail",
+        ));
+    }
+    // The destination's own ledger must show this delivery: from this Group,
+    // by the same author, to the recipients the source record names.
+    let recipients = |value: Option<&Value>| -> std::collections::BTreeSet<String> {
+        value
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    };
+    // Records from before `dst_to` kept the destination recipients in `to`.
+    // A bare `user` there may be this Group's audit audience, so it proves none.
+    let sent_to = match parent.data.get("dst_to") {
+        Some(recipients) => Some(recipients),
+        None => parent.data.get("to").filter(|recipients| {
+            !recipients
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|id| matches!(id.as_str(), Some("user" | "@user")))
+        }),
+    };
+    let prefix = format!("{source_id}::");
+    let copy = super::message_idempotency::find_relay(home, destination_id, &parent.id)
+        .filter(|copy| {
+            copy.data.get("src_group_id").and_then(Value::as_str) == Some(source_id)
+                && copy.by.strip_prefix(&prefix).unwrap_or(&copy.by) == parent.by
+                && sent_to.is_some_and(|sent_to| {
+                    recipients(copy.data.get("to")) == recipients(Some(sent_to))
+                })
+        })
+        .ok_or_else(|| {
+            OpError::new(
+                "reply_target_unavailable",
+                "the replied-to message has no delivered copy in the destination group; nothing was sent",
+            )
+        })?;
+    data.insert("reply_to".into(), json!(copy.id));
+    super::message_metadata::add_cross_group_reply_snapshot(&parent, data);
+    Ok(Some(parent.id))
+}
+
 fn send_cross_group_with_reply(
     home: &HomeLayout,
     request: &DaemonRequest,
@@ -175,13 +317,13 @@ fn send_cross_group_with_reply(
             "text or attachments is required",
         ));
     }
-    if let Some(event) = &existing_source
-        && event.data.get("dst_group_id").and_then(Value::as_str) != Some(&destination_id)
-    {
-        return Err(OpError::new(
-            "idempotency_conflict",
-            "client_id was already accepted for a different destination",
-        ));
+    if let Some(event) = &existing_source {
+        reject_other_destination(event, &destination_id)?;
+        // A routed reply arrives with both parents resolved and its
+        // conflicts checked; a direct send keeps the parent it was accepted with.
+        if source_reply_to.is_none() {
+            reject_changed_parent(home, event, request)?;
+        }
     }
     let destination = store(home)?
         .load(&destination_id)
@@ -218,9 +360,20 @@ fn send_cross_group_with_reply(
         },
         |event| event.data.clone(),
     );
+    let mut mapped_parent = None;
     if existing_source.is_none() {
         super::message_metadata::add_sender_snapshot(&source, &by, &mut delivery_data);
+        if source_reply_to.is_none() {
+            mapped_parent = map_own_relay_reply(
+                home,
+                request,
+                &source.group_id,
+                &destination.group_id,
+                &mut delivery_data,
+            )?;
+        }
     }
+    let source_reply_to = source_reply_to.or(mapped_parent.as_deref());
     if let Some(record) = &existing_source {
         // The accepted source event is authoritative on a relay retry.
         message_validation::check_pending_relay(&destination, record)?;
@@ -267,6 +420,12 @@ fn send_cross_group_with_reply(
         &destination_by,
         &mut delivery_data,
         false,
+    )?;
+    message_validation::check_reply_registrations(
+        home,
+        &destination,
+        delivery_data.get("reply_to"),
+        delivery_data.get("to"),
     )?;
 
     // Files are placed before either entry so the destination copy never
@@ -762,7 +921,7 @@ fn preflight_upload_reply(home: &HomeLayout, request: &DaemonRequest) -> OpResul
     if !routed.is_empty() {
         reject_remote_reply_route(request)?;
         let cross_group = cross_group_reply_request(home, &forwarded, &target, &routed)?;
-        return cross_group_preflight::upload(home, &cross_group);
+        return cross_group_preflight::upload_routed_reply(home, &cross_group);
     }
     let mut data = upload_preflight_data(&forwarded);
     message_validation::normalize(home, &group, &authority_by, &mut data)?;
@@ -1060,9 +1219,13 @@ fn cross_group_reply_request(
         .get("src_event_id")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let delivered = find_event(home, &destinations[0], source_event_id).is_ok_and(|source| {
-        source.data.get("dst_group_id").and_then(Value::as_str) == Some(&target.group_id)
-    });
+    // The parent must also be the copy the transport delivered here: a manual
+    // forward naming the same source is this Group's own message.
+    let delivered =
+        find_event(home, &destinations[0], source_event_id).is_ok_and(|source| {
+            source.data.get("dst_group_id").and_then(Value::as_str) == Some(&target.group_id)
+        }) && super::message_idempotency::find_relay(home, &target.group_id, source_event_id)
+            .is_some_and(|copy| copy.id == target.id);
     if !delivered {
         return Err(OpError::new(
             "invalid_recipient",
@@ -1082,6 +1245,7 @@ fn cross_group_reply_request(
     request
         .args
         .insert("reply_to".into(), json!(source_event_id));
+    super::message_metadata::add_cross_group_reply_snapshot(target, &mut request.args);
     Ok(request)
 }
 

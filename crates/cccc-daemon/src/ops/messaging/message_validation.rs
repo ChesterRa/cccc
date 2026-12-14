@@ -58,6 +58,72 @@ pub(super) fn check_pending_relay(group: &GroupDoc, source: &Event) -> Result<()
     Ok(())
 }
 
+// Across Groups, a recipient the parent named as its author or audience who
+// was removed and added again since is another registration: the reply is not
+// theirs. Checked on the final member IDs, after selectors, `@id` forms and
+// titles are resolved; selectors and other chosen IDs keep their meaning.
+pub(super) fn check_reply_registrations(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    reply_to: Option<&Value>,
+    to: Option<&Value>,
+) -> Result<(), OpError> {
+    let Some(reply_to) = reply_to
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    else {
+        return Ok(());
+    };
+    let members = to
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|id| actors::visible(group).any(|actor| actor.id == *id))
+        .collect::<Vec<_>>();
+    if members.is_empty() {
+        return Ok(());
+    }
+    let path = store(home)?
+        .ledger_path(&group.group_id)
+        .map_err(OpError::io)?;
+    let replaced = ledger::inspect_status(&path, |events, positions, generations| {
+        let parent = positions
+            .get(reply_to)
+            .and_then(|position| events.get(*position))?;
+        let named = |id: &str| {
+            parent.by == id
+                || parent
+                    .data
+                    .get("to")
+                    .and_then(Value::as_array)
+                    .is_some_and(|audience| {
+                        audience.iter().any(|member| member.as_str() == Some(id))
+                    })
+        };
+        members
+            .iter()
+            .copied()
+            .find(|id| {
+                named(id)
+                    && cccc_core::inbox::actor_generation_contains(
+                        generations,
+                        positions,
+                        id,
+                        parent,
+                    ) == Some(false)
+            })
+            .map(str::to_owned)
+    })
+    .map_err(OpError::io)?;
+    match replaced {
+        Some(id) => Err(missing_recipient(&id)),
+        None => Ok(()),
+    }
+}
+
 // Apply the same rule to replies and sends with reply_to, before either
 // upload or delivery. Ordinary sends and exact IDs need no parent lookup.
 fn check_reply_participants(

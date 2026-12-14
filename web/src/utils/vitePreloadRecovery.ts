@@ -12,8 +12,10 @@ export function isDynamicImportError(error: unknown): boolean {
   return DYNAMIC_IMPORT_ERROR_PATTERNS.some((pattern) => normalized.includes(pattern));
 }
 
-export function claimVitePreloadReload(storage: Storage, now: number = Date.now()): boolean {
+export function claimVitePreloadReload(storage?: Storage, now: number = Date.now()): boolean {
   try {
+    // Reading the property itself can throw when the browser denies storage.
+    storage ??= window.sessionStorage;
     const previous = Number(storage.getItem(PRELOAD_RELOAD_KEY));
     if (Number.isFinite(previous) && previous > 0 && now - previous < PRELOAD_RELOAD_COOLDOWN_MS) {
       return false;

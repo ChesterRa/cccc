@@ -233,6 +233,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     returnToLatest: vi.fn(),
     restoreChatPlace: vi.fn(),
     handleScrollButtonClick: vi.fn(),
+    returnToLatestByButton: vi.fn(),
     handleScrollChange: vi.fn(),
     onContextReady: vi.fn(),
     onReachedContextEnd: vi.fn(),

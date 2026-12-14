@@ -14,6 +14,7 @@ const STATUSES: [&str; 4] = ["planned", "active", "done", "archived"];
 const DEFAULT_LIMIT: u64 = 50;
 const MAX_LIMIT: u64 = 100;
 const NOTE: &str = "Rows are summaries; read the full task by task_id before updating its fields.";
+pub(crate) const MISSING_PARENT_FIELD: &str = "task_list omitted the requested parent field. Read the task and its current parent separately.";
 
 /// One row: what the task is, its state, who has it and how far its checklist got.
 pub(crate) fn summary_row(task: &Map<String, Value>) -> Value {

@@ -703,6 +703,388 @@ fn an_interrupted_cross_group_reply_upload_is_completed_not_replayed() {
     );
 }
 
+#[test]
+fn a_reply_to_an_own_outbound_message_continues_the_destination_thread_once() {
+    let f = fixture();
+    let sent = call(
+        &f.home,
+        "send_cross_group",
+        json!({
+            "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user",
+            "to":["receiver"],"text":"question"
+        }),
+    );
+    let source = sent.result["src_event"]["id"]
+        .as_str()
+        .expect("source")
+        .to_owned();
+    let copy = sent.result["dst_event"]["id"]
+        .as_str()
+        .expect("copy")
+        .to_owned();
+    // A manual forward of the same message names the same source.
+    call(
+        &f.home,
+        "send",
+        json!({
+            "message_mode":"send","group_id":f.receiver,"by":"user","to":["receiver"],"text":"forwarded",
+            "src_group_id":f.origin,"src_event_id":source
+        }),
+    );
+    let destination_ledger = f
+        .store
+        .ledger_path(&f.receiver)
+        .expect("destination ledger");
+    assert_eq!(
+        ledger::find_relay(&destination_ledger, &source)
+            .expect("relay")
+            .map(|event| event.id),
+        Some(copy.clone())
+    );
+
+    let reply = json!({
+        "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user","to":["receiver"],
+        "text":"follow-up","reply_to":source,"client_id":"own-outbound-reply"
+    });
+    // A reply in that thread takes a reply's modes.
+    let mut asking = reply.clone();
+    asking["message_mode"] = json!("request_reply");
+    asking["client_id"] = json!("own-outbound-ask");
+    let unchanged = (f.count(&f.origin), f.count(&f.receiver));
+    let refused = call_raw(&f.home, "send_cross_group", asking);
+    assert_eq!(
+        refused.error.as_ref().map(|error| error.code.as_str()),
+        Some("invalid_message_mode")
+    );
+    assert_eq!((f.count(&f.origin), f.count(&f.receiver)), unchanged);
+    let first = call(&f.home, "send_cross_group", reply.clone());
+    assert_eq!(first.result["dst_event"]["data"]["reply_to"], copy.as_str());
+    assert_eq!(
+        first.result["src_event"]["data"]["reply_to"],
+        source.as_str()
+    );
+    assert_eq!(
+        first.result["src_event"]["data"]["dst_reply_to"],
+        copy.as_str()
+    );
+
+    let written = (f.count(&f.origin), f.count(&f.receiver));
+    for _ in 0..2 {
+        let retry = call(&f.home, "send_cross_group", reply.clone());
+        assert_eq!(
+            retry.result["dst_event"]["id"],
+            first.result["dst_event"]["id"]
+        );
+        assert_eq!(
+            retry.result["src_event"]["id"],
+            first.result["src_event"]["id"]
+        );
+    }
+    assert_eq!((f.count(&f.origin), f.count(&f.receiver)), written);
+
+    let mut changed = reply.clone();
+    changed["reply_to"] = first.result["src_event"]["id"].clone();
+    let conflict = call_raw(&f.home, "send_cross_group", changed.clone());
+    assert_eq!(
+        conflict.error.as_ref().map(|error| error.code.as_str()),
+        Some("idempotency_conflict")
+    );
+    changed["operation"] = json!("send_cross_group");
+    changed["has_attachments"] = json!(true);
+    let conflict = call_raw(&f.home, "message_upload_preflight", changed);
+    assert_eq!(
+        conflict.error.as_ref().map(|error| error.code.as_str()),
+        Some("idempotency_conflict")
+    );
+    assert_eq!((f.count(&f.origin), f.count(&f.receiver)), written);
+}
+
+#[test]
+fn a_reply_to_an_own_outbound_message_without_its_delivered_copy_writes_nothing() {
+    let f = fixture();
+    let mut saved = cccc_contracts::Event::new("chat.message", &f.origin);
+    saved.by = "user".into();
+    saved.data = json!({
+        "message_mode":"send","text":"Undelivered","to":["user"],
+        "dst_group_id":f.receiver,"dst_to":["receiver"],"dst_message_mode":"send"
+    })
+    .as_object()
+    .expect("source event fields")
+    .clone();
+    ledger::append(
+        &f.store.ledger_path(&f.origin).expect("source ledger path"),
+        &saved,
+    )
+    .expect("source only");
+    // Only a manual forward exists on the far side; it is not the delivery.
+    call(
+        &f.home,
+        "send",
+        json!({
+            "message_mode":"send","group_id":f.receiver,"by":"user","to":["receiver"],"text":"forwarded",
+            "src_group_id":f.origin,"src_event_id":saved.id
+        }),
+    );
+    let before = (f.count(&f.origin), f.count(&f.receiver));
+    let mut reply = json!({
+        "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user","to":["receiver"],
+        "text":"follow-up","reply_to":saved.id,"client_id":"undelivered-parent"
+    });
+    let refused = call_raw(&f.home, "send_cross_group", reply.clone());
+    assert_eq!(
+        refused.error.as_ref().map(|error| error.code.as_str()),
+        Some("reply_target_unavailable")
+    );
+    reply["operation"] = json!("send_cross_group");
+    reply["has_attachments"] = json!(true);
+    let refused = call_raw(&f.home, "message_upload_preflight", reply);
+    assert_eq!(
+        refused.error.as_ref().map(|error| error.code.as_str()),
+        Some("reply_target_unavailable")
+    );
+    assert_eq!((f.count(&f.origin), f.count(&f.receiver)), before);
+}
+
+#[test]
+fn replies_to_a_file_only_cross_group_message_quote_its_file_on_both_sides() {
+    let f = fixture();
+    let blob = blobs::store(&f.home, &f.origin, b"png bytes").expect("blob");
+    let sent = call(
+        &f.home,
+        "send_cross_group",
+        json!({
+            "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user",
+            "to":["receiver"],
+            "attachments":[{"path":blob.path,"kind":"file","mime_type":"image/png","title":"shot.png"}]
+        }),
+    );
+    let answer = call(
+        &f.home,
+        "reply",
+        json!({
+            "message_mode":"send","group_id":f.receiver,"by":"receiver",
+            "reply_to":sent.result["dst_event"]["id"],"text":"seen"
+        }),
+    );
+    let follow_up = call(
+        &f.home,
+        "send_cross_group",
+        json!({
+            "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user",
+            "to":["receiver"],"reply_to":sent.result["src_event"]["id"],"text":"thanks"
+        }),
+    );
+    // Each result names the caller's record src_event and the far copy dst_event.
+    for reply in [&answer, &follow_up] {
+        for side in ["src_event", "dst_event"] {
+            assert_eq!(
+                reply.result[side]["data"]["quote_text"], "shot.png",
+                "{side}"
+            );
+        }
+    }
+    assert_eq!(
+        follow_up.result["dst_event"]["data"]["reply_to"],
+        sent.result["dst_event"]["id"]
+    );
+}
+
+#[test]
+fn a_connect_record_with_the_same_client_id_is_not_a_partial_local_relay() {
+    let f = fixture();
+    let mut saved = cccc_contracts::Event::new("chat.message", &f.origin);
+    saved.by = "user".into();
+    saved.data = json!({
+        "client_id":"shared","message_mode":"send","text":"To a peer","to":["user"],
+        "dst_group_id":f.receiver,"dst_instance_id":"peer","dst_to":["receiver"],
+        "dst_message_mode":"send","connect_message":{}
+    })
+    .as_object()
+    .expect("source event fields")
+    .clone();
+    ledger::append(
+        &f.store.ledger_path(&f.origin).expect("source ledger path"),
+        &saved,
+    )
+    .expect("connect record");
+    let before = (f.count(&f.origin), f.count(&f.receiver));
+    let mut send = json!({
+        "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user",
+        "to":["receiver"],"text":"To a peer","client_id":"shared"
+    });
+    let refused = call_raw(&f.home, "send_cross_group", send.clone());
+    assert_eq!(
+        refused.error.as_ref().map(|error| error.code.as_str()),
+        Some("idempotency_conflict")
+    );
+    send["operation"] = json!("send_cross_group");
+    send["has_attachments"] = json!(true);
+    let refused = call_raw(&f.home, "message_upload_preflight", send);
+    assert_eq!(
+        refused.error.as_ref().map(|error| error.code.as_str()),
+        Some("idempotency_conflict")
+    );
+    assert_eq!((f.count(&f.origin), f.count(&f.receiver)), before);
+}
+
+#[test]
+fn a_cross_group_reply_does_not_reach_a_new_member_reusing_the_original_id() {
+    let f = fixture();
+    let readd = |group: &str, id: &str| {
+        for op in ["actor_remove", "actor_add"] {
+            call(
+                &f.home,
+                op,
+                json!({"group_id":group,"actor_id":id,"by":"user"}),
+            );
+        }
+    };
+    let refused = |op: &str, args: Value| {
+        let before = (f.count(&f.origin), f.count(&f.receiver));
+        let response = call_raw(&f.home, op, args);
+        assert_eq!(
+            response.error.as_ref().map(|error| error.code.as_str()),
+            Some("invalid_recipient"),
+            "{op}"
+        );
+        assert_eq!((f.count(&f.origin), f.count(&f.receiver)), before, "{op}");
+    };
+
+    // Our own outbound message: its recipient was replaced since.
+    let outbound = call(
+        &f.home,
+        "send_cross_group",
+        json!({
+            "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user",
+            "to":["receiver"],"text":"question"
+        }),
+    );
+    readd(&f.receiver, "receiver");
+    // The member's ID and its `@` form resolve to the same replaced registration.
+    for token in ["receiver", "@receiver"] {
+        let follow_up = json!({
+            "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user",
+            "to":[token],"text":"follow-up","reply_to":outbound.result["src_event"]["id"]
+        });
+        refused("send_cross_group", follow_up.clone());
+        let mut upload = follow_up;
+        upload["operation"] = json!("send_cross_group");
+        upload["has_attachments"] = json!(true);
+        refused("message_upload_preflight", upload);
+    }
+
+    // An incoming message: its author was replaced since.
+    call(
+        &f.home,
+        "actor_add",
+        json!({"group_id":f.origin,"actor_id":"asker","by":"user"}),
+    );
+    let incoming = call(
+        &f.home,
+        "send_cross_group",
+        json!({
+            "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"asker",
+            "to":["receiver"],"text":"question"
+        }),
+    );
+    readd(&f.origin, "asker");
+    for to in [None, Some(format!("{}::@asker", f.origin))] {
+        let mut answer = json!({
+            "message_mode":"send","group_id":f.receiver,"by":"receiver",
+            "reply_to":incoming.result["dst_event"]["id"],"text":"answer"
+        });
+        if let Some(to) = to {
+            answer["to"] = json!([to]);
+        }
+        refused("reply", answer.clone());
+        let mut upload = answer;
+        upload["operation"] = json!("reply");
+        upload["has_attachments"] = json!(true);
+        refused("message_upload_preflight", upload);
+    }
+}
+
+#[test]
+fn only_the_delivered_copy_routes_a_reply_back_to_its_origin() {
+    let f = fixture();
+    let sent = call(
+        &f.home,
+        "send_cross_group",
+        json!({
+            "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user",
+            "to":["receiver"],"text":"question"
+        }),
+    );
+    let forward = call(
+        &f.home,
+        "send",
+        json!({
+            "message_mode":"send","group_id":f.receiver,"by":"user","to":["receiver"],"text":"forwarded",
+            "src_group_id":f.origin,"src_event_id":sent.result["src_event"]["id"]
+        }),
+    );
+    let origin_user = format!("{}::user", f.origin);
+    let before = (f.count(&f.origin), f.count(&f.receiver));
+    let refused = call_raw(
+        &f.home,
+        "reply",
+        json!({
+            "message_mode":"send","group_id":f.receiver,"by":"receiver","to":[origin_user],
+            "reply_to":forward.result["event"]["id"],"text":"answer"
+        }),
+    );
+    assert_eq!(
+        refused.error.as_ref().map(|error| error.code.as_str()),
+        Some("invalid_recipient")
+    );
+    assert_eq!((f.count(&f.origin), f.count(&f.receiver)), before);
+    let reply = call(
+        &f.home,
+        "reply",
+        json!({
+            "message_mode":"send","group_id":f.receiver,"by":"receiver","to":[origin_user],
+            "reply_to":sent.result["dst_event"]["id"],"text":"answer"
+        }),
+    );
+    assert_eq!(reply.result["dst_event"]["group_id"], f.origin.as_str());
+    assert_eq!(
+        reply.result["dst_event"]["data"]["reply_to"],
+        sent.result["src_event"]["id"]
+    );
+}
+
+#[test]
+fn a_manual_forward_does_not_take_a_cancellation_meant_for_the_delivered_copy() {
+    let f = fixture();
+    let sent = call(
+        &f.home,
+        "send_cross_group",
+        json!({
+            "group_id":f.origin,"dst_group_id":f.receiver,"by":"user",
+            "to":["receiver"],"text":"please answer","message_mode":"request_reply"
+        }),
+    );
+    let source = sent.result["src_event"]["id"].clone();
+    call(
+        &f.home,
+        "send",
+        json!({
+            "message_mode":"send","group_id":f.receiver,"by":"user","to":["receiver"],"text":"forwarded",
+            "src_group_id":f.origin,"src_event_id":source
+        }),
+    );
+    let cancelled = call(
+        &f.home,
+        "reply_request_cancel",
+        json!({"group_id":f.origin,"source_event_id":source,"by":"user"}),
+    );
+    assert_eq!(cancelled.result["propagation"]["transport"], "local");
+    assert_eq!(
+        cancelled.result["propagation"]["event"]["data"]["source_event_id"],
+        sent.result["dst_event"]["id"]
+    );
+}
+
 fn call(home: &HomeLayout, op: &str, args: Value) -> DaemonResponse {
     let response = call_raw(home, op, args);
     assert!(response.ok, "{op} failed: {:?}", response.error);

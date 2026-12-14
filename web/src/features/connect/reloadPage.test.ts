@@ -8,7 +8,7 @@ import { reloadForNewBuild, reloadPage } from "./reloadPage";
 afterEach(() => {
   vi.restoreAllMocks();
   useComposerStore.setState(useComposerStore.getInitialState(), true);
-  usePendingPageWork.setState({ owners: new Set() });
+  usePendingPageWork.setState({ owners: new Set(), hasUnsentReply: undefined });
   useWorkspaceNavigation.setState({ owners: new Set(), pending: null });
   window.history.replaceState(null, "", "/");
 });
@@ -95,9 +95,20 @@ it("reloads for a newer build only while the page holds no unsaved work, once pe
   expect(reloads()).toBe(0);
 
   // A held-back reload claims no cooldown, so the first reload once the work is gone happens.
-  usePendingPageWork.setState({ owners: new Set() });
+  let draft = true;
+  usePendingPageWork.setState({ owners: new Set(), hasUnsentReply: () => draft });
+  expect(reloadForNewBuild(storage, 3_500)).toBe(false);
+  expect(values.size).toBe(0);
+  draft = false;
   expect(reloadForNewBuild(storage, 4_000)).toBe(true);
   expect(reloads()).toBe(1);
   expect(reloadForNewBuild(storage, 5_000)).toBe(false);
   expect(reloads()).toBe(1);
+});
+
+it("does not replace the conversation when the session storage getter itself throws", () => {
+  vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+    throw new Error("storage is not available");
+  });
+  expect(reloadForNewBuild()).toBe(false);
 });

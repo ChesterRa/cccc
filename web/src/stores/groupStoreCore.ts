@@ -126,7 +126,9 @@ const SELECTED_GROUP_ID_KEY = "cccc-selected-group-id";
 const RUNTIME_ONLY_UI_EVENT_KINDS = new Set(["actor.activity", "context.sync"]);
 export const HEADLESS_RAW_EVENT_LIMIT = 400;
 
-export let refreshGroupsInFlight = false;
+// A notification lookup can wait for the page's existing read on a transient
+// error. Only refreshGroups may apply that read to the visible Group list.
+export let refreshGroupsInFlight: Promise<unknown> | null = null;
 export let refreshGroupsQueued = false;
 export const refreshActorsInFlight = new Set<string>();
 export const refreshActorsQueued = new Map<string, boolean>();
@@ -145,7 +147,7 @@ export const internalActorsRequestEpochByGroup = new Map<string, number>();
 export const contextRequestEpochByGroup = new Map<string, number>();
 export const groupViewCache = new GroupViewCache<GroupViewSnapshot>();
 
-export function setRefreshGroupsInFlight(value: boolean): void {
+export function setRefreshGroupsInFlight(value: Promise<unknown> | null): void {
   refreshGroupsInFlight = value;
 }
 

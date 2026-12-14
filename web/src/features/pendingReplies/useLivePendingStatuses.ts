@@ -1,9 +1,10 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { fetchLedgerStatuses } from "../../services/api";
 import { useGroupStore } from "../../stores/useGroupStore";
-import type { ChatMessageData, LedgerEvent, LedgerEventStatusPayload } from "../../types";
-import { projectMessageMode } from "../../utils/crossGroupRecipients";
+import type { LedgerEvent, LedgerEventStatusPayload } from "../../types";
 import { PendingSummaryContext } from "./context";
+import { userReplyRequestData } from "./model";
+import { useResolvedReplyDrafts } from "./store";
 
 /** Batch the visible conversation's requests, including newly arrived SSE rows. */
 export function useLivePendingStatuses(
@@ -16,17 +17,7 @@ export function useLivePendingStatuses(
   const idsKey = JSON.stringify(
     [
       ...new Set(
-        events
-          .filter((event) => {
-            if (event.kind !== "chat.message" || event.by === "user" || !event.id) return false;
-            const data = event.data as ChatMessageData | undefined;
-            if (!data || projectMessageMode(data) !== "request_reply") return false;
-            return (
-              !!event._user_request ||
-              (Array.isArray(data.to) && data.to.some((to) => to === "user" || to === "@user"))
-            );
-          })
-          .map((event) => event.id!),
+        events.filter((event) => event.id && userReplyRequestData(event)).map((event) => event.id!),
       ),
     ].sort(),
   );
@@ -84,7 +75,7 @@ export function useLivePendingStatuses(
       controller.abort();
     };
   }, [valid, groupId, ids, key]);
-  return useMemo(
+  const live = useMemo(
     () =>
       Object.fromEntries(
         ids.map((id) => [
@@ -105,4 +96,6 @@ export function useLivePendingStatuses(
       ),
     [group, groupId, ids, state, summarySettled, valid],
   );
+  useResolvedReplyDrafts(enabled ? groupId : "", events, live);
+  return live;
 }

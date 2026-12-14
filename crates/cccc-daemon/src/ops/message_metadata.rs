@@ -57,6 +57,32 @@ pub fn add_reply_snapshot(target: &Event, data: &mut Map<String, Value>) {
     add_quote_snapshot(text, data);
 }
 
+/// A local cross-Group reply quotes its parent's text, or the title of the
+/// parent's first titled attachment when it has no text, so both copies show
+/// what it answers.
+pub fn add_cross_group_reply_snapshot(target: &Event, data: &mut Map<String, Value>) {
+    let text = target
+        .data
+        .get("text")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    let title = || {
+        target
+            .data
+            .get("attachments")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|attachment| attachment.get("title").and_then(Value::as_str))
+            .map(str::trim)
+            .find(|title| !title.is_empty())
+    };
+    if let Some(quote) = text.or_else(title) {
+        add_quote_snapshot(quote, data);
+    }
+}
+
 /// Quote `text` as what the reply answers.
 pub fn add_quote_snapshot(text: &str, data: &mut Map<String, Value>) {
     let text = text.trim();

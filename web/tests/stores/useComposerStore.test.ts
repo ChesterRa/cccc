@@ -4,6 +4,7 @@ import {
   isComposerGroupSettled,
   useComposerStore,
 } from "../../src/stores/useComposerStore";
+import { buildReplyComposerState } from "../../src/utils/chatReply";
 
 describe("getEffectiveComposerDestGroupId", () => {
   it("falls back to the selected group while composer state still belongs to the previous group", () => {
@@ -162,18 +163,22 @@ describe("useComposerStore recipient memory", () => {
   it("cancels a cross-group reply back to local recipients and destination", () => {
     useComposerStore.getState().switchGroup(null, "g-1");
     useComposerStore.getState().setToText("local-peer");
-    // Same order as the real reply action.
-    useComposerStore.getState().setDestGroupId("g-remote");
-    useComposerStore.getState().setReplyToText("remote-peer");
-    useComposerStore
-      .getState()
-      .setReplyTarget({
-        eventId: "e-1",
-        by: "remote-peer",
-        text: "prior",
-        remoteDstGroupId: "g-remote",
-        remoteDstTo: ["remote-peer"],
-      });
+    const state = buildReplyComposerState(
+      {
+        id: "e-1",
+        kind: "chat.message",
+        by: "user",
+        data: { text: "prior", to: ["user"], dst_group_id: "g-remote", dst_to: ["remote-peer"] },
+      },
+      "g-1",
+      [],
+      null,
+    )!;
+    useComposerStore.getState().setDestGroupId(state.destGroupId);
+    useComposerStore.getState().setReplyToText(state.toText);
+    useComposerStore.getState().setReplyTarget(state.replyTarget);
+    expect(useComposerStore.getState().toText).toBe("");
+    expect(useComposerStore.getState().replyTarget?.crossGroup?.to).toEqual(["remote-peer"]);
     useComposerStore.getState().setReplyTarget(null);
     expect(useComposerStore.getState().destGroupId).toBe("g-1");
     expect(useComposerStore.getState().toText).toBe("local-peer");

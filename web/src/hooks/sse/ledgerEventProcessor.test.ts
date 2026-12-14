@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { useUIStore } from "../../stores/useUIStore";
 import { useGroupStore } from "../../stores/useGroupStore";
+import { groupViewCache, saveGroupView } from "../../stores/groupStoreCore";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Actor, ChatMessageData, LedgerEvent } from "../../types";
@@ -516,4 +517,112 @@ it("refreshes scope authority for scope mutations instead of applying historical
     );
   }
   expect(deps.onGroupScopeChanged).toHaveBeenCalledTimes(3);
+});
+
+describe("a sent message whose HTTP receipt and live frame race", () => {
+  const groupId = "g_race";
+  // Two separate objects with one id, as the network delivers them: the
+  // receipt carries no recipient statuses, the live frame is initialised here.
+  const copy = (): LedgerEvent => ({
+    id: "sent-1",
+    kind: "chat.message",
+    group_id: groupId,
+    by: "user",
+    data: { text: "Please check Friday's meeting time.", message_mode: "send", to: ["peer1"] },
+  });
+  const delivery = (state: string, extra: Record<string, string> = {}): LedgerEvent => ({
+    kind: "runtime.delivery",
+    data: { source_event_id: "sent-1", actor_id: "peer1", state, ...extra },
+  });
+  const failed = delivery("failed", {
+    reason: "The agent exited (code 1); check its terminal, then retry",
+    reason_code: "agent_not_running",
+  });
+
+  function liveDeps() {
+    groupViewCache.clear();
+    // The Group's members, not the runtime list: hiding member runtimes empties deps.actors.
+    useGroupStore.setState({
+      chatByGroup: {},
+      selectedGroupId: groupId,
+      actors: [{ id: "peer1" }] as Actor[],
+    });
+    useGroupStore.getState().setEvents([], groupId);
+    const { deps } = processorDeps();
+    deps.appendEvent = useGroupStore.getState().appendEvent;
+    deps.updateObligationStatus = useGroupStore.getState().updateObligationStatus;
+    deps.actors = [];
+    return deps;
+  }
+  const stored = () => useGroupStore.getState().chatByGroup[groupId].events;
+  const peerStatus = () => stored().find((e) => e.id === "sent-1")?._obligation_status?.peer1;
+
+  it("shows a failure that follows a receipt written before the live frame", () => {
+    const deps = liveDeps();
+    const receipt = copy();
+    const live = copy();
+    expect(receipt).not.toBe(live);
+
+    useGroupStore.getState().appendEvent(receipt, groupId);
+    expect(peerStatus()).toBeUndefined();
+    processLedgerEvent(groupId, live, deps);
+    expect(stored().filter((e) => e.id === "sent-1")).toHaveLength(1);
+    expect(peerStatus()).toMatchObject({ delivery_state: "" });
+
+    processLedgerEvent(groupId, delivery("claimed"), deps);
+    processLedgerEvent(groupId, failed, deps);
+    expect(peerStatus()).toMatchObject({
+      delivery_state: "failed",
+      delivery_reason_code: "agent_not_running",
+    });
+
+    processLedgerEvent(groupId, delivery("claimed"), deps);
+    processLedgerEvent(groupId, delivery("accepted"), deps);
+    expect(peerStatus()).toMatchObject({ delivery_state: "accepted" });
+    expect(peerStatus()?.delivery_reason || "").toBe("");
+    expect(peerStatus()?.delivery_reason_code).toBeUndefined();
+    expect(stored().filter((e) => e.id === "sent-1")).toHaveLength(1);
+  });
+
+  it.each([
+    ["a receipt without statuses", () => undefined],
+    [
+      "a receipt with a blank status table",
+      () => ({
+        peer1: { replied: false, reply_requested: false, cancelled: false, delivery_state: "" },
+      }),
+    ],
+  ] as const)("keeps a failure the live frame already showed when %s arrives late", (_, table) => {
+    const deps = liveDeps();
+    processLedgerEvent(groupId, copy(), deps);
+    processLedgerEvent(groupId, delivery("claimed"), deps);
+    processLedgerEvent(groupId, failed, deps);
+    expect(peerStatus()).toMatchObject({ delivery_state: "failed" });
+
+    const receipt = copy();
+    const blank = table();
+    if (blank) receipt._obligation_status = blank;
+    useGroupStore.getState().appendEvent(receipt, groupId);
+
+    expect(stored().filter((e) => e.id === "sent-1")).toHaveLength(1);
+    expect(peerStatus()).toMatchObject({
+      delivery_state: "failed",
+      delivery_reason_code: "agent_not_running",
+    });
+  });
+
+  it("takes another Group's recipients from its cached members, never from the open page", () => {
+    const deps = liveDeps();
+    useGroupStore.setState({ selectedGroupId: "g_open" });
+    saveGroupView(groupId, { actors: [{ id: "peer1" }] as Actor[] });
+    processLedgerEvent(groupId, copy(), deps);
+    expect(peerStatus()).toMatchObject({ delivery_state: "" });
+
+    const uncached = { ...copy(), id: "sent-2", group_id: "g_uncached" };
+    useGroupStore.getState().setEvents([], "g_uncached");
+    processLedgerEvent("g_uncached", uncached, deps);
+    expect(
+      useGroupStore.getState().chatByGroup.g_uncached.events[0]._obligation_status,
+    ).toBeUndefined();
+  });
 });

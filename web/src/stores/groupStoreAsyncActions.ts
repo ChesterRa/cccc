@@ -167,10 +167,11 @@ export function createGroupStoreAsyncActions(
         setRefreshGroupsQueued(true);
         return;
       }
-      setRefreshGroupsInFlight(true);
       const selectedAtRequestStart = String(get().selectedGroupId || "").trim();
       try {
-        const resp = await api.fetchGroups();
+        const request = api.fetchGroups();
+        setRefreshGroupsInFlight(request);
+        const resp = await request;
         if (resp.ok) {
           const next = resp.result.groups || [];
           const selectedBeforeApply = String(get().selectedGroupId || "").trim();
@@ -250,7 +251,7 @@ export function createGroupStoreAsyncActions(
       } catch (e) {
         console.error("Failed to refresh groups:", e);
       } finally {
-        setRefreshGroupsInFlight(false);
+        setRefreshGroupsInFlight(null);
         if (refreshGroupsQueued) {
           setRefreshGroupsQueued(false);
           void get().refreshGroups();

@@ -4,6 +4,12 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { PendingSummaryContext } from "./context";
 import { pendingReplyView } from "./model";
+import {
+  createPendingReplyStore,
+  hasUnsentReplyDraft,
+  PendingReplyStoreContext,
+  replyKey,
+} from "./store";
 import { usePendingPages } from "./usePendingPages";
 import type { LedgerEvent } from "../../types";
 
@@ -105,6 +111,40 @@ it("uses the full paged projection, retains a newly closed row, and rebases an i
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+it("releases an answered draft even when the inbox no longer renders its card", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.page
+    .mockReset()
+    .mockResolvedValueOnce(page(["r"], null))
+    .mockResolvedValueOnce(page([], null));
+  mocks.statuses
+    .mockReset()
+    .mockResolvedValueOnce({ ok: true, result: { statuses: { r: status(true) } } });
+  const store = createPendingReplyStore();
+  const key = replyKey("g", "r");
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const render = async (revision: string) => {
+    await act(async () =>
+      root.render(
+        <PendingReplyStoreContext.Provider value={store}>
+          <Wrapper group="g" revision={revision} update={() => {}} />
+        </PendingReplyStoreContext.Provider>,
+      ),
+    );
+  };
+  try {
+    await render("v1");
+    store.getState().setDraft(key, { selection: null, text: "retained" });
+    expect(hasUnsentReplyDraft(store.getState().entries)).toBe(true);
+    await render("v2");
+    expect(hasUnsentReplyDraft(store.getState().entries)).toBe(false);
+    expect(store.getState().entries[key].draft.text).toBe("retained");
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 

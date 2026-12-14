@@ -1,7 +1,7 @@
 {
   "notifications": {
     "groupNotFound": "找不到工作组：{{groupId}}",
-    "groupsUnavailable": "无法加载工作组，请再次打开通知。",
+    "groupsUnavailable": "无法加载工作组。",
     "groupsUnavailableForLink": "无法加载工作组，链接未能打开，请重试。",
     "messageUnavailable": "无法定位这条消息。",
     "afterEditing": "点击通知后一分钟内关闭弹窗，就会打开那条消息。",
@@ -626,6 +626,7 @@
   "changedShort": "变化：{{value}}",
   "reply": "回复",
   "replyTargetUnavailable": "这条消息暂时还不能回复。",
+  "crossGroupReplyUnavailable": "原消息或收件人不可用，回复未送达。请取消回复，核对收件人后再发。",
   "sourceMessageNotLocal": "原消息在远端工作组里，本地没有打开：{{groupId}}",
   "messageAuthorYou": "你",
   "runtimeDockMembers": "成员",
@@ -730,6 +731,7 @@
   "streamFinalAnswerPending": "正在生成回复…",
   "streamWorkingPending": "处理中…",
   "searchMessages": "搜索消息",
+  "searchLoadFailed": "搜索加载失败。请先发出或复制没发的内容，再刷新页面。",
   "query": "搜索关键词",
   "searchPlaceholder": "搜索文本 (不区分大小写)…",
   "kind": "类型",

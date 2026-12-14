@@ -766,8 +766,8 @@ export type ReplyTarget = {
   /** A reply to a message Chet wrote goes back to Chet, which has no Mail. */
   toChet?: boolean;
   connectInstanceId?: string;
-  remoteDstGroupId?: string;
-  remoteDstTo?: string[];
+  /** Both sides of a local cross-Group conversation have their own message IDs. */
+  crossGroup?: { groupId: string; to: string[]; direction: "incoming" | "outgoing" };
 } | null;
 
 export type TaskStep = {

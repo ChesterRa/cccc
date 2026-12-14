@@ -180,6 +180,7 @@ fn context_action(
     mut args: Map<String, Value>,
     namespace: &str,
 ) -> Result<(String, Map<String, Value>), String> {
+    let include_parent = namespace == "task" && requests_task_parent(&args)?;
     let action_name = args
         .remove("action")
         .and_then(|value| value.as_str().map(str::to_owned))
@@ -203,6 +204,9 @@ fn context_action(
         }
     }
     if namespace == "task" {
+        if include_parent {
+            request.insert("include_parent".into(), Value::Bool(true));
+        }
         return task_action(args, &action_name, request);
     }
     let op_name = match (namespace, action_name.as_str()) {
@@ -221,6 +225,21 @@ fn context_action(
     Ok(("context_sync".into(), request))
 }
 
+// A remote Hub may predate the option. Reject invalid uses before forwarding a write.
+pub(crate) fn requests_task_parent(args: &Map<String, Value>) -> Result<bool, String> {
+    match args.get("include_parent") {
+        None | Some(Value::Bool(false)) => return Ok(false),
+        Some(Value::Bool(true)) => {}
+        Some(_) => return Err("invalid_args: include_parent must be a boolean".into()),
+    }
+    let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
+    let id = args.get("task_id").and_then(Value::as_str).unwrap_or("");
+    if !matches!(action, "get" | "list") || id.trim().is_empty() {
+        return Err("invalid_args: include_parent requires a task read with task_id".into());
+    }
+    Ok(true)
+}
+
 fn task_action(
     mut args: Map<String, Value>,
     action_name: &str,
@@ -228,6 +247,7 @@ fn task_action(
 ) -> Result<(String, Map<String, Value>), String> {
     args.remove("actor_id");
     args.remove("include_archived");
+    args.remove("include_parent");
     if matches!(action_name, "get" | "list") {
         let task_id = match args.remove("task_id") {
             None | Some(Value::Null) => None,
@@ -922,6 +942,31 @@ mod tests {
             .load(&fixture.group_id)
             .expect("context");
         assert_eq!(stored.tasks.len(), 1);
+    }
+
+    #[test]
+    fn parent_reads_keep_the_group_binding_and_require_one_task() {
+        let map = |args: Value| daemon_call("cccc_task", args.as_object().expect("args").clone());
+        let args = json!({"group_id":"g_test","by":"reader","task_id":"T002","include_parent":true,
+            "include_archived":true,"_cccc_native_binding":{"actor_id":"reader"}});
+        let (op, request) = map(args).expect("read");
+        assert_eq!(op, "task_list");
+        assert_eq!(
+            Value::Object(request),
+            json!({"group_id":"g_test","by":"reader","task_id":"T002",
+            "include_parent":true,"_cccc_native_binding":{"actor_id":"reader"}})
+        );
+        for args in [
+            json!({"action":"list","task_id":" ","include_parent":true}),
+            json!({"action":"list","task_id":"T002","include_parent":"true"}),
+            json!({"action":"update","task_id":"T002","include_parent":true}),
+        ] {
+            assert!(
+                map(args)
+                    .expect_err("invalid parent read")
+                    .starts_with("invalid_args:")
+            );
+        }
     }
 
     #[test]

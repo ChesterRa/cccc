@@ -111,7 +111,7 @@ export function ComposerFailedSends({ groupId, isDark }: { groupId: string; isDa
           const here = origin === "here";
           const preview = here ? firstLine(item.composerText) : "";
           // A reply to a message from another Group on this instance names that Group on its target.
-          const destination = item.replyTarget?.remoteDstGroupId || item.destGroupId;
+          const destination = item.replyTarget?.crossGroup?.groupId || item.destGroupId;
           return (
             <div
               key={`${item.originGroupId}:${item.id}`}

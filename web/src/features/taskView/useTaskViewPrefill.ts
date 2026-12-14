@@ -6,8 +6,7 @@ import { getDisplayedTaskView } from "./taskViewStore";
 
 function isRemoteReply(target: ReplyTarget): boolean {
   return (
-    !!target &&
-    (!!target.connectInstanceId || !!target.remoteDstGroupId || target.by.includes("::"))
+    !!target && (!!target.connectInstanceId || !!target.crossGroup || target.by.includes("::"))
   );
 }
 

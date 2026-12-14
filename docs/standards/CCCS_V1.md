@@ -745,7 +745,10 @@ To relay a message from group A into group B:
 - If the source is unavailable due to permissions or retention, clients MUST show a clear “source unavailable” state (not silent failure).
 
 For replies over the local cross-group transport, each copy's `reply_to` MUST
-identify the parent in that copy's Group. The source audit record retains
+identify the parent in that copy's Group. This includes a reply to the sending Group's
+own audit record of an earlier cross-group message: the destination parent is
+the copy the transport delivered there, never a manual forward naming the same
+source, and without that copy nothing is written. The source audit record retains
 `dst_reply_to` for the destination parent, so a partially delivered reply can be
 retried without changing either thread or its destination Group. A conflicting
 retry MUST be rejected before any additional ledger write. Local cross-group

@@ -1495,6 +1495,115 @@ describe("useGroupStore actors fetch policy", () => {
     expect(api.fetchLedgerStatuses).toHaveBeenCalledWith("g-demo", ["msg-old", "msg-live"]);
   });
 
+  it("fills missing delivery recipients per view even after switching groups", () => {
+    const store = useGroupStore.getState();
+    const original: LedgerEvent = {
+      id: "answer",
+      group_id: "g-origin",
+      kind: "chat.message",
+      by: "user",
+      data: { text: "Friday", reply_to: "question", message_mode: "send", to: ["worker"] },
+    };
+    const pending = {
+      replied: false,
+      reply_requested: false,
+      cancelled: false,
+      delivery_state: "",
+    };
+    const live = { ...original, _obligation_status: { worker: pending } };
+    const accepted = { ...pending, delivery_state: "accepted" };
+    const other = { ...original, group_id: "g-demo" };
+    store.setEvents([original], "g-origin");
+    store.setChatWindow(
+      {
+        groupId: "g-origin",
+        centerEventId: "answer",
+        centerIndex: 0,
+        events: [{ ...original }],
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      },
+      "g-origin",
+    );
+    const filtered = {
+      key: "user",
+      senders: ["user"],
+      events: [{ ...original, _obligation_status: { worker: accepted } }],
+      messageRevision: 2,
+      receiptRevision: 1,
+    };
+    store.setSenderHistory(filtered, "g-origin");
+    store.setEvents([other], "g-demo");
+    store.appendEvent(live, "g-demo");
+    store.appendEvent(live, "g-origin");
+
+    const state = useGroupStore.getState();
+    const bucket = state.chatByGroup["g-origin"];
+    expect(state.selectedGroupId).toBe("g-demo");
+    expect(state.chatByGroup["g-demo"].events[0]).toBe(other);
+    expect(bucket.events).toEqual([live]);
+    expect(bucket.events[0].data).toBe(original.data);
+    expect(original._obligation_status).toBeUndefined();
+    expect(bucket.chatWindow?.events).toEqual([live]);
+    expect(bucket.senderHistory).toBe(filtered);
+    expect(api.fetchLedgerStatuses).not.toHaveBeenCalled();
+
+    // A later read can explicitly remove every recipient. Never rebuild that
+    // list from current membership, even if a filtered copy still needs it.
+    store.setEvents([{ ...original, _obligation_status: {} }], "g-origin");
+    store.setSenderHistory({ ...filtered, events: [{ ...original }] }, "g-origin");
+    store.appendEvent(live, "g-origin");
+    const updated = useGroupStore.getState().chatByGroup["g-origin"];
+    expect(updated.events[0]._obligation_status).toEqual({});
+    expect(updated.senderHistory).toEqual({ ...filtered, events: [live] });
+    store.appendEvent(live, "g-origin");
+    expect(useGroupStore.getState().chatByGroup["g-origin"]).toBe(updated);
+  });
+
+  it("restores the Mail status button's recipients without resetting a read or removed set", () => {
+    const store = useGroupStore.getState();
+    const mail: LedgerEvent = {
+      id: "mail",
+      kind: "chat.message",
+      by: "user",
+      data: { message_mode: "mail", to: ["worker"] },
+    };
+    const live = {
+      ...mail,
+      _read_status: { worker: false },
+      _obligation_status: {
+        worker: { replied: false, reply_requested: false, cancelled: false, delivery_state: "" },
+      },
+    };
+    const messages = () => useGroupStore.getState().chatByGroup["g-demo"].events;
+    store.appendEvent(mail);
+    store.appendEvent(live);
+    expect(messages()).toEqual([live]);
+    store.updateReadStatus("mail", "worker");
+    store.appendEvent(live);
+    expect(messages()[0]._read_status).toEqual({ worker: true });
+    const removed = { ...mail, _read_status: {} };
+    store.setEvents([removed]);
+    store.appendEvent(live);
+    expect(messages()[0]).toBe(removed);
+
+    // A filtered page may already know the recipient was removed before the
+    // live conversation gets its first copy of this message.
+    store.setEvents([]);
+    store.setSenderHistory(
+      { key: "user", senders: ["user"], events: [removed], messageRevision: 0, receiptRevision: 0 },
+      "g-demo",
+    );
+    store.appendEvent(live);
+    expect(messages()).toEqual([live]);
+    store.appendEvent({ ...mail, id: "another-mail", by: "sender" });
+    store.mergeEventStatuses({ "another-mail": { read_status: { worker: true } } });
+    expect(messages()[1]._read_status).toEqual({ worker: true });
+    store.updateReadStatus("another-mail", "worker");
+    expect(useGroupStore.getState().chatByGroup["g-demo"].senderHistory?.events[0]).toBe(removed);
+    expect(api.fetchLedgerStatuses).not.toHaveBeenCalled();
+  });
+
   it("projects live cross-group receipts onto source messages without appending receipts", async () => {
     const source: LedgerEvent = {
       id: "evt-src",

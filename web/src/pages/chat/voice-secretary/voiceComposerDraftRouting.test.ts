@@ -136,8 +136,7 @@ describe("voice composer draft routing", () => {
         eventId: "event-1",
         by: "peer-1",
         text: "question",
-        remoteDstGroupId: "destination",
-        remoteDstTo: ["peer-2"],
+        crossGroup: { direction: "outgoing" as const, groupId: "destination", to: ["peer-2"] },
       };
       useComposerStore.setState({ activeGroupId: "old-group", composerText: "" });
       const store = useComposerStore.getState();

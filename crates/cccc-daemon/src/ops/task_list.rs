@@ -18,8 +18,12 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     cccc_core::context::project_task_dependencies(&mut document.tasks);
     let version = contexts.tasks_version(&document);
 
+    let include_parent = bool_arg(request, "include_parent")?;
     if let Some(task_id) = string_arg(request, "task_id").filter(|value| !value.trim().is_empty()) {
-        return one(&document.tasks, &task_id, version);
+        return one(&document.tasks, &task_id, version, include_parent);
+    }
+    if include_parent {
+        return Err(OpError::invalid("include_parent requires task_id"));
     }
     if let Some(task_ids) = string_arg(request, "task_ids").filter(|value| !value.trim().is_empty())
     {
@@ -87,12 +91,34 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     object(json!({"tasks":tasks,"tasks_version":version}))
 }
 
-fn one(tasks: &[Map<String, Value>], task_id: &str, version: String) -> OpResult {
-    let mut task = tasks
-        .iter()
-        .find(|task| text(task, "id") == task_id)
-        .cloned()
-        .ok_or_else(|| OpError::new("task_not_found", format!("task not found: {task_id}")))?;
+fn one(
+    tasks: &[Map<String, Value>],
+    task_id: &str,
+    version: String,
+    include_parent: bool,
+) -> OpResult {
+    let lookup = |id: &str| {
+        tasks
+            .iter()
+            .find(|task| text(task, "id") == id)
+            .cloned()
+            .ok_or_else(|| OpError::new("task_not_found", format!("task not found: {id}")))
+    };
+    let mut task = lookup(task_id)?;
+    let mut result = Map::new();
+    if include_parent {
+        // Follow the relationship in this snapshot without expanding the parent's children.
+        let parent = match text(&task, "parent_id") {
+            "" => Value::Null,
+            id => {
+                let mut record = lookup(id)?;
+                // A caller may have submitted a previous detail response at creation.
+                record.remove("children");
+                Value::Object(record)
+            }
+        };
+        result.insert("parent".into(), parent);
+    }
     task.insert(
         "children".into(),
         Value::Array(
@@ -104,11 +130,10 @@ fn one(tasks: &[Map<String, Value>], task_id: &str, version: String) -> OpResult
                 .collect(),
         ),
     );
-    object(json!({
-        "task":task,
-        "tasks_version":version,
-        "delete_info":delete_info(tasks, task_id),
-    }))
+    result.insert("task".into(), Value::Object(task));
+    result.insert("tasks_version".into(), Value::String(version));
+    result.insert("delete_info".into(), delete_info(tasks, task_id));
+    Ok(result)
 }
 
 fn many(tasks: &[Map<String, Value>], raw_ids: &str, version: String) -> OpResult {

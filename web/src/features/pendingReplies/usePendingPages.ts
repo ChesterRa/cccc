@@ -4,6 +4,7 @@ import { fetchPendingReplies, type PendingReplyPage } from "../../services/api/p
 import { mergeLedgerEventStatuses } from "../../stores/groupStoreCore";
 import type { LedgerEvent, LedgerEventStatusPayload } from "../../types";
 import { PendingSummaryContext } from "./context";
+import { useResolvedReplyDrafts } from "./store";
 
 type PageState = {
   key: string;
@@ -127,6 +128,7 @@ export function usePendingPages(groupId: string, enabled: boolean) {
   const active = !!summary && enabled && !!groupId;
   const key = active ? groupId : "";
   const [state, setState] = useState<PageState>(() => empty(key));
+  useResolvedReplyDrafts(state.key === key && !state.unverified ? key : "", state.events);
   const visitRef = useRef<Visit | null>(null);
   const currentKey = useRef(key);
   currentKey.current = key;

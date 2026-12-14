@@ -1,5 +1,46 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createPendingReplyStore, replyKey } from "./store";
+import { createPendingReplyStore, hasUnsentReplyDraft, replyKey } from "./store";
+
+it("holds automatic reloads only for actual input or a pending submission", () => {
+  const store = createPendingReplyStore();
+  const key = replyKey("a", "r");
+  const held = () => hasUnsentReplyDraft(store.getState().entries);
+  const draft = { selection: null, text: "" };
+  store
+    .getState()
+    .setDraft(key, {
+      ...draft,
+      selection: { kind: "other" },
+      noteOpen: true,
+      text: " \u0085",
+      note: "\u0085",
+      files: [],
+    });
+  expect(held()).toBe(false);
+  store.getState().setDraft(key, { ...draft, text: "\uFEFF" });
+  expect(held()).toBe(true);
+  store.getState().setDraft(key, { ...draft, selection: { kind: "option", id: "A" } });
+  expect(held()).toBe(true);
+  store.getState().setDraft(key, { ...draft, note: "remember me" });
+  expect(held()).toBe(true);
+  store.getState().setDraft(key, { ...draft, files: [new File(["test"], "pending.txt")] });
+  expect(held()).toBe(true);
+  store.getState().setDraft(key, draft);
+  expect(held()).toBe(false);
+  store.getState().begin(key, { v: 1, text: "sending" }, [], () => "attempt");
+  expect(held()).toBe(true);
+  store.getState().fail(key, "attempt", "NETWORK_ERROR", true);
+  expect(held()).toBe(true);
+  store.getState().complete(key, "attempt");
+  expect(held()).toBe(false);
+  const other = replyKey("b", "r");
+  store.getState().setDraft(other, { ...draft, text: "keep while waiting" });
+  expect(held()).toBe(true);
+  const token = store.getState().beginClose(other)!;
+  expect(held()).toBe(true);
+  store.getState().completeClose(other, token);
+  expect(held()).toBe(false);
+});
 
 it("keeps unsent drafts separate by Group and request", () => {
   const store = createPendingReplyStore();

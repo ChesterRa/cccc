@@ -53,14 +53,7 @@ impl LedgerIndex {
                     position,
                 );
             }
-            if event.kind == "chat.message"
-                && let Some(source_id) = event
-                    .data
-                    .get("src_event_id")
-                    .and_then(serde_json::Value::as_str)
-            {
-                self.relays.insert(source_id.to_owned(), position);
-            }
+            index_relay(&mut self.relays, &self.events, event, position);
             index_actor_generation(event, position, &mut self.actor_generations);
         }
     }
@@ -78,14 +71,7 @@ impl LedgerIndex {
                 position,
             );
         }
-        if event.kind == "chat.message"
-            && let Some(source_id) = event
-                .data
-                .get("src_event_id")
-                .and_then(serde_json::Value::as_str)
-        {
-            self.relays.insert(source_id.to_owned(), position);
-        }
+        index_relay(&mut self.relays, &self.events, &event, position);
         index_actor_generation(&event, position, &mut self.actor_generations);
         self.estimated_bytes = self
             .estimated_bytes
@@ -261,6 +247,67 @@ pub(crate) fn invalidate_path(path: &Path) {
     cache::invalidate(path);
 }
 
+/// How surely a message is the copy the local cross-group transport delivered,
+/// not a manual forward that also names its source: 2 for a current copy,
+/// authored `<source group>::<author>`; 1 for a copy from an earlier release,
+/// which carries the transport's `cross_group:<source event>:<this group>`
+/// client ID; 0 otherwise.
+fn relay_rank(event: &Event) -> u8 {
+    let field = |key: &str| {
+        event
+            .data
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+    };
+    let (source_group, source_event) = (field("src_group_id"), field("src_event_id"));
+    if event.kind != "chat.message" || source_group.is_empty() || source_event.is_empty() {
+        return 0;
+    }
+    if event
+        .by
+        .strip_prefix(source_group)
+        .and_then(|rest| rest.strip_prefix("::"))
+        .is_some_and(|author| !author.is_empty())
+    {
+        2
+    } else if field("client_id") == format!("cross_group:{source_event}:{}", event.group_id) {
+        1
+    } else {
+        0
+    }
+}
+
+// Every reader wants the delivery, so a manual forward naming the same source
+// is never indexed. The transport writes its copy first; a later message can
+// replace it only by being a current copy where an earlier-release form held,
+// so a forward that copies the old client ID cannot hide the delivery.
+fn index_relay(
+    relays: &mut HashMap<String, usize>,
+    events: &[Event],
+    event: &Event,
+    position: usize,
+) {
+    let rank = relay_rank(event);
+    let Some(source_id) = event
+        .data
+        .get("src_event_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|_| rank > 0)
+    else {
+        return;
+    };
+    if relays
+        .get(source_id)
+        .and_then(|&held| events.get(held))
+        .is_some_and(|held| relay_rank(held) >= rank)
+    {
+        return;
+    }
+    relays.insert(source_id.to_owned(), position);
+}
+
 #[cfg(test)]
 pub(crate) fn is_cached(path: &Path) -> bool {
     cache::get(path).is_some()
@@ -415,5 +462,59 @@ mod tests {
             vec![first, second],
             "a delayed append notification must not duplicate data read during rebuild"
         );
+    }
+
+    #[test]
+    fn only_delivered_copies_answer_for_their_source() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = temp.path().join("ledger.jsonl");
+        let copy = |source: &str, by: &str, client_id: Option<&str>| {
+            let mut event = Event::new("chat.message", "g_dest");
+            event.by = by.into();
+            event.data.insert("src_group_id".into(), "g_src".into());
+            event.data.insert("src_event_id".into(), source.into());
+            if let Some(client_id) = client_id {
+                event.data.insert("client_id".into(), client_id.into());
+            }
+            crate::ledger::append(&path, &event).expect("append");
+            event
+        };
+        let delivered = copy("current", "g_src::user", None);
+        // Later appends update the warm index one event at a time.
+        crate::ledger::read_all(&path).expect("warm index");
+        copy("current", "user", None);
+        // A forward can repeat the old client ID; it must not replace either form.
+        copy("current", "user", Some("cross_group:current:g_dest"));
+        let legacy = copy("legacy", "peer", Some("cross_group:legacy:g_dest"));
+        copy("legacy", "user", None);
+        copy("legacy", "user", Some("cross_group:legacy:g_dest"));
+        let manual = copy("manual", "user", None);
+        assert_eq!(
+            (
+                relay_rank(&delivered),
+                relay_rank(&legacy),
+                relay_rank(&manual)
+            ),
+            (2, 1, 0)
+        );
+        // Indexing each append and a cold rebuild must agree.
+        for cold in [false, true] {
+            if cold {
+                cache::invalidate(&path);
+            }
+            for (source, expected) in [
+                ("current", Some(&delivered)),
+                ("legacy", Some(&legacy)),
+                ("manual", None),
+            ] {
+                assert_eq!(
+                    crate::ledger::find_relay(&path, source)
+                        .expect("find")
+                        .map(|event| event.id),
+                    expected.map(|event| event.id.clone()),
+                    "{source}, cold={cold}"
+                );
+            }
+        }
     }
 }

@@ -457,13 +457,60 @@ it("keeps the ID for a long draft that is sent as a time-named attachment", asyn
   }
 });
 
+it("retries the same thread without importing the destination copy into this Group", async () => {
+  vi.mocked(api.sendCrossGroupMessage)
+    .mockResolvedValueOnce(lost)
+    .mockResolvedValueOnce({
+      ok: true,
+      result: {
+        event: {
+          id: "other-event",
+          kind: "chat.message",
+          group_id: "g-b",
+          by: "g-a::user",
+          data: { text: "answer" },
+        },
+        source_event: {
+          id: "source-event",
+          kind: "chat.message",
+          group_id: "g-a",
+          by: "user",
+          data: { text: "answer" },
+        },
+      },
+    });
+  await act(async () =>
+    useComposerStore
+      .getState()
+      .setReplyTarget({
+        eventId: "parent",
+        by: "user",
+        text: "question",
+        crossGroup: { direction: "outgoing", groupId: "g-b", to: ["peer-x"] },
+      }),
+  );
+  await send("answer");
+  // A local selection that would resolve on the second attempt cannot retarget a pinned reply.
+  await act(async () => useComposerStore.getState().setToText("codex-1"));
+  await send();
+  const calls = vi.mocked(api.sendCrossGroupMessage).mock.calls;
+  expect(calls.map((c) => [c[1], c[3]])).toEqual([
+    ["g-b", ["peer-x"]],
+    ["g-b", ["peer-x"]],
+  ]);
+  expect(calls[0][6]?.clientId).toBeTruthy();
+  expect(calls[1][6]?.clientId).toBe(calls[0][6]?.clientId);
+  expect(
+    useGroupStore.getState().chatByGroup["g-a"]?.events?.some((e) => e.id === "other-event"),
+  ).toBeFalsy();
+});
+
 it("does not reuse the ID when a remote reply changes its parent", async () => {
   const target = {
     eventId: "event-0",
     by: "peer-1",
     text: "question",
-    remoteDstGroupId: "g-remote",
-    remoteDstTo: ["peer-x"],
+    crossGroup: { direction: "outgoing" as const, groupId: "g-remote", to: ["peer-x"] },
   };
   vi.mocked(api.sendCrossGroupMessage)
     .mockResolvedValueOnce(lost)

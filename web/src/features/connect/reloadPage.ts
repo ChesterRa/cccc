@@ -19,8 +19,13 @@ export function hasUnsavedPageWork(): boolean {
  * at most once per cooldown. It waits while the page holds work a reload would discard: the part
  * that failed shows its own error, and the user reloads after saving. Returns whether it reloads.
  */
-export function reloadForNewBuild(storage: Storage, now: number = Date.now()): boolean {
-  if (hasUnsavedPageWork() || !claimVitePreloadReload(storage, now)) return false;
+export function reloadForNewBuild(storage?: Storage, now: number = Date.now()): boolean {
+  if (
+    hasUnsavedPageWork() ||
+    usePendingPageWork.getState().hasUnsentReply?.() ||
+    !claimVitePreloadReload(storage, now)
+  )
+    return false;
   reloadPage();
   return true;
 }

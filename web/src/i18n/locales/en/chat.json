@@ -1,7 +1,7 @@
 {
   "notifications": {
     "groupNotFound": "Group not found: {{groupId}}",
-    "groupsUnavailable": "Could not load groups. Please open the notification again.",
+    "groupsUnavailable": "Could not load groups.",
     "groupsUnavailableForLink": "Could not load groups to open this link. Please try again.",
     "messageUnavailable": "Could not open this message.",
     "afterEditing": "Close this dialog within a minute of clicking the notification to open the message.",
@@ -626,6 +626,7 @@
   "changedShort": "changed: {{value}}",
   "reply": "Reply",
   "replyTargetUnavailable": "This message is not ready for replies yet.",
+  "crossGroupReplyUnavailable": "Your reply was not delivered because the original message or recipient is unavailable. Select Cancel reply and check the recipient before sending again.",
   "sourceMessageNotLocal": "Original message is in a remote group that is not open locally: {{groupId}}",
   "messageAuthorYou": "You",
   "runtimeDockMembers": "Members",
@@ -730,6 +731,7 @@
   "streamFinalAnswerPending": "Drafting reply…",
   "streamWorkingPending": "Working…",
   "searchMessages": "Search Messages",
+  "searchLoadFailed": "Search could not load. Send or copy your drafts before refreshing the page.",
   "query": "Query",
   "searchPlaceholder": "Search text (case-insensitive)…",
   "kind": "Kind",

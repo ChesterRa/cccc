@@ -497,3 +497,104 @@ it("returns to the same filter without acknowledging unread messages early", asy
   expect(chat.chatFilter).toBe("user");
   expect(useUIStore.getState().chatSessions.a.chatUnreadCount).toBe(2);
 });
+
+// Return to latest pressed while a notification's message is still being read is the reader's
+// newer choice. The read ends and its late reply must not take the view back.
+type WindowReply = Awaited<ReturnType<typeof api.fetchMessageWindow>>;
+const windowReply = (id: string): WindowReply => ({
+  ok: true,
+  result: {
+    center_id: id,
+    center_index: 0,
+    events: [message(id)],
+    count: 1,
+    has_more_before: true,
+    has_more_after: false,
+  },
+});
+async function readOnItsWay(eventId: string) {
+  const reads: { signal?: AbortSignal; release: (reply: WindowReply) => void }[] = [];
+  vi.spyOn(api, "fetchMessageWindow").mockImplementation(
+    (_groupId, _eventId, opts) =>
+      new Promise<WindowReply>((resolve) => {
+        reads.push({ signal: opts?.signal, release: resolve });
+      }),
+  );
+  let opened!: Promise<boolean>;
+  await act(async () => {
+    opened = useGroupStore.getState().openChatWindow("a", eventId, { mode: "go" });
+  });
+  return { reads, opened };
+}
+async function enterLiveChat() {
+  await act(async () =>
+    useGroupStore.setState((state) => ({
+      chatByGroup: { ...state.chatByGroup, a: { ...state.chatByGroup.a, chatWindow: null } },
+    })),
+  );
+  history.replaceState({}, "", "/?group=a");
+}
+const pendingOf = () => useGroupStore.getState().chatByGroup.a.chatWindowPending;
+
+it("ends a message on its way when the reader presses Return to latest, and ignores its late read", async () => {
+  await enterLiveChat();
+  const { reads, opened } = await readOnItsWay("9");
+  expect(pendingOf()?.centerEventId).toBe("9");
+  expect(new URLSearchParams(location.search).get("event")).toBe("9");
+  expect(reads[0].signal?.aborted).toBe(false);
+
+  await act(async () => chat.returnToLatestByButton());
+  expect(reads[0].signal?.aborted).toBe(true);
+  expect(pendingOf()).toBeNull();
+  expect(location.search).toBe("?group=a");
+  expect(useUIStore.getState().chatSessions.a.scrollSnapshot?.mode).toBe("follow");
+
+  await act(async () => {
+    reads[0].release(windowReply("9"));
+    await opened;
+  });
+  expect(useGroupStore.getState().chatByGroup.a.chatWindow).toBeNull();
+  expect(chat.inChatWindow).toBe(false);
+  expect(chat.liveJumpActive).toBe(false);
+  expect(location.search).toBe("?group=a");
+});
+
+it("keeps a message on its way when the latest is reached without the button", async () => {
+  await enterLiveChat();
+  const { reads, opened } = await readOnItsWay("9");
+  // The phone's automatic return after scrolling to the bottom uses this entry.
+  await act(async () => chat.handleScrollButtonClick());
+  expect(reads[0].signal?.aborted).toBe(false);
+  expect(pendingOf()?.centerEventId).toBe("9");
+
+  await act(async () => {
+    reads[0].release(windowReply("9"));
+    await opened;
+  });
+  expect(useGroupStore.getState().chatByGroup.a.chatWindow?.centerEventId).toBe("9");
+});
+
+it("does not end a newer request with a button the page rendered before it", async () => {
+  await enterLiveChat();
+  const { reads } = await readOnItsWay("9");
+  const press = chat.returnToLatestByButton;
+  await act(async () => {
+    void useGroupStore.getState().openChatWindow("a", "8", { mode: "go" });
+  });
+  expect(pendingOf()?.centerEventId).toBe("8");
+
+  await act(async () => press());
+  expect(pendingOf()?.centerEventId).toBe("8");
+  expect(reads[1].signal?.aborted).toBe(false);
+  await act(async () => useGroupStore.getState().settleChatWindowPending("a"));
+});
+
+it("leaves a message opened for its context or put back as it was to its window", async () => {
+  await awaitMessage("9", { mode: "peek", local: false });
+  await act(async () => chat.returnToLatestByButton());
+  expect(pendingOf()?.mode).toBe("peek");
+
+  await awaitMessage("9", { local: false, restore: true });
+  await act(async () => chat.returnToLatestByButton());
+  expect(pendingOf()?.restore).toBe(true);
+});

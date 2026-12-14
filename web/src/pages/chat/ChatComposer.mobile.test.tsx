@@ -191,6 +191,46 @@ it("keeps the member ID in a compact summary and distinguishes a chip from @all"
   }
 });
 
+it("names the other Group without offering local recipients for the same reply", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const { groups, refreshSettings } = useGroupStore.getState();
+  const other = { group_id: "other", title: "Other team" };
+  useGroupStore.setState({ groups: [other], refreshSettings: async () => {} });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <Harness
+          initialTokens={["peer"]}
+          replyTarget={{
+            eventId: "first",
+            by: "user",
+            text: "Which plan?",
+            crossGroup: { groupId: "other", direction: "outgoing", to: ["peer"] },
+          }}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain("Other team::peer");
+    expect(
+      host.querySelector("[data-composer-recipient-row],.compact-composer-recipients"),
+    ).toBeNull();
+    expect(host.querySelector('[aria-label="cancelReply"]')).not.toBeNull();
+    await act(async () =>
+      useGroupStore.setState({ groups: [other, { ...other, group_id: "third" }] }),
+    );
+    expect(host.textContent).toContain("other::peer");
+    await act(async () => useGroupStore.setState({ groups: [] }));
+    expect(host.textContent).toContain("other::peer");
+  } finally {
+    await act(async () => root.unmount());
+    useGroupStore.setState({ groups, refreshSettings });
+    host.remove();
+  }
+});
+
 it("keeps an unavailable recipient visible when the mobile composer is compact", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   useComposerStore.setState({ composerText: "" });

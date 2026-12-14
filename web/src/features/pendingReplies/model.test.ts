@@ -48,6 +48,28 @@ describe("pending user reply projection", () => {
     expect(pendingReplyView({ ...event, by: "user" }, pending)).toBeNull();
   });
 
+  it("only offers a cross-group request to its receiving Group", () => {
+    const audit = {
+      ...event,
+      data: {
+        to: ["user"],
+        message_mode: "send" as const,
+        dst_group_id: "other",
+        dst_message_mode: "request_reply" as const,
+        dst_to: ["user"],
+      },
+    };
+    expect(pendingReplyView(audit)).toBeNull();
+    expect(pendingReplyView(audit, pending)).toBeNull();
+    const delivered = {
+      ...event,
+      by: "origin::worker",
+      data: { ...event.data, src_group_id: "origin" },
+    };
+    expect(pendingReplyView(delivered)).toEqual({ state: "unknown", question: null });
+    expect(pendingReplyView(delivered, pending)?.state).toBe("pending");
+  });
+
   it("uses the daemon's user obligation and validated question", () => {
     expect(pendingReplyView(event, pending)).toEqual({ state: "pending", question });
     const user = pending.obligation_status!.user;

@@ -1,6 +1,5 @@
 import type { Actor, ChatMessageData, GroupSettings, LedgerEvent, ReplyTarget } from "../types";
 import { isConnectMessage, isCrossInstanceInboundMessage } from "./crossInstanceMessages";
-import { projectCrossGroupRecipients } from "./crossGroupRecipients";
 import { CHET_NAME, CHET_PRINCIPAL, isChetAnswer, isChetMessage } from "./chetIdentity";
 
 type ReplyComposerState = { destGroupId: string; toText: string; replyTarget: ReplyTarget };
@@ -72,6 +71,46 @@ export function buildReplyComposerState(
       },
     };
   }
+  const destination = typeof data?.dst_group_id === "string" ? data.dst_group_id.trim() : "";
+  const source = typeof data?.src_group_id === "string" ? data.src_group_id.trim() : "";
+  // Migrated deliveries have a transport ID and an unqualified sender. A
+  // manual forward also names its source, but is a new local message.
+  const qualified = !!source && by.startsWith(`${source}::`);
+  const incoming =
+    qualified ||
+    (!!source &&
+      !!data?.src_event_id &&
+      data.client_id === `cross_group:${data.src_event_id}:${selectedGroupId}`);
+  const groupId = destination || (incoming ? source : "");
+  if (groupId) {
+    if (groupId === selectedGroupId || (incoming && (!data?.src_event_id || destination)))
+      return null;
+    // A source record's local audit audience (user) is not the destination.
+    // Never invent a Foreman for an unresolved thread.
+    const audience = incoming
+      ? [qualified ? by.slice(groupId.length + 2) : by]
+      : (data?.dst_to ?? data?.to);
+    if (!Array.isArray(audience) || !audience.length) return null;
+    const to = audience.map((id) => (typeof id === "string" ? id.trim() : ""));
+    if (
+      to.some((id) => !id || id.includes("::")) ||
+      (!incoming && !data?.dst_to && to.some((id) => id === "user" || id === "@user"))
+    )
+      return null;
+    const body =
+      messageText.trim() || data?.attachments?.find((file) => file.title?.trim())?.title || "";
+    return {
+      // The editable audience stays local. Only the quoted thread determines this reply.
+      destGroupId: selectedGroupId,
+      toText: "",
+      replyTarget: {
+        eventId: replyEventId,
+        by,
+        text: body.slice(0, 100) + (body.length > 100 ? "..." : ""),
+        crossGroup: { groupId, to, direction: incoming ? "incoming" : "outgoing" },
+      },
+    };
+  }
   const authorIsActor =
     by && by !== "user" && actors.some((actor) => String(actor.id || "") === by);
   // Keep a departed sender as an explicit, unavailable recipient. Falling
@@ -81,27 +120,22 @@ export function buildReplyComposerState(
   const originalTo = Array.isArray(data?.to)
     ? data.to.map((token: string) => String(token || "").trim()).filter(Boolean)
     : [];
-  const remoteDstGroupId =
-    typeof data?.dst_group_id === "string" ? String(data.dst_group_id || "").trim() : "";
-  const remoteDstTo = remoteDstGroupId ? projectCrossGroupRecipients(data) : [];
   const policy = groupSettings?.default_send_to || "foreman";
   // Replies to an ordinary Chet message use the daemon's service route. The
   // user can correct a delegated answer in the same thread with its requester.
   const currentChet = isChetMessage(event, groupGeneration);
   const correctsAnswer = currentChet && isChetAnswer(event);
-  const defaultTo = remoteDstGroupId
-    ? remoteDstTo
-    : correctsAnswer
-      ? originalTo
-      : by === CHET_PRINCIPAL
-        ? []
-        : authorIsActor || authorIsUnavailableActor
-          ? [by]
-          : originalTo.length > 0
-            ? originalTo
-            : policy === "foreman"
-              ? ["@foreman"]
-              : [];
+  const defaultTo = correctsAnswer
+    ? originalTo
+    : by === CHET_PRINCIPAL
+      ? []
+      : authorIsActor || authorIsUnavailableActor
+        ? [by]
+        : originalTo.length > 0
+          ? originalTo
+          : policy === "foreman"
+            ? ["@foreman"]
+            : [];
   // Named Chet only where the message row names it; otherwise the bare principal shows.
   const replyBy = currentChet
     ? CHET_NAME
@@ -110,14 +144,13 @@ export function buildReplyComposerState(
       : String(event.by || "unknown");
 
   return {
-    destGroupId: remoteDstGroupId || String(selectedGroupId || "").trim(),
+    destGroupId: String(selectedGroupId || "").trim(),
     toText: defaultTo.join(", "),
     replyTarget: {
       eventId: replyEventId,
       by: replyBy,
       text: text.slice(0, 100) + (text.length > 100 ? "..." : ""),
       ...(by === CHET_PRINCIPAL && !correctsAnswer ? { toChet: true } : {}),
-      ...(remoteDstGroupId ? { remoteDstGroupId, remoteDstTo: defaultTo } : {}),
     },
   };
 }

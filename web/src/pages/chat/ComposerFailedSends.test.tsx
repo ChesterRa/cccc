@@ -120,7 +120,12 @@ it("lists each send with its first line, another destination and its attachments
         failedSend({
           id: "local-3",
           composerText: "Reply to another Group",
-          replyTarget: { eventId: "e1", by: "peer", text: "hi", remoteDstGroupId: "g-remote" },
+          replyTarget: {
+            eventId: "e1",
+            by: "peer",
+            text: "hi",
+            crossGroup: { direction: "incoming", groupId: "g-remote", to: ["peer"] },
+          },
         }),
       ],
     },

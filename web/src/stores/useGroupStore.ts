@@ -97,6 +97,11 @@ function withoutRuntimeObservation<T extends object>(actor: T): T {
   return next as T;
 }
 
+// An empty recipient set from a ledger read is authoritative too.
+function hasRecipientStatus(row: LedgerEvent): boolean {
+  return row._obligation_status !== undefined || row._read_status !== undefined;
+}
+
 // All mounted conversation projections consume the same daemon-owned receipts.
 function updateChatEventLists(
   bucket: GroupChatBucket,
@@ -119,7 +124,9 @@ function updateChatEventLists(
         receiptRevision: bucket.senderHistory.receiptRevision + Number(receiptFact),
       };
   }
-  return Object.keys(patch).length ? patch : null;
+  // Each list was updated above. Reprojecting the entire live list here could
+  // overwrite a filtered row's receipt when an unrelated message changes.
+  return Object.keys(patch).length ? { senderHistory: bucket.senderHistory, ...patch } : null;
 }
 
 let runtimeDetectionRequest: Promise<void> | null = null;
@@ -377,13 +384,37 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       const gid = resolveChatGroupId(state, groupId);
       if (!gid) return state;
       const bucket = getGroupChatBucket(state.chatByGroup, gid);
-      if (event.id && bucket.events.some((e) => e.id === event.id)) return state;
+      const liveRecipients =
+        event.kind === "chat.message" && event.by === "user" && event._obligation_status;
+      const index = event.id ? bucket.events.findIndex((e) => e.id === event.id) : -1;
+      if (index >= 0) {
+        // The send or answer response can arrive before the live message initializes
+        // its recipients. Delivery and Mail read events only update known recipients.
+        if (!liveRecipients || (event.group_id && event.group_id !== gid)) return state;
+        const patch = updateChatEventLists(bucket, (events) => {
+          const i = events === bucket.events ? index : events.findIndex((e) => e.id === event.id);
+          const row = events[i];
+          if (!row || hasRecipientStatus(row)) return events;
+          const next = events.slice();
+          next[i] = {
+            ...row,
+            _obligation_status: liveRecipients,
+            _read_status: event._read_status,
+          };
+          return next;
+        });
+        return patch ? (buildChatBucketPatch(state, gid, patch) ?? state) : state;
+      }
       const nextEvents = projectCrossGroupReceipts(bucket.events.concat([event]));
+      // A sender search can have read the result before either live copy arrives.
+      const history = bucket.senderHistory;
+      const keepHistory =
+        liveRecipients &&
+        history?.events.some((row) => row.id === event.id && hasRecipientStatus(row));
       const patch: Partial<GroupChatBucket> = {
         events: nextEvents,
-        senderHistory: bucket.senderHistory
-          ? projectSenderHistory(bucket.senderHistory, [event], bucket.events)
-          : null,
+        senderHistory:
+          history && !keepHistory ? projectSenderHistory(history, [event], bucket.events) : history,
       };
       if (
         String(event.kind || "").trim() === "chat.message" &&

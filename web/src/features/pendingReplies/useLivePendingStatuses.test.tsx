@@ -4,6 +4,12 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { LedgerEvent } from "../../types";
 import { PendingSummaryContext } from "./context";
+import {
+  createPendingReplyStore,
+  hasUnsentReplyDraft,
+  PendingReplyStoreContext,
+  replyKey,
+} from "./store";
 import { useLivePendingStatuses } from "./useLivePendingStatuses";
 import type { Summary } from "./usePendingSummary";
 
@@ -52,6 +58,62 @@ function Consumer({
   return null;
 }
 
+it("keeps a virtualized draft until its own outcome is known and protects an unconfirmed submission", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  fetchStatuses.mockReset();
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const store = createPendingReplyStore();
+  const held = () => hasUnsentReplyDraft(store.getState().entries);
+  const key = replyKey("g", "request");
+  const file = new File(["draft"], "answer.txt");
+  const draft = { text: "in progress", selection: null, files: [file] };
+  store.getState().setDraft(key, draft);
+  const render = async (revision: string, events = [event("g")]) => {
+    await act(async () =>
+      root.render(
+        <PendingReplyStoreContext.Provider value={store}>
+          <Harness group="g" state="fresh" revision={revision} events={events} update={() => {}} />
+        </PendingReplyStoreContext.Provider>,
+      ),
+    );
+  };
+  const status = (replied: boolean, cancelled: boolean) => ({
+    user_request: { question: "none", requester: "available" },
+    obligation_status: { user: { reply_requested: true, replied, cancelled, delivery_state: "" } },
+  });
+  const answer = (request: unknown) =>
+    fetchStatuses.mockResolvedValueOnce({ ok: true, result: { statuses: { request } } });
+  try {
+    await render("v0", []);
+    expect(held()).toBe(true);
+    answer(undefined);
+    await render("v1", [
+      {
+        ...event("g"),
+        _user_request: { question: "none", requester: "available" },
+        _obligation_status: status(true, false).obligation_status,
+      },
+    ]);
+    expect(held()).toBe(true);
+    answer(status(false, true));
+    await render("v2");
+    expect(held()).toBe(false);
+    expect(store.getState().entries[key].draft.files).toEqual([file]);
+    store.getState().setDraft(key, draft);
+    store.getState().begin(key, { v: 1, text: draft.text }, [file], () => "same-id");
+    store.getState().fail(key, "same-id", "unknown", true);
+    answer(status(true, false));
+    await render("v3");
+    expect(held()).toBe(true);
+    expect(store.getState().entries[key].attempt?.clientId).toBe("same-id");
+    store.getState().complete(key, "same-id");
+    expect(held()).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("keeps verified rows usable during a revision refresh but waits for new rows", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   fetchStatuses.mockReset();
@@ -79,13 +141,28 @@ it("keeps verified rows usable during a revision refresh but waits for new rows"
           group="g"
           revision="v2"
           state="fresh"
-          events={[event("g"), { ...event("g"), id: "new" }]}
+          events={[
+            event("g"),
+            { ...event("g"), id: "new" },
+            {
+              ...event("g"),
+              id: "outgoing",
+              data: {
+                to: ["user"],
+                message_mode: "send",
+                dst_group_id: "other",
+                dst_message_mode: "request_reply",
+                dst_to: ["someone"],
+              },
+            },
+          ]}
           update={update}
         />,
       ),
     );
     expect(latest.request?.checking).toBe(false);
     expect(latest.new?.checking).toBe(true);
+    expect(fetchStatuses.mock.calls[1][1]).toEqual(["new", "request"]);
     await act(async () =>
       finish({
         ok: true,

@@ -70,10 +70,10 @@ import {
   isChetAnswer,
   isChetMessage,
 } from "../utils/chetIdentity";
-import { mergeObligationStatus, mergeUserRequestStatus } from "../utils/mergeLedgerEvents";
 import {
   localizedAnswerReceipt,
   pendingReplyView,
+  withLiveReplyStatus,
   questionDisplayParts,
   recordedQuestionText,
 } from "../features/pendingReplies/model";
@@ -175,30 +175,7 @@ export const MessageBubble = memo(
     const pendingStore = useContext(PendingReplyStoreContext);
     const liveStatuses = useContext(LivePendingStatusContext);
     const liveEntry = ev.id && liveStatuses ? liveStatuses[ev.id] : undefined;
-    const liveStatus = liveEntry?.status;
-    const replyEvent = useMemo(() => {
-      if (liveEntry === undefined) return ev;
-      if (
-        !liveStatus &&
-        ev._user_request &&
-        ((ev._user_request.reply_event_id && ev._obligation_status?.user?.replied) ||
-          ev._obligation_status?.user?.cancelled)
-      )
-        return ev;
-      return {
-        ...ev,
-        _user_request: liveStatus
-          ? mergeUserRequestStatus(
-              liveStatus.user_request,
-              liveStatus.obligation_status,
-              ev._user_request,
-            )
-          : undefined,
-        _obligation_status: liveStatus?.obligation_status
-          ? mergeObligationStatus(liveStatus.obligation_status, ev._obligation_status)
-          : undefined,
-      };
-    }, [ev, liveEntry, liveStatus]);
+    const replyEvent = useMemo(() => withLiveReplyStatus(ev, liveEntry?.status), [ev, liveEntry]);
     // Whether this is a request to the user follows from the event alone, so it
     // holds while the reply store is not available yet.
     const userRequest = readOnly ? null : pendingReplyView(replyEvent);
@@ -683,7 +660,7 @@ export const MessageBubble = memo(
       const reply = buildReplyComposerState(ev, groupId, actors, null, groupGeneration);
       const target = reply?.replyTarget;
       const author = String(ev.by || "");
-      if (!reply || !target || reply.toText !== author || target.remoteDstGroupId) return null;
+      if (!reply || !target || reply.toText !== author || target.crossGroup) return null;
       return {
         groupId: reply.destGroupId,
         replyEventId: target.eventId,

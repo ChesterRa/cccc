@@ -1365,6 +1365,38 @@ fn task_reads_keep_parent_details_and_only_summarize_children() {
 }
 
 #[test]
+fn combined_task_reads_distinguish_hidden_absent_and_unavailable_parents() {
+    let read = |mut response: Value, archived: bool| {
+        let args = json!({"task_id":"T002","include_parent":true,"include_archived":archived});
+        postprocess_task_result(
+            response.as_object_mut().expect("response"),
+            args.as_object().expect("args"),
+        )?;
+        Ok::<_, String>(response)
+    };
+    let task = json!({"id":"T002","parent_id":"T001","status":"active","children":[]});
+    let response = json!({"task":task,"parent":{"id":"T001","status":"archived","notes":"hidden"}});
+    assert_eq!(
+        read(response.clone(), false).expect("hide parent"),
+        json!({"task":task,"parent":null,"parent_hidden":"archived"})
+    );
+    assert_eq!(
+        read(response.clone(), true).expect("explicit archive read"),
+        response
+    );
+    let root = json!({"task":{"id":"T002","children":[]},"parent":null});
+    assert_eq!(read(root.clone(), false).expect("root task"), root);
+    assert!(read(json!({"task":task}), false).is_err());
+    let mut archived = response;
+    archived["task"]["status"] = json!("archived");
+    assert!(
+        read(archived, false)
+            .expect_err("hidden task")
+            .starts_with("archived_hidden:")
+    );
+}
+
+#[test]
 fn task_leaf_reads_and_write_responses_keep_their_full_fields() {
     let leaf = json!({"task": {
         "id": "T101", "status": "planned", "rev": 4, "children": [],

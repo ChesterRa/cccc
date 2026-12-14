@@ -4,6 +4,96 @@ import { buildReplyComposerState } from "./chatReply";
 import type { LedgerEvent } from "../types";
 
 describe("buildReplyComposerState", () => {
+  it("takes the destination audience and the selected message, not its ancestor", () => {
+    const state = buildReplyComposerState(
+      {
+        id: "local-copy",
+        kind: "chat.message",
+        by: "user",
+        data: {
+          text: "reply again",
+          quote_text: "earlier",
+          dst_group_id: "other",
+          to: ["user"],
+          dst_to: ["peer", "second"],
+        },
+      },
+      "here",
+      [],
+      null,
+    );
+    expect(state).toMatchObject({
+      destGroupId: "here",
+      toText: "",
+      replyTarget: {
+        eventId: "local-copy",
+        text: "reply again",
+        crossGroup: { groupId: "other", to: ["peer", "second"], direction: "outgoing" },
+      },
+    });
+  });
+
+  it("distinguishes a delivered copy from an ordinary local forward with the same source", () => {
+    const data = {
+      src_group_id: "other",
+      src_event_id: "original",
+      to: ["user"],
+      attachments: [{ title: "invoice.pdf" }],
+    };
+    const event = { id: "local", kind: "chat.message", by: "other::peer", data };
+    expect(buildReplyComposerState(event, "here", [], null)).toMatchObject({
+      toText: "",
+      replyTarget: {
+        eventId: "local",
+        text: "invoice.pdf",
+        crossGroup: { groupId: "other", to: ["peer"], direction: "incoming" },
+      },
+    });
+    const forward = buildReplyComposerState(
+      { ...event, by: "user", data: { ...data, to: ["local-peer"] } },
+      "here",
+      [],
+      null,
+    );
+    expect(forward?.toText).toBe("local-peer");
+    expect(forward?.replyTarget.crossGroup).toBeUndefined();
+  });
+
+  it.each([
+    { by: "user", data: { dst_group_id: "other", to: ["user"] } },
+    { by: "user", data: { dst_group_id: "other", to: ["user"], dst_to: [] } },
+    { by: "user", data: { dst_group_id: "other", dst_to: ["peer", " "] } },
+    { by: "other::peer", data: { src_group_id: "other" } },
+  ])("does not guess a missing audience or source in $data", ({ by, data }) => {
+    expect(
+      buildReplyComposerState({ id: "copy", kind: "chat.message", by, data }, "here", [], null),
+    ).toBeNull();
+  });
+
+  it("keeps a migrated delivery addressed to its source, even with a namesake here", () => {
+    const state = buildReplyComposerState(
+      {
+        id: "here-copy",
+        kind: "chat.message",
+        by: "peer",
+        data: {
+          src_group_id: "other",
+          src_event_id: "original",
+          client_id: "cross_group:original:here",
+          to: ["user"],
+        },
+      },
+      "here",
+      [{ id: "peer" } as never],
+      null,
+    );
+    expect(state?.replyTarget.crossGroup).toEqual({
+      groupId: "other",
+      direction: "incoming",
+      to: ["peer"],
+    });
+  });
+
   it("replies to canonical recipients from a Rust cross-group source event", () => {
     const event: LedgerEvent = {
       id: "evt_source",
@@ -16,8 +106,13 @@ describe("buildReplyComposerState", () => {
       default_send_to: "broadcast",
     } as never);
 
-    expect(state?.destGroupId).toBe("g_remote");
-    expect(state?.toText).toBe("@foreman");
+    expect(state?.destGroupId).toBe("g_local");
+    expect(state?.toText).toBe("");
+    expect(state?.replyTarget.crossGroup).toEqual({
+      groupId: "g_remote",
+      to: ["@foreman"],
+      direction: "outgoing",
+    });
   });
 
   it("disables replies to retired Group Bridge messages", () => {
@@ -90,7 +185,7 @@ it.each([
     toText: "",
     replyTarget: { eventId: "local-event" },
   });
-  expect(state?.replyTarget.remoteDstGroupId).toBeUndefined();
+  expect(state?.replyTarget.crossGroup).toBeUndefined();
 });
 
 it("leaves a reply to Chet without recipients, naming Chet only for this Group's current marker", () => {

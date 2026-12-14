@@ -1,6 +1,7 @@
 import i18n from "../../i18n";
 import { clearActorsReadOnlyRequest } from "../../services/api/base";
 import { useGroupStore, useModalStore, useUIStore } from "../../stores";
+import { getCachedGroupActors } from "../../stores/groupStoreCore";
 import { groupMessagesVisible } from "../../stores/useUIStore";
 import { signalBacklogChanged } from "../../stores/backlogSignals";
 import type { Actor, ChatMessageData, LedgerEvent } from "../../types";
@@ -80,7 +81,8 @@ export function processLedgerEvent(
   deps: LedgerEventProcessorDeps,
 ): void {
   const eventId = String(event.id || "").trim();
-  const bucket = useGroupStore.getState().chatByGroup[groupId];
+  const store = useGroupStore.getState();
+  const bucket = store.chatByGroup[groupId];
   const alreadyApplied = !!eventId && !!deps.alreadyProcessed;
   // A sparse-view fetch can beat the live event without the reader reaching
   // it. It does not suppress the chat count; its actor badges need a refresh
@@ -109,7 +111,6 @@ export function processLedgerEvent(
     const actors = event.data?.actors;
     const terminalProgramOnly = event.data?.terminal_program_only === true;
     if (Array.isArray(actors) && actors.length > 0) {
-      const store = useGroupStore.getState();
       const current = new Map<string, Actor>();
       if (store.selectedGroupId === groupId) {
         for (const actor of store.internalRuntimeActorsByGroup[groupId] || [])
@@ -221,8 +222,15 @@ export function processLedgerEvent(
   }
   const reconciliation = reconcileCanonicalOutboxEvent(event, groupId);
   const nextEvent = reconciliation.event;
-  initializeReadStatus(nextEvent, deps.actors);
-  initializeObligationStatus(nextEvent, deps.actors);
+  // Hiding runtime tabs does not remove recipients from the user's messages.
+  const statusActors =
+    nextEvent.by === "user" && isChatMessageEvent(nextEvent)
+      ? store.selectedGroupId === groupId
+        ? store.actors
+        : getCachedGroupActors(groupId)
+      : deps.actors;
+  initializeReadStatus(nextEvent, statusActors);
+  initializeObligationStatus(nextEvent, statusActors);
   // A read can beat the live event. appendEvent deduplicates the live list;
   // processed events may have been trimmed and must not be appended again.
   if (!deps.alreadyProcessed) deps.appendEvent(nextEvent, groupId);

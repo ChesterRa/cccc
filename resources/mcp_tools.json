@@ -2475,7 +2475,7 @@
   },
   {
     "name": "cccc_task",
-    "description": "Shared task board the user and teammates see; it survives restarts and context resets: action=list|create|update|move|restore|delete. Use it for user requests and commitments that need multiple steps, coordination or follow-up; keep one task per coherent piece of work, with routine steps in its checklist. Link a task to the backlog entry it works on with source; the entry stays in the file. Lifecycle transitions are canonical via move; update with status auto-applies the matching lifecycle move. list returns planned and active tasks as one summary row each, with counts per status; pass task_id to read one task in full, with its subtasks as summary rows that you read by their own task_id. On update, notes and checklist each replace the whole field: start from the complete value you read or last successfully wrote, send the edited whole with that rev as if_task_rev, and read again after task_conflict.",
+    "description": "Shared task board the user and teammates see; it survives restarts and context resets: action=list|create|update|move|restore|delete. Use it for user requests and commitments that need multiple steps, coordination or follow-up; keep one task per coherent piece of work, with routine steps in its checklist. Link a task to the backlog entry it works on with source; the entry stays in the file. Lifecycle transitions are canonical via move; update with status auto-applies the matching lifecycle move. list returns planned and active tasks as one summary row each, with counts per status; pass task_id to read one task in full, with its subtasks as summary rows that you read by their own task_id. On update, notes and checklist each replace the whole field: start from the complete value you read or last successfully wrote, send the edited whole with that rev as if_task_rev, and read again after task_conflict.\n\ninclude_parent\nWith task_id, read the current parent in the same snapshot. No sibling tasks are included.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2506,6 +2506,10 @@
         },
         "task_id": {
           "type": "string"
+        },
+        "include_parent": {
+          "type": "boolean",
+          "default": false
         },
         "include_archived": {
           "type": "boolean",

@@ -76,6 +76,79 @@ fn legacy_listing_and_exact_task_remain_compatible() {
     assert_eq!(exact["task"]["id"], "T001");
     assert_eq!(exact["delete_info"]["allowed"], true);
     assert!(exact["tasks_version"].as_str().is_some());
+    assert!(!exact.contains_key("parent"));
+}
+
+#[test]
+fn exact_read_follows_the_current_parent_without_expanding_siblings() {
+    let (_temp, home, group_id) = seeded();
+    let store = ContextStore::new(home.clone()).expect("store");
+    let read = |id: &str| {
+        run(
+            &home,
+            &request(&group_id, json!({"task_id":id,"include_parent":true})),
+        )
+        .expect("read")
+    };
+    assert_eq!(read("T001")["parent"], Value::Null);
+    let copied = json!({"op":"task.create","title":"Copied detail","children":[{"id":"stale"}]});
+    store
+        .sync(
+            &group_id,
+            &[copied.as_object().expect("op").clone()],
+            None,
+            "user",
+            false,
+        )
+        .expect("create from a previous read");
+    for parent in ["T001", "T036"] {
+        let ops = [
+            json!({"op":"task.update","task_id":"T003","parent_id":parent}),
+            json!({"op":"task.update","task_id":"T004","parent_id":parent,"notes":"unrelated"}),
+            json!({"op":"task.update","task_id":parent,"notes":"Pause work."}),
+        ]
+        .map(|v| v.as_object().expect("op").clone());
+        store
+            .sync(&group_id, &ops, None, "user", false)
+            .expect("update");
+        let pair = read("T003");
+        let full = read(parent);
+        assert_eq!(pair["task"]["parent_id"], parent);
+        assert_eq!(pair["tasks_version"], full["tasks_version"]);
+        let mut expected = full["task"].clone();
+        let children = expected
+            .as_object_mut()
+            .expect("parent")
+            .remove("children")
+            .expect("children");
+        assert_eq!(children.as_array().expect("rows").len(), 2);
+        assert_eq!(pair["parent"], expected);
+        assert_eq!(pair["parent"]["notes"], "Pause work.");
+    }
+}
+
+#[test]
+fn parent_lookup_requires_one_exact_task() {
+    let (_temp, home, group_id) = seeded();
+    for args in [
+        json!({"include_parent":true}),
+        json!({"task_ids":"T001,T002","include_parent":true}),
+        json!({"task_id":"T001","include_parent":42}),
+    ] {
+        assert_eq!(
+            run(&home, &request(&group_id, args))
+                .expect_err("invalid flag or id")
+                .code,
+            "invalid_args"
+        );
+    }
+    let missing = json!({"task_id":"T999","include_parent":true});
+    assert_eq!(
+        run(&home, &request(&group_id, missing))
+            .expect_err("missing task")
+            .code,
+        "task_not_found"
+    );
 }
 
 #[test]

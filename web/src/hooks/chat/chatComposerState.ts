@@ -167,13 +167,10 @@ export function unavailableComposerRecipients({
   validRecipientSet: Set<string>;
   crossGroupValidRecipientSet: Set<string>;
 }): string[] {
-  const remoteReplyGroup = String(replyTarget?.remoteDstGroupId || "").trim();
-  if (remoteReplyGroup && replyTarget?.remoteDstTo?.some((token) => String(token || "").trim())) {
-    // Saved remote reply recipients are validated by that destination.
-    return [];
-  }
-  const allowed =
-    isCrossGroup || remoteReplyGroup ? crossGroupValidRecipientSet : validRecipientSet;
+  // The destination checks the thread's IDs. A recipient need not have
+  // permission to list the sending Group's members.
+  if (replyTarget?.crossGroup) return [];
+  const allowed = isCrossGroup ? crossGroupValidRecipientSet : validRecipientSet;
   return [
     ...new Set(
       toText

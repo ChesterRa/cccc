@@ -37,9 +37,7 @@ async function loadVoiceSecretaryComposerControl() {
     const module = await import("./VoiceSecretaryComposerControl");
     return { default: module.VoiceSecretaryComposerControl };
   } catch (error) {
-    const recovered = recoverDynamicImportError(error, () =>
-      reloadForNewBuild(window.sessionStorage),
-    );
+    const recovered = recoverDynamicImportError(error, reloadForNewBuild);
     if (!recovered) throw error;
     return { default: VoiceSecretaryLoadFailure };
   }

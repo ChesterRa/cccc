@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 
 import * as api from "../services/api";
-import { useUIStore, groupMessagesVisible } from "../stores/useUIStore";
 import type { ChatFilter, MobileSurface } from "../stores/useUIStore";
 import type { LedgerEvent, ReplyTarget } from "../types";
 import { formatSendMessageError, type ChatTFunction } from "../utils/chatSend";
@@ -56,7 +55,6 @@ export async function sendSlashSkillMessageRequest(args: {
 export function useSlashSkillDispatch(args: {
   selectedGroupId: string;
   toTokens: string[];
-  setChatUnreadCount: (groupId: string, count: number) => void;
   setChatFilter: (groupId: string, filter: ChatFilter) => void;
   setChatMobileSurface: (groupId: string, surface: MobileSurface) => void;
   enqueueOutbox: (groupId: string, localId: string, event: LedgerEvent) => void;
@@ -68,7 +66,6 @@ export function useSlashSkillDispatch(args: {
   const {
     selectedGroupId,
     toTokens,
-    setChatUnreadCount,
     setChatFilter,
     setChatMobileSurface,
     enqueueOutbox,
@@ -108,22 +105,11 @@ export function useSlashSkillDispatch(args: {
         return false;
       }
 
-      if (groupMessagesVisible(selectedGroupId, useUIStore.getState()))
-        setChatUnreadCount(selectedGroupId, 0);
       setChatFilter(selectedGroupId, "all");
       setChatMobileSurface(selectedGroupId, "messages");
       onMessageSent?.();
       return true;
     },
-    [
-      onMessageSent,
-      selectedGroupId,
-      setChatFilter,
-      setChatMobileSurface,
-      setChatUnreadCount,
-      showError,
-      t,
-      toTokens,
-    ],
+    [onMessageSent, selectedGroupId, setChatFilter, setChatMobileSurface, showError, t, toTokens],
   );
 }

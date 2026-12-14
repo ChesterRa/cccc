@@ -2,6 +2,8 @@ import type { ChatMessageData, LedgerEvent, LedgerEventStatusPayload } from "../
 import type { PendingReplyAnswer } from "../../services/api/pendingReplies";
 import { isChetAnswer } from "../../utils/chetIdentity";
 import { projectMessageMode } from "../../utils/crossGroupRecipients";
+import { isConnectMessage } from "../../utils/crossInstanceMessages";
+import { mergeObligationStatus, mergeUserRequestStatus } from "../../utils/mergeLedgerEvents";
 import type { ReplyOption, ReplyState, StructuredQuestion } from "./types";
 
 type ReplyView = { state: ReplyState; question: StructuredQuestion | null; cancelReason?: string };
@@ -277,21 +279,63 @@ export function matchesSubmittedAnswer(
   );
 }
 
+/** A local cross-group send stores "user" on its audit copy, not a request to answer here. */
+export function userReplyRequestData(
+  event: LedgerEvent,
+  status?: LedgerEventStatusPayload,
+): ChatMessageData | null {
+  const data = (event.data ?? {}) as ChatMessageData;
+  if (
+    event.kind !== "chat.message" ||
+    event.by === "user" ||
+    (String(data.dst_group_id || "").trim() && !isConnectMessage(data)) ||
+    projectMessageMode(data) !== "request_reply"
+  )
+    return null;
+  const recipients = Array.isArray(data.to) ? data.to : [];
+  return status?.user_request ||
+    event._user_request ||
+    recipients.some((to) => to === "user" || to === "@user")
+    ? data
+    : null;
+}
+
+/** The visible card and its draft must agree when a reply precedes a delayed status read. */
+export function withLiveReplyStatus(
+  ev: LedgerEvent,
+  liveStatus?: LedgerEventStatusPayload | null,
+): LedgerEvent {
+  if (liveStatus === undefined) return ev;
+  if (
+    !liveStatus &&
+    ev._user_request &&
+    ((ev._user_request.reply_event_id && ev._obligation_status?.user?.replied) ||
+      ev._obligation_status?.user?.cancelled)
+  )
+    return ev;
+  return {
+    ...ev,
+    _user_request: liveStatus
+      ? mergeUserRequestStatus(
+          liveStatus.user_request,
+          liveStatus.obligation_status,
+          ev._user_request,
+        )
+      : undefined,
+    _obligation_status: liveStatus?.obligation_status
+      ? mergeObligationStatus(liveStatus.obligation_status, ev._obligation_status)
+      : undefined,
+  };
+}
+
 /** Only the daemon's obligation and requester status can authorize a card. */
 export function pendingReplyView(
   event: LedgerEvent,
   status?: LedgerEventStatusPayload,
 ): ReplyView | null {
-  const data = (event.data ?? {}) as ChatMessageData;
-  if (
-    event.kind !== "chat.message" ||
-    event.by === "user" ||
-    projectMessageMode(data) !== "request_reply"
-  )
-    return null;
+  const data = userReplyRequestData(event, status);
+  if (!data) return null;
   const metadata = status?.user_request ?? event._user_request;
-  const recipients = Array.isArray(data.to) ? data.to : [];
-  if (!metadata && !recipients.some((to) => to === "user" || to === "@user")) return null;
   const obligation = status?.obligation_status?.user ?? event._obligation_status?.user;
   if (
     !metadata ||

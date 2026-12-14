@@ -33,7 +33,8 @@ describe("useChatTab request triggers", () => {
     expect(
       unavailableComposerRecipients({
         ...base,
-        replyTarget: { eventId: "e", by: "user", text: "", remoteDstGroupId: "g-remote" },
+        isCrossGroup: true,
+        replyTarget: { eventId: "e", by: "user", text: "" },
       }),
     ).toEqual(["local-only", "missing"]);
     expect(
@@ -43,8 +44,7 @@ describe("useChatTab request triggers", () => {
           eventId: "e",
           by: "user",
           text: "",
-          remoteDstGroupId: "g-remote",
-          remoteDstTo: ["remote-agent"],
+          crossGroup: { direction: "outgoing", groupId: "g-remote", to: ["remote-agent"] },
         },
       }),
     ).toEqual([]);
@@ -69,8 +69,6 @@ describe("useChatTab request triggers", () => {
       localId: "local_1",
       refs: [],
       replyTarget: null,
-      remoteReplyGroupId: "",
-      remoteReplyTo: [],
       sendPlanTargets: [{ groupId: "g_remote", isCrossGroup: true, source: "selected_group" }],
       sendsCrossGroup: true,
     });
@@ -99,8 +97,6 @@ describe("useChatTab request triggers", () => {
       localId: "local_reply_1",
       refs: [],
       replyTarget: { eventId: "event-1", by: "user", text: "question" },
-      remoteReplyGroupId: "",
-      remoteReplyTo: [],
       sendPlanTargets: [{ groupId: "g_local", isCrossGroup: false, source: "selected_group" }],
       sendsCrossGroup: false,
     });
@@ -133,8 +129,6 @@ describe("useChatTab request triggers", () => {
       localId: "local_1",
       refs: [],
       replyTarget: null,
-      remoteReplyGroupId: "",
-      remoteReplyTo: [],
       sendPlanTargets: ["g_one", "g_two"].map((groupId) => ({
         groupId,
         isCrossGroup: true,

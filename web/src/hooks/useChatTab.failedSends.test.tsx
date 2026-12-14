@@ -167,6 +167,24 @@ it.each([
   expect(leavingIsBlocked()).toBe(false);
 });
 
+// The receipt only says the daemon took the message; unread messages stay counted until the
+// reader reaches the live bottom.
+it.each([
+  ["message", "message A"],
+  ["slash message", "/install example"],
+])("keeps the unread count after a %s is accepted", async (_, text) => {
+  vi.mocked(api.sendMessage).mockResolvedValueOnce({ ok: true, result: {} });
+  await act(async () => {
+    useUIStore.getState().setChatUnreadCount("g-a", 2);
+    useComposerStore.getState().setComposerText(text);
+  });
+  await act(async () => chat.sendMessage());
+  expect(api.sendMessage).toHaveBeenCalledOnce();
+  expect(useUIStore.getState().chatSessions["g-a"].chatUnreadCount).toBe(2);
+  await act(async () => chat.handleScrollChange(true));
+  expect(useUIStore.getState().chatSessions["g-a"].chatUnreadCount).toBe(0);
+});
+
 it("keeps the leave warning while an in-flight send outlives its chat component", async () => {
   const finish = delayedSend();
   await act(async () => useComposerStore.getState().setComposerText("message A"));
@@ -318,9 +336,83 @@ it("keeps unavailable recipients until the user removes them explicitly", async 
   expect(api.sendMessage).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["invalid_recipient", "crossGroupReplyUnavailable"],
+  ["NETWORK_ERROR", "sendResultUnknown"],
+])("keeps a received thread and its files after %s", async (code, expected) => {
+  const file = new File(["hello"], "note.txt");
+  vi.mocked(api.replyMessage).mockResolvedValueOnce({
+    ok: false,
+    error: { code, message: "original diagnostic" },
+  });
+  await act(async () => {
+    const store = useComposerStore.getState();
+    store.setComposerText("my reply");
+    store.setComposerFiles([file]);
+    store.setReplyTarget({
+      eventId: "incoming",
+      by: "g-b::peer-1",
+      text: "question",
+      crossGroup: { direction: "incoming", groupId: "g-b", to: ["peer-1"] },
+    });
+  });
+  await act(async () => chat.sendMessage());
+  expect(api.replyMessage).toHaveBeenCalledOnce();
+  expect(vi.mocked(api.replyMessage).mock.calls[0].slice(0, 5)).toEqual([
+    "g-a",
+    "my reply",
+    ["g-b::peer-1"],
+    "incoming",
+    [file],
+  ]);
+  expect(api.sendCrossGroupMessage).not.toHaveBeenCalled();
+  expect(useUIStore.getState().errorMsg).toBe(expected);
+  expect(useComposerStore.getState().replyTarget?.crossGroup?.groupId).toBe("g-b");
+  await act(async () => chat.cancelReply());
+  expect(useComposerStore.getState()).toMatchObject({
+    replyTarget: null,
+    destGroupId: "g-a",
+    composerText: "my reply",
+    composerFiles: [file],
+  });
+});
+
+it("leaves a local recipient error with its original diagnostic", async () => {
+  vi.mocked(api.sendMessage).mockResolvedValueOnce({
+    ok: false,
+    error: { code: "invalid_recipient", message: "Ambiguous name" },
+  });
+  await act(async () => useComposerStore.getState().setComposerText("local draft"));
+  await act(async () => chat.sendMessage());
+  expect(useUIStore.getState().errorMsg).toBe("invalid_recipient: Ambiguous name");
+});
+
+it("does not run a local slash command inside a reply to another Group", async () => {
+  await act(async () => {
+    useComposerStore
+      .getState()
+      .setReplyTarget({
+        eventId: "source",
+        by: "user",
+        text: "question",
+        crossGroup: { direction: "outgoing", groupId: "g-b", to: ["peer-1"] },
+      });
+    useComposerStore.getState().setComposerText("/install mine");
+  });
+  await act(async () => chat.sendMessage());
+  expect(api.sendCrossGroupMessage).not.toHaveBeenCalled();
+  expect(api.replyMessage).not.toHaveBeenCalled();
+  expect(api.sendMessage).not.toHaveBeenCalled();
+  expect(useComposerStore.getState().composerText).toBe("/install mine");
+  expect(useUIStore.getState().errorMsg).toBe("slashCommandCrossGroupUnsupported");
+});
+
 it("keeps a cross-Group reply's actual destination after recovery and editing", async () => {
   vi.mocked(api.sendCrossGroupMessage)
-    .mockResolvedValueOnce(failed)
+    .mockResolvedValueOnce({
+      ok: false,
+      error: { code: "reply_target_unavailable", message: "No corresponding copy" },
+    })
     .mockResolvedValueOnce({ ok: true, result: {} });
   await act(async () => {
     useComposerStore
@@ -329,15 +421,15 @@ it("keeps a cross-Group reply's actual destination after recovery and editing", 
         eventId: "source-event",
         by: "user",
         text: "original question",
-        remoteDstGroupId: "g-b",
-        remoteDstTo: ["peer-1"],
+        crossGroup: { direction: "outgoing", groupId: "g-b", to: ["peer-1"] },
       });
     useComposerStore.getState().setComposerText("original answer");
   });
   await act(async () => {
     await chat.sendMessage();
   });
-  expect(useComposerStore.getState().replyTarget?.remoteDstGroupId).toBe("g-b");
+  expect(useUIStore.getState().errorMsg).toBe("crossGroupReplyUnavailable");
+  expect(useComposerStore.getState().replyTarget?.crossGroup?.groupId).toBe("g-b");
   await act(async () => {
     // The real textarea's hash-routing handler pins this field to the source Group.
     useComposerStore.getState().setDestGroupId("g-a");

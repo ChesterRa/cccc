@@ -813,6 +813,15 @@ fn postprocess_task_result(
     {
         return Err("archived_hidden: archived task is hidden by default".into());
     }
+    if arguments.get("include_parent").and_then(Value::as_bool) == Some(true) {
+        let parent = result
+            .get_mut("parent")
+            .ok_or(crate::task_summary::MISSING_PARENT_FIELD)?;
+        if !include_archived && parent.get("status").and_then(Value::as_str) == Some("archived") {
+            *parent = Value::Null;
+            result.insert("parent_hidden".into(), json!("archived"));
+        }
+    }
     crate::task_summary::summarize_children(result);
     crate::task_summary::list_page(result, arguments)
 }

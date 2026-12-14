@@ -6,6 +6,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.73]
+
+### Added
+
+- On a task read by ID, `include_parent` returns the direct parent in the
+  same snapshot through MCP and the daemon.
+
+### Changed
+
+- A `send_cross_group` request can use the sending Group's own record of a
+  previous send to the same destination as `reply_to`. If the delivered copy
+  is missing, the request fails with `reply_target_unavailable` before writing.
+  Reusing a `client_id` for a different parent or after a Connect send
+  returns `idempotency_conflict`.
+- In Web, a reply between Groups on this instance keeps the original
+  destination and recipients. Canceling the reply keeps the text and files.
+  A new reply to a named member is rejected if the member was removed and
+  the ID was registered again.
+- Sending from earlier in a conversation leaves the unread count in place
+  until the view reaches the latest messages.
+
+### Fixed
+
+- Cross-Group replies link to the original in each Group, including when
+  replying from a sent copy. Manual forwards no longer displace the
+  delivered copy for retries or withdrawals. A request kept in the sending
+  Group no longer appears as a question for the sender.
+- Delivery failures, recipient status and Mail read marks can appear without
+  a refresh when the sending page receives the response before the live
+  message. Hiding agent Runtimes keeps the recipient information available.
+- A notification can use the Group list already loading and offers a retry
+  if the lookup fails. A late lookup no longer supersedes a newer click.
+- When message search fails to load during an answer, the conversation
+  stays open. Unsubmitted answers block automatic reloads during update
+  recovery while the tab stays open.
+
 ## [0.4.72]
 
 ### Changed
