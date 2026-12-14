@@ -259,13 +259,61 @@ impl StatusSnapshot<'_> {
                 .min()
                 .unwrap_or(events.len());
             let tail_events = events.get(scan_start..).unwrap_or_default();
+            // A single old message can have the entire ledger after it. Filter
+            // before allocating outcomes, preserving absolute ledger positions.
+            let mut requested = event_ids.iter().map(String::as_str).collect::<HashSet<_>>();
             let (delivery_statuses, reply_positions, cancellation_positions) =
-                collect_message_outcomes_from(events.iter().enumerate().skip(scan_start));
-            let connect_receipts = tail_events.iter().filter(|event| event.kind == "chat.cross_group_receipt" && event.by == "system" && event.data.get("transport").and_then(Value::as_str) == Some("connect")).filter_map(|event| {
-                let source = event.data.get("source_event_id")?.as_str()?;
-                Some((source.to_owned(), json!({"state":event.data.get("status"), "error":event.data.get("error"), "remote_event_id":event.data.get("remote_event_id")})))
-            }).collect();
-            let retired_bridge = tail_events.iter().filter(|event| cccc_core::group_bridge_retirement::is_retired_receipt(event)).filter_map(|event| event.data.get("source_event_id")?.as_str().map(str::to_owned)).collect();
+                collect_message_outcomes_from(events.iter().enumerate().skip(scan_start).filter(
+                    |(_, event)| {
+                        let key = match event.kind.as_str() {
+                            "chat.message" => "reply_to",
+                            "runtime.delivery" | "chat.reply_request.cancelled" => {
+                                "source_event_id"
+                            }
+                            _ => return false,
+                        };
+                        event
+                            .data
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| requested.contains(id))
+                    },
+                ));
+            let retired_bridge = tail_events
+                .iter()
+                .filter(|event| cccc_core::group_bridge_retirement::is_retired_receipt(event))
+                .filter_map(|event| event.data.get("source_event_id")?.as_str())
+                .filter(|id| requested.contains(id))
+                .map(str::to_owned)
+                .collect();
+            // The receipt for a propagated cancellation names the cancellation itself.
+            requested.extend(
+                cancellation_positions
+                    .values()
+                    .map(|&position| events[position].id.as_str()),
+            );
+            let connect_receipts = tail_events
+                .iter()
+                .filter(|event| {
+                    event.kind == "chat.cross_group_receipt"
+                        && event.by == "system"
+                        && event.data.get("transport").and_then(Value::as_str) == Some("connect")
+                })
+                .filter_map(|event| {
+                    let source = event.data.get("source_event_id")?.as_str()?;
+                    if !requested.contains(source) {
+                        return None;
+                    }
+                    Some((
+                        source.to_owned(),
+                        json!({
+                            "state": event.data.get("status"),
+                            "error": event.data.get("error"),
+                            "remote_event_id": event.data.get("remote_event_id"),
+                        }),
+                    ))
+                })
+                .collect();
             let web_model_deliveries = web_model_delivery_statuses(&group, tail_events, event_ids);
             use_snapshot(&StatusSnapshot {
                 group,
@@ -1121,6 +1169,71 @@ mod tests {
         assert_eq!(statuses["event-1"]["peer1"].reason, "");
         assert_eq!(statuses["event-1"]["peer1"].reason_code, None);
         assert_eq!(statuses["event-1"]["peer1"].evidence, None);
+    }
+
+    #[test]
+    fn status_retains_only_requested_outcomes_and_their_cancellation_receipts() {
+        let temp = tempfile::tempdir().expect("home");
+        let home = HomeLayout::from_path(temp.path()).expect("layout");
+        let store = store(&home).expect("store");
+        let group = store.create("statuses", "").expect("group");
+        let path = store.ledger_path(&group.group_id).expect("ledger");
+        let append = |kind: &str, data: Value| {
+            let mut event = Event::new(kind, &group.group_id);
+            event.by = "system".into();
+            event.data = data.as_object().expect("data").clone();
+            ledger::append(&path, &event).expect("append");
+            event.id
+        };
+        let wanted = append("chat.message", json!({}));
+        let other = append("chat.message", json!({}));
+        let outcomes = |source: &str| {
+            append(
+                "runtime.delivery",
+                json!({"source_event_id":source,"actor_id":"peer","state":"accepted"}),
+            );
+            append("chat.message", json!({"reply_to":source}));
+            let cancel = append(
+                "chat.reply_request.cancelled",
+                json!({"source_event_id":source}),
+            );
+            for id in [source, cancel.as_str()] {
+                append(
+                    "chat.cross_group_receipt",
+                    json!({"transport":"connect","source_event_id":id,"status":"sent"}),
+                );
+            }
+            append(
+                "chat.cross_group_receipt",
+                json!({"group_bridge_retired":true,"source_event_id":source}),
+            );
+            cancel
+        };
+        outcomes(&other);
+        let wanted_cancel = outcomes(&wanted);
+        StatusSnapshot::with(
+            &home,
+            &group.group_id,
+            std::slice::from_ref(&wanted),
+            |snapshot| {
+                assert_eq!(snapshot.delivery_statuses.len(), 1);
+                assert_eq!(
+                    snapshot.delivery_statuses[&wanted]["peer"].state,
+                    "accepted"
+                );
+                assert_eq!(snapshot.reply_positions.len(), 1);
+                assert_eq!(snapshot.cancellation_positions.len(), 1);
+                let position = snapshot.cancellation_positions[&wanted];
+                assert_eq!(snapshot.events[position].id, wanted_cancel);
+                assert!(snapshot.reply_positions[&wanted]["system"] < position);
+                assert_eq!(snapshot.retired_bridge.len(), 1);
+                assert!(snapshot.retired_bridge.contains(&wanted));
+                assert_eq!(snapshot.connect_receipts.len(), 2);
+                assert_eq!(snapshot.connect_receipts[&wanted]["state"], "sent");
+                assert_eq!(snapshot.connect_receipts[&wanted_cancel]["state"], "sent");
+            },
+        )
+        .expect("snapshot");
     }
 
     #[test]
