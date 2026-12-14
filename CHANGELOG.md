@@ -6,6 +6,63 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.72]
+
+### Changed
+
+- Long conversations open near the newest messages when there is no saved position,
+  unread marker, filter or specific message to show. Following a message link starts
+  the live list near the target to avoid flashing old messages or an empty view.
+- Recovery gives priority to the returning member's active work and unfinished steps.
+  Within each category, work without a recorded wait or an open prerequisite comes
+  first. Handoffs waiting on the recipient can move up once their prerequisites are
+  complete. Task ownership, permissions and board order stay the same.
+- Members receive a reminder to continue other authorized, independent work while a
+  step waits.
+- Recovery reads a compact summary of all tasks, reducing the data transferred
+  between the daemon and the MCP server.
+
+### Fixed
+
+- Full messages delivered to agents show task IDs alongside titles and mark
+  IDs from the source Group on incoming copies. They list the first four
+  visible references, plus the last visible task reference with an ID if it
+  falls outside those four.
+- Notification clicks no longer switch Groups underneath an open Group or
+  agent editor or Settings, which could lose a draft or save it to another
+  Group. Close the dialogs within about a minute to follow the last click,
+  or choose **Cancel jump**. Connect asks before leaving a remote editor.
+  A forced Group change closes the previous Group and agent editors.
+- CCCC sends a notification's destination to an open page before asking the browser
+  to bring it forward. When there is no existing link or message window to preserve,
+  the page can keep the target through a reload while it loads the message or waits
+  in the background. Finding the message in a background list no longer ends the
+  jump. Cancelling the jump or failing to find the message on the original page
+  removes the temporary link. A jump can still be lost if the browser replaces
+  the page before it receives the click. A reload already in progress can also
+  take you back to the previous Group.
+  An intermittent failure to switch Groups in Windows Edge remains under investigation.
+- Chet preserves message order within each Group during startup, catch-up and recovery
+  from interrupted delivery. Other Groups can continue independently.
+- Interactive ACP permission requests with multiple one-time options of the same
+  kind include `choices` in provider order. Clients send `action="interaction"`
+  with the request ID and a zero-based `response.choice_index`. A yes/no reply,
+  an out-of-range index or an ambiguous option ID leaves the question open.
+- When a live ACP tool call completes or fails and its ID uniquely identifies a
+  pending permission in the current turn, the host returns `cancelled` for that
+  request and removes its card. Other requests remain available.
+- Reading progress and reading or editing member instructions use exact member
+  IDs. A missing entry stays absent even if another ID differs only in case.
+  Routine progress reads skip task files, so a damaged task file no longer blocks
+  them. Task reads, recovery and shared context writes still report that error.
+- Structured guidance edits that would start a new section keep the draft and
+  show where to fix the heading. `actor_notes_set` returns `invalid_args` without
+  writing when a line starts with `##` followed by whitespace, including in code
+  fences. Raw Markdown remains editable.
+- Task and progress requests keep the calling session's identity through daemon
+  execution. A request from a replaced native membership or a stopped Web Model
+  member can be rejected even if the caller was active when it sent the request.
+
 ## [0.4.71]
 
 ### Added
