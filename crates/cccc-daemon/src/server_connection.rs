@@ -10,6 +10,16 @@ use crate::dispatch_concurrency::DispatchLocks;
 
 const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(10);
+// Leave room in the normal 60 s client budget for reconnect and the reply.
+// Only bound admission. Once the handler starts, a relay may have committed.
+const RELAY_QUEUE_TIMEOUT: Duration = Duration::from_secs(15);
+
+fn relay_expired() -> DaemonResponse {
+    DaemonResponse::failure(
+        "relay_queue_timeout",
+        "Cross-group send expired before dispatch. This request did not send a message.",
+    )
+}
 
 pub fn spawn_connection<S>(
     stream: S,
@@ -157,11 +167,26 @@ pub(crate) async fn response(
     let retry_until = (request.op == "group_terminal_start")
         .then(|| tokio::time::Instant::now() + Duration::from_millis(400));
     let response = loop {
-        let permit = dispatch_locks.acquire_for(home, &request).await;
+        let started = std::time::Instant::now();
+        let relay = request.op == "send_cross_group";
+        let acquire = dispatch_locks.acquire_for(home, &request);
+        let permit = if relay {
+            match tokio::time::timeout(RELAY_QUEUE_TIMEOUT, acquire).await {
+                Ok(permit) => permit,
+                Err(_) => return relay_expired(),
+            }
+        } else {
+            acquire.await
+        };
         let home = home.clone();
         let request_for_dispatch = request.clone();
         let response = tokio::task::spawn_blocking(move || {
             let _permit = permit;
+            // A blocking worker can itself have been queued after the
+            // permit was acquired. Never start an expired send there.
+            if relay && started.elapsed() >= RELAY_QUEUE_TIMEOUT {
+                return relay_expired();
+            }
             dispatch(&home, &request_for_dispatch)
         })
         .await
@@ -206,6 +231,65 @@ mod tests {
     use std::time::Duration;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::sync::watch;
+
+    #[tokio::test(start_paused = true)]
+    async fn expired_cross_group_send_cannot_append_after_the_destination_unlocks() {
+        let temp = tempfile::tempdir().expect("temporary home");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let source = store.create("source", "").expect("source");
+        let mut destination = store.create("destination", "").expect("destination");
+        cccc_core::actors::add(&mut destination, cccc_contracts::Actor::new("peer"))
+            .expect("recipient");
+        store.save(&destination).expect("save destination");
+        let histories = || {
+            [&source.group_id, &destination.group_id]
+                .map(|id| ledger::read_all(&store.ledger_path(id).expect("path")).expect("events"))
+        };
+        let request = cccc_contracts::DaemonRequest {
+            v: 1,
+            op: "send_cross_group".into(),
+            args: json!({
+                "group_id":source.group_id, "dst_group_id":destination.group_id,
+                "by":"user", "to":["peer"], "text":"hello", "message_mode":"mail"
+            })
+            .as_object()
+            .expect("arguments")
+            .clone(),
+        };
+        let (shutdown, _) = watch::channel(false);
+        let locks = DispatchLocks::default();
+        let before = histories();
+        let held = locks.group_write(&destination.group_id).await;
+        let expired = tokio::time::timeout(
+            Duration::from_secs(30),
+            super::response(&home, request.clone(), &shutdown, &locks),
+        )
+        .await
+        .expect("return before the client times out");
+        assert_eq!(
+            expired.error.expect("expired send").code,
+            "relay_queue_timeout"
+        );
+        drop(held);
+        let barrier = locks.acquire_for(&home, &request).await;
+        assert_eq!(histories(), before);
+        drop(barrier);
+
+        // A new send can still succeed, with exactly one event at each end.
+        let sent = super::response(&home, request, &shutdown, &locks).await;
+        assert!(sent.ok, "{:?}", sent.error);
+        for (old, current) in before.into_iter().zip(histories()) {
+            assert_eq!(
+                current
+                    .iter()
+                    .skip(old.len())
+                    .filter(|e| e.kind == "chat.message")
+                    .count(),
+                1
+            );
+        }
+    }
 
     #[tokio::test]
     async fn group_terminal_status_and_attach_do_not_launch_a_shell() {
