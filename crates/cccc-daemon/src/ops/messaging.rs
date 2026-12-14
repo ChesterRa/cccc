@@ -1320,17 +1320,8 @@ fn reply_request_cancel(home: &HomeLayout, request: &DaemonRequest) -> OpResult 
     let path = store(home)?
         .ledger_path(&group.group_id)
         .map_err(OpError::io)?;
-    if let Some(existing) = cccc_core::ledger::inspect(&path, |events, _| {
-        events
-            .iter()
-            .find(|event| {
-                event.kind == "chat.reply_request.cancelled"
-                    && event.data.get("source_event_id").and_then(Value::as_str)
-                        == Some(source_event_id.as_str())
-            })
-            .cloned()
-    })
-    .map_err(OpError::io)?
+    if let Some(existing) = super::message_idempotency::find_cancellation(&path, &source_event_id)
+        .map_err(OpError::io)?
     {
         return object(json!({
             "event":existing,"duplicate":true,"propagation":cancellation::propagate(home, &source, &existing)
