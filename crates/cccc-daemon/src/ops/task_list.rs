@@ -88,6 +88,20 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         })
         .collect::<Vec<_>>();
     sort_tasks(&mut tasks, status.as_deref());
+    if request.args.get("read_for").and_then(Value::as_str) == Some("open_tasks")
+        && status.is_none()
+        && query.is_empty()
+        && attention.is_none()
+        && assignee.is_empty()
+    {
+        // The default MCP list still counts these rows. Keep their place in the
+        // sorted snapshot so the client can use its usual counting and paging.
+        for task in &mut tasks {
+            if matches!(task_list_query::task_status(task), "done" | "archived") {
+                task.retain(|key, _| key == "status");
+            }
+        }
+    }
     object(json!({"tasks":tasks,"tasks_version":version}))
 }
 

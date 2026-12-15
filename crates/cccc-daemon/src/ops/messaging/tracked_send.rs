@@ -144,9 +144,9 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     forwarded.args.insert("refs".into(), Value::Array(refs));
 
     match super::send(home, &forwarded, "chat.message") {
-        Ok(sent) => {
-            let event = sent.get("event").cloned().unwrap_or(Value::Null);
-            object(json!({
+        Ok(mut sent) => {
+            let event = sent.remove("event").unwrap_or(Value::Null);
+            let mut result = object(json!({
                 "task_id":task_id,
                 "task_ref":task_ref,
                 "context_result":context_result,
@@ -158,7 +158,13 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 "partial_failure":false,
                 "replayed":false,
                 "recovered_from_partial_failure":!task_created,
-            }))
+            }))?;
+            for key in ["send_recipient_advisories", "send_advisory"] {
+                if let Some(value) = sent.remove(key) {
+                    result.insert(key.into(), value);
+                }
+            }
+            Ok(result)
         }
         Err(error) => object(json!({
             "task_id":task_id,

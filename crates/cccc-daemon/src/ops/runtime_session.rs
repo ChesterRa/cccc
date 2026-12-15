@@ -224,6 +224,25 @@ pub(crate) fn replaced_since(
 
 pub fn actor_fields(home: &HomeLayout, group_id: &str, actor_id: &str) -> Map<String, Value> {
     let acp = selected_acp(home, group_id, actor_id).ok().flatten();
+    receipt_fields(home, group_id, actor_id, acp)
+}
+
+/// The listing already loaded the group. Resolve the profile and receipt for that row.
+pub(super) fn listed_actor_fields(
+    home: &HomeLayout,
+    group_id: &str,
+    actor: &cccc_contracts::Actor,
+) -> Map<String, Value> {
+    let acp = acp_for_actor(home, actor).ok().flatten();
+    receipt_fields(home, group_id, &actor.id, acp)
+}
+
+fn receipt_fields(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+    acp: Option<cccc_contracts::ActorRuntime>,
+) -> Map<String, Value> {
     let path = surface_path(home, group_id, actor_id, acp);
     let receipt = path
         .as_ref()
@@ -279,6 +298,13 @@ fn selected_acp(
     let Some(actor) = group.actors.iter().find(|item| item.id == actor) else {
         return Ok(None);
     };
+    acp_for_actor(home, actor)
+}
+
+fn acp_for_actor(
+    home: &HomeLayout,
+    actor: &cccc_contracts::Actor,
+) -> std::io::Result<Option<cccc_contracts::ActorRuntime>> {
     let effective = super::actor_profile_runtime::resolve(home, actor)
         .map_err(|error| std::io::Error::other(error.message))?;
     // Hermes's default terminal and ACP both use its ACP receipt.
@@ -537,6 +563,23 @@ mod tests {
             actor.profile_id = "linked".into();
             cccc_core::actors::add(&mut group, actor).expect("actor");
             store.save(&group).expect("save");
+            let member = group
+                .actors
+                .iter()
+                .find(|a| a.id == "linked-worker")
+                .expect("linked worker");
+            let eligible = || {
+                listed_actor_fields(&home, &group_id, member)["runtime_session_resume_eligible"]
+                    .as_bool()
+                    .expect("resume eligibility")
+            };
+            let generic = json!({"provider_session_id":"native-old","resume_eligible":false});
+            cccc_core::fs::write_json(
+                &path(&home, &group_id, "linked-worker").expect("generic path"),
+                &generic,
+            )
+            .expect("generic receipt");
+            assert!(!eligible());
             profiles
                 .upsert(
                     json!({"id":"linked","runtime":runtime,"runtime_mode":"acp"})
@@ -546,15 +589,10 @@ mod tests {
                     None,
                 )
                 .expect("changed profile");
-            let generic = json!({"provider_session_id":"native-old"});
-            let acp = json!({"provider_session_id":"acp-old"});
-            cccc_core::fs::write_json(
-                &path(&home, &group_id, "linked-worker").expect("generic path"),
-                &generic,
-            )
-            .expect("generic receipt");
+            let acp = json!({"provider_session_id":"acp-old","attempted":true});
             let acp_path = selected_path(&home, &group_id, "linked-worker").expect("ACP path");
             cccc_core::fs::write_json(&acp_path, &acp).expect("ACP receipt");
+            assert!(eligible());
             assert_eq!(
                 snapshot(&home, &group_id, "linked-worker")
                     .expect("snapshot")
@@ -563,6 +601,7 @@ mod tests {
             );
             remove(&home, &group_id, "linked-worker").expect("new session remove");
             assert!(!acp_path.exists());
+            assert!(!eligible());
             assert_eq!(
                 read(&home, &group_id, "linked-worker").expect("native receipt")["provider_session_id"],
                 "native-old"

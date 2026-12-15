@@ -28,9 +28,28 @@ struct Projection {
     sources: Vec<Source>,
     offsets: Vec<u64>,
     boxes: BTreeMap<String, Mailbox>,
+    tracking: Option<Tracking>,
+}
+
+/// Only reminder and delivery queries need to resolve historical references.
+#[derive(Default)]
+struct Tracking {
     notices: NoticeState,
     deliveries: DeliveryState,
 }
+
+impl Tracking {
+    fn can_append(&self, event: &Event) -> bool {
+        self.notices.can_append(event) && self.deliveries.can_append(event)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Detail {
+    Mailboxes,
+    Full,
+}
+
 #[derive(Default)]
 struct Slot {
     projection: Mutex<Option<Projection>>,
@@ -92,6 +111,7 @@ impl Projection {
         state: &InboxState,
         snapshot: &Snapshot,
         actor_ids: &[String],
+        full: bool,
     ) -> io::Result<Self> {
         let mut result = Self {
             group: group.clone(),
@@ -100,8 +120,7 @@ impl Projection {
             sources: snapshot.sources.clone(),
             offsets: Vec::new(),
             boxes: BTreeMap::new(),
-            notices: NoticeState::default(),
-            deliveries: DeliveryState::default(),
+            tracking: full.then(Tracking::default),
         };
         for actor in &group.actors {
             result.boxes.entry(actor.id.clone()).or_default();
@@ -109,20 +128,22 @@ impl Projection {
         for actor in actor_ids {
             result.boxes.entry(actor.clone()).or_default();
         }
-        for cursor in state.cursors.values() {
-            result.notices.remember_cursor(cursor);
+        if let Some(tracking) = &mut result.tracking {
+            for cursor in state.cursors.values() {
+                tracking.notices.remember_cursor(cursor);
+            }
+            // Discover historical references before reducing their source records.
+            // Both passes use the same identities and byte bounds, with no writer
+            // lock. Only the rotating active file needs a pinned descriptor.
+            let mut position = 0;
+            snapshot.visit(&[], |event, _| {
+                tracking.notices.remember_references(&event);
+                tracking.deliveries.remember_references(&event);
+                tracking.deliveries.foreman_tenures.note(&event, position);
+                position += 1;
+                ControlFlow::Continue(())
+            })?;
         }
-        // Discover historical references before reducing their source records.
-        // Both passes use the same identities and byte bounds, with no writer
-        // lock. Only the rotating active file needs a pinned descriptor.
-        let mut position = 0;
-        snapshot.visit(&[], |event, _| {
-            result.notices.remember_references(&event);
-            result.deliveries.remember_references(&event);
-            result.deliveries.foreman_tenures.note(&event, position);
-            position += 1;
-            ControlFlow::Continue(())
-        })?;
         result.offsets = snapshot.visit(&[], |event, location| {
             result.note(&event, location);
             ControlFlow::Continue(())
@@ -149,8 +170,10 @@ impl Projection {
                 mailbox.count += 1;
             }
         }
-        self.notices.note(&self.group, event);
-        self.deliveries.note(&self.group, event, location);
+        if let Some(tracking) = &mut self.tracking {
+            tracking.notices.note(&self.group, event);
+            tracking.deliveries.note(&self.group, event, location);
+        }
     }
     fn move_cursors(&mut self, state: &InboxState, snapshot: &Snapshot) -> io::Result<bool> {
         for (actor, mailbox) in &mut self.boxes {
@@ -232,7 +255,31 @@ fn with_projection<T>(
         actor_ids,
         state,
         CursorPolicy::Effective,
+        Detail::Full,
         |projection, snapshot, _| inspect(projection, snapshot),
+    )
+}
+
+// Only this adapter exposes reminder and delivery state. A tool's earlier
+// mailbox-only read in the same process cannot satisfy a tracking query.
+fn with_tracking<T>(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    policy: CursorPolicy,
+    mut inspect: impl FnMut(&mut Tracking, &Snapshot, &BTreeMap<String, String>) -> io::Result<T>,
+) -> io::Result<T> {
+    let state = policy.load(home, &group.group_id)?;
+    with_projection_policy(
+        home,
+        group,
+        &[],
+        &state,
+        policy,
+        Detail::Full,
+        |projection, snapshot, current| {
+            let tracking = projection.tracking.as_mut().expect("full projection");
+            inspect(tracking, snapshot, &current.cursors)
+        },
     )
 }
 
@@ -242,6 +289,7 @@ fn with_projection_policy<T>(
     actor_ids: &[String],
     state: &InboxState,
     cursor_policy: CursorPolicy,
+    detail: Detail,
     mut inspect: impl FnMut(&mut Projection, &Snapshot, &InboxState) -> io::Result<T>,
 ) -> io::Result<T> {
     let path = GroupStore::new(home.clone())?.ledger_path(&group.group_id)?;
@@ -250,6 +298,9 @@ fn with_projection_policy<T>(
         .projection
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // An embedded MCP server and the daemon can share this slot. Never
+    // downgrade a full projection, including on rotation or a publication retry.
+    let full = detail == Detail::Full || guard.as_ref().is_some_and(|p| p.tracking.is_some());
     let mut state = state.clone();
     loop {
         let cursor_epoch = entry.cursor_epoch.load(Ordering::Acquire);
@@ -257,16 +308,18 @@ fn with_projection_policy<T>(
         let result = (|| -> io::Result<T> {
             let rebuild = match guard.as_mut() {
                 Some(projection)
-                    if projection.routing == routing(group)
+                    if (!full || projection.tracking.is_some())
+                        && projection.routing == routing(group)
                         && actor_ids.iter().all(|id| projection.boxes.contains_key(id))
                         && snapshot.extends(&projection.sources) =>
                 {
                     let mut unknown = false;
-                    snapshot.visit(&projection.offsets, |event, _| {
-                        unknown |= !projection.notices.can_append(&event);
-                        unknown |= !projection.deliveries.can_append(&event);
-                        ControlFlow::Continue(())
-                    })?;
+                    if let Some(tracking) = &projection.tracking {
+                        snapshot.visit(&projection.offsets, |event, _| {
+                            unknown |= !tracking.can_append(&event);
+                            ControlFlow::Continue(())
+                        })?;
+                    }
                     // Summary filtering uses captured durable cursors and read
                     // facts, without rewinding another reader's mailbox cache.
                     if unknown
@@ -289,7 +342,9 @@ fn with_projection_policy<T>(
             if rebuild {
                 #[cfg(test)]
                 TEST_REBUILDS.with(|count| count.set(count.get().saturating_add(1)));
-                *guard = Some(Projection::build(group, &state, &snapshot, actor_ids)?);
+                *guard = Some(Projection::build(
+                    group, &state, &snapshot, actor_ids, full,
+                )?);
             }
             inspect(
                 guard.as_mut().expect("projection initialized"),
@@ -354,6 +409,7 @@ mod summary_cursor_tests {
             &[],
             &state,
             CursorPolicy::Summary,
+            Detail::Full,
             |_, _, current| {
                 let cursor = current.cursors.get("reader").cloned();
                 observed.push(cursor.clone());
@@ -428,36 +484,41 @@ pub(super) fn pending(
     group: &GroupDoc,
     actor: &str,
     state: &InboxState,
+    detail: Detail,
 ) -> io::Result<Option<(usize, String)>> {
-    with_projection(home, group, &[actor.to_owned()], state, |projection, _| {
-        let mailbox = &projection.boxes[actor];
-        Ok(mailbox
-            .page
-            .front()
-            .map(|mail| (mailbox.count, mail.ts.clone())))
-    })
+    with_projection_policy(
+        home,
+        group,
+        &[actor.to_owned()],
+        state,
+        CursorPolicy::Effective,
+        detail,
+        |projection, _, _| {
+            let mailbox = &projection.boxes[actor];
+            Ok(mailbox
+                .page
+                .front()
+                .map(|mail| (mailbox.count, mail.ts.clone())))
+        },
+    )
 }
 pub(super) fn overdue_summary(
     home: &HomeLayout,
     group: &GroupDoc,
     cutoff: DateTime<Utc>,
 ) -> io::Result<(DateTime<Utc>, Vec<OverdueMailSummary>)> {
-    let state = load_raw(home, &group.group_id)?;
-    with_projection_policy(
+    with_tracking(
         home,
         group,
-        &[],
-        &state,
         CursorPolicy::Summary,
-        |projection, _, state| {
+        |tracking, _, cursors| {
             // Sample after loading/replaying the captured prefix, including on a
             // publication retry. Cold-load time must not make newly loaded Mail
             // appear to have a future timestamp relative to this observation.
             let observed_at = Utc::now();
-            let actors =
-                projection
-                    .notices
-                    .overdue_summary(group, &state.cursors, cutoff, observed_at);
+            let actors = tracking
+                .notices
+                .overdue_summary(group, cursors, cutoff, observed_at);
             Ok((observed_at, actors))
         },
     )
@@ -470,16 +531,16 @@ pub(crate) fn due(
     mail_delays: crate::automation::MailDelays<'_>,
     reply_after: i64,
 ) -> io::Result<Vec<Event>> {
-    let state = load(home, &group.group_id)?;
-    with_projection(home, group, &[], &state, |projection, _| {
-        Ok(projection.notices.due(
-            group,
-            eligible,
-            &projection.cursors,
-            &mail_delays,
-            reply_after,
-        ))
-    })
+    with_tracking(
+        home,
+        group,
+        CursorPolicy::Effective,
+        |tracking, _, cursors| {
+            Ok(tracking
+                .notices
+                .due(group, eligible, cursors, &mail_delays, reply_after))
+        },
+    )
 }
 pub(crate) fn still_awaited(
     home: &HomeLayout,
@@ -487,12 +548,16 @@ pub(crate) fn still_awaited(
     actor: &str,
     ids: &[String],
 ) -> io::Result<std::collections::HashSet<String>> {
-    let state = load(home, &group.group_id)?;
-    with_projection(home, group, &[], &state, |projection, _| {
-        Ok(projection
-            .notices
-            .still_awaited(actor, ids, projection.cursors.get(actor)))
-    })
+    with_tracking(
+        home,
+        group,
+        CursorPolicy::Effective,
+        |tracking, _, cursors| {
+            Ok(tracking
+                .notices
+                .still_awaited(actor, ids, cursors.get(actor)))
+        },
+    )
 }
 
 pub(super) fn pending_deliveries(
@@ -503,43 +568,47 @@ pub(super) fn pending_deliveries(
     filter: PendingFilter,
     bounds: Option<(&str, &str)>,
 ) -> io::Result<Vec<Event>> {
-    let state = load(home, &group.group_id)?;
-    with_projection(home, group, &[], &state, |projection, snapshot| {
-        let deliveries = &projection.deliveries;
-        let mut range = 0..=usize::MAX;
-        if let Some((first, last)) = bounds {
-            let mut start = deliveries.source_position(first);
-            let mut end = deliveries.source_position(last);
-            // A change of roles can remove an endpoint from the audience projection.
-            // Its position in the ledger still bounds the other messages in this gap.
-            if start.is_none() || end.is_none() {
-                let mut position = 0;
-                snapshot.visit(&[], |event, _| {
-                    if event.id == first {
-                        start = Some(position);
-                    }
-                    if event.id == last {
-                        end = Some(position);
-                    }
-                    position += 1;
-                    if start.is_some() && end.is_some() {
-                        ControlFlow::Break(())
-                    } else {
-                        ControlFlow::Continue(())
-                    }
-                })?;
-            }
-            range = match (start, end) {
-                (Some(start), Some(end)) if start <= end => start..=end,
-                _ => {
-                    tracing::warn!(group_id = %group.group_id, %actor, %first, %last,
-                        "delivery range unavailable; checking all eligible sources for this member");
-                    0..=usize::MAX
+    with_tracking(
+        home,
+        group,
+        CursorPolicy::Effective,
+        |tracking, snapshot, _| {
+            let deliveries = &tracking.deliveries;
+            let mut range = 0..=usize::MAX;
+            if let Some((first, last)) = bounds {
+                let mut start = deliveries.source_position(first);
+                let mut end = deliveries.source_position(last);
+                // A change of roles can remove an endpoint from the audience projection.
+                // Its position in the ledger still bounds the other messages in this gap.
+                if start.is_none() || end.is_none() {
+                    let mut position = 0;
+                    snapshot.visit(&[], |event, _| {
+                        if event.id == first {
+                            start = Some(position);
+                        }
+                        if event.id == last {
+                            end = Some(position);
+                        }
+                        position += 1;
+                        if start.is_some() && end.is_some() {
+                            ControlFlow::Break(())
+                        } else {
+                            ControlFlow::Continue(())
+                        }
+                    })?;
                 }
-            };
-        }
-        snapshot.events(&deliveries.pending(group, actor, limit, filter, range))
-    })
+                range = match (start, end) {
+                    (Some(start), Some(end)) if start <= end => start..=end,
+                    _ => {
+                        tracing::warn!(group_id = %group.group_id, %actor, %first, %last,
+                        "delivery range unavailable; checking all eligible sources for this member");
+                        0..=usize::MAX
+                    }
+                };
+            }
+            snapshot.events(&deliveries.pending(group, actor, limit, filter, range))
+        },
+    )
 }
 pub(super) fn delivery_retry_closed(
     home: &HomeLayout,
@@ -547,9 +616,8 @@ pub(super) fn delivery_retry_closed(
     actor: &str,
     source: &str,
 ) -> io::Result<bool> {
-    let state = load(home, &group.group_id)?;
-    with_projection(home, group, &[], &state, |projection, _| {
-        Ok(projection.deliveries.retry_closed(actor, source))
+    with_tracking(home, group, CursorPolicy::Effective, |tracking, _, _| {
+        Ok(tracking.deliveries.retry_closed(actor, source))
     })
 }
 pub(super) fn delivery_is_unsubmitted(
@@ -558,9 +626,8 @@ pub(super) fn delivery_is_unsubmitted(
     actor: &str,
     source: &str,
 ) -> io::Result<bool> {
-    let state = load(home, &group.group_id)?;
-    with_projection(home, group, &[], &state, |projection, _| {
-        Ok(projection.deliveries.is_unsubmitted(actor, source))
+    with_tracking(home, group, CursorPolicy::Effective, |tracking, _, _| {
+        Ok(tracking.deliveries.is_unsubmitted(actor, source))
     })
 }
 pub(super) fn delivery_states(
@@ -569,12 +636,11 @@ pub(super) fn delivery_states(
     actors: &[String],
     source: &str,
 ) -> io::Result<HashMap<String, (String, String)>> {
-    let state = load(home, &group.group_id)?;
-    with_projection(home, group, &[], &state, |projection, _| {
+    with_tracking(home, group, CursorPolicy::Effective, |tracking, _, _| {
         Ok(actors
             .iter()
             .filter_map(|actor| {
-                projection
+                tracking
                     .deliveries
                     .latest(actor, source)
                     .map(|state| (actor.clone(), state))
@@ -589,11 +655,8 @@ pub(super) fn foreman_delivery_closed_elsewhere(
     actor: &str,
     source: &str,
 ) -> io::Result<bool> {
-    let state = load(home, &group.group_id)?;
-    with_projection(home, group, &[], &state, |projection, _| {
-        Ok(projection
-            .deliveries
-            .foreman_closed_elsewhere(actor, source))
+    with_tracking(home, group, CursorPolicy::Effective, |tracking, _, _| {
+        Ok(tracking.deliveries.foreman_closed_elsewhere(actor, source))
     })
 }
 
@@ -603,13 +666,17 @@ pub(super) fn latest_delivery_receipt(
     actor: &str,
     source: &str,
 ) -> io::Result<Option<Event>> {
-    let state = load(home, &group.group_id)?;
-    with_projection(home, group, &[], &state, |projection, snapshot| {
-        let Some(location) = projection.deliveries.latest_location(actor, source) else {
-            return Ok(None);
-        };
-        Ok(snapshot.events(&[location])?.pop())
-    })
+    with_tracking(
+        home,
+        group,
+        CursorPolicy::Effective,
+        |tracking, snapshot, _| {
+            let Some(location) = tracking.deliveries.latest_location(actor, source) else {
+                return Ok(None);
+            };
+            Ok(snapshot.events(&[location])?.pop())
+        },
+    )
 }
 
 // Called only after releasing the ledger writer lock. Never wait for a cold
@@ -640,8 +707,10 @@ pub(crate) fn note_append(path: &Path, event: &Event, source: Source, start: u64
         return;
     }
     if projection.offsets[index] != start
-        || !projection.notices.can_append(event)
-        || !projection.deliveries.can_append(event)
+        || projection
+            .tracking
+            .as_ref()
+            .is_some_and(|t| !t.can_append(event))
     {
         return;
     }
@@ -671,9 +740,8 @@ pub(crate) fn retained_mail_notice_claims(
     home: &HomeLayout,
     group: &GroupDoc,
 ) -> io::Result<usize> {
-    let state = load(home, &group.group_id)?;
-    with_projection(home, group, &[], &state, |projection, _| {
-        Ok(projection.notices.retained_mail_claims())
+    with_tracking(home, group, CursorPolicy::Effective, |tracking, _, _| {
+        Ok(tracking.notices.retained_mail_claims())
     })
 }
 
@@ -744,6 +812,115 @@ mod tests {
                 .map(|mail| mail.location)
                 .collect::<Vec<_>>(),
         )
+    }
+
+    #[test]
+    fn tool_pending_visits_mail_once_then_tracking_replays_the_whole_history() {
+        use crate::ledger::snapshot::decoded_records;
+
+        let f = Fixture::new();
+        let sent = f.mail("delivered but unread");
+        let next = f.mail("still awaiting delivery");
+        let mut receipt = Event::new("runtime.delivery", &f.group.group_id);
+        receipt.by = "system".into();
+        receipt.data = json!({
+            "actor_id":"reader","source_event_id":sent.id,"delivery_id":"test",
+            "state":"accepted","transport":"pty"
+        })
+        .as_object()
+        .expect("delivery data")
+        .clone();
+        ledger::append(&f.ledger, &sent).expect("first Mail");
+        let count = || {
+            tool_mail_pending_summary(&f.home, &f.group, "reader")
+                .expect("tool summary")
+                .expect("unread Mail")["count"]
+                .clone()
+        };
+        let start = decoded_records();
+        assert_eq!(count(), 1);
+        assert_eq!(decoded_records() - start, 1);
+        // The local append callback has already accounted for the second Mail.
+        ledger::append(&f.ledger, &next).expect("append local Mail");
+        assert_eq!(count(), 2);
+        assert_eq!(decoded_records() - start, 1);
+
+        // An append from another process has no in-process callback.
+        {
+            let _lock = ledger::acquire_writer_lock(&f.ledger).expect("external writer lock");
+            let mut stream = fs::OpenOptions::new()
+                .append(true)
+                .open(&f.ledger)
+                .expect("open external append");
+            serde_json::to_writer(&mut stream, &receipt).expect("append receipt");
+            stream.write_all(b"\n").expect("commit receipt line");
+        }
+        assert_eq!(count(), 2);
+        assert_eq!(decoded_records() - start, 2);
+
+        let ids = [sent.id.clone(), next.id.clone()];
+        let awaiting =
+            || still_awaited(&f.home, &f.group, "reader", &ids).expect("check awaiting messages");
+        assert_eq!(awaiting(), [next.id.clone()].into());
+        assert_eq!(decoded_records() - start, 2 + 2 * 3);
+        let prior = latest_delivery_receipt(&f.home, &f.group, "reader", &sent.id)
+            .expect("query receipt")
+            .expect("recorded delivery");
+        assert_eq!(prior.id, receipt.id);
+        assert_eq!(count(), 2);
+        assert_eq!(awaiting(), [next.id.clone()].into());
+        assert_eq!(decoded_records() - start, 2 + 2 * 3);
+    }
+
+    #[test]
+    fn tool_pending_preserves_tracking_on_rotation_and_rechecks_the_cursor() {
+        let f = Fixture::new();
+        let first = f.mail("cursor");
+        let next = f.mail("after rotation");
+        ledger::append(&f.ledger, &first).expect("append Mail before cursor advance");
+        let state = load(&f.home, &f.group.group_id).expect("effective cursor");
+        let mut attempts = 0;
+        let remaining = with_projection_policy(
+            &f.home,
+            &f.group,
+            &["reader".into()],
+            &state,
+            CursorPolicy::Effective,
+            Detail::Mailboxes,
+            |p, _, _| {
+                attempts += 1;
+                assert!(p.tracking.is_none());
+                if attempts == 1 {
+                    let mut advanced = state.clone();
+                    advanced.cursors.insert("reader".into(), first.id.clone());
+                    super::super::save(&f.home, &f.group.group_id, &advanced, "reader", &first.ts)?;
+                }
+                Ok(p.boxes["reader"].count)
+            },
+        )
+        .expect("recheck changed cursor");
+        assert_eq!((attempts, remaining), (2, 0));
+        assert!(
+            mail_pending_summary(&f.home, &f.group, "reader")
+                .expect("full delivery summary")
+                .is_none()
+        );
+        crate::ledger_archive::compact(&f.home, &f.group.group_id, "test").expect("rotate ledger");
+        ledger::append(&f.ledger, &next).expect("append after rotation");
+        assert_eq!(
+            tool_mail_pending_summary(&f.home, &f.group, "reader")
+                .expect("summary across rotation")
+                .expect("unread after rotation")["count"],
+            1
+        );
+        let before = crate::ledger::snapshot::decoded_records();
+        let ids = [first.id.clone(), next.id.clone()];
+        assert_eq!(
+            still_awaited(&f.home, &f.group, "reader", &ids)
+                .expect("check awaiting after rotation"),
+            [next.id].into()
+        );
+        assert_eq!(crate::ledger::snapshot::decoded_records(), before);
     }
 
     #[test]

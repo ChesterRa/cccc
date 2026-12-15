@@ -29,7 +29,7 @@ fn document() -> ContextDoc {
 
 #[test]
 fn summary_preserves_every_editable_task_field() {
-    let result = project(document(), "v1".into(), "summary");
+    let result = project(document(), "v1".into(), "summary", &Map::new());
     let task = &result["coordination"]["tasks"][0];
 
     assert_eq!(task["id"], "task-1");
@@ -49,7 +49,7 @@ fn summary_preserves_every_editable_task_field() {
 
 #[test]
 fn full_context_keeps_task_objects_in_the_board_projection() {
-    let result = project(document(), "v1".into(), "full");
+    let result = project(document(), "v1".into(), "full", &Map::new());
     let task = &result["coordination"]["tasks"][0];
 
     assert_eq!(task["notes"], "large private notes");
@@ -62,13 +62,93 @@ fn full_context_keeps_task_objects_in_the_board_projection() {
 }
 
 #[test]
+fn recovery_resolves_dependencies_before_dropping_history_and_keeps_only_the_caller() {
+    let mut doc = document();
+    doc.agent_states.insert("worker".into(), Map::new());
+    doc.agent_states.insert("reviewer".into(), Map::new());
+    let first = &mut doc.tasks[0];
+    first.insert(
+        "blocked_by".into(),
+        json!(["old", "closed", "unfinished", "missing"]),
+    );
+    first.insert(
+        "notes".into(),
+        json!(format!("  {}  tail", "界".repeat(236))),
+    );
+    first.insert("outcome".into(), json!("a".repeat(161)));
+    for task in [
+        json!({"id":"old","status":"done"}),
+        json!({"id":"closed","status":"archived","archived_from":"done"}),
+        json!({"id":"unfinished","status":"archived","archived_from":"active"}),
+        json!({"id":"next","status":"active","assignee":"reviewer"}),
+    ] {
+        doc.tasks.push(task.as_object().expect("task").clone());
+    }
+    let args = json!({"by":"worker","actor_id":"reviewer","read_for":"bootstrap"});
+    let args = args.as_object().expect("args");
+    let result = project(doc.clone(), "v1".into(), "summary", args);
+    let tasks = result["coordination"]["tasks"].as_array().expect("tasks");
+    assert_eq!(result["agent_states"], json!([{"id":"worker"}]));
+    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks[1]["id"], "next");
+    assert_eq!(
+        tasks[0]["open_blocked_by"],
+        json!(["unfinished", "missing"])
+    );
+    assert_eq!(tasks[0]["notes"], format!("{}...", "界".repeat(236)));
+    assert_eq!(tasks[0]["outcome"], format!("{}...", "a".repeat(157)));
+    assert_eq!(tasks[0]["checklist"], doc.tasks[0]["checklist"]);
+    assert_eq!(
+        project(doc.clone(), "v1".into(), "full", args),
+        project(doc, "v1".into(), "full", &Map::new())
+    );
+}
+
+#[test]
+fn coordination_preserves_complete_ordered_attention_and_counts_without_task_bodies() {
+    let mut doc = document();
+    doc.tasks = (1..=12)
+        .map(|n| {
+            let mut task = doc.tasks[0].clone();
+            task.insert("id".into(), json!(format!("T{n:03}")));
+            task
+        })
+        .collect();
+    let full = project(doc.clone(), "v1".into(), "full", &Map::new());
+    let args = json!({"read_for":"coordination"});
+    let args = args.as_object().expect("args");
+    assert_eq!(
+        project(doc.clone(), "v1".into(), "summary", args),
+        project(doc.clone(), "v1".into(), "summary", &Map::new())
+    );
+    let result = project(doc, "v1".into(), "full", args);
+    assert!(result.get("board").is_none());
+    assert!(result["coordination"].get("tasks").is_none());
+    assert_eq!(result["tasks_summary"], full["tasks_summary"]);
+    assert_eq!(result["tasks_summary"]["blocked"], 12);
+    for list in ["blocked", "pending_handoffs"] {
+        let rows = result["attention"][list].as_array().expect("rows");
+        assert_eq!(rows.len(), 12);
+        for (i, row) in rows.iter().enumerate() {
+            let mut expected = full["attention"][list][i]
+                .as_object()
+                .expect("original")
+                .clone();
+            assert!(expected.remove("notes").is_some());
+            assert!(expected.remove("outcome").is_some());
+            assert_eq!(row, &Value::Object(expected));
+        }
+    }
+}
+
+#[test]
 fn waiting_on_actor_or_external_is_blocked_without_a_blocked_by_list() {
     for waiting_on in ["actor", "external"] {
         let mut document = document();
         document.tasks[0].insert("blocked_by".into(), json!([]));
         document.tasks[0].insert("waiting_on".into(), json!(waiting_on));
 
-        let summary = project(document, "v1".into(), "summary");
+        let summary = project(document, "v1".into(), "summary", &Map::new());
 
         assert_eq!(summary["attention"]["blocked"], 1, "{waiting_on}");
         assert_eq!(summary["tasks_summary"]["blocked"], 1, "{waiting_on}");
@@ -85,13 +165,13 @@ fn overview_omits_task_collections_and_stored_coordination_notes() {
         .coordination
         .insert("recent_decisions".into(), json!([{"summary":"old note"}]));
 
-    let result = project(document.clone(), "v2".into(), "overview");
+    let result = project(document.clone(), "v2".into(), "overview", &Map::new());
 
     assert_eq!(result["version"], "v2");
     assert_eq!(result["tasks_version"], "tasksv:7");
     assert!(result["coordination"].get("brief").is_some());
     for detail in ["overview", "summary", "full"] {
-        let projected = project(document.clone(), "v2".into(), detail);
+        let projected = project(document.clone(), "v2".into(), detail, &Map::new());
         assert!(
             projected["coordination"].get("recent_decisions").is_none(),
             "{detail}: {projected}"
@@ -117,7 +197,7 @@ fn resolved_dependencies_use_the_full_document_before_paging() {
     };
     let before = doc.clone();
     for detail in ["summary", "full"] {
-        let result = project(doc.clone(), "v1".into(), detail);
+        let result = project(doc.clone(), "v1".into(), detail, &Map::new());
         let task = &result["coordination"]["tasks"][1];
         assert_eq!(task["blocked_by"], json!(["T001"]));
         assert_eq!(task["open_blocked_by"], json!([]));

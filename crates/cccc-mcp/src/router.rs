@@ -1166,7 +1166,8 @@ fn insert_mail_pending_context(
     let Ok(group) = store.load(group_id) else {
         return;
     };
-    let Ok(Some(pending)) = cccc_core::inbox::mail_pending_summary(home, &group, actor_id) else {
+    let Ok(Some(pending)) = cccc_core::inbox::tool_mail_pending_summary(home, &group, actor_id)
+    else {
         return;
     };
     payload.insert("mail_pending".into(), pending);

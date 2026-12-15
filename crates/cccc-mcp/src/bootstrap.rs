@@ -1,4 +1,5 @@
 use cccc_client::DaemonClient;
+use cccc_core::context::{RECOVERY_NOTES_CHARS, RECOVERY_OUTCOME_CHARS, preview_text as trim_text};
 use cccc_core::{GroupDoc, HomeLayout, group_scope};
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value, json};
@@ -70,6 +71,8 @@ pub(crate) async fn build(
     // Rank the complete list, without a second copy of the tasks in the board.
     let mut context_args = request_args(&group_id, &actor_id, binding, native_binding);
     context_args.insert("detail".into(), json!("summary"));
+    // Recovery ranks open tasks only; a daemon that predates the hint ignores it.
+    context_args.insert("read_for".into(), json!("bootstrap"));
     let context = daemon(client, "context_get", context_args).await?;
 
     let mut inbox_args = request_args(&group_id, &actor_id, binding, native_binding);
@@ -105,7 +108,8 @@ pub(crate) async fn build(
     }
     if let Ok(store) = cccc_core::GroupStore::new(home.clone())
         && let Ok(group) = store.load(&group_id)
-        && let Ok(Some(pending)) = cccc_core::inbox::mail_pending_summary(home, &group, &actor_id)
+        && let Ok(Some(pending)) =
+            cccc_core::inbox::tool_mail_pending_summary(home, &group, &actor_id)
     {
         payload["mail_pending"] = pending;
     }
@@ -671,7 +675,10 @@ fn slim_task(task: &Map<String, Value>) -> Value {
             task.get("rev").cloned().unwrap_or(Value::Null),
         ),
         ("title".into(), trimmed_value(task.get("title"), 120)),
-        ("outcome".into(), trimmed_value(task.get("outcome"), 160)),
+        (
+            "outcome".into(),
+            trimmed_value(task.get("outcome"), RECOVERY_OUTCOME_CHARS),
+        ),
         ("parent_id".into(), trimmed_value(task.get("parent_id"), 64)),
         ("status".into(), trimmed_value(task.get("status"), 32)),
         ("assignee".into(), trimmed_value(task.get("assignee"), 64)),
@@ -685,7 +692,10 @@ fn slim_task(task: &Map<String, Value>) -> Value {
             trimmed_value(task.get("handoff_to"), 64),
         ),
         ("task_type".into(), trimmed_value(task.get("task_type"), 48)),
-        ("notes".into(), trimmed_value(task.get("notes"), 240)),
+        (
+            "notes".into(),
+            trimmed_value(task.get("notes"), RECOVERY_NOTES_CHARS),
+        ),
         ("checklist".into(), Value::Array(checklist)),
         (
             "updated_at".into(),
@@ -1031,23 +1041,6 @@ fn trimmed_list(value: Option<&Value>, max_items: usize, max_chars: usize) -> Ve
         })
         .take(max_items)
         .collect()
-}
-
-fn trim_text(value: &str, max_chars: usize) -> String {
-    let text = value.trim();
-    if text.chars().count() <= max_chars {
-        return text.to_owned();
-    }
-    if max_chars <= 3 {
-        return text.chars().take(max_chars).collect();
-    }
-    format!(
-        "{}...",
-        text.chars()
-            .take(max_chars - 3)
-            .collect::<String>()
-            .trim_end()
-    )
 }
 
 fn non_blank(value: Option<&Value>) -> bool {

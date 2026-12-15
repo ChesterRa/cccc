@@ -218,7 +218,9 @@ signal.signal(signal.SIGTERM, slow_stop)
     std::fs::write(
         &fake,
         format!(
-            "{}\nimport time\ntime.sleep(3)\n",
+            // SIGTERM can arrive just before Python starts sleeping after EOF.
+            // Give its handler a chance to run before the two-second kill deadline.
+            "{}\nfor _ in range(60):\n    time.sleep(0.05)\n",
             source.replacen(marker, &format!("{injection}\n{marker}"), 1)
         ),
     )

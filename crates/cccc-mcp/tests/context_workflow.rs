@@ -652,7 +652,11 @@ async fn task_rows_filter_page_and_keep_the_task_version_through_the_daemon() {
                 Some("done"),
             ),
             ("guide: first draft", json!({"waiting_on":"user"}), None),
-            ("cache: tune eviction", json!({}), Some("active")),
+            (
+                "cache: tune eviction",
+                json!({"outcome":"A passed"}),
+                Some("active"),
+            ),
             (
                 "parser: review",
                 json!({"blocked_by":["T003"],"notes":"Review after the cache work."}),
@@ -839,17 +843,29 @@ async fn task_rows_filter_page_and_keep_the_task_version_through_the_daemon() {
         assert_eq!(coordination["tasks_summary"]["total"], 5);
         assert_eq!(coordination["tasks_summary"]["archived"], 1);
 
-        // A write changes the version; task_id reads the whole task.
-        payload(
-            &tool(
-                &home,
-                id,
-                "lead",
-                "cccc_task",
-                json!({"action":"update","task_id":"T003","notes":"Evict by size."}),
-            )
-            .await,
+        // A rejected move must not leave a previous success on a newly closed task.
+        let read = json!({"task_id":"T003"});
+        let before = tool(&home, id, "lead", "cccc_task", read.clone()).await;
+        let mut edit = json!({"action":"move","task_id":"T003","if_task_rev":row("T003")["rev"],
+            "status":"done","outcome":"B failed","notes":"Evict by size."});
+        let rejected = tool(&home, id, "lead", "cccc_task", edit.clone()).await;
+        let error = &rejected["result"]["structuredContent"]["error"];
+        assert_eq!(error["code"], "invalid_args");
+        assert_eq!(
+            error["message"],
+            "move changes status only. Use update with status to save other task fields too."
         );
+        let unchanged = tool(&home, id, "lead", "cccc_task", read.clone()).await;
+        assert_eq!(payload(&before), payload(&unchanged));
+        assert_eq!(payload(&unchanged)["task"]["status"], "active");
+        assert_eq!(payload(&unchanged)["task"]["outcome"], "A passed");
+
+        edit["action"] = json!("update");
+        payload(&tool(&home, id, "lead", "cccc_task", edit).await);
+        let saved = tool(&home, id, "lead", "cccc_task", read).await;
+        assert_eq!(payload(&saved)["task"]["status"], "done");
+        assert_eq!(payload(&saved)["task"]["outcome"], "B failed");
+        assert_eq!(payload(&saved)["task"]["notes"], "Evict by size.");
         let after = tool(&home, id, "lead", "cccc_task", json!({"action":"list"})).await;
         let after = payload(&after)["tasks_version"]
             .as_str()

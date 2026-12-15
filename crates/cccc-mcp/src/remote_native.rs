@@ -73,7 +73,7 @@ pub(super) async fn route(
     if args.contains_key("reviewed_body") {
         return Err("invalid_args: reviewed_body requires a local CCCC workspace".into());
     }
-    let parent_read = name == "cccc_task" && crate::mapping::requests_task_parent(args)?;
+    let parent_read = name == "cccc_task" && crate::mapping::validate_task_args(args)?;
     let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}});
     let response =
         cccc_client::session_node::call(&saved, &source.source_id, &source.revision, request)
@@ -404,8 +404,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn opencode_remote_memberships_require_its_registered_backend() {
+    fn opencode_membership() -> (tempfile::TempDir, HomeLayout, NativeSession) {
         use cccc_contracts::session_node::{SessionNodeEndpoint, SessionNodeMembership};
         use cccc_core::session_nodes::{self, ClientDescriptor};
 
@@ -433,7 +432,7 @@ mod tests {
             memberships: vec![SessionNodeMembership {
                 hub_id: "hub".into(),
                 source_id: source.source_id.clone(),
-                source_revision: source.revision,
+                source_revision: source.revision.clone(),
                 group_id: "g_device".into(),
                 group_title: "Device Group".into(),
                 actor_id: "member".into(),
@@ -444,6 +443,30 @@ mod tests {
             }],
         };
         session_nodes::set_client(&home, &client).expect("connector state");
+        (temp, home, source)
+    }
+
+    #[tokio::test]
+    async fn a_move_with_edits_is_rejected_before_contacting_the_hub() {
+        let (_temp, home, source) = opencode_membership();
+        let args = json!({"group_id":"g_device","action":"move","task_id":"T001",
+            "status":"done","outcome":"B failed"});
+        let error = route(
+            &home,
+            &source,
+            Some("hub"),
+            "cccc_task",
+            args.as_object().expect("args"),
+        )
+        .await
+        .expect_err("local validation");
+        assert_eq!(error.code, "invalid_args");
+        assert!(error.message.starts_with("move changes status only."));
+    }
+
+    #[test]
+    fn opencode_remote_memberships_require_its_registered_backend() {
+        let (_temp, home, source) = opencode_membership();
         let mut listing = json!({"self_memberships":[{"group_id":"g_local"}]});
         let local = listing.clone();
         let other_backend = NativeHost {

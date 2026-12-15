@@ -119,7 +119,12 @@ pub(super) fn check_reply_registrations(
     })
     .map_err(OpError::io)?;
     match replaced {
-        Some(id) => Err(missing_recipient(&id)),
+        Some(id) => Err(OpError::new(
+            "invalid_recipient",
+            format!(
+                "The original message refers to an earlier registration of {id}. Verify the current recipient. To contact them, send a new message without reply_to."
+            ),
+        )),
         None => Ok(()),
     }
 }

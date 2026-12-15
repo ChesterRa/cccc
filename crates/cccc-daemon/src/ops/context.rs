@@ -46,7 +46,8 @@ fn get(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .retain(|id, _| group.actors.iter().any(|actor| actor.id == *id));
     match page(request)? {
         Some(page) if detail == "overview" => {
-            let value = super::context_projection::project(document, version, &detail);
+            let value =
+                super::context_projection::project(document, version, &detail, &request.args);
             let size = serde_json::to_vec_pretty(&value).map_or(usize::MAX, |bytes| bytes.len());
             if page.max_bytes.is_some_and(|limit| size > limit) {
                 return Err(page_too_small(size));
@@ -57,14 +58,16 @@ fn get(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             super::context_projection::project_page(document, version, &detail, &page)
                 .map_err(page_too_small)?,
         ),
-        _ => object(super::context_projection::project(
-            document, version, &detail,
+        None => object(super::context_projection::project(
+            document,
+            version,
+            &detail,
+            &request.args,
         )),
     }
 }
 
-/// Paging starts when a caller sends `limit`, `cursor` or `max_bytes`; without
-/// them the snapshot stays complete.
+/// A page always takes precedence over a tool-specific projection.
 fn page(request: &DaemonRequest) -> Result<Option<super::context_projection::Page>, OpError> {
     let args = &request.args;
     if !["limit", "cursor", "max_bytes"]

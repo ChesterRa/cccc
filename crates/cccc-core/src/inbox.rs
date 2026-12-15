@@ -330,8 +330,28 @@ pub fn mail_pending_summary(
     group: &GroupDoc,
     actor_id: &str,
 ) -> io::Result<Option<Value>> {
+    pending_summary(home, group, actor_id, projection::Detail::Full)
+}
+
+/// A tool only displays unread Mail. It need not reconstruct the daemon's
+/// reminder and delivery history to count it.
+pub fn tool_mail_pending_summary(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor_id: &str,
+) -> io::Result<Option<Value>> {
+    pending_summary(home, group, actor_id, projection::Detail::Mailboxes)
+}
+
+fn pending_summary(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor_id: &str,
+    detail: projection::Detail,
+) -> io::Result<Option<Value>> {
     let state = load(home, &group.group_id)?;
-    let Some((count, oldest_ts)) = projection::pending(home, group, actor_id, &state)? else {
+    let Some((count, oldest_ts)) = projection::pending(home, group, actor_id, &state, detail)?
+    else {
         return Ok(None);
     };
     let oldest_age_seconds = DateTime::parse_from_rfc3339(&oldest_ts)
@@ -871,7 +891,12 @@ mod tests {
             let cursor_bytes = fs::read(&cursor_path).expect("saved cursor bytes");
             let marker_bytes = fs::read(&marker_path).expect("saved marker bytes");
 
-            // Warm actor pages under their effective cursor policy first.
+            let hint = tool_mail_pending_summary(&home, &group, "reader")
+                .expect("tool summary")
+                .expect("remaining Mail");
+            assert_eq!(hint["count"], if committed { 1 } else { 2 });
+
+            // Upgrade from mailbox-only to full under the same effective cursor.
             list_unread(&home, &group, "reader", 10).expect("warm actor inbox");
             for _ in 0..3 {
                 let scans = TEST_PENDING_FACT_CHECKS.with(std::cell::Cell::get);
@@ -1116,14 +1141,14 @@ mod tests {
         ledger::append(&ledger_path, &mail).expect("append mail");
         crate::ledger_index::invalidate_path(&ledger_path);
 
-        let pending = mail_pending_summary(&home, &group, "peer1")
-            .expect("pending summary")
-            .expect("one unread Mail");
-
-        assert_eq!(pending["count"], 1);
-        // MCP bridges answer this hint once per session; building the shared
-        // index would keep a multiple of the whole ledger resident afterwards.
-        assert!(!crate::ledger_index::is_cached(&ledger_path));
+        // Neither the tool hint nor the delivery prompt needs the full ledger index.
+        for summary in [tool_mail_pending_summary, mail_pending_summary] {
+            let pending = summary(&home, &group, "peer1")
+                .expect("pending summary")
+                .expect("one unread Mail");
+            assert_eq!(pending["count"], 1);
+            assert!(!crate::ledger_index::is_cached(&ledger_path));
+        }
     }
 
     #[test]

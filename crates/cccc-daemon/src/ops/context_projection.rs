@@ -1,9 +1,64 @@
-use cccc_core::context::ContextDoc;
+use cccc_core::context::{ContextDoc, RECOVERY_NOTES_CHARS, RECOVERY_OUTCOME_CHARS, preview_text};
 use serde_json::{Map, Value, json};
 
-pub(super) fn project(mut document: ContextDoc, version: String, detail: &str) -> Value {
+pub(super) fn project(
+    mut document: ContextDoc,
+    version: String,
+    detail: &str,
+    args: &Map<String, Value>,
+) -> Value {
     cccc_core::context::project_task_dependencies(&mut document.tasks);
-    project_resolved(document, version, detail)
+    match (detail, args.get("read_for").and_then(Value::as_str)) {
+        ("summary", Some("bootstrap")) => {
+            let by = args.get("by").and_then(Value::as_str);
+            document
+                .agent_states
+                .retain(|id, _| Some(id.as_str()) == by);
+            // Recovery ranks all open candidates. Dependencies were resolved
+            // above, while completed and archived tasks were still present.
+            document.tasks.retain(|task| {
+                let status = status(task).trim();
+                !status.eq_ignore_ascii_case("done") && !status.eq_ignore_ascii_case("archived")
+            });
+            for task in &mut document.tasks {
+                for (key, limit) in [
+                    ("notes", RECOVERY_NOTES_CHARS),
+                    ("outcome", RECOVERY_OUTCOME_CHARS),
+                ] {
+                    // A short byte length guarantees the text fits the character limit.
+                    if let Some(Value::String(text)) = task.get_mut(key)
+                        && text.len() > limit
+                    {
+                        *text = preview_text(text, limit);
+                    }
+                }
+            }
+            json!({
+                "version": version,
+                "tasks_version": format!("tasksv:{}", document.tasks_revision),
+                "coordination": coordination(&document.coordination, &document.tasks, false),
+                "agent_states": agent_states(document.agent_states),
+            })
+        }
+        ("full", Some("coordination")) => {
+            // Attention rows keep the original order and checklist counts.
+            // Remove unused long text before a task can enter multiple lists.
+            for task in &mut document.tasks {
+                task.remove("notes");
+                task.remove("outcome");
+            }
+            let attention = attention(&document.tasks, true);
+            json!({
+                "version": version,
+                "tasks_version": format!("tasksv:{}", document.tasks_revision),
+                "coordination": {"brief": brief(&document.coordination)},
+                "agent_states": [],
+                "tasks_summary": task_summary(&document.tasks, &attention),
+                "attention": attention,
+            })
+        }
+        _ => project_resolved(document, version, detail),
+    }
 }
 
 fn project_resolved(document: ContextDoc, version: String, detail: &str) -> Value {
@@ -138,16 +193,17 @@ fn clip_longest_text(task: &mut Map<String, Value>, over: usize) -> bool {
     true
 }
 
+fn brief(source: &Map<String, Value>) -> Value {
+    source.get("brief").cloned().unwrap_or_else(|| json!({}))
+}
+
 fn coordination(
     source: &Map<String, Value>,
     tasks: &[Map<String, Value>],
     full: bool,
 ) -> Map<String, Value> {
     let mut result = Map::new();
-    result.insert(
-        "brief".into(),
-        source.get("brief").cloned().unwrap_or_else(|| json!({})),
-    );
+    result.insert("brief".into(), brief(source));
     result.insert(
         "tasks".into(),
         Value::Array(

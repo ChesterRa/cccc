@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.74]
+
+### Fixed
+
+- The MCP task tool rejects a status move that includes task edits. Previously
+  it could report success and lose those edits. Use `update` with `status` to
+  save both together.
+- A newly accepted `tracked_send` returns the recipient warnings from the
+  underlying send. Replaying an accepted message does not repeat the warnings.
+- A cross-Group reply rejected after a recipient ID was registered again
+  explains how to contact the current member in a new message.
+
+### Changed
+
+- Direct local `send_cross_group` requests lock the participating Groups in
+  a consistent order so unrelated Group writes can proceed.
+- Message status lookups retain outcomes for the requested messages.
+  Cancellation checks reuse the ledger index without copying all events.
+- New MCP servers do less work on the first unread Mail count. Recovery,
+  coordination and default task lists transfer less data on long boards.
+  Member listings reuse the roster already read for the request.
+
 ## [0.4.73]
 
 ### Added

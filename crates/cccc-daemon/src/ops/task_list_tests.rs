@@ -231,6 +231,50 @@ fn batch_exact_ids_preserve_requested_order() {
 }
 
 #[test]
+fn open_task_hint_keeps_sorted_status_counts_and_full_dependency_info() {
+    let (_temp, home, id) = seeded();
+    let contexts = ContextStore::new(home.clone()).expect("contexts");
+    let ops = [
+        json!({"op":"task.update","task_id":"T001","outcome":"needle"}),
+        json!({"op":"task.move","task_id":"T001","status":"done"}),
+        json!({"op":"task.move","task_id":"T002","status":"archived"}),
+        json!({"op":"task.update","task_id":"T003","blocked_by":["T001","T002"]}),
+    ]
+    .map(|op| op.as_object().expect("op").clone());
+    contexts
+        .sync(&id, &ops, None, "user", false)
+        .expect("setup");
+    let read = |args| run(&home, &request(&id, args)).expect("task list");
+    let full = read(json!({}));
+    let short = read(json!({"read_for":"open_tasks"}));
+    let mut expected = full.clone();
+    for row in expected["tasks"].as_array_mut().expect("rows") {
+        match row["id"].as_str() {
+            Some("T001") => *row = json!({"status":"done"}),
+            Some("T002") => *row = json!({"status":"archived"}),
+            Some("T003") => assert_eq!(row["open_blocked_by"], json!(["T002"])),
+            _ => {}
+        }
+    }
+    assert_eq!(short, expected);
+    assert_eq!(read(json!({"read_for":"unknown"})), full);
+    for mut args in [
+        json!({"task_id":"T001"}),
+        json!({"task_ids":"T001,T002"}),
+        json!({"query":"needle"}),
+        json!({"status":"done"}),
+        json!({"limit":100}),
+        json!({"assignee":"peer"}),
+        json!({"attention":"unassigned"}),
+        json!({"statuses":"done,archived"}),
+    ] {
+        let normal = read(args.clone());
+        args["read_for"] = json!("open_tasks");
+        assert_eq!(read(args), normal);
+    }
+}
+
+#[test]
 fn attention_facets_and_filters_ignore_completed_history() {
     let tasks = [
         json!({"id":"T001","status":"active","blocked_by":["T000"]}),

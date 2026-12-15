@@ -7460,9 +7460,12 @@ ledger, storing blobs, or starting delivery. `send` and `reply` additionally
 perform successful-idempotency lookup and MUST return a duplicate result before
 an upload is committed. `send_cross_group` returns a duplicate only when the
 destination copy exists. If an accepted cross-group send or reply lacks
-that copy, preflight verifies its recorded destination IDs. A missing member
-fails with `invalid_recipient`. Otherwise it returns `ready: true` so the
-commit can complete delivery. A `reply` routed back to a local
+that copy, preflight checks the recorded recipients in `dst_to`. A missing
+recipient fails with `invalid_recipient`. When `dst_reply_to` identifies the
+destination parent, a recorded recipient named by that parent who was
+removed and added again also fails with `invalid_recipient`.
+On success preflight returns `ready: true` so the commit can
+complete delivery. A `reply` routed back to a local
 cross-group origin is validated as that cross-group send. Connect reply uploads use the canonical reply authorization. The HTTP port MUST discard its staged files on rejection
 or duplicate replay. The eventual operation MUST validate again at the commit
 boundary; preflight is not a reservation.
@@ -7704,7 +7707,9 @@ Result:
   task_ref: ReferenceV1          // kind="task_ref"
   event?: CCCSEventV1            // present when message_sent=true
   event_id?: string
-  message_mode?: "send"          // present when message_sent=true
+  message_mode?: "send"          // present on a new send, omitted on replay
+  send_recipient_advisories?: { actor_id: string; reasons: string[] }[] // same reasons as send
+  send_advisory?: string
   task_created: boolean
   message_sent: boolean
   partial_failure: boolean
@@ -7719,7 +7724,11 @@ Notes:
 - `priority`, `message_priority`, and `reply_required` are rejected; callers use
   `task_priority` only for the task-domain field.
 - If task creation fails, no message is sent.
-- If message delivery fails after task creation, the response MUST report `partial_failure=true`.
+- If the linked `send` fails after task creation, the response MUST report `partial_failure=true`.
+- `message_sent=true` confirms ledger acceptance. A newly accepted message
+  returns `send_recipient_advisories` and `send_advisory` exactly when and as
+  the underlying `send` returns them. These fields are absent on replay.
+  Use `runtime.delivery` for the delivery outcome.
 - Successful retries SHOULD use `idempotency_key` / `client_request_id` to avoid duplicate task/message pairs.
 
 #### `send_cross_group`
@@ -8423,6 +8432,7 @@ Args:
 {
   group_id: string
   detail?: "overview" | "summary" | "full"
+  read_for?: "bootstrap" | "coordination"  // optional MCP transport hint, unpaged reads only
   limit?: number          // 1..500 tasks per page; default 100 once paging
   cursor?: string         // next_cursor of the previous page
   max_bytes?: number      // >= 4096; the page shrinks until the answer,
@@ -8499,8 +8509,8 @@ Notes:
   eligible. Stored entries left by removed Actors MUST be omitted without
   rewriting the stored context; `version` continues to identify that stored
   context for `context_sync` optimistic concurrency.
-- Paging starts when `limit`, `cursor` or `max_bytes` is present; without them
-  the snapshot stays complete. A page holds at most `limit` tasks numbered
+- Paging starts when `limit`, `cursor` or `max_bytes` is present and takes
+  precedence over `read_for`. A page holds at most `limit` tasks numbered
   after `cursor` in `coordination.tasks` (and, for `full`, in `board`), halved
   until the whole answer fits `max_bytes`, and never fewer than one task. A
   task too large for the page on its own has its longest free text (notes,
@@ -8520,12 +8530,26 @@ Notes:
 - No detail returns coordination notes (`recent_decisions`, `recent_handoffs`):
   the feature was removed, and notes an older context file holds stay stored
   but unread.
-- `detail="summary"` omits `board` and live runtime probing. Its `attention`
+- The ordinary `detail="summary"` snapshot omits `board` and live runtime probing. Its `attention`
   fields are counts, but each task in
   `coordination.tasks` MUST retain every task-editor field, including
   `outcome`, `notes`, and `checklist`, so a summary refresh cannot erase a
   client's editable draft.
-- `detail="full"` returns the complete task objects and board projections.
+- The ordinary `detail="full"` snapshot returns the complete task objects and board projections.
+- `read_for` lets the daemon omit data a particular MCP read would discard.
+  The daemon still checks the entire task snapshot and resolves dependencies
+  before filtering. Both projections retain the brief, `version` and
+  `tasks_version`. They are for display only and MUST NOT supply editable drafts.
+  Clients MUST also accept the ordinary response when a daemon ignores the hint.
+  Other combinations of hint and detail leave the ordinary response unchanged.
+  - `bootstrap` with `summary` returns only the caller's state (matched by
+    `by`) and all open tasks in their original order, without board, counts
+    or attention lists. Task notes and outcomes can be shortened to the recovery
+    previews of 240 and 160 characters respectively, including a trailing
+    `...` when shortened.
+  - `coordination` with `full` (including the default) omits the task list and
+    board, returns an empty `agent_states` list and keeps all task counts and
+    ordered attention lists. The attention rows omit `notes` and `outcome`.
 - MCP convenience tools MUST preserve their focused response contracts instead of
   exposing this complete snapshot: `cccc_coordination(action="get")` returns only
   `version`, `coordination` (the brief, without the task list), `attention`
@@ -8587,6 +8611,12 @@ surviving tasks directly targeted by the batch. The field is absent for dry
 runs. `if_version` remains an independent whole-context guard. See
 `CCCC_CONTEXT_OPS_V1.md` for revision, no-op and batch semantics.
 
+MCP `cccc_task` rejects `action="move"` with any task edit field
+(`task.update` fields other than `task_id` and `if_task_rev`, including the
+`type` alias for `task_type`) as `invalid_args` before dispatch or remote
+forwarding. This includes an explicit null or empty value. Use
+`action="update"` with `status` to apply edits and the move in one batch.
+
 #### `task_list`
 
 Args:
@@ -8595,6 +8625,7 @@ Args:
   group_id: string
   task_id?: string
   include_parent?: boolean // with task_id only, defaults to false
+  read_for?: "open_tasks" // internal MCP hint for the default compatibility listing
   task_ids?: string // comma-separated exact ids, at most 100
   status?: "planned" | "active" | "done" | "archived"
   statuses?: string // comma-separated statuses for an atomic multi-column page
@@ -8694,8 +8725,17 @@ Notes:
 - `include_index=true` adds an unfiltered, non-archived, lightweight task index.
   It is intended for relationship selectors; it is not a substitute for exact
   task detail.
+- `read_for="open_tasks"` lets the daemon replace each done or archived task
+  with just its `status` after dependency resolution and sorting. The default
+  MCP list counts these tasks but never displays them. Open tasks, row order
+  and `tasks_version` stay unchanged. The hint is ignored for exact lookups,
+  filtered listings, multi-column reads and daemon-side pages. Unknown hints
+  and requests without a hint retain the full response.
 - The MCP `cccc_task` tool (`action="list"` without `task_id`) reads the compatibility
-  listing with only `query`, `assignee` and `attention`, and returns one page of
+  listing with `query`, `assignee` and `attention` as its daemon filters. It
+  requests `open_tasks` only without those filters, an explicit status or
+  archive inclusion. An older daemon can return complete rows. MCP applies
+  its own `limit` and `offset` in either case and returns one page of
   summary rows from that snapshot: `{ tasks, statuses, counts, total, offset, limit,
   has_more, tasks_version, note }`. A row keeps `id`, `title` (longer than 120
   characters it is cut and ends in `...`), `status`, `rev`, `updated_at`, checklist

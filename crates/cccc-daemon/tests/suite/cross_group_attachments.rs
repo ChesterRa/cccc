@@ -153,11 +153,9 @@ fn both_copies_of_a_cross_group_message_keep_the_original_member_ids() {
         );
         let blob = blobs::store(&f.home, source, source.as_bytes()).expect("source file");
         args["attachments"] = json!([{"path":blob.path,"kind":"file","title":"notes.txt"}]);
-        let denied = call_raw(&f.home, op, args);
-        assert_eq!(
-            denied.error.expect("reply rejected").code,
-            "invalid_recipient"
-        );
+        let denied = call_raw(&f.home, op, args).error.expect("reply rejected");
+        assert_eq!(denied.code, "invalid_recipient");
+        assert!(denied.message.contains("is no longer a member"));
         assert!(blobs::resolve(&f.home, destination, &blob.path).is_err());
     }
     assert_eq!((f.count(&f.origin), f.count(&f.receiver)), before);
@@ -940,14 +938,13 @@ fn a_cross_group_reply_does_not_reach_a_new_member_reusing_the_original_id() {
             );
         }
     };
-    let refused = |op: &str, args: Value| {
+    let refused = |op: &str, args: Value, id: &str| {
         let before = (f.count(&f.origin), f.count(&f.receiver));
-        let response = call_raw(&f.home, op, args);
-        assert_eq!(
-            response.error.as_ref().map(|error| error.code.as_str()),
-            Some("invalid_recipient"),
-            "{op}"
-        );
+        let error = call_raw(&f.home, op, args).error.expect("reply rejected");
+        assert_eq!(error.code, "invalid_recipient", "{op}");
+        let reason = format!("earlier registration of {id}.");
+        assert!(error.message.contains(&reason), "{op}: {}", error.message);
+        assert!(error.message.contains("new message without reply_to"));
         assert_eq!((f.count(&f.origin), f.count(&f.receiver)), before, "{op}");
     };
 
@@ -967,11 +964,11 @@ fn a_cross_group_reply_does_not_reach_a_new_member_reusing_the_original_id() {
             "message_mode":"send","group_id":f.origin,"dst_group_id":f.receiver,"by":"user",
             "to":[token],"text":"follow-up","reply_to":outbound.result["src_event"]["id"]
         });
-        refused("send_cross_group", follow_up.clone());
+        refused("send_cross_group", follow_up.clone(), "receiver");
         let mut upload = follow_up;
         upload["operation"] = json!("send_cross_group");
         upload["has_attachments"] = json!(true);
-        refused("message_upload_preflight", upload);
+        refused("message_upload_preflight", upload, "receiver");
     }
 
     // An incoming message: its author was replaced since.
@@ -997,11 +994,11 @@ fn a_cross_group_reply_does_not_reach_a_new_member_reusing_the_original_id() {
         if let Some(to) = to {
             answer["to"] = json!([to]);
         }
-        refused("reply", answer.clone());
+        refused("reply", answer.clone(), "asker");
         let mut upload = answer;
         upload["operation"] = json!("reply");
         upload["has_attachments"] = json!(true);
-        refused("message_upload_preflight", upload);
+        refused("message_upload_preflight", upload, "asker");
     }
 }
 
