@@ -280,7 +280,7 @@ fn antigravity_owner_binding_withholds_during_settle_and_survives_preserve_resta
                     "/bin/sh".into(),
                     "-c".into(),
                     format!(
-                        "stty raw -echo; printf '\\033[?2004h\\033]7501;state=error\\007'; exec cat > {}",
+                        "stty raw -echo; printf '\\033[?2004h\\033]7501;state=error\\007Antigravity CLI 1.5.16\\r\\n──────────\\r\\n>\\r\\n──────────\\r\\n? for shortcuts\\r\\n'; exec cat > {}",
                         received.display()
                     ),
                 ],
@@ -305,6 +305,11 @@ fn antigravity_owner_binding_withholds_during_settle_and_survives_preserve_resta
     .expect("start Antigravity terminal")
     .terminal
     .expect("terminal");
+    wait_until(|| {
+        !super::runtime::status(&group.group_id, &actor.id)
+            .expect("startup gate status")
+            .startup_input_pending
+    });
 
     // Owner recorded the launch binding directly; SessionStart makes it idle.
     cccc_core::antigravity_hook::apply_hook_payload(

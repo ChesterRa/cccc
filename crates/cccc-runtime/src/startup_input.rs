@@ -13,6 +13,7 @@ pub fn required(runtime: ActorRuntime) -> bool {
     matches!(
         runtime,
         ActorRuntime::Kiro
+            | ActorRuntime::Antigravity
             | ActorRuntime::Amp
             | ActorRuntime::Auggie
             | ActorRuntime::Devin
@@ -27,10 +28,9 @@ pub fn required(runtime: ActorRuntime) -> bool {
 }
 
 /// Runtimes whose primary PTY can hold automatic first input behind the
-/// startup-input gate (unconditionally or, for Antigravity, until first-run
-/// onboarding completes in the Actor's effective HOME).
+/// startup-input gate.
 pub(crate) fn supports_gate(runtime: ActorRuntime) -> bool {
-    required(runtime) || runtime == ActorRuntime::Antigravity
+    required(runtime)
 }
 
 /// Resolve Antigravity's effective user home directory for the child process's
@@ -169,19 +169,49 @@ pub(crate) fn antigravity_onboarding_wizard_visible(rows: &[String]) -> bool {
     .any(|marker| compact.contains(&strip_whitespace(marker)))
 }
 
-/// After `onboardingComplete` becomes true for a gated fresh-HOME Antigravity
-/// session, require positive evidence of Antigravity's bordered chat input
+/// After `onboardingComplete` becomes true for a gated Antigravity session,
+/// require positive evidence of Antigravity's bordered chat input
 /// region with no active wizard or trust prompt before releasing automatic
 /// input. Unknown/redesigned screens stay held until explicit user release.
 pub(crate) fn antigravity_screen_ready(rows: &[String]) -> bool {
     let lines = rows.iter().map(|line| line.trim()).collect::<Vec<_>>();
     let compact = compact_rows(rows);
     let has = |text: &str| compact.contains(&strip_whitespace(text));
-    bordered_input(&lines, ">")
+    let input = lines.windows(3).any(|frame| {
+        horizontal_rule(frame[0]) && frame[1] == ">" && antigravity_bottom_rule(frame[2])
+    });
+    input
         && !antigravity_onboarding_wizard_visible(rows)
         && !has("Trust this workspace")
         && !has("Trust this folder")
+        && !has("Yes, I trust this folder")
+        && !has("I trust this folder")
         && !has("Do you trust")
+}
+
+// Antigravity can put a context meter on the lower divider. Require the
+// complete suffix so a partial redraw or unrelated status line stays held.
+fn antigravity_bottom_rule(line: &str) -> bool {
+    if horizontal_rule(line) {
+        return true;
+    }
+    let Some((rule, meter)) = line
+        .strip_suffix(" ──")
+        .and_then(|line| line.split_once(" ctx "))
+    else {
+        return false;
+    };
+    if !horizontal_rule(rule) {
+        return false;
+    }
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(percent) = meter.strip_suffix('%') {
+        return digits(percent) && percent.parse::<u8>().is_ok_and(|value| value <= 100);
+    }
+    let count = |s: &str| digits(s.strip_suffix(['k', 'M']).unwrap_or(s));
+    meter
+        .split_once('/')
+        .is_some_and(|(used, total)| count(used) && count(total))
 }
 
 fn compact_rows(rows: &[String]) -> String {
@@ -777,6 +807,31 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_context_meter_belongs_only_on_the_complete_lower_divider() {
+        // Existing profile, 1.5.31 at 100 columns. Omit identifying banner rows.
+        let rule = "─".repeat(100);
+        for bottom in [
+            rule.clone(),
+            format!("{} ctx 0% ──", "─".repeat(90)),
+            format!("{} ctx 3% ──", "─".repeat(90)),
+            // Earlier versions display token counts in the same slot.
+            format!("{} ctx 420k/1M ──", "─".repeat(85)),
+        ] {
+            let rows = vec![
+                "Antigravity CLI 1.5.31".to_owned(),
+                rule.clone(),
+                ">".to_owned(),
+                bottom,
+                "? for shortcuts".to_owned(),
+            ];
+            assert!(antigravity_screen_ready(&rows));
+            let mut trust = rows;
+            trust[0] = "Yes, I trust this folder".to_owned();
+            assert!(!antigravity_screen_ready(&trust));
+        }
+    }
+
+    #[test]
     fn antigravity_screen_ready_requires_bordered_chat_input_without_wizard_or_trust() {
         let to_rows = |text: &str| text.lines().map(str::to_owned).collect::<Vec<_>>();
         assert!(!antigravity_screen_ready(&[]));
@@ -793,7 +848,14 @@ mod tests {
             "Do you trust the authors of this folder?\n──────────\n> 1. Yes\n──────────",
             "Trust this workspace?\n──────────\n>\n──────────",
             "Trust this folder?\n──────────\n>\n──────────",
+            "Yes, I trust this folder\n──────────\n>\n──────────",
+            "I trust this folder\n──────────\n>\n──────────",
             "Do you trust this workspace?\n──────────\n>\n──────────",
+            "────────── ctx 0% ──\n>\n──────────",
+            "──────────\n>\n────────── ctx 0% ─",
+            "──────────\n>\n────────── ctx 101% ──",
+            "──────────\n>\n────────── ctx /1M ──",
+            "──────────\n>\n────────── ctx unknown ──",
             // Banner-only, buttons, or partial redraws
             "Antigravity CLI 1.5.16\n[Done]",
             "Antigravity CLI 1.5.16\n>\n? for shortcuts",
@@ -816,7 +878,7 @@ mod tests {
                 "expected ready bordered input for: {ready_screen}"
             );
         }
-        assert!(!required(ActorRuntime::Antigravity));
+        assert!(required(ActorRuntime::Antigravity));
         assert!(supports_gate(ActorRuntime::Antigravity));
     }
 }
