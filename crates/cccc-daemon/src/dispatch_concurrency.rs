@@ -31,6 +31,11 @@ pub enum DispatchPermit {
         _global: OwnedRwLockReadGuard<()>,
         _group: OwnedRwLockReadGuard<()>,
     },
+    PairWrite {
+        _global: OwnedRwLockReadGuard<()>,
+        _first: OwnedRwLockWriteGuard<()>,
+        _second: OwnedRwLockWriteGuard<()>,
+    },
     GroupWrite {
         _global: OwnedRwLockReadGuard<()>,
         _group: OwnedRwLockWriteGuard<()>,
@@ -81,6 +86,19 @@ impl DispatchLocks {
                 _remote: self.remote_access.clone().lock_owned().await,
                 _guard: self.global.clone().write_owned().await,
             },
+            Access::PairWrite(mut first, mut second) => {
+                // Both directions must lock in the same order. Take the global
+                // read lock only once: a queued writer could block a second read
+                // while waiting for us to release the first one.
+                if first > second {
+                    std::mem::swap(&mut first, &mut second);
+                }
+                DispatchPermit::PairWrite {
+                    _global: self.global.clone().read_owned().await,
+                    _first: self.group(&first).write_owned().await,
+                    _second: self.group(&second).write_owned().await,
+                }
+            }
             Access::GroupRead(group_id) => {
                 let global = self.global.clone().read_owned().await;
                 let group = self.group(&group_id).read_owned().await;
@@ -160,6 +178,7 @@ enum Access {
     GlobalRead,
     GlobalWrite,
     GroupRead(String),
+    PairWrite(String, String),
     GroupWrite(String),
 }
 
@@ -179,6 +198,22 @@ fn access(request: &DaemonRequest) -> Access {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
+    // A direct local relay appends only to the source and destination.
+    // Other operations with a destination retain their original policy.
+    if request.op == "send_cross_group"
+        && let Some(source) = &group_id
+        && let Some(destination) = request
+            .args
+            .get("dst_group_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    {
+        if source == destination {
+            return Access::GroupWrite(source.clone());
+        }
+        return Access::PairWrite(source.clone(), destination.to_owned());
+    }
     if request.args.contains_key("dst_group_id") {
         return Access::GlobalWrite;
     }
@@ -201,6 +236,58 @@ mod tests {
             op: op.into(),
             args: args.as_object().cloned().unwrap_or_else(Map::new),
         }
+    }
+
+    #[tokio::test]
+    async fn cross_group_send_only_excludes_its_two_groups_and_global_mutations() {
+        use std::time::Duration;
+        use tokio::time::timeout;
+
+        let locks = DispatchLocks::default();
+        let relay = |from: &str, to: &str| {
+            request(
+                "send_cross_group",
+                json!({"group_id":from,"dst_group_id":to}),
+            )
+        };
+        let unrelated = locks.group_write("g_three").await;
+        let permit = timeout(
+            Duration::from_secs(2),
+            locks.acquire(&relay("g_two", "g_one")),
+        )
+        .await
+        .expect("unrelated writer must not delay a relay");
+        drop(unrelated);
+        let other = timeout(Duration::from_secs(2), locks.group_write("g_three"))
+            .await
+            .expect("relay must not delay unrelated groups");
+        drop(other);
+        assert!(locks.try_global_write().is_none());
+        for group in ["g_one", "g_two"] {
+            assert!(locks.group(group).try_read().is_err());
+        }
+        let reverse = relay("g_one", "g_two");
+        let waiting = locks.acquire(&reverse);
+        tokio::pin!(waiting);
+        assert!(
+            timeout(Duration::from_millis(50), &mut waiting)
+                .await
+                .is_err()
+        );
+        drop(permit);
+        drop(
+            timeout(Duration::from_secs(2), waiting)
+                .await
+                .expect("reverse relay"),
+        );
+        assert!(locks.try_global_write().is_some());
+        let same = timeout(
+            Duration::from_secs(2),
+            locks.acquire(&relay("g_one", "g_one")),
+        )
+        .await
+        .expect("a shared endpoint must only be locked once");
+        assert!(matches!(same, DispatchPermit::GroupWrite { .. }));
     }
 
     #[tokio::test]
@@ -397,7 +484,7 @@ mod tests {
                 "send_cross_group",
                 json!({"group_id":"g_one","dst_group_id":"g_two"})
             )),
-            Access::GlobalWrite
+            Access::PairWrite(first, second) if first == "g_one" && second == "g_two"
         ));
         for op in ["capability_enable", "capability_install_target"] {
             assert!(
