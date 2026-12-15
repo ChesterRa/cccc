@@ -52,14 +52,18 @@ When a group appears stuck:
 4. Check runtime delivery, Inbox read state, pending replies, and tracked tasks.
 5. Check automation and delivery policy.
 
-Useful commands:
+In a POSIX shell, check the current Group without consuming Mail:
 
 ```bash
 cccc daemon status
 cccc actor list
-cccc inbox --actor-id <actor_id>
+cccc inbox-summary --cutoff "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cccc tail -n 100 -f
 ```
+
+Find the agent's `actor_id` in the summary and check `awaiting_count` for
+Mail still waiting. Avoid `cccc inbox` during triage. It advances the agent's
+read cursor, so the agent's next Inbox read skips the returned messages.
 
 ## 4) Fast Recovery Playbook
 

@@ -284,7 +284,8 @@ again.
 ### Agent isn't responding to my messages?
 
 1. Check if the agent is running (green indicator in Web UI)
-2. Check the inbox: `cccc inbox --actor-id <agent-id>`
+2. If you sent Mail, [check the Inbox summary](best-practices.md#messages-not-delivered).
+   Running `cccc inbox` marks the returned Mail as read for the agent.
 3. Look at the terminal tab for errors
 4. Try restarting the agent
 
