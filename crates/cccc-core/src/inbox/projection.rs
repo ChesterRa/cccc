@@ -479,6 +479,54 @@ pub(super) fn counts(
             .collect())
     })
 }
+
+/// Recipient facts for one rendered batch, from the same snapshot as its Mail count.
+#[derive(Default)]
+pub struct DeliveryContext<'a> {
+    pub pending_mail: usize,
+    pub closed_replies: std::collections::HashSet<&'a str>,
+}
+
+pub fn delivery_context<'a>(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &str,
+    events: &'a [Event],
+) -> io::Result<DeliveryContext<'a>> {
+    if !events.iter().any(|event| {
+        event.kind == "chat.message"
+            && matches!(
+                event.data.get("message_mode").and_then(Value::as_str),
+                Some("send" | "request_reply")
+            )
+    }) {
+        return Ok(DeliveryContext::default());
+    }
+    let state = load(home, &group.group_id)?;
+    with_projection(home, group, &[actor.to_owned()], &state, |projection, _| {
+        let notices = &projection
+            .tracking
+            .as_ref()
+            .expect("full projection")
+            .notices;
+        let closed_replies = events
+            .iter()
+            .filter(|event| {
+                event.kind == "chat.message"
+                    && event.data.get("message_mode").and_then(Value::as_str)
+                        == Some("request_reply")
+                    && notices.reply_closed(actor, &event.id)
+                    && is_for_actor(group, event, actor)
+            })
+            .map(|event| event.id.as_str())
+            .collect();
+        Ok(DeliveryContext {
+            pending_mail: projection.boxes[actor].count,
+            closed_replies,
+        })
+    })
+}
+
 pub(super) fn pending(
     home: &HomeLayout,
     group: &GroupDoc,

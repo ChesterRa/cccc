@@ -246,6 +246,20 @@ struct Source {
 }
 
 impl NoticeState {
+    pub(super) fn reply_closed(&self, actor: &str, id: &str) -> bool {
+        // Both outcomes are terminal. Only the status API needs to distinguish
+        // which came first when a reply follows a cancellation.
+        self.positions.get(id).is_some_and(|position| {
+            self.generations
+                .get(actor)
+                .is_none_or(|start| position >= start)
+                && (self.cancelled.contains(id)
+                    || self
+                        .replies
+                        .contains_key(&(id.to_owned(), actor.to_owned())))
+        })
+    }
+
     pub fn reference_ids(event: &Event) -> Vec<String> {
         if event.kind == "mail.read" {
             return event
@@ -344,10 +358,15 @@ impl NoticeState {
             }
             "chat.message" => {
                 if let Some(id) = event.data.get("reply_to").and_then(Value::as_str) {
+                    let author = if crate::user_requests::is_chet_answer(event) {
+                        "user"
+                    } else {
+                        &event.by
+                    };
                     self.replies
-                        .entry((id.to_owned(), event.by.clone()))
+                        .entry((id.to_owned(), author.to_owned()))
                         .or_insert(position);
-                    self.refresh_mail(id, &event.by);
+                    self.refresh_mail(id, author);
                 }
                 let broadcast = event
                     .data

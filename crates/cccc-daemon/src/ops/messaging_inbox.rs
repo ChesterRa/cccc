@@ -221,12 +221,46 @@ fn history_event(
     })?;
     // Render after releasing the ledger reader: Mail context may inspect the
     // same ledger. This is a read, never a delivery claim or Mail consumption.
-    let mut delivery_text = super::actor_delivery_render::render_batch_with_mail_context(
-        home,
-        group,
-        actor_id,
-        std::slice::from_ref(&event),
-    );
+    let batch = std::slice::from_ref(&event);
+    let mut context = inbox::delivery_context(home, group, actor_id, batch).unwrap_or_default();
+    let mut result = json!({"messages":[event],"has_more":false});
+    if with_obligation_status && event.kind == "chat.message" {
+        // The text and explicit status must agree even if a cancellation
+        // arrived between the Inbox snapshot and this lookup.
+        context.closed_replies.clear();
+        let mut statuses = super::messaging_status::for_events(
+            home,
+            &group.group_id,
+            std::slice::from_ref(&event.id),
+            false,
+        )?;
+        if let Some(Value::Object(obligations)) = statuses
+            .get_mut(&event.id)
+            .and_then(|status| status.get_mut("obligation_status"))
+        {
+            if event.by != actor_id
+                && let Some(status) = obligations.get(actor_id)
+                && (status["replied"] == true || status["cancelled"] == true)
+            {
+                context.closed_replies.insert(&event.id);
+            }
+            let user = string_arg(request, "by").is_none_or(|by| by == "user");
+            if !user {
+                if event.by != actor_id {
+                    obligations.retain(|id, _| id == actor_id);
+                }
+                for status in obligations.values_mut() {
+                    if let Some(fields) = status.as_object_mut() {
+                        fields.remove("delivery_reason");
+                        fields.remove("delivery_reason_code");
+                    }
+                }
+            }
+            result["obligation_status"] = json!(obligations);
+        }
+    }
+    let mut delivery_text =
+        super::actor_delivery_render::render_with_context(group, batch, &context);
     if let Some(actor) = cccc_core::actors::find(group, actor_id)
         .filter(|actor| !actor.external_session_id.is_empty())
         && let Some(text) = delivery_text.as_mut()
@@ -266,33 +300,7 @@ fn history_event(
             header
         );
     }
-    let mut result = json!({"messages":[event],"has_more":false,"delivery_text":delivery_text});
-    if with_obligation_status && event.kind == "chat.message" {
-        let mut statuses = super::messaging_status::for_events(
-            home,
-            &group.group_id,
-            std::slice::from_ref(&event.id),
-            false,
-        )?;
-        if let Some(Value::Object(obligations)) = statuses
-            .get_mut(&event.id)
-            .and_then(|status| status.get_mut("obligation_status"))
-        {
-            let user = string_arg(request, "by").is_none_or(|by| by == "user");
-            if !user {
-                if event.by != actor_id {
-                    obligations.retain(|id, _| id == actor_id);
-                }
-                for status in obligations.values_mut() {
-                    if let Some(fields) = status.as_object_mut() {
-                        fields.remove("delivery_reason");
-                        fields.remove("delivery_reason_code");
-                    }
-                }
-            }
-            result["obligation_status"] = json!(obligations);
-        }
-    }
+    result["delivery_text"] = json!(delivery_text);
     object(result)
 }
 
@@ -450,6 +458,129 @@ mod tests {
         assert!(found(
             read("lead", "lead").expect("the Foreman's own history")
         ));
+    }
+
+    #[test]
+    fn a_closed_request_loses_only_its_recipients_reply_marker() {
+        let temp = tempfile::tempdir().expect("home");
+        let home = HomeLayout::from_path(temp.path()).expect("layout");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("questions", "").expect("group");
+        for id in ["sender", "a", "b"] {
+            actors::add(&mut group, Actor::new(id)).expect("actor");
+        }
+        store.save(&group).expect("save");
+        let path = store.ledger_path(&group.group_id).expect("ledger");
+        let append = |kind: &str, by: &str, data: Value| {
+            let mut e = Event::new(kind, &group.group_id);
+            e.by = by.into();
+            e.data = data.as_object().expect("event data").clone();
+            ledger::append(&path, &e).expect("append");
+            e
+        };
+        let ask = |body: &str| {
+            append(
+                "chat.message",
+                "sender",
+                json!({"to":["a","b"],"text":body,"message_mode":"request_reply"}),
+            )
+        };
+        let first = ask("first");
+        let next = ask("next");
+        let check = |source: &Event, actor: &str, required: bool| {
+            for with_status in [false, true] {
+                let result = history(
+                    &home,
+                    &DaemonRequest {
+                        v: 1,
+                        op: "message_history".into(),
+                        args: json!({"by":actor,"actor_id":actor,"group_id":group.group_id,
+                        "event_id":source.id,"with_obligation_status":with_status})
+                        .as_object()
+                        .expect("history args")
+                        .clone(),
+                    },
+                )
+                .expect("read history");
+                assert_eq!(
+                    result["messages"][0]["data"]["message_mode"],
+                    "request_reply"
+                );
+                let line = result["delivery_text"]
+                    .as_str()
+                    .expect("delivery text")
+                    .lines()
+                    .next()
+                    .expect("header");
+                assert_eq!(
+                    line.contains(" reply_required]"),
+                    required,
+                    "{actor}: {line}"
+                );
+                assert_eq!(result.get("obligation_status").is_some(), with_status);
+                if with_status && actor != "sender" {
+                    let status = &result["obligation_status"][actor];
+                    assert_eq!(status["reply_requested"], true);
+                    assert_eq!(
+                        status["replied"] == true || status["cancelled"] == true,
+                        !required
+                    );
+                }
+            }
+        };
+        let question = append(
+            "chat.message",
+            "sender",
+            json!({"to":["user"],"text":"ok?","message_mode":"request_reply"}),
+        );
+        check(&question, "user", true);
+        append(
+            "chat.message",
+            actors::CHET_SERVICE_PRINCIPAL,
+            json!({
+                "reply_to":question.id,"to":["sender"],"text":"yes",
+                (cccc_core::user_requests::CHET_ANSWER_FOR_FIELD):"user",
+                (cccc_contracts::chet::GROUP_AUTHOR_GENERATION_FIELD):"test"
+            }),
+        );
+        check(&question, "user", false);
+        check(&first, "a", true);
+        append(
+            "chat.message",
+            "a",
+            json!({"to":["sender"],"text":"ok","reply_to":first.id}),
+        );
+        check(&first, "a", false);
+        check(&first, "b", true);
+        append(
+            "chat.reply_request.cancelled",
+            "sender",
+            json!({"source_event_id":first.id}),
+        );
+        check(&first, "b", false);
+        check(&first, "sender", true);
+        append(
+            "chat.message",
+            "b",
+            json!({"to":["sender"],"text":"late","reply_to":first.id}),
+        );
+        check(&first, "b", false);
+        append(
+            "chat.message",
+            "sender",
+            json!({"to":["b"],"text":"note","message_mode":"mail"}),
+        );
+        let rendered = super::super::actor_delivery_render::render_batch_with_mail_context(
+            &home,
+            &group,
+            "b",
+            &[first, next],
+        )
+        .expect("mixed batch");
+        assert!(rendered.contains("]: first"));
+        assert!(!rendered.contains("reply_required]: first"));
+        assert!(rendered.contains("reply_required]: next"));
+        assert!(rendered.contains("MAIL PENDING: 1 item."));
     }
 
     #[test]

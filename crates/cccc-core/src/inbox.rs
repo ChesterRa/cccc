@@ -19,6 +19,7 @@ mod notices;
 pub(crate) mod projection;
 
 pub use foreman::ForemanTenures;
+pub use projection::{DeliveryContext, delivery_context};
 
 const MAIL_CURSOR_SCHEMA: u64 = 1;
 const PENDING_READ_SCHEMA: u64 = 1;
@@ -1149,6 +1150,27 @@ mod tests {
             assert_eq!(pending["count"], 1);
             assert!(!crate::ledger_index::is_cached(&ledger_path));
         }
+        let mut ask = Event::new("chat.message", &group.group_id);
+        ask.by = "user".into();
+        ask.data = json!({"text":"ready?","to":["peer1"],"message_mode":"request_reply"})
+            .as_object()
+            .expect("question data")
+            .clone();
+        ledger::append(&ledger_path, &ask).expect("append question");
+        let batch = std::slice::from_ref(&ask);
+        let context =
+            || delivery_context(&home, &group, "peer1", batch).expect("recipient context");
+        let builds = projection::TEST_REBUILDS.get();
+        assert!(context().closed_replies.is_empty());
+        let mut cancel = Event::new("chat.reply_request.cancelled", &group.group_id);
+        cancel.by = "user".into();
+        cancel.data.insert("source_event_id".into(), json!(ask.id));
+        ledger::append(&ledger_path, &cancel).expect("append cancellation");
+        let after = context();
+        assert!(after.closed_replies.contains(ask.id.as_str()));
+        assert_eq!(after.pending_mail, 1);
+        assert_eq!(projection::TEST_REBUILDS.get(), builds);
+        assert!(!crate::ledger_index::is_cached(&ledger_path));
     }
 
     #[test]

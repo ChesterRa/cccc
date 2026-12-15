@@ -7331,8 +7331,14 @@ the delivered message. A reply MAY expose its parent as the existing short
 in the runtime envelope. The ledger remains authoritative for the full parent
 identity and canonical `message_mode`. Ordinary `send` and delivered `mail`
 messages need no mode label because the label does not change the receiver's
-next action. A `request_reply` message MUST instead add the actionable
-`reply_required` marker in the same metadata block. Implementations MUST use
+next action. A `request_reply` message MUST add the actionable
+`reply_required` marker in the same metadata block unless the recipient's
+reply obligation is known to be closed at rendering time. For that recipient
+a reply or cancellation MUST omit the marker, including on an exact history
+read. Another recipient's reply does not close this obligation. Unknown
+status and the sender's own history retain the original marker. This does
+not retract the message, rewrite its mode or change previously rendered input.
+Implementations MUST use
 the same envelope in native-terminal, structured, and Web Model delivery. The metadata MUST
 remain in the existing first header line so adding it does not turn a one-line
 message into multiple runtime input lines. It does not add or mutate ledger
