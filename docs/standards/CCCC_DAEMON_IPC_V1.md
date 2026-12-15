@@ -7641,7 +7641,8 @@ fields a caller wrote onto a local message grant no route
 (`invalid_recipient`).
 The returned `event` MUST be the caller's local event;
 `dst_event` identifies the delivered copy. Dispatch ownership MUST cover both
-Groups, using the existing cross-group send policy.
+Groups. For a routed reply, the daemon releases the source Group permit,
+takes global write ownership and revalidates the route before writing.
 
 Replies default to `message_mode="send"`. Callers MAY choose
 `message_mode="mail"` when fulfilling the original reply obligation does not

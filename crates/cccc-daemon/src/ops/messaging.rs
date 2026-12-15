@@ -1155,8 +1155,8 @@ fn routed_reply_recipients(args: &Map<String, Value>) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Called under the source Group permit before upgrading to the same global
-/// ownership used by send_cross_group. The handler still validates the route.
+/// Check the reply route under the source Group permit. A cross-Group reply
+/// reacquires global ownership before the handler revalidates the route.
 pub(crate) fn reply_crosses_groups(home: &HomeLayout, request: &DaemonRequest) -> bool {
     let Some(group_id) = request.args.get("group_id").and_then(Value::as_str) else {
         return false;

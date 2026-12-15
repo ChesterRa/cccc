@@ -722,12 +722,13 @@ fn a_reply_to_an_own_outbound_message_continues_the_destination_thread_once() {
         .as_str()
         .expect("copy")
         .to_owned();
-    // A manual forward of the same message names the same source.
+    // Mail names the same source without waking the paused receiver and
+    // racing the ledger counts below with an unrelated delivery receipt.
     call(
         &f.home,
         "send",
         json!({
-            "message_mode":"send","group_id":f.receiver,"by":"user","to":["receiver"],"text":"forwarded",
+            "message_mode":"mail","group_id":f.receiver,"by":"user","to":["receiver"],"text":"forwarded",
             "src_group_id":f.origin,"src_event_id":source
         }),
     );
