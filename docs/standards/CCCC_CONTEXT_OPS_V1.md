@@ -461,6 +461,10 @@ create returns the revision of the existing task. Read its current field values
 before merging or appending to them using that revision. The `context.sync`
 event keeps its existing payload.
 
+The MCP task tool can request a bounded `still_open` reminder on completion
+(see `context_sync` in the daemon IPC standard). It is returned only to the
+writer. It does not change the stored context, ownership, or task revisions.
+
 A Foreman's write that holds a task operation also carries `review_reminder: string`
 once at least 10 top-level tasks have been finished since the last reminder. The
 daemon adds every write's newly finished top-level tasks, by anyone, to

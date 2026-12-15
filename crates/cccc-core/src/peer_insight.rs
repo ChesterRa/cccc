@@ -13,7 +13,7 @@ pub const TEAM_FEEDBACK_SEED: &str = "- If a teammate or the team setup is mater
 
 pub const FOREMAN_TEAM_FIT_SEED: &str = "- On assigning work, a block or a handoff, check who owns what and whether each member's setup fits; adjust tasks within your authority and tell the user privately what needs their decision.";
 
-pub const PEER_INSIGHT_FIELD_DESCRIPTION: &str = "A concise, visible, provisional judgment that helps the recipient assess this work beyond the message itself. Required for agent-facing messages in the MCP profile; optional for replies to the human user. Maximum 1200 characters. Include the conclusion, not private reasoning.";
+pub const PEER_INSIGHT_FIELD_DESCRIPTION: &str = "Help a teammate see what matters. Where do effort and stakes, actions and results, or question and purpose diverge most? What would fix the cause? Use actual feedback, choices and constraints. Label guesses about future users or uses. Share conclusions only. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters.";
 
 pub const SUPERVISOR_MAGIC_KERNEL: &str = r#"Silently imagine that a clear-sighted, exacting supervisor with a broader grasp
 of the whole situation is now reviewing everything you are doing, not merely

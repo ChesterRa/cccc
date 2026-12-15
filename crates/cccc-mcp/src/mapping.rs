@@ -63,7 +63,10 @@ pub fn daemon_call(
             bound_context_page(&mut args);
             "context_get"
         }
-        "cccc_context_sync" => "context_sync",
+        "cccc_context_sync" => {
+            args.remove("include_still_open");
+            "context_sync"
+        }
         "cccc_actor_avatar" => "actor_avatar_update",
         "cccc_capability_search" => "capability_search",
         "cccc_capability_state" => "capability_state",
@@ -306,6 +309,11 @@ fn task_action(
         return Ok(("task_list".into(), request));
     }
     let mut operations = Vec::new();
+    if matches!(action_name, "update" | "move")
+        && args.get("status").and_then(Value::as_str).map(str::trim) == Some("done")
+    {
+        request.insert("include_still_open".into(), Value::Bool(true));
+    }
     match action_name {
         "create" => {
             if let Some(value) = args.remove("type") {
@@ -1121,6 +1129,25 @@ mod tests {
             daemon_call("cccc_task", args).expect_err("archive must be rejected"),
             "unsupported task action: archive"
         );
+    }
+
+    #[test]
+    fn only_the_task_tool_opts_in_to_remaining_work_on_completion() {
+        for (action, status) in [("move", "done"), ("update", "done"), ("move", "active")] {
+            let args = json!({"action":action,"task_id":"T021","status":status});
+            let (_, request) = daemon_call("cccc_task", args.as_object().expect("args").clone())
+                .expect("task mapping");
+            assert_eq!(
+                request.get("include_still_open").is_some(),
+                status == "done"
+            );
+            assert!(request["ops"][0].get("include_still_open").is_none());
+        }
+        let args = json!({"include_still_open":true,"ops":[{"op":"task.move","task_id":"T021","status":"done"}]});
+        let (_, request) =
+            daemon_call("cccc_context_sync", args.as_object().expect("sync").clone())
+                .expect("raw sync");
+        assert!(!request.contains_key("include_still_open"));
     }
 
     #[test]

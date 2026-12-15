@@ -8584,7 +8584,14 @@ Notes:
 
 Args:
 ```ts
-{ group_id: string; by?: string; ops: Array<Record<string, unknown>>; dry_run?: boolean; if_version?: string }
+{
+  group_id: string
+  by?: string
+  ops: Array<Record<string, unknown>>
+  dry_run?: boolean
+  if_version?: string
+  include_still_open?: boolean // internal hint used by MCP cccc_task on completion
+}
 ```
 
 Operation item shape (normative minimum):
@@ -8606,8 +8613,27 @@ Result:
   changes: Array<Record<string, unknown>>
   version: string
   task_revisions?: Record<string, number>
+  still_open?: {
+    parent: { id: string; assignee: string | null; waiting_on: string } | null
+    my_active_sample: Array<{ id: string; waiting_on: string }>
+    note: string
+  }
 }
 ```
+
+MCP `cccc_task` requests `still_open` when an Actor uses `move` or `update` with
+`status="done"`. The daemon returns it only for an actual transition to done
+that remains committed, when the direct parent is planned or active, or the
+writer has other active assignments. The optional field is absent on a dry run,
+repeat completion, user or system write, or without the hint. A reopened task
+can finish again. The hint is for one completion, not bulk edits.
+
+The parent shows its current assignee (null if unassigned). The sample lists
+up to three other active tasks assigned to the writer, excluding that parent.
+Both come from the same final snapshot. A missing wait is shown as `none`.
+These are reminders, not a priority order or permission to proceed. In
+particular, dependencies, holds and handoffs still apply. Read the relevant
+task before acting. No extra event, message or wake-up is generated.
 
 Task reads carry `rev`. Existing-task ops may supply `if_task_rev`; a stale
 revision rejects the batch with `task_conflict` and details naming the task,

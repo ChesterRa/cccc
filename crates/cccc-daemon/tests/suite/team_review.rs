@@ -87,6 +87,105 @@ fn reminded(result: &Value) -> bool {
     result.get("review_reminder").is_some()
 }
 
+#[test]
+fn completion_shows_the_writers_other_work_without_suggesting_it_is_ready() {
+    let f = Fixture::new();
+    f.call("context_sync", json!({"by":"lead","ops":[
+        {"op":"task.create","title":"private title","status":"active","assignee":"lead","waiting_on":"user"},
+        {"op":"task.create","title":"analysis","assignee":"peer","parent_id":"T001"},
+        {"op":"task.create","title":"other work","status":"active","assignee":"peer","waiting_on":"external"},
+        {"op":"task.create","title":"not mine","status":"active","assignee":"lead"},
+        {"op":"task.create","title":"later","assignee":"peer"}
+    ]}));
+    let finish = json!({"by":"peer","include_still_open":true,"ops":[
+        {"op":"task.update","task_id":"T002","outcome":"analyzed"},
+        {"op":"task.move","task_id":"T002","status":"done"}
+    ]});
+    let mut dry = finish.clone();
+    dry["dry_run"] = json!(true);
+    assert!(f.call("context_sync", dry).get("still_open").is_none());
+    let result = f.call("context_sync", finish.clone());
+    let open = &result["still_open"];
+    assert_eq!(
+        open["parent"],
+        json!({"id":"T001","assignee":"lead","waiting_on":"user"})
+    );
+    assert_eq!(
+        open["my_active_sample"],
+        json!([{"id":"T003","waiting_on":"external"}])
+    );
+    assert!(open["note"].as_str().is_some_and(|s| s.contains("user")));
+    assert!(!open.to_string().contains("private title"));
+    assert!(result["task_revisions"]["T002"].is_number());
+    assert!(
+        f.call("context_sync", finish.clone())
+            .get("still_open")
+            .is_none()
+    );
+
+    // A reopened task can finish again, but a closed parent must disappear.
+    f.call(
+        "context_sync",
+        json!({"by":"lead","ops":[
+            {"op":"task.move","task_id":"T001","status":"archived"},
+            {"op":"task.move","task_id":"T002","status":"active"}
+        ]}),
+    );
+    let reopened = f.call("context_sync", finish);
+    assert_eq!(reopened["still_open"]["parent"], Value::Null);
+    assert_eq!(
+        reopened["still_open"]["my_active_sample"],
+        open["my_active_sample"]
+    );
+    let last = f.call(
+        "context_sync",
+        json!({"by":"peer","include_still_open":true,"ops":[
+            {"op":"task.move","task_id":"T003","status":"done"}
+        ]}),
+    );
+    assert!(last.get("still_open").is_none());
+}
+
+#[test]
+fn remaining_work_is_optional_bounded_and_uses_the_final_state() {
+    let f = Fixture::new();
+    f.call(
+        "context_sync",
+        json!({"by":"lead","ops":(1..=8).map(|n|json!({
+        "op":"task.create","title":format!("Item {n}"),"assignee":"lead","status":"active"
+    })).collect::<Vec<_>>()}),
+    );
+    let finish = |by: &str, id: &str, include: bool| {
+        f.call(
+            "context_sync",
+            json!({"by":by,"include_still_open":include,
+            "ops":[{"op":"task.move","task_id":id,"status":"done"}]}),
+        )
+    };
+    assert!(finish("user", "T001", true).get("still_open").is_none());
+    assert!(finish("lead", "T002", false).get("still_open").is_none());
+    let moved_back = f.call(
+        "context_sync",
+        json!({"by":"lead","include_still_open":true,"ops":[
+            {"op":"task.move","task_id":"T003","status":"done"},
+            {"op":"task.move","task_id":"T003","status":"active"}
+        ]}),
+    );
+    assert!(moved_back.get("still_open").is_none());
+    let result = finish("lead", "T003", true);
+    let sample = result["still_open"]["my_active_sample"]
+        .as_array()
+        .expect("sample");
+    assert_eq!(sample.len(), 3);
+    for item in sample {
+        assert_eq!(item["waiting_on"], "none");
+        assert!(matches!(
+            item["id"].as_str(),
+            Some("T004" | "T005" | "T006" | "T007" | "T008")
+        ));
+    }
+}
+
 fn member<'a>(activity: &'a Value, actor_id: &str) -> &'a Value {
     activity["members"]
         .as_array()
