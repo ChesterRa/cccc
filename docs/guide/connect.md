@@ -224,6 +224,10 @@ provide a relay, discover devices or change firewall/router settings.
    running the daemon, or retains its saved receiving address. On a shared LAN,
    you normally do not need to type an IP. **Change** offers other local addresses
    (including VPN interfaces) and a custom address for an existing forwarded route.
+   Physical network addresses are suggested before VPN and tunnel interfaces. A
+   proxy's TUN mode (Clash Verge, Surge, sing-box) addresses in 198.18.0.0/15 are
+   never suggested, as no other machine can reach them. If a receiving address
+   was saved while one was suggested, choose the LAN address under **Change**.
    Local suggestions are not a test of reachability from the other machine. On
    isolated VM/container/WSL networks, use an address and port the other machine
    can actually reach. The browser's Web URL is not used as a Direct address.
