@@ -1476,6 +1476,23 @@ pub(super) fn perform(actor: &ActorRef, mutation: Mutation) -> io::Result<serde_
     result
 }
 
+fn pty_snapshot_matches(
+    snapshot: &ActorSnapshot,
+    actor_created_at: &str,
+    expected: &cccc_runtime::SessionStatus,
+) -> bool {
+    expected.running
+        && snapshot.actor.group_id == expected.group_id
+        && snapshot.actor.actor_id == expected.actor_id
+        && snapshot.actor.actor_created_at == actor_created_at
+        && snapshot.actor.generation.as_deref() == Some(expected.started_at.as_str())
+        && snapshot.terminal.as_ref().is_some_and(|terminal| {
+            terminal.running
+                && terminal.pid == expected.pid
+                && terminal.started_at == expected.started_at
+        })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn submit(
     home: &HomeLayout,
@@ -1486,6 +1503,7 @@ pub(super) fn submit(
     cancelled: &std::sync::atomic::AtomicBool,
     started: &std::sync::atomic::AtomicBool,
     target: Option<&OwnedTarget>,
+    expected_pty: Option<&cccc_runtime::SessionStatus>,
 ) -> io::Result<serde_json::Value> {
     let controller = for_home(home)?;
     let (client, snapshot) = match target {
@@ -1505,6 +1523,15 @@ pub(super) fn submit(
         None => observe_member(clients_for_observation(home)?, &group.group_id, &actor.id)?
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "member has no owner"))?,
     };
+    if let Some(expected) = expected_pty
+        && !pty_snapshot_matches(&snapshot, &actor.created_at, expected)
+    {
+        return Ok(serde_json::json!({
+            "backend": "pty",
+            "outcome": "not_written",
+            "reason": cccc_runtime::PtyHandoffReason::SessionChanged.to_string(),
+        }));
+    }
     let source = OperationSource {
         actor: snapshot.actor.clone(),
         event_ids: events.iter().map(|event| event.id.clone()).collect(),
