@@ -178,6 +178,7 @@ pub fn add(group: &mut GroupDoc, mut actor: Actor) -> io::Result<Actor> {
                 | cccc_contracts::ActorRuntime::Claude
                 | cccc_contracts::ActorRuntime::Pi
                 | cccc_contracts::ActorRuntime::Opencode
+                | cccc_contracts::ActorRuntime::Antigravity
         )
     {
         return Err(io::Error::other(

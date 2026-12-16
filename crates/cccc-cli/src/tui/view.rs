@@ -604,6 +604,7 @@ pub(super) fn runtime_label(runtime: LocalSessionRuntime) -> &'static str {
         LocalSessionRuntime::Claude => "Claude Code",
         LocalSessionRuntime::Pi => "Pi",
         LocalSessionRuntime::Opencode => "OpenCode",
+        LocalSessionRuntime::Antigravity => "Antigravity CLI",
     }
 }
 

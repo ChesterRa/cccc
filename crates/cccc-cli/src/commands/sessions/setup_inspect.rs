@@ -102,6 +102,7 @@ async fn inspect_into(
         }
         LocalSessionRuntime::Pi => pi_configured(home, &executable, provider)?,
         LocalSessionRuntime::Opencode => opencode::configured(home, &executable, provider)?,
+        LocalSessionRuntime::Antigravity => bail!("Antigravity uses a manual workspace hook"),
     };
     result.configured = Some(matching && !result.disabled);
     Ok(())

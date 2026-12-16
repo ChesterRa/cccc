@@ -287,8 +287,10 @@ fn path(home: &HomeLayout, source_id: &str) -> io::Result<PathBuf> {
     let (runtime, key) = source_id
         .split_once(':')
         .ok_or_else(|| io::Error::other("Invalid native source identifier"))?;
-    if !matches!(runtime, "codex" | "claude" | "pi" | "opencode")
-        || key.is_empty()
+    if !matches!(
+        runtime,
+        "codex" | "claude" | "pi" | "opencode" | "antigravity"
+    ) || key.is_empty()
         || key.len() > 256
         || !key
             .bytes()
@@ -431,6 +433,10 @@ pub fn validate_binding(
                 | (
                     cccc_contracts::ActorRuntime::Opencode,
                     LocalSessionRuntime::Opencode
+                )
+                | (
+                    cccc_contracts::ActorRuntime::Antigravity,
+                    LocalSessionRuntime::Antigravity
                 )
         )
     {
@@ -640,6 +646,7 @@ pub fn scan(home: &HomeLayout) -> io::Result<(Vec<NativeSession>, Vec<String>)> 
     let claude_disabled = integration_disabled(home, LocalSessionRuntime::Claude)?;
     let pi_disabled = integration_disabled(home, LocalSessionRuntime::Pi)?;
     let opencode_disabled = integration_disabled(home, LocalSessionRuntime::Opencode)?;
+    let agy_disabled = integration_disabled(home, LocalSessionRuntime::Antigravity)?;
     sessions.retain(|session| {
         session.retired.is_none()
             && session.host_alive()
@@ -648,6 +655,7 @@ pub fn scan(home: &HomeLayout) -> io::Result<(Vec<NativeSession>, Vec<String>)> 
                 LocalSessionRuntime::Claude => claude_disabled,
                 LocalSessionRuntime::Pi => pi_disabled,
                 LocalSessionRuntime::Opencode => opencode_disabled,
+                LocalSessionRuntime::Antigravity => agy_disabled,
             }
     });
     let mut available = Vec::new();

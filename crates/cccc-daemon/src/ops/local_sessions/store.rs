@@ -185,6 +185,7 @@ pub(super) fn local_sources(home: &HomeLayout) -> Result<Vec<LocalSessionSource>
                 LocalSessionRuntime::Codex => session.codex_can_receive,
                 LocalSessionRuntime::Claude
                 | LocalSessionRuntime::Pi
+                | LocalSessionRuntime::Antigravity
                 | LocalSessionRuntime::Opencode => lease_active(&leases, home, &session.source_id),
             };
             session.source(connected)
