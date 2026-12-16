@@ -1994,7 +1994,7 @@ mod tests {
                     "/bin/sh".into(),
                     "-c".into(),
                     format!(
-                        "stty raw -echo; printf '\\033[?2004h'; exec cat > {}",
+                        "stty raw -echo; printf '\\033[?2004hAntigravity CLI 1.5.16\\r\\n──────────\\r\\n>\\r\\n──────────\\r\\n? for shortcuts\\r\\n'; exec cat > {}",
                         received.display()
                     ),
                 ],
@@ -2024,6 +2024,17 @@ mod tests {
             }
         }
         let _stop = StopPty(group.group_id.clone(), actor.id.clone());
+        let gate_deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while ::cccc_runtime::status(&group.group_id, &actor.id)
+            .expect("pty status")
+            .startup_input_pending
+        {
+            assert!(
+                std::time::Instant::now() < gate_deadline,
+                "bordered Antigravity input did not release the startup gate"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
 
         let launch_id = "agy-settle-launch";
         let state_file = cccc_core::antigravity_hook::state_file_path(
