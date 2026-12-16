@@ -196,9 +196,9 @@ impl Session {
                 clear_environment,
             )
         };
-        // Lock the startup-input gate decision BEFORE spawning the child PTY so
-        // an external shell completing onboarding between spawn and registration
-        // cannot bypass the gate for a child that started in the wizard.
+        // A primary PTY of every runtime that requires the startup-input gate
+        // starts held. Antigravity also needs `onboardingComplete` in its
+        // onboarding file before its ready screen can release input.
         let startup_input_pending = spec.runner == RunnerKind::Pty
             && launch.is_some_and(|launch| crate::startup_input::required(launch.runtime));
         if crate::executable::runs_cmd_in_prefixed_directory(&prepared_command, working_directory) {

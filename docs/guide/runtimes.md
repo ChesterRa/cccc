@@ -1132,26 +1132,23 @@ include only a conditional reminder to call `cccc_bootstrap` if this conversatio
 has not initialized. The reminder does not replay an earlier task or prove its
 receipt. Merely starting an idle agent does not submit a model prompt.
 
-Antigravity uses the normal automatic PTY delivery path once first-run
-onboarding is complete in the Actor's effective `HOME`. For an already-onboarded
-`HOME` (`~/.gemini/antigravity-cli/cache/onboarding.json` has
-`"onboardingComplete": true` before launch), opening its Web terminal or
-confirming each new process is not required and terminal display text is not a
-delivery gate.
+Antigravity can ask whether you trust a new folder even after you finish
+initial setup. Each time CCCC starts an Antigravity terminal member, it holds
+the first automatic message until setup is complete and it recognizes the
+empty chat input (`>` between two horizontal lines). The lower line can show
+context usage, such as `ctx 42%`. When the input is ready, delivery resumes
+automatically.
 
-On a fresh `HOME` (such as an isolated per-actor `--env HOME=...` where
-`onboarding.json` is absent or `onboardingComplete` is not `true` before
-launch), CCCC activates the Session's `runtime_startup_input` gate so automatic
-preambles and messages are held without being pasted into AGY's first-run wizard
-(color scheme, Terms of Service, or workspace trust). Complete the wizard
-interactively in the terminal (or run `agy` once in that `HOME`); pending
-messages deliver automatically once `onboardingComplete` is `true` and AGY's
-bordered chat input (`>`) is visible, or after an explicit user release in the
-Web UI. CCCC never auto-writes `onboarding.json`, so Terms of Service consent
-remains user-driven. Complete native login, workspace trust, or other first-use
-setup before sending tasks; paste mode can also be enabled during these dialogs
-and does not prove that the conversation is ready. CCCC does not add an
-application-level readiness handshake to the native TUI.
+If a message is waiting, open the member's terminal and handle any sign-in,
+setup or folder trust prompt yourself. CCCC checks `onboardingComplete` in
+`~/.gemini/antigravity-cli/cache/onboarding.json` under the member's effective
+`HOME` and never writes that file. If CCCC still does not recognize the
+input, you can release pending input for this session in the Web UI. Only
+do this after confirming that the terminal is ready to receive chat messages.
+
+If the terminal exits before CCCC releases the first automatic input,
+start the member again to resume delivery. This can happen even if the
+input box appeared while the member was idle.
 
 Previously accepted or uncertain deliveries are not automatically replayed.
 For a failed or uncertain delivery, check the terminal before using the existing
