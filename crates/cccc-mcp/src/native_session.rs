@@ -1369,6 +1369,17 @@ mod tests {
             &incoming,
         )
         .expect("incoming task");
+        let mut mail = Event::new("chat.message", &member_group.group_id);
+        mail.by = "user".into();
+        mail.data = json!({"to":["native-peer"],"text":"Read later","message_mode":"mail"})
+            .as_object()
+            .expect("mail data")
+            .clone();
+        cccc_core::ledger::append(
+            &groups.ledger_path(&member_group.group_id).expect("ledger"),
+            &mail,
+        )
+        .expect("unread Mail");
 
         let daemon_home = home.clone();
         let daemon_task = tokio::spawn(async move { cccc_daemon::run(daemon_home).await });
@@ -1455,6 +1466,10 @@ mod tests {
         assert_eq!(
             examples["next_calls"]["inbox_read"],
             format!("cccc_inbox_read{named})")
+        );
+        assert_eq!(
+            examples["mail_pending"]["action"],
+            examples["next_calls"]["inbox_read"]
         );
         // Each suggested call runs exactly as returned. This checks that the arguments are
         // accepted, not what an agent would write in them.

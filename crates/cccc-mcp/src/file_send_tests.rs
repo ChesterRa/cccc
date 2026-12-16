@@ -173,6 +173,36 @@ async fn reviewed_text_requires_a_canonical_member_as_author() {
 }
 
 #[tokio::test]
+async fn reviewed_text_with_refs_or_a_question_says_how_to_send_it() {
+    let fixture = Fixture::new().await;
+    // No file exists: a read before the shape check would fail with another error.
+    for extra in [
+        json!({"refs": [{"kind": "task_ref", "task_id": "T1"}]}),
+        json!({"mode": "request_reply", "question": {"v": 1, "prompt": "Ship it?"}}),
+    ] {
+        let request = reviewed_body("missing.md", "Approved text", "extra");
+        let mut arguments = request.as_object().expect("arguments").clone();
+        arguments.insert("group_id".into(), json!(fixture.group_id));
+        arguments.insert("by".into(), json!("worker"));
+        arguments.extend(extra.as_object().expect("extra").clone());
+        let refused = crate::reviewed_body::prepare(&fixture.home, &fixture.client, &mut arguments)
+            .await
+            .expect_err("reviewed text goes in a message of its own");
+        assert_eq!(refused.code, "invalid_args", "{extra}");
+        assert!(
+            refused.message.ends_with(
+                "Use to=user and mode=send; only insight and idempotency_key may accompany it, \
+                 so send a question as a separate message."
+            ),
+            "{}",
+            refused.message
+        );
+        assert!(!arguments.contains_key("text"));
+    }
+    assert_eq!(fixture.messages(&fixture.group_id), 0);
+}
+
+#[tokio::test]
 async fn reviewed_text_is_recorded_unchanged_and_replays_only_the_same_send() {
     let fixture = Fixture::new().await;
     let text = "Approved 日本語\r\nKeep trailing space \n";

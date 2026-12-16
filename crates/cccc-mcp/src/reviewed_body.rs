@@ -30,7 +30,7 @@ pub(crate) async fn prepare(
     }) || arguments.get("mode").and_then(Value::as_str) != Some("send")
         || !addresses_only_user(arguments.get("to"))
     {
-        return Err("invalid_args: reviewed_body takes the place of text on a new local Send to user in this Group".into());
+        return Err("invalid_args: reviewed_body takes the place of text on a new local Send to user in this Group. Use to=user and mode=send; only insight and idempotency_key may accompany it, so send a question as a separate message.".into());
     }
     if arguments
         .get("by")

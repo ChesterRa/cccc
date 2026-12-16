@@ -359,10 +359,10 @@ export function SettingsModal({
     previousSettings.current = { groupId, value: settings };
   }, [isOpen, groupId, settings]);
 
+  // Settings reopen where the last visit ended; only a missing Group forces the global scope.
   useEffect(() => {
-    if (!isOpen) return;
-    setScope(groupId ? "group" : "global");
-  }, [isOpen, groupId]);
+    if (!groupId) setScope("global");
+  }, [groupId]);
 
   useEffect(() => {
     if (isOpen) return;
@@ -695,8 +695,8 @@ export function SettingsModal({
           className="min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-subtle flex flex-col [scrollbar-gutter:stable] bg-[var(--color-bg-primary)]"
         >
           <div className="px-4 pt-5 pb-4 sm:px-8 sm:pt-7 lg:px-10 space-y-6">
-            {scope === "global" && !globalSettingsEnabled && !currentBrowserSignedIn ? (
-              <div>
+            {scope === "global" && canAccessGlobalSettings === false && !currentBrowserSignedIn ? (
+              <div data-settings-global-locked>
                 <SettingsNotice tone="warning">
                   <div className="font-medium">{t("navigation.globalLockedTitle")}</div>
                   <div className="mt-1">{t("navigation.globalLockedContent")}</div>

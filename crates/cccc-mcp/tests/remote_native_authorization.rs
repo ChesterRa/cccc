@@ -199,6 +199,27 @@ async fn remote_coordination_reads_and_preserves_parameter_authority() {
 }
 
 #[tokio::test]
+async fn remote_mail_hint_leaves_the_hub_choice_to_the_device() {
+    let f = Fixture::new().await;
+    let mut mail = Event::new("chat.message", &f.group.group_id);
+    mail.by = "lead".into();
+    mail.data = json!({"to":[f.peer.id],"text":"Read later","message_mode":"mail"})
+        .as_object()
+        .expect("mail data")
+        .clone();
+    let ledger = f.store.ledger_path(&f.group.group_id).expect("ledger");
+    cccc_core::ledger::append(&ledger, &mail).expect("unread Mail");
+    // A device session selects this Hub with hub_id. Naming only the Group would let a Pi or
+    // OpenCode session run the read on its own computer, so the hint stays as it was.
+    let bootstrap = call(&f.home, &f.binding, "cccc_bootstrap", json!({})).await;
+    assert_eq!(payload(&bootstrap)["mail_pending"]["count"], 1);
+    assert_eq!(
+        payload(&bootstrap)["mail_pending"]["action"],
+        "cccc_inbox_read()"
+    );
+}
+
+#[tokio::test]
 async fn remote_backlog_is_refused_without_touching_the_workspace() {
     let f = Fixture::new().await;
     let root = &f.root;

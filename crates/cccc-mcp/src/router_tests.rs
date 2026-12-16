@@ -1452,6 +1452,7 @@ fn only_direct_user_sends_and_replies_include_continuation() {
             "lead",
             name,
             &Default::default(),
+            None,
         );
         let text: Value =
             serde_json::from_str(result["content"][0]["text"].as_str().expect("text"))
@@ -1495,7 +1496,7 @@ fn only_direct_user_sends_and_replies_include_continuation() {
         let mut failed = super::tool_result(message.clone());
         failed["isError"] = json!(true);
         let result =
-            with_post_message_context(&home, failed, "g", "lead", name, &Default::default());
+            with_post_message_context(&home, failed, "g", "lead", name, &Default::default(), None);
         assert_eq!(result["structuredContent"], message);
     }
     for name in ["cccc_file_send", "cccc_tracked_send"] {
@@ -1523,6 +1524,7 @@ fn incomplete_receipts_and_errors_do_not_prompt_continuation() {
             "",
             "cccc_message_send",
             &Default::default(),
+            None,
         );
         assert_eq!(result["structuredContent"], payload);
         let text: serde_json::Value =
@@ -1561,6 +1563,7 @@ fn pending_mail_context_preserves_message_outcome() {
         "peer1",
         "cccc_message_send",
         &fields,
+        None,
     );
     assert_eq!(success["structuredContent"]["event"]["id"], "event-1");
     assert!(
@@ -1593,9 +1596,43 @@ fn pending_mail_context_preserves_message_outcome() {
         "peer1",
         "cccc_message_send",
         &Default::default(),
+        None,
     );
     assert!(incomplete["structuredContent"]["post_message_nudge"].is_null());
     assert_eq!(incomplete["structuredContent"]["mail_pending"]["count"], 1);
+    assert_eq!(
+        incomplete["structuredContent"]["mail_pending"]["action"],
+        "cccc_inbox_read()"
+    );
+
+    // A native session on this host must name its Group to read Mail, so its hint does. A
+    // session on another computer reaches this Hub with hub_id, so its hint stays as it was.
+    let remote = format!(
+        "{}device-source",
+        cccc_contracts::session_node::REMOTE_SOURCE_PREFIX
+    );
+    for (source, action) in [
+        (
+            "claude:fixture",
+            format!("cccc_inbox_read(group_id=\"{}\")", group.group_id),
+        ),
+        (remote.as_str(), "cccc_inbox_read()".to_owned()),
+    ] {
+        let native = with_post_message_context(
+            &home,
+            super::tool_result(json!({"event":{"id":"event-2","kind":"chat.message"}})),
+            &group.group_id,
+            "peer1",
+            "cccc_message_send",
+            &Default::default(),
+            Some(source),
+        );
+        assert_eq!(native["structuredContent"]["mail_pending"]["count"], 1);
+        assert_eq!(
+            native["structuredContent"]["mail_pending"]["action"], action,
+            "{source}"
+        );
+    }
 }
 
 #[test]

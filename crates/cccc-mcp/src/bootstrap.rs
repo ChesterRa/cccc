@@ -105,9 +105,11 @@ pub(crate) async fn build(
     }
     if let Ok(store) = cccc_core::GroupStore::new(home.clone())
         && let Ok(group) = store.load(&group_id)
-        && let Ok(Some(pending)) =
+        && let Ok(Some(mut pending)) =
             cccc_core::inbox::tool_mail_pending_summary(home, &group, &actor_id)
     {
+        let source = native_binding.and_then(|binding| binding["source_id"].as_str());
+        name_group_in_mail_read(&mut pending, &group_id, source);
         payload["mail_pending"] = pending;
     }
     // Bootstrap must survive a failed read; the agent only misses the capability lists.
@@ -289,16 +291,10 @@ fn assemble_payload(
 /// A native session has no Group of its own to fall back on, so the calls
 /// bootstrap suggests to it name the Group.
 fn name_group_in_examples(payload: &mut Value, group_id: &str) {
-    let name_group = |example: &mut Value| {
-        if let Some((tool, arguments)) = example.as_str().and_then(|call| call.split_once('(')) {
-            let separator = if arguments.starts_with(')') { "" } else { ", " };
-            *example = json!(format!(
-                "{tool}(group_id=\"{group_id}\"{separator}{arguments}"
-            ));
-        }
-    };
     if let Some(calls) = payload["next_calls"].as_object_mut() {
-        calls.values_mut().for_each(name_group);
+        calls
+            .values_mut()
+            .for_each(|example| name_group_in_call(example, group_id));
     }
     for key in [
         "update_command",
@@ -306,8 +302,31 @@ fn name_group_in_examples(payload: &mut Value, group_id: &str) {
         "mind_context_update_command",
     ] {
         if let Some(example) = payload["context_hygiene"].get_mut(key) {
-            name_group(example);
+            name_group_in_call(example, group_id);
         }
+    }
+}
+
+/// A native session on this host names its Group in every call, so its suggested Mail read
+/// does too. A session on another computer selects this Hub with hub_id, so its hint stays.
+pub(crate) fn name_group_in_mail_read(
+    pending: &mut Value,
+    group_id: &str,
+    native_source: Option<&str>,
+) {
+    if native_source.is_some_and(|source| !cccc_core::session_nodes::is_remote_source(source))
+        && let Some(action) = pending.get_mut("action")
+    {
+        name_group_in_call(action, group_id);
+    }
+}
+
+fn name_group_in_call(example: &mut Value, group_id: &str) {
+    if let Some((tool, arguments)) = example.as_str().and_then(|call| call.split_once('(')) {
+        let separator = if arguments.starts_with(')') { "" } else { ", " };
+        *example = json!(format!(
+            "{tool}(group_id=\"{group_id}\"{separator}{arguments}"
+        ));
     }
 }
 

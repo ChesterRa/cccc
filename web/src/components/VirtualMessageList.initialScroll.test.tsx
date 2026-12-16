@@ -184,6 +184,70 @@ it("leaves the place to a reader who acts before that frame", async () => {
   expect(anchorMarked()).toBe(false);
 });
 
+async function openingMessage() {
+  await act(async () =>
+    root.render(
+      <VirtualMessageList
+        {...props()}
+        contextWindow
+        initialScrollTargetId="m2"
+        initialScrollAnchorId={undefined}
+        highlightEventId="m2"
+      />,
+    ),
+  );
+  const log = host.querySelector<HTMLElement>('[role="log"]')!;
+  const row = host.querySelector<HTMLElement>('[data-message-id="m2"]')!;
+  log.getBoundingClientRect = () => ({ top: 0, bottom: 400 }) as DOMRect;
+  row.getBoundingClientRect = () =>
+    ({ top: 508 - log.scrollTop, bottom: 558 - log.scrollTop }) as DOMRect;
+  return { log, row };
+}
+
+it.each([
+  { hidden: true, onRow: false },
+  { hidden: true, onRow: true },
+  { hidden: false, onRow: true },
+])(
+  "still lands after a wake-up press before the first frame (hidden=$hidden, onRow=$onRow)",
+  async ({ hidden, onRow }) => {
+    const visibility = vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+    restores.push(() => visibility.mockRestore());
+    const { log, row } = await openingMessage();
+    const press = new PointerEvent("pointerdown", { bubbles: true, button: 0 });
+    await act(async () => {
+      (onRow ? row : log).dispatchEvent(press);
+      visibility.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+      flushFrames();
+    });
+    expect(log.scrollTop).toBe(500);
+  },
+);
+
+it.each(["wheel", "touchmove", "key", "drag", "selection", "button", "link"])(
+  "leaves the opening message alone after a deliberate %s",
+  async (action) => {
+    const { log, row } = await openingMessage();
+    const target =
+      action === "button" || action === "link"
+        ? row.appendChild(document.createElement(action === "button" ? "button" : "a"))
+        : log;
+    await act(async () => {
+      target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      if (action === "wheel" || action === "touchmove") log.dispatchEvent(new Event(action));
+      if (action === "key") log.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }));
+      if (action === "drag") log.scrollTop = 70;
+      if (action === "selection") {
+        row.textContent = "selected text";
+        document.getSelection()!.selectAllChildren(row);
+      }
+      flushFrames();
+    });
+    expect(log.scrollTop).toBe(action === "drag" ? 70 : 0);
+  },
+);
+
 it.each([false, true])(
   "follows a dock height change only after the reader returns to latest (returned=%s)",
   async (returned) => {
