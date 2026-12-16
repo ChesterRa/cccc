@@ -1712,7 +1712,7 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                 // spent: it would meet the same failure, once per message.
                 match receiver.try_recv() {
                     Ok(job) => deferred.push(job),
-                    Err(_) => wakes = Default::default(),
+                    Err(_) => wakes.finish_batch(),
                 }
             } else if let Some(reason) = rejected {
                 let head = batch.first().map(|job| job.event.id.clone());
@@ -1748,7 +1748,7 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                 deferred_failures = deferred_failures.saturating_add(1);
             } else {
                 deferred_failures = 0;
-                wakes = Default::default();
+                wakes.finish_batch();
             }
             attempted.retain(|id| deferred.iter().any(|job: &DeliveryJob| &job.event.id == id));
         }

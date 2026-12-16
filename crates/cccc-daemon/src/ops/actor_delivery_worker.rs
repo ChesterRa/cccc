@@ -261,7 +261,10 @@ pub(super) fn process_batch_tracked(
         ensure_running(&job.home, &current_group, &current_actor, wakes)
     };
     let status = match observed {
-        Ok(Some(status)) => status,
+        Ok(Some(status)) => {
+            wakes.record_session_up();
+            status
+        }
         Ok(None) => return BatchOutcome::Retry,
         Err(reason) => return BatchOutcome::Terminal(reason),
     };
@@ -912,7 +915,9 @@ fn process_deepseek_batch(
         Ok(running) => running,
         Err(_) => return BatchOutcome::Retry,
     };
-    if !running {
+    if running {
+        wakes.record_session_up();
+    } else {
         if crate::ops::deepseek_runtime::manual_restart_required(home, group, actor) {
             return BatchOutcome::Retry;
         }
@@ -926,9 +931,16 @@ fn process_deepseek_batch(
                 if matches!(
                     push_owner_running(&group.group_id, &actor.id, true),
                     Ok(true)
-                ) => {}
-            Ok(_) => return BatchOutcome::Retry,
+                ) =>
+            {
+                wakes.record_session_up();
+            }
+            Ok(_) => {
+                wakes.record_launch_failure();
+                return BatchOutcome::Retry;
+            }
             Err(error) => {
+                wakes.record_launch_failure();
                 return match terminal_reason(&error) {
                     Some(reason) => BatchOutcome::Terminal(reason),
                     None => BatchOutcome::Retry,
@@ -976,24 +988,39 @@ fn process_managed_batch(
         Ok(running) => running,
         Err(_) => return BatchOutcome::Retry,
     };
-    if !running {
+    if running {
+        wakes.record_session_up();
+    } else {
         // While the user answers a confirmation nothing is started, so nothing
         // is spent: the wait can outlast every start this batch has.
-        if !actor_runtime::confirmation_required(&group.group_id, &actor.id) {
+        let spent_wake = if !actor_runtime::confirmation_required(&group.group_id, &actor.id) {
             match wakes.spend(&group.group_id, &actor.id) {
-                Ok(true) => {}
+                Ok(true) => true,
                 Ok(false) => return BatchOutcome::Retry,
                 Err(reason) => return BatchOutcome::Terminal(reason),
             }
-        }
+        } else {
+            false
+        };
         match actor_runtime::apply(home, group, &actor.id, "actor.start") {
             Ok(None)
                 if matches!(
                     push_owner_running(&group.group_id, &actor.id, false),
                     Ok(true)
-                ) => {}
-            Ok(_) => return BatchOutcome::Retry,
+                ) =>
+            {
+                wakes.record_session_up();
+            }
+            Ok(_) => {
+                if spent_wake && !actor_runtime::confirmation_required(&group.group_id, &actor.id) {
+                    wakes.record_launch_failure();
+                }
+                return BatchOutcome::Retry;
+            }
             Err(error) => {
+                if spent_wake {
+                    wakes.record_launch_failure();
+                }
                 if let Some(reason) = terminal_reason(&error) {
                     return BatchOutcome::Terminal(reason);
                 }
@@ -1146,6 +1173,10 @@ fn finish_jobs(jobs: &[DeliveryJob], evidence: Option<DeliveryEvidence>) {
 #[derive(Default)]
 pub struct WakeBudget {
     spent: u32,
+    /// Automatic launches that never produced a running session. Unlike
+    /// restarts that came up and exited, these stay counted across batches
+    /// until a session comes up or the worker is replaced.
+    launch_failures: u32,
     next: Option<std::time::Instant>,
 }
 
@@ -1154,6 +1185,25 @@ impl WakeBudget {
     #[cfg(test)]
     pub(super) fn elapse(&mut self) {
         self.next = None;
+    }
+
+    /// Record that an automatic launch failed without bringing up a session.
+    fn record_launch_failure(&mut self) {
+        self.launch_failures = self.launch_failures.saturating_add(1).min(WAKES_PER_BATCH);
+    }
+
+    /// Record that a session is running, clearing prior failed-launch debt.
+    fn record_session_up(&mut self) {
+        self.launch_failures = 0;
+    }
+
+    /// Reset per-batch restarts once a batch settles, keeping any launch
+    /// failures that never brought up a session toward the same cap.
+    pub(super) fn finish_batch(&mut self) {
+        self.spent = self.launch_failures;
+        if self.launch_failures == 0 {
+            self.next = None;
+        }
     }
 
     /// Whether to start now. `Err` says why there will be no other start.
@@ -1205,15 +1255,20 @@ fn ensure_running(
     }
     let status = match actor_runtime::apply(home, group, &actor.id, "actor.start") {
         Ok(Some(status)) if status.running => status,
-        Ok(_) => return Ok(None),
+        Ok(_) => {
+            wakes.record_launch_failure();
+            return Ok(None);
+        }
         Err(error) => {
             if let Ok(status) = cccc_runtime::status(&group.group_id, &actor.id)
                 && status.running
             {
                 status
             } else if let Some(reason) = terminal_reason(&error) {
+                wakes.record_launch_failure();
                 return Err(reason);
             } else {
+                wakes.record_launch_failure();
                 tracing::warn!(
                     group_id = %group.group_id,
                     actor_id = %actor.id,
@@ -1224,6 +1279,7 @@ fn ensure_running(
             }
         }
     };
+    wakes.record_session_up();
     Ok(Some(status))
 }
 
@@ -1307,6 +1363,175 @@ mod tests {
 
     use super::*;
     use cccc_contracts::{Actor, ActorRuntime, ActorSubmit, Event};
+
+    #[test]
+    fn failed_launches_that_never_came_up_share_the_cap_across_batches() {
+        let mut wakes = WakeBudget::default();
+        for _ in 0..WAKES_PER_BATCH {
+            wakes.elapse();
+            assert_eq!(wakes.spend("group", "peer1"), Ok(true));
+            wakes.record_launch_failure();
+            wakes.finish_batch();
+        }
+        wakes.elapse();
+        assert!(wakes.spend("group", "peer1").is_err_and(|reason| {
+            reason.text.contains("then retry")
+                && reason.code.as_deref() == Some("agent_not_running")
+        }));
+
+        // Once a session comes up, settling a batch clears the failed-launch debt.
+        wakes.record_session_up();
+        wakes.finish_batch();
+        assert_eq!(wakes.spend("group", "peer1"), Ok(true));
+    }
+
+    #[test]
+    fn repeated_failed_launches_hit_the_cap_across_delivery_batches() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("init home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let group = store.create("failed launch cap", "").expect("group");
+        let mut group = cccc_core::group_scope::attach(
+            &store,
+            &group.group_id,
+            cccc_core::scope::detect(temp.path()).expect("scope"),
+        )
+        .expect("attach scope");
+        let mut actor = Actor::new("peer1");
+        actor.runtime = ActorRuntime::Custom;
+        actor.command = vec!["/nonexistent/cccc-test-command".into()];
+        group.state = GroupState::Active;
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save group");
+
+        let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
+        let make_job = |event: Event| {
+            crate::ops::runtime_delivery::claim(&home, &group, &actor, &event.id, "pty", false)
+                .expect("claim");
+            DeliveryJob {
+                home: home.clone(),
+                group: group.clone(),
+                actor: actor.clone(),
+                event,
+                claimed: true,
+                transport: "pty",
+            }
+        };
+        let append = |kind: &str, by: &str, data: serde_json::Value| {
+            let mut event = Event::new(kind, &group.group_id);
+            event.by = by.into();
+            event.data = data.as_object().cloned().expect("data");
+            cccc_core::ledger::append(&ledger_path, &event).expect("append");
+            event
+        };
+
+        // Batch 1: half the budget fails to launch, then the notice becomes stale
+        // and settles without any session ever coming up.
+        let mail = append(
+            "chat.message",
+            "user",
+            serde_json::json!({"to":["peer1"],"text":"review","message_mode":"mail"}),
+        );
+        let notice = append(
+            "system.notify",
+            "system",
+            serde_json::json!({
+                "kind":"mail_notice","target_actor_id":"peer1",
+                "context":{"actor_id":"peer1","source_event_ids":[mail.id]}
+            }),
+        );
+        let mut batch1 = vec![make_job(notice)];
+        let mut wakes = WakeBudget::default();
+        let half = WAKES_PER_BATCH / 2;
+        for _ in 0..half {
+            wakes.elapse();
+            assert_eq!(
+                process_batch_tracked(
+                    &mut batch1,
+                    &mut String::new(),
+                    &AtomicBool::new(false),
+                    &mut HashSet::new(),
+                    &mut wakes,
+                ),
+                BatchOutcome::Retry
+            );
+        }
+        assert_eq!(wakes.spent, half);
+        cccc_core::inbox::consume_unread(&home, &group, "peer1", "peer1", 50).expect("read");
+        assert_eq!(
+            process_batch_tracked(
+                &mut batch1,
+                &mut String::new(),
+                &AtomicBool::new(false),
+                &mut HashSet::new(),
+                &mut wakes,
+            ),
+            BatchOutcome::Delivered
+        );
+        wakes.finish_batch();
+        assert_eq!(wakes.spent, half);
+
+        // Batch 2: only the remaining launch budget is left before hitting the cap.
+        let second = append(
+            "chat.message",
+            "user",
+            serde_json::json!({"to":["peer1"],"text":"second","message_mode":"send"}),
+        );
+        let mut batch2 = vec![make_job(second)];
+        for _ in half..WAKES_PER_BATCH {
+            wakes.elapse();
+            assert_eq!(
+                process_batch_tracked(
+                    &mut batch2,
+                    &mut String::new(),
+                    &AtomicBool::new(false),
+                    &mut HashSet::new(),
+                    &mut wakes,
+                ),
+                BatchOutcome::Retry
+            );
+        }
+        wakes.elapse();
+        match process_batch_tracked(
+            &mut batch2,
+            &mut String::new(),
+            &AtomicBool::new(false),
+            &mut HashSet::new(),
+            &mut wakes,
+        ) {
+            BatchOutcome::Terminal(reason) => {
+                assert_eq!(reason.code.as_deref(), Some("agent_not_running"));
+                assert!(reason.text.contains("then retry"), "{}", reason.text);
+            }
+            other => panic!("expected Terminal at cap, got {other:?}"),
+        }
+        wakes.finish_batch();
+        assert_eq!(wakes.spent, WAKES_PER_BATCH);
+
+        // Batch 3: after the queue goes idle, a new batch still sees the exhausted cap.
+        let third = append(
+            "chat.message",
+            "user",
+            serde_json::json!({"to":["peer1"],"text":"third","message_mode":"send"}),
+        );
+        let mut batch3 = vec![make_job(third)];
+        wakes.elapse();
+        match process_batch_tracked(
+            &mut batch3,
+            &mut String::new(),
+            &AtomicBool::new(false),
+            &mut HashSet::new(),
+            &mut wakes,
+        ) {
+            BatchOutcome::Terminal(reason) => {
+                assert_eq!(reason.code.as_deref(), Some("agent_not_running"));
+                assert!(reason.text.contains("then retry"), "{}", reason.text);
+            }
+            other => panic!("expected Terminal on subsequent batch, got {other:?}"),
+        }
+        assert_eq!(wakes.spent, WAKES_PER_BATCH);
+    }
 
     #[test]
     fn the_preamble_comes_due_with_a_new_session_hour_or_text() {
