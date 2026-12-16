@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.75]
+
+### Fixed
+
+- A member looking up a request by ID no longer sees a reply requirement
+  after answering it. A cancelled request also loses that marker when
+  delivered. Other recipients who still owe a reply keep their reminder.
+- Recovery checks the saved task against open tasks. Updating background
+  notes, a memo or a commitment no longer makes an old work plan look
+  current. Writing work details leaves the background timestamp alone.
+- Web chat task labels reflect cleared handoffs, remaining dependencies
+  and waits for another member when current task data is available.
+
+### Changed
+
+- Completing a task through MCP can show its open parent and a sample
+  of the member's other active tasks. The receipt grants no new authority.
+- Shared guidance asks members to reconsider the user's goal as facts
+  change. After a regular message or reply to the user alone in the same
+  group, the MCP receipt reminds the sender to check for outstanding work.
+
 ## [0.4.74]
 
 ### Fixed
