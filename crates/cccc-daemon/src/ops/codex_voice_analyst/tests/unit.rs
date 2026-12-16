@@ -29,7 +29,6 @@ fn resume_failure_keeps_unresolved_cleanup_owner_and_removes_private_startup_det
         temp.path(),
         &command,
         &BTreeMap::new(),
-        "",
     )
     .expect("lookup")
     .expect("attempt");

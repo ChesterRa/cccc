@@ -178,7 +178,15 @@ fn reasons(saved: &Value, receipt: &Value) -> Vec<&'static str> {
         return surface;
     }
     let mut reasons = Vec::new();
+    let codex = receipt["transport"] == super::CODEX_MANAGED_TRANSPORT;
     for (field, reason) in COMPARED {
+        let field = match field {
+            "model" if codex => continue,
+            "command_fingerprint" if codex && saved["resume_command_fingerprint"].is_string() => {
+                "resume_command_fingerprint"
+            }
+            _ => field,
+        };
         if compared(saved, field) == compared(receipt, field) {
             continue;
         }

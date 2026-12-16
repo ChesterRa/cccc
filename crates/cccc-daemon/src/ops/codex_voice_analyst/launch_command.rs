@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 pub(super) struct PreparedLaunch {
     pub(super) app_server: Vec<String>,
     pub(super) remote_tui_prefix: Vec<String>,
-    pub(super) model: String,
 }
 
 pub(super) fn prepare(
@@ -30,7 +29,6 @@ pub(super) fn prepare_codex(
     };
     let executable = resolve_runtime_executable(&configured[0], environment, executable)?;
     let (arguments, has_web_search) = codex_global_arguments(&configured[1..])?;
-    let model = model_from_arguments(&arguments);
     // Operators manage updates. Keep the startup menu from consuming delivered
     // messages as upgrade choices; explicit arguments can override this default.
     let mut remote_tui_prefix = vec![
@@ -62,7 +60,6 @@ pub(super) fn prepare_codex(
     Ok(PreparedLaunch {
         app_server,
         remote_tui_prefix,
-        model,
     })
 }
 

@@ -335,7 +335,6 @@ impl AnalystSession {
                 &binding.root,
                 &session_command,
                 &identity_environment,
-                &prepared.model,
             )
         })?;
         let mut command = prepared.app_server;

@@ -42,7 +42,6 @@ pub fn prepare_codex_app_thread(
     cwd: &Path,
     command: &[String],
     environment: &std::collections::BTreeMap<String, String>,
-    model: &str,
 ) -> std::io::Result<Option<resume_failure::ResumeAttempt>> {
     if !resume_enabled() {
         return Ok(None);
@@ -55,8 +54,7 @@ pub fn prepare_codex_app_thread(
         || string(&document, "transport") != CODEX_MANAGED_TRANSPORT
         || string(&document, "runtime") != "codex"
         || string(&document, "workspace_path") != workspace_path(cwd)
-        || string(&document, "command_fingerprint") != app_thread_command_fingerprint(command)
-        || string(&document, "model") != model.trim()
+        || !codex_command_matches(&document, command)
         || string(&document, "identity_fingerprint")
             != codex_identity_fingerprint(command, environment)
         || !string(&document, "provider_session_id").is_empty()
@@ -97,6 +95,7 @@ pub fn record_codex_app_thread(
         ));
     }
     let now = utc_now();
+    let (resume_command, model) = codex_resume_command(command);
     let document = Map::from_iter([
         ("v".into(), json!(MANAGED_RECORD_VERSION)),
         ("kind".into(), json!("runtime_session")),
@@ -109,7 +108,11 @@ pub fn record_codex_app_thread(
             "command_fingerprint".into(),
             json!(app_thread_command_fingerprint(command)),
         ),
-        ("model".into(), json!(model_from_command(command))),
+        (
+            "resume_command_fingerprint".into(),
+            json!(app_thread_command_fingerprint(&resume_command)),
+        ),
+        ("model".into(), json!(model)),
         (
             "identity_fingerprint".into(),
             json!(codex_identity_fingerprint(command, environment)),
@@ -385,9 +388,55 @@ fn command_fingerprint(command: &[String]) -> String {
 }
 
 fn app_thread_command_fingerprint(command: &[String]) -> String {
-    let stable = stable_app_thread_command(command);
-    let raw = serde_json::to_vec(&json!({"argv":stable})).unwrap_or_default();
-    format!("{:x}", Sha256::digest(raw))
+    command_fingerprint(&stable_app_thread_command(command))
+}
+
+fn codex_command_matches(document: &Map<String, Value>, command: &[String]) -> bool {
+    // Older v2 receipts only prove an exact command match. A successful launch
+    // writes both fingerprints, keeping the full one for older daemons.
+    match document.get("resume_command_fingerprint") {
+        Some(saved) => *saved == app_thread_command_fingerprint(&codex_resume_command(command).0),
+        None => string(document, "command_fingerprint") == app_thread_command_fingerprint(command),
+    }
+}
+
+/// Keep the executable and all other launch settings, including the provider
+/// and profile. Codex can change model and reasoning effort on the same thread.
+fn codex_resume_command(command: &[String]) -> (Vec<String>, String) {
+    let mut resume = Vec::with_capacity(command.len());
+    let mut model = None;
+    let mut configured_model = "";
+    let mut args = command.iter();
+    resume.extend(args.next().cloned());
+    while let Some(arg) = args.next() {
+        let value = match arg.as_str() {
+            "-m" | "--model" | "-c" | "--config" | "-p" | "--profile" | "--enable"
+            | "--disable" | "--local-provider" | "--listen" => args.next(),
+            _ => None,
+        };
+        let option = value
+            .map(|value| (arg.as_str(), value.as_str()))
+            .or_else(|| arg.split_once('='));
+        let config = match option {
+            Some(("-m" | "--model", name)) => {
+                model = Some(name);
+                continue;
+            }
+            Some(("-c" | "--config", config)) => config.split_once('='),
+            _ => None,
+        };
+        if let Some((key, setting)) = config
+            && matches!(key.trim(), "model" | "model_reasoning_effort")
+        {
+            if key.trim() == "model" {
+                configured_model = setting.trim().trim_matches(['"', '\'']);
+            }
+            continue;
+        }
+        resume.push(arg.clone());
+        resume.extend(value.cloned());
+    }
+    (resume, model.unwrap_or(configured_model).to_owned())
 }
 
 fn codex_identity_fingerprint(
@@ -712,7 +761,7 @@ mod tests {
         .expect("record");
 
         let prepared =
-            prepare_codex_app_thread(&home, &group_id, "peer1", &cwd, &command, &environment, "")
+            prepare_codex_app_thread(&home, &group_id, "peer1", &cwd, &command, &environment)
                 .expect("prepare app thread");
 
         assert_eq!(
@@ -736,7 +785,6 @@ mod tests {
                 &cwd,
                 &command,
                 &changed_environment,
-                "",
             )
             .expect("changed identity")
             .is_none()
@@ -747,10 +795,110 @@ mod tests {
         legacy.remove("transport");
         write(&home, &group_id, "peer1", &legacy).expect("legacy receipt");
         assert!(
-            prepare_codex_app_thread(&home, &group_id, "peer1", &cwd, &command, &environment, "",)
+            prepare_codex_app_thread(&home, &group_id, "peer1", &cwd, &command, &environment)
                 .expect("legacy receipt")
                 .is_none()
         );
+    }
+
+    fn codex_command(options: &[&str]) -> Vec<String> {
+        let mut command = app_thread_command();
+        command.splice(1..1, options.iter().map(|item| (*item).to_owned()));
+        command
+    }
+
+    #[test]
+    fn codex_resumes_across_model_and_effort_changes_only() {
+        let (_temp, home, group, cwd) = fixture();
+        let env = Default::default();
+        let record = |options: &[&str], id: &str, resumed| {
+            record_codex_app_thread(
+                &home,
+                &group,
+                "peer",
+                &cwd,
+                &codex_command(options),
+                &env,
+                CodexAppThread { id, resumed },
+            )
+            .expect("record");
+        };
+        let prepare = |options: &[&str]| {
+            prepare_codex_app_thread(&home, &group, "peer", &cwd, &codex_command(options), &env)
+                .expect("prepare")
+                .map(|attempt| attempt.session_id)
+        };
+        record(
+            &["-m", "old", "-c", "model_reasoning_effort=high"],
+            "saved",
+            false,
+        );
+        for options in [
+            &["-m", "new", "-c", "model_reasoning_effort=high"][..],
+            &["-m", "old", "-c", "model_reasoning_effort=low"],
+            &["--model", "new"],
+            &["--model=new", "--config=model_reasoning_effort=low"],
+            &["-c", "model=\"new\""],
+            &["--config", "model = 'new'"],
+            &[],
+        ] {
+            assert_eq!(prepare(options).as_deref(), Some("saved"), "{options:?}");
+        }
+        record(&["-c", "model=\"new\""], "saved", true);
+        let receipt = read(&home, &group, "peer").expect("receipt");
+        assert_eq!(receipt["model"], "new");
+        assert!(!receipt.contains_key("replaced"));
+
+        for options in [
+            &["-c", "model_provider=other"][..],
+            &["--config=model_reasoning_summary=auto"],
+            &["--profile", "other"],
+            &["--search"],
+        ] {
+            assert_eq!(prepare(options), None, "{options:?}");
+        }
+        record(&["--profile", "other"], "fresh", false);
+        let receipt = read(&home, &group, "peer").expect("replacement");
+        assert_eq!(receipt["replaced"]["reasons"], json!(["command"]));
+    }
+
+    #[test]
+    fn codex_upgrades_a_v2_receipt_on_an_unchanged_launch() {
+        let (_temp, home, group, cwd) = fixture();
+        let env = Default::default();
+        let mut command = codex_command(&["-m", "old", "-c", "model_reasoning_effort=high"]);
+        // v2 before the resume fingerprint, with the original argv hash.
+        let saved = json!({
+            "v": 2, "kind": "runtime_session", "transport": "codex_app_server",
+            "runtime": "codex", "workspace_path": workspace_path(&cwd),
+            "command_fingerprint": "3498a31cdb300b284da409bd6a7c599f1faae1eb948e56129b49105d21be0eef",
+            "model": "old", "identity_fingerprint": codex_identity_fingerprint(&command, &env),
+            "provider_thread_id": "saved", "provider_session_id": "",
+            "status": "usable", "resume_eligible": true,
+        });
+        write(&home, &group, "peer", saved.as_object().expect("receipt")).expect("write");
+        let attempt = prepare_codex_app_thread(&home, &group, "peer", &cwd, &command, &env)
+            .expect("prepare")
+            .expect("resume");
+        assert_eq!(attempt.session_id, "saved");
+        record_codex_app_thread(
+            &home,
+            &group,
+            "peer",
+            &cwd,
+            &command,
+            &env,
+            CodexAppThread {
+                id: "saved",
+                resumed: true,
+            },
+        )
+        .expect("upgrade receipt");
+        command[2] = "new".into();
+        let attempt = prepare_codex_app_thread(&home, &group, "peer", &cwd, &command, &env)
+            .expect("prepare")
+            .expect("resume after upgrade");
+        assert_eq!(attempt.session_id, "saved");
     }
 
     #[test]

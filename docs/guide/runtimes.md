@@ -502,8 +502,11 @@ remains available in the agent's native terminal.
 
 Daemon-managed Codex agents persist the app-server thread in
 the runtime-session state. An ordinary agent stop/start resumes that exact thread
-after validating the runtime, workspace, command, model, and saved-state
-status. If the provider rejects the resume, CCCC preserves that thread and
+after validating the runtime, workspace, command, Codex storage identity and
+saved-state status. Changing only the model or reasoning effort keeps the
+thread. When upgrading from a version that recorded only the full command,
+start the agent once with its previous command before changing these settings.
+If the provider rejects the resume, CCCC preserves that thread and
 pauses automatic recovery. Start/Restart retries the same conversation;
 New session deliberately clears its CCCC receipt before selecting fresh work,
 and `CCCC_RUNTIME_RESUME=0` disables this reuse globally.
