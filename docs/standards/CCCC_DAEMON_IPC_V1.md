@@ -8579,6 +8579,12 @@ Notes:
   retaining completed steps only for a fully checked list. These choices do not
   change ownership, order on the task board, or permission to proceed. Read a
   task in full before replacing its checklist.
+- MCP `cccc_bootstrap` checks a saved `active_task_id` against all open tasks
+  before limiting the preview. If a complete snapshot excludes that ID and
+  execution health would otherwise be `ready`, `context_hygiene` reports
+  `execution_health.status="task_not_open"` and `recommendation="check_saved_plan"`.
+  This does not establish why the ID is absent or change the member's saved
+  plan. Waiting tasks and work assigned to others can still be open.
 
 #### `context_sync`
 

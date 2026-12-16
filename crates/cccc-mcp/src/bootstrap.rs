@@ -413,10 +413,18 @@ fn build_recovery_pack(
     let tasks = coordination
         .and_then(|value| value.get("tasks"))
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let current = hot.get("active_task_id").and_then(Value::as_str);
-    let (assigned_active, attention) = task_slice(tasks, actor_id, current);
+        .map(Vec::as_slice);
+    let current = raw_hot
+        .and_then(|state| state.get("active_task_id"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let (assigned_active, attention, current_open) =
+        task_slice(tasks.unwrap_or_default(), actor_id, current);
+    let task_not_open = current.is_some()
+        && tasks.is_some()
+        && context.get("truncated") != Some(&Value::Bool(true))
+        && !current_open;
     let updated_at = actor_state
         .and_then(|state| state.get("updated_at"))
         .cloned()
@@ -425,9 +433,9 @@ fn build_recovery_pack(
         actor_id,
         raw_hot,
         raw_warm,
-        actor_state.and_then(|state| state.get("updated_at")),
+        actor_state,
         runtime_meta,
-        actor_state.is_some(),
+        task_not_open,
         now,
     );
 
@@ -545,7 +553,12 @@ fn mind_context_mini(source: Option<&Map<String, Value>>) -> Value {
     ])))
 }
 
-fn task_slice(tasks: &[Value], actor_id: &str, current: Option<&str>) -> (Vec<Value>, Vec<Value>) {
+fn task_slice(
+    tasks: &[Value],
+    actor_id: &str,
+    current: Option<&str>,
+) -> (Vec<Value>, Vec<Value>, bool) {
+    let mut current_open = false;
     let mut assigned = Vec::new();
     let mut actor_attention = Vec::new();
     let mut waiting_user = Vec::new();
@@ -555,6 +568,9 @@ fn task_slice(tasks: &[Value], actor_id: &str, current: Option<&str>) -> (Vec<Va
         if matches!(status.as_str(), "done" | "archived") {
             continue;
         }
+        // A saved task may belong to another member or fall outside both previews.
+        current_open |=
+            current.is_some_and(|id| task.get("id").and_then(Value::as_str) == Some(id));
         let assignee = string_value(task.get("assignee")).unwrap_or_default();
         let handoff_to = string_value(task.get("handoff_to")).unwrap_or_default();
         let waiting_on = lower_string(task.get("waiting_on"));
@@ -611,7 +627,7 @@ fn task_slice(tasks: &[Value], actor_id: &str, current: Option<&str>) -> (Vec<Va
         3usize.saturating_sub(attention.len()),
         &mut seen,
     ));
-    (primary, attention)
+    (primary, attention, current_open)
 }
 
 fn take_unique(
@@ -782,11 +798,13 @@ fn evaluate_hygiene(
     actor_id: &str,
     hot: Option<&Map<String, Value>>,
     warm: Option<&Map<String, Value>>,
-    updated_at: Option<&Value>,
+    actor_state: Option<&Map<String, Value>>,
     runtime_meta: &Map<String, Value>,
-    present: bool,
+    task_not_open: bool,
     now: DateTime<Utc>,
 ) -> Value {
+    let present = actor_state.is_some();
+    let updated_at = actor_state.and_then(|state| state.get("updated_at"));
     let updated = string_value(updated_at).unwrap_or_default();
     let execution_age = age_seconds(&updated, now);
     let execution_is_stale = execution_age.is_none_or(|age| age > STALE_AFTER_SECONDS);
@@ -823,6 +841,8 @@ fn evaluate_hygiene(
         "missing"
     } else if execution_is_stale {
         "stale"
+    } else if task_not_open {
+        "task_not_open"
     } else {
         "ready"
     };
@@ -841,6 +861,8 @@ fn evaluate_hygiene(
         "fill_execution_state"
     } else if execution_status == "stale" {
         "refresh_execution_state"
+    } else if execution_status == "task_not_open" {
+        "check_saved_plan"
     } else if matches!(mind_status, "missing" | "partial") {
         "fill_mind_context"
     } else if mind_status == "stale" {
@@ -1700,6 +1722,77 @@ mod tests {
     }
 
     #[test]
+    fn a_recent_plan_needs_review_only_if_the_full_snapshot_rules_out_its_task() {
+        let now = Utc
+            .with_ymd_and_hms(2026, 8, 9, 5, 1, 0)
+            .single()
+            .expect("time");
+        let mut context = fixture_context();
+        context["agent_states"][0]["hot"]["active_task_id"] = json!("T1");
+        for (tasks, not_open) in [
+            (json!([]), true),
+            (json!([{"id":"T1","status":"done"}]), true),
+            (json!([{"id":"T1","status":"archived"}]), true),
+            (json!([{"id":"T2","status":"active"}]), true),
+            (
+                json!([{"id":"T1","status":"planned","assignee":"other"}]),
+                false,
+            ),
+            (
+                json!([{"id":"T1","status":"active","waiting_on":"user"}]),
+                false,
+            ),
+        ] {
+            context["coordination"]["tasks"] = tasks;
+            let pack = build_recovery_pack(&context, "peer1", &Map::new(), now);
+            let health = &pack["context_hygiene"];
+            assert_eq!(
+                health["execution_health"]["status"],
+                if not_open { "task_not_open" } else { "ready" }
+            );
+            assert_eq!(
+                health["recommendation"],
+                if not_open {
+                    "check_saved_plan"
+                } else {
+                    "state_healthy"
+                }
+            );
+            assert_eq!(health["min_fields_ready"], true);
+            assert_eq!(health["stale"], false);
+            assert_eq!(pack["agent_state"]["hot"]["next_action"], "compare packets");
+        }
+    }
+
+    #[test]
+    fn a_task_check_requires_evidence_and_preserves_the_existing_stale_warning() {
+        let now = Utc
+            .with_ymd_and_hms(2026, 8, 9, 5, 1, 0)
+            .single()
+            .expect("time");
+        let mut context = fixture_context();
+        let status = |ctx: &Map<String, Value>| {
+            let pack = build_recovery_pack(ctx, "peer1", &Map::new(), now);
+            pack["context_hygiene"]["execution_health"]["status"].clone()
+        };
+        context["coordination"]["tasks"] = json!([]);
+        assert_eq!(status(&context), "ready");
+        context["agent_states"][0]["hot"]["active_task_id"] = json!("T1");
+        context.insert("truncated".into(), json!(true));
+        assert_eq!(status(&context), "ready");
+        context.remove("truncated");
+        context["coordination"] = json!({});
+        assert_eq!(status(&context), "ready");
+        context["coordination"]["tasks"] = json!([]);
+        context["agent_states"][0]["updated_at"] = json!("2026-08-09T04:00:00Z");
+        let pack = build_recovery_pack(&context, "peer1", &Map::new(), now);
+        let health = &pack["context_hygiene"];
+        assert_eq!(health["execution_health"]["status"], "stale");
+        assert_eq!(health["recommendation"], "refresh_execution_state");
+        assert_eq!(health["stale"], true);
+    }
+
+    #[test]
     fn a_stale_pointer_cannot_promote_waiting_or_unowned_work() {
         let tasks = [
             json!({"id":"T1","status":"active","assignee":"peer","waiting_on":"user"}),
@@ -1709,7 +1802,7 @@ mod tests {
             json!({"id":"T5","status":"active","assignee":"other"}),
         ];
         for current in ["T1", "T2", "T4", "T5", "missing"] {
-            let (active, _) = task_slice(&tasks, "peer", Some(current));
+            let (active, _, _) = task_slice(&tasks, "peer", Some(current));
             assert_eq!(active.len(), 3);
             assert_eq!(active[0]["id"], "T3");
             assert_eq!(active[0]["checklist"][0]["text"], "finished");
@@ -1727,7 +1820,7 @@ mod tests {
                 "waiting_on":"actor","blocked_by":["T0"],"open_blocked_by":[]}),
             json!({"id":"T6","status":"active","handoff_to":"reader"}),
         ];
-        let (_, attention) = task_slice(&tasks, "reader", None);
+        let (_, attention, _) = task_slice(&tasks, "reader", None);
         assert_eq!(attention.len(), 2);
         assert_eq!(attention[0]["id"], "T5");
         assert_eq!(attention[0]["assignee"], "owner");
@@ -1746,7 +1839,7 @@ mod tests {
             json!({"id":"T3","status":"planned","assignee":"reader"}),
             json!({"id":"T4","status":"planned","handoff_to":"reader","waiting_on":"external"}),
         ];
-        let (_, attention) = task_slice(&tasks, "reader", None);
+        let (_, attention, _) = task_slice(&tasks, "reader", None);
         assert_eq!(attention[0]["id"], "T4");
         assert_eq!(attention[1]["id"], "T3");
     }
@@ -1756,7 +1849,7 @@ mod tests {
         let done = json!({"id":"T2","status":"planned","blocked_by":["T1"],"open_blocked_by":[]});
         let missing =
             json!({"id":"T3","status":"planned","blocked_by":["T99"],"open_blocked_by":["T99"]});
-        let (_, attention) = task_slice(&[done.clone(), missing], "peer", None);
+        let (_, attention, _) = task_slice(&[done.clone(), missing], "peer", None);
         assert_eq!(attention.len(), 1);
         assert_eq!(attention[0]["id"], "T3");
         assert_eq!(
