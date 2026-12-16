@@ -196,6 +196,8 @@ async fn reviewed_text_is_recorded_unchanged_and_replays_only_the_same_send() {
         .find(|event| event.id == id)
         .expect("sent event");
     assert_eq!(event.data["text"], text);
+    assert!(receipt["continuation"].is_string());
+    assert!(!event.data.contains_key("continuation"));
     assert!(!event.data.contains_key("reviewed_body"));
     assert!(!event.data.contains_key("path"));
 
@@ -205,6 +207,10 @@ async fn reviewed_text_is_recorded_unchanged_and_replays_only_the_same_send() {
         .expect("replay verified message");
     assert_eq!(replayed["structuredContent"]["event"]["id"], id);
     assert_eq!(replayed["structuredContent"]["duplicate"], true);
+    assert_eq!(
+        replayed["structuredContent"]["continuation"],
+        receipt["continuation"]
+    );
 
     let missing = fixture
         .call_tool(

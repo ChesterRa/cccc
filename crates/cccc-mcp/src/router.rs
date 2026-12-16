@@ -1131,6 +1131,41 @@ pub(crate) fn is_message_operation(name: &str) -> bool {
     )
 }
 
+const CONTINUATION: &str = "What would the user still have to chase you for? Judge by their goals, choices and corrections. If the goal is met, stop. Imagine your plan succeeds perfectly. Who might still be let down, and why? Compare your next move, even waiting, with a different way to solve the underlying problem. What changed, or what quick test could overturn your choice? Respect holds and ownership. Start the highest-value authorized step now. Wait only if a concrete blocker leaves no useful step.";
+
+fn direct_user_message(name: &str, group_id: &str, payload: &Map<String, Value>) -> bool {
+    if !matches!(name, "cccc_message_send" | "cccc_message_reply")
+        || payload.contains_key("error")
+        || payload.get("partial_failure") == Some(&Value::Bool(true))
+    {
+        return false;
+    }
+    let Some(event) = payload.get("event") else {
+        return false;
+    };
+    let Some(by) = event["by"].as_str() else {
+        return false;
+    };
+    // Replies can infer their recipients. A relay's local copy can also say
+    // "user", including on replay, so check the accepted event's provenance.
+    let data = &event["data"];
+    event["kind"] == "chat.message"
+        && event["group_id"] == group_id
+        && !matches!(
+            by,
+            "" | "user" | "system" | cccc_core::actors::CHET_SERVICE_PRINCIPAL
+        )
+        && data["sender_runtime"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+        && data["message_mode"] == "send"
+        && matches!(data["to"].as_array().map(Vec::as_slice), Some([to]) if to == "user")
+        && data["src_group_id"].is_null()
+        && data["dst_group_id"].is_null()
+        && data["connect_message"].is_null()
+        && data["answer"].is_null()
+}
+
 fn with_post_message_context(
     home: &HomeLayout,
     mut result: Value,
@@ -1139,10 +1174,14 @@ fn with_post_message_context(
     name: &str,
     fields: &crate::response_projection::EchoedFields,
 ) -> Value {
+    let failed = result["isError"] == true;
     if let Some(payload) = result
         .get_mut("structuredContent")
         .and_then(Value::as_object_mut)
     {
+        if !failed && direct_user_message(name, group_id, payload) {
+            payload.insert("continuation".into(), json!(CONTINUATION));
+        }
         insert_mail_pending_context(home, payload, group_id, actor_id);
         crate::response_projection::apply(name, payload, fields);
         let text = serde_json::to_string_pretty(payload).unwrap_or_else(|_| "{}".into());

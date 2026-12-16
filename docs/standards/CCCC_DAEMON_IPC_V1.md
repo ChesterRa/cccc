@@ -7354,8 +7354,20 @@ Native MCP adapters MUST preserve a failed daemon operation's `error.code`,
 `structuredContent.error`; flattening the daemon error into text is not
 conforming. MCP results MUST preserve the operation's factual receipt and error
 fields. They MAY add the passive `mail_pending` summary, but MUST NOT append
-instructions to take over, reframe, or review unrelated work. Actor collaboration
-guidance belongs in the configured runtime instructions, not operation receipts.
+instructions to take over, reframe, or review unrelated work. General collaboration
+guidance belongs in the configured runtime instructions.
+
+For `cccc_message_send` and `cccc_message_reply`, the MCP result MUST include
+a top-level `continuation` string when the accepted event is a Group member's
+ordinary `send` directly to `user` alone in the same Group. This includes
+inferred reply recipients and successful replays. The reminder asks the sender
+to consider the user's outstanding goal and continue useful authorized work.
+It grants no authority and does not require another message. Determine eligibility
+from the accepted event, including its sender snapshot and routing metadata.
+Cross-Group copies and relays, requests for a reply, answers on behalf of the
+user, errors and partial failures MUST NOT carry the reminder. It appears only
+in the MCP receipt, never in the daemon result, ledger or delivered message.
+
 A peer-insight validation error MUST retain `delivery_state="not_sent"` and
 `new_side_effects=false`, with a concise explanation of the missing field.
 

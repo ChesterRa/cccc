@@ -1509,6 +1509,7 @@ mod tests {
             reply["result"]["structuredContent"]["event"]["group_id"],
             member_group.group_id
         );
+        assert!(reply["result"]["structuredContent"]["continuation"].is_string());
         for (tool, explicit_mode, nested) in [
             ("cccc_message_send", None, false),
             ("cccc_message_send", Some("mail"), false),
