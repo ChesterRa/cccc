@@ -521,8 +521,15 @@ pub(super) async fn prepare_hermes(
     let workdir = binding.root.clone();
     let command = std::mem::take(&mut config.command);
     let environment = config.environment.clone();
+    let require_gateway = config.runtime_mode == RuntimeMode::Default;
     config.command = tokio::task::spawn_blocking(move || {
-        crate::ops::hermes_runtime::prepare_session_launch(&home, &command, &workdir, &environment)
+        crate::ops::hermes_runtime::prepare_session_launch(
+            &home,
+            &command,
+            &workdir,
+            &environment,
+            require_gateway,
+        )
     })
     .await
     .map_err(io::Error::other)?

@@ -135,6 +135,7 @@ fn restore_group(home: &HomeLayout, store: &GroupStore, group_id: &str) -> Resul
                 tracing::warn!(
                     group_id = %group.group_id,
                     actor_id = %actor.id,
+                    diagnostic_code = %error.code,
                     message = %error.message,
                     "failed to restore actor runtime"
                 );

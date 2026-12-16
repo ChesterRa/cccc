@@ -12,6 +12,12 @@ with (root / "hermes-calls.jsonl").open("a") as log:
 if argv == ["--version"]:
     print("Owned Hermes fixture")
     sys.exit(0)
+if argv == ["gateway", "attach", "--help"]:
+    if (root / "no-gateway-attach").exists():
+        print("error: invalid choice: 'attach'", file=sys.stderr)
+        sys.exit(2)
+    print("usage: hermes gateway attach [--json] [--timeout SECONDS]")
+    sys.exit(0)
 
 home = Path(os.environ["HERMES_HOME"])
 # A HERMES_HOME that names a profile directory is used as it is.

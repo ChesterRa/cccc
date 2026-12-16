@@ -236,6 +236,7 @@ fn safe_code(value: &str) -> bool {
             | "interrupted"
             | "io_error"
             | "runtime_error"
+            | crate::ops::hermes_runtime::HERMES_GATEWAY_UNSUPPORTED
             | "other"
     )
 }
@@ -701,6 +702,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn hermes_gateway_unsupported_code_is_recorded_without_free_text() {
+        let temp = tempfile::tempdir().expect("temporary diagnostics");
+        let state = Arc::new(Mutex::new(State::new(temp.path().into(), MAX_BYTES)));
+        let subscriber = tracing_subscriber::registry().with(SafeLayer(state));
+        tracing::subscriber::with_default(subscriber, || {
+            let group_id = "g_fixture";
+            let actor_id = "agent-1";
+            let code = crate::ops::hermes_runtime::HERMES_GATEWAY_UNSUPPORTED;
+            tracing::warn!(
+                target: "cccc_daemon::ops::runtime_restore",
+                %group_id,
+                %actor_id,
+                diagnostic_code = %code,
+                message = "private /tmp/secret/path upgrade Hermes to v0.23.1",
+                "failed to restore actor runtime"
+            );
+        });
+        let text = fs::read_to_string(temp.path().join(NAME)).expect("diagnostics log");
+        let record: serde_json::Value =
+            serde_json::from_str(text.trim()).expect("valid diagnostics json");
+        assert_eq!(record["code"], "hermes_gateway_unsupported");
+        assert_eq!(record["group_id"], "g_fixture");
+        assert_eq!(record["actor_id"], "agent-1");
+        assert!(!text.contains("/tmp/secret/path"));
+        assert!(!text.contains("v0.23.1"));
     }
 
     #[test]

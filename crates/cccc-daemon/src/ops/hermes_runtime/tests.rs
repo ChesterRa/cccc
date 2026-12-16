@@ -126,7 +126,7 @@ fn removals(root: &Path) -> usize {
 }
 
 fn start(home: &HomeLayout, root: &Path, command: &[&str]) -> Result<Vec<String>, OpError> {
-    prepare_session_launch(home, &member(command), root, &BTreeMap::new())
+    prepare_session_launch(home, &member(command), root, &BTreeMap::new(), true)
 }
 
 #[test]
@@ -155,6 +155,7 @@ fn member_start_removes_only_the_entry_cccc_wrote() {
                 [
                     member(&["config", "path"]),
                     pinned("default", &["config", "path"]),
+                    member(&["gateway", "attach", "--help"]),
                     pinned("default", &GET),
                     pinned("default", &UNSET),
                     pinned("default", &GET),
@@ -162,8 +163,8 @@ fn member_start_removes_only_the_entry_cccc_wrote() {
             );
             let again = start(home, root, &["hermes", "--tui"]).expect("nothing left to remove");
             assert_eq!(again, launched);
-            // With nothing to remove: the profile, then one question about the entry.
-            assert_eq!(calls(root).len(), 8);
+            // With nothing to remove: the profile, the gateway check, then one question about the entry.
+            assert_eq!(calls(root).len(), 10);
         },
     );
 }
@@ -289,10 +290,12 @@ fn member_profile_selects_the_config_that_is_cleaned() {
             assert_eq!(
                 calls(root),
                 [
+                    member(&["gateway", "attach", "--help"]),
                     pinned("work", &GET),
                     pinned("work", &["config", "path"]),
                     pinned("work", &UNSET),
                     pinned("work", &GET),
+                    member(&["gateway", "attach", "--help"]),
                     pinned("work", &GET),
                 ]
             );
@@ -333,6 +336,7 @@ fn a_member_keeps_the_profile_hermes_selected_at_its_start() {
                 calls(root)[1..],
                 [
                     pinned("work", &["config", "path"]),
+                    member(&["gateway", "attach", "--help"]),
                     pinned("work", &GET),
                     pinned("work", &UNSET),
                     pinned("work", &GET),
@@ -354,13 +358,15 @@ fn a_hermes_home_naming_a_profile_directory_is_used_as_it_is() {
                     .to_string_lossy()
                     .into_owned(),
             )]);
-            let launched = prepare_session_launch(home, &member(&["hermes", "--tui"]), root, &env)
-                .expect("work entry removed");
+            let launched =
+                prepare_session_launch(home, &member(&["hermes", "--tui"]), root, &env, true)
+                    .expect("work entry removed");
             assert_eq!(launched, member(&["hermes", "--tui"]));
             assert!(stored(&work)["mcp_servers"].get("cccc").is_none());
             assert_eq!(
                 calls(root),
                 [
+                    member(&["gateway", "attach", "--help"]),
                     member(&GET),
                     member(&["config", "path"]),
                     member(&UNSET),
@@ -541,6 +547,62 @@ fn chet_checks_its_selected_profile_without_removing_even_a_legacy_entry() {
             );
             assert_eq!(removals(root), 0);
             assert!(!home.daemon_dir().join("path-entry").exists());
+        },
+    );
+}
+
+#[test]
+fn default_mode_fails_preflight_when_gateway_attach_is_unsupported() {
+    isolated(
+        "default_mode_fails_preflight_when_gateway_attach_is_unsupported",
+        |home, root| {
+            std::fs::create_dir_all(root.join("hermes-home")).expect("fixture Hermes home");
+            std::fs::write(root.join("no-gateway-attach"), b"").expect("marker");
+            let error = start(home, root, &["hermes"]).expect_err("gateway attach required");
+            assert_eq!(error.code, HERMES_GATEWAY_UNSUPPORTED);
+            assert!(
+                error.message.contains("v0.23.1"),
+                "expected minimum Hermes version in message, got: {}",
+                error.message
+            );
+            let check = check_hermes_profile(&member(&["hermes"]), root, &BTreeMap::new())
+                .expect_err("profile check should reject unsupported gateway CLI");
+            assert_eq!(check, HermesLaunchFailure::Gateway);
+        },
+    );
+}
+
+#[test]
+fn acp_mode_skips_gateway_attach_preflight() {
+    isolated("acp_mode_skips_gateway_attach_preflight", |home, root| {
+        std::fs::create_dir_all(root.join("hermes-home")).expect("fixture Hermes home");
+        std::fs::write(root.join("no-gateway-attach"), b"").expect("marker");
+        let launched =
+            prepare_session_launch(home, &member(&["hermes"]), root, &BTreeMap::new(), false)
+                .expect("ACP mode does not require gateway attach");
+        assert_eq!(launched, member(&["hermes", "--profile", "default"]));
+        assert!(
+            !calls(root)
+                .iter()
+                .any(|call| call == &member(&["gateway", "attach", "--help"])),
+            "ACP mode should not invoke gateway attach preflight"
+        );
+    });
+}
+
+#[test]
+fn unsupported_gateway_attach_leaves_legacy_entry_untouched() {
+    isolated(
+        "unsupported_gateway_attach_leaves_legacy_entry_untouched",
+        |home, root| {
+            let path = seed(root, None, cccc_entry(root));
+            let before = std::fs::read(&path).expect("read original profile");
+            std::fs::write(root.join("no-gateway-attach"), b"").expect("marker");
+            let error = start(home, root, &["hermes"]).expect_err("gateway attach required");
+            assert_eq!(error.code, HERMES_GATEWAY_UNSUPPORTED);
+            assert_eq!(removals(root), 0);
+            assert!(stored(&path)["mcp_servers"].get("cccc").is_some());
+            assert_eq!(std::fs::read(&path).expect("reread profile"), before);
         },
     );
 }

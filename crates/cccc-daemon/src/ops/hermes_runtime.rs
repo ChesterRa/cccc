@@ -79,6 +79,7 @@ impl HermesLaunchFailure {
         match error.code.as_str() {
             "hermes_mcp_entry_conflict" => Self::EntryConflict,
             "hermes_cli_missing" => Self::MissingCli,
+            HERMES_GATEWAY_UNSUPPORTED => Self::Gateway,
             _ => Self::Profile,
         }
     }
@@ -101,12 +102,14 @@ impl std::error::Error for HermesLaunchFailure {}
 
 /// Inspect the selected profile before retiring a working session. Do not
 /// configure a launcher or remove a legacy entry during this check.
+pub(crate) const HERMES_GATEWAY_UNSUPPORTED: &str = "hermes_gateway_unsupported";
+
 pub fn check_hermes_profile(
     command: &[String],
     cwd: &Path,
     env: &BTreeMap<String, String>,
 ) -> Result<(), HermesLaunchFailure> {
-    session_command(None, command, cwd, env)
+    session_command(None, command, cwd, env, true)
         .map(|_| ())
         .map_err(HermesLaunchFailure::from_profile)
 }
@@ -126,8 +129,9 @@ pub(super) fn prepare_session_launch(
     command: &[String],
     cwd: &Path,
     env: &BTreeMap<String, String>,
+    require_gateway: bool,
 ) -> Result<Vec<String>, OpError> {
-    session_command(Some(home), command, cwd, env)
+    session_command(Some(home), command, cwd, env, require_gateway)
 }
 
 fn session_command(
@@ -135,6 +139,7 @@ fn session_command(
     command: &[String],
     cwd: &Path,
     env: &BTreeMap<String, String>,
+    require_gateway: bool,
 ) -> Result<Vec<String>, OpError> {
     let mut command = if command.is_empty() {
         cccc_runtime::default_command(ActorRuntime::Hermes)
@@ -189,6 +194,9 @@ fn session_command(
         profile: pinned.as_deref().or(cli.profile),
         ..cli
     };
+    if require_gateway {
+        selected.require_gateway_attach()?;
+    }
     if let Some(home) = launch {
         selected.retire(home, path)?;
     } else {
@@ -221,6 +229,21 @@ impl Cli<'_> {
         }
         argv.extend(args.iter().map(|arg| (*arg).to_owned()));
         run(self.hermes, &argv, self.cwd, input, self.env, CLI_TIMEOUT).map_err(OpError::io)
+    }
+
+    fn require_gateway_attach(&self) -> Result<(), OpError> {
+        let argv = vec![
+            "gateway".to_owned(),
+            "attach".to_owned(),
+            "--help".to_owned(),
+        ];
+        let output =
+            run(self.hermes, &argv, self.cwd, None, self.env, CLI_TIMEOUT).map_err(OpError::io)?;
+        if output["returncode"] == 0 {
+            Ok(())
+        } else {
+            Err(gateway_unsupported())
+        }
     }
 
     fn last_output_line(output: &Value) -> Option<&str> {
@@ -432,6 +455,13 @@ fn cli_missing() -> OpError {
     OpError::new(
         "hermes_cli_missing",
         "Hermes CLI is not installed or not in PATH",
+    )
+}
+
+fn gateway_unsupported() -> OpError {
+    OpError::new(
+        HERMES_GATEWAY_UNSUPPORTED,
+        "Hermes CLI does not support `hermes gateway attach`, which is required for default mode. Upgrade Hermes to v0.23.1 or newer, or switch this member to ACP mode.",
     )
 }
 
