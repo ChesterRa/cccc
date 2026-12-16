@@ -66,6 +66,10 @@
   </head>
   <body data-lcd-scope>
     <div id="root"></div>
+    <!-- Keeps #root from being the last child of <body>. Overlays and Mermaid's temporary render
+         element are added to and removed from the end of <body>; while #root is last, each such
+         change toggles its :last-child state and restyles the whole app. -->
+    <div hidden></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
