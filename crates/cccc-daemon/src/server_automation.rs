@@ -7,6 +7,7 @@ use tokio::sync::Semaphore;
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::dispatch_concurrency::DispatchLocks;
+use crate::dispatch_timing::Work;
 use crate::ops::{actor_delivery, automation_runtime};
 use crate::session_owner::OwnerObservations;
 
@@ -137,10 +138,13 @@ async fn drain_local_completions(
         }
         let (home, locks, group_id) = (home.clone(), locks.clone(), group_id.clone());
         tasks.spawn(async move {
-            let lock = locks.group_write(&group_id).await;
+            let started = Instant::now();
+            let lock = locks.group_write(&group_id).await.timed(started);
             let _ = tokio::task::spawn_blocking(move || {
-                let (_permit, _lock) = (permit, lock);
-                actor_delivery::drain_local_completions(&home, &group_id);
+                let _permit = permit;
+                lock.run(Work::Maintenance("delivery_drain", &group_id), || {
+                    actor_delivery::drain_local_completions(&home, &group_id);
+                });
             })
             .await;
         });
@@ -189,28 +193,38 @@ async fn run_groups(
             if task_cancelled.load(Ordering::Acquire) {
                 return;
             }
-            let lock = locks.group_write(&group_id).await;
+            let started = Instant::now();
+            let lock = locks.group_write(&group_id).await.timed(started);
             if task_cancelled.load(Ordering::Acquire) {
                 return;
             }
             let _ = tokio::task::spawn_blocking(move || {
-                let _lock = lock;
                 let _concurrency_permit = concurrency_permit;
-                if task_cancelled.load(Ordering::Acquire) {
-                    return;
-                }
-                automation_runtime::maintain_group(&home, &group_id, group_exits, &observed);
-                if task_cancelled.load(Ordering::Acquire) {
-                    return;
-                }
-                if let Some(prepared) = prepared {
-                    automation_runtime::apply_maintenance(
-                        &home,
-                        prepared,
-                        &observed,
-                        &task_cancelled,
-                    );
-                }
+                lock.run(
+                    Work::Maintenance("automation_group_tick", &group_id),
+                    || {
+                        if task_cancelled.load(Ordering::Acquire) {
+                            return;
+                        }
+                        automation_runtime::maintain_group(
+                            &home,
+                            &group_id,
+                            group_exits,
+                            &observed,
+                        );
+                        if task_cancelled.load(Ordering::Acquire) {
+                            return;
+                        }
+                        if let Some(prepared) = prepared {
+                            automation_runtime::apply_maintenance(
+                                &home,
+                                prepared,
+                                &observed,
+                                &task_cancelled,
+                            );
+                        }
+                    },
+                );
             })
             .await;
         });

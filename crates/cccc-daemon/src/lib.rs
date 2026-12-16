@@ -7,6 +7,7 @@ mod direct_channel;
 mod direct_tls;
 mod dispatch;
 mod dispatch_concurrency;
+mod dispatch_timing;
 mod host_status;
 mod ops;
 mod paths;

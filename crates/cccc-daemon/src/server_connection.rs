@@ -157,12 +157,18 @@ pub(crate) async fn response(
     let retry_until = (request.op == "group_terminal_start")
         .then(|| tokio::time::Instant::now() + Duration::from_millis(400));
     let response = loop {
-        let permit = dispatch_locks.acquire_for(home, &request).await;
+        let started = std::time::Instant::now();
+        let permit = dispatch_locks
+            .acquire_for(home, &request)
+            .await
+            .timed(started);
         let home = home.clone();
         let request_for_dispatch = request.clone();
         let response = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            dispatch(&home, &request_for_dispatch)
+            permit.run(
+                crate::dispatch_timing::Work::Request(&request_for_dispatch),
+                || dispatch(&home, &request_for_dispatch),
+            )
         })
         .await
         .unwrap_or_else(|error| DaemonResponse::failure("dispatch_failed", error.to_string()));
