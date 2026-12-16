@@ -374,6 +374,37 @@ pub(super) fn manual_restart_required(home: &HomeLayout, group: &GroupDoc, actor
     }
 }
 
+pub(super) fn manual_restart_reason(
+    home: &HomeLayout,
+    group_id: &str,
+    actor: &Actor,
+) -> Option<String> {
+    let key = (group_id.to_owned(), actor.id.clone());
+    let in_memory = sessions()
+        .read()
+        .ok()
+        .and_then(|map| map.get(&key).cloned())
+        .is_some_and(|holder| holder.manual_restart_required.load(Ordering::Acquire));
+    match cccc_core::deepseek_restart_gate::manual_restart_reason(
+        home,
+        group_id,
+        &actor.id,
+        &actor.created_at,
+    ) {
+        Ok(Some(reason)) => Some(reason),
+        Ok(None) => in_memory.then(|| "manual_restart_required".to_owned()),
+        Err(error) => {
+            tracing::error!(
+                %error,
+                group_id = %group_id,
+                actor_id = %actor.id,
+                "failed to read DeepSeek manual restart gate"
+            );
+            Some("manual_restart_required".to_owned())
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "deepseek_runtime/dedupe_tests.rs"]
 mod dedupe_tests;

@@ -90,10 +90,19 @@ pub fn manual_restart_required(
     actor_id: &str,
     actor_created_at: &str,
 ) -> io::Result<bool> {
+    Ok(manual_restart_reason(home, group_id, actor_id, actor_created_at)?.is_some())
+}
+
+pub fn manual_restart_reason(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+    actor_created_at: &str,
+) -> io::Result<Option<String>> {
     let (state_path, lock_path) = paths(home, group_id, actor_id)?;
     with_exclusive_lock(&lock_path, || {
         let Some(state) = read_optional(&state_path)? else {
-            return Ok(false);
+            return Ok(None);
         };
         if state.v != STATE_VERSION {
             return Err(io::Error::other(format!(
@@ -101,10 +110,20 @@ pub fn manual_restart_required(
                 state.v
             )));
         }
-        Ok(state.group_id == group_id
+        if state.group_id == group_id
             && state.actor_id == actor_id
             && state.actor_created_at == actor_created_at.trim()
-            && state.manual_restart_required)
+            && state.manual_restart_required
+        {
+            let reason = state.reason_code.trim();
+            Ok(Some(if reason.is_empty() {
+                "manual_restart_required".to_owned()
+            } else {
+                reason.to_owned()
+            }))
+        } else {
+            Ok(None)
+        }
     })
 }
 
@@ -158,6 +177,11 @@ mod tests {
         assert!(
             manual_restart_required(&home, &group.group_id, "peer1", "actor-v1")
                 .expect("read closed gate")
+        );
+        assert_eq!(
+            manual_restart_reason(&home, &group.group_id, "peer1", "actor-v1")
+                .expect("read closed reason"),
+            Some("credential_unavailable".to_owned())
         );
 
         record_running_generation(&home, &group.group_id, "peer1", "actor-v1", "launch-2")

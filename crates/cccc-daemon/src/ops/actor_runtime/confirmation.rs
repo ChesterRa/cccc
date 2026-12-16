@@ -132,15 +132,38 @@ pub(in crate::ops) fn actor_response(
     }
     match startup_pause_reason(home, group_id, actor) {
         Ok(reason) => {
-            value["runtime_confirmation_paused"] = serde_json::json!(reason.is_some());
-            value["runtime_confirmation_pause_reason"] = serde_json::json!(
-                reason.filter(|reason| AcpAuthenticationRequired::from_code(reason).is_some())
-            );
+            let display_reason = reason
+                .filter(|reason| AcpAuthenticationRequired::from_code(reason).is_some())
+                .map(str::to_owned)
+                .or_else(|| {
+                    deepseek_listing_restart_reason(home, group_id, actor)
+                        .ok()
+                        .flatten()
+                });
+            value["runtime_confirmation_paused"] =
+                serde_json::json!(reason.is_some() || display_reason.is_some());
+            value["runtime_confirmation_pause_reason"] = serde_json::json!(display_reason);
         }
         Err(error) => tracing::debug!(group_id, actor_id = %actor.id, code = %error.code,
             "could not observe runtime confirmation pause"),
     }
     value
+}
+
+fn deepseek_listing_restart_reason(
+    home: &HomeLayout,
+    group_id: &str,
+    actor: &Actor,
+) -> Result<Option<String>, OpError> {
+    let effective = actor_profile_runtime::resolve(home, actor)?;
+    if effective.runtime == ActorRuntime::Deepseek
+        && !crate::ops::deepseek_runtime::running(group_id, &actor.id)
+    {
+        return Ok(crate::ops::deepseek_runtime::manual_restart_reason(
+            home, group_id, actor,
+        ));
+    }
+    Ok(None)
 }
 
 /// Keep an interactive recovery terminal open, while reporting an unfinished rollback honestly.
