@@ -148,17 +148,21 @@ async fn send(socket: &mut Socket, event: Value) {
 }
 
 async fn next_event(socket: &mut Socket, event: &str) -> Value {
+    let mut saw_pause = false;
     tokio::time::timeout(Duration::from_secs(8), async {
         while let Some(Ok(Message::Text(payload))) = socket.next().await {
             let value: Value = serde_json::from_str(&payload).expect("server event");
             if value["type"] == event {
                 return value;
             }
+            saw_pause |= value["type"] == "notification_status" && value["paused"] == true;
         }
         panic!("socket closed before {event}");
     })
     .await
-    .expect("expected server event")
+    .unwrap_or_else(|e| {
+        panic!("expected server event {event} (saw notification pause: {saw_pause}): {e}")
+    })
 }
 
 fn chet() -> SelectedVoiceTarget {

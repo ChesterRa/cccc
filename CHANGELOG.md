@@ -18,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   current. Writing work details leaves the background timestamp alone.
 - Web chat task labels reflect cleared handoffs, remaining dependencies
   and waits for another member when current task data is available.
+- Reading Chet history during its first write no longer reports false
+  corruption that could pause voice notifications for the rest of a call.
 
 ### Changed
 

@@ -1204,7 +1204,15 @@ impl Store {
     }
 
     fn reader_with_lock(&self, nonblocking: bool) -> Result<Option<(File, File)>, Error> {
-        let mut lock = match OpenOptions::new().read(true).open(self.lock_path()) {
+        self.finish_reader_open(File::open(self.lock_path()), nonblocking)
+    }
+
+    fn finish_reader_open(
+        &self,
+        opened: io::Result<File>,
+        nonblocking: bool,
+    ) -> Result<Option<(File, File)>, Error> {
+        let mut lock = match opened {
             Ok(lock) => lock,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 match (
@@ -1223,7 +1231,15 @@ impl Store {
                     (_, Err(error)) if error.kind() != io::ErrorKind::NotFound => {
                         return Err(Error::Rejected(error));
                     }
-                    _ => return Err(Error::Corrupt),
+                    // The first writer creates the lock before the journal and can
+                    // race either lookup. Reopen once and take the usual shared lock.
+                    _ => match File::open(self.lock_path()) {
+                        Ok(lock) => lock,
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                            return Err(Error::Corrupt);
+                        }
+                        Err(error) => return Err(Error::Rejected(error)),
+                    },
                 }
             }
             Err(error) => return Err(Error::Rejected(error)),
@@ -1982,6 +1998,42 @@ mod tests {
     }
 
     #[test]
+    fn first_write_between_open_and_lookup_is_readable() {
+        let (_temp, store) = fixture();
+        let opened = File::open(store.lock_path());
+        assert!(
+            opened
+                .as_ref()
+                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        );
+        let id = Uuid::new_v4();
+        store.register_input(id, request("first")).expect("write");
+
+        let (_lock, mut file) = store
+            .finish_reader_open(opened, false)
+            .expect("read after first write")
+            .expect("initialized history");
+        let end = complete_end(&mut file).expect("end");
+        let (start, record) = read_previous(&mut file, HEADER.len() as u64, end).expect("input");
+        assert_eq!(start, HEADER.len() as u64);
+        assert_eq!(record.id(), id);
+    }
+
+    #[test]
+    fn first_writer_between_open_and_lookup_preserves_nonblocking_reads() {
+        let (_temp, store) = fixture();
+        let opened = File::open(store.lock_path());
+        let writer = store.writer().expect("create and lock");
+        assert!(matches!(
+            store.finish_reader_open(opened, true),
+            Err(Error::Rejected(error)) if is_lock_contended(&error)
+        ));
+        drop(writer);
+        assert!(store.reader().expect("uninitialized history").is_none());
+        assert!(!store.journal().exists());
+    }
+
+    #[test]
     fn repeated_input_must_match_and_does_not_register_twice() {
         let (_temp, store) = fixture();
         let id = Uuid::new_v4();
@@ -2662,9 +2714,11 @@ mod tests {
         let (_temp2, store2) = fixture();
         store2.register_group_input(input).expect("register2");
         fs::remove_file(store2.lock_path()).expect("remove lock");
+        assert!(matches!(store2.page(None, 20), Err(Error::Corrupt)));
         assert!(matches!(
             store2.try_group_input_states(),
             Err(Error::Corrupt)
         ));
+        assert!(!store2.lock_path().exists());
     }
 }
