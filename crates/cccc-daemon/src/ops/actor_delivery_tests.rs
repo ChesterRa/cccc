@@ -559,7 +559,7 @@ fn paused_direct_delivery_is_blocked_not_reported_as_mail() {
 fn deferred_retry_backoff_is_bounded() {
     assert_eq!(
         deferred_retry_delay(1),
-        std::time::Duration::from_millis(250)
+        std::time::Duration::from_millis(50)
     );
     assert_eq!(deferred_retry_delay(u32::MAX), DEFERRED_RETRY_MAX);
 }
