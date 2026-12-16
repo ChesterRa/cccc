@@ -1698,11 +1698,10 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                 if thread_cancelled.load(Ordering::Acquire) {
                     break;
                 }
-                if !actor_delivery_worker::interruptible_sleep(
-                    std::time::Duration::from_millis(250 * (attempt + 1)),
-                    &thread_cancelled,
-                ) {
-                    break;
+                if let Some(delay) = in_batch_retry_delay(attempt) {
+                    if !actor_delivery_worker::interruptible_sleep(delay, &thread_cancelled) {
+                        break;
+                    }
                 }
             }
             if let Some(reason) = terminal_reason {
@@ -1814,12 +1813,44 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
     }
 }
 
+pub(super) fn in_batch_retry_delay(attempt: u32) -> Option<std::time::Duration> {
+    match attempt {
+        0 => None,
+        1 => Some(std::time::Duration::from_millis(50)),
+        _ => None,
+    }
+}
+
 pub(super) fn deferred_retry_delay(failures: u32) -> std::time::Duration {
-    let exponent = failures.saturating_sub(1).min(4);
-    let delay = std::time::Duration::from_millis(250 * (1_u64 << exponent));
-    delay.min(DEFERRED_RETRY_MAX)
+    const SCHEDULE_MS: [u64; 5] = [50, 200, 800, 2_000, 4_000];
+    let idx = failures.saturating_sub(1).min(4) as usize;
+    std::time::Duration::from_millis(SCHEDULE_MS[idx]).min(DEFERRED_RETRY_MAX)
 }
 
 #[cfg(test)]
 #[path = "actor_delivery_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod retry_backoff_tests {
+    use super::{DEFERRED_RETRY_MAX, deferred_retry_delay, in_batch_retry_delay};
+    use std::time::Duration;
+
+    #[test]
+    fn in_batch_retry_makes_first_retry_immediate_and_skips_final_dead_wait() {
+        assert_eq!(in_batch_retry_delay(0), None);
+        assert_eq!(in_batch_retry_delay(1), Some(Duration::from_millis(50)));
+        assert_eq!(in_batch_retry_delay(2), None);
+    }
+
+    #[test]
+    fn deferred_retry_delay_starts_fast_and_caps_at_max() {
+        assert_eq!(deferred_retry_delay(0), Duration::from_millis(50));
+        assert_eq!(deferred_retry_delay(1), Duration::from_millis(50));
+        assert_eq!(deferred_retry_delay(2), Duration::from_millis(200));
+        assert_eq!(deferred_retry_delay(3), Duration::from_millis(800));
+        assert_eq!(deferred_retry_delay(4), Duration::from_millis(2_000));
+        assert_eq!(deferred_retry_delay(5), DEFERRED_RETRY_MAX);
+        assert_eq!(deferred_retry_delay(99), DEFERRED_RETRY_MAX);
+    }
+}
