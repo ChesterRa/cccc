@@ -2,6 +2,7 @@ use serde::Serialize;
 use std::collections::VecDeque;
 
 pub(crate) const DEFAULT_CAPACITY: usize = 2_000_000;
+const MAX_COALESCED_CHUNK_BYTES: usize = 4096;
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct HistoryPage {
@@ -63,7 +64,13 @@ impl OutputBuffer {
             return;
         }
         self.update_terminal_modes(data);
-        self.chunks.push_back(data.to_vec());
+        if let Some(back) = self.chunks.back_mut()
+            && back.len().saturating_add(data.len()) <= MAX_COALESCED_CHUNK_BYTES
+        {
+            back.extend_from_slice(data);
+        } else {
+            self.chunks.push_back(data.to_vec());
+        }
         self.bytes += data.len();
         self.end = self.end.saturating_add(data.len() as u64);
         while self.bytes > self.capacity {
