@@ -61,7 +61,11 @@ pub(super) fn project(
     }
 }
 
-fn project_resolved(document: ContextDoc, version: String, detail: &str) -> Value {
+fn project_resolved(mut document: ContextDoc, version: String, detail: &str) -> Value {
+    // Only the caller's unpaged bootstrap projection uses these times.
+    for state in document.agent_states.values_mut() {
+        state.remove("recovery_times");
+    }
     if detail == "overview" {
         return context_overview::project(document, version);
     }

@@ -39,11 +39,12 @@ pub(super) fn load_tasks(tasks_dir: &Path) -> io::Result<Vec<Map<String, Value>>
 
 pub(super) fn load_agents(path: &Path) -> io::Result<BTreeMap<String, Map<String, Value>>> {
     let source = read_yaml_map(path)?;
-    let Some(states) = source.get("agent_states") else {
+    if !source.contains_key("agent_states") && !source.contains_key("recovery_times") {
         return Ok(BTreeMap::new());
-    };
-    let states = states
-        .as_array()
+    }
+    let states = source
+        .get("agent_states")
+        .and_then(Value::as_array)
         .ok_or_else(|| invalid_data(path, "agent_states must be an array"))?;
     let mut result = BTreeMap::new();
     for value in states {
@@ -62,8 +63,23 @@ pub(super) fn load_agents(path: &Path) -> io::Result<BTreeMap<String, Map<String
                     .map(str::to_owned)
             })
             .ok_or_else(|| invalid_data(path, "agent state requires an actor id"))?;
+        state.remove("recovery_times");
         if result.insert(actor_id, state).is_some() {
             return Err(invalid_data(path, "duplicate agent state id"));
+        }
+    }
+    if let Some(times) = source.get("recovery_times") {
+        let times = times
+            .as_object()
+            .ok_or_else(|| invalid_data(path, "recovery_times must be an object"))?;
+        for (id, entry) in times {
+            let state = result
+                .get_mut(id)
+                .filter(|_| entry.is_object())
+                .ok_or_else(|| {
+                    invalid_data(path, "expected recovery times for an existing agent state")
+                })?;
+            state.insert("recovery_times".into(), entry.clone());
         }
     }
     Ok(result)
@@ -73,16 +89,25 @@ pub(super) fn write_agents(
     paths: &ContextPaths,
     states: &BTreeMap<String, Map<String, Value>>,
 ) -> io::Result<()> {
+    // Keep times in the same atomic write, outside the public rows. Older
+    // writers round-trip unknown row fields, which would preserve obsolete times.
+    let mut recovery_times = Map::new();
     let agents = states
         .iter()
         .map(|(actor_id, state)| {
             let mut state = state.clone();
             state.remove("id");
+            if let Some(times) = state.remove("recovery_times") {
+                recovery_times.insert(actor_id.clone(), times);
+            }
             state.insert("actor_id".into(), Value::String(actor_id.clone()));
             Value::Object(state)
         })
         .collect::<Vec<_>>();
-    write_yaml(&paths.agents_file, &json!({"agent_states":agents}))
+    write_yaml(
+        &paths.agents_file,
+        &json!({"agent_states": agents, "recovery_times": recovery_times}),
+    )
 }
 
 pub(super) fn write_task_diff(

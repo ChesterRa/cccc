@@ -8565,6 +8565,10 @@ Notes:
     or attention lists. Task notes and outcomes can be shortened to the recovery
     previews of 240 and 160 characters respectively, including a trailing
     `...` when shortened.
+    Only this unpaged projection may include `recovery_times` on the caller's
+    state, with optional RFC 3339 strings `execution` and `mind_context` (see
+    [Context Ops §3.3](CCCC_CONTEXT_OPS_V1.md#33-agent-state)). Ordinary state
+    reads keep the whole record's `updated_at` and omit these internal inputs.
   - `coordination` with `full` (including the default) omits the task list and
     board, returns an empty `agent_states` list and keeps all task counts and
     ordered attention lists. The attention rows omit `notes` and `outcome`.
@@ -8591,9 +8595,22 @@ Notes:
   retaining completed steps only for a fully checked list. These choices do not
   change ownership, order on the task board, or permission to proceed. Read a
   task in full before replacing its checklist.
+- MCP `cccc_bootstrap.context_hygiene` uses the execution write for `age_seconds`
+  and `stale`, and the mind context write for `mind_context_health.touched_at`
+  and `touch_age_seconds`. A section is stale when its age exceeds 1,200
+  seconds. Stale execution calls for `refresh_execution_state`. With ready
+  execution and only the mind context stale, the recommendation is
+  `execution_ready`. Elapsed time and a count of unrelated updates do not
+  call for rewriting background information.
+- When a section time is unavailable, its time and age and any undetermined
+  `stale` value are `null`. An otherwise ready section is `unknown`, with
+  `freshness_unknown` if no more specific recommendation applies. Missing
+  content still takes precedence. Never substitute the record's `updated_at`.
+  Existing data and older daemons can lack either time. An older daemon
+  rewriting the Group's agent states can drop times for all members.
 - MCP `cccc_bootstrap` checks a saved `active_task_id` against all open tasks
   before limiting the preview. If a complete snapshot excludes that ID and
-  execution health would otherwise be `ready`, `context_hygiene` reports
+  execution health would otherwise be `ready` or `unknown`, `context_hygiene` reports
   `execution_health.status="task_not_open"` and `recommendation="check_saved_plan"`.
   This does not establish why the ID is absent or change the member's saved
   plan. Waiting tasks and work assigned to others can still be open.

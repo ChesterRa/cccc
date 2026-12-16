@@ -7,6 +7,119 @@ fn op(value: Value) -> Map<String, Value> {
 }
 
 #[test]
+fn recovery_times_follow_the_fields_written_in_each_patch() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path()).expect("home");
+    let groups = GroupStore::new(home.clone()).expect("groups");
+    let id = groups.create("recovery", "").expect("group").group_id;
+    let file = groups
+        .group_dir(&id)
+        .expect("dir")
+        .join("context/agents.yaml");
+    let contexts = ContextStore::new(home).expect("store");
+    // A fixed starting time also distinguishes a same-value write from a no-op.
+    let old = "2020-01-01T00:00:00Z";
+    let seed = json!({
+        "agent_states": [
+            {"actor_id":"peer","hot":{"focus":"same"},"warm":{},"updated_at":old},
+            {"actor_id":"other","hot":{},"warm":{},"updated_at":old}
+        ],
+        "recovery_times": {
+            "peer":{"execution":old,"mind_context":old},
+            "other":{"execution":old}
+        }
+    });
+    for (fields, work, mind) in [
+        (json!({"focus":"same"}), true, false),
+        (json!({"active_task_id":null}), true, false),
+        (json!({"next_action":"count"}), true, false),
+        (json!({"blockers":[]}), true, false),
+        (json!({"what_changed":"recounted"}), true, false),
+        (json!({"environment_summary":"new"}), false, true),
+        (json!({"user_model":"new"}), false, true),
+        (json!({"persona_notes":"new"}), false, true),
+        (json!({"environment":"new"}), false, true),
+        (json!({"user_profile":"new"}), false, true),
+        (json!({"notes":"new"}), false, true),
+        (json!({"focus":"new","user_model":"new"}), true, true),
+        (
+            json!({"commitments":["receipt"],"open_loops":["audit"]}),
+            false,
+            false,
+        ),
+        (
+            json!({"recovery_times":{"execution":"invented"}}),
+            false,
+            false,
+        ),
+    ] {
+        cccc_core::fs::write_yaml(&file, &seed).expect("seed");
+        let mut update = op(json!({"op":"agent_state.update","actor_id":"peer"}));
+        update.extend(op(fields));
+        contexts
+            .sync(&id, &[update], None, "peer", false)
+            .expect("update");
+        let doc = contexts.load(&id).expect("reload");
+        let peer = &doc.agent_states["peer"];
+        let now = peer["updated_at"].as_str().expect("record time");
+        assert_ne!(now, old);
+        assert_eq!(
+            peer["recovery_times"]["execution"],
+            if work { now } else { old }
+        );
+        assert_eq!(
+            peer["recovery_times"]["mind_context"],
+            if mind { now } else { old }
+        );
+        assert_eq!(
+            doc.agent_states["other"]["recovery_times"],
+            seed["recovery_times"]["other"]
+        );
+    }
+    let clear = op(json!({"op":"agent_state.clear","actor_id":"peer"}));
+    contexts
+        .sync(&id, &[clear], None, "peer", false)
+        .expect("clear");
+    let saved: Value = cccc_core::fs::read_yaml(&file).expect("saved states");
+    assert_eq!(saved["recovery_times"], json!({"other":{"execution":old}}));
+    assert!(
+        saved["agent_states"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .all(|row| row.get("recovery_times").is_none())
+    );
+    assert!(
+        !contexts.load(&id).expect("cleared").agent_states["peer"].contains_key("recovery_times")
+    );
+}
+
+#[test]
+fn state_and_recovery_times_use_the_same_actor_id_after_reload() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path()).expect("home");
+    let groups = GroupStore::new(home.clone()).expect("groups");
+    let id = groups.create("recovery", "").expect("group").group_id;
+    let contexts = ContextStore::new(home).expect("store");
+    let apply = |operation| {
+        contexts
+            .sync(&id, &[op(operation)], None, "user", false)
+            .expect("write");
+        let doc = contexts.load(&id).expect("reload");
+        assert_eq!(doc.agent_states.len(), 1);
+        doc.agent_states["peer"].clone()
+    };
+    let first = apply(json!({"op":"agent_state.update","actor_id":" peer ","focus":"audit"}));
+    assert_eq!(first["recovery_times"]["execution"], first["updated_at"]);
+    let next = apply(json!({"op":"agent_state.update","actor_id":"peer","open_loops":["check"]}));
+    assert_eq!(next["hot"]["focus"], "audit");
+    assert_eq!(next["recovery_times"], first["recovery_times"]);
+    let cleared = apply(json!({"op":"agent_state.clear","actor_id":" peer "}));
+    assert!(!cleared.contains_key("recovery_times"));
+    assert_eq!(cleared["hot"], json!({}));
+}
+
+#[test]
 fn legacy_migration_preserves_resolved_canonical_relationships() {
     for (identity, retired_reference) in [
         ("request", false),
@@ -175,6 +288,11 @@ fn malformed_context_shapes_and_identity_metadata_are_not_discarded() {
         ("tasks/T001.yaml", "id: T002\ntitle: mismatched"),
         ("agents.yaml", "agent_states: {}"),
         ("agents.yaml", "agent_states: [null]"),
+        ("agents.yaml", "agent_states: []\nrecovery_times: []"),
+        (
+            "agents.yaml",
+            "agent_states: []\nrecovery_times: {unknown: {}}",
+        ),
         (
             "agents.yaml",
             "agent_states: [{actor_id: peer}, {actor_id: peer}]",

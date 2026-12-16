@@ -388,11 +388,22 @@ Permission: self / user.
 Notes:
 - Partial patch.
 - Daemon stores data into `hot` (`active_task_id`, `focus`, `blockers`, `next_action`) and `warm` (the rest).
+- Each update sets the record's `updated_at`. In the same write the daemon
+  records the time for each section supplied, including empty values and
+  explicit writes of the same value. Execution covers the four hot fields
+  and `what_changed`. Mind context covers `environment_summary`, `user_model`
+  and `persona_notes`, including their accepted aliases. An update to
+  `open_loops` or `commitments` alone advances neither section's time.
+  These times describe the latest write to any field in a section. They do
+  not attest to the accuracy of every field. Clients cannot set them.
 - `open_loops` is the current memo for unfinished work, unresolved facts, risks, assumptions, and follow-ups.
 - `commitments` records promises made to users or other actors.
 - `agent_state` is actor-owned working state. Foreman should guide peers via tasks, coordination, or help/role-notes, not by directly rewriting a peer's `agent_state`.
 - `resume_hint` is not part of this contract; clients must use `open_loops` for current memo entries.
-- Legacy aliases `agent_id`, `environment`, `user_profile`, and `notes` are tolerated by daemon but SHOULD NOT be used by new clients.
+- State writes require `actor_id`. After authorization, updates and clears
+  trim surrounding whitespace as the storage reader does. Actor self-write
+  authorization still requires the exact caller ID.
+- Legacy aliases `environment`, `user_profile`, and `notes` are tolerated by the daemon but SHOULD NOT be used by new clients.
 
 #### `agent_state.clear`
 
@@ -403,7 +414,7 @@ Notes:
 Permission: self / user.
 
 Notes:
-- Clears both `hot` and `warm`, then refreshes `updated_at`.
+- Clears both `hot` and `warm` and their recovery times, then refreshes `updated_at`.
 - The stored entry can remain after its Actor is removed. Context read projections
   MUST omit states whose Actor ID is no longer in the Group's Actor list, including
   entries left by earlier removals. Disabled or stopped Actors still in that list

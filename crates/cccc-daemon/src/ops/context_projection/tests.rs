@@ -62,6 +62,41 @@ fn full_context_keeps_task_objects_in_the_board_projection() {
 }
 
 #[test]
+fn only_the_callers_bootstrap_receives_recovery_times() {
+    let mut doc = document();
+    for id in ["worker", "Worker"] {
+        doc.agent_states.insert(
+            id.to_owned(),
+            Map::from_iter([("recovery_times".into(), json!({"execution":id}))]),
+        );
+    }
+    let request = json!({"by":"worker","actor_id":"Worker","read_for":"bootstrap"});
+    let args = request.as_object().expect("args");
+    let recovery = project(doc.clone(), "v1".into(), "summary", args);
+    assert_eq!(
+        recovery["agent_states"],
+        json!([{"id":"worker","recovery_times":{"execution":"worker"}}])
+    );
+    let ordinary = json!([{"id":"Worker"},{"id":"worker"}]);
+    for detail in ["overview", "summary", "full"] {
+        assert_eq!(
+            project(doc.clone(), "v1".into(), detail, &Map::new())["agent_states"],
+            ordinary
+        );
+    }
+    let page = Page {
+        limit: 1,
+        after: 0,
+        max_bytes: None,
+        include_archived: false,
+    };
+    assert_eq!(
+        project_page(doc, "v1".into(), "summary", &page).expect("page")["agent_states"],
+        ordinary
+    );
+}
+
+#[test]
 fn recovery_resolves_dependencies_before_dropping_history_and_keeps_only_the_caller() {
     let mut doc = document();
     doc.agent_states.insert("worker".into(), Map::new());
