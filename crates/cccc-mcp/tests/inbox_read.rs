@@ -714,6 +714,118 @@ async fn actor_scope_bootstrap_keeps_group_active_separate_from_effective_worksp
     fixture.stop().await;
 }
 
+#[tokio::test]
+async fn progress_and_task_completion_leave_the_correction_for_recovery() {
+    let fixture = ActorScopeFixture::new().await;
+    let lead = "fixed-b";
+    let member = "follow";
+    let call = async |actor: &str, name: &str, args: Value| {
+        let response = fixture.call(Some(actor), name, args).await;
+        assert!(response.get("error").is_none(), "{response}");
+        assert_ne!(response["result"]["isError"], true, "{response}");
+        response["result"]["structuredContent"].clone()
+    };
+    let question = daemon_call(
+        &DaemonClient::new(fixture.home.clone()),
+        "send",
+        json!({"group_id":fixture.group_id,"by":"user","to":[member],
+               "message_mode":"request_reply","text":"How far along is the list?"}),
+    )
+    .await;
+    let id = question["event"]["id"].as_str().expect("question id");
+    let parent = call(
+        lead,
+        "cccc_task",
+        json!({"action":"create","title":"Verify recipients",
+        "assignee":lead,"status":"active"}),
+    )
+    .await;
+    let parent_id = &parent["changes"][0]["task_id"];
+    let check = call(
+        lead,
+        "cccc_task",
+        json!({"action":"create","title":"Count rows",
+        "assignee":member,"status":"active","parent_id":parent_id}),
+    )
+    .await;
+    let task_id = &check["changes"][0]["task_id"];
+    call(
+        member,
+        "cccc_agent_state",
+        json!({"action":"update","active_task_id":task_id,
+        "focus":"Check the list","next_action":"Count rows"}),
+    )
+    .await;
+
+    let correction = "Two rows have the same recipient.";
+    let mail = call(
+        lead,
+        "cccc_message_send",
+        json!({"to":[member],"mode":"mail",
+        "text":"Check names too.","insight":correction}),
+    )
+    .await;
+    assert!(mail.get("continuation").is_none());
+    let before = call(member, "cccc_bootstrap", json!({})).await;
+    assert_eq!(
+        before["context_hygiene"]["execution_health"]["status"],
+        "ready"
+    );
+    let lookup = json!({"event_id":id,"with_obligation_status":true});
+    let pending = call(member, "cccc_message_history", lookup.clone()).await;
+    assert!(
+        pending["delivery_text"]
+            .as_str()
+            .expect("pending request")
+            .contains("reply_required")
+    );
+    let report = call(
+        member,
+        "cccc_message_reply",
+        json!({"event_id":id,"text":"Counted six rows."}),
+    )
+    .await;
+    assert!(
+        report["continuation"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
+    assert_eq!(report["mail_pending"]["count"], 1);
+
+    let closed = call(
+        member,
+        "cccc_task",
+        json!({"action":"move","task_id":task_id,"status":"done"}),
+    )
+    .await;
+    assert_eq!(closed["still_open"]["parent"]["id"], *parent_id);
+    assert_eq!(closed["still_open"]["parent"]["assignee"], lead);
+    assert_eq!(closed["mail_pending"]["count"], 1);
+
+    let recovered = call(member, "cccc_bootstrap", json!({})).await;
+    assert_eq!(
+        recovered["context_hygiene"]["recommendation"],
+        "check_saved_plan"
+    );
+    assert_eq!(recovered["mail_pending"]["count"], 1);
+    assert_eq!(
+        recovered["inbox_preview"]["messages"][0]["insight_preview"],
+        correction
+    );
+    let history = call(member, "cccc_message_history", lookup).await;
+    assert_eq!(history["obligation_status"][member]["replied"], true);
+    let delivery = history["delivery_text"].as_str().expect("answered request");
+    assert!(delivery.contains(id));
+    assert!(!delivery.contains("reply_required"));
+
+    let read = call(member, "cccc_inbox_read", json!({})).await;
+    assert_eq!(read["messages"][0]["id"], mail["event"]["id"]);
+    let after = call(member, "cccc_bootstrap", json!({})).await;
+    assert!(after.get("mail_pending").is_none());
+    assert_eq!(after["inbox_preview"]["messages"], json!([]));
+    fixture.stop().await;
+}
+
 #[cfg(unix)]
 impl ActorScopeFixture {
     #[cfg(target_os = "linux")]
