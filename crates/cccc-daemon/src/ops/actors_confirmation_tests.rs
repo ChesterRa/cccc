@@ -335,15 +335,17 @@ fn deepseek_manual_restart_reason_appears_in_actor_list() {
         "launch-1",
     )
     .expect("record launch");
-    assert!(cccc_core::deepseek_restart_gate::require_manual_restart(
-        &fixture.home,
-        &fixture.group.group_id,
-        &actor.id,
-        &actor.created_at,
-        "launch-1",
-        "credential_unavailable",
-    )
-    .expect("close gate"));
+    assert!(
+        cccc_core::deepseek_restart_gate::require_manual_restart(
+            &fixture.home,
+            &fixture.group.group_id,
+            &actor.id,
+            &actor.created_at,
+            "launch-1",
+            "credential_unavailable",
+        )
+        .expect("close gate")
+    );
     assert!(
         !crate::ops::actor_runtime::confirmation_pause_applies(
             &fixture.home,
@@ -354,7 +356,10 @@ fn deepseek_manual_restart_reason_appears_in_actor_list() {
     );
     let listed = fixture.listed();
     assert_eq!(listed["runtime_confirmation_paused"], true);
-    assert_eq!(listed["runtime_confirmation_pause_reason"], "credential_unavailable");
+    assert_eq!(
+        listed["runtime_confirmation_pause_reason"],
+        "credential_unavailable"
+    );
     cccc_core::deepseek_restart_gate::record_running_generation(
         &fixture.home,
         &fixture.group.group_id,
