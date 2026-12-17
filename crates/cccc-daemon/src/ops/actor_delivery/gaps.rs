@@ -638,9 +638,18 @@ mod tests {
             record_group_catchup("g_drain_wake_test");
             assert!(has_drain_pending(), "wake must set level-triggered flag");
             let woke = tokio::time::timeout(std::time::Duration::from_millis(100), notified).await;
-            assert!(woke.is_ok(), "drain notifier must wake immediately on pending work");
-            assert!(take_drain_pending(), "take_drain_pending must observe set flag");
-            assert!(!has_drain_pending(), "take_drain_pending must clear level flag");
+            assert!(
+                woke.is_ok(),
+                "drain notifier must wake immediately on pending work"
+            );
+            assert!(
+                take_drain_pending(),
+                "take_drain_pending must observe set flag"
+            );
+            assert!(
+                !has_drain_pending(),
+                "take_drain_pending must clear level flag"
+            );
         });
     }
 }

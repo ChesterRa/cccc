@@ -97,8 +97,7 @@ async fn run(
 }
 
 #[cfg(test)]
-static MAINTENANCE_PASSES: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
+static MAINTENANCE_PASSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 async fn run_pass(
     home: &HomeLayout,
@@ -380,7 +379,9 @@ mod tests {
 
         scheduler.finish().await;
         actor_delivery::shutdown_group(&group.group_id);
-        let passes = MAINTENANCE_PASSES.load(Ordering::Acquire).saturating_sub(before);
+        let passes = MAINTENANCE_PASSES
+            .load(Ordering::Acquire)
+            .saturating_sub(before);
         assert!(
             (1..=2).contains(&passes),
             "expected 1..=2 bounded maintenance passes in 500 ms on persistent source read error, got {passes}"
