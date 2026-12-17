@@ -495,3 +495,78 @@ async fn new_and_resumed_codex_threads_run_the_model_the_command_declares() {
         drop(session);
     }
 }
+
+/// A resumed thread's next request carries the declared `-m`/`--model` and
+/// never a `-c` override: `thread/resume` has no effort parameter, so a
+/// `model_reasoning_effort` change cannot reach it and must not resume.
+#[tokio::test]
+async fn resumed_codex_thread_request_carries_the_model_flag_only() {
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::json;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let executable = std::env::current_exe().expect("test executable");
+    let prepared = super::super::launch_command::prepare(
+        &[
+            executable.to_string_lossy().into_owned(),
+            "-m".into(),
+            "gpt-6-luna".into(),
+            "-c".into(),
+            "model_reasoning_effort=\"high\"".into(),
+        ],
+        &Default::default(),
+    )
+    .expect("command");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("listener");
+    let endpoint = format!("ws://{}", listener.local_addr().expect("address"));
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.expect("accept");
+        let mut socket = tokio_tungstenite::accept_async(stream)
+            .await
+            .expect("websocket");
+        for method in ["initialize", "thread/resume"] {
+            let Message::Text(text) = socket.next().await.expect("frame").expect("text") else {
+                panic!("expected {method}");
+            };
+            let request: Value = serde_json::from_str(&text).expect("request");
+            assert_eq!(request["method"], method);
+            let response = if method == "thread/resume" {
+                let params = &request["params"];
+                assert_eq!(params["model"], "gpt-6-luna");
+                for (key, value) in params.as_object().expect("params") {
+                    assert!(
+                        !key.contains("effort") && !key.contains("reasoning"),
+                        "thread/resume must not carry {key}={value}"
+                    );
+                }
+                json!({"id":request["id"],"result":{"thread":{"id":"saved-thread"}}})
+            } else {
+                json!({"id":request["id"],"result":{}})
+            };
+            socket
+                .send(Message::Text(response.to_string().into()))
+                .await
+                .expect("response");
+        }
+    });
+    let session = AnalystSession::connect(ConnectConfig {
+        binding: WorkspaceBinding {
+            root: std::env::current_dir().expect("cwd"),
+        },
+        generation: "resume-request-carries".into(),
+        endpoint,
+        remote_tui_prefix: prepared.remote_tui_prefix.clone(),
+        environment: Default::default(),
+        resume_thread_id: Some("saved-thread".into()),
+        process: None,
+        delegations: HashMap::new(),
+        purpose: SessionPurpose::Actor,
+    })
+    .await
+    .expect("connect");
+    assert_eq!(session.thread_id(), "saved-thread");
+    drop(session);
+    server.await.expect("fake app-server");
+}

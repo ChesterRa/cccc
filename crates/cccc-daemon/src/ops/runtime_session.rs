@@ -400,8 +400,11 @@ fn codex_command_matches(document: &Map<String, Value>, command: &[String]) -> b
     }
 }
 
-/// Keep the executable and all other launch settings, including the provider
-/// and profile. Codex can change model and reasoning effort on the same thread.
+/// Keep the executable and every launch setting a resumed thread would not
+/// see. Only `-m`/`--model` reaches `thread/resume` as `params.model`; a
+/// `-c model=` or `model_reasoning_effort=` override stays in the fingerprint
+/// so a change that cannot reach the next request falls back to an exact
+/// command match and a fresh thread.
 fn codex_resume_command(command: &[String]) -> (Vec<String>, String) {
     let mut resume = Vec::with_capacity(command.len());
     let mut model = None;
@@ -417,21 +420,19 @@ fn codex_resume_command(command: &[String]) -> (Vec<String>, String) {
         let option = value
             .map(|value| (arg.as_str(), value.as_str()))
             .or_else(|| arg.split_once('='));
-        let config = match option {
+        match option {
             Some(("-m" | "--model", name)) => {
                 model = Some(name);
                 continue;
             }
-            Some(("-c" | "--config", config)) => config.split_once('='),
-            _ => None,
-        };
-        if let Some((key, setting)) = config
-            && matches!(key.trim(), "model" | "model_reasoning_effort")
-        {
-            if key.trim() == "model" {
-                configured_model = setting.trim().trim_matches(['"', '\'']);
+            Some(("-c" | "--config", config)) => {
+                if let Some((key, setting)) = config.split_once('=')
+                    && key.trim() == "model"
+                {
+                    configured_model = setting.trim().trim_matches(['"', '\'']);
+                }
             }
-            continue;
+            _ => {}
         }
         resume.push(arg.clone());
         resume.extend(value.cloned());
@@ -808,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_resumes_across_model_and_effort_changes_only() {
+    fn codex_resumes_only_across_changes_the_resume_request_carries() {
         let (_temp, home, group, cwd) = fixture();
         let env = Default::default();
         let record = |options: &[&str], id: &str, resumed| {
@@ -829,34 +830,114 @@ mod tests {
                 .map(|attempt| attempt.session_id)
         };
         record(
-            &["-m", "old", "-c", "model_reasoning_effort=high"],
+            &[
+                "-m",
+                "old",
+                "-c",
+                "model=\"old\"",
+                "-c",
+                "model_reasoning_effort=high",
+            ],
             "saved",
             false,
         );
+        // `-m`/`--model` reaches `thread/resume` as `params.model`, so a model
+        // flag change resumes the saved thread with the new model.
         for options in [
-            &["-m", "new", "-c", "model_reasoning_effort=high"][..],
-            &["-m", "old", "-c", "model_reasoning_effort=low"],
-            &["--model", "new"],
-            &["--model=new", "--config=model_reasoning_effort=low"],
-            &["-c", "model=\"new\""],
-            &["--config", "model = 'new'"],
-            &[],
+            &[
+                "-m",
+                "new",
+                "-c",
+                "model=\"old\"",
+                "-c",
+                "model_reasoning_effort=high",
+            ][..],
+            &[
+                "--model",
+                "new",
+                "-c",
+                "model=\"old\"",
+                "-c",
+                "model_reasoning_effort=high",
+            ],
+            &[
+                "--model=new",
+                "-c",
+                "model=\"old\"",
+                "-c",
+                "model_reasoning_effort=high",
+            ],
+            &[
+                "-m",
+                "old",
+                "-c",
+                "model=\"old\"",
+                "-c",
+                "model_reasoning_effort=high",
+            ],
         ] {
             assert_eq!(prepare(options).as_deref(), Some("saved"), "{options:?}");
         }
-        record(&["-c", "model=\"new\""], "saved", true);
-        let receipt = read(&home, &group, "peer").expect("receipt");
-        assert_eq!(receipt["model"], "new");
-        assert!(!receipt.contains_key("replaced"));
-
+        // `-c model=` and `model_reasoning_effort=` never reach the resumed
+        // thread's next request, so changing them needs an exact command match.
         for options in [
-            &["-c", "model_provider=other"][..],
+            &[
+                "-m",
+                "old",
+                "-c",
+                "model=\"old\"",
+                "-c",
+                "model_reasoning_effort=low",
+            ][..],
+            &[
+                "-m",
+                "new",
+                "-c",
+                "model=\"old\"",
+                "-c",
+                "model_reasoning_effort=low",
+            ],
+            &[
+                "--config",
+                "model_reasoning_effort=low",
+                "-c",
+                "model=\"old\"",
+            ],
+            &[
+                "-m",
+                "old",
+                "-c",
+                "model=\"new\"",
+                "-c",
+                "model_reasoning_effort=high",
+            ],
+            &[
+                "--config=model=\"new\"",
+                "-c",
+                "model_reasoning_effort=high",
+            ],
+            &["-c", "model_provider=other"],
             &["--config=model_reasoning_summary=auto"],
             &["--profile", "other"],
             &["--search"],
         ] {
             assert_eq!(prepare(options), None, "{options:?}");
         }
+        record(&["-c", "model=\"new\""], "saved", true);
+        let receipt = read(&home, &group, "peer").expect("receipt");
+        assert_eq!(receipt["model"], "new");
+        assert!(!receipt.contains_key("replaced"));
+        assert_eq!(
+            prepare(&["-c", "model=\"new\""]).as_deref(),
+            Some("saved"),
+            "an unchanged command still resumes"
+        );
+        assert_eq!(
+            prepare(&["-c", "model=\"newer\""]),
+            None,
+            "a config-only model change starts a fresh thread"
+        );
+
         record(&["--profile", "other"], "fresh", false);
         let receipt = read(&home, &group, "peer").expect("replacement");
         assert_eq!(receipt["replaced"]["reasons"], json!(["command"]));
