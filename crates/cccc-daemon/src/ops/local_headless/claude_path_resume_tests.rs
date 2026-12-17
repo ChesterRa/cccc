@@ -114,49 +114,48 @@ fn changed_path_cold_resume_uses_the_saved_id_and_new_settings_without_a_notice(
 }
 
 #[test]
-fn changed_path_does_not_adopt_or_stop_a_live_job_appearing_after_prepare() {
-    if isolated("path_only::changed_path_does_not_adopt_or_stop_a_live_job_appearing_after_prepare")
-    {
+fn changed_path_pauses_instead_of_adopting_or_stopping_a_live_job() {
+    if isolated("path_only::changed_path_pauses_instead_of_adopting_or_stopping_a_live_job") {
         return;
     }
     for busy in [false, true] {
         let mut f = Fixture::new("healthy");
         f.change_path();
         f.publish_live_at_launch(busy);
+        // The job still has the previous PATH and may have work of its own.
+        // Neither adopt nor stop it, and do not start a new conversation.
         let started = f.lifecycle("actor_start");
-        assert!(started.ok, "{:?}", started.error);
-        let arguments = f.launch_arguments();
-        assert_eq!(arguments.len(), 1);
-        assert!(!arguments[0].iter().any(|arg| arg == "--resume"));
-        assert_ne!(f.receipt()["provider_session_id"], SAVED);
-        assert_eq!(f.receipt()["replaced"]["reasons"], json!(["launch_path"]));
+        assert!(!started.ok, "busy={busy}");
+        assert_eq!(
+            started.error.as_ref().expect("paused start").code,
+            "claude_resume_failed"
+        );
+        assert_eq!(f.launches(), 0, "busy={busy}");
+        let receipt = f.receipt();
+        assert_eq!(receipt["provider_session_id"], SAVED);
+        assert_eq!(receipt["status"], "resume_failed");
+        assert_eq!(receipt["failure_count"], 1);
+        assert!(receipt.get("replaced").is_none());
         f.assert_old_job_untouched();
-        // Dropping this Actor stops only its new job, never the old one.
+        f.assert_no_private_output(&started);
         let stopped = f.lifecycle("actor_stop");
         assert!(stopped.ok, "{:?}", stopped.error);
         f.assert_old_job_untouched();
+        // Once that job has ended, an explicit start resumes the same
+        // conversation with the new PATH. The fixture modelled the live job
+        // as a second record for the session; it leaves with the job.
+        std::fs::remove_file(f.config.join("saved_live")).expect("the live job ends");
+        std::fs::remove_dir_all(f.config.join("jobs").join(LIVE_SHORT))
+            .expect("its job record goes with it");
+        let retried = f.lifecycle("actor_start");
+        assert!(retried.ok, "{:?}", retried.error);
+        assert_eq!(f.launch_arguments(), [vec!["--bg", "--resume", SAVED]]);
+        let receipt = f.receipt();
+        assert_eq!(receipt["provider_session_id"], SAVED);
+        assert_eq!(receipt["status"], "usable");
+        assert!(receipt.get("replaced").is_none());
+        assert!(f.lifecycle("actor_stop").ok);
     }
-}
-
-#[test]
-fn fresh_failure_after_a_path_change_does_not_pause_the_old_conversation() {
-    if isolated("path_only::fresh_failure_after_a_path_change_does_not_pause_the_old_conversation")
-    {
-        return;
-    }
-    let mut f = Fixture::new("startup_failure");
-    f.change_path();
-    f.publish_live_at_launch(false);
-    let started = f.lifecycle("actor_start");
-    assert!(!started.ok);
-    let receipt = f.receipt();
-    assert_eq!(receipt["provider_session_id"], SAVED);
-    assert_eq!(receipt["status"], "usable");
-    assert_eq!(receipt["failure_count"], 0);
-    assert_eq!(receipt["last_resume_error"], "");
-    assert_eq!(f.launch_arguments().len(), 1);
-    assert!(!f.launch_arguments()[0].iter().any(|arg| arg == "--resume"));
-    f.assert_old_job_untouched();
 }
 
 #[test]
@@ -189,4 +188,108 @@ fn a_path_change_does_not_hide_control_errors_or_copied_and_missing_history() {
         }
         assert!(receipt.get("replaced").is_none(), "{mode}");
     }
+}
+
+#[test]
+fn a_missing_job_requires_history_and_a_complete_relaunch_of_the_saved_session() {
+    if isolated(
+        "path_only::a_missing_job_requires_history_and_a_complete_relaunch_of_the_saved_session",
+    ) {
+        return;
+    }
+    for (mode, should_resume) in [("explicit_model", true), ("missing_history", false)] {
+        let f = Fixture::new(mode);
+        std::fs::remove_dir_all(f.config.join("jobs/abcdef12")).expect("remove only fixture job");
+        let started = f.lifecycle("actor_start");
+        assert_eq!(started.ok, should_resume, "{:?}", started.error);
+        assert_eq!(f.receipt()["provider_session_id"], SAVED);
+        f.assert_no_private_output(&started);
+        if !should_resume {
+            assert_eq!(f.launches(), 0);
+            assert_eq!(f.receipt()["status"], "resume_failed");
+            continue;
+        }
+        let launches = f.launch_arguments();
+        assert_eq!(launches.len(), 1);
+        let args = &launches[0];
+        assert!(args.windows(2).any(|args| args == ["--model", "sonnet"]));
+        assert!(args.windows(2).any(|args| args == ["--resume", SAVED]));
+        for required in [
+            "--name",
+            "--settings",
+            "--mcp-config",
+            "--dangerously-skip-permissions",
+        ] {
+            assert!(args.iter().any(|arg| arg == required), "missing {required}");
+        }
+        let context: Value = serde_json::from_str(
+            std::fs::read_to_string(f.config.join("launch_contexts"))
+                .expect("contexts")
+                .trim(),
+        )
+        .expect("context JSON");
+        f.assert_private_settings(&context);
+        assert_eq!(f.receipt()["captured_from"], "claude_agent_view_resume");
+    }
+}
+
+#[test]
+fn an_unbound_live_claude_job_is_neither_adopted_nor_killed() {
+    if isolated("path_only::an_unbound_live_claude_job_is_neither_adopted_nor_killed") {
+        return;
+    }
+    let f = Fixture::new("healthy");
+    std::fs::remove_dir_all(f.config.join("jobs/abcdef12")).expect("remove original job");
+    f.publish_live_at_launch(false);
+    let started = f.lifecycle("actor_start");
+    assert!(!started.ok);
+    f.assert_old_job_untouched();
+    assert_eq!(f.launches(), 0);
+    assert_eq!(f.receipt()["status"], "resume_failed");
+    assert_eq!(f.receipt()["provider_session_id"], SAVED);
+    f.assert_no_private_output(&started);
+}
+
+#[test]
+fn claude_short_model_flag_cannot_interrupt_a_running_member() {
+    if isolated("path_only::claude_short_model_flag_cannot_interrupt_a_running_member") {
+        return;
+    }
+    let mut f = Fixture::new("healthy");
+    assert!(f.lifecycle("actor_start").ok);
+    let before = f.receipt();
+    f.group.actors[0]
+        .command
+        .extend(["-m".into(), "sonnet".into()]);
+    GroupStore::new(f.home.clone())
+        .expect("store")
+        .save(&f.group)
+        .expect("updated command");
+    let rejected = f.lifecycle("actor_restart");
+    assert!(!rejected.ok);
+    assert!(
+        rejected
+            .error
+            .expect("rejection")
+            .message
+            .contains("Use --model instead.")
+    );
+    assert_eq!(f.receipt(), before);
+    assert_eq!(f.launches(), 1);
+    assert!(f.config.join("active").is_file());
+    assert!(f.lifecycle("actor_stop").ok);
+}
+
+#[test]
+fn a_dead_control_host_still_allows_a_verified_cold_resume() {
+    if isolated("path_only::a_dead_control_host_still_allows_a_verified_cold_resume") {
+        return;
+    }
+    let f = Fixture::new("healthy");
+    std::fs::write(f.config.join("host_dead_once"), "").expect("dead host reply");
+    let response = f.lifecycle("actor_start");
+    assert!(response.ok, "{:?}", response.error);
+    assert!(!f.config.join("host_dead_once").exists());
+    assert_eq!(f.launch_arguments(), [vec!["--bg", "--resume", SAVED]]);
+    assert_eq!(f.receipt()["provider_session_id"], SAVED);
 }

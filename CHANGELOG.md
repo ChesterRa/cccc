@@ -6,8 +6,47 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- With automatic resume enabled and a usable saved conversation, starting or restarting
+  a managed member now reopens that conversation on the same runtime, even after its
+  launch settings change. Choose **New session** to start over.
+  A model change (and Codex reasoning effort or Pi thinking level) is applied to the
+  same conversation and checked before any message is delivered, for Codex, Claude
+  Code, OpenCode, Pi, Hermes and the ACP modes of Kimi, Copilot and Grok. If the
+  workspace, account or session storage, a recognised provider or endpoint, or a
+  setting CCCC cannot check has changed, CCCC refuses the start, says which change it
+  was, and keeps the conversation and the waiting messages. Each runtime keeps its own
+  conversation for a member, so switching back returns to it.
+- A saved Pi or ACP conversation that fails to load now shows **Resume failed** and
+  keeps its messages; Start or Restart retries it.
+
 ### Fixed
 
+- Changing only `baseURL` in an OpenCode or Kilo member's `OPENCODE_CONFIG_CONTENT` or
+  `KILO_CONFIG_CONTENT` resumed its conversation and sent it to the new service. CCCC
+  now records these addresses at the member's first start after upgrading and refuses
+  a later change to them.
+- With the message list focused, pressing Shift or Control alone while CCCC is still
+  making the first scroll to a notification's target no longer cancels that scroll.
+- A managed Kilo member could answer Group messages with another model or mode than
+  its launch command named, because Kilo's terminal makes its own choice. CCCC now
+  refuses `--model`, `-m` and `--agent` in that command, before stopping the member:
+  choose the model with `/models` and the mode with Tab in the Kilo terminal. If a
+  Group start finds such a command, it names the member to fix before starting anyone.
+- A managed Claude member launched with `-m` ran on Claude's default model. CCCC now
+  refuses `-m` for Claude members and asks for `--model`; a restart or an immediate
+  switch to Claude is refused before the member stops. When this blocks an automatic
+  wake, the message waits until the command is fixed and the member starts.
+- When a managed Claude member's background job record is missing but its transcript
+  remains, CCCC restores the same conversation with the member's launch settings and
+  CCCC tools. If CCCC cannot verify the job's settings path, tool binding or explicitly
+  selected model, it pauses the member and keeps its messages.
+- `CCCC_RUNTIME_RESUME=0` also applies to members launched through the session owner,
+  and a paused Claude resume there now reports why it stopped.
+- A Group start no longer fails, or stops the members it has just started, because
+  one member's automatic resume is paused. That member stays paused and the others
+  start.
 - When Auggie 1.3.0 refuses a new ACP session because it needs a sign-in, CCCC pauses
   that member and continues starting the rest of the Group. Messages wait, and the
   member's status shows `auggie auth login`. Chet and Voice Secretary give the same step.

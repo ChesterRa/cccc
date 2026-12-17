@@ -532,3 +532,64 @@ fn queued_retry_during_confirmation_exit_never_opens_a_second_prompt() {
         assert_eq!(launches(&fixture), 1);
     }
 }
+
+#[test]
+fn a_start_the_saved_conversation_refuses_keeps_the_confirmation_pause() {
+    if isolated("pause_tests::a_start_the_saved_conversation_refuses_keeps_the_confirmation_pause")
+    {
+        return;
+    }
+    let fixture = Fixture::new();
+    let started = fixture.request("actor_start", Value::Null);
+    assert!(started.ok, "{:?}", started.error);
+    let confirmation = cccc_runtime::status(&fixture.group.group_id, "claude")
+        .expect("fixture confirmation status");
+    let pid = i32::try_from(confirmation.pid.expect("fixture confirmation pid"))
+        .expect("fixture confirmation pid fits i32");
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(pid),
+        nix::sys::signal::Signal::SIGTERM,
+    )
+    .expect("close fixture confirmation");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while crate::ops::local_headless::waiting_for_workspace_trust(&fixture.group.group_id, "claude")
+        .expect("registry")
+    {
+        assert!(Instant::now() < deadline, "confirmation did not exit");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(fixture.listed()["runtime_confirmation_paused"], true);
+    let stopped = fixture.request("group_stop", Value::Null);
+    assert!(stopped.ok, "{:?}", stopped.error);
+
+    // The member's conversation was saved in another project.
+    let elsewhere = fixture._temp.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).expect("other project");
+    let actor = &fixture.group.actors[0];
+    crate::ops::runtime_session::record_claude_managed_session(
+        &fixture.home,
+        &fixture.group.group_id,
+        "claude",
+        &crate::ops::runtime_session::ClaudeLaunch {
+            cwd: &elsewhere,
+            command: &actor.command,
+            environment: &actor.env,
+            config_dir: &fixture.config,
+        },
+        "52b41c61-e23c-4b7c-8b60-809c347451b5",
+        false,
+    )
+    .expect("saved conversation");
+
+    let retried = fixture.request("group_start", Value::Null);
+    assert!(retried.ok, "{:?}", retried.error);
+    assert!(
+        crate::ops::local_headless::confirmation_paused(&fixture.group.group_id, "claude")
+            .expect("pause remains"),
+        "a refused start must not clear the confirmation it would have retried"
+    );
+    assert_eq!(launches(&fixture), 1);
+    let listed = fixture.listed();
+    assert_eq!(listed["runtime_confirmation_paused"], true);
+    assert_eq!(listed["runtime_session_refused_reason"], "resume_workspace");
+}

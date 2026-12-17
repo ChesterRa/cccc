@@ -77,6 +77,23 @@ pub(super) struct ParsedArguments {
     pub(super) agent: Option<String>,
 }
 
+/// Group input goes through Kilo's attached terminal. The ACP session
+/// accepts these options but the terminal selects its own model and mode.
+pub(in crate::ops) fn validate_kilo_member_command(command: &[String]) -> io::Result<()> {
+    if command.iter().skip(1).any(|arg| {
+        matches!(arg.as_str(), "--model" | "--agent")
+            || arg == "-m"
+            || prefixed(arg, "--model=")
+            || prefixed(arg, "--agent=")
+    }) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Remove --model, -m and --agent from the Kilo member's launch command. In the Kilo terminal, use /models to choose a model and Tab to switch modes.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn parse_arguments(arguments: &[String]) -> io::Result<ParsedArguments> {
     let mut parsed = ParsedArguments::default();
     let mut index = 0usize;
@@ -172,6 +189,36 @@ fn prefixed(value: &str, prefix: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_terminal_members_refuse_acp_model_and_mode_overrides() {
+        for arguments in [
+            vec!["--model", "p/m"],
+            vec!["--model=p/m"],
+            vec!["-m", "p/m"],
+            vec!["--agent", "plan"],
+            vec!["--agent=plan"],
+        ] {
+            let mut command = vec!["kilo".to_owned(), "--pure".to_owned()];
+            command.extend(arguments.into_iter().map(str::to_owned));
+            assert!(parse_arguments(&command[1..]).is_ok());
+            let error = validate_kilo_member_command(&command)
+                .expect_err("Kilo terminal owns this selection");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(
+                error.to_string(),
+                "Remove --model, -m and --agent from the Kilo member's launch command. In the Kilo terminal, use /models to choose a model and Tab to switch modes."
+            );
+        }
+        for args in [
+            vec![],
+            vec!["kilo"],
+            vec!["kilo", "--pure", "--print-logs", "--log-level=INFO"],
+        ] {
+            validate_kilo_member_command(&args.into_iter().map(str::to_owned).collect::<Vec<_>>())
+                .expect("supported terminal command");
+        }
+    }
 
     #[test]
     fn parser_preserves_configuration_and_removes_host_policy() {

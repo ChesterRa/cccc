@@ -224,13 +224,17 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
     let session_id = "52b41c61-e23c-4b7c-8b60-809c347451b5";
     let command = vec!["claude".into()];
     let environment = BTreeMap::new();
+    let launch = crate::ops::runtime_session::ClaudeLaunch {
+        cwd: &config,
+        command: &command,
+        environment: &environment,
+        config_dir: &config,
+    };
     crate::ops::runtime_session::record_claude_managed_session(
         &home,
         &group.group_id,
         "claude-1",
-        &config,
-        &command,
-        &environment,
+        &launch,
         session_id,
         false,
     )
@@ -248,9 +252,7 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
         &home,
         &group.group_id,
         "claude-1",
-        &config,
-        &command,
-        &environment,
+        &launch,
     )
     .expect("prepare durable resume");
     assert_eq!(

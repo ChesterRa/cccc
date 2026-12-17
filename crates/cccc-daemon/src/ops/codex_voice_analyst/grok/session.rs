@@ -15,16 +15,20 @@ pub(super) async fn apply_preferences(
     session_id: &str,
     model: Option<&str>,
     reasoning_effort: Option<&str>,
+    verify_model: bool,
 ) -> io::Result<()> {
     for (config_id, value) in [("model", model), ("reasoning_effort", reasoning_effort)] {
         if let Some(value) = value {
-            protocol
+            let reply = protocol
                 .request(
                     "session/set_config_option",
                     json!({"sessionId":session_id,"configId":config_id,"value":value}),
                     HANDSHAKE_TIMEOUT,
                 )
                 .await?;
+            if verify_model && config_id == "model" {
+                super::super::native_acp::confirm_acp_model(&reply, value)?;
+            }
         }
     }
     Ok(())
@@ -76,6 +80,11 @@ pub(super) async fn initialize(
             )
             .await
         {
+            Ok(result) if result.get("sessionId").is_some_and(|id| id != session_id) => {
+                return Err(io::Error::other(
+                    crate::ops::runtime_session::decision::UNCONFIRMED,
+                ));
+            }
             Ok(_) => return Ok((session_id.to_owned(), true)),
             Err(error) => return Err(error),
         }

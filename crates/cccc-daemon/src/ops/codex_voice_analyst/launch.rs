@@ -136,6 +136,7 @@ impl AnalystSession {
                     command,
                     env,
                     config.resume_thread_id,
+                    None,
                     SessionPurpose::VoiceAnalyst,
                 )
                 .await
@@ -225,6 +226,7 @@ impl AnalystSession {
             .validate(config.runtime)
             .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let actor = ManagedActorLaunch {
+            member_environment: &config.member_environment,
             ids: (&config.group_id, &config.actor_id),
             diagnostic_values,
             preferred_executable,
@@ -327,15 +329,20 @@ impl AnalystSession {
         )?;
         let session_command = prepared.app_server.clone();
         let identity_environment = env.clone();
+        let workspace = binding.root.clone();
+        let codex_launch = super::super::runtime_session::CodexLaunch::new(
+            &workspace,
+            &session_command,
+            &prepared.arguments,
+            &identity_environment,
+        )
+        .with_member_environment(actor.member_environment);
         let resume_attempt = lifecycle_timing::run_sync("codex.resume_lookup", || {
             super::super::runtime_session::prepare_codex_app_thread(
                 home,
                 &config.group_id,
                 &config.actor_id,
-                &binding.root,
-                &session_command,
-                &identity_environment,
-                &prepared.model,
+                &codex_launch,
             )
         })?;
         let mut command = prepared.app_server;
@@ -359,6 +366,9 @@ impl AnalystSession {
             resume_attempt
                 .as_ref()
                 .map(|attempt| attempt.session_id.clone()),
+            resume_attempt
+                .as_ref()
+                .and_then(|attempt| attempt.change.clone()),
             SessionPurpose::Actor,
         )
         .await;
@@ -373,23 +383,33 @@ impl AnalystSession {
                 home,
                 &config.group_id,
                 &config.actor_id,
-                &config.workdir,
-                &session_command,
-                &identity_environment,
+                &codex_launch,
                 super::super::runtime_session::CodexAppThread {
                     id: session.thread_id(),
                     resumed: session.thread_resumed,
                 },
             )
         }) {
-            tracing::warn!(
-                %error,
-                group_id = %config.group_id,
-                actor_id = %config.actor_id,
-                "failed to persist Codex Actor app-server thread"
+            // A member whose conversation cannot be found again would lose it
+            // at its next start. Stop it and keep the saved record instead.
+            let error = session.stop_after_failure(error).await;
+            return super::super::runtime_session::resume_failure::finish_launch(
+                home,
+                Some((&config.group_id, &config.actor_id)),
+                resume_attempt.as_ref(),
+                Err(error),
             );
         }
         Ok(session)
+    }
+
+    /// Stop a launched Codex member whose startup failed after it connected.
+    async fn stop_after_failure(&self, error: io::Error) -> io::Error {
+        let _ = self.protocol.close().await;
+        match &self.process {
+            Some(process) => PendingManagedStartup::stop_after_failure(process, error),
+            None => error,
+        }
     }
 
     pub(crate) fn generation(&self) -> &str {

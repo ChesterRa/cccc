@@ -49,6 +49,60 @@ describe("formatDaemonError", () => {
     },
   );
 
+  it.each(["en", "zh", "ja"] as const)(
+    "says which change refused a start and what to do next, for %s",
+    async (lang) => {
+      await i18n.changeLanguage(lang);
+      const next = i18n.t("common:resumeRefused.next");
+      for (const reason of [
+        "resume_workspace",
+        "resume_storage",
+        "resume_address",
+        "resume_settings",
+        "resume_model_unconfirmed",
+      ]) {
+        const formatted = formatDaemonError({
+          code: "resume_settings_changed",
+          message: "raw daemon text",
+          details: { reason },
+        });
+        expect(formatted.startsWith(i18n.t(`common:resumeRefused.reasons.${reason}`))).toBe(true);
+        expect(formatted.endsWith(next)).toBe(true);
+        expect(formatted).not.toContain("resumeRefused.");
+      }
+      // Found only at launch, after the running member stopped: say so first.
+      const stopped = formatDaemonError({
+        code: "resume_settings_changed",
+        message: "raw daemon text",
+        details: { reason: "resume_settings", previous_runtime_stopped: true },
+      });
+      expect(stopped.startsWith(i18n.t("common:resumeRefused.stopped"))).toBe(true);
+      expect(stopped).toContain(i18n.t("common:resumeRefused.reasons.resume_settings"));
+      expect(stopped.endsWith(next)).toBe(true);
+      // A reason this build does not know keeps the daemon's own text.
+      expect(
+        formatDaemonError({
+          code: "resume_settings_changed",
+          message: "raw daemon text",
+          details: { reason: "resume_elsewhere" },
+        }),
+      ).toBe("resume_settings_changed: raw daemon text");
+    },
+  );
+
+  it("names the member whose Kilo command stopped a Group start", async () => {
+    await i18n.changeLanguage("zh");
+    const hint = i18n.t("actors:kiloManagedModelHint");
+    expect(
+      formatDaemonError({
+        code: "kilo_terminal_options",
+        message: "model: Remove --model, -m and --agent from the Kilo member's launch command.",
+        details: { actor_id: "model" },
+      }),
+    ).toBe(`model: ${hint}`);
+    expect(formatDaemonError({ code: "kilo_terminal_options", message: "raw" })).toBe(hint);
+  });
+
   it("reuses shutdown guidance for runtime_shutting_down while preserving its own code", async () => {
     await i18n.changeLanguage("zh");
     const shutdownText = formatDaemonError({ code: "shutdown_in_progress", message: "raw" });

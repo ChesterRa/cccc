@@ -174,6 +174,7 @@ fn a_left_setup_keeps_its_pause_in_the_owner_until_the_member_is_retired() {
                 group: fixture.group.clone(),
                 actor: fixture.actor.clone(),
                 host_environment: std::env::vars().collect(),
+                resume: None,
             }),
         })
         .expect("admit the user's start");

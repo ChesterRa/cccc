@@ -5,6 +5,7 @@ use std::{fmt, io};
 pub(super) enum Rejection {
     CopiedSession,
     MissingHistory,
+    UnverifiedBinding,
 }
 
 impl Rejection {
@@ -18,6 +19,9 @@ impl fmt::Display for Rejection {
         f.write_str(match self {
             Self::CopiedSession => {
                 "Claude Agent View copied a requested session instead of resuming it exactly"
+            }
+            Self::UnverifiedBinding => {
+                "CCCC could not verify the saved Claude session's settings, CCCC tools, or model."
             }
             Self::MissingHistory => "Claude Agent View did not expose its durable transcript",
         })
@@ -70,6 +74,9 @@ pub(in crate::ops::codex_voice_analyst) fn diagnostic(
             match rejection {
                 Rejection::CopiedSession => {
                     "Claude returned a different session ID. CCCC rejected the copied session and preserved the saved conversation."
+                }
+                Rejection::UnverifiedBinding => {
+                    "CCCC could not verify the saved Claude session's settings, CCCC tools, or model."
                 }
                 Rejection::MissingHistory => {
                     "Claude did not expose the saved conversation's durable transcript. CCCC could not verify its history."
@@ -144,6 +151,7 @@ mod tests {
         for error in [
             Rejection::CopiedSession.error(),
             Rejection::MissingHistory.error(),
+            Rejection::UnverifiedBinding.error(),
         ] {
             assert!(diagnostic(&error).expect("identity/history rejection").1);
         }

@@ -660,5 +660,7 @@
     "help": "连接说明",
     "pending": "未保存",
     "pendingRemoval": "待移除"
-  }
+  },
+  "kiloManagedModelHint": "在 Kilo 终端里用 /models 选模型，用 Tab 切换模式。成员启动命令不支持 --model、-m 和 --agent。",
+  "savedNotRestarted": "设置已保存，成员没有重启。"
 }

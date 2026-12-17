@@ -16,6 +16,15 @@ impl AnalystSession {
     ) -> io::Result<Self> {
         let preferred =
             super::launch_command::preferred_dedicated_executable(actor, runtime, &command, &env);
+        let settings = actor
+            .map(|a| {
+                super::super::runtime_session::adapter::effective(
+                    runtime,
+                    &env,
+                    a.member_environment,
+                )
+            })
+            .unwrap_or_default();
         let actor = actor.map(|actor| actor.ids);
         let generation = uuid::Uuid::new_v4().simple().to_string();
         let cccc =
@@ -45,7 +54,7 @@ impl AnalystSession {
         let mut mcp_server = acp_mcp_server(home, &cccc, group_id, actor_id, tool_profile);
         add_mcp_session_identity(&mut mcp_server, &env, purpose, &generation);
         let session_command = command.clone();
-        let prepared = opencode::prepare(&command, &env, runtime, preferred.as_deref())?;
+        let mut prepared = opencode::prepare(&command, &env, runtime, preferred.as_deref())?;
         let resume_attempt = if let Some((group_id, actor_id)) = actor {
             super::super::runtime_session::prepare_opencode_managed_session(
                 runtime,
@@ -54,11 +63,15 @@ impl AnalystSession {
                 actor_id,
                 &binding.root,
                 &session_command,
-                &env,
+                &settings,
             )?
         } else {
             None
         };
+        let verifying = resume_attempt
+            .as_ref()
+            .is_some_and(|attempt| attempt.change.is_some());
+        prepared.verify_continuation = verifying;
         let resume_session_id = resume_attempt
             .as_ref()
             .map(|attempt| attempt.session_id.clone())
@@ -87,12 +100,21 @@ impl AnalystSession {
                 actor_id,
                 &binding.root,
                 &session_command,
-                &launched.environment,
+                &settings,
                 &launched.session_id,
                 launched.resumed,
             )
         {
-            tracing::warn!(%error, %group_id, %actor_id, ?runtime, "failed to persist managed ACP session");
+            let _ = launched.protocol.close().await;
+            return super::super::runtime_session::resume_failure::finish_launch(
+                home,
+                actor,
+                resume_attempt.as_ref(),
+                Err(PendingManagedStartup::stop_after_failure(
+                    &launched.process,
+                    error,
+                )),
+            );
         }
         Ok(Self {
             #[cfg(test)]

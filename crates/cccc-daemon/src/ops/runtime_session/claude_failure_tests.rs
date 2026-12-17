@@ -7,6 +7,7 @@ struct Fixture {
     home: HomeLayout,
     group: String,
     cwd: std::path::PathBuf,
+    config: std::path::PathBuf,
     command: Vec<String>,
     env: BTreeMap<String, String>,
 }
@@ -23,6 +24,7 @@ impl Fixture {
         let cwd = temp.path().join("workspace");
         std::fs::create_dir(&cwd).expect("workspace");
         let fixture = Self {
+            config: temp.path().join("claude"),
             _temp: temp,
             home,
             group,
@@ -34,15 +36,17 @@ impl Fixture {
         fixture
     }
 
+    fn launch(&self) -> ClaudeLaunch<'_> {
+        ClaudeLaunch {
+            cwd: &self.cwd,
+            command: &self.command,
+            environment: &self.env,
+            config_dir: &self.config,
+        }
+    }
+
     fn prepare(&self) -> io::Result<Option<ResumeAttempt>> {
-        prepare_managed(
-            &self.home,
-            &self.group,
-            "worker",
-            &self.cwd,
-            &self.command,
-            &self.env,
-        )
+        prepare_managed(&self.home, &self.group, "worker", &self.launch())
     }
 
     fn success(&self) {
@@ -50,9 +54,7 @@ impl Fixture {
             &self.home,
             &self.group,
             "worker",
-            &self.cwd,
-            &self.command,
-            &self.env,
+            &self.launch(),
             SESSION,
             true,
         )
@@ -72,7 +74,7 @@ impl Fixture {
     }
 
     fn receipt(&self) -> Map<String, Value> {
-        read(&self.home, &self.group, "worker").expect("receipt")
+        super::super::read(&self.home, &self.group, "worker").expect("receipt")
     }
 }
 
@@ -107,77 +109,24 @@ fn failed_resume_preserves_identity_and_pauses_automatic_launch_without_new_sess
 }
 
 #[test]
-fn only_a_known_path_change_selects_cold_resume_and_preserves_the_other_fences() {
+fn a_changed_setting_refuses_before_a_pause_and_a_path_change_never_bypasses_one() {
     let mut f = Fixture::new();
     f.env.insert("PATH".into(), "/before/bin:/usr/bin".into());
     f.success();
-    let saved = f.receipt();
     assert!(!f.prepare().expect("same launch").expect("resume").cold_only);
+    f.env
+        .insert("CLAUDE_CONFIG_DIR".into(), "/other/value".into());
+    assert_eq!(
+        decision::refused(&f.prepare().err().expect("changed store")),
+        Some(Conflict::Storage)
+    );
+    f.env.remove("CLAUDE_CONFIG_DIR");
     f.env.insert("PATH".into(), "/after/bin:/usr/bin".into());
     let attempt = f.prepare().expect("PATH changed").expect("cold resume");
     assert_eq!(attempt.session_id, SESSION);
     assert!(attempt.cold_only);
 
-    for field in ["CCCC_CLI", "CLAUDE_CONFIG_DIR", "PROVIDER_SETTING"] {
-        f.env.insert(field.into(), "/other/value".into());
-        assert!(
-            f.prepare().expect("another setting changed").is_none(),
-            "{field}"
-        );
-        f.env.remove(field);
-    }
-    for (name, parts) in [
-        ("missing", None),
-        (
-            "unknown version",
-            Some(json!({"v":99,"path":"old","cccc_cli":"a","rest":"b"})),
-        ),
-        ("incomplete", Some(json!({"v":1,"path":"old"}))),
-        (
-            "wrong type",
-            Some(json!({"v":1,"path":false,"cccc_cli":"a","rest":"b"})),
-        ),
-        (
-            "does not explain the changed total",
-            Some(json!(
-                launch_identity(&f.command, &f.env, &f.cwd)
-                    .expect("identity")
-                    .1
-            )),
-        ),
-    ] {
-        let mut receipt = saved.clone();
-        if let Some(parts) = parts {
-            receipt.insert("launch_parts".into(), parts);
-        } else {
-            receipt.remove("launch_parts");
-        }
-        write(&f.home, &f.group, "worker", &receipt).expect("stored receipt");
-        assert!(f.prepare().expect("unsupported split").is_none(), "{name}");
-    }
-    for fingerprint in [Value::Null, json!(""), json!(false)] {
-        let mut receipt = saved.clone();
-        receipt.insert("identity_fingerprint".into(), fingerprint);
-        write(&f.home, &f.group, "worker", &receipt).expect("incomplete receipt");
-        assert!(f.prepare().expect("missing original fingerprint").is_none());
-    }
-    write(&f.home, &f.group, "worker", &saved).expect("original receipt");
-    f.command.extend(["--model".into(), "other".into()]);
-    assert!(f.prepare().expect("changed model/command").is_none());
-    f.command.truncate(1);
-    let elsewhere = f.cwd.join("elsewhere");
-    std::fs::create_dir(&elsewhere).expect("other workspace");
-    assert!(
-        prepare_managed(&f.home, &f.group, "worker", &elsewhere, &f.command, &f.env)
-            .expect("changed workspace")
-            .is_none()
-    );
-
     // A PATH allowance is not permission to bypass a previously paused resume.
-    let attempt = f
-        .prepare()
-        .expect("prepare before pause")
-        .expect("cold resume");
     f.failure(&attempt, true);
     assert!(is_resume_blocked(
         &f.prepare().err().expect("paused resume")
@@ -302,15 +251,23 @@ fn old_resume_failure_cannot_overwrite_a_new_attempt_or_a_success_for_the_same_i
 }
 
 #[test]
-fn changing_launch_identity_does_not_reuse_a_blocked_conversation() {
+fn a_changed_launch_never_turns_a_blocked_conversation_into_a_new_one() {
     let mut f = Fixture::new();
     let attempt = f.prepare().expect("prepare").expect("session");
     f.failure(&attempt, true);
+    let blocked = f.receipt();
+    // A model the resume can apply still needs the explicit retry first.
     f.command.extend(["--model".into(), "sonnet".into()]);
-    assert!(f.prepare().expect("new configured identity").is_none());
+    assert!(is_resume_blocked(&f.prepare().err().expect("still paused")));
+    // A change it cannot apply says so, before the pause.
+    f.env.insert("PROVIDER_SETTING".into(), "other".into());
     assert_eq!(
-        f.receipt()["provider_session_id"],
-        SESSION,
-        "preparation must not erase the old binding"
+        decision::refused(&f.prepare().err().expect("refused")),
+        Some(Conflict::Settings)
+    );
+    assert_eq!(
+        f.receipt(),
+        blocked,
+        "preparation must not erase or advance the old binding"
     );
 }

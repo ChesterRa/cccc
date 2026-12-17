@@ -1,6 +1,9 @@
+#[cfg(test)]
+use super::read;
 use super::{
-    command_fingerprint, model_from_command, read, resume_enabled, string, workspace_path, write,
-    write_recorded,
+    adapter, command_fingerprint,
+    decision::{Change, Conflict},
+    model_from_command, paths, resume_enabled, string, workspace_path,
 };
 use cccc_contracts::{ActorRuntime, utc_now};
 use cccc_core::HomeLayout;
@@ -38,7 +41,7 @@ pub fn prepare_managed(
     if !resume_enabled() {
         return Ok(None);
     }
-    let Ok(mut document) = read(home, group_id, actor_id) else {
+    let Some(mut document) = paths::read(home, group_id, actor_id, runtime)? else {
         return Ok(None);
     };
     if runtime == ActorRuntime::Opencode
@@ -51,26 +54,65 @@ pub fn prepare_managed(
             "The saved OpenCode session belongs to V1. Choose New session in CCCC to start V2; the V1 receipt and provider history are retained for explicit migration with OpenCode's tools",
         ));
     }
-    if document.get("v").and_then(Value::as_u64) != Some(MANAGED_RECORD_VERSION)
-        || string(&document, "kind") != "runtime_session"
-        || string(&document, "transport") != transport(runtime)
-        || string(&document, "runtime") != runtime_name(runtime)
-        || string(&document, "workspace_path") != workspace_path(cwd)
-        || string(&document, "command_fingerprint") != command_fingerprint(base_command)
-        || string(&document, "model") != model_from_command(base_command)
-        || string(&document, "identity_fingerprint")
-            != identity_fingerprint(runtime, base_command, environment)
-        || !string(&document, "provider_thread_id").is_empty()
-    {
-        return Ok(None);
-    }
+    let change = compare(runtime, &document, cwd, base_command, environment)?;
     let session_id = string(&document, "provider_session_id");
-    if !valid_opencode_session_id(&session_id) {
-        return Ok(None);
+    let mut attempt = super::resume_failure::begin(&mut document, session_id)?;
+    if let Some(a) = attempt.as_mut() {
+        a.change = change;
+        paths::write(home, group_id, actor_id, runtime, &document)?;
     }
-    let attempt = super::resume_failure::begin(&mut document, session_id)?;
-    write(home, group_id, actor_id, &document)?;
     Ok(attempt)
+}
+
+pub(super) fn check(
+    runtime: ActorRuntime,
+    home: &HomeLayout,
+    group: &str,
+    actor: &str,
+    cwd: &Path,
+    cmd: &[String],
+    env: &BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    if let Some(doc) = paths::read(home, group, actor, runtime)? {
+        compare(runtime, &doc, cwd, cmd, env)?;
+    }
+    Ok(())
+}
+
+fn compare(
+    runtime: ActorRuntime,
+    doc: &Map<String, Value>,
+    cwd: &Path,
+    cmd: &[String],
+    env: &BTreeMap<String, String>,
+) -> std::io::Result<Option<Change>> {
+    if string(doc, "workspace_path") != workspace_path(cwd) {
+        return Err(Conflict::Workspace.into_io());
+    }
+    if doc.get("v").and_then(Value::as_u64) != Some(MANAGED_RECORD_VERSION)
+        || string(doc, "kind") != "runtime_session"
+        || string(doc, "transport") != transport(runtime)
+        || !string(doc, "provider_thread_id").is_empty()
+        || !valid_opencode_session_id(&string(doc, "provider_session_id"))
+    {
+        return Err(Conflict::Settings.into_io());
+    }
+    if string(doc, "identity_fingerprint") != identity_fingerprint(runtime, cmd, env) {
+        return Err(Conflict::Storage.into_io());
+    }
+    let parts = adapter::parts(runtime, cwd, cmd, env);
+    if runtime == ActorRuntime::Opencode
+        && !parts.model.is_empty()
+        && !parts
+            .model
+            .split_once('/')
+            .is_some_and(|(p, m)| !p.is_empty() && !m.is_empty())
+    {
+        return Err(Conflict::Settings.into_io());
+    }
+    adapter::compare(runtime, cmd, doc, &parts, false, |prior| {
+        string(doc, "command_fingerprint") == command_fingerprint(prior)
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -95,7 +137,7 @@ pub fn record_managed(
         ));
     }
     let now = utc_now();
-    let document = Map::from_iter([
+    let mut document = Map::from_iter([
         ("v".into(), json!(MANAGED_RECORD_VERSION)),
         ("kind".into(), json!("runtime_session")),
         ("transport".into(), json!(transport(runtime))),
@@ -131,10 +173,11 @@ pub fn record_managed(
         ("failure_count".into(), json!(0)),
         ("updated_at".into(), json!(utc_now())),
     ]);
-    write_recorded(home, group_id, actor_id, document)
+    adapter::parts(runtime, cwd, base_command, environment).insert_into(&mut document);
+    paths::write_recorded(home, group_id, actor_id, runtime, document)
 }
 
-fn identity_fingerprint(
+pub(super) fn identity_fingerprint(
     runtime: ActorRuntime,
     command: &[String],
     environment: &BTreeMap<String, String>,
@@ -239,17 +282,21 @@ mod tests {
                 &command,
                 environment,
             )
-            .expect("prepare Kilo receipt")
         };
         assert_eq!(
             resume(ActorRuntime::Kilo, &environment)
+                .expect("prepare Kilo receipt")
                 .as_ref()
                 .map(|attempt| attempt.session_id.as_str()),
             Some(SESSION_ID)
         );
-        assert!(resume(ActorRuntime::Opencode, &environment).is_none());
+        assert!(
+            resume(ActorRuntime::Opencode, &environment)
+                .expect("OpenCode")
+                .is_none()
+        );
         let changed = BTreeMap::from([("KILO_DB".into(), "/tmp/kilo-b.db".into())]);
-        assert!(resume(ActorRuntime::Kilo, &changed).is_none());
+        assert!(resume(ActorRuntime::Kilo, &changed).is_err());
     }
 
     #[test]

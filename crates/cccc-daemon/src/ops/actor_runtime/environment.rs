@@ -4,13 +4,21 @@ use cccc_contracts::Actor;
 use cccc_core::{GroupDoc, HomeLayout};
 use std::collections::BTreeMap;
 
+/// The member with its Profile and private values applied. Without
+/// `stored_private`, a member outside a Profile leaves out the private values
+/// stored for it, as it launches after a switch that clears them.
 pub(super) fn resolve_launch_actor(
     home: &HomeLayout,
     group: &GroupDoc,
     actor: &Actor,
+    stored_private: bool,
 ) -> Result<Actor, OpError> {
     let mut actor = actor_profile_runtime::resolve(home, actor)?;
-    actor.env = actor_secrets::effective_values(home, &group.group_id, &actor)?;
+    actor.env = if stored_private || !actor.profile_id.is_empty() {
+        actor_secrets::effective_values(home, &group.group_id, &actor)?
+    } else {
+        actor_secrets::merge_private_values(&actor, BTreeMap::new())
+    };
     Ok(actor)
 }
 

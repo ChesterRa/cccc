@@ -19,6 +19,7 @@ pub(crate) use drain::drain_group;
 pub(crate) use drain::{
     PreparedDrain, apply_drain, drain_local_completions, pending_group_ids, prepare_drain,
 };
+pub(super) use gaps::pause_after_resume_refusal;
 #[cfg(test)]
 pub(crate) use lifecycle::{ShutdownHook, on_shutdown};
 pub use lifecycle::{
@@ -632,9 +633,12 @@ pub(super) fn withdraw_jobs(jobs: &[DeliveryJob], reason: &str) {
     }
 }
 
-pub(super) fn fail_jobs(jobs: &[DeliveryJob], reason: &DeliveryReason) {
+/// A paused launch did not submit anything. The retryable receipt keeps
+/// offered Mail and work beyond the first catch-up page eligible too.
+pub(super) fn return_paused_jobs(jobs: &[DeliveryJob], message: String) {
+    let reason = DeliveryReason::coded(message, "resume_paused");
     for job in jobs {
-        fail_job(job, reason);
+        finish_job(job, CompletedDelivery::Unsubmitted(reason.clone()));
         tell_sender(job, false);
     }
 }
@@ -1057,20 +1061,29 @@ fn dispatch_to_inner_outcome(
         {
             continue;
         }
-        if matches!(source, DispatchSource::New(_)) && gaps::extend(group, actor, event) {
+        let (actor_online, unowned) = if matches!(source, DispatchSource::Unread(_)) {
+            // The catch-up caller uses only the queued count.
+            (false, false)
+        } else if !actor.external_session_id.is_empty() {
+            (
+                super::local_sessions::connected(home, &actor.external_session_id),
+                false,
+            )
+        } else if target.is_some() {
+            (true, false)
+        } else {
+            use super::actor_runtime::{OwnerState, delivery_owner};
+            match source.observe(|| delivery_owner(&group.group_id, &actor.id)) {
+                Ok(Some(owner)) => (owner.state == OwnerState::Running, false),
+                Ok(None) => (false, true),
+                Err(_) => (false, false),
+            }
+        };
+        if matches!(source, DispatchSource::New(_))
+            && gaps::defer_new(home, group, actor, event, unowned)
+        {
             continue;
         }
-        let actor_online = if matches!(source, DispatchSource::Unread(_)) {
-            // The catch-up caller uses only the queued count.
-            false
-        } else if !actor.external_session_id.is_empty() {
-            super::local_sessions::connected(home, &actor.external_session_id)
-        } else {
-            target.is_some()
-                || source
-                    .observe(|| running_push_owner(group, actor))
-                    .unwrap_or(false)
-        };
         if actor_online {
             online += 1;
         }

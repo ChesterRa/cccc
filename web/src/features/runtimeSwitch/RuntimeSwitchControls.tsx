@@ -5,6 +5,7 @@ import { ModalFrame } from "../../components/modals/ModalFrame";
 import { AcpRuntimeMode } from "../../components/modals/AcpRuntimeMode";
 import { ActorWorkingDirectory } from "../../components/modals/ActorWorkingDirectory";
 import { RuntimeSelector } from "../../components/modals/RuntimeSelector";
+import { OpenCodeManagedModelHint } from "../../components/modals/RuntimeProfileControls";
 import { SettingsNotice } from "../../components/modals/settings/SettingsKit";
 import {
   commandOverrideForRuntime,
@@ -443,6 +444,7 @@ export function RuntimeSwitchControls({
                     placeholder={commandHint}
                     disabled={disabled || busy || Boolean(result)}
                   />
+                  {runtime === "kilo" ? <OpenCodeManagedModelHint runtime={runtime} /> : null}
                 </label>
               ) : null}
             </div>

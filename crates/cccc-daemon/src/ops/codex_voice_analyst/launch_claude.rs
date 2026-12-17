@@ -116,25 +116,41 @@ impl AnalystSession {
             "env":mcp_environment,
         });
         let session_command = command.clone();
-        let resume_attempt = if let Some((group_id, actor_id)) = actor {
-            super::super::runtime_session::prepare_claude_managed_session(
-                home,
-                group_id,
-                actor_id,
-                &binding.root,
-                &session_command,
-                &environment,
-            )?
-        } else {
-            None
+        let inherited =
+            actor.and_then(|(group, actor)| crate::session_owner::launch_environment(group, actor));
+        let config_dir = actor
+            .map(|_| claude::config_dir(&environment, inherited.as_ref()))
+            .transpose()?;
+        // What a member's record compares; the launch adds only CCCC's own options.
+        let record =
+            config_dir
+                .as_deref()
+                .map(|config_dir| super::super::runtime_session::ClaudeLaunch {
+                    cwd: &binding.root,
+                    command: &session_command,
+                    environment: &environment,
+                    config_dir,
+                });
+        let resume_attempt = match (actor, &record) {
+            (Some((group_id, actor_id)), Some(launch)) => {
+                super::super::runtime_session::prepare_claude_managed_session(
+                    home, group_id, actor_id, launch,
+                )?
+            }
+            _ => None,
         };
         let resume_session_id = resume_attempt
             .as_ref()
             .map(|attempt| attempt.session_id.as_str())
             .or(requested_session_id.as_deref());
-        let inherited =
-            actor.and_then(|(group, actor)| crate::session_owner::launch_environment(group, actor));
-        let prepared = if let Some(inherited) = inherited {
+        let rebuild = resume_attempt
+            .as_ref()
+            .and_then(|attempt| attempt.rebuild.as_ref())
+            .map(|rebuild| claude::Rebuild {
+                models: &rebuild.models,
+                cccc_moved: rebuild.cccc_moved,
+            });
+        let prepared = if let Some(inherited) = inherited.as_ref() {
             claude::prepare_with_host(
                 home,
                 &command,
@@ -143,7 +159,7 @@ impl AnalystSession {
                 &settings_key,
                 purpose,
                 mcp_server,
-                &inherited,
+                inherited,
                 preferred.as_deref(),
             )
         } else {
@@ -174,6 +190,7 @@ impl AnalystSession {
                     resume_attempt
                         .as_ref()
                         .is_some_and(|attempt| attempt.cold_only),
+                    rebuild.as_ref(),
                 ))
                 .await
             }
@@ -226,19 +243,22 @@ impl AnalystSession {
                 .cleanup_paths
                 .push(claude::secretary_owner_path(&binding.root)?);
         }
-        if let Some((group_id, actor_id)) = actor
+        // A resumed job's saved options, model included, were verified
+        // against these arguments before the session opened. Without its
+        // record, the next start could not tell this conversation apart.
+        if let (Some((group_id, actor_id)), Some(launch)) = (actor, record.as_ref())
             && let Err(error) = super::super::runtime_session::record_claude_managed_session(
                 home,
                 group_id,
                 actor_id,
-                &binding.root,
-                &session_command,
-                &environment,
+                launch,
                 &launched.session_id,
                 launched.resumed,
             )
         {
-            tracing::warn!(%error, %group_id, %actor_id, "failed to persist Claude managed session");
+            launched.protocol.close().await?;
+            crate::session_owner::confirm_detached_work_stopped(group_id, actor_id)?;
+            return Err(error);
         }
         Ok(Self {
             #[cfg(test)]

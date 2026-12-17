@@ -2,6 +2,7 @@
 // Extracted from useSSE.ts for better testability and separation of concerns
 
 import type { LedgerEvent, Actor, ChatMessageData } from "../types";
+import { resumeRefusalReason } from "./resumeRefusal";
 
 // ============ Type Guards ============
 
@@ -370,5 +371,7 @@ export function getActorRefreshMode(ev: unknown): ActorRefreshMode {
   if (ACTOR_UNREAD_REFRESH_EVENTS.has(kind)) return "unread";
   if (ACTOR_READONLY_REFRESH_EVENTS.has(kind)) return "readonly";
   if (kind.startsWith("actor.")) return "readonly";
+  // An automatic start its saved conversation refused: the member now says why.
+  if (isRuntimeDeliveryEvent(ev) && resumeRefusalReason(ev.data?.reason_code)) return "readonly";
   return "none";
 }

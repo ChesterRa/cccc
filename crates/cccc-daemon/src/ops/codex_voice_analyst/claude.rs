@@ -14,6 +14,8 @@ use tokio::task::JoinHandle;
 mod command;
 mod confirmation;
 mod control;
+mod resume_binding;
+pub(super) use resume_binding::Rebuild;
 mod resume_failure;
 mod transcript;
 mod transcript_ack;
@@ -27,6 +29,7 @@ mod transcript_path;
 mod workspace_trust;
 
 pub(crate) use command::capture_host_environment;
+pub(in crate::ops) use command::validate_model_flag;
 pub(super) use command::{prepare, prepare_with_host};
 pub(crate) use confirmation::ConfirmationLaunch;
 pub(super) use confirmation::launch as confirmation_launch;
@@ -124,6 +127,24 @@ pub(super) fn settings_path(home: &cccc_core::HomeLayout, owner: &str) -> PathBu
     command::settings_path(home, owner)
 }
 
+/// The configuration directory, holding credentials and transcripts, that a
+/// managed launch with `environment` uses. `host` is the environment its
+/// launcher inherits; without one, this process's.
+pub(in crate::ops) fn config_dir(
+    environment: &BTreeMap<String, String>,
+    host: Option<&BTreeMap<String, String>>,
+) -> io::Result<PathBuf> {
+    let captured;
+    let host = match host {
+        Some(host) => host,
+        None => {
+            captured = capture_host_environment(cccc_runtime::unicode_environment());
+            &captured
+        }
+    };
+    command::config_path(&command::launcher_environment(environment, host))
+}
+
 pub(super) async fn launch(
     prepared: command::PreparedClaude,
     cwd: &Path,
@@ -131,6 +152,7 @@ pub(super) async fn launch(
     purpose: SessionPurpose,
     requested_session_id: Option<&str>,
     cold_only: bool,
+    rebuild: Option<&Rebuild<'_>>,
 ) -> Result<LaunchedClaude, LaunchFailure> {
     let mut resume_selected = requested_session_id.is_some();
     let mut job_absence_confirmed = true;
@@ -141,6 +163,7 @@ pub(super) async fn launch(
         purpose,
         requested_session_id,
         cold_only,
+        rebuild,
         &mut resume_selected,
         &mut job_absence_confirmed,
     )
@@ -160,6 +183,7 @@ async fn launch_inner(
     purpose: SessionPurpose,
     mut requested_session_id: Option<&str>,
     cold_only: bool,
+    rebuild: Option<&Rebuild<'_>>,
     resume_selected: &mut bool,
     job_absence_confirmed: &mut bool,
 ) -> io::Result<LaunchedClaude> {
@@ -173,23 +197,37 @@ async fn launch_inner(
     };
     if cold_only && live_job.is_some() {
         // The existing worker may have work of its own and still uses the old
-        // PATH. Do not adopt or stop it; keep the prior fresh-launch behavior.
+        // PATH. Neither adopt nor stop it, and keep its conversation.
+        return Err(resume_failure::Rejection::UnverifiedBinding.error());
+    }
+    // A live job is never rebuilt: it is adopted only if it verifies below.
+    if let Some(rebuild) = rebuild
+        && live_job.is_none()
+        && let Some(session_id) = requested_session_id
+        && resume_binding::rebuild(&prepared, cwd, session_id, rebuild).await?
+            == resume_binding::Rebuilt::Empty
+    {
+        // Nothing was said in it: start over with the current options.
         requested_session_id = None;
         *resume_selected = false;
     }
-    // Inspect durable job metadata BEFORE respawn can replace it. A receipt
-    // alone does not imply that this session ever received its first prompt.
-    let skip_existing_transcript = match requested_session_id {
-        Some(id) => !known_empty_session(&prepared.config_dir, id)?,
-        None => false,
-    };
+    // Snapshot the previous job before any respawn can replace its metadata.
+    let restore = requested_session_id
+        .map(|id| resume_binding::inspect(&prepared, cwd, id))
+        .transpose()?;
+    let skip_existing_transcript = matches!(
+        restore,
+        Some(resume_binding::Restore::Existing | resume_binding::Restore::Rebuild)
+    );
 
     if requested_session_id.is_some()
         && let Some((endpoint, job)) = live_job
     {
-        *job_absence_confirmed = false;
+        // No process was started by this attempt. Do not stop a job that
+        // belongs to someone else or leave a launch lease on rejection.
         validate_worker_version(&job)?;
-        await_settled(&prepared.config_dir, &job, cwd).await?;
+        let state = await_settled(&prepared.config_dir, &job, cwd).await?;
+        resume_binding::verify(&prepared, &state)?;
         return connect_launched(
             prepared,
             endpoint,
@@ -219,9 +257,13 @@ async fn launch_inner(
     let rollback_config = prepared.config_dir.clone();
     let mut arguments = Vec::new();
     if let Some(session_id) = requested_session_id {
-        // Agent View resumes the exact durable session only when no launch
-        // configuration is repeated. Any additional flag intentionally forks.
+        // Repeating the options of an existing job makes Agent View fork.
+        // Without a job, omitting them instead restores the user's defaults.
         arguments.extend(["--bg".into(), "--resume".into(), session_id.into()]);
+        if restore == Some(resume_binding::Restore::Rebuild) {
+            arguments.extend(prepared.arguments.iter().cloned());
+            arguments.extend(["--name".into(), name]);
+        }
     } else {
         arguments.extend(prepared.arguments.iter().cloned());
         arguments.extend(["--name".into(), name, "--bg".into()]);
@@ -305,7 +347,15 @@ async fn launch_inner(
             *job_absence_confirmed = rollback.is_ok();
             return Err(with_optional_cleanup_error(error, rollback.err()));
         }
-        if let Err(error) = await_settled(&prepared.config_dir, &job, cwd).await {
+        let ready = await_settled(&prepared.config_dir, &job, cwd)
+            .await
+            .and_then(|state| {
+                if requested_session_id.is_some() {
+                    resume_binding::verify(&prepared, &state)?;
+                }
+                Ok(())
+            });
+        if let Err(error) = ready {
             let rollback = kill_and_confirm(&endpoint, &job.short).await;
             *job_absence_confirmed = rollback.is_ok();
             return Err(with_optional_cleanup_error(error, rollback.err()));
@@ -332,75 +382,6 @@ async fn launch_inner(
         *job_absence_confirmed = true;
     }
     result
-}
-
-fn known_empty_session(config_dir: &Path, session_id: &str) -> io::Result<bool> {
-    let jobs = match std::fs::read_dir(config_dir.join("jobs")) {
-        Ok(jobs) => jobs,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
-    };
-    let mut found = false;
-    for entry in jobs {
-        let entry = entry?;
-        if !valid_short_id(&entry.file_name().to_string_lossy()) {
-            continue;
-        }
-        let path = entry.path().join("state.json");
-        let metadata = match std::fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => return Ok(false),
-        };
-        if !metadata.is_file()
-            || metadata.file_type().is_symlink()
-            || metadata.len() > MAX_STATE_BYTES
-        {
-            return Ok(false);
-        }
-        let Ok(state) = serde_json::from_slice::<Value>(&std::fs::read(path)?) else {
-            return Ok(false);
-        };
-        if state["sessionId"].as_str() != Some(session_id) {
-            continue;
-        }
-        found = true;
-        // Positive empty-job evidence, not just a missing transcript. Any
-        // prompt, output, consumed bytes or published path requires history.
-        // Agent View can initialize its output-token counter to zero; zero
-        // usage is not evidence of a conversation. Retain nonzero/unknown usage.
-        if state["intent"].as_str() != Some("")
-            || state["linkScanOffset"].as_u64() != Some(0)
-            || !state["linkScanPath"].is_null()
-            || state.get("output") != Some(&Value::Null)
-            || !(state["tokens"].is_null() || state["tokens"].as_f64() == Some(0.0))
-        {
-            return Ok(false);
-        }
-    }
-    if !found {
-        return Ok(false);
-    }
-    // The provider can write input before Agent View publishes linkScanPath
-    // (notably while an API call retries). Such a session already has history.
-    match std::fs::read_dir(config_dir.join("projects")) {
-        Ok(projects) => {
-            for project in projects {
-                let project = project?;
-                if !project.file_type()?.is_dir() {
-                    continue;
-                }
-                match std::fs::symlink_metadata(project.path().join(format!("{session_id}.jsonl")))
-                {
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    _ => return Ok(false),
-                }
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(_) => return Ok(false),
-    }
-    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -853,20 +834,7 @@ async fn await_settled(config_dir: &Path, job: &Job, expected_cwd: &Path) -> io:
 
 fn read_job_state(config_dir: &Path, job: &Job, expected_cwd: &Path) -> io::Result<Value> {
     let state_path = config_dir.join("jobs").join(&job.short).join("state.json");
-    let metadata = std::fs::symlink_metadata(&state_path)?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MAX_STATE_BYTES
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Claude Agent View state file failed validation",
-        ));
-    }
-    let state: Value = serde_json::from_slice(&std::fs::read(&state_path)?).map_err(|error| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("Claude Agent View state is invalid: {error}"),
-        )
-    })?;
+    let state = resume_binding::read_state(&state_path)?;
     if state.get("sessionId").and_then(Value::as_str) != Some(job.session_id.as_str())
         || state.get("daemonShort").and_then(Value::as_str) != Some(job.short.as_str())
     {
@@ -1661,6 +1629,7 @@ mod tests {
                 SessionPurpose::Actor,
                 None,
                 false,
+                None,
             )
             .await;
             let Err(failure) = result else {
@@ -2163,18 +2132,17 @@ mod tests {
     #[test]
     fn only_positive_empty_job_evidence_allows_transcript_free_resume() {
         let temp = tempfile::tempdir().expect("tempdir");
-        let job = temp.path().join("jobs/1234abcd");
-        std::fs::create_dir_all(&job).expect("job");
+
         let id = "52b41c61-e23c-4b7c-8b60-809c347451b5";
         let empty = json!({"sessionId":id,"intent":"","linkScanOffset":0,"linkScanPath":null,"output":null,"tokens":null});
-        cccc_core::fs::write_json(&job.join("state.json"), &empty).expect("empty state");
-        assert!(known_empty_session(temp.path(), id).expect("empty"));
-        assert!(!known_empty_session(temp.path(), "other").expect("unknown"));
+        assert!(resume_binding::known_empty(temp.path(), id, &empty).expect("empty"));
+        assert!(!resume_binding::known_empty(temp.path(), "other", &empty).expect("unknown"));
         let mut counted_empty = empty.clone();
         counted_empty["tokens"] = json!(0);
-        cccc_core::fs::write_json(&job.join("state.json"), &counted_empty)
-            .expect("initialized empty counter");
-        assert!(known_empty_session(temp.path(), id).expect("zero usage is still empty"));
+        assert!(
+            resume_binding::known_empty(temp.path(), id, &counted_empty)
+                .expect("zero usage is still empty")
+        );
         for (field, value) in [
             ("intent", json!("first prompt")),
             ("linkScanOffset", json!(42)),
@@ -2186,18 +2154,17 @@ mod tests {
         ] {
             let mut state = empty.clone();
             state[field] = value;
-            cccc_core::fs::write_json(&job.join("state.json"), &state).expect("used state");
             assert!(
-                !known_empty_session(temp.path(), id).expect("history required"),
+                !resume_binding::known_empty(temp.path(), id, &state).expect("history required"),
                 "{field}"
             );
         }
-        cccc_core::fs::write_json(&job.join("state.json"), &empty).expect("stale empty state");
         let project = temp.path().join("projects/workspace");
         std::fs::create_dir_all(&project).expect("project");
         std::fs::write(project.join(format!("{id}.jsonl")), b"{}\n").expect("unpublished history");
         assert!(
-            !known_empty_session(temp.path(), id).expect("unpublished history must be retained")
+            !resume_binding::known_empty(temp.path(), id, &empty)
+                .expect("unpublished history must be retained")
         );
     }
 
@@ -2342,11 +2309,22 @@ mod tests {
             .join("projects/workspace")
             .join(format!("{session_id}.jsonl"));
         let state_path = config_dir.join("jobs").join(short).join("state.json");
+        let settings_path = temp.path().join("managed-settings.json");
+        let arguments = vec![
+            "--settings".to_owned(),
+            settings_path.to_string_lossy().into_owned(),
+            "--mcp-config".to_owned(),
+            json!({"mcpServers":{"cccc":{"command":"cccc","args":["mcp"],"env":{
+                "CCCC_HOME":"fixture","CCCC_GROUP_ID":"group","CCCC_ACTOR_ID":"actor"
+            }}}})
+            .to_string(),
+        ];
         cccc_core::fs::write_json(
             &state_path,
             &json!({
                 "sessionId":session_id,
                 "daemonShort":short,
+                "respawnFlags":arguments,
                 "cwd":workspace,
                 "inFlight":{"tasks":0,"queued":0},
                 "tempo":"idle",
@@ -2496,16 +2474,17 @@ mod tests {
         let launched = launch(
             command::PreparedClaude {
                 executable: executable.to_string_lossy().into_owned(),
-                arguments: Vec::new(),
+                arguments,
                 launch_environment: BTreeMap::new(),
                 config_dir,
-                settings_path: temp.path().join("managed-settings.json"),
+                settings_path,
             },
             &workspace,
             "generation-12345678",
             SessionPurpose::Actor,
             re_adopt.then_some(session_id),
             false,
+            None,
         )
         .await
         .expect("launch Agent View");

@@ -121,7 +121,7 @@ export function StructuredRuntimeSettingsFields({
                   {tActors("runtimeDetection.retired")}
                 </SettingsNotice>
               ) : null}
-              <OpenCodeManagedModelHint runtime={form.settings.runtime} />
+              <OpenCodeManagedModelHint runtime={form.settings.runtime} structuredRole={role} />
               {setupHintKey && (
                 <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
                   {tActors(setupHintKey)}

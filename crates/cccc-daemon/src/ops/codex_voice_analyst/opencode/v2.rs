@@ -68,6 +68,33 @@ impl Inner {
             .timeout(REQUEST_TIMEOUT)
     }
 
+    // Plugins may still be registering providers when the HTTP server
+    // starts. Check before POST, which persists even an unknown model ID.
+    async fn require_model(&self, cwd: &Path, target: &Value) -> io::Result<()> {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("location[directory]", &cwd.to_string_lossy())
+            .finish();
+        let path = format!("/api/model?{query}");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let data = self.json(reqwest::Method::GET, &path, None).await?;
+                let entries = data["data"]
+                    .as_array()
+                    .ok_or_else(|| io::Error::other("Invalid OpenCode model list"))?;
+                if entries.iter().any(|m| {
+                    m["enabled"] == true
+                        && m["providerID"] == target["providerID"]
+                        && m["id"] == target["id"]
+                }) {
+                    return Ok(());
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+        })
+        .await
+        .map_err(|_| io::Error::other("OpenCode did not list the selected model as enabled"))?
+    }
+
     async fn json(
         &self,
         method: reqwest::Method,
@@ -390,6 +417,17 @@ pub(super) async fn launch(
                     "OpenCode V2 saved session has a different workspace or identity",
                 ));
             }
+            if prepared.verify_continuation {
+                let target = model.as_ref().ok_or_else(|| {
+                    io::Error::other("OpenCode continuation requires a model")
+                })?;
+                // An earlier command may have used the implicit model. The
+                // provider is then only known once the local session is read.
+                if session["data"]["model"]["providerID"].as_str().is_some_and(|p| target["providerID"] != p) {
+                    return Err(crate::ops::runtime_session::decision::Conflict::Address.into_io());
+                }
+                inner.require_model(cwd, target).await?;
+            }
             if let Some(model) = &model {
                 inner
                     .json(
@@ -408,7 +446,20 @@ pub(super) async fn launch(
                     )
                     .await?;
             }
-            session
+            if prepared.verify_continuation {
+                let confirmed = inner
+                    .json(reqwest::Method::GET, &format!("/api/session/{id}"), None)
+                    .await?;
+                let target = model.as_ref().expect("checked above");
+                if !confirms_model(&confirmed["data"], id, cwd, target) {
+                    return Err(io::Error::other(
+                        "OpenCode did not confirm the requested session and model",
+                    ));
+                }
+                confirmed
+            } else {
+                session
+            }
         } else {
             let mut body = json!({"location":{"directory":cwd},"title":"CCCC managed session"});
             if let Some(model) = model {
@@ -537,10 +588,9 @@ pub(super) async fn launch(
             environment,
             resumed: resume.is_some(),
         }),
-        Err(error) => {
-            let _ = owner.stop();
-            Err(error)
-        }
+        Err(error) => Err(super::super::PendingManagedStartup::stop_after_failure(
+            &owner, error,
+        )),
     }
 }
 
@@ -599,6 +649,15 @@ fn configuration(
         content["agents"][name] = json!({"mode":"primary","description":"CCCC managed voice assistant","system":instructions});
     }
     Ok(content)
+}
+
+fn confirms_model(session: &Value, id: &str, cwd: &Path, target: &Value) -> bool {
+    let read = &session["model"];
+    session["id"] == id
+        && session["location"]["directory"] == cwd.to_string_lossy().as_ref()
+        && read["providerID"] == target["providerID"]
+        && read["id"] == target["id"]
+        && (target["variant"].is_null() || target["variant"] == read["variant"])
 }
 
 fn model_ref(value: &str) -> io::Result<Value> {
@@ -716,6 +775,28 @@ async fn observe(
 #[cfg(test)]
 mod config_tests {
     use super::*;
+
+    #[test]
+    fn readback_requires_the_original_session_and_exact_provider_and_model() {
+        let row = json!({"id":"ses_a","location":{"directory":"test"},"model":{"id":"m","providerID":"p","variant":"default"}});
+        for (id, model, accepted) in [
+            ("ses_a", "p/m", true),
+            ("ses_b", "p/m", false),
+            ("ses_a", "p2/m", false),
+            ("ses_a", "p/m2", false),
+            ("ses_a", "p/m#high", false),
+        ] {
+            assert_eq!(
+                super::confirms_model(
+                    &row,
+                    id,
+                    std::path::Path::new("test"),
+                    &super::model_ref(model).expect("provider and model")
+                ),
+                accepted
+            );
+        }
+    }
 
     #[test]
     fn opencode_v2_merges_inherited_config_content_when_actor_env_omits_it() {

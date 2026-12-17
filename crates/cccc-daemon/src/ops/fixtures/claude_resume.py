@@ -87,7 +87,10 @@ if len(sys.argv) > 1 and sys.argv[1] == "server":
             if (root / "saved_live").exists():
                 state = json.loads((root / "jobs" / LIVE_SHORT / "state.json").read_text())
                 jobs.append({"short": LIVE_SHORT, "sessionId": SAVED, "cwd": state["cwd"], "cliVersion": "2.1.286"})
-            if op == "list" and (root / "deny_control").exists():
+            if op == "list" and (root / "host_dead_once").exists():
+                (root / "host_dead_once").unlink()
+                result = {"ok": False, "op": op, "code": "EHOSTDEAD"}
+            elif op == "list" and (root / "deny_control").exists():
                 result = {"ok": False, "op": op, "code": "EAUTH", "error": "fixture control refused"}
             elif op == "list":
                 result = {"ok": True, "op": op, "jobs": jobs}
@@ -157,8 +160,14 @@ else:
                 {"type": "system", "sessionId": session, "subtype": "turn_duration"},
             ]
             path.write_text("".join(json.dumps(record) + "\n" for record in records))
-        write_json(root / "jobs" / SHORT / "state.json", {
-            "sessionId": session, "daemonShort": SHORT, "cwd": os.getcwd(),
+        state_path = root / "jobs" / SHORT / "state.json"
+        flags = sys.argv[1:]
+        if "--resume" in flags and "--settings" not in flags:
+            flags = json.loads(state_path.read_text()).get("respawnFlags", []) if state_path.exists() else []
+        if mode == "lost_binding":
+            flags = []
+        write_json(state_path, {
+            "sessionId": session, "daemonShort": SHORT, "cwd": os.getcwd(), "respawnFlags": flags,
             "tempo": "working" if mode == "busy" else "idle", "inFlight": {"tasks": 0, "queued": 0},
             "intent": "history-bearing", "linkScanOffset": 0,
             "linkScanPath": str(path) if path.exists() else None, "outcome": None,

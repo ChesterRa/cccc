@@ -29,6 +29,15 @@ impl AnalystSession {
             &command,
             &env,
         );
+        let settings = actor
+            .map(|a| {
+                super::super::runtime_session::adapter::effective(
+                    ActorRuntime::Grok,
+                    &env,
+                    a.member_environment,
+                )
+            })
+            .unwrap_or_default();
         let actor = actor.map(|actor| actor.ids);
         let cccc =
             super::super::codex_mcp::configure_actor_cli(home, &mut env)?.ok_or_else(|| {
@@ -60,7 +69,7 @@ impl AnalystSession {
             env.insert("CCCC_MCP_TOOL_PROFILE".into(), profile.into());
         }
         let session_command = command.clone();
-        let prepared = grok::prepare(home, &command, &env, &generation, preferred.as_deref())?;
+        let mut prepared = grok::prepare(home, &command, &env, &generation, preferred.as_deref())?;
         cccc_core::runtime_mcp::ensure_grok(&binding.root, &env, &cccc, &prepared.executable)?;
         let tracked = actor.filter(|(group, member)| {
             super::super::runtime_session::actor_resume_enabled(group, member)
@@ -75,10 +84,13 @@ impl AnalystSession {
                 environment: &env,
                 executable: &prepared.executable,
             }
-            .managed_resume()?
+            .managed_resume(&settings)?
         } else {
             None
         };
+        prepared.verify_model = resume_attempt
+            .as_ref()
+            .is_some_and(|r| r.attempt.change.is_some());
         let resume_session_id = resume_attempt
             .as_ref()
             .map(|resume| resume.attempt.session_id.as_str())
@@ -124,12 +136,25 @@ impl AnalystSession {
                 &binding.root,
                 provider_cwd,
                 &session_command,
-                &env,
+                &settings,
                 &launched.session_id,
                 launched.resumed,
             )
         {
-            tracing::warn!(%error, %group_id, %actor_id, "failed to persist Grok managed session");
+            launched.protocol.close().await;
+            let mut failure = PendingManagedStartup::stop_after_failure(&launched.process, error);
+            for process in &launched.auxiliary_processes {
+                failure = PendingManagedStartup::stop_after_failure(process, failure);
+            }
+            for path in &launched.cleanup_paths {
+                let _ = std::fs::remove_file(path);
+            }
+            return super::super::runtime_session::resume_failure::finish_launch(
+                home,
+                actor,
+                resume_attempt.as_ref().map(|resume| &resume.attempt),
+                Err(failure),
+            );
         }
         Ok(Self {
             #[cfg(test)]

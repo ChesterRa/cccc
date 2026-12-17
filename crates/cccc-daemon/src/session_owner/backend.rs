@@ -26,6 +26,8 @@ pub(super) struct Backend {
     stop_all_pending: AtomicBool,
     stop_pending: Mutex<BTreeSet<Key>>,
     environments: Mutex<BTreeMap<Key, BTreeMap<String, String>>>,
+    /// The controller's resume setting sent with each member's Start.
+    resume_settings: Mutex<BTreeMap<Key, bool>>,
     preambles: Mutex<BTreeMap<Key, Arc<Mutex<Option<String>>>>>,
     provider_exits: Mutex<BTreeMap<Key, String>>,
     detached_work: Mutex<BTreeMap<Key, cccc_runtime::DetachedWork>>,
@@ -362,13 +364,20 @@ impl Backend {
                     .map_err(|_| poisoned())?
                     .insert(actor_key);
                 if let PreparedLaunch::Managed {
-                    host_environment, ..
+                    host_environment,
+                    resume,
+                    ..
                 } = &**launch
                 {
                     self.environments
                         .lock()
                         .map_err(|_| poisoned())?
                         .insert(key(actor), host_environment.clone());
+                    let mut settings = self.resume_settings.lock().map_err(|_| poisoned())?;
+                    match resume {
+                        Some(enabled) => settings.insert(key(actor), *enabled),
+                        None => settings.remove(&key(actor)),
+                    };
                 }
                 if let PreparedLaunch::Pty { preamble, .. } = &**launch {
                     self.preambles
@@ -507,16 +516,27 @@ impl Backend {
                 }
                 let launched = match *launch {
                     PreparedLaunch::Managed { group, actor, .. } => {
+                        // The resume setting was kept per member at admission.
                         local_headless::start(home, &group, &actor).map_err(|error| {
                             use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
                             if let Some(reason) = AcpAuthenticationRequired::from_io(&error) {
                                 Failure::new(reason.code(), reason.guidance())
+                            } else if let Some(conflict) = crate::ops::resume_refused(&error) {
+                                // The controller reconstructs the refusal from its reason code.
+                                Failure::new(conflict.reason(), error.to_string())
                             } else if let Some(blocked) = error
                                 .get_ref()
                                 .and_then(|cause| cause.downcast_ref::<crate::ops::ResumeBlocked>())
                             {
                                 Failure::new(
                                     crate::ops::actor_runtime::RUNTIME_RESUME_FAILED,
+                                    blocked.0.clone(),
+                                )
+                            } else if let Some(blocked) = error.get_ref().and_then(|cause| {
+                                cause.downcast_ref::<crate::ops::ClaudeResumeBlocked>()
+                            }) {
+                                Failure::new(
+                                    crate::ops::actor_runtime::CLAUDE_RESUME_FAILED,
                                     blocked.0.clone(),
                                 )
                             } else {
@@ -1006,6 +1026,10 @@ impl Backend {
             .lock()
             .map_err(|_| poisoned())?
             .remove(&key(actor));
+        self.resume_settings
+            .lock()
+            .map_err(|_| poisoned())?
+            .remove(&key(actor));
         self.preambles
             .lock()
             .map_err(|_| poisoned())?
@@ -1195,6 +1219,14 @@ impl Backend {
             .ok()?
             .get(&(group.into(), actor.into()))
             .cloned()
+    }
+
+    pub(super) fn resume_setting(&self, group: &str, actor: &str) -> Option<bool> {
+        self.resume_settings
+            .lock()
+            .ok()?
+            .get(&(group.into(), actor.into()))
+            .copied()
     }
 
     pub(super) fn read_terminal(
@@ -1703,6 +1735,7 @@ mod tests {
                         group: group.clone(),
                         actor: configured,
                         host_environment: Default::default(),
+                        resume: None,
                     }),
                 })
                 .expect("reserve selected managed path");

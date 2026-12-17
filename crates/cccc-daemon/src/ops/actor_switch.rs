@@ -487,6 +487,28 @@ fn plan_managed(
         .validate(actor.runtime)
         .map_err(OpError::invalid)?;
     actor.normalize_runtime_constraints();
+    // Check the resolved target before giving up the old owner. A switch
+    // without a start may save settings for the member's next launch.
+    if start
+        && actor.external_session_id.is_empty()
+        && let Ok(resolved) = actor_profile_runtime::resolve(home, &actor)
+        && resolved.runtime == actor.runtime
+    {
+        if matches!(
+            resolved.runtime,
+            cccc_contracts::ActorRuntime::Kilo | cccc_contracts::ActorRuntime::Claude
+        ) {
+            actor_runtime::validate_start_command(&resolved, "actor.start")?;
+        }
+        // A switch that clears the member's stored private values launches
+        // without them.
+        let stored_private = !(leaving_native || leaving_profile);
+        if let Some(conflict) =
+            super::runtime_session::precheck(home, group, &resolved, stored_private)
+        {
+            return Err(conflict.switch_refusal());
+        }
+    }
     // An explicit start enables a stopped managed member, as "save and
     // restart" did; a native member whose access was paused stays paused
     // until the user resumes it.
@@ -933,7 +955,20 @@ fn respond(
         },
     });
     if let Some(error) = start.error {
+        use super::runtime_session::decision::Conflict;
+
         result["start_error"] = json!({"code": error.code, "message": error.message});
+        // A conflict can surface only when the committed target starts. Expose
+        // the same public reason as a preflight refusal, never launch details.
+        if error.code == Conflict::CODE
+            && let Some(conflict) = error
+                .details
+                .get("reason")
+                .and_then(Value::as_str)
+                .and_then(Conflict::from_reason)
+        {
+            result["start_error"]["details"] = json!({"reason": conflict.reason()});
+        }
     }
     if start.access_paused {
         result["access_paused"] = json!(true);

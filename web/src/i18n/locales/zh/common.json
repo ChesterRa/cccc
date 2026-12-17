@@ -75,5 +75,18 @@
     "grok_login_required": "需要先登录 Grok。请在运行 CCCC 的主机上执行 grok login，完成登录后重试。",
     "auggie_login_required": "需要先登录 Auggie。请在运行 CCCC 的主机上执行 auggie auth login，完成登录后重试。",
     "runtime_retired": "Cursor CLI 已退役：它已并入 Grok Build，CCCC 不再启动它。请在设置里换一个运行时，比如 Grok Build。"
+  },
+  "resumeRefused": {
+    "title": "未接回：设置有改动",
+    "reasons": {
+      "resume_workspace": "工作目录和原对话时不同。",
+      "resume_storage": "账号或会话的存储位置和原对话时不同。",
+      "resume_address": "服务商或接口地址和原对话时不同，接回可能把原对话发到新的服务。",
+      "resume_settings": "启动设置有改动，CCCC 无法确认它对原对话的影响。",
+      "resume_model_unconfirmed": "模型或推理设置改了，这个 Runtime 无法在投递前确认生效。"
+    },
+    "next": "改回原设置后重新启动，即可尝试接回原对话。也可点「新会话」，按新设置重新开始。",
+    "switchNext": "改回原设置后再切换，即可尝试接回那段对话。也可在切换时先不启动，切换完成后再点「新会话」重新开始。",
+    "stopped": "成员已停下，CCCC 在启动时才检测到这项改动。"
   }
 }

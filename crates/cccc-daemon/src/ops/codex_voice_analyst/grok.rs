@@ -31,6 +31,7 @@ pub(super) struct PreparedGrok {
     rules: String,
     model: Option<String>,
     reasoning_effort: Option<String>,
+    pub(super) verify_model: bool,
     socket_path: PathBuf,
 }
 
@@ -106,6 +107,7 @@ pub(super) fn prepare(
         "stdio".into(),
     ]);
     Ok(PreparedGrok {
+        verify_model: false,
         leader_command,
         acp_command,
         executable,
@@ -157,6 +159,7 @@ pub(super) async fn launch(
             &session_id,
             prepared.model.as_deref(),
             prepared.reasoning_effort.as_deref(),
+            prepared.verify_model,
         )
         .await?;
         Ok::<_, io::Error>((session_id, resumed))

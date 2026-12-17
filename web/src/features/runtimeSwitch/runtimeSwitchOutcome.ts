@@ -1,3 +1,4 @@
+import { previousRuntimeStopped, resumeRefusalErrorText } from "../../utils/resumeRefusal";
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 
 type SwitchError = { code: string; message: string; details?: unknown };
@@ -11,10 +12,24 @@ export function joinRuntimeSentences(parts: Array<string | null | undefined | fa
   }, "");
 }
 
+/** Saved settings whose start was refused: say they are saved, then why. */
+export function savedButRefusedText(
+  error: unknown,
+  reason: string,
+  translate: (key: string) => string,
+): string {
+  // The reason itself says when the member has already stopped.
+  const saved = previousRuntimeStopped(error) ? "common:saved" : "savedNotRestarted";
+  return joinRuntimeSentences([translate(saved), reason]);
+}
+
 export function runtimeSwitchStartError(
   error: unknown,
   translate: (key: string) => string,
 ): string {
+  // The switch is saved; the new runtime's saved conversation refused the start.
+  const refusal = resumeRefusalErrorText(translate, error);
+  if (refusal) return savedButRefusedText(error, refusal, translate);
   if (
     error &&
     typeof error === "object" &&
@@ -37,6 +52,11 @@ export function runtimeSwitchErrorMessage(
   error: SwitchError,
   translate: (key: string) => string,
 ): string {
+  // Refused before the switch was saved: nothing changed, and New session
+  // would act on the current runtime, so starting over goes through a switch
+  // without a start.
+  const refusal = resumeRefusalErrorText(translate, error, "common:resumeRefused.switchNext");
+  if (refusal) return joinRuntimeSentences([translate("runtimeSwitch.failed"), refusal]);
   if (error.code === "actor_switch_unknown") return translate("runtimeSwitch.unknown");
   if (error.code === "actor_switch_conflict") return translate("runtimeSwitch.conflict");
   if (error.code === "actor_switch_pending") return translate("runtimeSwitch.previousPending");

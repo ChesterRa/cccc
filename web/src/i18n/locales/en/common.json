@@ -75,5 +75,18 @@
     "grok_login_required": "Sign in to Grok on the machine running CCCC with grok login, then try again.",
     "auggie_login_required": "Sign in to Auggie on the machine running CCCC with auggie auth login, then try again.",
     "runtime_retired": "Cursor CLI has been retired: it merged into Grok Build, and CCCC no longer starts it. Choose another runtime, such as Grok Build, in Settings."
+  },
+  "resumeRefused": {
+    "title": "Not resumed: settings changed",
+    "reasons": {
+      "resume_workspace": "The workspace changed since the saved conversation.",
+      "resume_storage": "The account or session storage changed since the saved conversation.",
+      "resume_address": "The provider or endpoint changed since the saved conversation. Resuming could send that conversation to the new service.",
+      "resume_settings": "Launch settings changed in a way CCCC cannot confirm for the saved conversation.",
+      "resume_model_unconfirmed": "The model or reasoning setting changed, and this runtime cannot confirm it before delivery."
+    },
+    "next": "Change the setting back, then start the member again to try resuming the saved conversation. Or choose New session to start over with the new settings.",
+    "switchNext": "Change the setting back and switch again to try resuming that conversation, or switch without starting, then choose New session to start over.",
+    "stopped": "The member has stopped. CCCC detected this change only at launch."
   }
 }

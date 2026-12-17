@@ -1,3 +1,4 @@
+use super::super::runtime_session::{adapter, antigravity as receipts, resume_failure};
 use super::*;
 
 impl AnalystSession {
@@ -24,6 +25,21 @@ impl AnalystSession {
         });
         let mut launch_command =
             crate::antigravity_acp_setup::launch(&program, options.unrestricted);
+        let settings = actor
+            .map(|a| {
+                super::super::runtime_session::adapter::effective(
+                    ActorRuntime::Antigravity,
+                    &env,
+                    a.member_environment,
+                )
+            })
+            .unwrap_or_default();
+        let current = adapter::parts(
+            ActorRuntime::Antigravity,
+            &binding.root,
+            &command,
+            &settings,
+        );
         let data_dir = crate::antigravity_acp_setup::data_dir(&binding.root, &env);
         let resolve = |env: &BTreeMap<String, String>| {
             cccc_runtime::resolve_launch_executable(
@@ -72,16 +88,26 @@ impl AnalystSession {
         let generation = uuid::Uuid::new_v4().simple().to_string();
         add_mcp_session_identity(&mut mcp, &env, purpose, &generation);
         let resume = if let Some((group, actor)) = actor {
-            super::super::runtime_session::antigravity::prepare(
+            receipts::check(
                 home,
                 group,
                 actor,
                 &binding.root,
                 &command,
                 &data_dir,
+                &current,
             )?
         } else {
             resume
+        };
+        let attempt = if let (Some((g, a)), Some(id)) = (actor, resume.as_deref()) {
+            Some(resume_failure::begin_file(
+                &receipts::receipt_path(home, g, a)?,
+                id,
+                None,
+            )?)
+        } else {
+            None
         };
         let (process, stdin, stdout) =
             process::spawn_piped_quiet(&launch_command, &binding.root, &env)
@@ -107,13 +133,17 @@ impl AnalystSession {
             Ok(result) => result,
             Err(error) => {
                 protocol.close().await;
-                process.stop()?;
-                return Err(error);
+                let error = PendingManagedStartup::stop_after_failure(&Arc::new(process), error);
+                if AcpAuthenticationRequired::from_io(&error).is_some() {
+                    resume_failure::cancel_file_attempt(attempt.as_ref())?;
+                    return Err(error);
+                }
+                return resume_failure::acp_load_error(home, actor, attempt.as_ref(), error);
             }
         };
         if let Some((group, actor)) = actor {
             // Resume persistence is required; a failed write rolls launch back.
-            if let Err(error) = super::super::runtime_session::antigravity::record(
+            if let Err(error) = receipts::record_launch(
                 home,
                 group,
                 actor,
@@ -121,10 +151,16 @@ impl AnalystSession {
                 &command,
                 &data_dir,
                 (&id, resumed),
+                Some(&current),
             ) {
                 protocol.close().await;
-                process.stop()?;
-                return Err(error);
+                let error = PendingManagedStartup::stop_after_failure(&Arc::new(process), error);
+                return resume_failure::finish_launch(
+                    home,
+                    Some((group, actor)),
+                    attempt.as_ref(),
+                    Err(error),
+                );
             }
         }
         Ok(Self {

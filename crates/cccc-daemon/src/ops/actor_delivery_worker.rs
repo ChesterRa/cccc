@@ -13,6 +13,7 @@ use crate::ops::actor_delivery::{
 use crate::ops::actor_runtime;
 use crate::ops::deepseek_runtime::TurnDelivery;
 use crate::ops::runtime_delivery::DeliveryReason;
+use crate::ops::runtime_session::decision::Conflict;
 
 const PREAMBLE_DELAY: Duration = Duration::from_millis(500);
 const INPUT_MODE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -48,6 +49,39 @@ fn terminal_reason(error: &crate::dispatch::OpError) -> Option<DeliveryReason> {
         "missing_project_root" | "scope_not_attached" | "invalid_project_root"
     )
     .then(|| DeliveryReason::coded(error.message.clone(), error.code.clone()))
+}
+
+fn resume_refusal(error: &crate::dispatch::OpError) -> Option<DeliveryReason> {
+    if error.code != Conflict::CODE {
+        return None;
+    }
+    let reason = error
+        .details
+        .get("reason")
+        .and_then(serde_json::Value::as_str)
+        .and_then(Conflict::from_reason)?;
+    Some(DeliveryReason::coded(
+        error.message.clone(),
+        reason.reason(),
+    ))
+}
+
+/// No native submission occurred. Both terminal and managed launches can
+/// be refused, leaving the messages available for a later explicit start.
+fn release_unsubmitted(jobs: &[DeliveryJob], reason: &DeliveryReason) -> BatchOutcome {
+    if reason
+        .code
+        .as_deref()
+        .and_then(Conflict::from_reason)
+        .is_some()
+        && let Some(job) = jobs.first()
+    {
+        super::actor_delivery::pause_after_resume_refusal(&job.group.group_id, &job.actor);
+    }
+    for job in jobs {
+        finish_job(job, CompletedDelivery::Unsubmitted(reason.clone()));
+    }
+    BatchOutcome::Delivered
 }
 
 /// Deliver `jobs`. Jobs settled here for good (stale Mail notices) are removed
@@ -249,6 +283,20 @@ pub(super) fn process_batch_tracked(
             target.as_ref(),
         );
     }
+    if owner.is_none()
+        && target.is_none()
+        && let Ok(resolved) = super::actor_profile_runtime::resolve(&job.home, &current_actor)
+        && let Some(pause) = super::runtime_session::resume_failure::terminal_pause(
+            &job.home,
+            &current_group.group_id,
+            &resolved,
+        )
+    {
+        return release_unsubmitted(
+            jobs,
+            &DeliveryReason::coded(pause.to_string(), "resume_paused"),
+        );
+    }
     let observed = if let Some(target) = &target {
         target.observe(|| {
             Ok(
@@ -263,6 +311,15 @@ pub(super) fn process_batch_tracked(
     let status = match observed {
         Ok(Some(status)) => status,
         Ok(None) => return BatchOutcome::Retry,
+        Err(reason)
+            if reason
+                .code
+                .as_deref()
+                .and_then(Conflict::from_reason)
+                .is_some() =>
+        {
+            return release_unsubmitted(jobs, &reason);
+        }
         Err(reason) => return BatchOutcome::Terminal(reason),
     };
     // Input follows the terminal that runs. It may predate the saved settings.
@@ -997,33 +1054,26 @@ fn process_managed_batch(
                 if let Some(reason) = terminal_reason(&error) {
                     return BatchOutcome::Terminal(reason);
                 }
+                if let Some(reason) = resume_refusal(&error) {
+                    return release_unsubmitted(jobs, &reason);
+                }
+                let command_pause = actor_runtime::command_pause_reason(&error);
                 if error.code == actor_runtime::RUNTIME_CONFIRMATION_PAUSED
+                    || command_pause.is_some()
                     || super::codex_voice_analyst::AcpAuthenticationRequired::from_code(&error.code)
                         .is_some()
                 {
-                    // No native submission occurred. Keep the durable messages
-                    // retryable while freeing the worker for an explicit start.
-                    for job in jobs {
-                        finish_job(
-                            job,
-                            CompletedDelivery::Unsubmitted(DeliveryReason::coded(
-                                error.message.clone(),
-                                error.code.clone(),
-                            )),
-                        );
-                    }
-                    return BatchOutcome::Delivered;
+                    let reason = DeliveryReason::coded(
+                        error.message.clone(),
+                        command_pause.unwrap_or(&error.code),
+                    );
+                    return release_unsubmitted(jobs, &reason);
                 }
                 if matches!(
                     error.code.as_str(),
                     actor_runtime::CLAUDE_RESUME_FAILED | actor_runtime::RUNTIME_RESUME_FAILED
                 ) {
-                    // Release this worker's claims but leave inbox/ledger messages pending.
-                    // Explicit recovery redispatches them; automatic startup must stop.
-                    super::actor_delivery::fail_jobs(
-                        jobs,
-                        &DeliveryReason::coded(error.message, "resume_paused"),
-                    );
+                    super::actor_delivery::return_paused_jobs(jobs, error.message);
                     return BatchOutcome::Delivered;
                 }
                 tracing::warn!(
@@ -1211,7 +1261,8 @@ fn ensure_running(
                 && status.running
             {
                 status
-            } else if let Some(reason) = terminal_reason(&error) {
+            } else if let Some(reason) = terminal_reason(&error).or_else(|| resume_refusal(&error))
+            {
                 return Err(reason);
             } else {
                 tracing::warn!(

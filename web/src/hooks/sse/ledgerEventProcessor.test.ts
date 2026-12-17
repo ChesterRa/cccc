@@ -105,6 +105,35 @@ describe("processLedgerEvent actor activity", () => {
   });
 });
 
+describe("processLedgerEvent refused starts", () => {
+  it("reloads members when an automatic start was refused for a changed setting", () => {
+    const { deps, refreshActors } = processorDeps();
+    const delivery = (reason_code: string) =>
+      ({
+        kind: "runtime.delivery",
+        data: {
+          actor_id: "peer",
+          source_event_id: "e1",
+          state: "failed",
+          reason_code,
+          retryable: true,
+        },
+      }) as unknown as LedgerEvent;
+    processLedgerEvent("g_refused", delivery("agent_not_running"), deps);
+    expect(refreshActors).not.toHaveBeenCalled();
+    processLedgerEvent("g_refused", delivery("resume_workspace"), deps);
+    expect(refreshActors).toHaveBeenCalledWith("g_refused", { includeUnread: false });
+    useGroupStore.setState({
+      selectedGroupId: "g_refused",
+      actors: [{ id: "peer", runtime_session_refused_reason: "resume_workspace" } as Actor],
+    });
+    processLedgerEvent("g_refused", delivery("resume_workspace"), deps);
+    expect(refreshActors).toHaveBeenCalledTimes(1);
+    processLedgerEvent("g_refused", delivery("resume_storage"), deps);
+    expect(refreshActors).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("processLedgerEvent obligation facts", () => {
   function connectReplyFixture() {
     useGroupStore.setState({ chatByGroup: {} });

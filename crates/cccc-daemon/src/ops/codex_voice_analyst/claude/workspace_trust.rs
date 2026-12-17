@@ -101,6 +101,7 @@ mod tests {
             SessionPurpose::Actor,
             None,
             false,
+            None,
         )
         .await;
         let Err(error) = result else {

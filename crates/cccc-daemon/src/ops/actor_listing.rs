@@ -46,11 +46,7 @@ fn list_snapshot(
             let mut value = super::actor_runtime::actor_response(home, &group.group_id, &actor);
             if let Some(object) = value.as_object_mut() {
                 if status.available {
-                    object.extend(runtime_session::listed_actor_fields(
-                        home,
-                        &group.group_id,
-                        &actor,
-                    ));
+                    object.extend(runtime_session::listed_actor_fields(home, group, &actor));
                     object.insert("running".into(), Value::Bool(status.running));
                     let actual =
                         super::local_headless::structured_state(&group.group_id, &actor.id);

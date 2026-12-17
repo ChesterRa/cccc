@@ -249,7 +249,15 @@ fn save(
     migrate_legacy(home, group_id)?;
     let path = path(home, group_id, actor_id)?;
     let lock = lock_path(&path);
-    with_exclusive_lock(&lock, || save_unlocked(&path, values)).map_err(OpError::io)
+    with_exclusive_lock(&lock, || save_unlocked(&path, values)).map_err(OpError::io)?;
+    changed(group_id, actor_id);
+    Ok(())
+}
+
+/// The member listing does not read private values to tell whether the
+/// reason a start was refused still applies: a change forgets it.
+fn changed(group_id: &str, actor_id: &str) {
+    super::runtime_session::clear_refusal(group_id, actor_id);
 }
 
 fn mutate(
@@ -278,6 +286,7 @@ fn mutate(
             OpError::io(error)
         }
     })
+    .inspect(|_| changed(group_id, actor_id))
 }
 
 fn save_unlocked(path: &std::path::Path, values: &BTreeMap<String, String>) -> io::Result<()> {

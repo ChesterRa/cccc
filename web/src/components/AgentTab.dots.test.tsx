@@ -919,3 +919,31 @@ it.each([false, true])(
     }
   },
 );
+
+it("says which change kept a stopped member from resuming, and not while it runs", async () => {
+  const refused: Actor = {
+    id: "refused",
+    title: "Refused",
+    runtime: "claude",
+    runner_effective: "headless",
+    enabled: true,
+    running: false,
+    runtime_session_status: "resume_failed",
+    runtime_session_refused_reason: "resume_workspace",
+  };
+  await render(false, refused, "g_refused");
+  const notice = host.querySelector('[data-resume-refused="resume_workspace"]');
+  expect(notice?.textContent).toContain("common:resumeRefused.title");
+  expect(notice?.textContent).toContain("common:resumeRefused.reasons.resume_workspace");
+  expect(notice?.textContent).toContain("common:resumeRefused.next");
+  // It takes the place of a failed resume's notice rather than stacking on it.
+  expect(host.textContent).not.toContain("runtimeResumeFailedTitle");
+  await render(
+    false,
+    { ...refused, runtime_session_refused_reason: "resume_elsewhere" },
+    "g_refused",
+  );
+  expect(host.querySelector("[data-resume-refused]")).toBeNull();
+  await render(false, { ...refused, running: true }, "g_refused");
+  expect(host.querySelector("[data-resume-refused]")).toBeNull();
+});

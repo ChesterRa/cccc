@@ -208,7 +208,14 @@ pub(super) fn apply_resolved(
     {
         return Ok(None);
     }
-    validate_grok_terminal_command(actor, kind)?;
+    validate_start_command(actor, kind)?;
+    // Every entry, automatic or not, refuses a change the saved conversation
+    // cannot take before anything is stopped, written or started.
+    if kind != "actor.new_session"
+        && let Some(conflict) = super::runtime_session::precheck_and_note(home, group, actor)
+    {
+        return Err(conflict.refusal());
+    }
     // A confirmation that ends before connecting pauses only this member.
     // Check it before teardown, startup baselines or provider configuration.
     if startup_input_paused(&group.group_id, actor_id) {
@@ -270,7 +277,42 @@ pub(super) fn uses_acp_launch(actor: &Actor) -> bool {
     actor.runtime.is_headless_acp(actor.runtime_mode) || actor.runtime == ActorRuntime::Hermes
 }
 
-pub(super) fn validate_grok_terminal_command(actor: &Actor, kind: &str) -> Result<(), OpError> {
+/// A managed Kilo member's group input goes through Kilo's own terminal,
+/// which picks the model and mode itself; the user changes them there.
+pub(crate) const KILO_TERMINAL_OPTIONS: &str = "kilo_terminal_options";
+const CLAUDE_MODEL_FLAG: &str = "claude_model_flag";
+
+/// Only commands that require a user correction stop automatic wake and
+/// catch-up. Other argument errors keep their existing recovery policy.
+pub(super) fn command_pause_reason(error: &OpError) -> Option<&str> {
+    let reason = error
+        .details
+        .get("reason")
+        .and_then(serde_json::Value::as_str);
+    match (error.code.as_str(), reason) {
+        (KILO_TERMINAL_OPTIONS, _) => Some(KILO_TERMINAL_OPTIONS),
+        ("invalid_args", Some(CLAUDE_MODEL_FLAG)) => Some(CLAUDE_MODEL_FLAG),
+        _ => None,
+    }
+}
+
+pub(super) fn validate_start_command(actor: &Actor, kind: &str) -> Result<(), OpError> {
+    if actor.runtime == ActorRuntime::Kilo && actor.external_session_id.is_empty() {
+        return super::codex_voice_analyst::validate_kilo_member_command(&actor.command)
+            .map_err(|error| OpError::new(KILO_TERMINAL_OPTIONS, error.to_string()));
+    }
+    if actor.runtime == ActorRuntime::Claude {
+        return super::codex_voice_analyst::validate_claude_model_flag(
+            actor.command.get(1..).unwrap_or_default(),
+        )
+        .map_err(|error| {
+            let mut refusal = OpError::invalid(error);
+            refusal
+                .details
+                .insert("reason".into(), serde_json::json!(CLAUDE_MODEL_FLAG));
+            refusal
+        });
+    }
     if actor.runtime != ActorRuntime::Grok
         || actor.runtime_mode != RuntimeMode::Default
         || actor.command.first().is_some_and(|program| {
@@ -306,22 +348,74 @@ pub(super) fn validate_grok_terminal_command(actor: &Actor, kind: &str) -> Resul
     Ok(())
 }
 
-fn start_local_headless(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<(), OpError> {
-    let mut actor = environment::resolve_launch_actor(home, group, actor)?;
+/// The member as a managed launch receives it: Profile resolved, launch
+/// environment, CCCC CLI and Hermes profile filled in. `inspect` keeps the
+/// provider's configuration untouched, for a continue precheck.
+pub(super) fn prepare_launch_actor(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+) -> Result<(Actor, std::path::PathBuf), OpError> {
+    let actor = environment::resolve_launch_actor(home, group, actor, true)?;
+    finish_launch_actor(home, group, actor, false)
+}
+
+/// The member as its launch would prepare it, without writing anything.
+/// Without `stored_private`, the private values stored for a member outside
+/// a Profile are left out, as a switch that clears them launches it.
+pub(super) fn inspect_launch_actor(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    stored_private: bool,
+) -> Result<(Actor, std::path::PathBuf), OpError> {
+    let actor = environment::resolve_launch_actor(home, group, actor, stored_private)?;
+    finish_launch_actor(home, group, actor, true)
+}
+
+fn finish_launch_actor(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    mut actor: Actor,
+    inspect: bool,
+) -> Result<(Actor, std::path::PathBuf), OpError> {
     let cwd = working_directory(group, &actor)?;
     let mut env = environment::launch_env(home, group, &actor);
     // Keep the provider search path intact until the managed launcher selects
     // a program. The owner still needs the current controller's CCCC executable.
     super::codex_mcp::set_actor_cli(&mut env);
-    if super::local_headless::uses_managed_provider_cli(&actor) {
+    // Inspection writes nothing; the setup only adds CCCC's own variables.
+    if !inspect && super::local_headless::uses_managed_provider_cli(&actor) {
         super::runtime_mcp::prepare(home, actor.runtime, &actor.command, &cwd, &mut env)?;
     }
     if actor.runtime == ActorRuntime::Hermes {
         // Only this launch's copy names the profile; the saved command stays.
-        actor.command =
-            super::hermes_runtime::prepare_session_launch(home, &actor.command, &cwd, &env)?;
+        actor.command = if inspect {
+            super::hermes_runtime::inspect_session_launch(&actor.command, &cwd, &env)?
+        } else {
+            super::hermes_runtime::prepare_session_launch(home, &actor.command, &cwd, &env)?
+        };
     }
     actor.env = env;
+    Ok((actor, cwd))
+}
+
+/// The environment the managed launch will inherit: the owner's copy of the
+/// controller's, or none when this process launches the member itself.
+pub(super) fn managed_inherited_environment(
+    home: &HomeLayout,
+    actor: &Actor,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    #[cfg(unix)]
+    if crate::session_owner::enabled(home) {
+        return Some(crate::session_owner::managed_host_environment(actor));
+    }
+    let _ = (home, actor);
+    None
+}
+
+fn start_local_headless(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<(), OpError> {
+    let (actor, _) = prepare_launch_actor(home, group, actor)?;
     let _start_permit = crate::runtime_start_gate::permit(home)
         .map_err(|message| OpError::new("runtime_shutting_down", message))?;
     #[cfg(unix)]
@@ -341,7 +435,18 @@ fn start_local_headless(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> R
         super::local_headless::pause_authentication(home, &group.group_id, &actor, reason)
             .map_err(OpError::io)?;
     }
-    result.map_err(launch_error)
+    result.map_err(|error| {
+        super::runtime_session::note_refused_launch(home, group, &actor.id, &error);
+        launch_error(error)
+    })
+}
+
+/// Whether the saved conversation refuses a start of the stored member. Its
+/// start is then skipped, and its confirmation state stays for the user.
+pub(super) fn start_refused(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> bool {
+    actor_profile_runtime::resolve(home, actor).is_ok_and(|resolved| {
+        super::runtime_session::precheck(home, group, &resolved, true).is_some()
+    })
 }
 
 fn launch_error(error: std::io::Error) -> OpError {
@@ -350,6 +455,9 @@ fn launch_error(error: std::io::Error) -> OpError {
     }
     if super::local_headless::is_confirmation_paused_error(&error) {
         return OpError::new(RUNTIME_CONFIRMATION_PAUSED, error.to_string());
+    }
+    if let Some(conflict) = super::resume_refused(&error) {
+        return conflict.refusal();
     }
     if super::runtime_session::resume_failure::is_blocked(&error) {
         return OpError::new(RUNTIME_RESUME_FAILED, error.to_string());
@@ -376,7 +484,7 @@ pub(super) fn same_untrusted_workspace(original: &OpError, restart: &OpError) ->
 }
 
 fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionStatus, OpError> {
-    let actor = environment::resolve_launch_actor(home, group, actor)?;
+    let actor = environment::resolve_launch_actor(home, group, actor, true)?;
     let mut command = if actor.command.is_empty() {
         cccc_runtime::default_command(actor.runtime)
     } else {
@@ -440,7 +548,10 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
                 environment: &env,
                 executable: program,
             };
-            if let Some(args) = grok.terminal_arguments().map_err(launch_error)? {
+            if let Some(args) = grok.terminal_arguments().map_err(|error| {
+                super::runtime_session::note_refused_launch(home, group, &actor.id, &error);
+                launch_error(error)
+            })? {
                 command.extend(args);
             }
         }
@@ -625,9 +736,35 @@ pub fn start_group(
             })
     });
     let mut skipped_retired: Vec<_> = retired.into_iter().map(|actor| actor.id.clone()).collect();
+    // A launch command that can never start refuses the whole start before any
+    // member starts, and before another member's confirmation is retried, so
+    // one member's command cannot close another's open confirmation. Members
+    // that will not launch now (running, or waiting on a confirmation) and
+    // other start failures keep their usual handling.
+    for actor in &eligible {
+        if !actor.external_session_id.is_empty()
+            || actor_is_running(group, actor)
+            || super::local_headless::confirmation_pending_active(&group.group_id, &actor.id)
+                .map_err(OpError::io)?
+        {
+            continue;
+        }
+        if let Ok(resolved) = actor_profile_runtime::resolve(home, actor)
+            && let Err(mut error) = validate_start_command(&resolved, "actor.start")
+        {
+            // Name the member, so the user knows which command to fix.
+            error.message = format!("{}: {}", actor.id, error.message);
+            error
+                .details
+                .insert("actor_id".into(), serde_json::json!(actor.id));
+            return Err(error);
+        }
+    }
     if retry_confirmation {
         for actor in &eligible {
-            if !actor_is_running(group, actor) && !hermes_setup_open(home, &group.group_id, actor)?
+            if !actor_is_running(group, actor)
+                && !hermes_setup_open(home, &group.group_id, actor)?
+                && !start_refused(home, group, actor)
             {
                 super::local_headless::retry_confirmation(&group.group_id, &actor.id)
                     .map_err(OpError::io)?;
@@ -637,6 +774,20 @@ pub fn start_group(
     let mut started_actor_ids = Vec::new();
     for actor in eligible {
         let was_running = actor_is_running(group, actor);
+        // A native Grok terminal whose saved conversation failed to resume
+        // waits for an explicit start, like the members skipped below.
+        if !was_running
+            && actor_profile_runtime::resolve(home, actor).is_ok_and(|resolved| {
+                super::runtime_session::resume_failure::terminal_pause(
+                    home,
+                    &group.group_id,
+                    &resolved,
+                )
+                .is_some()
+            })
+        {
+            continue;
+        }
         match apply(home, group, &actor.id, "actor.start") {
             Ok(status) => {
                 if !was_running && actor_is_running(group, actor) {
@@ -649,8 +800,13 @@ pub fn start_group(
             Err(error) if error.code == RetiredRuntime::CODE => {
                 skipped_retired.push(actor.id.clone());
             }
+            // Each of these pauses only this member until the user acts; the
+            // daemon's own restore skips them the same way.
             Err(error)
                 if error.code == RUNTIME_CONFIRMATION_PAUSED
+                    || error.code == RUNTIME_RESUME_FAILED
+                    || error.code == CLAUDE_RESUME_FAILED
+                    || error.code == super::runtime_session::decision::Conflict::CODE
                     || super::codex_voice_analyst::AcpAuthenticationRequired::from_code(
                         &error.code,
                     )

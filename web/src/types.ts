@@ -425,6 +425,10 @@ export type Actor = {
   runtime_session_last_resume_error?: string | null;
   runtime_session_replaced_at?: string | null;
   runtime_session_replaced_reasons?: string[] | null;
+  /** Why the saved conversation refused this member's last start, while its settings and
+   * saved record are unchanged: resume_workspace, resume_storage, resume_address,
+   * resume_settings or resume_model_unconfirmed. */
+  runtime_session_refused_reason?: string | null;
   /** The member's terminal is waiting for the user before managed runtime admission: Claude's
    *  confirmation or Hermes's first setup. */
   runtime_confirmation_required?: boolean;

@@ -179,7 +179,14 @@ fn reasons(saved: &Value, receipt: &Value) -> Vec<&'static str> {
     }
     let mut reasons = Vec::new();
     for (field, reason) in COMPARED {
-        if compared(saved, field) == compared(receipt, field) {
+        let before = compared(saved, field);
+        let after = compared(receipt, field);
+        if before == after {
+            continue;
+        }
+        // Older Pi and ACP receipts omitted the model. An empty string
+        // records a known choice to use the default.
+        if field == "model" && !(before.is_string() && after.is_string()) {
             continue;
         }
         let named = match field {
@@ -327,33 +334,55 @@ mod tests {
             receipts::path(&self.home, &self.group, "peer").expect("receipt path")
         }
 
-        fn claude(&self, model: &str, config: &str, id: &str, resumed: bool) {
-            let (command, environment) = claude_launch(model, config);
+        fn record(
+            &self,
+            command: &[String],
+            environment: &BTreeMap<String, String>,
+            config: &str,
+            id: &str,
+            resumed: bool,
+        ) {
+            let launch = receipts::ClaudeLaunch {
+                cwd: &self.cwd,
+                command,
+                environment,
+                config_dir: Path::new(config),
+            };
             receipts::record_claude_managed_session(
                 &self.home,
                 &self.group,
                 "peer",
-                &self.cwd,
-                &command,
-                &environment,
+                &launch,
                 id,
                 resumed,
             )
             .expect("record Claude session");
         }
 
-        fn resumes(&self, model: &str, config: &str) -> Option<String> {
+        fn claude(&self, model: &str, config: &str, id: &str, resumed: bool) {
             let (command, environment) = claude_launch(model, config);
-            receipts::prepare_claude_managed_session(
-                &self.home,
-                &self.group,
-                "peer",
-                &self.cwd,
-                &command,
-                &environment,
-            )
-            .expect("prepare Claude session")
-            .map(|attempt| attempt.session_id)
+            self.record(&command, &environment, config, id, resumed);
+        }
+
+        fn prepare(
+            &self,
+            model: &str,
+            config: &str,
+        ) -> std::io::Result<Option<receipts::claude::ResumeAttempt>> {
+            let (command, environment) = claude_launch(model, config);
+            let launch = receipts::ClaudeLaunch {
+                cwd: &self.cwd,
+                command: &command,
+                environment: &environment,
+                config_dir: Path::new(config),
+            };
+            receipts::prepare_claude_managed_session(&self.home, &self.group, "peer", &launch)
+        }
+
+        fn resumes(&self, model: &str, config: &str) -> Option<String> {
+            self.prepare(model, config)
+                .expect("prepare Claude session")
+                .map(|attempt| attempt.session_id)
         }
 
         fn fields(&self) -> (Value, Value) {
@@ -382,7 +411,15 @@ mod tests {
         fixture.claude("sonnet", "/config/a", FIRST, false);
         assert_eq!(fixture.fields(), (Value::Null, Value::Null));
 
-        assert_eq!(fixture.resumes("sonnet", "/config/b"), None);
+        // A changed store refuses; only a new conversation replaces the saved one.
+        let refused = fixture
+            .prepare("sonnet", "/config/b")
+            .err()
+            .expect("refused");
+        assert_eq!(
+            super::super::decision::refused(&refused),
+            Some(super::super::decision::Conflict::Storage)
+        );
         fixture.claude("sonnet", "/config/b", SECOND, false);
         let noted = stored(&fixture.path())[KEY].clone();
         assert_eq!(noted["reasons"], json!(["launch_identity"]));
@@ -505,7 +542,8 @@ mod tests {
         paused["status"] = json!("resume_failed");
         cccc_core::fs::write_json(&fixture.path(), &paused).expect("paused receipt");
 
-        assert_eq!(fixture.resumes("opus", "/config/a"), None);
+        let paused_error = fixture.prepare("opus", "/config/a").err().expect("paused");
+        assert!(receipts::is_claude_resume_blocked(&paused_error));
         fixture.claude("opus", "/config/a", SECOND, false);
         assert_eq!(
             stored(&fixture.path())[KEY]["reasons"],
@@ -529,6 +567,36 @@ mod tests {
     }
 
     #[test]
+    fn a_pi_receipt_without_a_model_cannot_establish_a_model_change() {
+        let fixture = Fixture::new();
+        let path = fixture.path();
+        let record = |id: &str, fingerprint: &str, model: &str| {
+            receipts::pi::record(
+                &path,
+                &json!({"workspace_path": "work", "launch_fingerprint": fingerprint}),
+                None,
+                id,
+                &fixture.cwd.join("session.jsonl"),
+                true,
+                model,
+            )
+            .expect("record Pi session");
+        };
+        record(FIRST, "old-launch", "a");
+        let mut old = stored(&path);
+        old.as_object_mut().expect("receipt").remove("model");
+        cccc_core::fs::write_json(&path, &old).expect("earlier Pi receipt");
+        record(SECOND, "changed-environment", "a");
+        assert_eq!(stored(&path)[KEY]["reasons"], json!(["launch_identity"]));
+
+        record(THIRD, "default-model", "");
+        assert_eq!(
+            stored(&path)[KEY]["reasons"],
+            json!(["model", "launch_identity"])
+        );
+    }
+
+    #[test]
     fn a_session_that_never_received_a_prompt_leaves_nothing_behind() {
         let fixture = Fixture::new();
         let path = receipts::native_acp::receipt_path(
@@ -544,7 +612,7 @@ mod tests {
                 &["kimi".to_owned()],
                 &BTreeMap::from([("KIMI_HOME".to_owned(), provider_home.to_owned())]),
             );
-            receipts::native_acp::record(&path, &identity, &parts, id, false)
+            receipts::native_acp::record(&path, &identity, &parts, id, false, None)
                 .expect("record ACP session");
         };
         record("/kimi/a", "acp-1");
@@ -577,6 +645,7 @@ mod tests {
             SECOND,
             &fixture.cwd.join("session.jsonl"),
             false,
+            "",
         )
         .expect("record Pi session");
         assert_eq!(
@@ -585,14 +654,14 @@ mod tests {
         );
 
         let other = Fixture::new();
+        let server = ["codex".to_owned(), "app-server".to_owned()];
+        let environment = BTreeMap::new();
         for thread in ["thread-1", "thread-2"] {
             receipts::record_codex_app_thread(
                 &other.home,
                 &other.group,
                 "peer",
-                &other.cwd,
-                &["codex".to_owned(), "app-server".to_owned()],
-                &BTreeMap::new(),
+                &receipts::CodexLaunch::new(&other.cwd, &server, &[], &environment),
                 receipts::CodexAppThread {
                     id: thread,
                     resumed: false,
@@ -619,17 +688,13 @@ mod tests {
         let claude = |first: &[(&str, &str)], second: &[(&str, &str)]| {
             let fixture = Fixture::new();
             for (launch, id) in [(first, FIRST), (second, SECOND)] {
-                receipts::record_claude_managed_session(
-                    &fixture.home,
-                    &fixture.group,
-                    "peer",
-                    &fixture.cwd,
+                fixture.record(
                     &["claude".to_owned()],
                     &environment(launch),
+                    "/config",
                     id,
                     false,
-                )
-                .expect("record Claude session");
+                );
             }
             stored(&fixture.path())[KEY]["reasons"].clone()
         };
@@ -674,17 +739,13 @@ mod tests {
         let fixture = Fixture::new();
         for (settings, id) in [("{}", FIRST), (r#"{"changed":true}"#, SECOND)] {
             std::fs::write(fixture.cwd.join("settings.json"), settings).expect("launch file");
-            receipts::record_claude_managed_session(
-                &fixture.home,
-                &fixture.group,
-                "peer",
-                &fixture.cwd,
+            fixture.record(
                 &["claude".to_owned(), "--settings=settings.json".to_owned()],
                 &environment(&SAVED),
+                "/config",
                 id,
                 false,
-            )
-            .expect("record Claude session");
+            );
         }
         assert_eq!(
             stored(&fixture.path())[KEY]["reasons"],
@@ -712,6 +773,7 @@ mod tests {
                 id,
                 &fixture.cwd.join("session.jsonl"),
                 true,
+                "",
             )
             .expect("record Pi session");
         }
@@ -726,7 +788,7 @@ mod tests {
                 &["kimi".to_owned()],
                 &environment(&[("CCCC_CLI", cccc), ("PATH", "/a")]),
             );
-            receipts::native_acp::record(&acp, &identity, &parts, id, true)
+            receipts::native_acp::record(&acp, &identity, &parts, id, true, None)
                 .expect("record ACP session");
         }
         assert_eq!(stored(&acp)[KEY]["reasons"], json!(["cccc_cli"]));
@@ -838,52 +900,53 @@ mod tests {
             (FIRST, false),
         )
         .expect("record Antigravity session");
-        let prepare = |cwd: &Path, command: &[String], data_dir: &Path| {
-            receipts::antigravity::prepare(
+        use receipts::decision::{Conflict, refused};
+        let check = |cwd: &Path, command: &[String], data_dir: &Path| {
+            let parts = receipts::adapter::parts(
+                cccc_contracts::ActorRuntime::Antigravity,
+                cwd,
+                command,
+                &Default::default(),
+            );
+            receipts::antigravity::check(
                 &fixture.home,
                 &fixture.group,
                 "peer",
                 cwd,
                 command,
                 data_dir,
+                &parts,
             )
-            .expect("prepare Antigravity session")
         };
         assert_eq!(
-            prepare(&fixture.cwd, &command, data_dir).as_deref(),
+            check(&fixture.cwd, &command, data_dir)
+                .expect("valid")
+                .as_deref(),
             Some(FIRST)
         );
-
         let elsewhere = fixture.cwd.join("elsewhere");
         std::fs::create_dir(&elsewhere).expect("other workspace");
-        assert_eq!(prepare(&elsewhere, &command, data_dir), None);
-        assert_eq!(
-            prepare(
-                &fixture.cwd,
-                &["agy".to_owned(), "--model=new".to_owned()],
-                data_dir
-            ),
-            None
-        );
-        // Earlier builds kept the conversations in CCCC's own agy directory.
-        assert_eq!(
-            prepare(
-                &fixture.cwd,
-                &command,
-                Path::new("/cccc/state/antigravity-acp/home/.gemini")
-            ),
-            None
-        );
-
-        // Receipts of the standalone ACP server releases start a new conversation.
+        let changed = ["agy".to_owned(), "--model=new".to_owned()];
+        let old_store = Path::new("/cccc/state/antigravity-acp/home/.gemini");
+        for (result, reason) in [
+            (check(&elsewhere, &command, data_dir), Conflict::Workspace),
+            (check(&fixture.cwd, &changed, data_dir), Conflict::Settings),
+            (check(&fixture.cwd, &command, old_store), Conflict::Storage),
+        ] {
+            assert_eq!(
+                refused(&result.expect_err("incompatible launch")),
+                Some(reason)
+            );
+        }
         let path = receipts::antigravity::receipt_path(&fixture.home, &fixture.group, "peer")
-            .expect("Antigravity receipt path");
+            .expect("receipt");
         for source in ["1.3.0", "1.5.2"] {
             let mut receipt = stored(&path);
             receipt["identity"]["version"] = json!(source);
-            receipt[KEY] = Value::Null;
-            cccc_core::fs::write_json(&path, &receipt).expect("receipt of an earlier server");
-            assert_eq!(prepare(&fixture.cwd, &command, data_dir), None);
+            cccc_core::fs::write_json(&path, &receipt).expect("standalone ACP server");
+            let error = check(&fixture.cwd, &command, data_dir).expect_err("different server");
+            assert_eq!(refused(&error), Some(Conflict::Settings));
+            assert_eq!(stored(&path), receipt);
         }
     }
 }

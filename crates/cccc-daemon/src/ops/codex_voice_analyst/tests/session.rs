@@ -56,6 +56,7 @@ async fn actor_resume_rejection_never_starts_a_replacement_codex_thread() {
         remote_tui_prefix: vec!["codex".into()],
         environment: Default::default(),
         resume_thread_id: Some("retained-conversation".into()),
+        expected: None,
         process: None,
         delegations: HashMap::new(),
         purpose: SessionPurpose::Actor,
@@ -63,6 +64,92 @@ async fn actor_resume_rejection_never_starts_a_replacement_codex_thread() {
     .await;
     assert!(result.is_err(), "a failed resume must remain explicit");
     server.await.expect("no fallback thread/start");
+}
+
+#[tokio::test]
+async fn a_resumed_actor_thread_must_report_the_new_model_and_effort() {
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::json;
+    use tokio_tungstenite::tungstenite::Message;
+    let change = crate::ops::runtime_session::decision::Change {
+        original_model: "gpt-a".into(),
+        target_model: "gpt-b".into(),
+        original_effort: "low".into(),
+        target_effort: "high".into(),
+    };
+    for (reported_effort, confirmed) in [("high", true), ("low", false)] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let endpoint = format!("ws://{}", listener.local_addr().expect("address"));
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut socket = tokio_tungstenite::accept_async(stream)
+                .await
+                .expect("websocket");
+            for method in ["initialize", "thread/resume"] {
+                let Message::Text(text) = socket.next().await.expect("frame").expect("text") else {
+                    panic!("request");
+                };
+                let request: Value = serde_json::from_str(&text).expect("JSON");
+                assert_eq!(request["method"], method);
+                let response = if method == "thread/resume" {
+                    let params = &request["params"];
+                    assert_eq!(params["threadId"], "saved-thread");
+                    assert_eq!(params["model"], "gpt-b");
+                    assert_eq!(params["config"]["model_reasoning_effort"], "high");
+                    json!({"id":request["id"],"result":{
+                        "thread":{"id":"saved-thread"},
+                        "model":"gpt-b",
+                        "reasoningEffort":reported_effort,
+                    }})
+                } else {
+                    json!({"id":request["id"],"result":{}})
+                };
+                socket
+                    .send(Message::Text(response.to_string().into()))
+                    .await
+                    .expect("reply");
+            }
+        });
+        let result = AnalystSession::connect(ConnectConfig {
+            binding: WorkspaceBinding {
+                root: std::env::current_dir().expect("cwd"),
+            },
+            generation: format!("confirm-{reported_effort}"),
+            endpoint,
+            remote_tui_prefix: [
+                "codex",
+                "-m",
+                "gpt-b",
+                "-c",
+                "model_reasoning_effort=\"high\"",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            environment: Default::default(),
+            resume_thread_id: Some("saved-thread".into()),
+            expected: Some(change.clone()),
+            process: None,
+            delegations: HashMap::new(),
+            purpose: SessionPurpose::Actor,
+        })
+        .await;
+        match result {
+            Ok(session) => {
+                assert!(confirmed, "an unapplied effort must not be accepted");
+                assert!(session.thread_resumed);
+            }
+            Err(error) => {
+                assert!(!confirmed, "{error}");
+                assert_eq!(
+                    error.to_string(),
+                    crate::ops::runtime_session::decision::UNCONFIRMED
+                );
+            }
+        }
+        server.await.expect("server");
+    }
 }
 
 #[tokio::test]
@@ -132,6 +219,7 @@ async fn new_codex_sessions_fail_before_attach_if_durable_history_is_unavailable
                 remote_tui_prefix: vec!["codex".into()],
                 environment: Default::default(),
                 resume_thread_id: None,
+                expected: None,
                 process: None,
                 delegations: HashMap::new(),
                 purpose,
@@ -165,6 +253,7 @@ async fn one_delegation_maps_to_one_turn_and_supports_steer_interrupt_and_tui() 
         ],
         environment: Default::default(),
         resume_thread_id: None,
+        expected: None,
         process: None,
         delegations: HashMap::new(),
         purpose: SessionPurpose::VoiceAnalyst,
@@ -323,6 +412,7 @@ async fn disconnected_start_is_reported_and_the_ambiguous_delegation_is_not_repl
         remote_tui_prefix: vec![PathBuf::from("codex").to_string_lossy().into_owned()],
         environment: Default::default(),
         resume_thread_id: None,
+        expected: None,
         process: None,
         delegations: HashMap::new(),
         purpose: SessionPurpose::VoiceAnalyst,
@@ -481,6 +571,7 @@ async fn new_and_resumed_codex_threads_run_the_model_the_command_declares() {
                     .expect("resumed thread")
                     .to_owned()
             }),
+            expected: None,
             process: None,
             delegations: HashMap::new(),
             purpose: SessionPurpose::Actor,

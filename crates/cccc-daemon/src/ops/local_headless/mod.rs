@@ -31,6 +31,12 @@ pub(crate) use events::{
 pub(crate) use notice_gate::held_batch;
 pub(super) use output::journal_private_values;
 pub(crate) use supervisor::submit_prepared;
+pub(crate) use supervisor::{legacy_codex_server, precheck_config};
+
+/// The command a member's native terminal starts from, before CCCC adds its own.
+pub(crate) fn terminal_command(actor: &cccc_contracts::Actor) -> Vec<String> {
+    provider_cli::base_command(actor)
+}
 pub(crate) use supervisor::{
     cancel_turn, respond_interaction, respond_permission, structured_state,
 };

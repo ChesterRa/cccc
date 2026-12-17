@@ -825,6 +825,36 @@ fn private_env_belongs_to_the_configuration_that_uses_it() {
     assert_eq!(fixture.actor().profile_id, "shared");
     assert_eq!(fixture.private_keys(), ["SECRET"]);
 
+    // A switch back to a custom target discards the dormant secret. A
+    // conversation that depended on it must be refused before that happens.
+    let target = ActorRuntime::Opencode;
+    let stored = actor_secrets::values(&fixture.home, &fixture.group_id, "x").expect("dormant");
+    let env = crate::ops::runtime_session::adapter::effective(target, &BTreeMap::new(), &stored);
+    crate::ops::runtime_session::record_opencode_managed_session(
+        target,
+        &fixture.home,
+        &fixture.group_id,
+        "x",
+        &fixture.workspace,
+        &["/nonexistent/opencode".into()],
+        &env,
+        "ses_private",
+        false,
+    )
+    .expect("conversation with custom secret");
+    let response = fixture.try_switch(
+        json!({
+            "kind":"managed", "start":true,
+            "patch":{"runtime":"opencode","command":["/nonexistent/opencode"]}
+        }),
+        json!({}),
+    );
+    let error = response.error.expect("refuse before discarding the secret");
+    assert_eq!(error.code, "resume_settings_changed");
+    assert_eq!(error.details["reason"], "resume_settings");
+    assert_eq!(fixture.actor().profile_id, "shared");
+    assert_eq!(fixture.private_keys(), ["SECRET"]);
+
     // Profile to custom discards the dormant configuration with its values.
     fixture.switch(custom);
     let actor = fixture.actor();
@@ -1052,7 +1082,139 @@ fn a_new_runtime_that_cannot_start_still_counts_as_switched() {
     assert_eq!(result["switched"], true);
     assert_eq!(result["start"], "error", "{result}");
     assert!(result["start_error"]["message"].is_string(), "{result}");
+    assert!(result["start_error"].get("details").is_none());
     assert_eq!(fixture.actor().runtime, ActorRuntime::Custom);
+}
+
+#[test]
+fn a_resume_refusal_after_switch_commit_reports_the_reason_in_the_start_error() {
+    let fixture = Fixture::new();
+    let source = fixture.source("held", true);
+    fixture.switch(native_target(&source));
+    fixture.mutate(|group| group.running = true);
+    let blocked = fixture.block_private_env_cleanup();
+    let pending = fixture.switch(json!({
+        "kind": "managed", "start": true,
+        "patch": {"runtime": "opencode", "command": ["/nonexistent/opencode"]},
+    }));
+    assert_eq!(pending["completion"], "pending");
+
+    // The switch has committed. Its target now has a saved conversation
+    // that the original preflight could not see.
+    crate::ops::runtime_session::record_opencode_managed_session(
+        ActorRuntime::Opencode,
+        &fixture.home,
+        &fixture.group_id,
+        "x",
+        &fixture.workspace.join("previous"),
+        &["opencode".into()],
+        &BTreeMap::new(),
+        "ses_saved",
+        false,
+    )
+    .expect("record target conversation");
+    fixture.unblock(&blocked);
+    let response = fixture.request("actor_runtime_switch_complete", json!({"actor_id":"x"}));
+    assert!(response.ok, "{:?}", response.error);
+    let result = response.result;
+    assert_eq!(result["switched"], true);
+    assert_eq!(result["completion"], "done");
+    assert_eq!(result["start"], "error");
+    assert_eq!(result["start_error"]["code"], "resume_settings_changed");
+    assert_eq!(
+        result["start_error"]["details"],
+        json!({"reason":"resume_workspace"})
+    );
+    assert_eq!(fixture.actor().runtime, ActorRuntime::Opencode);
+}
+
+#[test]
+fn a_resume_conflict_on_switch_preserves_the_running_owner_and_the_target_receipt() {
+    let fixture = Fixture::new();
+    assert_eq!(fixture.switch(idle_terminal(true))["start"], "started");
+    let before = fixture.group();
+    let target = json!({
+        "kind":"managed","start":true,
+        "patch":{"runtime":"opencode","command":["/nonexistent/opencode"]},
+    });
+    crate::ops::runtime_session::record_opencode_managed_session(
+        ActorRuntime::Opencode,
+        &fixture.home,
+        &fixture.group_id,
+        "x",
+        &fixture.workspace.join("previous"),
+        &["opencode".into()],
+        &BTreeMap::new(),
+        "ses_saved",
+        false,
+    )
+    .expect("record target conversation");
+    let saved = || {
+        crate::ops::runtime_session::paths::read(
+            &fixture.home,
+            &fixture.group_id,
+            "x",
+            ActorRuntime::Opencode,
+        )
+        .expect("read")
+        .expect("saved")
+    };
+    let entry = saved();
+    let response = fixture.try_switch(target.clone(), json!({}));
+    let error = response.error.expect("refused");
+    assert_eq!(error.code, "resume_settings_changed");
+    assert_eq!(error.details["reason"], "resume_workspace");
+    let after = fixture.group();
+    assert_eq!(after.actors, before.actors);
+    assert!(crate::ops::actor_runtime::actor_is_running(
+        &after,
+        &fixture.actor()
+    ));
+    assert!(runtime_switches::records(&after).is_empty());
+    assert_eq!(saved(), entry);
+    let mut saved_only = target;
+    saved_only["start"] = json!(false);
+    assert_eq!(fixture.switch(saved_only)["switched"], true);
+    assert_eq!(fixture.actor().runtime, ActorRuntime::Opencode);
+    assert_eq!(saved(), entry);
+}
+
+#[test]
+fn a_claude_short_model_flag_is_refused_before_the_running_member_stops() {
+    let fixture = Fixture::new();
+    let started = fixture.switch(idle_terminal(true));
+    assert_eq!(started["start"], "started", "{started}");
+    let before = fixture.group();
+    let updates = fixture.events("actor.update").len();
+
+    for command in [
+        json!(["claude", "-m", "sonnet"]),
+        json!(["claude", "-m=sonnet"]),
+    ] {
+        let target = json!({
+            "kind": "managed",
+            "patch": {"runtime": "claude", "command": command},
+            "start": true,
+        });
+        assert_eq!(fixture.refused(target.clone()), "invalid_args", "{target}");
+    }
+
+    let after = fixture.group();
+    assert_eq!(after.actors, before.actors);
+    assert!(
+        crate::ops::actor_runtime::actor_is_running(&after, &fixture.actor()),
+        "the old member keeps running"
+    );
+    assert!(runtime_switches::records(&after).is_empty());
+    assert_eq!(fixture.events("actor.update").len(), updates);
+    // Saving without a start leaves the rule to the start itself.
+    let saved = fixture.switch(json!({
+        "kind": "managed",
+        "patch": {"runtime": "claude", "command": ["claude", "-m", "sonnet"]},
+        "start": false,
+    }));
+    assert_eq!(saved["switched"], true, "{saved}");
+    assert_eq!(fixture.actor().runtime, ActorRuntime::Claude);
 }
 
 #[test]

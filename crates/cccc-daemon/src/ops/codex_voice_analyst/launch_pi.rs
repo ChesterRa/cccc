@@ -1,3 +1,4 @@
+use super::super::runtime_session::{adapter, decision::Change, pi, resume_failure};
 use super::*;
 use serde_json::json;
 use std::path::Path;
@@ -25,6 +26,15 @@ impl AnalystSession {
             &identity_command,
             &environment,
         );
+        let settings = actor
+            .map(|a| {
+                super::super::runtime_session::adapter::effective(
+                    ActorRuntime::Pi,
+                    &environment,
+                    a.member_environment,
+                )
+            })
+            .unwrap_or_default();
         let actor = actor.map(|actor| actor.ids);
         let mut command = prepare_command(&identity_command)?;
         if purpose == SessionPurpose::VoiceSecretary
@@ -35,6 +45,33 @@ impl AnalystSession {
                 "Secretary tool authority is owned by CCCC; remove --exclude-tools from the Pi command",
             ));
         }
+        let parts = adapter::parts(
+            ActorRuntime::Pi,
+            &binding.root,
+            &identity_command,
+            &settings,
+        );
+        let slot = actor
+            .map(|(g, a)| pi::launch_slot(home, g, a))
+            .transpose()?;
+        let stored = slot
+            .as_ref()
+            .and_then(|s| s.document.as_ref())
+            .filter(|_| super::super::runtime_session::resume_enabled());
+        let change = stored
+            .map(|doc| {
+                adapter::controlled(
+                    ActorRuntime::Pi,
+                    &binding.root,
+                    &identity_command,
+                    &environment,
+                    &parts,
+                    doc,
+                    false,
+                )
+            })
+            .transpose()?
+            .flatten();
         let (identity, launch_parts) = super::super::runtime_session::pi::launch(
             &binding.root,
             &identity_command,
@@ -100,12 +137,8 @@ impl AnalystSession {
             ));
         }
         let sessions = if let Some((g, a)) = actor {
-            super::super::runtime_session::pi::receipt_path(home, g, a)?
-                .parent()
-                .expect("receipt directory")
-                .join("pi")
-                .join(a)
-                .join("sessions")
+            let receipt = super::super::runtime_session::pi::receipt_path(home, g, a)?;
+            super::super::runtime_session::pi::session_directory(&receipt, a)
         } else if purpose == SessionPurpose::VoiceSecretary {
             binding.root.join("pi-sessions")
         } else {
@@ -113,15 +146,21 @@ impl AnalystSession {
         };
         std::fs::create_dir_all(&sessions)?;
         let sessions = std::fs::canonicalize(sessions)?;
-        let receipt_path = actor
-            .map(|(g, a)| super::super::runtime_session::pi::receipt_path(home, g, a))
-            .transpose()?;
-        let restored = if let Some(path) = &receipt_path {
-            super::super::runtime_session::pi::prepare(
-                path,
-                &identity,
-                launch_parts.as_ref(),
-                &sessions,
+        let attempt = if let (Some(doc), Some(slot)) = (stored, slot.as_ref()) {
+            let id = doc
+                .get("provider_session_id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+            Some(resume_failure::begin_file(&slot.path, id, change.as_ref())?)
+        } else {
+            None
+        };
+        let restored = if let Some(doc) = stored {
+            resume_failure::finish_launch(
+                home,
+                actor,
+                attempt.as_ref(),
+                pi::from_value(&Value::Object(doc.clone()), &sessions),
             )?
         } else if let Some(id) = resume {
             Some(super::super::runtime_session::pi::Resume {
@@ -143,7 +182,7 @@ impl AnalystSession {
             "--session-dir".into(),
             sessions.to_string_lossy().into_owned(),
         ]);
-        if let Some(file) = restored.and_then(|session| session.file) {
+        if let Some(file) = restored.as_ref().and_then(|session| session.file.as_ref()) {
             command.extend(["--session".into(), file.to_string_lossy().into_owned()]);
         } else {
             command.extend(["--session-id".into(), id.clone()]);
@@ -205,8 +244,16 @@ impl AnalystSession {
         let owner = Arc::new(owner);
         let protocol = match PiRpcClient::new(stdin, stdout, generation.clone(), id.clone()) {
             Ok(protocol) => protocol,
-            Err(error) => return startup_failure(&owner, &owned, error),
+            Err(error) => {
+                return resume_failure::finish_launch(
+                    home,
+                    actor,
+                    attempt.as_ref(),
+                    startup_failure(&owner, &owned, error),
+                );
+            }
         };
+        let declared = super::launch_command::model_from_arguments(&identity_command);
         let initialized = async {
             let state = protocol
                 .request("get_state", json!({}), Duration::from_secs(15))
@@ -224,18 +271,48 @@ impl AnalystSession {
                 .map(PathBuf::from)
                 .ok_or_else(|| io::Error::other("Pi omitted its persistent session path"))?;
             super::super::runtime_session::pi::validate_path(&file, &sessions)?;
+            if restored
+                .as_ref()
+                .and_then(|r| r.file.as_ref())
+                .is_some_and(|p| p != &file)
+                || (restored.is_some() && state["sessionId"] != id)
+            {
+                return Err(io::Error::other("Pi returned a different session file"));
+            }
+            let provider = state["model"]["provider"]
+                .as_str()
+                .filter(|p| !p.is_empty());
+            if let Some(change) = change.as_ref() {
+                confirm_pi(change, &id, &state, &identity_command)?;
+                if let Some(previous) = stored.and_then(|doc| doc.get("provider_digest"))
+                    && Some(previous)
+                        != provider
+                            .map(|p| json!(crate::ops::runtime_session::decision::digest(&p)))
+                            .as_ref()
+                {
+                    return Err(crate::ops::runtime_session::decision::Conflict::Address.into_io());
+                }
+            }
             if purpose != SessionPurpose::VoiceSecretary {
-                let receipt = if let Some(path) = receipt_path {
-                    super::super::runtime_session::pi::record(
-                        &path,
+                let receipt = if let (Some((g, a)), Some(slot)) = (actor, slot.as_ref()) {
+                    let mut document = pi::document(
                         &identity,
                         launch_parts.as_ref(),
                         &id,
                         &file,
                         resumed,
-                    )?;
+                        &declared,
+                    );
+                    parts.insert_into(&mut document);
+                    if let Some(provider) = provider {
+                        document.insert(
+                            "provider_digest".into(),
+                            json!(crate::ops::runtime_session::decision::digest(&provider)),
+                        );
+                    }
+                    slot.save(home, g, a, document, true)?;
                     super::super::runtime_session::native_acp::PromptReceipt::actor(
-                        path,
+                        slot.path.clone(),
                         id.clone(),
                         resumed,
                     )
@@ -253,7 +330,12 @@ impl AnalystSession {
         .await;
         if let Err(error) = initialized {
             protocol.close().await;
-            return startup_failure(&owner, &owned, error);
+            return resume_failure::finish_launch(
+                home,
+                actor,
+                attempt.as_ref(),
+                startup_failure(&owner, &owned, error),
+            );
         }
         Ok(Self {
             #[cfg(test)]
@@ -276,6 +358,40 @@ impl AnalystSession {
             delegations: tokio::sync::Mutex::new(HashMap::new()),
         })
     }
+}
+
+fn confirm_pi(grant: &Change, expected: &str, state: &Value, command: &[String]) -> io::Result<()> {
+    let provider = state["model"]["provider"].as_str().unwrap_or_default();
+    let name = state["model"]["id"].as_str().unwrap_or_default();
+    let configured = command
+        .windows(2)
+        .find(|v| v[0] == "--provider")
+        .map(|v| v[1].as_str())
+        .or_else(|| command.iter().find_map(|v| v.strip_prefix("--provider=")));
+    if provider.is_empty() || name.is_empty() || configured.is_some_and(|p| p != provider) {
+        return Err(io::Error::other(
+            "Pi did not confirm its selected provider and model",
+        ));
+    }
+    let id = state["sessionId"].as_str().unwrap_or_default();
+    let effort = state["thinkingLevel"]
+        .as_str()
+        .filter(|_| grant.original_effort != grant.target_effort);
+    if grant.target_model.is_empty() && grant.original_model.is_empty() {
+        return grant.confirm(expected, id, "", effort);
+    }
+    if grant.target_model == name {
+        return grant.confirm(expected, id, name, effort);
+    }
+    let qualified = format!("{provider}/{name}");
+    if id == expected && grant.target_model != qualified {
+        // Pi accepts partial names. Do not disclose the profile's actual
+        // model or any of the provider's response in a shared diagnostic.
+        return Err(io::Error::other(
+            "Pi selected a different model. Use the exact model ID listed by Pi and check --provider.",
+        ));
+    }
+    grant.confirm(expected, id, &qualified, effort)
 }
 
 fn startup_failure(
@@ -502,6 +618,45 @@ fn validate_mcp_configuration(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn continuation_rejects_a_fuzzy_match_or_a_different_pi_provider() {
+        let grant = Change {
+            original_model: "a".into(),
+            target_model: "b".into(),
+            original_effort: String::new(),
+            target_effort: String::new(),
+        };
+        let command = vec![
+            "pi".to_owned(),
+            "--provider".into(),
+            "fixture".into(),
+            "--model".into(),
+            "b".into(),
+        ];
+        for (session, provider, model, ok) in [
+            ("saved", "fixture", "b", true),
+            ("saved", "other", "b", false),
+            ("saved", "fixture", "beta", false),
+            ("copy", "fixture", "b", false),
+        ] {
+            let result = confirm_pi(
+                &grant,
+                "saved",
+                &json!({"sessionId":session,"model":{"provider":provider,"id":model}}),
+                &command,
+            );
+            assert_eq!(result.is_ok(), ok);
+            if model == "beta" {
+                assert_eq!(
+                    result
+                        .expect_err("a fuzzy selection does not confirm the requested model")
+                        .to_string(),
+                    "Pi selected a different model. Use the exact model ID listed by Pi and check --provider."
+                );
+            }
+        }
+    }
+
     #[test]
     fn pi_native_version_and_command_admission_are_explicit() {
         assert!(supported_version(b"1.1.0\n"));

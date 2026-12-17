@@ -224,6 +224,7 @@ fn fixture(runtime: ActorRuntime) -> (tempfile::TempDir, HomeLayout, ActorLaunch
         ("ACP_FIXTURE_CLI".into(), "/bin/true".into()),
     ]);
     let config = ActorLaunchConfig {
+        member_environment: Default::default(),
         workdir: temp.path().into(),
         group_id: group.group_id,
         actor_id: "alpha".into(),
@@ -659,7 +660,13 @@ async fn v3_recovery_rejects_changed_identity_without_replacement() {
                 .to_string()
                 .contains("changed the attempted session identity")
         );
-        assert_eq!(std::fs::read(&receipt).expect("retained receipt"), before);
+        let before: Value = serde_json::from_slice(&before).expect("original receipt");
+        let after: Value = cccc_core::fs::read_json(&receipt).expect("retained receipt");
+        assert_eq!(after["status"], "resume_failed");
+        assert_eq!(after["resume_eligible"], false);
+        assert_eq!(after["provider_session_id"], before["provider_session_id"]);
+        assert_eq!(after["identity"], before["identity"]);
+        assert_eq!(after["parts"], before["parts"]);
         assert_eq!(
             frames(temp.path())
                 .iter()
@@ -697,15 +704,18 @@ async fn v3_hermes_recovery_requires_exact_existing_workspace_session() {
     }
 }
 
-/// Earlier CCCC versions launched Hermes ACP with
-/// `HERMES_ACP_SKIP_CONFIGURED_MCP=1`, so a conversation they saved carries it
-/// in its launch fingerprint. The next start begins one new conversation and
-/// notes why; the start after that resumes the new conversation.
+/// On older builds an unrelated host variable was part of the launch
+/// fingerprint. A restart should keep the same materialized conversation.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn v3_hermes_conversation_saved_with_the_old_launch_flag_is_replaced_once() {
+async fn v3_hermes_old_host_environment_is_not_a_change_of_conversation() {
     use super::super::super::runtime_session::native_acp as receipts;
-    const SAVED: &str = "v3-saved-by-an-earlier-cccc";
-    let (temp, home, config) = fixture(ActorRuntime::Hermes);
+    let (temp, home, mut config) = fixture(ActorRuntime::Hermes);
+    let first = AnalystSession::launch_actor(&home, config.clone())
+        .await
+        .expect("initial session");
+    let saved = first.thread_id().to_owned();
+    materialize(&first).await;
+    first.stop(first.generation()).await.expect("stop");
     let receipt = receipts::receipt_path(
         &home,
         &config.group_id,
@@ -716,46 +726,36 @@ async fn v3_hermes_conversation_saved_with_the_old_launch_flag_is_replaced_once(
     let mut earlier = config.environment.clone();
     earlier.insert("HERMES_ACP_SKIP_CONFIGURED_MCP".into(), "1".into());
     let (identity, parts) = receipts::launch(&config.workdir, &config.command, &earlier);
-    std::fs::create_dir_all(receipt.parent().expect("receipt directory"))
-        .expect("receipt directory");
-    receipts::record(&receipt, &identity, &parts, SAVED, true).expect("earlier receipt");
-
-    let first = AnalystSession::launch_actor(&home, config.clone())
-        .await
-        .expect("new conversation");
-    materialize(&first).await;
-    first.stop(first.generation()).await.expect("stop");
-    let replaced: Value = cccc_core::fs::read_json(&receipt).expect("receipt");
-    let current = replaced["provider_session_id"]
-        .as_str()
-        .expect("new conversation ID")
-        .to_owned();
-    assert_ne!(current, SAVED);
-    assert_eq!(replaced["replaced"]["reasons"], json!(["launch_identity"]));
-    assert_eq!(replaced["replaced"]["previous"]["provider_id"], SAVED);
-
-    let second = AnalystSession::launch_actor(&home, config)
-        .await
-        .expect("resumed conversation");
-    second.stop(second.generation()).await.expect("stop");
-    let records = frames(temp.path());
-    let calls = |method: &str| {
-        records
-            .iter()
-            .filter(|r| r["method"] == method)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(calls("session/new").len(), 1);
+    receipts::record(&receipt, &identity, &parts, &saved, true, None).expect("earlier receipt");
+    for host in ["one", "two"] {
+        config
+            .environment
+            .insert("SSH_CONNECTION".into(), host.into());
+        let next = AnalystSession::launch_actor(&home, config.clone())
+            .await
+            .expect("resumed");
+        assert_eq!(next.thread_id(), saved);
+        next.stop(next.generation()).await.expect("stop");
+        let current: Value = cccc_core::fs::read_json(&receipt).expect("receipt");
+        assert_eq!(current["provider_session_id"], saved);
+        assert!(current["parts"].is_object());
+        assert!(current["replaced"].is_null());
+    }
+    let events = frames(temp.path());
     assert_eq!(
-        calls("session/load")
+        events
             .iter()
-            .map(|r| &r["params"]["sessionId"])
-            .collect::<Vec<_>>(),
-        [&json!(current)]
+            .filter(|f| f["method"] == "session/new")
+            .count(),
+        1
     );
-    let resumed: Value = cccc_core::fs::read_json(&receipt).expect("receipt");
-    assert_eq!(resumed["provider_session_id"], current.as_str());
-    assert_eq!(resumed["replaced"], replaced["replaced"]);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|f| f["method"] == "session/load" && f["params"]["sessionId"] == saved)
+            .count(),
+        2
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

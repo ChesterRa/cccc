@@ -112,6 +112,9 @@ impl Fixture {
         let mut actor = Actor::new("claude-1");
         actor.runtime = ActorRuntime::Claude;
         actor.command = vec![executable.to_string_lossy().into_owned()];
+        if mode == "explicit_model" {
+            actor.command.extend(["--model".into(), "sonnet".into()]);
+        }
         actor.env = BTreeMap::from([
             (
                 "HOME".into(),
@@ -139,25 +142,54 @@ impl Fixture {
             .expect("isolated private provider environment");
         let mut environment = actor.env.clone();
         environment.extend(private);
-        super::super::codex_mcp::configure_actor_cli(&home, &mut environment)
-            .expect("CCCC PATH entry");
+        let cccc = super::super::codex_mcp::configure_actor_cli(&home, &mut environment)
+            .expect("CCCC PATH entry")
+            .expect("fixture executable");
         environment.insert(
             "CCCC_HOME".into(),
             home.root().to_string_lossy().into_owned(),
         );
         environment.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
         environment.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
+        // The directory the launch resolves from the same environment.
+        let config_dir = super::super::codex_voice_analyst::claude_config_dir(&environment, None)
+            .expect("Claude configuration directory");
         super::super::runtime_session::record_claude_managed_session(
             &home,
             &group.group_id,
             &actor.id,
-            &workspace,
-            &actor.command,
-            &environment,
+            &super::super::runtime_session::ClaudeLaunch {
+                cwd: &workspace,
+                command: &actor.command,
+                environment: &environment,
+                config_dir: &config_dir,
+            },
             SAVED,
             false,
         )
         .expect("saved receipt");
+        // Model the durable job separately from the transcript. A cold
+        // resume of an existing job must not repeat its launch options.
+        let owner = format!("actor:{}:{}", group.group_id, actor.id);
+        let digest = format!("{:x}", Sha256::digest(owner.as_bytes()));
+        let settings = home
+            .daemon_dir()
+            .join("claude-managed")
+            .join(format!("{}.json", &digest[..24]));
+        let mcp = json!({"mcpServers":{"cccc":{"command":cccc,"args":["mcp"],"env":{
+            "CCCC_HOME": home.root(),"CCCC_GROUP_ID":group.group_id,"CCCC_ACTOR_ID":actor.id
+        }}}});
+        let job = config.join("jobs/abcdef12/state.json");
+        std::fs::create_dir_all(job.parent().expect("job directory")).expect("fixture job");
+        cccc_core::fs::write_json(
+            &job,
+            &json!({
+                "sessionId":SAVED, "daemonShort":"abcdef12", "cwd":workspace, "state":"stopped",
+                "respawnFlags":["--settings",settings,"--mcp-config",mcp.to_string()],
+                "intent":"history-bearing"
+            }),
+        )
+        .expect("saved launch options");
         let canonical = config.canonicalize().expect("canonical config");
         let digest = format!(
             "{:x}",
@@ -841,4 +873,33 @@ fn mail_sent_to_an_idle_managed_actor_is_announced_without_waiting_for_the_unrea
         .expect("Mail notice issued by the send");
     assert_eq!(notice.data["context"]["actor_id"], f.actor.id);
     assert_eq!(notice.data["context"]["source_event_ids"], json!([mail_id]));
+}
+
+#[test]
+fn a_job_that_loses_its_binding_during_resume_never_receives_the_waiting_message() {
+    if isolated("a_job_that_loses_its_binding_during_resume_never_receives_the_waiting_message") {
+        return;
+    }
+    let f = Fixture::new("lost_binding");
+    let job = f.delivery();
+    let handled = super::super::actor_delivery_worker::process_batch(
+        &mut vec![job.clone()],
+        &mut String::new(),
+        &AtomicBool::new(false),
+    );
+    assert_eq!(
+        handled,
+        crate::ops::actor_delivery_worker::BatchOutcome::Delivered
+    );
+    assert_eq!(f.launches(), 1);
+    assert_eq!(f.receipt()["status"], "resume_failed");
+    assert_eq!(f.receipt()["provider_session_id"], SAVED);
+    assert_eq!(
+        f.receipt()["last_resume_error"],
+        "CCCC could not verify the saved Claude session's settings, CCCC tools, or model."
+    );
+    assert!(!f.config.join("active").exists());
+    assert!(!f.config.join("received").exists());
+    assert_eq!(f.delivery_state(&job.event.id).as_deref(), Some("failed"));
+    assert_eq!(f.receipt()["failure_count"], 1);
 }

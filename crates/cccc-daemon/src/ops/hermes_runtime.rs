@@ -111,6 +111,16 @@ pub fn check_hermes_profile(
         .map_err(HermesLaunchFailure::from_profile)
 }
 
+/// The command a Hermes launch would use, found without configuring a launcher
+/// or removing a legacy entry: a continue precheck must not change anything.
+pub(super) fn inspect_session_launch(
+    command: &[String],
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<Vec<String>, OpError> {
+    session_command(None, command, cwd, env)
+}
+
 /// Prepares a Hermes session and returns the command to launch.
 ///
 /// Without `-p`, Hermes rereads its sticky profile (`hermes profile use`) on

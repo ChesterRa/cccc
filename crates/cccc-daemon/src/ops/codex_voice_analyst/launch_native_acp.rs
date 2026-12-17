@@ -1,3 +1,4 @@
+use super::super::runtime_session::{self, adapter, resume_failure};
 use super::*;
 
 impl AnalystSession {
@@ -35,6 +36,15 @@ impl AnalystSession {
                     &binding.root,
                 )
             });
+        let settings = actor
+            .map(|a| {
+                super::super::runtime_session::adapter::effective(
+                    runtime,
+                    &env,
+                    a.member_environment,
+                )
+            })
+            .unwrap_or_default();
         let actor = actor.map(|actor| actor.ids);
         if runtime == ActorRuntime::Auggie {
             env.insert("AUGMENT_DISABLE_AUTO_UPDATE".into(), "1".into());
@@ -49,17 +59,31 @@ impl AnalystSession {
             &identity_command,
             &env,
         );
-        // The former inherited Kimi command used a different spelling for
-        // the same ACP mode. Use the same environment snapshot for both
-        // fingerprints, before MCP setup changes the child's environment.
-        let previous_default =
-            (actor.is_some() && runtime == ActorRuntime::Kimi && command.is_empty()).then(|| {
-                super::super::runtime_session::native_acp::launch(
+        let receipt_path = actor
+            .map(|(g, a)| runtime_session::native_acp::receipt_path(home, g, a, runtime))
+            .transpose()?;
+        let current = adapter::parts(runtime, &binding.root, &identity_command, &settings);
+        let mut change = None;
+        let resume = if let Some(path) = receipt_path.as_ref() {
+            if runtime_session::resume_enabled()
+                && let Some((doc, id)) = runtime_session::native_acp::read_attempted(path)?
+            {
+                change = adapter::controlled(
+                    runtime,
                     &binding.root,
-                    &["kimi".to_owned(), "--yolo".to_owned()],
+                    &identity_command,
                     &env,
-                )
-            });
+                    &current,
+                    &doc,
+                    runtime == ActorRuntime::Kimi && command.is_empty(),
+                )?;
+                Some(id)
+            } else {
+                None
+            }
+        } else {
+            resume
+        };
         let cccc = super::super::codex_mcp::configure_actor_cli(home, &mut env)?;
         #[cfg(test)]
         let cccc = cccc.or_else(|| env.remove("ACP_FIXTURE_CLI").map(PathBuf::from));
@@ -104,21 +128,6 @@ impl AnalystSession {
             }
             serde_json::json!({"mcp_servers":[mcp.clone()]})
         });
-        let receipt_path = actor
-            .map(|(g, a)| {
-                super::super::runtime_session::native_acp::receipt_path(home, g, a, runtime)
-            })
-            .transpose()?;
-        let resume = if let Some(path) = &receipt_path {
-            super::super::runtime_session::native_acp::prepare(
-                path,
-                &identity,
-                &launch_parts,
-                previous_default.as_ref(),
-            )?
-        } else {
-            resume
-        };
         if runtime == ActorRuntime::Qoder && purpose == SessionPurpose::VoiceSecretary {
             // Per-session task tools are the only MCP servers for this worker.
             launch_command.push("--strict-mcp-config".into());
@@ -166,6 +175,11 @@ impl AnalystSession {
         let gateway_private_values = gateway_editor
             .as_ref()
             .map(|_| private_values.diagnostics().to_vec());
+        let attempt = if let (Some(path), Some(id)) = (receipt_path.as_ref(), resume.as_deref()) {
+            Some(resume_failure::begin_file(path, id, change.as_ref())?)
+        } else {
+            None
+        };
         let (process, stdin, stdout) =
             process::spawn_piped_quiet(&launch_command, &binding.root, &env).map_err(|error| {
                 if runtime == ActorRuntime::Vibe && error.kind() == io::ErrorKind::NotFound {
@@ -208,20 +222,28 @@ impl AnalystSession {
             resume.as_deref(),
             mcp,
             &options,
+            change.as_ref(),
         )
         .await;
         let (id, resumed) = match initialized {
             Ok(result) => result,
             Err(error) => {
                 protocol.close().await;
-                process.stop()?;
                 let error =
                     native_acp::setup_required(error, &launch_command, &options.command[0], &env);
                 if native_acp::hermes_setup(&error).is_some()
                     || AcpAuthenticationRequired::from_io(&error).is_some()
                 {
+                    process.stop()?;
+                    resume_failure::cancel_file_attempt(attempt.as_ref())?;
                     return Err(error);
                 }
+                if attempt.is_some() {
+                    let error =
+                        PendingManagedStartup::stop_after_failure(&Arc::new(process), error);
+                    return resume_failure::acp_load_error(home, actor, attempt.as_ref(), error);
+                }
+                process.stop()?;
                 return Err(io::Error::new(
                     error.kind(),
                     format!(
@@ -231,21 +253,18 @@ impl AnalystSession {
                 ));
             }
         };
+        let selection = Some((
+            if viewer {
+                RuntimeMode::Default
+            } else {
+                RuntimeMode::Acp
+            },
+            &current,
+        ));
         let receipt = if purpose != SessionPurpose::VoiceSecretary {
-            let receipt = if let Some(path) = receipt_path {
-                if let Err(error) = super::super::runtime_session::native_acp::record(
-                    &path,
-                    &identity,
-                    &launch_parts,
-                    &id,
-                    resumed,
-                ) {
-                    protocol.close().await;
-                    process.stop()?;
-                    return Err(error);
-                }
+            let receipt = if let Some(path) = receipt_path.as_ref() {
                 super::super::runtime_session::native_acp::PromptReceipt::actor(
-                    path,
+                    path.clone(),
                     id.clone(),
                     resumed,
                 )
@@ -280,14 +299,39 @@ impl AnalystSession {
             )
             .await;
             protocol.close().await;
-            process.stop()?;
-            let gateway = gateway.map_err(|error| {
-                if purpose == SessionPurpose::VoiceAnalyst {
-                    io::Error::other(crate::ops::hermes_runtime::HermesLaunchFailure::Gateway)
-                } else {
-                    error
-                }
-            })?;
+            // The temporary ACP process still belongs to this launch until
+            // its stop is confirmed, even if Gateway has already attached.
+            if let Err(cleanup) = process.stop() {
+                let startup = match gateway {
+                    Ok(gateway) => {
+                        gateway.close().await;
+                        io::Error::other("Hermes could not finish its ACP handoff")
+                    }
+                    Err(error) => error,
+                };
+                return resume_failure::finish_launch(
+                    home,
+                    actor,
+                    attempt.as_ref(),
+                    Err(io::Error::other(StartupCleanupFailure {
+                        owner: PendingManagedStartup(Arc::new(process)),
+                        startup,
+                        cleanup,
+                    })),
+                );
+            }
+            let gateway = resume_failure::finish_launch(
+                home,
+                actor,
+                attempt.as_ref(),
+                gateway.map_err(|error| {
+                    if purpose == SessionPurpose::VoiceAnalyst {
+                        io::Error::other(crate::ops::hermes_runtime::HermesLaunchFailure::Gateway)
+                    } else {
+                        error
+                    }
+                }),
+            )?;
             (ManagedProtocol::Hermes(gateway), None)
         } else {
             if let Some(receipt) = receipt {
@@ -295,6 +339,27 @@ impl AnalystSession {
             }
             (ManagedProtocol::Acp(protocol), Some(Arc::new(process)))
         };
+        if let Some(path) = receipt_path.as_ref()
+            && let Err(error) = super::super::runtime_session::native_acp::record(
+                path,
+                &identity,
+                &launch_parts,
+                &id,
+                resumed,
+                selection,
+            )
+        {
+            let _ = protocol.close().await;
+            return resume_failure::finish_launch(
+                home,
+                actor,
+                attempt.as_ref(),
+                Err(match &process {
+                    Some(owner) => PendingManagedStartup::stop_after_failure(owner, error),
+                    None => error,
+                }),
+            );
+        }
         Ok(Self {
             #[cfg(test)]
             binding,

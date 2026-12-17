@@ -1,8 +1,9 @@
 use super::{
-    command_fingerprint, model_from_command, read, resume_enabled, string, valid_session_id,
-    workspace_path, write, write_recorded,
+    adapter, command_fingerprint,
+    decision::{Change, Conflict},
+    model_from_command, paths, resume_enabled, string, valid_session_id, workspace_path,
 };
-use cccc_contracts::utc_now;
+use cccc_contracts::{ActorRuntime::Grok, utc_now};
 use cccc_core::HomeLayout;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -55,7 +56,7 @@ pub struct GrokLaunch<'a, 'cwd> {
 impl<'cwd> GrokLaunch<'_, 'cwd> {
     pub fn terminal_arguments(&self) -> io::Result<Option<[String; 2]>> {
         if super::super::codex_voice_analyst::grok_accepts_session_id(self.command)
-            && let Some(id) = self.resolve_terminal(true)?
+            && let Some(id) = self.resolve_terminal(true, self.environment)?
         {
             return Ok(Some(["--session-id".into(), id]));
         }
@@ -70,21 +71,28 @@ impl<'cwd> GrokLaunch<'_, 'cwd> {
         .map(|id| ["--resume".into(), id]))
     }
 
-    pub fn managed_resume(&self) -> io::Result<Option<ManagedResume<'cwd>>> {
-        self.resolve_terminal(false)?;
+    pub fn managed_resume(
+        &self,
+        settings: &BTreeMap<String, String>,
+    ) -> io::Result<Option<ManagedResume<'cwd>>> {
+        self.resolve_terminal(false, settings)?;
         prepare_managed(
             self.home,
             self.group_id,
             self.actor_id,
             self.cwd,
             self.command,
-            self.environment,
+            settings,
         )
     }
 
     /// A UUID assigned at launch isn't proof that Grok has saved anything.
     /// Never ask --resume to open an unused UUID: it opens the session picker.
-    fn resolve_terminal(&self, native: bool) -> io::Result<Option<String>> {
+    fn resolve_terminal(
+        &self,
+        native: bool,
+        settings: &BTreeMap<String, String>,
+    ) -> io::Result<Option<String>> {
         if !resume_enabled() {
             return Ok(None);
         }
@@ -95,28 +103,27 @@ impl<'cwd> GrokLaunch<'_, 'cwd> {
             self.cwd,
             provider_cwd,
             self.command,
-            self.environment,
+            settings,
         );
-        match read(self.home, self.group_id, self.actor_id) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-            Ok(mut saved) => {
-                // Leave existing receipts, including another runtime's, alone.
-                let Some(candidate) = saved.remove("pending_native_session_id") else {
-                    return Ok(None);
-                };
-                if saved != binding {
-                    return Ok(None);
-                }
-                let id = candidate
-                    .as_str()
-                    .filter(|s| valid_session_id(s))
-                    .ok_or_else(unverified)?;
-                if self.persisted(provider_cwd, id)? {
-                    confirm(&mut binding, id, "grok_usage");
-                    write(self.home, self.group_id, self.actor_id, &binding)?;
-                    return Ok(None);
-                }
+        if let Some(mut saved) = paths::read(self.home, self.group_id, self.actor_id, Grok)? {
+            // Leave existing receipts, including another runtime's, alone.
+            if string(&saved, "group_id") != self.group_id
+                || string(&saved, "actor_id") != self.actor_id
+            {
+                return Ok(None);
+            }
+            let Some(candidate) = saved.remove("pending_native_session_id") else {
+                return Ok(None);
+            };
+            compare(&saved, self.cwd, self.command, settings, native)?;
+            let id = candidate
+                .as_str()
+                .filter(|s| valid_session_id(s))
+                .ok_or_else(unverified)?;
+            if self.persisted(provider_cwd, id)? {
+                confirm(&mut saved, id, "grok_usage");
+                paths::write(self.home, self.group_id, self.actor_id, Grok, &saved)?;
+                return Ok(None);
             }
         }
         if !native {
@@ -124,7 +131,7 @@ impl<'cwd> GrokLaunch<'_, 'cwd> {
         }
         let id = uuid::Uuid::new_v4().to_string();
         binding.insert("pending_native_session_id".into(), json!(id));
-        write(self.home, self.group_id, self.actor_id, &binding)?;
+        paths::write(self.home, self.group_id, self.actor_id, Grok, &binding)?;
         Ok(Some(id))
     }
 
@@ -198,8 +205,15 @@ pub fn prepare_managed<'a>(
     base_command: &[String],
     environment: &BTreeMap<String, String>,
 ) -> std::io::Result<Option<ManagedResume<'a>>> {
-    let Some((mut document, session_id)) =
-        matching_receipt(home, group_id, actor_id, cwd, base_command, environment)
+    let Some((mut document, session_id, change)) = matching_receipt(
+        home,
+        group_id,
+        actor_id,
+        cwd,
+        base_command,
+        environment,
+        false,
+    )?
     else {
         return Ok(None);
     };
@@ -207,8 +221,11 @@ pub fn prepare_managed<'a>(
         cwd,
         GrokWorkspaceKey::Resume(document.get(PROVIDER_WORKSPACE_PATH)),
     )?;
-    let attempt = super::resume_failure::begin(&mut document, session_id)?;
-    write(home, group_id, actor_id, &document)?;
+    let mut attempt = super::resume_failure::begin(&mut document, session_id)?;
+    if let Some(a) = &mut attempt {
+        a.change = change;
+        paths::write(home, group_id, actor_id, Grok, &document)?;
+    }
     Ok(attempt.map(|attempt| ManagedResume {
         attempt,
         provider_cwd,
@@ -225,8 +242,15 @@ pub fn terminal_resume(
     base_command: &[String],
     environment: &BTreeMap<String, String>,
 ) -> std::io::Result<Option<String>> {
-    let Some((document, session_id)) =
-        matching_receipt(home, group_id, actor_id, cwd, base_command, environment)
+    let Some((document, session_id, _)) = matching_receipt(
+        home,
+        group_id,
+        actor_id,
+        cwd,
+        base_command,
+        environment,
+        true,
+    )?
     else {
         return Ok(None);
     };
@@ -248,35 +272,76 @@ pub fn terminal_resume(
     Ok(Some(session_id))
 }
 
+// The PTY launcher passes member overrides, whereas ACP receives the
+// effective host selectors. Both surfaces use the same Grok conversation.
+fn settings(cwd: &Path, cmd: &[String], env: &BTreeMap<String, String>) -> super::decision::Parts {
+    adapter::parts(Grok, cwd, cmd, &adapter::effective(Grok, env, env))
+}
+
+fn compare(
+    doc: &Map<String, Value>,
+    cwd: &Path,
+    cmd: &[String],
+    env: &BTreeMap<String, String>,
+    terminal: bool,
+) -> io::Result<Option<Change>> {
+    if string(doc, "workspace_path") != workspace_path(cwd) {
+        return Err(Conflict::Workspace.into_io());
+    }
+    if string(doc, "identity_fingerprint") != identity_fingerprint(cmd, env) {
+        return Err(Conflict::Storage.into_io());
+    }
+    let current = settings(cwd, cmd, env);
+    adapter::compare(Grok, cmd, doc, &current, terminal, |prior| {
+        command_fingerprint(prior) == string(doc, "command_fingerprint")
+    })
+}
+
+pub(super) fn check(
+    home: &HomeLayout,
+    group: &str,
+    actor: &str,
+    cwd: &Path,
+    cmd: &[String],
+    env: &BTreeMap<String, String>,
+    terminal: bool,
+) -> io::Result<()> {
+    matching_receipt(home, group, actor, cwd, cmd, env, terminal).map(drop)
+}
+type Match = (Map<String, Value>, String, Option<Change>);
 fn matching_receipt(
     home: &HomeLayout,
-    group_id: &str,
-    actor_id: &str,
+    group: &str,
+    actor: &str,
     cwd: &Path,
-    base_command: &[String],
-    environment: &BTreeMap<String, String>,
-) -> Option<(Map<String, Value>, String)> {
-    if !resume_enabled() {
-        return None;
+    cmd: &[String],
+    env: &BTreeMap<String, String>,
+    terminal: bool,
+) -> io::Result<Option<Match>> {
+    if !resume_enabled() || (terminal && terminal_selects_session(cmd)) {
+        return Ok(None);
     }
-    let document = read(home, group_id, actor_id).ok()?;
-    if document.get("v").and_then(Value::as_u64) != Some(MANAGED_RECORD_VERSION)
-        || string(&document, "kind") != "runtime_session"
-        || string(&document, "transport") != MANAGED_TRANSPORT
-        || string(&document, "runtime") != "grok"
-        || string(&document, "group_id") != group_id
-        || string(&document, "actor_id") != actor_id
-        || string(&document, "workspace_path") != workspace_path(cwd)
-        || string(&document, "command_fingerprint") != command_fingerprint(base_command)
-        || string(&document, "model") != model_from_command(base_command)
-        || string(&document, "identity_fingerprint")
-            != identity_fingerprint(base_command, environment)
-        || !string(&document, "provider_thread_id").is_empty()
+    let Some(doc) = paths::read(home, group, actor, Grok)? else {
+        return Ok(None);
+    };
+    if doc.get("v").and_then(Value::as_u64) != Some(MANAGED_RECORD_VERSION)
+        || string(&doc, "kind") != "runtime_session"
+        || string(&doc, "transport") != MANAGED_TRANSPORT
+        || string(&doc, "group_id") != group
+        || string(&doc, "actor_id") != actor
+        || !string(&doc, "provider_thread_id").is_empty()
     {
-        return None;
+        return Ok(None);
     }
-    let session_id = string(&document, "provider_session_id");
-    valid_session_id(&session_id).then_some((document, session_id))
+    let change = compare(&doc, cwd, cmd, env, terminal)?;
+    if doc.contains_key("pending_native_session_id") {
+        return Ok(None);
+    }
+    let session_id = string(&doc, "provider_session_id");
+    if !valid_session_id(&session_id) {
+        return Err(unverified());
+    }
+    Ok(Some((doc, session_id, change)))
 }
 
 pub fn terminal_selects_session(command: &[String]) -> bool {
@@ -336,7 +401,7 @@ pub fn record_managed(
             "grok_acp_session_new"
         },
     );
-    write_recorded(home, group_id, actor_id, document)
+    paths::write_recorded(home, group_id, actor_id, Grok, document)
 }
 
 fn launch_identity(
@@ -365,6 +430,7 @@ fn launch_identity(
             json!(identity_fingerprint(base_command, environment)),
         ),
     ]);
+    settings(cwd, base_command, environment).insert_into(&mut document);
     if provider_cwd.as_os_str() != cwd.as_os_str() {
         document.insert(
             PROVIDER_WORKSPACE_PATH.into(),

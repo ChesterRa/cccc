@@ -902,6 +902,7 @@ mod tests {
                 group,
                 actor,
                 host_environment: BTreeMap::new(),
+                resume: None,
             }),
         };
         backend.validate(&start).expect("validate launch");

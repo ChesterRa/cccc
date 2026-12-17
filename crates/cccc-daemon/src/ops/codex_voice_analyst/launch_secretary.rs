@@ -273,6 +273,7 @@ impl AnalystSession {
             command,
             config.environment,
             config.resume_thread_id,
+            None,
             SessionPurpose::VoiceSecretary,
             Some(cancellation),
         )

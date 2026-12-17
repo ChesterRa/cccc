@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod command;
+pub(in crate::ops) use command::validate_kilo_member_command;
 #[cfg(test)]
 mod launch_tests;
 mod lifecycle;
@@ -33,6 +34,7 @@ pub(super) struct PreparedOpenCode {
     acp_arguments: Vec<String>,
     tui_arguments: Vec<String>,
     model: Option<String>,
+    pub(super) verify_continuation: bool,
     agent: Option<String>,
 }
 
@@ -72,6 +74,7 @@ pub(super) fn prepare(
         acp_arguments: parsed.acp_arguments,
         tui_arguments: parsed.tui_arguments,
         model: parsed.model,
+        verify_continuation: false,
         agent: parsed.agent,
     })
 }

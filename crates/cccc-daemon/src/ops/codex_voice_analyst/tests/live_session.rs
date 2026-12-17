@@ -48,6 +48,7 @@ async fn live_codex_empty_actor_and_analyst_resume_with_native_terminal() {
                     AnalystSession::launch_actor(
                         &home,
                         ActorLaunchConfig {
+                            member_environment: Default::default(),
                             runtime_mode: cccc_contracts::RuntimeMode::Default,
                             workdir: root.clone(),
                             group_id: group.group_id.clone(),

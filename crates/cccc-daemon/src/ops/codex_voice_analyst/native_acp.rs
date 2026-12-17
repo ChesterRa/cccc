@@ -422,6 +422,7 @@ pub(super) async fn initialize(
     resume: Option<&str>,
     mcp: Value,
     options: &Options,
+    change: Option<&super::super::runtime_session::decision::Change>,
 ) -> io::Result<(String, bool)> {
     let capabilities = protocol.request("initialize", json!({"protocolVersion":1,"clientInfo":{"name":"cccc","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}), HANDSHAKE_TIMEOUT).await?;
     if capabilities["protocolVersion"].as_u64() != Some(1) {
@@ -468,6 +469,7 @@ pub(super) async fn initialize(
     } else {
         "session/new"
     };
+    let readback = (change.is_some() && runtime == ActorRuntime::Hermes).then(|| params.clone());
     let result = match protocol.request(method, params, HANDSHAKE_TIMEOUT).await {
         Ok(result) => result,
         // A Hermes profile without a provider: its client is to run the setup.
@@ -511,15 +513,19 @@ pub(super) async fn initialize(
         .ok_or_else(|| io::Error::other("Official ACP server returned an invalid session ID"))?
         .to_owned();
     configure_preview_approval(protocol, runtime, &id, &result).await?;
-    if let Some(model) = &options.model {
-        let model = advertised_model(runtime, &result, model)?;
-        // Reapply explicit intent on both new and load; CLI flags alone do not
-        // override the model stored by a resumed ACP session.
+    let applied_model = options
+        .model
+        .as_deref()
+        .map(|model| advertised_model(runtime, &result, model))
+        .transpose()?;
+    if let Some(model) = applied_model {
+        // Reapply explicit intent on new and load for the adapters with
+        // a session-level model control. Copilot uses its launch argument.
         if matches!(
             runtime,
             ActorRuntime::Devin | ActorRuntime::Kimi | ActorRuntime::Kiro | ActorRuntime::Droid
         ) {
-            protocol
+            let reply=protocol
                 .request(
                     "session/set_config_option",
                     json!({"sessionId":id,"configId":"model","value":model}),
@@ -533,6 +539,11 @@ pub(super) async fn initialize(
                         io::Error::other(format!("{} ACP model selection failed: {error}. Use an exact configured model ID or advertised name", name(runtime)))
                     }
                 })?;
+            if change.is_some() && runtime == ActorRuntime::Kimi {
+                confirm_acp_model(&reply, model)?;
+            }
+        } else if change.is_some() && runtime == ActorRuntime::Copilot {
+            confirm_acp_model(&result, model)?;
         } else if matches!(runtime, ActorRuntime::Auggie | ActorRuntime::Hermes) {
             protocol
                 .request(
@@ -542,6 +553,34 @@ pub(super) async fn initialize(
                 )
                 .await?;
         }
+    }
+    if let Some(change) = change {
+        if applied_model.is_none() {
+            return Err(io::Error::other(
+                crate::ops::runtime_session::decision::UNCONFIRMED,
+            ));
+        }
+        change.confirm(
+            resume.unwrap_or_default(),
+            &id,
+            options.model.as_deref().unwrap_or_default(),
+            None,
+        )?;
+    }
+    if let Some(params) = readback {
+        // Hermes acknowledges set_model with {}. Reload before restoring
+        // session-local modes, which a second load might otherwise reset.
+        let confirmed = protocol
+            .request("session/load", params, HANDSHAKE_TIMEOUT)
+            .await?;
+        confirm_hermes(
+            &id,
+            &confirmed,
+            result
+                .pointer("/models/currentModelId")
+                .and_then(Value::as_str),
+            applied_model.ok_or_else(|| invalid("Hermes continuation requires a model"))?,
+        )?;
     }
     if let Some(effort) = &options.effort {
         let config_id = match runtime {
@@ -588,6 +627,52 @@ pub(super) async fn initialize(
         protocol.request("session/set_config_option",json!({"sessionId":id,"configId":"allow_all","value":if options.unrestricted {"on"} else {"off"}}),HANDSHAKE_TIMEOUT).await?;
     }
     Ok((id, resume.is_some()))
+}
+
+pub(super) fn confirm_acp_model(result: &Value, expected: &str) -> io::Result<()> {
+    let actual = result["configOptions"]
+        .as_array()
+        .and_then(|options| options.iter().find(|option| option["id"] == "model"));
+    if !actual.is_some_and(|v| v["currentValue"] == expected)
+        || result
+            .pointer("/models/currentModelId")
+            .is_some_and(|v| v != expected)
+    {
+        return Err(io::Error::other(
+            crate::ops::runtime_session::decision::UNCONFIRMED,
+        ));
+    }
+    Ok(())
+}
+
+fn confirm_hermes(
+    expected: &str,
+    result: &Value,
+    previous_model: Option<&str>,
+    applied_model: &str,
+) -> io::Result<()> {
+    let id = result
+        .pointer("/_meta/hermes/sessionProvenance/acpSessionId")
+        .and_then(Value::as_str);
+    let model = result
+        .pointer("/models/currentModelId")
+        .and_then(Value::as_str);
+    // A custom endpoint accepts a bare model ID and reads it back with
+    // "custom:". Do not discard a namespace or infer a provider change.
+    let same_custom_model = previous_model.is_some_and(|old| old.starts_with("custom:"))
+        && !applied_model.contains(':')
+        && model.and_then(|id| id.strip_prefix("custom:")) == Some(applied_model);
+    if result
+        .get("sessionId")
+        .is_some_and(|value| value.as_str() != Some(expected))
+        || id != Some(expected)
+        || (model != Some(applied_model) && !same_custom_model)
+    {
+        return Err(io::Error::other(
+            "Hermes did not confirm the requested session and model",
+        ));
+    }
+    Ok(())
 }
 
 async fn configure_preview_approval(
@@ -855,6 +940,28 @@ mod tests {
             &environment,
         );
         assert!(hermes_setup(&other).is_none());
+    }
+
+    #[test]
+    fn an_acknowledgement_is_not_a_hermes_model_readback() {
+        let row = json!({"_meta":{"hermes":{"sessionProvenance":{"acpSessionId":"session"}}},"models":{"currentModelId":"custom:b"}});
+        assert!(confirm_hermes("session", &row, None, "custom:b").is_ok());
+        assert!(confirm_hermes("session", &json!({}), None, "custom:b").is_err());
+        let choices = json!({"models":{"availableModels":[{"name":"Beta","modelId":"custom:b"}]}});
+        let id =
+            advertised_model(ActorRuntime::Hermes, &choices, "beta").expect("unique display name");
+        assert_eq!(id, "custom:b");
+        assert!(confirm_hermes("session", &row, None, id).is_ok());
+        assert!(confirm_hermes("session", &row, Some("custom:a"), "b").is_ok());
+        assert!(confirm_hermes("session", &row, Some("other:a"), "b").is_err());
+        assert!(confirm_hermes("session", &row, None, "b").is_err());
+        assert!(confirm_hermes("session", &row, Some("custom:a"), "other:b").is_err());
+        let mut other = row.clone();
+        other["models"]["currentModelId"] = json!("custom:a");
+        assert!(confirm_hermes("session", &other, None, "custom:b").is_err());
+        let mut other = row;
+        other["sessionId"] = json!("another");
+        assert!(confirm_hermes("session", &other, None, "custom:b").is_err());
     }
 
     #[test]

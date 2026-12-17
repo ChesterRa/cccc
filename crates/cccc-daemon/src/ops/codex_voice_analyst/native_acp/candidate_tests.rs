@@ -194,6 +194,7 @@ async fn candidate_actor_receipts_keep_mcp_identity_and_reject_lost_attempted_se
             .create("fixture", "")
             .expect("group");
         let launch = |actor: &str| ActorLaunchConfig {
+            member_environment: Default::default(),
             workdir: temp.path().into(),
             group_id: group.group_id.clone(),
             actor_id: actor.into(),
@@ -274,6 +275,7 @@ async fn candidate_auggie_late_indexing_permission_remains_explicit_and_cancella
     let session = AnalystSession::launch_actor(
         &home,
         ActorLaunchConfig {
+            member_environment: Default::default(),
             workdir: temp.path().into(),
             group_id: group.group_id,
             actor_id: "alpha".into(),

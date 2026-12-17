@@ -660,5 +660,7 @@
     "help": "Connection help",
     "pending": "Unsaved",
     "pendingRemoval": "To remove"
-  }
+  },
+  "kiloManagedModelHint": "In the Kilo terminal, use /models to choose a model and Tab to switch modes. Member launch commands do not support --model, -m or --agent.",
+  "savedNotRestarted": "Settings saved; the member did not restart."
 }

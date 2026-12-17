@@ -16,10 +16,12 @@ import { sameAvatarBadge } from "../../utils/actorAvatarBadge";
 import { actorProfileIdentityKey, actorProfileMatchesRef } from "../../utils/actorProfiles";
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
 import { formatDaemonError } from "../../utils/daemonErrorText";
+import { RESUME_REFUSED_CODE } from "../../utils/resumeRefusal";
 import {
   joinRuntimeSentences,
   runtimeSwitchErrorMessage,
   runtimeSwitchStartError,
+  savedButRefusedText,
 } from "../../features/runtimeSwitch/runtimeSwitchOutcome";
 import {
   openWebSetup,
@@ -660,7 +662,16 @@ export function useAppModalActorActions(args: {
             ? await api.startActor(targetGroupId, actorId)
             : await api.restartActor(targetGroupId, actorId);
         if (!restartResp.ok) {
-          throw new Error(formatDaemonError(restartResp.error));
+          const reason = formatDaemonError(restartResp.error);
+          // The settings are saved; only the start was refused, for a command
+          // the user changes in this editor or a change the saved conversation
+          // cannot take.
+          throw new Error(
+            restartResp.error.code === "kilo_terminal_options" ||
+              restartResp.error.code === RESUME_REFUSED_CODE
+              ? savedButRefusedText(restartResp.error, reason, t)
+              : reason,
+          );
         }
         confirmationResult = restartResp.result;
         noticeRuntimeSessionReplaced(String(editingActor.title || actorId), restartResp.result);

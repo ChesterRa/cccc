@@ -112,6 +112,15 @@ fn start_managed_agent(
     }
 }
 
+/// What a managed launch prepares before it starts the provider: the adapter's
+/// configuration, the values its journal must redact and the program to run.
+/// A resume precheck builds the same thing without starting anything.
+pub(crate) struct ManagedLaunch {
+    pub(crate) config: super::super::codex_voice_analyst::ActorLaunchConfig,
+    pub(crate) private_values: Vec<String>,
+    pub(crate) preferred_executable: Option<std::path::PathBuf>,
+}
+
 pub(super) fn launch_managed(
     home: &HomeLayout,
     group: &GroupDoc,
@@ -120,85 +129,29 @@ pub(super) fn launch_managed(
 ) -> io::Result<AnalystSession> {
     let instruction_snapshot = super::super::instruction_files::Snapshot::read(cwd);
     let inherited = crate::session_owner::launch_environment(&group.group_id, &actor.id);
-    let (mut env, inherit_process_path) = managed_launch_environment(actor, inherited);
-    env.insert(
-        "CCCC_HOME".into(),
-        home.root().to_string_lossy().into_owned(),
-    );
-    env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
-    env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
-    let base_command = provider_cli::base_command(actor);
-    let uses_acp = super::super::actor_runtime::uses_acp_launch(actor);
-    let program = base_command.first().map(String::as_str);
-    let managed_program = program
-        .map(str::trim)
-        .filter(|program| !uses_acp && is_bare_runtime_program(program));
-    // The configured command and the environment given to the adapter still
-    // identify the receipt. Resolve only the actual program before MCP setup.
-    let lookup_program = if uses_acp { program } else { managed_program };
-    let preferred_executable = lookup_program
-        // An absent PATH in a captured controller environment is intentional.
-        .filter(|_| inherit_process_path || env.contains_key("PATH"))
-        .and_then(|program| {
-            cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, cwd)
-        });
-    let cccc = super::super::codex_mcp::configure_actor_cli_with_process_path(
-        home,
-        &mut env,
-        inherit_process_path,
-    )?;
-    let preferred_executable = match (preferred_executable, managed_program) {
-        (None, Some(program)) => Some(
-            cccc.and_then(|cccc| {
-                if cfg!(target_os = "linux") {
-                    return super::super::codex_mcp::resolve_beside_cccc(
-                        actor.runtime,
-                        program,
-                        &cccc,
-                    );
-                }
-                let beside = cccc.parent()?.join(program);
-                cccc_runtime::resolve_launch_executable(actor.runtime, beside.to_str()?, &env, cwd)
-            })
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("runtime executable is not installed or not in PATH: {program}"),
-                )
-            })?,
-        ),
-        (preferred, _) => preferred,
-    };
-    let private_values = managed_private_values(actor, &env);
-    let config = super::super::codex_voice_analyst::ActorLaunchConfig {
-        workdir: cwd.to_path_buf(),
-        group_id: group.group_id.clone(),
-        actor_id: actor.id.clone(),
-        runtime: actor.runtime,
-        runtime_mode: actor.runtime_mode,
-        // Kimi's ACP adapter must distinguish the inherited command from an
-        // explicit override when matching an existing conversation.
-        command: if actor.runtime == ActorRuntime::Kimi {
-            actor.command.clone()
-        } else {
-            base_command
-        },
-        environment: env,
-    };
+    let ManagedLaunch {
+        config,
+        private_values,
+        preferred_executable,
+    } = managed_launch_config(home, group, actor, cwd, inherited)?;
+    // Each launch reads the resume setting its controller sent, not the
+    // owner's cleared process environment.
+    let resume = super::super::actor_resume_enabled(&group.group_id, &actor.id);
     let launch_home = home.clone();
     let app = run_managed_launch(
-        async move {
-            AnalystSession::launch_actor_with_diagnostics(
-                &launch_home,
-                config,
-                &private_values,
-                preferred_executable.as_deref(),
-            )
-            .await
-        }
-        .instrument(tracing::info_span!(
-            "actor_runtime_start", group_id = %group.group_id, actor_id = %actor.id
-        )),
+        super::super::LAUNCH_RESUME
+            .scope(resume, async move {
+                AnalystSession::launch_actor_with_diagnostics(
+                    &launch_home,
+                    config,
+                    &private_values,
+                    preferred_executable.as_deref(),
+                )
+                .await
+            })
+            .instrument(tracing::info_span!(
+                "actor_runtime_start", group_id = %group.group_id, actor_id = %actor.id
+            )),
     )?;
     if let Some(snapshot) = instruction_snapshot {
         super::super::instruction_files::record(
@@ -210,6 +163,160 @@ pub(super) fn launch_managed(
         );
     }
     Ok(app)
+}
+
+/// Builds a managed launch from the environment the owner holds for this
+/// member (`inherited`), or this process's when there is none.
+/// The launch configuration as far as it is known before anything is
+/// written: what a resume precheck compares. A launch then resolves the
+/// program and adds the CCCC program and its PATH entry.
+fn launch_config_view(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    cwd: &std::path::Path,
+    inherited: Option<BTreeMap<String, String>>,
+) -> (super::super::codex_voice_analyst::ActorLaunchConfig, bool) {
+    let (mut env, inherit_process_path) = managed_launch_environment(actor, inherited);
+    env.insert(
+        "CCCC_HOME".into(),
+        home.root().to_string_lossy().into_owned(),
+    );
+    env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
+    env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
+    let config = super::super::codex_voice_analyst::ActorLaunchConfig {
+        // Members inherit the controller's host environment; only what the
+        // member's own configuration sets decides whether it may resume.
+        member_environment: actor.env.clone(),
+        workdir: cwd.to_path_buf(),
+        group_id: group.group_id.clone(),
+        actor_id: actor.id.clone(),
+        runtime: actor.runtime,
+        runtime_mode: actor.runtime_mode,
+        // Kimi's ACP adapter must distinguish the inherited command from an
+        // explicit override when matching an existing conversation.
+        command: if actor.runtime == ActorRuntime::Kimi {
+            actor.command.clone()
+        } else {
+            provider_cli::base_command(actor)
+        },
+        environment: env,
+    };
+    (config, inherit_process_path)
+}
+
+/// The configuration a managed launch of `actor`, as prepared for launch,
+/// would compare with its saved conversation, built without writing
+/// anything. The controller's host environment stands in for what a session
+/// owner would receive with the Start. With it, whether that launch looks up
+/// programs in the process `PATH`.
+pub(crate) fn precheck_config(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    cwd: &std::path::Path,
+) -> (super::super::codex_voice_analyst::ActorLaunchConfig, bool) {
+    let inherited = super::super::actor_runtime::managed_inherited_environment(home, actor);
+    launch_config_view(home, group, actor, cwd, inherited)
+}
+
+/// The app-server command a managed Codex launch of `actor` runs, built from
+/// its precheck configuration without writing anything, for a record saved
+/// before the parts were kept. `None` when only the launch can find the
+/// program, beside the CCCC executable.
+pub(crate) fn legacy_codex_server(
+    actor: &Actor,
+    config: &super::super::codex_voice_analyst::ActorLaunchConfig,
+    inherit_process_path: bool,
+) -> Option<Vec<String>> {
+    let executable = match find_executable(
+        actor,
+        &config.environment,
+        &config.workdir,
+        inherit_process_path,
+    ) {
+        (None, Some(_)) => return None,
+        (executable, _) => executable,
+    };
+    super::super::codex_voice_analyst::codex_app_server_command(
+        &config.command,
+        &config.environment,
+        executable.as_deref(),
+    )
+    .ok()
+}
+
+/// What a managed launch finds before it configures anything: the program in
+/// the launch environment, and a bare program it then looks for beside CCCC
+/// when that lookup finds nothing.
+fn find_executable(
+    actor: &Actor,
+    env: &BTreeMap<String, String>,
+    cwd: &std::path::Path,
+    inherit_process_path: bool,
+) -> (Option<std::path::PathBuf>, Option<String>) {
+    let base_command = provider_cli::base_command(actor);
+    let uses_acp = super::super::actor_runtime::uses_acp_launch(actor);
+    let program = base_command.first().map(String::as_str);
+    let managed_program = program
+        .map(str::trim)
+        .filter(|program| !uses_acp && is_bare_runtime_program(program));
+    // The configured command and the environment given to the adapter still
+    // identify the receipt. Resolve only the actual program before MCP setup.
+    let lookup_program = if uses_acp { program } else { managed_program };
+    let preferred = lookup_program
+        // An absent PATH in a captured controller environment is intentional.
+        .filter(|_| inherit_process_path || env.contains_key("PATH"))
+        .and_then(|program| {
+            cccc_runtime::resolve_launch_executable(actor.runtime, program, env, cwd)
+        });
+    (preferred, managed_program.map(str::to_owned))
+}
+
+pub(crate) fn managed_launch_config(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    cwd: &std::path::Path,
+    inherited: Option<BTreeMap<String, String>>,
+) -> io::Result<ManagedLaunch> {
+    let (mut config, inherit_process_path) = launch_config_view(home, group, actor, cwd, inherited);
+    let env = &mut config.environment;
+    let (preferred_executable, managed_program) =
+        find_executable(actor, env, cwd, inherit_process_path);
+    let cccc = super::super::codex_mcp::configure_actor_cli_with_process_path(
+        home,
+        env,
+        inherit_process_path,
+    )?;
+    let preferred_executable = match (preferred_executable, managed_program) {
+        (None, Some(program)) => Some(
+            cccc.and_then(|cccc| {
+                if cfg!(target_os = "linux") {
+                    return super::super::codex_mcp::resolve_beside_cccc(
+                        actor.runtime,
+                        &program,
+                        &cccc,
+                    );
+                }
+                let beside = cccc.parent()?.join(&program);
+                cccc_runtime::resolve_launch_executable(actor.runtime, beside.to_str()?, env, cwd)
+            })
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("runtime executable is not installed or not in PATH: {program}"),
+                )
+            })?,
+        ),
+        (preferred, _) => preferred,
+    };
+    let private_values = managed_private_values(actor, env);
+    Ok(ManagedLaunch {
+        config,
+        private_values,
+        preferred_executable,
+    })
 }
 
 fn managed_launch_environment(
@@ -1328,6 +1435,47 @@ mod tests {
             ]
         );
         assert_eq!(*startup_prompt.lock().expect("startup prompt"), None);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn an_older_codex_record_is_prechecked_with_the_program_the_launch_finds() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().expect("tempdir");
+        let bin = temp.path().join("bin");
+        std::fs::create_dir(&bin).expect("bin");
+        let program = bin.join("codex");
+        std::fs::write(&program, "#!/bin/sh\n").expect("program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        let mut actor = Actor::new("peer1");
+        actor.runtime = ActorRuntime::Codex;
+        actor.command = ["codex", "-m", "gpt-a"].map(str::to_owned).to_vec();
+        actor.normalize_runtime_constraints();
+        let config = crate::ops::codex_voice_analyst::ActorLaunchConfig {
+            member_environment: BTreeMap::new(),
+            workdir: temp.path().to_path_buf(),
+            group_id: "g_precheck".into(),
+            actor_id: actor.id.clone(),
+            runtime: ActorRuntime::Codex,
+            runtime_mode: actor.runtime_mode,
+            command: actor.command.clone(),
+            environment: BTreeMap::from([("PATH".into(), bin.display().to_string())]),
+        };
+        let server = legacy_codex_server(&actor, &config, false).expect("server command");
+        assert_eq!(server.first(), Some(&program.display().to_string()));
+        assert!(
+            server.ends_with(&["app-server", "--listen", "ws://127.0.0.1:0"].map(str::to_owned))
+        );
+        // Found only beside CCCC, the program is known only to the launch,
+        // which then compares the record itself.
+        let config = crate::ops::codex_voice_analyst::ActorLaunchConfig {
+            environment: BTreeMap::from([(
+                "PATH".into(),
+                temp.path().join("none").display().to_string(),
+            )]),
+            ..config
+        };
+        assert_eq!(legacy_codex_server(&actor, &config, false), None);
     }
 }
 #[test]

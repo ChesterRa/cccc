@@ -74,6 +74,12 @@ pub(super) enum PreparedLaunch {
         group: GroupDoc,
         actor: Actor,
         host_environment: std::collections::BTreeMap<String, String>,
+        /// The controller's global resume setting (`CCCC_RUNTIME_RESUME`).
+        /// Claude's host snapshot is filtered, so it travels on its own and
+        /// never enters a provider environment or launch fingerprint. Older
+        /// controllers omit it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resume: Option<bool>,
     },
     Pty {
         spec: cccc_runtime::LaunchSpec,

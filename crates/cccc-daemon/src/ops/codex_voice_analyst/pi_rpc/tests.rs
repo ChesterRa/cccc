@@ -471,6 +471,7 @@ async fn pi_actor_and_secretary_share_control_but_not_receipt_authority() {
             launches.to_string_lossy().into_owned(),
         );
         ActorLaunchConfig {
+            member_environment: Default::default(),
             workdir: temp.path().into(),
             group_id: group.clone(),
             actor_id: "pi-actor".into(),

@@ -139,6 +139,7 @@ async fn native_acp_actors_isolate_empty_and_attempted_sessions_and_inject_mcp()
                 format!("{}:{search_path}", temp.path().join(bin).display()),
             );
             ActorLaunchConfig {
+                member_environment: Default::default(),
                 workdir: temp.path().into(),
                 group_id: group.group_id.clone(),
                 actor_id: id.into(),
@@ -149,13 +150,23 @@ async fn native_acp_actors_isolate_empty_and_attempted_sessions_and_inject_mcp()
             }
         };
         let launch = |id: &str| launch_on(id, "bin");
-        let empty = AnalystSession::launch_actor(&home, launch("alpha"))
+        let modified = || {
+            let mut config = launch("alpha");
+            config
+                .member_environment
+                .insert("FIRST_USE".into(), "1".into());
+            config.environment.insert("FIRST_USE".into(), "1".into());
+            config
+        };
+        let empty = AnalystSession::launch_actor(&home, modified())
             .await
             .expect("empty");
         assert!(empty.structured_only());
         assert!(!empty.tui_ready());
         let empty_id = empty.thread_id().to_owned();
         empty.stop(empty.generation()).await.expect("stop empty");
+        crate::ops::runtime_session::check_adapter(&home, &launch("alpha"))
+            .expect("a setting can change before the first prompt");
         let first = AnalystSession::launch_actor(&home, launch("alpha"))
             .await
             .expect("replace never-attempted empty");
@@ -175,6 +186,12 @@ async fn native_acp_actors_isolate_empty_and_attempted_sessions_and_inject_mcp()
         );
         let id = first.thread_id().to_owned();
         first.stop(first.generation()).await.expect("stop");
+        let refusal = crate::ops::runtime_session::check_adapter(&home, &modified())
+            .expect_err("changes matter after a prompt");
+        assert_eq!(
+            crate::ops::runtime_session::decision::refused(&refusal),
+            Some(crate::ops::runtime_session::decision::Conflict::Settings)
+        );
         // A restart whose PATH alone changed loads the same session in a provider
         // process that runs with the new PATH.
         let resumed = AnalystSession::launch_actor(&home, launch_on("alpha", "moved-bin"))
@@ -587,6 +604,7 @@ async fn disconnect_before_admission_keeps_attempted_receipt() {
         .create("fixture", "")
         .expect("group");
     let launch = || ActorLaunchConfig {
+        member_environment: Default::default(),
         workdir: temp.path().into(),
         group_id: group.group_id.clone(),
         actor_id: "worker".into(),

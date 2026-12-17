@@ -423,7 +423,12 @@ async fn antigravity_queue_rejects_overflow_without_eviction_and_cancel_does_not
 async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume() {
     let (temp, home) = fixture();
     let store = cccc_core::GroupStore::new(home.clone()).expect("store");
-    let group = store.create("ACP fixture", "").expect("fixture operation");
+    let mut group = store.create("ACP fixture", "").expect("fixture operation");
+    let mut member = cccc_contracts::Actor::new("alpha");
+    member.runtime = ActorRuntime::Antigravity;
+    member.runtime_mode = RuntimeMode::Acp;
+    cccc_core::actors::add(&mut group, member).expect("add member");
+    store.save(&group).expect("save member");
     let receipt = store
         .state_dir(&group.group_id)
         .expect("group state")
@@ -448,6 +453,7 @@ async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume
         .expect("expected provider environment");
     environment.insert("AGY_FIXTURE_CLI".into(), "/bin/true".into());
     let launch = |actor: &str| ActorLaunchConfig {
+        member_environment: Default::default(),
         workdir: temp.path().into(),
         group_id: group.group_id.clone(),
         actor_id: actor.into(),
@@ -514,7 +520,25 @@ async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume
         .await
         .expect("fixture operation");
 
-    let saved = std::fs::read(&receipt).expect("migrated receipt");
+    let saved: Value = cccc_core::fs::read_json(&receipt).expect("migrated receipt");
+    let retained = |paused: bool| {
+        let current: Value = cccc_core::fs::read_json(&receipt).expect("retained");
+        assert_eq!(current["provider_session_id"], saved["provider_session_id"]);
+        assert_eq!(current["identity"], saved["identity"]);
+        assert_eq!(current["parts"], saved["parts"]);
+        assert_eq!(current["status"] == "resume_failed", paused);
+        if paused {
+            assert!(
+                crate::ops::runtime_session::resume_failure::retry(
+                    &home,
+                    &group.group_id,
+                    "alpha",
+                    ActorRuntime::Antigravity
+                )
+                .expect("explicit retry")
+            );
+        }
+    };
     std::fs::write(temp.path().join("fixture_reject_model"), b"").expect("model fixture");
     let refused = AnalystSession::launch_actor(&home, launch("alpha"))
         .await
@@ -524,10 +548,7 @@ async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume
         refused.to_string().contains("Unavailable model"),
         "{refused}"
     );
-    assert_eq!(
-        std::fs::read(&receipt).expect("receipt after failure"),
-        saved
-    );
+    retained(true);
     std::fs::remove_file(temp.path().join("fixture_reject_model")).expect("remove flag");
 
     std::fs::write(temp.path().join("fixture_reject_load"), b"").expect("reject fixture");
@@ -538,11 +559,9 @@ async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume
     // A saved session that does not load is not a missing login.
     assert!(AcpAuthenticationRequired::from_io(&refused).is_none());
     assert!(!refused.to_string().contains("--login"), "{refused}");
-    assert_eq!(
-        std::fs::read(&receipt).expect("receipt after failure"),
-        saved
-    );
+    retained(true);
     std::fs::remove_file(temp.path().join("fixture_reject_load")).expect("remove flag");
+    let before_login = std::fs::read(&receipt).expect("receipt before authentication");
     std::fs::write(temp.path().join("fixture_require_login"), b"").expect("login fixture");
     let refused = AnalystSession::launch_actor(&home, launch("alpha"))
         .await
@@ -552,10 +571,8 @@ async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume
         AcpAuthenticationRequired::from_io(&refused),
         Some(AcpAuthenticationRequired::AntigravitySignIn)
     );
-    assert_eq!(
-        std::fs::read(&receipt).expect("receipt after failure"),
-        saved
-    );
+    retained(false);
+    assert_eq!(std::fs::read(&receipt).expect("same receipt"), before_login);
     std::fs::remove_file(temp.path().join("fixture_require_login")).expect("remove flag");
     let requests =
         std::fs::read_to_string(temp.path().join("fixture_requests.jsonl")).expect("requests");
@@ -591,9 +608,7 @@ async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume
     let fresh_id = fresh.thread_id().to_owned();
     fresh.stop(fresh.generation()).await.expect("stop");
 
-    // A receipt from a build that kept the conversations in CCCC's own agy directory,
-    // including the standalone ACP server releases, starts a new conversation instead of
-    // trying an ID the default store does not have.
+    // A different data directory must not open an unrelated session.
     let mut earlier: Value = cccc_core::fs::read_json(&receipt).expect("current receipt");
     earlier["identity"]["provider_home"] = json!(
         home.root()
@@ -602,6 +617,20 @@ async fn antigravity_actor_receipts_isolate_sessions_and_reapply_model_on_resume
     );
     earlier["identity"]["version"] = json!("1.3.0");
     cccc_core::fs::write_json(&receipt, &earlier).expect("earlier receipt");
+    let refused = AnalystSession::launch_actor(&home, launch("alpha"))
+        .await
+        .err()
+        .expect("storage changed");
+    assert_eq!(
+        crate::ops::runtime_session::decision::refused(&refused),
+        Some(crate::ops::runtime_session::decision::Conflict::Storage)
+    );
+    assert_eq!(
+        cccc_core::fs::read_json::<Value>(&receipt).expect("earlier receipt"),
+        earlier
+    );
+    crate::ops::runtime_session::remove(&home, &group.group_id, "alpha")
+        .expect("explicit new session");
     let renewed = AnalystSession::launch_actor(&home, launch("alpha"))
         .await
         .expect("new session after an earlier receipt");
@@ -730,7 +759,7 @@ fn antigravity_supervisor_keeps_actual_acp_surface_after_a_pending_mode_edit() {
 }
 
 #[test]
-fn antigravity_supervisor_tells_the_user_once_that_a_start_left_the_saved_conversation() {
+fn antigravity_unconfirmed_model_change_keeps_the_original_conversation() {
     use crate::ops::{local_headless as supervisor, runtime_session};
     let (temp, home) = fixture();
     let store = cccc_core::GroupStore::new(home.clone()).expect("store");
@@ -780,25 +809,25 @@ fn antigravity_supervisor_tells_the_user_once_that_a_start_left_the_saved_conver
     actor.command.push("--model=gemini-fixture".into());
     group.actors[0] = actor.clone();
     store.save(&group).expect("changed launch command");
-    let told = told_after_a_run(&group, &actor);
-    assert_eq!(told.len(), 1);
-    assert_eq!(told[0].kind, "system.notify");
-    assert_eq!(told[0].data["context"]["member"], "alpha");
-    assert_eq!(told[0].data["context"]["reasons"], json!(["command"]));
-    let listed = runtime_session::actor_fields(&home, &group.group_id, "alpha");
+    let snapshot = || {
+        runtime_session::snapshot(&home, &group.group_id, "alpha")
+            .expect("ACP receipt")
+            .expect("saved")
+    };
+    let before = snapshot();
+    let error = supervisor::start(&home, &group, &actor).expect_err("unknown model change");
     assert_eq!(
-        listed["runtime_session_replaced_reasons"],
-        json!(["command"])
+        runtime_session::decision::refused(&error),
+        Some(runtime_session::decision::Conflict::UnconfirmedModel)
     );
+    assert_eq!(snapshot(), before);
+    actor.command.pop();
+    group.actors[0] = actor.clone();
+    store.save(&group).expect("restore settings");
+    assert!(told_after_a_run(&group, &actor).is_empty());
     assert_eq!(
-        listed["runtime_session_replaced_at"],
-        told[0].data["context"]["replaced_at"]
-    );
-
-    assert_eq!(
-        told_after_a_run(&group, &actor).len(),
-        1,
-        "the new conversation resumes"
+        snapshot()["provider_session_id"],
+        before["provider_session_id"]
     );
 }
 

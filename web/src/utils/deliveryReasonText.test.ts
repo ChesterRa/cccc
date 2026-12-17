@@ -26,6 +26,7 @@ describe("deliveryReasonText", () => {
       "credential_unavailable",
       "context_window_exceeded",
       "agent_not_running",
+      "claude_model_flag",
       "native_receiver_unavailable",
       "daemon_restarted_unconfirmed",
       "native_receiver_unconfirmed",
@@ -36,11 +37,21 @@ describe("deliveryReasonText", () => {
     }
   });
 
+  it("says which change held a message and what to do next", () => {
+    expect(deliveryReasonText(t, "resume_address", "failed")).toBe(
+      "common:resumeRefused.reasons.resume_address common:resumeRefused.next",
+    );
+    expect(deliveryReasonText(t, "resume_elsewhere", "failed")).toBe("");
+  });
+
   it("reuses daemon error copy and Chet's own notice", () => {
     expect(deliveryReasonText(t, "invalid_project_root", "failed")).toBe(
       'common:daemonErrors.invalid_project_root {"code":"invalid_project_root"}',
     );
     expect(deliveryReasonText(t, "chet_wait_expired", "failed")).toBe("chat:chetRequestNotSent");
+    expect(deliveryReasonText(t, "kilo_terminal_options", "failed")).toBe(
+      "actors:kiloManagedModelHint",
+    );
   });
 
   it("never reads a cause from free text and keeps the check before a resend", () => {

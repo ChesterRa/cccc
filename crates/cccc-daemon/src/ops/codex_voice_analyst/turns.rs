@@ -44,6 +44,7 @@ impl AnalystSession {
             remote_tui_prefix,
             environment,
             resume_thread_id: Some(thread_id),
+            expected: None,
             process,
             delegations: delegations.into_inner(),
             purpose: SessionPurpose::VoiceAnalyst,

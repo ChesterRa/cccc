@@ -202,6 +202,20 @@ export function processLedgerEvent(
         groupId,
       );
     }
+    // A refused page can hold hundreds of messages: reload until the member shows the reason.
+    if (
+      data &&
+      getActorRefreshMode(event) === "readonly" &&
+      !(
+        store.selectedGroupId === groupId &&
+        store.actors.some(
+          (actor) =>
+            actor.id === data.actorId && actor.runtime_session_refused_reason === data.reasonCode,
+        )
+      )
+    ) {
+      void deps.refreshActors(groupId, { includeUnread: false });
+    }
     return;
   }
   if (isReplyRequestCancelledEvent(event)) {

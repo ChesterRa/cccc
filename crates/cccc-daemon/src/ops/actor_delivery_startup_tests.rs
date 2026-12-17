@@ -191,9 +191,12 @@ fn stale_failed_codex_receipt(
         home,
         group,
         "peer",
-        cwd,
-        &["codex".into()],
-        &BTreeMap::new(),
+        &crate::ops::runtime_session::CodexLaunch::new(
+            cwd,
+            &["codex".into()],
+            &[],
+            &BTreeMap::new(),
+        ),
         crate::ops::runtime_session::CodexAppThread {
             id: "retained-native-conversation",
             resumed: true,

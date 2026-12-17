@@ -660,5 +660,7 @@
     "help": "接続の説明",
     "pending": "未保存",
     "pendingRemoval": "削除予定"
-  }
+  },
+  "kiloManagedModelHint": "Kilo のターミナルで /models でモデルを選び、Tab キーでモードを切り替えてください。メンバーの起動コマンドでは --model、-m、--agent は使えません。",
+  "savedNotRestarted": "設定は保存しましたが、メンバーは再起動していません。"
 }

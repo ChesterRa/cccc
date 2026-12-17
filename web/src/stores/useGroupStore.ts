@@ -86,6 +86,7 @@ const RUNTIME_OBSERVATION_KEYS = [
   "runtime_session_last_resume_error",
   "runtime_session_replaced_at",
   "runtime_session_replaced_reasons",
+  "runtime_session_refused_reason",
   "runtime_confirmation_required",
   "runtime_confirmation_paused",
   "runtime_confirmation_pause_reason",

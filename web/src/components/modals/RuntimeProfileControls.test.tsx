@@ -26,10 +26,10 @@ describe("OpenCode model selection hint", () => {
     );
   });
 
-  it("also explains model synchronization for Kilo", () => {
-    expect(renderToStaticMarkup(<OpenCodeManagedModelHint runtime="kilo" />)).toContain(
-      "opencodeManagedModelHint",
-    );
+  it("directs Kilo members to their terminal instead of suggesting a command override", () => {
+    const html = renderToStaticMarkup(<OpenCodeManagedModelHint runtime=" Kilo " />);
+    expect(html).toContain("kiloManagedModelHint");
+    expect(html).not.toContain("opencodeManagedModelHint");
   });
 
   it("does not warn for other runtimes or an empty selection", () => {
@@ -131,9 +131,12 @@ describe("Runtime Profile surface summaries", () => {
       );
     };
     for (const role of ["chet", "secretary"] as const) {
+      expect(picker("kilo", role)).toContain("opencodeManagedModelHint");
+      expect(picker("kilo", role)).not.toContain("kiloManagedModelHint");
       expect(picker("grok", role)).toContain("Grok Build · ACP");
       expect(picker("grok", role)).not.toContain("Grok Build · TUI");
     }
+    expect(picker("kilo")).toContain("kiloManagedModelHint");
     expect(picker("grok")).toContain("Grok Build · TUI");
     // Chet runs Hermes in its terminal, as it runs Codex; the Voice Secretary runs it over ACP.
     expect(picker("hermes", "chet")).toContain("Hermes Agent");

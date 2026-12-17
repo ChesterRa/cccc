@@ -18,16 +18,17 @@ import { modeChoiceProps } from "./modeChoice";
 
 export type RuntimeConfigurationMode = "custom" | "profile";
 
-export function OpenCodeManagedModelHint({ runtime }: { runtime?: string | null }) {
+export function OpenCodeManagedModelHint({
+  runtime,
+  structuredRole,
+}: {
+  runtime?: string | null;
+  structuredRole?: StructuredVoiceRole;
+}) {
   const { t } = useTranslation("actors");
-  if (
-    !["opencode", "kilo"].includes(
-      String(runtime || "")
-        .trim()
-        .toLowerCase(),
-    )
-  )
-    return null;
+  const name = runtime?.trim().toLowerCase();
+  if (name !== "opencode" && name !== "kilo") return null;
+  const terminalMember = name === "kilo" && !structuredRole;
   return (
     <p
       className="mt-1.5 flex items-start gap-1.5 text-xs font-medium leading-5 text-orange-700 dark:text-orange-300"
@@ -40,7 +41,9 @@ export function OpenCodeManagedModelHint({ runtime }: { runtime?: string | null 
         className="mt-0.5 shrink-0"
         aria-hidden="true"
       />
-      <span className="min-w-0">{t("opencodeManagedModelHint")}</span>
+      <span className="min-w-0">
+        {t(terminalMember ? "kiloManagedModelHint" : "opencodeManagedModelHint")}
+      </span>
     </p>
   );
 }
@@ -135,7 +138,7 @@ export function RuntimeProfilePicker({
           ]}
           searchable
         />
-        <OpenCodeManagedModelHint runtime={selected?.runtime} />
+        <OpenCodeManagedModelHint runtime={selected?.runtime} structuredRole={structuredRole} />
         {isWebModelRuntime(selected?.runtime) && (
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
             {t("webModelProfileHint")}

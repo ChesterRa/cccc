@@ -718,6 +718,7 @@
     "credential_rejected": "The provider rejected this member's API key. Update the key, then choose Launch.",
     "credential_unavailable": "This member has no API key it can use. Add one, then choose Launch.",
     "context_window_exceeded": "The conversation is longer than the model's context. Start a new session, then check this message's delivery status.",
+    "claude_model_flag": "Claude Code does not use -m to select a model. Use --model instead.",
     "agent_not_running": "The member isn't running. Check its terminal and launch command, then retry.",
     "native_receiver_unavailable": "The member's session wasn't available, so nothing was sent yet. CCCC sends it again automatically when the session is back, if the member is enabled and the group is running.",
     "daemon_restarted_unconfirmed": "CCCC restarted before this delivery was confirmed. Check whether the member received it before resending.",

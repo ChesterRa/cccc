@@ -69,6 +69,7 @@ async fn live_native_acp_actor_and_voice() {
         .expect("native executable")
         .into();
     let launch = |id: &str| ActorLaunchConfig {
+        member_environment: Default::default(),
         workdir: workdir.clone(),
         group_id: group.group_id.clone(),
         actor_id: id.into(),

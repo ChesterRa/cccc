@@ -718,6 +718,7 @@
     "credential_rejected": "服务商拒绝了这个成员的 API 密钥。更新密钥后点「启动」。",
     "credential_unavailable": "这个成员没有可用的 API 密钥。添加后点「启动」。",
     "context_window_exceeded": "对话已经超过模型的上下文长度。开一个新会话，然后看一下这条消息的投递状态。",
+    "claude_model_flag": "Claude Code 不用 -m 选择模型，请改用 --model。",
     "agent_not_running": "这个成员没有在运行。检查它的终端和启动命令后再重试。",
     "native_receiver_unavailable": "这个成员的会话当时不可用，消息还没发出去。会话恢复后会自动重发（成员需启用、工作组在运行）。",
     "daemon_restarted_unconfirmed": "这次投递确认之前 CCCC 重启了。重发前先看一下对方有没有收到。",

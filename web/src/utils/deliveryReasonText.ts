@@ -1,3 +1,4 @@
+import { resumeRefusalReason, resumeRefusalText } from "./resumeRefusal";
 import { isAcpAuthenticationCode } from "./runtimeConfirmationKeys";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -16,6 +17,7 @@ const DELIVERY_REASON_CODES = new Set([
   "credential_rejected",
   "credential_unavailable",
   "context_window_exceeded",
+  "claude_model_flag",
   "agent_not_running",
   "native_receiver_unavailable",
   "daemon_restarted_unconfirmed",
@@ -31,6 +33,10 @@ const DELIVERY_REASON_CODES = new Set([
 export function deliveryReasonText(t: Translate, code: string | undefined, state: string): string {
   const key = String(code || "").trim();
   if (key === CHET_WAIT_EXPIRED_REASON) return t("chat:chetRequestNotSent");
+  if (key === "kilo_terminal_options") return t("actors:kiloManagedModelHint");
+  // Held until the user changes the setting back or starts a new session.
+  const refusal = resumeRefusalReason(key);
+  if (refusal) return resumeRefusalText(t, refusal);
   if (DAEMON_ERROR_CODES.has(key)) return t(`common:daemonErrors.${key}`, { code: key });
   // A message retry does not clear a sign-in pause; the member's Launch does.
   if (DELIVERY_REASON_CODES.has(key) || isAcpAuthenticationCode(key)) {

@@ -248,6 +248,17 @@ pub(crate) fn launch_environment(
     }
 }
 
+/// The spawning controller's resume setting sent with this member's Start.
+pub(crate) fn launch_resume(group: &str, actor: &str) -> Option<bool> {
+    #[cfg(unix)]
+    return owner_backend().get()?.resume_setting(group, actor);
+    #[cfg(not(unix))]
+    {
+        let _ = (group, actor);
+        None
+    }
+}
+
 /// Only the actual owner publishes a binding; controllers cannot synthesize
 /// one for an older owner. Its stable locator belongs in the main MCP entry.
 pub(crate) fn mcp_binding_file(group: &str, actor: &str) -> Option<std::path::PathBuf> {

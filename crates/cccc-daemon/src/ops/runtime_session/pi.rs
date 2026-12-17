@@ -34,29 +34,38 @@ pub(crate) fn receipt_path(home: &HomeLayout, group: &str, actor: &str) -> io::R
     path(home, group, actor)
 }
 
-/// The saved conversation this launch resumes. A launch whose `PATH` alone
-/// changed still resumes it: Pi starts as a new process with the new `PATH`.
-pub(crate) fn prepare(
-    path: &Path,
-    identity: &Value,
-    parts: Option<&LaunchParts>,
-    sessions: &Path,
-) -> io::Result<Option<Resume>> {
-    if !resume_enabled() || !path.exists() {
-        return Ok(None);
+pub(crate) fn session_directory(receipt: &Path, actor: &str) -> PathBuf {
+    receipt
+        .parent()
+        .expect("receipt directory")
+        .join("pi")
+        .join(actor)
+        .join("sessions")
+}
+
+/// Before its first prompt Pi can report a session ID and a proposed
+/// filename without having written any history. Only discard that empty
+/// placeholder. An existing file or an uncertain read still needs checking.
+pub(crate) fn launch_slot(home: &HomeLayout, group: &str, actor: &str) -> io::Result<paths::Slot> {
+    let mut slot = paths::slot(home, group, actor, cccc_contracts::ActorRuntime::Pi, None)?;
+    if let Some(doc) = &slot.document
+        && doc.get("attempted").and_then(Value::as_bool) == Some(false)
+        && let Ok(sessions) =
+            session_directory(&receipt_path(home, group, actor)?, actor).canonicalize()
+        && let Ok(Some(empty)) = from_value(&Value::Object(doc.clone()), &sessions)
+        && empty.file.is_none()
+    {
+        slot.document = None;
     }
-    let value: Value = cccc_core::fs::read_json(path)
-        .map_err(|_| io::Error::other("Pi session receipt is unreadable; use New Session"))?;
-    let resumes = match parts {
-        Some(parts) => replaced::identity_resumes(&value, identity, parts),
-        None => &value["identity"] == identity,
-    };
+    Ok(slot)
+}
+
+pub(crate) fn from_value(value: &Value, sessions: &Path) -> io::Result<Option<Resume>> {
     if value["v"] != MANAGED_RECORD_VERSION
         || value["runtime"] != "pi"
         || value["transport"] != "pi_rpc"
-        || !resumes
     {
-        return Ok(None);
+        return Err(super::decision::Conflict::Settings.into_io());
     }
     let id = value["provider_session_id"]
         .as_str()
@@ -72,7 +81,8 @@ pub(crate) fn prepare(
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::other("Pi session receipt is incomplete; use New Session"))?;
     validate_path(&file, sessions)?;
-    if file.exists() {
+    let exists = file.try_exists()?;
+    if exists {
         validate_file(&file, id)?;
     } else if attempted {
         return Err(io::Error::other(
@@ -81,7 +91,7 @@ pub(crate) fn prepare(
     }
     Ok(Some(Resume {
         id: id.into(),
-        file: file.exists().then_some(file),
+        file: exists.then_some(file),
         attempted,
     }))
 }
@@ -140,8 +150,22 @@ fn validate_file(file: &Path, id: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// `parts` goes beside `identity`, never inside it: `prepare` matches the
-/// identity as a whole.
+pub(crate) fn document(
+    identity: &Value,
+    parts: Option<&LaunchParts>,
+    id: &str,
+    file: &Path,
+    attempted: bool,
+    model: &str,
+) -> Map<String, Value> {
+    let Value::Object(document) = json!({"v":MANAGED_RECORD_VERSION,"model":model,"kind":"runtime_session","runtime":"pi","transport":"pi_rpc","identity":identity,"launch_parts":parts,"workspace_path":identity["workspace_path"],"provider_session_id":id,"provider_thread_id":id,"session_file":file,"attempted":attempted,"status":"usable","resume_eligible":true,"updated_at":utc_now()})
+    else {
+        unreachable!()
+    };
+    document
+}
+
+#[cfg(test)]
 pub(crate) fn record(
     path: &Path,
     identity: &Value,
@@ -149,16 +173,42 @@ pub(crate) fn record(
     id: &str,
     file: &Path,
     attempted: bool,
+    model: &str,
 ) -> io::Result<()> {
     replaced::write_recorded(
         path,
-        json!({"v":MANAGED_RECORD_VERSION,"kind":"runtime_session","runtime":"pi","transport":"pi_rpc","identity":identity,"launch_parts":parts,"workspace_path":identity["workspace_path"],"provider_session_id":id,"provider_thread_id":id,"session_file":file,"attempted":attempted,"status":"usable","resume_eligible":true,"updated_at":utc_now()}),
+        Value::Object(document(identity, parts, id, file, attempted, model)),
     )
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cccc_contracts::ActorRuntime::Pi;
+
+    fn settings(cwd: &Path, command: &[String], env: &BTreeMap<String, String>) -> decision::Parts {
+        adapter::parts(Pi, cwd, command, &adapter::effective(Pi, env, env))
+    }
+    fn check(
+        path: &Path,
+        cwd: &Path,
+        command: &[String],
+        env: &BTreeMap<String, String>,
+        sessions: &Path,
+    ) -> io::Result<Option<String>> {
+        let Some(doc) = paths::read_file(path)? else {
+            return Ok(None);
+        };
+        adapter::controlled(
+            Pi,
+            cwd,
+            command,
+            env,
+            &settings(cwd, command, env),
+            &doc,
+            false,
+        )?;
+        Ok(from_value(&Value::Object(doc), sessions)?.map(|v| v.id))
+    }
 
     #[test]
     fn pi_recovery_identity_fences_inherited_provider_homes() {
@@ -173,21 +223,32 @@ mod tests {
             let voice = cccc_core::codex_voice_settings::ResolvedAgentRuntime {
                 runtime: cccc_contracts::ActorRuntime::Pi,
                 runtime_mode: cccc_contracts::RuntimeMode::Default,
-                command,
-                environment,
+                command: command.clone(),
+                environment: environment.clone(),
             }
             .identity_fingerprint();
-            let resumed = prepare(
+            let workspace = root.join("workspace");
+            let selected = settings(&workspace, &command, &environment);
+            let (resumed, conflict) = match check(
                 &root.join("receipt.json"),
-                &current,
-                parts.as_ref(),
+                &workspace,
+                &command,
+                &environment,
                 &root.join("sessions"),
-            )
-            .expect("prepare under inherited provider environment")
-            .map(|session| session.id);
+            ) {
+                Ok(id) => (id, None),
+                Err(error) => (
+                    None,
+                    Some(
+                        decision::refused(&error)
+                            .expect("recognised conflict")
+                            .reason(),
+                    ),
+                ),
+            };
             cccc_core::fs::write_json(
                 &root.join("result.json"),
-                &json!({"identity":current,"parts":parts,"voice_fingerprint":voice,"resumed_session_id":resumed}),
+                &json!({"identity":current,"parts":parts,"voice_fingerprint":voice,"resumed_session_id":resumed,"current":selected,"conflict":conflict}),
             )
             .expect("isolated identity result");
             return;
@@ -265,8 +326,11 @@ mod tests {
                 std::fs::write(&file, format!("{}\n", json!({"type":"session","id":id})))
                     .expect("provider-owned session header");
                 let receipt = root.join("receipt.json");
-                record(&receipt, &before["identity"], None, &id, &file, true)
+                record(&receipt, &before["identity"], None, &id, &file, true, "")
                     .expect("persist valid Actor receipt");
+                let mut doc: Value = cccc_core::fs::read_json(&receipt).expect("stored receipt");
+                doc[decision::Parts::KEY] = before["current"].clone();
+                cccc_core::fs::write_json(&receipt, &doc).expect("record settings");
                 let receipt_bytes = std::fs::read(&receipt).expect("original receipt");
                 let history_bytes = std::fs::read(&file).expect("original history");
                 assert_eq!(
@@ -286,6 +350,7 @@ mod tests {
                         after["resumed_session_id"].is_null(),
                         "a changed inherited {selector} must not resume another provider identity"
                     );
+                    assert_eq!(after["conflict"], "resume_storage");
                     // No launch value holds the inherited selector: of the parts,
                     // only the rest can show that it changed.
                     assert!(before["parts"]["rest"].is_string());
@@ -345,15 +410,13 @@ mod tests {
         let (current, parts) =
             launch(temp.path(), &["pi".to_owned()], &environment).expect("Pi launch identity");
         let resumes = || {
-            prepare(&path, &current, parts.as_ref(), &sessions)
-                .expect("prepare")
-                .map(|session| session.id)
+            check(&path, temp.path(), &["pi".into()], &environment, &sessions).expect("admitted")
         };
         assert_eq!(resumes().as_ref(), Some(&id));
 
         // The parts go beside the identity, which keeps its fields and its version.
         assert!(parts.is_some());
-        record(&path, &current, parts.as_ref(), &id, &file, true).expect("record");
+        record(&path, &current, parts.as_ref(), &id, &file, true, "").expect("record");
         let stored: Value = cccc_core::fs::read_json(&path).expect("stored receipt");
         assert_eq!(stored["v"], 2);
         assert_eq!(stored["identity"], identity);
@@ -393,55 +456,74 @@ mod tests {
         };
         let (saved, parts) =
             launch(temp.path(), &command, &environment(&[])).expect("Pi launch identity");
-        record(&path, &saved, parts.as_ref(), &id, &file, true).expect("record");
+        record(&path, &saved, parts.as_ref(), &id, &file, true, "").expect("record");
+        let mut stored: Value = cccc_core::fs::read_json(&path).expect("stored");
+        stored[decision::Parts::KEY] = json!(settings(temp.path(), &command, &environment(&[])));
+        cccc_core::fs::write_json(&path, &stored).expect("save settings");
         let resumes = |cwd: &Path, changes: &[(&str, &str)]| {
-            let (current, parts) =
-                launch(cwd, &command, &environment(changes)).expect("Pi launch identity");
-            prepare(&path, &current, parts.as_ref(), &sessions)
-                .expect("prepare")
-                .map(|session| session.id)
+            check(&path, cwd, &command, &environment(changes), &sessions)
         };
         let new_path = [("PATH", "/other/bin:/usr/bin")];
-        assert_eq!(resumes(temp.path(), &[]).as_ref(), Some(&id));
-        assert_eq!(resumes(temp.path(), &new_path).as_ref(), Some(&id));
-        for changes in [
-            &[("CCCC_CLI", "/moved/cccc")][..],
-            &[("PI_CODING_AGENT_DIR", "/other/pi")],
-            &[("PROBE_SETTING", "changed")],
-            &[
-                ("PATH", "/other/bin:/usr/bin"),
-                ("PROBE_SETTING", "changed"),
-            ],
+        for edits in [&[][..], &new_path[..], &[("CCCC_CLI", "/moved/cccc")]] {
+            assert_eq!(
+                resumes(temp.path(), edits).expect("compatible").as_ref(),
+                Some(&id)
+            );
+        }
+        for (key, value, why) in [
+            (
+                "PI_CODING_AGENT_DIR",
+                "/other/pi",
+                decision::Conflict::Storage,
+            ),
+            ("PROBE_SETTING", "changed", decision::Conflict::Settings),
         ] {
-            assert_eq!(resumes(temp.path(), changes), None, "{changes:?}");
+            let error = resumes(temp.path(), &[(key, value), new_path[0]]).expect_err("changed");
+            assert_eq!(decision::refused(&error), Some(why));
         }
-        let elsewhere = tempfile::tempdir().expect("another workspace");
-        assert_eq!(resumes(elsewhere.path(), &new_path), None);
+        let elsewhere = tempfile::tempdir().expect("other directory");
+        assert_eq!(
+            decision::refused(&resumes(elsewhere.path(), &new_path).expect_err("workspace")),
+            Some(decision::Conflict::Workspace)
+        );
+        assert_eq!(
+            cccc_core::fs::read_json::<Value>(&path).expect("unchanged"),
+            stored
+        );
+    }
 
-        // A saved identity without its fingerprint is incomplete, whatever its split says.
-        let complete: Value = cccc_core::fs::read_json(&path).expect("stored receipt");
-        for fingerprint in [None, Some(json!("")), Some(json!(7))] {
-            let mut incomplete = complete.clone();
-            let identity = incomplete["identity"]
-                .as_object_mut()
-                .expect("identity object");
-            match fingerprint {
-                Some(value) => identity.insert("launch_fingerprint".into(), value),
-                None => identity.remove("launch_fingerprint"),
-            };
-            cccc_core::fs::write_json(&path, &incomplete).expect("incomplete receipt");
-            assert_eq!(resumes(temp.path(), &new_path), None, "{incomplete}");
-        }
-
-        // Without a split the saved receipt cannot tell which part changed.
-        let mut unsplit = complete;
-        unsplit
-            .as_object_mut()
-            .expect("receipt object")
-            .remove("launch_parts");
-        cccc_core::fs::write_json(&path, &unsplit).expect("unsplit receipt");
-        assert_eq!(resumes(temp.path(), &new_path), None);
-        assert_eq!(resumes(temp.path(), &[]).as_ref(), Some(&id));
+    #[test]
+    fn only_an_unused_pi_receipt_without_a_file_is_an_empty_placeholder() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let home = HomeLayout::from_path(tmp.path().join("home")).expect("home");
+        let group = GroupStore::new(home.clone())
+            .expect("store")
+            .create("Pi", "")
+            .expect("group");
+        let gid = &group.group_id;
+        let path = receipt_path(&home, gid, "lead").expect("receipt");
+        let sessions = session_directory(&path, "lead");
+        std::fs::create_dir_all(&sessions).expect("sessions");
+        let file = sessions
+            .canonicalize()
+            .expect("owned directory")
+            .join("session.jsonl");
+        let id = uuid::Uuid::new_v4().to_string();
+        let identity = json!({"workspace_path":"elsewhere"});
+        let saved = || {
+            launch_slot(&home, gid, "lead")
+                .expect("slot")
+                .document
+                .is_some()
+        };
+        record(&path, &identity, None, &id, &file, false, "").expect("empty");
+        assert!(!saved());
+        assert!(path.is_file(), "precheck must not delete the receipt");
+        std::fs::write(&file, format!("{}\n", json!({"type":"session","id":id}))).expect("header");
+        assert!(saved(), "an existing file still needs comparison");
+        std::fs::remove_file(&file).expect("remove fixture history");
+        record(&path, &identity, None, &id, &file, true, "").expect("attempted");
+        assert!(saved(), "missing history must not silently start over");
     }
 
     #[test]
@@ -453,16 +535,17 @@ mod tests {
         let file = sessions.join("session.jsonl");
         let id = uuid::Uuid::new_v4().to_string();
         let identity = json!({"workspace_path":"fixture"});
-        record(&path, &identity, None, &id, &file, false)
+        record(&path, &identity, None, &id, &file, false, "")
             .expect("record never-attempted Pi receipt");
-        let empty = prepare(&path, &identity, None, &sessions)
+        let read_session = || from_value(&cccc_core::fs::read_json(&path)?, &sessions);
+        let empty = read_session()
             .expect("prepare never-attempted Pi receipt")
             .expect("never-attempted Pi receipt retains its identity");
         assert_eq!(empty.id, id);
         assert!(!empty.attempted);
         assert!(empty.file.is_none());
-        record(&path, &identity, None, &id, &file, true).expect("record attempted Pi receipt");
-        assert!(prepare(&path, &identity, None, &sessions).is_err());
+        record(&path, &identity, None, &id, &file, true, "").expect("record attempted Pi receipt");
+        assert!(read_session().is_err());
         std::fs::write(
             &file,
             format!(
@@ -472,7 +555,7 @@ mod tests {
         )
         .expect("write mismatched session header fixture");
         let original = std::fs::read(&file).expect("read original mismatched history");
-        assert!(prepare(&path, &identity, None, &sessions).is_err());
+        assert!(read_session().is_err());
         assert_eq!(
             std::fs::read(&file).expect("read unchanged rejected history"),
             original
@@ -480,7 +563,7 @@ mod tests {
         std::fs::write(&file, format!("{}\n", json!({"type":"session","id":id})))
             .expect("write matching session header fixture");
         assert_eq!(
-            prepare(&path, &identity, None, &sessions)
+            read_session()
                 .expect("prepare matching persisted Pi history")
                 .expect("matching Pi receipt is resumable")
                 .file,

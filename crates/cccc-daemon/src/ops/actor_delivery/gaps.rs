@@ -7,7 +7,7 @@ use crate::session_owner::OwnerObservations;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Gap {
     created_at: String,
-    // None means an explicit lifecycle catch-up covered the full pending history.
+    // None means the catch-up covers the full pending history.
     range: Option<(String, String)>,
     paused: bool,
     origin: u64,
@@ -17,6 +17,43 @@ pub(super) struct Gap {
 fn gaps() -> &'static Mutex<HashMap<Key, Gap>> {
     static GAPS: OnceLock<Mutex<HashMap<Key, Gap>>> = OnceLock::new();
     GAPS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn waiting_for_user(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> bool {
+    use crate::ops::{actor_profile_runtime, actor_runtime, runtime_session};
+    actor_profile_runtime::resolve(home, actor).is_ok_and(|effective| {
+        actor_runtime::validate_start_command(&effective, "actor.start")
+            .is_err_and(|error| actor_runtime::command_pause_reason(&error).is_some())
+            || runtime_session::precheck_and_note(home, group, &effective).is_some()
+            || runtime_session::resume_failure::paused(home, &group.group_id, actor)
+    })
+}
+
+/// A corrected setting can take effect on a new send, without an explicit
+/// Start. Let the oldest pending source wake the member, even after a daemon
+/// restart. A still-blocked start reports the new message's own refusal.
+pub(super) fn defer_new(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    event: &Event,
+    unowned: bool,
+) -> bool {
+    if unowned
+        && (crate::ops::local_headless::supports(actor) || actor.runtime == ActorRuntime::Grok)
+    {
+        match inbox::unclaimed_or_unsubmitted_deliveries(home, group, &actor.id, None, 1) {
+            Ok(pending) if pending.first().is_none_or(|oldest| oldest.id == event.id) => {}
+            Ok(_) if waiting_for_user(home, group, actor) => return false,
+            _ => {
+                if !extend(group, actor, event) {
+                    record(group, actor, None);
+                }
+                return true;
+            }
+        }
+    }
+    extend(group, actor, event)
 }
 
 /// New sends arrive under the group write permit in ledger order. A subsequent
@@ -76,6 +113,18 @@ pub(in crate::ops) fn set_group_paused(group_id: &str, paused: bool) {
                 gap.paused = paused;
             }
         }
+    }
+}
+
+/// Some conflicts can only be found at launch, such as the provider of a
+/// session whose original command used the default model. Stop this refill
+/// before the worker returns its claims. A new send or start reopens it.
+pub(in crate::ops) fn pause_after_resume_refusal(group_id: &str, actor: &Actor) {
+    if let Ok(mut pending) = gaps().lock()
+        && let Some(gap) = pending.get_mut(&(group_id.to_owned(), actor.id.clone()))
+        && gap.created_at == actor.created_at
+    {
+        gap.paused = true;
     }
 }
 
@@ -201,6 +250,13 @@ fn prepare_member(
                 || confirmation_pause_applies(home, &group.group_id, actor)?
             {
                 return Ok::<_, OpError>(None);
+            }
+            // A full page of unsubmitted work would otherwise be reclaimed
+            // on every pass. Starting after a settings correction reads the
+            // pending messages again. A live or recovering owner keeps its
+            // own command until restarted.
+            if owner.is_none() && waiting_for_user(home, group, actor) {
+                return Ok(None);
             }
             Ok(Some(owner_transport(home, group, actor, owner.as_ref())))
         })
@@ -345,6 +401,206 @@ mod tests {
         fn drop(&mut self) {
             shutdown_group(&self.0);
         }
+    }
+
+    #[test]
+    fn a_refused_command_stops_refilling_the_same_page_until_corrected() {
+        let temp = tempfile::tempdir().expect("isolated directory");
+        let home = HomeLayout::from_path(temp.path()).expect("isolated home");
+        let store = GroupStore::new(home.clone()).expect("group store");
+        let mut group = store.create("command correction", "").expect("group");
+        let _guard = GroupGuard(group.group_id.clone());
+        let mut actor = Actor::new("peer1");
+        actor.runtime = ActorRuntime::Kilo;
+        actor.command = vec!["kilo".into(), "--agent".into(), "plan".into()];
+        actor.normalize_runtime_constraints();
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save membership");
+        let path = store.ledger_path(&group.group_id).expect("ledger");
+        let mut message = Event::new("chat.message", &group.group_id);
+        message.by = "user".into();
+        message.data = json!({"to":[actor.id],"text":"pending","message_mode":"send"})
+            .as_object()
+            .expect("message")
+            .clone();
+        ledger::append(&path, &message).expect("save source");
+        append_state(
+            &home,
+            &group.group_id,
+            &actor.id,
+            &actor.created_at,
+            &message.id,
+            "managed_session",
+            DeliveryOutcome::Unsubmitted("command refused"),
+        )
+        .expect("save refusal");
+
+        // A full page schedules a catch-up across the pending history.
+        record(&group, &actor, None);
+        let prepare = || prepare_group(&home, &group, &OwnerObservations::default());
+        let pending = prepare();
+        assert!(matches!(
+            pending.as_slice(),
+            [PreparedGap {
+                action: GapAction::Complete,
+                ..
+            }]
+        ));
+        apply_group(&home, &group, pending);
+        assert!(prepare().is_empty());
+
+        // A new pass after the setting is fixed can still see the source.
+        group.actors[0].command.truncate(1);
+        store.save(&group).expect("save correction");
+        record(&group, &group.actors[0], None);
+        let retry = prepare_group(&home, &group, &OwnerObservations::default());
+        assert!(matches!(retry.as_slice(),
+            [PreparedGap {action: GapAction::Offer {sources, ..}, ..}]
+            if sources.len() == 1 && sources[0].0.id == message.id));
+    }
+
+    #[test]
+    fn a_saved_conversation_conflict_or_failed_resume_stops_automatic_refill() {
+        use crate::ops::runtime_session::{self, paths};
+        use cccc_core::{group_scope, scope};
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let created = store.create("refill", "").expect("group");
+        let mut group = group_scope::attach(
+            &store,
+            &created.group_id,
+            scope::detect(temp.path()).expect("scope"),
+        )
+        .expect("attach");
+        let _guard = GroupGuard(group.group_id.clone());
+        let mut actor = Actor::new("peer1");
+        actor.runtime = ActorRuntime::Opencode;
+        actor.command = vec!["/nonexistent/opencode".into()];
+        actor.normalize_runtime_constraints();
+        group.actors.push(actor.clone());
+        store.save(&group).expect("store");
+        let mut message = Event::new("chat.message", &group.group_id);
+        message.by = "user".into();
+        message.data = json!({"to":[actor.id],"text":"pending","message_mode":"send"})
+            .as_object()
+            .expect("message")
+            .clone();
+        ledger::append(&store.ledger_path(&group.group_id).expect("path"), &message)
+            .expect("source");
+        let gid = &group.group_id;
+        let refill = || {
+            record(&group, &actor, None);
+            prepare_group(&home, &group, &OwnerObservations::default())
+        };
+        let stopped = || {
+            let pending = refill();
+            assert!(matches!(
+                pending.as_slice(),
+                [PreparedGap {
+                    action: GapAction::Complete,
+                    ..
+                }]
+            ));
+            apply_group(&home, &group, pending);
+            assert!(prepare_group(&home, &group, &OwnerObservations::default()).is_empty());
+        };
+        runtime_session::record_opencode_managed_session(
+            actor.runtime,
+            &home,
+            gid,
+            &actor.id,
+            &temp.path().join("previous"),
+            &actor.command,
+            &actor.env,
+            "ses_saved",
+            false,
+        )
+        .expect("previous");
+        stopped();
+        runtime_session::remove(&home, gid, &actor.id).expect("clear previous");
+        let paused: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_value(json!({"runtime":actor.runtime,"status":"resume_failed"}))
+                .expect("fixture");
+        paths::write(&home, gid, &actor.id, actor.runtime, &paused).expect("record pause");
+        assert!(runtime_session::resume_failure::paused(&home, gid, &actor));
+        stopped();
+        runtime_session::remove(&home, gid, &actor.id).expect("new session");
+        assert!(
+            matches!(refill().as_slice(), [PreparedGap{action:GapAction::Offer{sources,..},..}] if sources.len()==1 && sources[0].0.id==message.id)
+        );
+    }
+
+    #[test]
+    fn a_new_send_after_correction_wakes_the_oldest_waiting_delivery_first() {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("corrected settings", "").expect("group");
+        let _guard = GroupGuard(group.group_id.clone());
+        let mut actor = Actor::new("peer1");
+        actor.runtime = ActorRuntime::Kilo;
+        actor.command = vec!["kilo".into(), "--model=provider/foo".into()];
+        actor.normalize_runtime_constraints();
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save group");
+        let append = |text: &str| {
+            let mut event = Event::new("chat.message", &group.group_id);
+            event.by = "user".into();
+            event.data = json!({"to":["peer1"],"text":text,"message_mode":"send"})
+                .as_object()
+                .expect("message")
+                .clone();
+            ledger::append(&store.ledger_path(&group.group_id).expect("ledger"), &event)
+                .expect("append");
+            event
+        };
+        let settle = |event: &Event, outcome| {
+            append_state(
+                &home,
+                &group.group_id,
+                "peer1",
+                &actor.created_at,
+                &event.id,
+                "managed_session",
+                outcome,
+            )
+            .expect("receipt");
+        };
+        let delivered = append("already accepted");
+        settle(&delivered, DeliveryOutcome::Accepted(None));
+        let first = append("one");
+        assert!(!defer_new(&home, &group, &actor, &first, true));
+        settle(&first, DeliveryOutcome::Unsubmitted("command refused"));
+        let second = append("two");
+        assert!(
+            !defer_new(&home, &group, &actor, &second, true),
+            "the new send needs its own refusal while the setting is still wrong"
+        );
+        settle(&second, DeliveryOutcome::Unsubmitted("command refused"));
+        let third = append("three");
+        actor.command.truncate(1);
+        group.actors[0] = actor.clone();
+        store
+            .save(&group)
+            .expect("correct command without starting");
+        assert!(
+            !defer_new(&home, &group, &actor, &third, false),
+            "a live owner takes its own work"
+        );
+        assert!(defer_new(&home, &group, &actor, &third, true));
+        let prepared = prepare_group(&home, &group, &OwnerObservations::default());
+        let [
+            PreparedGap {
+                action: GapAction::Offer { sources, .. },
+                ..
+            },
+        ] = prepared.as_slice()
+        else {
+            panic!("expected a single catch-up");
+        };
+        let ids: Vec<_> = sources.iter().map(|(event, _)| event.id.as_str()).collect();
+        assert_eq!(ids, [first.id, second.id, third.id]);
     }
 
     #[test]

@@ -1,4 +1,168 @@
 #[test]
+fn refused_launches_leave_a_retryable_receipt_on_the_first_wake() {
+    use crate::ops::actor_runtime::{command_pause_reason, validate_start_command};
+    use cccc_core::{group_scope, scope};
+
+    assert_eq!(
+        command_pause_reason(&crate::dispatch::OpError::invalid("other")),
+        None
+    );
+    for (runtime, flag, reason) in [
+        (ActorRuntime::Opencode, "", "resume_workspace"),
+        (ActorRuntime::Grok, "", "resume_paused"),
+        (ActorRuntime::Claude, "-m", "claude_model_flag"),
+        (ActorRuntime::Claude, "-m=sonnet", "claude_model_flag"),
+        (
+            ActorRuntime::Kilo,
+            "--model=fixture/model",
+            "kilo_terminal_options",
+        ),
+    ] {
+        let temp = tempfile::tempdir().expect("isolated directory");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let created = store.create("command refusal", "").expect("group");
+        let mut group = group_scope::attach(
+            &store,
+            &created.group_id,
+            scope::detect(temp.path()).expect("scope"),
+        )
+        .expect("attach");
+        let mut actor = Actor::new("peer1");
+        actor.runtime = runtime;
+        actor.command = vec![format!("/nonexistent/{}", runtime.wire_name()), flag.into()];
+        if flag == "-m" {
+            actor.command.push("sonnet".into());
+        }
+        actor.normalize_runtime_constraints();
+        let error = if runtime == ActorRuntime::Opencode {
+            actor.command.truncate(1);
+            crate::ops::runtime_session::record_opencode_managed_session(
+                runtime,
+                &home,
+                &group.group_id,
+                &actor.id,
+                &temp.path().join("previous"),
+                &actor.command,
+                &actor.env,
+                "ses_saved",
+                false,
+            )
+            .expect("record previous conversation");
+            crate::ops::runtime_session::decision::Conflict::Workspace.refusal()
+        } else if runtime == ActorRuntime::Grok {
+            use crate::ops::runtime_session::{paths, resume_failure};
+            actor.command.truncate(1);
+            actor.runtime_mode = cccc_contracts::RuntimeMode::Default;
+            actor.normalize_runtime_constraints();
+            let saved=serde_json::from_value(json!({"runtime":runtime,
+                "transport":"grok_acp_leader", "status":"resume_failed","last_resume_error":"safe fixture"
+            })).expect("paused");
+            paths::write(&home, &group.group_id, &actor.id, runtime, &saved).expect("record pause");
+            let blocked = resume_failure::terminal_pause(&home, &group.group_id, &actor)
+                .expect("terminal held");
+            crate::dispatch::OpError::new("runtime_resume_failed", blocked.to_string())
+        } else {
+            validate_start_command(&actor, "actor.start").expect_err("invalid command")
+        };
+        if runtime == ActorRuntime::Claude {
+            assert_eq!(error.code, "invalid_args");
+            assert_eq!(error.details["reason"], reason);
+        }
+        group.actors.push(actor.clone());
+        store.save(&group).expect("membership");
+        let mut event = Event::new("chat.message", &group.group_id);
+        event.by = "user".into();
+        event.data = json!({"to":["peer1"],"text":"hello","message_mode":"send"})
+            .as_object()
+            .expect("message")
+            .clone();
+        ledger::append(&store.ledger_path(&group.group_id).expect("ledger"), &event)
+            .expect("source");
+        let job = DeliveryJob {
+            home: home.clone(),
+            group: group.clone(),
+            actor: actor.clone(),
+            event: event.clone(),
+            claimed: true,
+            transport: if runtime == ActorRuntime::Grok {
+                "pty"
+            } else {
+                "managed_session"
+            },
+        };
+        append_job_state(&job, DeliveryOutcome::Claimed).expect("claim");
+        if reason == "resume_workspace" {
+            record_member_catchup(&group, &actor);
+            assert!(pending_group_ids().contains(&group.group_id));
+        }
+        let outcome = actor_delivery_worker::process_batch(
+            &mut vec![job],
+            &mut String::new(),
+            &AtomicBool::new(false),
+        );
+        assert_eq!(outcome, actor_delivery_worker::BatchOutcome::Delivered);
+        let receipt = inbox::latest_delivery_receipt(&home, &group, &actor.id, &event.id)
+            .expect("read receipt")
+            .expect("wake settled");
+        assert_eq!(receipt.data["state"], "failed");
+        assert_eq!(receipt.data["retryable"], true);
+        assert_eq!(receipt.data["reason_code"], reason);
+        assert_eq!(receipt.data["reason"], error.message);
+        if reason == "resume_workspace" {
+            // No further precheck or periodic maintenance is needed to stop the page.
+            assert!(!pending_group_ids().contains(&group.group_id));
+            let next = Event::new("chat.message", &group.group_id);
+            assert!(gaps::extend(&group, &actor, &next));
+            assert!(pending_group_ids().contains(&group.group_id));
+            gaps::clear(|(id, _)| id == &group.group_id);
+        }
+    }
+}
+
+#[test]
+fn a_paused_resume_keeps_offered_mail_and_later_pages_retryable() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("paused resume", "").expect("group");
+    let actor = Actor::new("peer1");
+    group.actors.push(actor.clone());
+    store.save(&group).expect("save group");
+    let path = store.ledger_path(&group.group_id).expect("ledger");
+    let jobs = ["send", "mail"].map(|mode| {
+        let mut event = Event::new("chat.message", &group.group_id);
+        event.by = "user".into();
+        event.data = json!({"to":[actor.id],"text":"waiting","message_mode":mode})
+            .as_object()
+            .expect("data")
+            .clone();
+        ledger::append(&path, &event).expect("source");
+        let job = DeliveryJob {
+            home: home.clone(),
+            group: group.clone(),
+            actor: actor.clone(),
+            event,
+            claimed: true,
+            transport: "managed_session",
+        };
+        append_job_state(&job, DeliveryOutcome::Claimed).expect("claim");
+        job
+    });
+    return_paused_jobs(&jobs, "paused".into());
+    let pending =
+        crate::ops::runtime_delivery::pending_sources(&home, &group, &actor, 2).expect("restart");
+    let refill = inbox::unclaimed_or_unsubmitted_deliveries(&home, &group, &actor.id, None, 2)
+        .expect("refill");
+    for events in [pending, refill] {
+        assert_eq!(
+            events.iter().map(|event| &event.id).collect::<Vec<_>>(),
+            [&jobs[0].event.id, &jobs[1].event.id]
+        );
+    }
+}
+
+#[test]
 fn closing_work_keeps_what_may_have_been_submitted_uncertain() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
