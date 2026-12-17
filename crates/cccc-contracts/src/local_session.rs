@@ -15,6 +15,7 @@ pub enum LocalSessionRuntime {
     Claude,
     Pi,
     Opencode,
+    Antigravity,
 }
 
 impl LocalSessionRuntime {
@@ -24,6 +25,7 @@ impl LocalSessionRuntime {
             Self::Claude => "claude",
             Self::Pi => "pi",
             Self::Opencode => "opencode",
+            Self::Antigravity => "antigravity",
         }
     }
 

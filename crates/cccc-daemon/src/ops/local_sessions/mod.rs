@@ -185,6 +185,7 @@ fn recovery_actor(
         ActorRuntime::Claude => LocalSessionRuntime::Claude,
         ActorRuntime::Pi => LocalSessionRuntime::Pi,
         ActorRuntime::Opencode => LocalSessionRuntime::Opencode,
+        ActorRuntime::Antigravity => LocalSessionRuntime::Antigravity,
         _ => {
             return Err(OpError::new(
                 "invalid_actor",
@@ -286,6 +287,16 @@ fn recovery_for_actor(
         LocalSessionShell::Posix => shell_words::quote(value).into_owned(),
         LocalSessionShell::PowerShell => native::powershell_quote(value),
     };
+    // An idle agy is disconnected between pulls. Resuming it in a second
+    // terminal while the first is alive risks concurrent history writes.
+    if runtime == LocalSessionRuntime::Antigravity && state != State::HostExited {
+        return object(json!({
+            "group_id":required_arg(request,"group_id")?, "actor_id":actor.id,
+            "source_id":actor.external_session_id,
+            "recovery":LocalSessionRecovery{state,cwd,shell,
+                command:"# Type CCCC wait in the original Antigravity CLI session.".into()}
+        }));
+    }
     let mut command = match shell {
         LocalSessionShell::Posix => cwd
             .as_ref()
@@ -307,6 +318,7 @@ fn recovery_for_actor(
         LocalSessionRuntime::Claude => session.claude_config_dir.as_ref(),
         LocalSessionRuntime::Pi => session.pi_agent_dir.as_ref(),
         LocalSessionRuntime::Opencode => session.opencode_config_dir.as_ref(),
+        LocalSessionRuntime::Antigravity => None,
     }) {
         environment.push((
             if runtime == LocalSessionRuntime::Codex {
@@ -337,6 +349,7 @@ fn recovery_for_actor(
         LocalSessionRuntime::Claude => "claude --resume",
         LocalSessionRuntime::Pi => "pi --session",
         LocalSessionRuntime::Opencode => "opencode --session",
+        LocalSessionRuntime::Antigravity => "agy --conversation",
     });
     let native_id = session
         .as_ref()
@@ -750,5 +763,6 @@ fn actor_runtime(runtime: LocalSessionRuntime) -> ActorRuntime {
         LocalSessionRuntime::Claude => ActorRuntime::Claude,
         LocalSessionRuntime::Pi => ActorRuntime::Pi,
         LocalSessionRuntime::Opencode => ActorRuntime::Opencode,
+        LocalSessionRuntime::Antigravity => ActorRuntime::Antigravity,
     }
 }

@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+mod antigravity;
 mod extension;
 mod node;
 pub(crate) mod setup;
@@ -107,6 +108,13 @@ pub async fn run(home: &HomeLayout, action: SessionsAction) -> Result<()> {
                 .map(HomeLayout::from_path)
                 .transpose()?
                 .unwrap_or_else(|| home.clone());
+            if runtime == "antigravity" {
+                anyhow::ensure!(
+                    host_pid.is_none() && host_shell_pid.is_none() && provider_home.is_none(),
+                    "Antigravity requires the direct native hook"
+                );
+                return antigravity::run(&home).await;
+            }
             hook(&home, &runtime, host_pid, host_shell_pid, provider_home).await
         }
         SessionsAction::Receive { host_pid } => receive(home, host_pid).await,

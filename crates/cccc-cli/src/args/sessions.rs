@@ -88,8 +88,8 @@ pub enum SessionsAction {
     },
     #[command(hide = true)]
     Hook {
-        /// Native app: codex, claude, pi or opencode.
-        #[arg(long,value_parser=["codex","claude"])]
+        /// Native lifecycle hook.
+        #[arg(long,value_parser=["codex","claude","antigravity"])]
         runtime: String,
         #[arg(long, conflicts_with = "host_shell_pid")]
         host_pid: Option<u32>,
