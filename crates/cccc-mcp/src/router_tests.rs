@@ -1793,3 +1793,221 @@ async fn delegated_and_direct_external_results_preserve_skipped_verification() {
         }
     }
 }
+
+#[tokio::test]
+async fn context_get_retries_transient_errors_up_to_three_attempts() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let temp = tempfile::tempdir().expect("fixture");
+    let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let group = cccc_core::GroupStore::new(home.clone())
+        .expect("groups")
+        .create("context_get transient", "")
+        .expect("group");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("IPC fixture");
+    cccc_core::fs::write_json(&cccc_client::address_path(&home), &json!({
+        "v":1,"transport":"tcp","host":"127.0.0.1","port":listener.local_addr().expect("address").port(),
+        "pid":std::process::id(),"version":env!("CARGO_PKG_VERSION"),"ts":"2026-12-17T00:00:00Z"
+    })).expect("address");
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut stream = BufReader::new(stream);
+            let mut line = String::new();
+            stream.read_line(&mut line).await.expect("request");
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let body = json!({"v":1,"ok":false,"error":{"code":"timeout","message":"daemon request timed out"}});
+            let mut bytes = serde_json::to_vec(&body).expect("response JSON");
+            bytes.push(b'\n');
+            stream.get_mut().write_all(&bytes).await.expect("response");
+        }
+    });
+    let client = cccc_client::DaemonClient::new(home.clone()).without_voice_origin();
+    let context = Some(RequestContext {
+        native_binding: None,
+        binding: None,
+        group_id: &group.group_id,
+        actor_id: "timeout-actor",
+    });
+    let policy = super::ContextGetRetryPolicy {
+        base_delay: std::time::Duration::from_millis(1),
+    };
+    let err = super::context_get_with_resilience_with_policy(
+        &client,
+        "context_get",
+        json!({"group_id":group.group_id})
+            .as_object()
+            .expect("args")
+            .clone(),
+        context,
+        policy,
+    )
+    .await
+    .expect_err("all 3 timeout attempts should fail");
+    assert_eq!(err.error_value()["code"], "timeout");
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+    server.abort();
+    let _ = server.await;
+}
+
+#[tokio::test]
+async fn context_get_non_transient_errors_do_not_retry_or_trip_breaker() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let temp = tempfile::tempdir().expect("fixture");
+    let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let group = cccc_core::GroupStore::new(home.clone())
+        .expect("groups")
+        .create("context_get non_transient", "")
+        .expect("group");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("IPC fixture");
+    cccc_core::fs::write_json(&cccc_client::address_path(&home), &json!({
+        "v":1,"transport":"tcp","host":"127.0.0.1","port":listener.local_addr().expect("address").port(),
+        "pid":std::process::id(),"version":env!("CARGO_PKG_VERSION"),"ts":"2026-12-17T00:00:00Z"
+    })).expect("address");
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut stream = BufReader::new(stream);
+            let mut line = String::new();
+            stream.read_line(&mut line).await.expect("request");
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let body = json!({"v":1,"ok":false,"error":{"code":"tool_execution_error","message":"413 too large timeout connection reset"}});
+            let mut bytes = serde_json::to_vec(&body).expect("response JSON");
+            bytes.push(b'\n');
+            stream.get_mut().write_all(&bytes).await.expect("response");
+        }
+    });
+    let client = cccc_client::DaemonClient::new(home.clone()).without_voice_origin();
+    let context = Some(RequestContext {
+        native_binding: None,
+        binding: None,
+        group_id: &group.group_id,
+        actor_id: "non-transient-actor",
+    });
+    for expected_calls in 1..=4 {
+        let err = super::call_with_context(
+            &home,
+            &client,
+            "cccc_context_get",
+            json!({"group_id":group.group_id})
+                .as_object()
+                .expect("args")
+                .clone(),
+            context,
+            false,
+        )
+        .await
+        .expect_err("non-transient error must not retry or open circuit");
+        assert_eq!(err.error_value()["code"], "tool_execution_error");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), expected_calls);
+    }
+    server.abort();
+    let _ = server.await;
+}
+
+#[tokio::test]
+async fn context_get_circuit_breaker_opens_per_actor_after_consecutive_failures() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let temp = tempfile::tempdir().expect("fixture");
+    let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let group = cccc_core::GroupStore::new(home.clone())
+        .expect("groups")
+        .create("context_get circuit", "")
+        .expect("group");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("IPC fixture");
+    cccc_core::fs::write_json(&cccc_client::address_path(&home), &json!({
+        "v":1,"transport":"tcp","host":"127.0.0.1","port":listener.local_addr().expect("address").port(),
+        "pid":std::process::id(),"version":env!("CARGO_PKG_VERSION"),"ts":"2026-12-17T00:00:00Z"
+    })).expect("address");
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut stream = BufReader::new(stream);
+            let mut line = String::new();
+            stream.read_line(&mut line).await.expect("request");
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let body = json!({"v":1,"ok":false,"error":{"code":"daemon_unavailable","message":"daemon unavailable"}});
+            let mut bytes = serde_json::to_vec(&body).expect("response JSON");
+            bytes.push(b'\n');
+            stream.get_mut().write_all(&bytes).await.expect("response");
+        }
+    });
+    let client = cccc_client::DaemonClient::new(home.clone()).without_voice_origin();
+    let context = Some(RequestContext {
+        native_binding: None,
+        binding: None,
+        group_id: &group.group_id,
+        actor_id: "circuit-actor",
+    });
+    let policy = super::ContextGetRetryPolicy {
+        base_delay: std::time::Duration::from_millis(1),
+    };
+    for _ in 0..3 {
+        let _ = super::context_get_with_resilience_with_policy(
+            &client,
+            "context_get",
+            json!({"group_id":group.group_id})
+                .as_object()
+                .expect("args")
+                .clone(),
+            context,
+            policy,
+        )
+        .await;
+    }
+    let before_open = calls.load(std::sync::atomic::Ordering::SeqCst);
+    let open_err = super::context_get_with_resilience_with_policy(
+        &client,
+        "context_get",
+        json!({"group_id":group.group_id})
+            .as_object()
+            .expect("args")
+            .clone(),
+        context,
+        policy,
+    )
+    .await
+    .expect_err("circuit breaker should reject after 3 consecutive failures");
+    assert_eq!(open_err.error_value()["code"], "circuit_open");
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), before_open);
+    server.abort();
+    let _ = server.await;
+}
+
+#[test]
+fn context_get_circuit_map_drops_closed_entries_and_bounds_size() {
+    let now = std::time::Instant::now();
+    let mut circuits = std::collections::HashMap::new();
+    circuits.insert(
+        "closed:actor".into(),
+        super::ContextGetCircuit {
+            consecutive_failures: 3,
+            open_until: Some(now),
+            last_updated: now,
+        },
+    );
+    for idx in 0..(super::CONTEXT_GET_CIRCUIT_MAX_ENTRIES + 5) {
+        circuits.insert(
+            format!("g:actor-{idx}"),
+            super::ContextGetCircuit {
+                consecutive_failures: 1,
+                open_until: None,
+                last_updated: now,
+            },
+        );
+    }
+    super::prune_context_get_circuits(&mut circuits, now);
+    assert!(!circuits.contains_key("closed:actor"));
+    assert_eq!(circuits.len(), super::CONTEXT_GET_CIRCUIT_MAX_ENTRIES - 1);
+}

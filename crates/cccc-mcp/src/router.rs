@@ -1,7 +1,11 @@
-use cccc_client::DaemonClient;
+use cccc_client::{ClientError, DaemonClient};
 use cccc_contracts::DaemonRequest;
 use cccc_core::HomeLayout;
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+use std::io::ErrorKind;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use crate::mapping;
 use crate::{RequestContext, ToolCallError};
@@ -281,7 +285,11 @@ async fn call_scoped(
                 }
                 Err(error) => return Err(error.into()),
             };
-            let mut result = daemon(client, &op, args).await?;
+            let mut result = if name == "cccc_context_get" {
+                context_get_with_resilience(client, &op, args, context).await?
+            } else {
+                daemon(client, &op, args).await?
+            };
             if reviewed {
                 crate::reviewed_body::verify_receipt(&arguments, &result)?;
             }
@@ -1008,6 +1016,201 @@ pub(crate) async fn daemon(
         || ToolCallError::from("daemon operation failed"),
         ToolCallError::from_daemon,
     ))
+}
+
+const CONTEXT_GET_MAX_ATTEMPTS: usize = 3;
+const CONTEXT_GET_CIRCUIT_THRESHOLD: u32 = 3;
+const CONTEXT_GET_CIRCUIT_COOLDOWN: Duration = Duration::from_secs(30);
+const CONTEXT_GET_CIRCUIT_IDLE_TTL: Duration = Duration::from_secs(300);
+const CONTEXT_GET_CIRCUIT_MAX_ENTRIES: usize = 256;
+const CONTEXT_GET_DEFAULT_RETRY_BASE_DELAY: Duration = Duration::from_millis(100);
+
+#[derive(Clone, Copy)]
+struct ContextGetRetryPolicy {
+    base_delay: Duration,
+}
+
+impl Default for ContextGetRetryPolicy {
+    fn default() -> Self {
+        Self {
+            base_delay: CONTEXT_GET_DEFAULT_RETRY_BASE_DELAY,
+        }
+    }
+}
+
+struct ContextGetCircuit {
+    consecutive_failures: u32,
+    open_until: Option<Instant>,
+    last_updated: Instant,
+}
+
+fn context_get_circuits() -> &'static Mutex<HashMap<String, ContextGetCircuit>> {
+    static CIRCUITS: OnceLock<Mutex<HashMap<String, ContextGetCircuit>>> = OnceLock::new();
+    CIRCUITS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn prune_context_get_circuits(circuits: &mut HashMap<String, ContextGetCircuit>, now: Instant) {
+    circuits.retain(|_, circuit| {
+        let closed = circuit.open_until.is_some_and(|until| now >= until);
+        let idle_expired =
+            now.saturating_duration_since(circuit.last_updated) >= CONTEXT_GET_CIRCUIT_IDLE_TTL;
+        !closed && !idle_expired
+    });
+    while circuits.len() >= CONTEXT_GET_CIRCUIT_MAX_ENTRIES {
+        let Some(oldest_key) = circuits
+            .iter()
+            .min_by_key(|(_, circuit)| circuit.last_updated)
+            .map(|(key, _)| key.clone())
+        else {
+            break;
+        };
+        circuits.remove(&oldest_key);
+    }
+}
+
+fn context_get_actor_key(context: Option<RequestContext<'_>>, args: &Map<String, Value>) -> String {
+    let group_id = args
+        .get("group_id")
+        .and_then(Value::as_str)
+        .or_else(|| context.map(|ctx| ctx.group_id))
+        .unwrap_or("default");
+    let actor_id = context
+        .map(|ctx| ctx.actor_id)
+        .or_else(|| args.get("by").and_then(Value::as_str))
+        .unwrap_or("default");
+    format!("{group_id}:{actor_id}")
+}
+
+fn map_context_get_client_error(error: ClientError) -> ToolCallError {
+    let code = match &error {
+        ClientError::Timeout => Some("timeout"),
+        ClientError::AddressUnavailable(_) => Some("daemon_unavailable"),
+        ClientError::OutcomeUnknown { .. } => Some("outcome_unknown"),
+        ClientError::Transport(io) => matches!(
+            io.kind(),
+            ErrorKind::ConnectionReset
+                | ErrorKind::BrokenPipe
+                | ErrorKind::TimedOut
+                | ErrorKind::WouldBlock
+                | ErrorKind::Interrupted
+                | ErrorKind::ConnectionRefused
+                | ErrorKind::UnexpectedEof
+        )
+        .then_some("daemon_unavailable"),
+        ClientError::InvalidAddress(_) | ClientError::Protocol(_) => None,
+    };
+    match code {
+        Some(code) => ToolCallError::new(code, error.to_string(), Map::new()),
+        None => ToolCallError::from(error.to_string()),
+    }
+}
+
+async fn context_get_daemon_call(
+    client: &DaemonClient,
+    op: &str,
+    args: Map<String, Value>,
+) -> Result<Map<String, Value>, ToolCallError> {
+    let response = client
+        .call(&DaemonRequest {
+            v: 1,
+            op: op.into(),
+            args,
+        })
+        .await
+        .map_err(map_context_get_client_error)?;
+    if response.ok {
+        return Ok(response.result);
+    }
+    Err(response.error.map_or_else(
+        || ToolCallError::from("daemon operation failed"),
+        ToolCallError::from_daemon,
+    ))
+}
+
+fn is_context_get_transient_error(error: &ToolCallError) -> bool {
+    matches!(
+        error.code.as_str(),
+        "timeout" | "daemon_unavailable" | "outcome_unknown"
+    )
+}
+
+async fn context_get_with_resilience(
+    client: &DaemonClient,
+    op: &str,
+    args: Map<String, Value>,
+    context: Option<RequestContext<'_>>,
+) -> Result<Map<String, Value>, ToolCallError> {
+    context_get_with_resilience_with_policy(
+        client,
+        op,
+        args,
+        context,
+        ContextGetRetryPolicy::default(),
+    )
+    .await
+}
+
+async fn context_get_with_resilience_with_policy(
+    client: &DaemonClient,
+    op: &str,
+    args: Map<String, Value>,
+    context: Option<RequestContext<'_>>,
+    policy: ContextGetRetryPolicy,
+) -> Result<Map<String, Value>, ToolCallError> {
+    let actor_key = context_get_actor_key(context, &args);
+    if let Ok(mut circuits) = context_get_circuits().lock() {
+        let now = Instant::now();
+        if let Some(until) = circuits.get(&actor_key).and_then(|c| c.open_until) {
+            if now < until {
+                return Err(ToolCallError::new(
+                    "circuit_open",
+                    "cccc_context_get circuit breaker is open for this actor; retry after cooldown",
+                    Map::new(),
+                ));
+            }
+            circuits.remove(&actor_key);
+        }
+    }
+    let mut last_error = None;
+    for attempt in 0..CONTEXT_GET_MAX_ATTEMPTS {
+        match context_get_daemon_call(client, op, args.clone()).await {
+            Ok(result) => {
+                if let Ok(mut circuits) = context_get_circuits().lock() {
+                    circuits.remove(&actor_key);
+                }
+                return Ok(result);
+            }
+            Err(error) => {
+                if !is_context_get_transient_error(&error) {
+                    return Err(error);
+                }
+                let can_retry = attempt + 1 < CONTEXT_GET_MAX_ATTEMPTS;
+                last_error = Some(error);
+                if !can_retry {
+                    break;
+                }
+                let delay = policy.base_delay.saturating_mul(1u32 << attempt);
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+            }
+        }
+    }
+    if let Ok(mut circuits) = context_get_circuits().lock() {
+        let now = Instant::now();
+        prune_context_get_circuits(&mut circuits, now);
+        let circuit = circuits.entry(actor_key).or_insert(ContextGetCircuit {
+            consecutive_failures: 0,
+            open_until: None,
+            last_updated: now,
+        });
+        circuit.consecutive_failures = circuit.consecutive_failures.saturating_add(1);
+        circuit.last_updated = now;
+        if circuit.consecutive_failures >= CONTEXT_GET_CIRCUIT_THRESHOLD {
+            circuit.open_until = Some(now + CONTEXT_GET_CIRCUIT_COOLDOWN);
+        }
+    }
+    Err(last_error.unwrap_or_else(|| ToolCallError::from("context_get failed")))
 }
 
 fn add_runtime_context(home: &HomeLayout, args: &mut Map<String, Value>) {
