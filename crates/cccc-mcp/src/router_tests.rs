@@ -1906,7 +1906,10 @@ async fn context_get_non_transient_errors_do_not_retry_or_trip_breaker() {
         .await
         .expect_err("non-transient error must not retry or open circuit");
         assert_eq!(err.error_value()["code"], "tool_execution_error");
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), expected_calls);
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            expected_calls
+        );
     }
     server.abort();
     let _ = server.await;
