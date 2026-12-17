@@ -2,7 +2,7 @@
 //!
 //! Tracing fields may contain provider output or other private data. This
 //! subscriber records only source locations, explicitly allowed identifiers and
-//! codes, and numeric allocator-maintenance measurements. It deliberately never
+//! codes, and numeric maintenance and dispatch measurements. It deliberately never
 //! formats a `message` or `error` field.
 
 use fs2::FileExt;
@@ -68,6 +68,8 @@ where
         if *metadata.level() > Level::WARN && !memory_trim {
             return;
         }
+        let slow_dispatch = metadata.target() == "cccc_daemon::slow_dispatch"
+            && fields.action.as_deref() == Some("slow_dispatch");
         let event_id = fields.event_id;
         let key = Key {
             level: metadata.level().as_str().to_owned(),
@@ -78,6 +80,7 @@ where
             actor_id: fields.actor_id,
             code: fields.code,
             action: fields.action,
+            op: fields.op.filter(|_| slow_dispatch),
         };
         // Another diagnostic may be doing slow file I/O while it holds the
         // state lock. Losing this best-effort record must not make an
@@ -103,9 +106,24 @@ where
             ("event_id", event_id.as_deref()),
             ("code", key.code.as_deref()),
             ("action", key.action.as_deref()),
+            ("op", key.op.as_deref()),
         ] {
             if let Some(value) = value {
                 record[name] = json!(value);
+            }
+        }
+        if slow_dispatch {
+            if let Some(permit) = fields.permit {
+                record["permit"] = json!(permit);
+            }
+            for (name, value) in [
+                ("permit_wait_ms", fields.permit_wait_ms),
+                ("worker_wait_ms", fields.worker_wait_ms),
+                ("handler_ms", fields.handler_ms),
+            ] {
+                if let Some(value) = value {
+                    record[name] = json!(value);
+                }
             }
         }
         if memory_trim {
@@ -150,6 +168,11 @@ struct SafeFields {
     event_id: Option<String>,
     code: Option<String>,
     action: Option<String>,
+    op: Option<String>,
+    permit: Option<String>,
+    permit_wait_ms: Option<u64>,
+    worker_wait_ms: Option<u64>,
+    handler_ms: Option<u64>,
     duration_ms: Option<u64>,
     rss_before_kib: Option<u64>,
     rss_after_kib: Option<u64>,
@@ -165,6 +188,8 @@ impl SafeFields {
                 .bytes()
                 .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'_' | b'-'));
         match name {
+            "op" if is_id => self.op = Some(value.into()),
+            "permit" if is_id => self.permit = Some(value.into()),
             "group_id" if is_id => self.group_id = Some(value.into()),
             "actor_id" if is_id => self.actor_id = Some(value.into()),
             "event_id" if is_id => self.event_id = Some(value.into()),
@@ -178,6 +203,9 @@ impl SafeFields {
 impl Visit for SafeFields {
     fn record_u64(&mut self, field: &Field, value: u64) {
         match field.name() {
+            "permit_wait_ms" => self.permit_wait_ms = Some(value),
+            "worker_wait_ms" => self.worker_wait_ms = Some(value),
+            "handler_ms" => self.handler_ms = Some(value),
             "duration_ms" => self.duration_ms = Some(value),
             "rss_before_kib" => self.rss_before_kib = Some(value),
             "rss_after_kib" => self.rss_after_kib = Some(value),
@@ -250,6 +278,7 @@ fn safe_action(value: &str) -> bool {
             | "actor_activity"
             | "ledger_decode"
             | "memory_trim"
+            | "slow_dispatch"
             | "read_session_nodes_state"
     )
 }
@@ -299,6 +328,7 @@ struct Key {
     actor_id: Option<String>,
     code: Option<String>,
     action: Option<String>,
+    op: Option<String>,
 }
 
 #[derive(Clone)]
@@ -459,7 +489,77 @@ mod tests {
             actor_id: Some("agent-1".into()),
             code: None,
             action: None,
+            op: None,
         }
+    }
+
+    #[tokio::test]
+    async fn slow_dispatch_preserves_distinct_operations_and_excludes_payloads() {
+        use crate::dispatch_concurrency::{DispatchLocks, DispatchPermit};
+        use crate::dispatch_timing::Work;
+        use cccc_contracts::DaemonRequest;
+
+        let temp = tempfile::tempdir().expect("temporary diagnostics");
+        let state = Arc::new(Mutex::new(State::new(temp.path().into(), MAX_BYTES)));
+        let subscriber = tracing_subscriber::registry().with(SafeLayer(state));
+        let locks = DispatchLocks::default();
+        let mut request = DaemonRequest {
+            v: 1,
+            op: "task_list".into(),
+            args: json!({"group_id":"g_fixture","text":"private_fixture_body"})
+                .as_object()
+                .expect("args")
+                .clone(),
+        };
+        let permit = locks.acquire(&request).await;
+        tracing::subscriber::with_default(subscriber, || {
+            // Backdate acquisition instead of sleeping or depending on contention.
+            let start = Instant::now() - Duration::from_secs(2);
+            let result = permit.timed(start).run(Work::Request(&request), || {
+                assert!(locks.try_global_write().is_none());
+                42
+            });
+            assert_eq!(result, 42);
+            assert!(locks.try_global_write().is_some());
+
+            let run = |request: &DaemonRequest| {
+                DispatchPermit::ResourceOwned
+                    .timed(start)
+                    .run(Work::Request(request), || ())
+            };
+            run(&request);
+            request.op = "version".into();
+            run(&request);
+            request.op = "private_fixture_unknown_op".into();
+            request
+                .args
+                .insert("group_id".into(), json!("private_fixture_invalid"));
+            run(&request);
+            DispatchPermit::ResourceOwned.timed(start).run(
+                Work::Maintenance("automation_group_tick", "g_fixture"),
+                || (),
+            );
+            DispatchPermit::ResourceOwned
+                .timed(Instant::now())
+                .run(Work::Maintenance("fast", "g_fixture"), || ());
+        });
+        let text = fs::read_to_string(temp.path().join(NAME)).expect("diagnostics");
+        let rows: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("record"))
+            .collect();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0]["action"], "slow_dispatch");
+        assert_eq!(rows[0]["op"], "task_list");
+        assert_eq!(rows[0]["group_id"], "g_fixture");
+        assert_eq!(rows[0]["permit"], "group_read");
+        assert!(rows[0]["permit_wait_ms"].as_u64().expect("wait") >= 2000);
+        assert!(rows[0]["worker_wait_ms"].is_u64() && rows[0]["handler_ms"].is_u64());
+        assert_eq!(rows[1]["op"], "version");
+        assert_eq!(rows[2]["op"], "unknown");
+        assert!(rows[2].get("group_id").is_none());
+        assert_eq!(rows[3]["op"], "automation_group_tick");
+        assert!(!text.contains("private_fixture"));
     }
 
     #[test]
