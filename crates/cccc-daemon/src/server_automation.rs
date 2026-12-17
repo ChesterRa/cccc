@@ -44,6 +44,17 @@ impl AutomationScheduler {
         )));
     }
 
+    pub fn is_running(&self) -> bool {
+        self.task.is_some()
+    }
+
+    pub async fn wait_current(&mut self) {
+        if let Some(task) = self.task.as_mut() {
+            let _ = task.await;
+        }
+        self.task = None;
+    }
+
     pub async fn finish(&mut self) {
         self.cancelled.store(true, Ordering::Release);
         if let Some(mut task) = self.task.take()
@@ -69,14 +80,39 @@ impl AutomationScheduler {
 async fn run(
     home: HomeLayout,
     locks: DispatchLocks,
-    include_unread: bool,
+    mut include_unread: bool,
     cancelled: Arc<AtomicBool>,
 ) {
+    loop {
+        let _ = actor_delivery::take_drain_pending();
+        if cancelled.load(Ordering::Acquire) {
+            return;
+        }
+        run_pass(&home, &locks, include_unread, &cancelled).await;
+        include_unread = false;
+        if cancelled.load(Ordering::Acquire) || !actor_delivery::has_drain_pending() {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+static MAINTENANCE_PASSES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+async fn run_pass(
+    home: &HomeLayout,
+    locks: &DispatchLocks,
+    include_unread: bool,
+    cancelled: &Arc<AtomicBool>,
+) {
+    #[cfg(test)]
+    MAINTENANCE_PASSES.fetch_add(1, Ordering::AcqRel);
     if cancelled.load(Ordering::Acquire) {
         return;
     }
     let pending = automation_runtime::pending_delivery_group_ids();
-    drain_local_completions(&home, &locks, &pending, &cancelled).await;
+    drain_local_completions(home, locks, &pending, cancelled).await;
     if cancelled.load(Ordering::Acquire) {
         return;
     }
@@ -95,7 +131,7 @@ async fn run(
         Ok(observation) => observation,
         Err(error) => {
             tracing::warn!(%error, "maintenance owner observation task failed");
-            (BTreeMap::new(), OwnerObservations::unavailable(&home))
+            (BTreeMap::new(), OwnerObservations::unavailable(home))
         }
     };
     if cancelled.load(Ordering::Acquire) {
@@ -109,13 +145,13 @@ async fn run(
     group_ids.extend(local.keys().cloned());
     group_ids.extend(observed.exit_group_ids());
     run_groups(
-        home,
-        locks,
+        home.clone(),
+        locks.clone(),
         include_unread,
         group_ids,
         local,
         Arc::new(observed),
-        cancelled,
+        Arc::clone(cancelled),
     )
     .await;
 }
@@ -303,5 +339,51 @@ mod tests {
             .await
             .expect("automation shutdown must be bounded");
         assert!(scheduler.task.is_none());
+    }
+
+    #[tokio::test]
+    async fn repeated_refill_source_read_errors_do_not_busy_loop_maintenance() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("refill error loop", "").expect("group");
+        let mut actor = cccc_contracts::Actor::new("peer1");
+        actor.external_session_id = "ext-session-1".into();
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save actor");
+        let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
+        let _ = std::fs::remove_file(&ledger_path);
+        std::fs::create_dir_all(&ledger_path).expect("replace ledger with dir to force read error");
+
+        let _ = actor_delivery::take_drain_pending();
+        let before = MAINTENANCE_PASSES.load(Ordering::Acquire);
+        let locks = DispatchLocks::default();
+        let mut scheduler = AutomationScheduler::new();
+
+        actor_delivery::record_member_catchup(&group, &actor);
+        scheduler.trigger(home.clone(), locks.clone());
+
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep_until(deadline) => break,
+                _ = actor_delivery::drain_notified() => {
+                    scheduler.trigger(home.clone(), locks.clone());
+                }
+                _ = scheduler.wait_current(), if scheduler.is_running() => {
+                    if actor_delivery::has_drain_pending() {
+                        scheduler.trigger(home.clone(), locks.clone());
+                    }
+                }
+            }
+        }
+
+        scheduler.finish().await;
+        actor_delivery::shutdown_group(&group.group_id);
+        let passes = MAINTENANCE_PASSES.load(Ordering::Acquire).saturating_sub(before);
+        assert!(
+            (1..=2).contains(&passes),
+            "expected 1..=2 bounded maintenance passes in 500 ms on persistent source read error, got {passes}"
+        );
     }
 }

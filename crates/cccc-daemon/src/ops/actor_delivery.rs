@@ -191,6 +191,30 @@ fn completions() -> &'static Mutex<VecDeque<DeliveryCompletion>> {
     COMPLETIONS.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
+static DRAIN_PENDING: AtomicBool = AtomicBool::new(false);
+
+fn drain_notify() -> &'static tokio::sync::Notify {
+    static DRAIN_NOTIFY: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    DRAIN_NOTIFY.get_or_init(tokio::sync::Notify::new)
+}
+
+pub(super) fn notify_drain() {
+    DRAIN_PENDING.store(true, Ordering::Release);
+    drain_notify().notify_one();
+}
+
+pub(crate) fn take_drain_pending() -> bool {
+    DRAIN_PENDING.swap(false, Ordering::AcqRel)
+}
+
+pub(crate) fn has_drain_pending() -> bool {
+    DRAIN_PENDING.load(Ordering::Acquire)
+}
+
+pub(crate) fn drain_notified() -> tokio::sync::futures::Notified<'static> {
+    drain_notify().notified()
+}
+
 /// How an attempt ended, until the Group's maintenance tells the sender. It keeps
 /// IDs, not the message: a full queue must stay small.
 struct SenderNotice {
@@ -266,9 +290,13 @@ fn group_catchups() -> &'static Mutex<HashMap<String, (bool, u64)>> {
 
 pub(in crate::ops) fn set_group_paused(group_id: &str, paused: bool) {
     gaps::set_group_paused(group_id, paused);
+    let mut resumed_refill = false;
     if let Ok(mut pending) = refills().lock() {
         for ((group, _), flag) in pending.iter_mut() {
             if group == group_id {
+                if !paused && *flag {
+                    resumed_refill = true;
+                }
                 *flag = paused;
             }
         }
@@ -277,6 +305,9 @@ pub(in crate::ops) fn set_group_paused(group_id: &str, paused: bool) {
         && let Some((flag, _)) = pending.get_mut(group_id)
     {
         *flag = paused;
+    }
+    if resumed_refill {
+        notify_drain();
     }
 }
 
@@ -306,6 +337,7 @@ pub(in crate::ops) fn record_group_catchup(group_id: &str) {
             .map_or(0, |(_, rev)| rev.wrapping_add(1));
         pending.insert(group_id.to_owned(), (false, revision));
     }
+    notify_drain();
 }
 
 fn active_group_catchup_revision(group_id: &str) -> Option<u64> {
@@ -433,6 +465,7 @@ pub(super) fn record_completion(completion: DeliveryCompletion) {
         }
         queue.push_back(completion);
     }
+    notify_drain();
 }
 
 pub(super) fn complete_job(job: &DeliveryJob, evidence: Option<DeliveryEvidence>) {
@@ -712,6 +745,7 @@ pub(super) fn tell_sender(job: &DeliveryJob, uncertain: bool) {
         }
         queue.push_back(notice);
     }
+    notify_drain();
 }
 
 /// Tells the member who asked Chet in a Group, once, that the host never sent
@@ -1538,13 +1572,18 @@ fn report(targeted: usize, online: usize, queued: usize) -> DispatchReport {
 }
 
 fn set_refill(group_id: &str, actor_id: &str, needed: bool) {
+    let mut should_wake = false;
     if let Ok(mut pending) = refills().lock() {
         let key = (group_id.to_owned(), actor_id.to_owned());
         if needed {
-            pending.insert(key, false);
+            let previous = pending.insert(key, false);
+            should_wake = !matches!(previous, Some(false));
         } else {
             pending.remove(&key);
         }
+    }
+    if should_wake {
+        notify_drain();
     }
 }
 
