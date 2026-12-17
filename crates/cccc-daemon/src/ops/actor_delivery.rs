@@ -260,10 +260,14 @@ impl DeliverySlot {
 
 impl Drop for DeliverySlot {
     fn drop(&mut self) {
-        if let Some(key) = &self.0
-            && let Ok(mut pending) = in_flight().lock()
-        {
-            pending.remove(key);
+        if let Some(key) = self.0.take() {
+            let freed = in_flight()
+                .lock()
+                .map(|mut pending| pending.remove(&key))
+                .unwrap_or(false);
+            if freed {
+                note_slot_freed(&key.0, &key.1);
+            }
         }
     }
 }
@@ -604,12 +608,34 @@ fn clear_in_flight(mut remove: impl FnMut(&DeliveryKey) -> bool) {
 }
 
 pub(super) fn release_in_flight(job: &DeliveryJob) {
-    if let Ok(mut pending) = in_flight().lock() {
-        pending.remove(&(
-            job.group.group_id.clone(),
-            job.actor.id.clone(),
-            job.event.id.clone(),
-        ));
+    let key = (
+        job.group.group_id.clone(),
+        job.actor.id.clone(),
+        job.event.id.clone(),
+    );
+    let freed = in_flight()
+        .lock()
+        .map(|mut pending| pending.remove(&key))
+        .unwrap_or(false);
+    if freed {
+        note_slot_freed(&key.0, &key.1);
+    }
+}
+
+/// A freed in-flight slot can unblock a refill that was waiting for room.
+/// Wake the drain only when one is actually pending for this member, so a
+/// full table does not turn every completion into a maintenance pass.
+fn note_slot_freed(group_id: &str, actor_id: &str) {
+    let waiting = refills()
+        .lock()
+        .map(|pending| {
+            pending
+                .get(&(group_id.to_owned(), actor_id.to_owned()))
+                .is_some_and(|paused| !*paused)
+        })
+        .unwrap_or(false);
+    if waiting {
+        notify_drain();
     }
 }
 
