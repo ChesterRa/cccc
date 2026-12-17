@@ -1558,9 +1558,11 @@ mod tests {
 
     #[test]
     fn an_exited_spawn_clears_launch_debt_but_keeps_the_batch_spent() {
-        let mut wakes = WakeBudget::default();
-        wakes.spent = 3;
-        wakes.launch_failures = 2;
+        let mut wakes = WakeBudget {
+            spent: 3,
+            launch_failures: 2,
+            ..Default::default()
+        };
         // The PTY spawn succeeded and the child exited before the first status
         // sample: a deterministic already-exited status, not a missing command.
         let status = cccc_runtime::SessionStatus {
@@ -1594,7 +1596,10 @@ mod tests {
         );
 
         // A genuine no-spawn result still carries its failure toward the cap.
-        wakes.spent = 1;
+        let mut wakes = WakeBudget {
+            spent: 1,
+            ..Default::default()
+        };
         assert!(matches!(
             settle_launch_result(Ok(None), &mut wakes, "group", "peer1"),
             Ok(None)
