@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.77]
+
 ### Changed
 
 - With automatic resume enabled and a usable saved conversation, starting or restarting
