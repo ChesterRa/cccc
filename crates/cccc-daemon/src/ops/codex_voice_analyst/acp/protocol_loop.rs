@@ -1195,6 +1195,13 @@ fn rpc_error(
             ("droid", message) if message.starts_with("Authentication required:") => {
                 return AcpAuthenticationRequired::DroidSignIn.into_io();
             }
+            // Auggie 1.3.0 gives this specific refusal on session/new.
+            (
+                "auggie",
+                "Authentication required: Run `auggie auth login` in your terminal, then retry.",
+            ) if method == "session/new" => {
+                return AcpAuthenticationRequired::AuggieSignIn.into_io();
+            }
             // Grok Build answers a new session this way when signed out. A load is
             // left to its own resume handling.
             ("grok", "Authentication required") if method == "session/new" => {
@@ -1495,7 +1502,7 @@ mod tests {
                 let error = rpc_error(runtime, method, &other, &private);
                 assert!(Auth::from_io(&error).is_none(), "{runtime} {method}");
             }
-            // Runtimes that admit a session without a sign-in keep the provider's words.
+            // Other adapters must not accept these providers' sign-in messages.
             for other in ["devin", "auggie", "cursor", "hermes"] {
                 let error = rpc_error(other, "session/new", &refusal, &private);
                 assert!(
@@ -1511,6 +1518,36 @@ mod tests {
     use std::collections::HashMap;
     use std::io;
     use tokio::sync::{broadcast, oneshot};
+
+    #[test]
+    fn auggie_requires_its_own_sign_in_refusal_on_a_new_session() {
+        use crate::ops::codex_voice_analyst::AcpAuthenticationRequired as Auth;
+        let message =
+            "Authentication required: Run `auggie auth login` in your terminal, then retry.";
+        let private = PrivateValues::DiagnosticsOnly(Vec::new());
+        let reason = |runtime, method, code, message: &str| {
+            let error = json!({"code":code, "message":message});
+            Auth::from_io(&rpc_error(runtime, method, &error, &private))
+        };
+        assert_eq!(
+            reason("auggie", "session/new", -32000, message),
+            Some(Auth::AuggieSignIn)
+        );
+        for method in ["session/load", "session/prompt"] {
+            assert_eq!(reason("auggie", method, -32000, message), None);
+        }
+        assert_eq!(reason("auggie", "session/new", -32603, message), None);
+        assert_eq!(reason("devin", "session/new", -32000, message), None);
+        assert_eq!(
+            reason(
+                "auggie",
+                "session/new",
+                -32000,
+                "Authentication required: other"
+            ),
+            None
+        );
+    }
 
     #[test]
     fn provider_busy_before_admission_is_retryable() {

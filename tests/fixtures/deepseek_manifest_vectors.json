@@ -3,20 +3,20 @@
     "name": "cccc-deepseek-runtime",
     "private": true,
     "ccccManaged": true,
-    "dependencies": {"@deepseek-ai/dsh": "0.2.2-rc.5"}
+    "dependencies": {"@deepseek-ai/dsh": "0.3.0-rc.3"}
   },
   "empty_shell": {"ccccManaged": true, "dependencies": {}},
   "unmanaged": {
     "name": "cccc-deepseek-runtime", "private": true,
-    "dependencies": {"@deepseek-ai/dsh": "0.2.2-rc.5"}
+    "dependencies": {"@deepseek-ai/dsh": "0.3.0-rc.3"}
   },
   "extra_dependency": {
     "name": "cccc-deepseek-runtime", "private": true, "ccccManaged": true,
-    "dependencies": {"@deepseek-ai/dsh": "0.2.2-rc.5", "@deepseek-ai/dsh-headless": "0.2.2-rc.5"}
+    "dependencies": {"@deepseek-ai/dsh": "0.3.0-rc.3", "@deepseek-ai/dsh-headless": "0.3.0-rc.3"}
   },
   "wrong_version": {
     "name": "cccc-deepseek-runtime", "private": true, "ccccManaged": true,
-    "dependencies": {"@deepseek-ai/dsh": "0.2.2-rc.4"}
+    "dependencies": {"@deepseek-ai/dsh": "0.2.2-rc.5"}
   },
   "previous_release": {
     "name": "cccc-deepseek-runtime", "private": true, "ccccManaged": true,

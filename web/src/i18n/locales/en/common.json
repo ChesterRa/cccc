@@ -73,6 +73,7 @@
     "kiro_login_required": "Sign in to Kiro on the machine running CCCC with kiro-cli login (or set KIRO_API_KEY in Kiro’s environment), then try again.",
     "droid_login_required": "Set a valid FACTORY_API_KEY in Droid’s environment on the machine running CCCC, then try again.",
     "grok_login_required": "Sign in to Grok on the machine running CCCC with grok login, then try again.",
+    "auggie_login_required": "Sign in to Auggie on the machine running CCCC with auggie auth login, then try again.",
     "runtime_retired": "Cursor CLI has been retired: it merged into Grok Build, and CCCC no longer starts it. Choose another runtime, such as Grok Build, in Settings."
   }
 }

@@ -599,7 +599,7 @@ done
         let node = home.parent().expect("fixture directory").join("node");
         for (file, source) in [
             (&provider, ACP_PROVIDER),
-            (&node, "#!/bin/sh\nprintf 'v24.9.0\\n'\n"),
+            (&node, "#!/bin/sh\nprintf 'v24.22.3\\n'\n"),
         ] {
             fs::write(file, source).expect("fixture executable");
             fs::set_permissions(file, fs::Permissions::from_mode(0o700)).expect("executable mode");

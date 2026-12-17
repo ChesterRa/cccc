@@ -41,6 +41,7 @@ it.each([
   ["kiro", "kiro_login_required", "runtimeKiroLoginPaused"],
   ["droid", "droid_login_required", "runtimeDroidLoginPaused"],
   ["grok", "grok_login_required", "runtimeGrokLoginPaused"],
+  ["auggie", "auggie_login_required", "runtimeAuggieLoginPaused"],
 ])("names the %s sign-in pause by its code", (runtime, code, paused) => {
   const keys = runtimeConfirmationKeys(runtime, code);
   expect(keys).toMatchObject({ paused, pausedHint: `${paused}Hint` });

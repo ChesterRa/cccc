@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Fixed
+
+- When Auggie 1.3.0 refuses a new ACP session because it needs a sign-in, CCCC pauses
+  that member and continues starting the rest of the Group. Messages wait, and the
+  member's status shows `auggie auth login`. Chet and Voice Secretary give the same step.
+- Running `cccc setup --runtime deepseek` before CCCC has ever started no longer stops
+  CCCC from starting with "refusing non-empty directory that is not a CCCC home". Setup
+  now prepares the CCCC home before installing, as starting CCCC does. A directory that
+  such a setup left behind in an earlier version is still not taken over automatically.
+
+### Changed
+
+- DeepSeek members run on the official Harness developer preview `0.3.0-rc.3`. It needs
+  Node 24.22.3 or a later 24.x release, or Node 26.13.1 or later; Node 25 is not
+  supported. Run `cccc setup --runtime deepseek` again before starting or restarting a
+  DeepSeek member; the first installation downloads about 370 MB.
+- Default-mode Hermes members and Chet on Hermes are checked with Hermes Agent 1.0.6.
+- CI's live checks run against Codex 0.178.0, Claude Code 2.1.351 and
+  Kilo 7.9.0.
+
 ## [0.4.76]
 
 ### Fixed

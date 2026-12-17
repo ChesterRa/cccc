@@ -713,6 +713,7 @@
     "kiro_login_required": "Kiro へのサインインが必要です。CCCC を実行しているホストで kiro-cli login を実行するか、Kiro の環境に KIRO_API_KEY を設定してから、このメンバーの「起動」を選んでください。",
     "droid_login_required": "Droid の認証が必要です。CCCC を実行しているホストで Droid の環境に有効な FACTORY_API_KEY を設定してから、このメンバーの「起動」を選んでください。",
     "grok_login_required": "Grok へのサインインが必要です。CCCC を実行しているホストで grok login を実行してサインインし、このメンバーの「起動」を選んでください。",
+    "auggie_login_required": "Auggie へのサインインが必要です。CCCC を実行しているホストで auggie auth login を実行してサインインし、このメンバーの「起動」を選んでください。",
     "resume_paused": "このメンバーの自動再開は一時停止中です。「起動」「再起動」または「新しいセッション」を選んでください。",
     "credential_rejected": "プロバイダーがこのメンバーの API キーを拒否しました。キーを更新してから「起動」を選んでください。",
     "credential_unavailable": "このメンバーには使える API キーがありません。追加してから「起動」を選んでください。",

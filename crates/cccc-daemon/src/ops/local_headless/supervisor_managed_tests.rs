@@ -221,6 +221,7 @@ mod structured_admission {
                 ActorRuntime::Qoder => "qoder",
                 ActorRuntime::Vibe => "vibe-acp",
                 ActorRuntime::Copilot => "copilot",
+                ActorRuntime::Auggie => "auggie",
                 ActorRuntime::Droid => "droid",
                 _ => "kiro-cli",
             });
@@ -526,6 +527,15 @@ mod structured_admission {
             ActorRuntime::Vibe,
             "vibe_credentials_required",
             "vibe-acp --setup",
+        );
+    }
+
+    #[test]
+    fn auggie_login_refusal_pauses_delivery_until_the_user_retries() {
+        check_authentication_pause_and_retry(
+            ActorRuntime::Auggie,
+            "auggie_login_required",
+            "auggie auth login",
         );
     }
 

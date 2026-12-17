@@ -3110,6 +3110,21 @@ async fn droid_authentication_refusal_during_reset_keeps_the_receipt_and_reopens
         .await;
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn auggie_authentication_refusal_during_reset_keeps_the_receipt_and_reopens_admission() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::auggie_authentication_refusal_during_reset_keeps_the_receipt_and_reopens_admission",
+    ) {
+        return;
+    }
+    check_authentication_refusal_during_reset(
+        ActorRuntime::Auggie,
+        "auggie",
+        "auggie_login_required",
+    )
+    .await;
+}
+
 /// Makes the ACP fixture refuse session setup as its signed-out CLI does.
 const NEEDS_LOGIN: &str = "v3_needs_login";
 

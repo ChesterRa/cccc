@@ -5008,7 +5008,7 @@ Runtime.
 Actor rows may also include `runtime_confirmation_paused: boolean`. When true,
 automatic retries are paused after a managed Claude confirmation or Hermes first
 setup ended before connection, a managed member requires credentials (Antigravity, Copilot,
-Grok Build, Kimi Code, Kiro, Droid, Qoder or Vibe in ACP mode), or an ordinary primary
+Auggie, Grok Build, Kimi Code, Kiro, Droid, Qoder or Vibe in ACP mode), or an ordinary primary
 terminal exited before passing its startup input gate.
 Each credential pause follows one recognized refusal with code -32000 and has its own code.
 The message `Authentication required` to `session/new` or `session/load` comes from
@@ -5017,7 +5017,9 @@ The message `Authentication required` to `session/new` or `session/load` comes f
 (`kiro_login_required`) and Droid's `Authentication required:` (`droid_login_required`),
 for either request. Grok Build's `Authentication required` counts only for `session/new`
 (`grok_login_required`); a refused `session/load` of a matching saved member session
-follows Grok's resume-failure rule below.
+follows Grok's resume-failure rule below. Auggie's exact message
+``Authentication required: Run `auggie auth login` in your terminal, then retry.``
+counts only for `session/new` (`auggie_login_required`).
 The Qoder and Vibe refusals are described with those Runtimes below. Other session
 failures, such as a saved session that no longer exists, keep their own error.
 As with Qoder, Group start continues with the other members, a delivery that triggered the
@@ -5038,7 +5040,7 @@ restart and drops it when the member's session there is retired, for example by
 session was established. The daemon may publish `headless.session.exited`
 with the reason set to one of these codes (`antigravity_login_required`,
 `copilot_login_required`, `kimi_login_required`, `kiro_login_required`,
-`droid_login_required`, `grok_login_required`, `qoder_login_required` or
+`droid_login_required`, `grok_login_required`, `auggie_login_required`, `qoder_login_required` or
 `vibe_credentials_required`) so clients can refresh Actor status.
 `runtime_confirmation_pause_reason` is read-only. It contains
 the applicable credential error code, or `null` when there is no specific

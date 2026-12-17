@@ -66,6 +66,7 @@ it("names a session exit by its reason", () => {
     { id: "kiro", type: "headless.session.exited", data: { reason: "kiro_login_required" } },
     { id: "droid", type: "headless.session.exited", data: { reason: "droid_login_required" } },
     { id: "grok", type: "headless.session.exited", data: { reason: "grok_login_required" } },
+    { id: "auggie", type: "headless.session.exited", data: { reason: "auggie_login_required" } },
   ]);
   expect(entries.map((entry) => entry.kind === "event" && entry.titleKey)).toEqual([
     "runtimeQoderLoginPaused",
@@ -79,6 +80,7 @@ it("names a session exit by its reason", () => {
     "runtimeKiroLoginPaused",
     "runtimeDroidLoginPaused",
     "runtimeGrokLoginPaused",
+    "runtimeAuggieLoginPaused",
   ]);
   expect(entries.slice(6).map((entry) => entry.kind === "event" && entry.title)).toEqual([
     "Sign in to GitHub Copilot",
@@ -86,6 +88,7 @@ it("names a session exit by its reason", () => {
     "Sign in to Kiro",
     "Set up Droid authentication",
     "Sign in to Grok",
+    "Sign in to Auggie",
   ]);
   expect(entries[0]).toMatchObject({
     badge: "STATE",

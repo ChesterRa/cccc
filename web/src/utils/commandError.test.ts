@@ -24,6 +24,7 @@ describe("commandInError", () => {
     ["kimi_login_required", "Kimi Code", "kimi login"],
     ["kiro_login_required", "Kiro", "kiro-cli login"],
     ["grok_login_required", "Grok", "grok login"],
+    ["auggie_login_required", "Auggie", "auggie auth login"],
   ] as const)("gives the sign-in command for %s", (kind, runtime, command) => {
     expect(commandInError(`${kind}: Sign in first.`)).toEqual({ command, runtime, kind });
   });

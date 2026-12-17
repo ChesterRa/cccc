@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// The first install downloads about 300 MB and uses about 1.3 GB of disk
+/// The first install downloads about 370 MB and uses about 900 MB of disk
 /// (measured for this release on Linux x64), so a slow network needs room.
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(900);
 const NODE_USE_ENV_PROXY: &str = "NODE_USE_ENV_PROXY";
@@ -69,7 +69,7 @@ fn prepare_for_start_with(
     let dsh_home = prepare_environment(home, env, command, external_preflight)?;
     installation_ready(&dsh_home).map_err(|reason| {
         format!(
-            "DeepSeek Harness {DEEPSEEK_RELEASE_VERSION} is not ready: {reason}. Run `cccc setup --runtime deepseek` (the first install downloads about 300 MB), then start the agent again."
+            "DeepSeek Harness {DEEPSEEK_RELEASE_VERSION} is not ready: {reason}. Run `cccc setup --runtime deepseek` (the first install downloads about 370 MB), then start the agent again."
         )
     })?;
     Ok(outcome(&dsh_home, false))
@@ -122,6 +122,10 @@ fn ensure_with(
         &cccc_runtime::default_command(ActorRuntime::Deepseek),
         external_preflight,
     )?;
+    // Setup can run before CCCC has ever started. Mark the home before writing into it
+    // so the daemon accepts it later; an unmarked directory holding other files is
+    // refused, and a failed preflight above has written nothing.
+    home.initialize().map_err(|error| error.to_string())?;
     if installation_ready(&dsh_home).is_ok() {
         return Ok(outcome(&dsh_home, false));
     }

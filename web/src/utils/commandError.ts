@@ -14,6 +14,7 @@ const LOGIN_COMMANDS = {
   kimi_login_required: { runtime: "Kimi Code", command: "kimi login" },
   kiro_login_required: { runtime: "Kiro", command: "kiro-cli login" },
   grok_login_required: { runtime: "Grok", command: "grok login" },
+  auggie_login_required: { runtime: "Auggie", command: "auggie auth login" },
 } as const;
 
 export type LoginCommandCode = keyof typeof LOGIN_COMMANDS;

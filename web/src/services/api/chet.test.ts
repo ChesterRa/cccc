@@ -195,6 +195,7 @@ it("rejects a malformed status rather than guessing live work", async () => {
     "kiro_login_required",
     "droid_login_required",
     "grok_login_required",
+    "auggie_login_required",
     "start_timeout",
     "runtime_retired",
     "start_failed",

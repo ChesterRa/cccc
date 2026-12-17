@@ -81,6 +81,8 @@
   "runtimeDroidLoginPausedHint": "このエージェントへのメッセージは待機中です。CCCC を実行しているホストで Droid の環境に有効な FACTORY_API_KEY を設定し、「起動」を選んでください。",
   "runtimeGrokLoginPaused": "Grok へのサインインが必要です",
   "runtimeGrokLoginPausedHint": "このエージェントへのメッセージは待機中です。CCCC を実行しているホストで grok login を実行してサインインし、「起動」を選んでください。",
+  "runtimeAuggieLoginPaused": "Auggie へのサインインが必要です",
+  "runtimeAuggieLoginPausedHint": "このエージェントへのメッセージは待機中です。CCCC を実行しているホストで auggie auth login を実行してサインインし、「起動」を選んでください。",
   "runtimeStartupInputPausedHint": "CCCC が配信できることを確認する前にターミナルが閉じました（起動時の確認を拒否した、または閉じた場合など）。今回の CCCC の実行中は自動で再試行せず、このエージェントへのメッセージは待機します。「起動」で再試行してください。",
   "runtimeResumeFailedDescription": "自動再開を停止しています。保存済みの会話と未配信メッセージは保持されます。原因を修正して起動または再起動で再試行するか、新しいセッションを選んで開始してください。",
   "lastTerminalOutput": "最後のターミナル出力",

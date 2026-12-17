@@ -71,6 +71,7 @@ describe("formatDaemonError", () => {
     ["kimi_login_required", "kimi login"],
     ["kiro_login_required", "kiro-cli login"],
     ["grok_login_required", "grok login"],
+    ["auggie_login_required", "auggie auth login"],
     ["droid_login_required", null],
     ["qoder_login_required", null],
     ["vibe_credentials_required", null],

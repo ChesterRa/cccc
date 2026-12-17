@@ -91,6 +91,7 @@ fn remove_launcher(dsh_home: &Path) {
 fn first_use_installs_once_and_leaves_the_agent_environment_to_the_launch() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = test_home(temp.path());
+    home.initialize().expect("an existing CCCC home");
     let previous = home.root().join("runtimes/deepseek/0.1.0-rc.6");
     fs::create_dir_all(&previous).expect("previous installation");
     fs::write(previous.join("package.json"), "{}").expect("previous manifest");
@@ -152,18 +153,21 @@ fn an_unsupported_node_stops_setup_before_any_download() {
         &home,
         &mut env,
         |_home, _env| Err("installer must not run".into()),
-        |_command, _env| Err("DeepSeek Harness requires Node >=24.9.0 (found v22.19.0)".into()),
+        |_command, _env| {
+            Err("DeepSeek Harness requires Node ^24.22.3 || >=26.13.1 (found v24.19.0)".into())
+        },
         cccc_runtime::deepseek_installation_ready,
     )
     .expect_err("old node");
-    assert!(error.contains(">=24.9.0"), "{error}");
-    assert!(!home.root().join("runtimes/deepseek").exists());
+    assert!(error.contains("^24.22.3 || >=26.13.1"), "{error}");
+    assert!(!home.root().exists(), "a failed preflight writes nothing");
 }
 
 #[test]
 fn a_missing_launcher_is_repaired_by_installing_again() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = test_home(temp.path());
+    home.initialize().expect("an existing CCCC home");
     let dsh_home = home
         .root()
         .join("runtimes/deepseek")
@@ -208,6 +212,7 @@ fn a_missing_launcher_is_repaired_by_installing_again() {
 fn a_profile_bundle_without_its_patch_is_unpacked_again_alone() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = test_home(temp.path());
+    home.initialize().expect("an existing CCCC home");
     let dsh_home = home
         .root()
         .join("runtimes/deepseek")
@@ -246,6 +251,7 @@ fn a_profile_bundle_without_its_patch_is_unpacked_again_alone() {
 fn a_changed_runtime_manifest_is_installed_again() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = test_home(temp.path());
+    home.initialize().expect("an existing CCCC home");
     let dsh_home = home
         .root()
         .join("runtimes/deepseek")
@@ -293,6 +299,11 @@ fn a_failed_install_can_be_retried() {
     )
     .expect_err("install failure");
     assert!(error.contains("offline"), "{error}");
+    // The daemon can still open the home that the failed setup wrote into.
+    HomeLayout::from_path(home.root())
+        .expect("layout")
+        .initialize()
+        .expect("daemon opens the home");
     ensure_with(
         &home,
         &mut env,
@@ -301,6 +312,52 @@ fn a_failed_install_can_be_retried() {
         cccc_runtime::deepseek_installation_ready,
     )
     .expect("retry setup");
+}
+
+#[test]
+fn setup_on_a_new_home_marks_it_before_installing() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = test_home(temp.path());
+    let marker = home.marker();
+    let mut env = test_env(temp.path());
+    ensure_with(
+        &home,
+        &mut env,
+        |dsh_home, env| {
+            assert!(marker.is_file(), "the home is marked before the download");
+            install_fixture(dsh_home, env)
+        },
+        node_supported,
+        cccc_runtime::deepseek_installation_ready,
+    )
+    .expect("setup on a new home");
+    HomeLayout::from_path(home.root())
+        .expect("layout")
+        .initialize()
+        .expect("daemon opens the home");
+}
+
+#[test]
+fn setup_refuses_an_unmarked_directory_with_other_files() {
+    // The second case is what earlier setups left behind; it is not adopted either.
+    for leftover in ["notes.txt", "runtimes/deepseek/0.2.2-rc.5/package.json"] {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = test_home(temp.path());
+        let path = home.root().join(leftover);
+        fs::create_dir_all(path.parent().expect("parent")).expect("leftover directory");
+        fs::write(&path, "{}").expect("leftover");
+        let mut env = test_env(temp.path());
+        let error = ensure_with(
+            &home,
+            &mut env,
+            |_home, _env| Err("installer must not run".into()),
+            node_supported,
+            |_dsh_home| panic!("an unmarked directory is refused before any installation check"),
+        )
+        .expect_err("unmarked directory");
+        assert!(error.contains("not a CCCC home"), "{error}");
+        assert!(!home.marker().exists(), "{leftover}");
+    }
 }
 
 #[test]
@@ -316,6 +373,7 @@ fn a_start_never_installs_and_names_the_setup_command() {
         cccc_runtime::deepseek_installation_ready,
     )
     .expect_err("not installed");
+    assert!(!home.root().exists(), "a start check writes nothing");
     assert!(
         error.contains("cccc setup --runtime deepseek")
             && error.contains(&format!("{DEEPSEEK_PACKAGE}@{DEEPSEEK_RELEASE_VERSION}")),
@@ -348,6 +406,7 @@ fn a_start_never_installs_and_names_the_setup_command() {
 fn a_start_over_a_complete_installation_prepares_the_same_environment_as_setup() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = test_home(temp.path());
+    home.initialize().expect("an existing CCCC home");
     let dsh_home = home
         .root()
         .join("runtimes/deepseek")
@@ -399,7 +458,9 @@ fn a_start_over_a_complete_installation_prepares_the_same_environment_as_setup()
         &home,
         &mut env,
         &default_command(),
-        |_command, _env| Err("DeepSeek Harness requires Node >=24.9.0 (found v22.19.0)".into()),
+        |_command, _env| {
+            Err("DeepSeek Harness requires Node ^24.22.3 || >=26.13.1 (found v24.19.0)".into())
+        },
         cccc_runtime::deepseek_installation_ready,
     )
     .expect_err("old node");

@@ -96,7 +96,10 @@ def finish(reason="end_turn"):
 
 
 def session_result(new=False):
-    model = "model-" + {"kiro-cli": "kiro", "hermes": "hermes", "droid": "droid", "kimi": "kimi", "qoder": "qoder", "vibe-acp": "vibe", "copilot": "copilot"}[vendor]
+    model = "model-" + {
+        "kiro-cli": "kiro", "hermes": "hermes", "droid": "droid", "kimi": "kimi",
+        "qoder": "qoder", "vibe-acp": "vibe", "copilot": "copilot", "auggie": "auggie",
+    }[vendor]
     mode_ids = ["fixture-agent", "default", "auto-high"]
     if vendor == "kimi":
         mode_ids = ["yolo", "auto", "plan"]
@@ -165,6 +168,9 @@ for line in sys.stdin:
         else:
             result = {"sessions": [{"sessionId": key, "cwd": str(root / "wrong") if (root / "v3_list_wrong_cwd").exists() else cwd}
                                    for key, cwd in sessions.items()]}
+    elif method == "session/new" and vendor == "auggie" and (root / "v3_needs_login").exists():
+        emit(id=request["id"], error={"code": -32000, "message": "Authentication required: Run `auggie auth login` in your terminal, then retry."})
+        continue
     elif (method in ("session/new", "session/load")
           and vendor in NEEDS_LOGIN and (root / "v3_needs_login").exists()):
         emit(id=request["id"], error={"code": -32000, "message": NEEDS_LOGIN[vendor]})

@@ -299,7 +299,15 @@ fn node_supported(raw: &str) -> bool {
         .take(3)
         .filter_map(|part| part.parse().ok())
         .collect();
-    numbers.len() >= 2 && (numbers[0] > 24 || (numbers[0] == 24 && numbers[1] >= 9))
+    let [major, minor, patch] = match numbers[..] {
+        [major, minor, patch] => [major, minor, patch],
+        _ => return false,
+    };
+    match major {
+        24 => (minor, patch) >= (22, 3),
+        26 => (minor, patch) >= (13, 1),
+        major => major > 26,
+    }
 }
 
 #[must_use]
@@ -547,7 +555,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let path = temp.path().join("node");
         // A supported version, so only the bounded wait can make this fail.
-        std::fs::write(&path, "#!/bin/sh\n/bin/sleep 6\nprintf 'v24.9.0\\n'\n").expect("fixture");
+        std::fs::write(&path, "#!/bin/sh\n/bin/sleep 6\nprintf 'v24.22.3\\n'\n").expect("fixture");
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
             .expect("permissions");
         let env = BTreeMap::from([("PATH".into(), temp.path().display().to_string())]);
@@ -592,13 +600,19 @@ mod tests {
     }
 
     #[test]
-    fn deepseek_node_range_starts_at_24_9() {
+    fn deepseek_node_range_is_24_22_3_in_24_or_26_13_1_and_later() {
         for (version, supported) in [
             ("v22.19.0", false),
-            ("v24.8.9", false),
-            ("v24.9.0", true),
-            ("v24.19.0", true),
-            ("v25.0.0", true),
+            ("v24.19.0", false),
+            ("v24.22.2", false),
+            ("v24.22.3", true),
+            ("v24.24.0", true),
+            ("v25.9.0", false),
+            ("v26.13.0", false),
+            ("v26.13.1", true),
+            ("v26.15.0", true),
+            ("v27.0.0", true),
+            ("v24.22", false),
             ("", false),
         ] {
             assert_eq!(super::node_supported(version), supported, "{version}");
@@ -670,7 +684,7 @@ mod tests {
 
         let temp = tempfile::tempdir().expect("tempdir");
         for (name, body) in [
-            ("node", "#!/bin/sh\nprintf 'v24.9.0\\n'\n"),
+            ("node", "#!/bin/sh\nprintf 'v24.22.3\\n'\n"),
             ("npm", "#!/bin/sh\nexit 0\n"),
         ] {
             let path = temp.path().join(name);
@@ -700,7 +714,7 @@ mod tests {
 
         let temp = tempfile::tempdir().expect("tempdir");
         for (name, body) in [
-            ("node", "#!/bin/sh\nprintf 'v24.9.0\\n'\n"),
+            ("node", "#!/bin/sh\nprintf 'v24.22.3\\n'\n"),
             ("dsh", "#!/bin/sh\nexit 0\n"),
             ("dsh-acp-demo", "#!/bin/sh\nexit 0\n"),
         ] {
@@ -832,7 +846,7 @@ mod tests {
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).expect("bin");
         let node = bin.join("node");
-        std::fs::write(&node, "#!/bin/sh\nprintf 'v24.9.0\\n'\n").expect("node");
+        std::fs::write(&node, "#!/bin/sh\nprintf 'v24.22.3\\n'\n").expect("node");
         std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).expect("node mode");
         let env = BTreeMap::from([
             ("PATH".into(), bin.display().to_string()),
@@ -962,12 +976,12 @@ mod tests {
         let command = default_command(ActorRuntime::Deepseek);
         let error = deepseek_preflight(&command, &env).expect_err("old node");
         assert!(
-            error.contains(">=24.9.0") && error.contains("v22.19.0"),
+            error.contains("^24.22.3 || >=26.13.1") && error.contains("v22.19.0"),
             "{error}"
         );
         std::fs::remove_dir_all(deepseek_home(&env).expect("installation root"))
             .expect("uninstall");
         let error = super::deepseek_external_preflight(&command, &env).expect_err("old node");
-        assert!(error.contains(">=24.9.0"), "{error}");
+        assert!(error.contains("^24.22.3 || >=26.13.1"), "{error}");
     }
 }

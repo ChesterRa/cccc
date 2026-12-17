@@ -93,10 +93,11 @@ pub enum AcpAuthenticationRequired {
     KiroSignIn,
     DroidSignIn,
     GrokSignIn,
+    AuggieSignIn,
 }
 
 impl AcpAuthenticationRequired {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::AntigravitySignIn,
         Self::QoderSignIn,
         Self::VibeCredentials,
@@ -105,6 +106,7 @@ impl AcpAuthenticationRequired {
         Self::KiroSignIn,
         Self::DroidSignIn,
         Self::GrokSignIn,
+        Self::AuggieSignIn,
     ];
 
     pub const fn runtime(self) -> ActorRuntime {
@@ -117,6 +119,7 @@ impl AcpAuthenticationRequired {
             Self::KiroSignIn => ActorRuntime::Kiro,
             Self::DroidSignIn => ActorRuntime::Droid,
             Self::GrokSignIn => ActorRuntime::Grok,
+            Self::AuggieSignIn => ActorRuntime::Auggie,
         }
     }
 
@@ -130,13 +133,13 @@ impl AcpAuthenticationRequired {
             Self::KiroSignIn => "kiro_login_required",
             Self::DroidSignIn => "droid_login_required",
             Self::GrokSignIn => "grok_login_required",
+            Self::AuggieSignIn => "auggie_login_required",
         }
     }
 
     pub const fn guidance(self) -> &'static str {
         match self {
-            // For the Antigravity, Copilot, Kimi, Kiro and Grok codes the Web shows the
-            // login command with a copy key (web/src/utils/commandError.ts).
+            // Single-command sign-ins also have a copy button in web/src/utils/commandError.ts.
             Self::AntigravitySignIn => {
                 "Sign in to Antigravity on the CCCC host with `cccc setup --runtime antigravity --runtime-mode acp --login`, then start it again."
             }
@@ -160,6 +163,9 @@ impl AcpAuthenticationRequired {
             }
             Self::GrokSignIn => {
                 "Sign in to Grok on the CCCC host with `grok login`, then start it again."
+            }
+            Self::AuggieSignIn => {
+                "Sign in to Auggie on the CCCC host with `auggie auth login`, then start it again."
             }
         }
     }

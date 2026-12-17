@@ -20,6 +20,7 @@ describe("deliveryReasonText", () => {
       "kiro_login_required",
       "droid_login_required",
       "grok_login_required",
+      "auggie_login_required",
       "resume_paused",
       "credential_rejected",
       "credential_unavailable",

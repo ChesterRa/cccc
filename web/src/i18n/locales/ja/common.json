@@ -73,6 +73,7 @@
     "kiro_login_required": "Kiro へのサインインが必要です。CCCC を実行しているホストで kiro-cli login を実行するか、Kiro の環境に KIRO_API_KEY を設定してから、もう一度お試しください。",
     "droid_login_required": "Droid の認証が必要です。CCCC を実行しているホストで Droid の環境に有効な FACTORY_API_KEY を設定してから、もう一度お試しください。",
     "grok_login_required": "Grok へのサインインが必要です。CCCC を実行しているホストで grok login を実行してサインインしてから、もう一度お試しください。",
+    "auggie_login_required": "Auggie へのサインインが必要です。CCCC を実行しているホストで auggie auth login を実行してサインインしてから、もう一度お試しください。",
     "runtime_retired": "Cursor CLI は廃止されました。Grok Build に統合されたため、CCCC は起動しません。設定で Grok Build などの別のランタイムを選んでください。"
   }
 }

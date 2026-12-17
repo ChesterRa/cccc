@@ -21,6 +21,7 @@ const LOGIN_PAUSES = {
   kiro_login_required: { key: "runtimeKiroLoginPaused", english: "Sign in to Kiro" },
   droid_login_required: { key: "runtimeDroidLoginPaused", english: "Set up Droid authentication" },
   grok_login_required: { key: "runtimeGrokLoginPaused", english: "Sign in to Grok" },
+  auggie_login_required: { key: "runtimeAuggieLoginPaused", english: "Sign in to Auggie" },
 } as const;
 
 export type AcpAuthenticationCode = keyof typeof LOGIN_PAUSES;

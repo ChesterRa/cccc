@@ -80,13 +80,21 @@ impl HomeLayout {
                 return Err(HomeError::UnmarkedDirectory(self.root.clone()));
             }
         }
-        for path in [self.root.clone(), self.daemon_dir(), self.groups_dir()] {
+        for path in self.layout_dirs() {
             fs::create_dir_all(&path).map_err(|source| self.io(source))?;
         }
         if !self.marker().exists() {
             fs::write(self.marker(), b"CCCC Rust home v1\n").map_err(|source| self.io(source))?;
         }
         Ok(())
+    }
+
+    /// The directories a first initialization creates, in order. groups/ comes before
+    /// daemon/: `is_existing_home` recognizes a root holding groups/, so a concurrent
+    /// first initialization (two setups, or setup and the daemon) only ever finds an
+    /// empty root or a recognized one.
+    fn layout_dirs(&self) -> [PathBuf; 3] {
+        [self.root.clone(), self.groups_dir(), self.daemon_dir()]
     }
 
     #[must_use]
@@ -165,6 +173,21 @@ mod tests {
             "keep me\n"
         );
         assert!(root.join(MARKER).is_file());
+    }
+
+    #[test]
+    fn every_step_of_a_first_initialization_is_accepted_by_a_concurrent_one() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        for steps in 1..=3 {
+            let root = temp.path().join(format!("rust-home-{steps}"));
+            let home = HomeLayout::from_path(&root).expect("layout");
+            for path in &home.layout_dirs()[..steps] {
+                fs::create_dir_all(path).expect("partial layout");
+            }
+            home.initialize()
+                .unwrap_or_else(|error| panic!("after {steps} of the steps: {error}"));
+            assert!(root.join(MARKER).is_file());
+        }
     }
 
     #[test]

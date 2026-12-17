@@ -113,6 +113,7 @@ it.each([
   { runtime: "kimi", runner: "headless", reason: "kimi_login_required" },
   { runtime: "kiro", runner: "headless", reason: "kiro_login_required" },
   { runtime: "droid", runner: "headless", reason: "droid_login_required" },
+  { runtime: "auggie", runner: "headless", reason: "auggie_login_required" },
   // Grok Build members keep their terminal; the pause comes from the managed session.
   { runtime: "grok", runner: "pty", reason: "grok_login_required" },
 ] as const)(

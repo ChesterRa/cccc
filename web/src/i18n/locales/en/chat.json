@@ -713,6 +713,7 @@
     "kiro_login_required": "Sign in to Kiro on the machine running CCCC with kiro-cli login (or set KIRO_API_KEY in Kiro’s environment), then choose Launch for this member.",
     "droid_login_required": "Set a valid FACTORY_API_KEY in Droid’s environment on the machine running CCCC, then choose Launch for this member.",
     "grok_login_required": "Sign in to Grok on the machine running CCCC with grok login, then choose Launch for this member.",
+    "auggie_login_required": "Sign in to Auggie on the machine running CCCC with auggie auth login, then choose Launch for this member.",
     "resume_paused": "Automatic resume is paused for this member. Choose Launch, Relaunch or New session.",
     "credential_rejected": "The provider rejected this member's API key. Update the key, then choose Launch.",
     "credential_unavailable": "This member has no API key it can use. Add one, then choose Launch.",

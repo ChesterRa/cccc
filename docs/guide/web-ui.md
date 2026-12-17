@@ -1326,7 +1326,7 @@ app-server and remote TUI receive the same executable, model, Profile, supported
 policy, and private environment. Claude's Agent View controller, transcript follower, and native TUI
 share one background session and one effective launch identity. OpenCode V2 uses its HTTP/SSE
 controller; Kilo uses ACP. Both attach a native TUI to
-one authenticated provider backend and exact session. Hermes Agent 1.0.2 controls Chet's session
+one authenticated provider backend and exact session. Hermes Agent 1.0.6 controls Chet's session
 through the Hermes Gateway and opens Hermes's TUI on that same session. CCCC injects the scoped MCP binding when it creates the
 managed session,
 so the model reached from either client has the same CCCC tools. Opening the embedded terminal
