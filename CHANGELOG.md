@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.76]
+
+### Fixed
+
+- A plain click in the message list before CCCC first scrolls to a
+  notification's target no longer cancels the jump.
+- The Web app avoids a full style recalculation when temporary elements
+  change which element comes last on the page.
+- Settings reopens at the scope and tab last used in this browser. A
+  selected group no longer forces its own settings, and global settings no
+  longer show the locked notice before access is known.
+- Antigravity terminal members hold the first automatic message through a
+  folder trust prompt on every start, not only before initial setup (#258).
+- Terminal output that arrives in many tiny pieces is stored in chunks of
+  up to 4 KiB instead of one allocation per piece (#275).
+- Before submitting a delivery to a terminal member, CCCC checks that the
+  member's session is still the one the delivery was prepared for (#273).
+
+### Changed
+
+- Member guidance states how to send a reviewed draft file, names the
+  group in a local native session's unread Mail hint and says what a
+  `cccc_capability_import` dry run can still do.
+- CI's live checks run against Codex 0.178.0, Claude Code 2.1.348 and
+  Kilo 7.9.0.
+- The daemon diagnostics log records requests and maintenance tasks that
+  take 1 second or more, with the time spent waiting for the dispatch
+  permit, waiting for a worker thread and handling (#274).
+
 ## [0.4.75]
 
 ### Fixed
