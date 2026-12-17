@@ -1253,14 +1253,37 @@ fn ensure_running(
     if !wakes.spend(&group.group_id, &actor.id)? {
         return Ok(None);
     }
-    let status = match actor_runtime::apply(home, group, &actor.id, "actor.start") {
+    settle_launch_result(
+        actor_runtime::apply(home, group, &actor.id, "actor.start"),
+        wakes,
+        &group.group_id,
+        &actor.id,
+    )
+}
+
+/// Settle one automatic `actor.start`. `Ok(Some(status))` means the PTY spawn
+/// succeeded; the child may already have exited before the first status
+/// sample, which is a restart that came up rather than a launch that never
+/// produced a session. Only `Ok(None)` and genuine spawn errors carry
+/// failed-launch debt into the next batch.
+fn settle_launch_result(
+    result: Result<Option<cccc_runtime::SessionStatus>, crate::dispatch::OpError>,
+    wakes: &mut WakeBudget,
+    group_id: &str,
+    actor_id: &str,
+) -> Result<Option<cccc_runtime::SessionStatus>, DeliveryReason> {
+    let status = match result {
         Ok(Some(status)) if status.running => status,
-        Ok(_) => {
+        Ok(Some(_)) => {
+            wakes.record_session_up();
+            return Ok(None);
+        }
+        Ok(None) => {
             wakes.record_launch_failure();
             return Ok(None);
         }
         Err(error) => {
-            if let Ok(status) = cccc_runtime::status(&group.group_id, &actor.id)
+            if let Ok(status) = cccc_runtime::status(group_id, actor_id)
                 && status.running
             {
                 status
@@ -1270,8 +1293,8 @@ fn ensure_running(
             } else {
                 wakes.record_launch_failure();
                 tracing::warn!(
-                    group_id = %group.group_id,
-                    actor_id = %actor.id,
+                    group_id,
+                    actor_id,
                     message = %error.message,
                     "failed to auto-wake actor for message delivery"
                 );
@@ -1531,6 +1554,54 @@ mod tests {
             other => panic!("expected Terminal on subsequent batch, got {other:?}"),
         }
         assert_eq!(wakes.spent, WAKES_PER_BATCH);
+    }
+
+    #[test]
+    fn an_exited_spawn_clears_launch_debt_but_keeps_the_batch_spent() {
+        let mut wakes = WakeBudget::default();
+        wakes.spent = 3;
+        wakes.launch_failures = 2;
+        // The PTY spawn succeeded and the child exited before the first status
+        // sample: a deterministic already-exited status, not a missing command.
+        let status = cccc_runtime::SessionStatus {
+            group_id: "group".into(),
+            actor_id: "peer1".into(),
+            runner: cccc_contracts::RunnerKind::Pty,
+            running: false,
+            pid: None,
+            cwd: std::path::PathBuf::from("/tmp"),
+            scope_key: String::new(),
+            actor_generation: String::new(),
+            started_at: "started".into(),
+            exit_code: Some(7),
+            exit_detail: Some("Exited with code 7".into()),
+            launch: None,
+            startup_input_pending: false,
+        };
+        assert!(matches!(
+            settle_launch_result(Ok(Some(status)), &mut wakes, "group", "peer1"),
+            Ok(None)
+        ));
+        assert_eq!(wakes.launch_failures, 0);
+        assert_eq!(
+            wakes.spent, 3,
+            "the batch keeps the starts it already spent"
+        );
+        wakes.finish_batch();
+        assert_eq!(
+            wakes.spent, 0,
+            "an exited spawn carries no failed-launch debt into the next batch"
+        );
+
+        // A genuine no-spawn result still carries its failure toward the cap.
+        wakes.spent = 1;
+        assert!(matches!(
+            settle_launch_result(Ok(None), &mut wakes, "group", "peer1"),
+            Ok(None)
+        ));
+        assert_eq!(wakes.launch_failures, 1);
+        wakes.finish_batch();
+        assert_eq!(wakes.spent, 1);
     }
 
     #[test]
