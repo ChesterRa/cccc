@@ -359,7 +359,8 @@ mod tests {
         let locks = DispatchLocks::default();
         let mut scheduler = AutomationScheduler::new();
 
-        actor_delivery::record_member_catchup(&group, &actor);
+        actor_delivery::dispatch_unread(&home, &group, &actor.id);
+        assert!(actor_delivery::has_drain_pending());
         scheduler.trigger(home.clone(), locks.clone());
 
         let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
