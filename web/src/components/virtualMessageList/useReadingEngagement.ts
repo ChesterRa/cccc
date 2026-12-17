@@ -8,6 +8,7 @@ const TAB_FOCUS_WINDOW_MS = 500;
 const SCROLL_INTENT_WINDOW_MS = 300;
 // Keys that scroll the log unless an editable field takes them.
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock"]);
 
 function isEditable(target: EventTarget | null): boolean {
   return (
@@ -90,6 +91,11 @@ export function useReadingEngagement(
     // A key on a message touches it; a scroll key that the browser hands on to the log, as
     // from a focused button, then scrolls it and clears that touch like any other scroll.
     const onKeyDown = (event: KeyboardEvent) => {
+      // A wake-up press can focus the log. A modifier alone leaves the requested
+      // position intact. The next key in a shortcut still counts on its own.
+      if (targetFrame?.current != null && event.target === el && MODIFIER_KEYS.has(event.key)) {
+        return;
+      }
       touch(event);
       if (SCROLL_KEYS.has(event.key) && !isEditable(event.target)) intendScroll();
     };

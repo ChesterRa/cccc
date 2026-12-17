@@ -184,6 +184,16 @@ it("leaves the place to a reader who acts before that frame", async () => {
   expect(anchorMarked()).toBe(false);
 });
 
+it("still yields to Shift when restoring a live anchor without an explicit target", async () => {
+  await act(async () => root.render(<VirtualMessageList {...props()} />));
+  const log = host.querySelector<HTMLElement>('[role="log"]')!;
+  await act(async () => {
+    log.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    flushFrames();
+  });
+  expect(anchorMarked()).toBe(false);
+});
+
 async function openingMessage() {
   await act(async () =>
     root.render(
@@ -224,6 +234,55 @@ it.each([
     expect(log.scrollTop).toBe(500);
   },
 );
+
+it.each(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock"])(
+  "still lands when the reader presses only %s on the opening list",
+  async (key) => {
+    const { log, row } = await openingMessage();
+    await act(async () => {
+      row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      log.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      flushFrames();
+    });
+    expect(log.scrollTop).toBe(500);
+  },
+);
+
+it.each([" ", "ArrowUp", "PageUp", "End"])(
+  "leaves the opening position to the reader for Shift followed by %s",
+  async (key) => {
+    const { log } = await openingMessage();
+    await act(async () => {
+      for (const pressed of ["Shift", key]) {
+        log.dispatchEvent(
+          new KeyboardEvent("keydown", { key: pressed, shiftKey: true, bubbles: true }),
+        );
+      }
+      flushFrames();
+    });
+    expect(log.scrollTop).toBe(0);
+  },
+);
+
+it("keeps an earlier scroll intent when a modifier follows it", async () => {
+  const { log } = await openingMessage();
+  await act(async () => {
+    log.dispatchEvent(new Event("wheel"));
+    log.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    flushFrames();
+  });
+  expect(log.scrollTop).toBe(0);
+});
+
+it("leaves the view alone when a modifier is pressed in a reply field", async () => {
+  const { log, row } = await openingMessage();
+  const field = row.appendChild(document.createElement("textarea"));
+  await act(async () => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    flushFrames();
+  });
+  expect(log.scrollTop).toBe(0);
+});
 
 it.each(["wheel", "touchmove", "key", "drag", "selection", "button", "link"])(
   "leaves the opening message alone after a deliberate %s",
