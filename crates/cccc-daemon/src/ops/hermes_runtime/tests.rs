@@ -565,9 +565,8 @@ fn default_mode_fails_preflight_when_gateway_attach_is_unsupported() {
                 "expected minimum Hermes version in message, got: {}",
                 error.message
             );
-            let check = check_hermes_profile(&member(&["hermes"]), root, &BTreeMap::new())
-                .expect_err("profile check should reject unsupported gateway CLI");
-            assert_eq!(check, HermesLaunchFailure::Gateway);
+            check_hermes_profile(&member(&["hermes"]), root, &BTreeMap::new())
+                .expect("Chet resolves Hermes to ACP and does not require gateway attach");
         },
     );
 }

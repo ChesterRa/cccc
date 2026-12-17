@@ -109,7 +109,7 @@ pub fn check_hermes_profile(
     cwd: &Path,
     env: &BTreeMap<String, String>,
 ) -> Result<(), HermesLaunchFailure> {
-    session_command(None, command, cwd, env, true)
+    session_command(None, command, cwd, env, false)
         .map(|_| ())
         .map_err(HermesLaunchFailure::from_profile)
 }
