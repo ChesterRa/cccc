@@ -464,8 +464,8 @@ fn process_owned_pty_batch(
         payload.push_str(&format!("\n\n{}", notice.delivery_line()));
     }
     let started = AtomicBool::new(false);
-    let result = crate::session_owner::submit(
-        home, group, actor, &events, &payload, cancelled, &started, target,
+    let result = crate::session_owner::submit_pty(
+        home, group, actor, &events, &payload, cancelled, &started, target, status,
     );
     if started.load(Ordering::Acquire) {
         attempted.extend(events.iter().map(|event| event.id.clone()));
@@ -2129,5 +2129,306 @@ mod tests {
             std::fs::read(&received).unwrap_or_default().is_empty(),
             "withheld early notice must not write anything to the PTY"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn owned_pty_batch_refuses_to_write_into_a_replaced_session_generation() {
+        if !crate::session_owner::platform_supported() {
+            return;
+        }
+        use ::cccc_runtime::{ActorLaunch, HistoryConfig, LaunchSpec};
+        use cccc_contracts::RunnerKind;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("init home");
+        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+            .expect("home lock")
+            .expect("isolated home lock");
+        crate::session_owner::initialize(&home).expect("init session owner");
+        struct OwnerCleanup(cccc_core::HomeLayout);
+        impl Drop for OwnerCleanup {
+            fn drop(&mut self) {
+                let _ = crate::session_owner::finish(
+                    &self.0,
+                    crate::session_owner::ShutdownMode::Stop,
+                    "stale-pty-test-cleanup".into(),
+                );
+            }
+        }
+        let _owner_cleanup = OwnerCleanup(home.clone());
+
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("stale pty delivery", "").expect("group");
+        let mut actor = Actor::new("peer1");
+        actor.runtime = ActorRuntime::Custom;
+        actor.runner = RunnerKind::Pty;
+        actor.submit = ActorSubmit::Newline;
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save group");
+
+        let launch_pty = |name: &str| {
+            let output = temp.path().join(name);
+            let ready = temp.path().join(format!("{name}.ready"));
+            let status = crate::session_owner::launch_pty(
+                &home,
+                &group,
+                &actor,
+                LaunchSpec {
+                    group_id: group.group_id.clone(),
+                    actor_id: actor.id.clone(),
+                    runner: RunnerKind::Pty,
+                    command: vec![
+                        "/bin/sh".into(),
+                        "-c".into(),
+                        format!(
+                            "stty raw -echo; touch {}; exec cat > {}",
+                            ready.display(),
+                            output.display()
+                        ),
+                    ],
+                    cwd: temp.path().to_path_buf(),
+                    env: Default::default(),
+                    cols: 80,
+                    rows: 24,
+                },
+                HistoryConfig {
+                    path: temp.path().join(format!("{name}.pty")),
+                    max_bytes: 65536,
+                    hot_bytes: 8192,
+                    persist: false,
+                },
+                ActorLaunch {
+                    runtime: ActorRuntime::Custom,
+                    submit: actor.submit,
+                },
+            )
+            .expect("launch pty");
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !ready.exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "PTY fixture {name} did not become ready"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            (status, output)
+        };
+
+        // Start generation 1 (the session the delivery is addressed to),
+        // then replace it with generation 2 before submitting the batch.
+        let (first_status, _first_output) = launch_pty("gen1");
+        crate::session_owner::stop_actor(&group.group_id, &actor.id)
+            .expect("stop first generation");
+        let (second_status, second_output) = launch_pty("gen2");
+        assert_ne!(first_status.started_at, second_status.started_at);
+        assert_ne!(first_status.pid, second_status.pid);
+
+        let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
+        let mut event = Event::new("chat.message", &group.group_id);
+        event.by = "user".into();
+        event.data = serde_json::json!({
+            "to": ["peer1"],
+            "text": "stale-generation-payload",
+            "message_mode": "send",
+        })
+        .as_object()
+        .cloned()
+        .expect("event data");
+        cccc_core::ledger::append(&ledger_path, &event).expect("append event");
+        crate::ops::runtime_delivery::claim(&home, &group, &actor, &event.id, "pty", false)
+            .expect("claim delivery");
+
+        let jobs = vec![DeliveryJob {
+            home: home.clone(),
+            group: group.clone(),
+            actor: actor.clone(),
+            event: event.clone(),
+            claimed: true,
+            transport: "pty",
+        }];
+        let mut attempted = HashSet::new();
+        let outcome = process_owned_pty_batch(
+            &jobs,
+            &home,
+            &group,
+            &actor,
+            &first_status,
+            &AtomicBool::new(false),
+            &mut attempted,
+            None,
+        );
+
+        assert_eq!(outcome, BatchOutcome::Retry);
+        assert!(attempted.is_empty());
+        assert!(
+            std::fs::read_to_string(&second_output)
+                .unwrap_or_default()
+                .is_empty(),
+            "stale delivery must not write into the replacement PTY generation"
+        );
+
+        // Control: addressing the current generation still delivers cleanly.
+        let control_outcome = process_owned_pty_batch(
+            &jobs,
+            &home,
+            &group,
+            &actor,
+            &second_status,
+            &AtomicBool::new(false),
+            &mut attempted,
+            None,
+        );
+        assert_eq!(control_outcome, BatchOutcome::Delivered);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let received = std::fs::read_to_string(&second_output).unwrap_or_default();
+            if received.contains("stale-generation-payload") {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "current generation did not receive the control delivery"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn owned_pty_delivery_succeeds_for_owner_without_source_id() {
+        if !crate::session_owner::platform_supported() {
+            return;
+        }
+        use ::cccc_runtime::{ActorLaunch, HistoryConfig, LaunchSpec};
+        use cccc_contracts::RunnerKind;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("init home");
+        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+            .expect("home lock")
+            .expect("isolated home lock");
+        crate::session_owner::initialize(&home).expect("init session owner");
+        struct OwnerCleanup(cccc_core::HomeLayout);
+        impl Drop for OwnerCleanup {
+            fn drop(&mut self) {
+                let _ = crate::session_owner::finish(
+                    &self.0,
+                    crate::session_owner::ShutdownMode::Stop,
+                    "untargeted-pty-test-cleanup".into(),
+                );
+            }
+        }
+        let _owner_cleanup = OwnerCleanup(home.clone());
+
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("owner without source id", "").expect("group");
+        let mut actor = Actor::new("peer1");
+        actor.runtime = ActorRuntime::Custom;
+        actor.runner = RunnerKind::Pty;
+        actor.submit = ActorSubmit::Newline;
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save group");
+
+        let output = temp.path().join("live");
+        let ready = temp.path().join("live.ready");
+        let status = crate::session_owner::launch_pty(
+            &home,
+            &group,
+            &actor,
+            LaunchSpec {
+                group_id: group.group_id.clone(),
+                actor_id: actor.id.clone(),
+                runner: RunnerKind::Pty,
+                command: vec![
+                    "/bin/sh".into(),
+                    "-c".into(),
+                    format!(
+                        "stty raw -echo; touch {}; exec cat > {}",
+                        ready.display(),
+                        output.display()
+                    ),
+                ],
+                cwd: temp.path().to_path_buf(),
+                env: Default::default(),
+                cols: 80,
+                rows: 24,
+            },
+            HistoryConfig {
+                path: temp.path().join("live.pty"),
+                max_bytes: 65536,
+                hot_bytes: 8192,
+                persist: false,
+            },
+            ActorLaunch {
+                runtime: ActorRuntime::Custom,
+                submit: actor.submit,
+            },
+        )
+        .expect("launch pty");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !ready.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "PTY fixture did not become ready"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            crate::session_owner::running_target(&home, &group.group_id, &actor)
+                .expect("running target")
+                .is_none(),
+            "owner without source_id uses untargeted observation"
+        );
+
+        let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
+        let mut event = Event::new("chat.message", &group.group_id);
+        event.by = "user".into();
+        event.data = serde_json::json!({
+            "to": ["peer1"],
+            "text": "untargeted-owner-payload",
+            "message_mode": "send",
+        })
+        .as_object()
+        .cloned()
+        .expect("event data");
+        cccc_core::ledger::append(&ledger_path, &event).expect("append event");
+        crate::ops::runtime_delivery::claim(&home, &group, &actor, &event.id, "pty", false)
+            .expect("claim delivery");
+
+        let jobs = vec![DeliveryJob {
+            home: home.clone(),
+            group: group.clone(),
+            actor: actor.clone(),
+            event: event.clone(),
+            claimed: true,
+            transport: "pty",
+        }];
+        let mut attempted = HashSet::new();
+        let outcome = process_owned_pty_batch(
+            &jobs,
+            &home,
+            &group,
+            &actor,
+            &status,
+            &AtomicBool::new(false),
+            &mut attempted,
+            None,
+        );
+        assert_eq!(outcome, BatchOutcome::Delivered);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let received = std::fs::read_to_string(&output).unwrap_or_default();
+            if received.contains("untargeted-owner-payload") {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "owner without source_id did not deliver to live PTY"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }

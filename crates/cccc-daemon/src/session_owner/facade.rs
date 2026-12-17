@@ -381,7 +381,35 @@ pub(crate) fn submit(
     started: &std::sync::atomic::AtomicBool,
     target: Option<&OwnedTarget>,
 ) -> io::Result<serde_json::Value> {
-    super::controller::submit(home, group, actor, events, text, cancelled, started, target)
+    super::controller::submit(
+        home, group, actor, events, text, cancelled, started, target, None,
+    )
+}
+
+#[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn submit_pty(
+    home: &HomeLayout,
+    group: &cccc_core::GroupDoc,
+    actor: &cccc_contracts::Actor,
+    events: &[cccc_contracts::Event],
+    text: &str,
+    cancelled: &std::sync::atomic::AtomicBool,
+    started: &std::sync::atomic::AtomicBool,
+    target: Option<&OwnedTarget>,
+    expected_pty: &cccc_runtime::SessionStatus,
+) -> io::Result<serde_json::Value> {
+    super::controller::submit(
+        home,
+        group,
+        actor,
+        events,
+        text,
+        cancelled,
+        started,
+        target,
+        Some(expected_pty),
+    )
 }
 
 pub(crate) fn acknowledge_event(
