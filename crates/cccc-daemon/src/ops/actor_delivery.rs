@@ -1698,10 +1698,10 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                 if thread_cancelled.load(Ordering::Acquire) {
                     break;
                 }
-                if let Some(delay) = in_batch_retry_delay(attempt) {
-                    if !actor_delivery_worker::interruptible_sleep(delay, &thread_cancelled) {
-                        break;
-                    }
+                if let Some(delay) = in_batch_retry_delay(attempt)
+                    && !actor_delivery_worker::interruptible_sleep(delay, &thread_cancelled)
+                {
+                    break;
                 }
             }
             if let Some(reason) = terminal_reason {
