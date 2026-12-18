@@ -7,19 +7,25 @@ import {
   webModelDeliveryDetailText,
   type WebModelDeliveryStatus,
 } from "../../utils/webModelDeliveryStatus";
-import { WebModelDeliveryRecovery } from "../webModel/WebModelDeliveryRecovery";
+import {
+  GroupDeliveryRecovery,
+  WebModelDeliveryRecovery,
+} from "../webModel/WebModelDeliveryRecovery";
 
 // A framed label in the status tone: no fill, no rounding.
 const STATUS_LABEL_CLASS =
   "inline-flex min-w-0 max-w-full items-center gap-1.5 border px-2 py-0.5 text-xs font-semibold tracking-tight";
 // A reply still owed reads like any status; one cancelled without a reply steps back.
 const OBLIGATION_TONE = { replied: "ok", open: "neutral", closed: "muted" } as const;
+// A label that names members wraps on a narrow row instead of cutting a name off.
+const NAMED_TEXT_CLASS = "min-w-0 whitespace-normal break-words";
 
 export function MessageFooter({
   readOnly,
   obligationSummary,
   visibleReadStatusEntries,
   webModelDeliveryStatus,
+  browserRecipientIds = [],
   readPreviewEntries,
   readPreviewOverflow,
   displayNameMap,
@@ -31,6 +37,9 @@ export function MessageFooter({
   obligationSummary: { replied: number; cancelled: number; total: number } | null;
   visibleReadStatusEntries: readonly (readonly [string, boolean])[];
   webModelDeliveryStatus?: WebModelDeliveryStatus;
+  /** The message's browser Web Model recipients in recipient order; from two on, each
+   *  Web Model result names its member. */
+  browserRecipientIds?: readonly string[];
   readPreviewEntries: readonly (readonly [string, boolean])[];
   readPreviewOverflow: number;
   displayNameMap: Map<string, string>;
@@ -105,13 +114,62 @@ export function MessageFooter({
         .map(([, status]) => deliveryReasonText(t, status.delivery_reason_code, "failed"))
         .find(Boolean) || undefined;
   const undeliveredTextClass = chetNotSent ? "min-w-0 whitespace-normal" : "truncate";
-  const deliveryLabel = webModelDeliveryStatus
-    ? t(`webModelDelivery.${webModelDeliveryStatus.state}`)
-    : "";
   const deliveryDetail = webModelDeliveryDetailText(
     t,
     String(webModelDeliveryStatus?.detail || ""),
   );
+  // With several browser Web Model recipients, the row's Web Model record is one member's: it
+  // names that member, and each member whose own delivery is unverified is named once, in
+  // recipient order. One member's record says nothing about another member's browser, and a
+  // record whose member is not among these recipients is left out rather than given a name.
+  const groupDelivery = browserRecipientIds.length >= 2;
+  const recipientStatus = event._obligation_status ?? {};
+  const deliveryActorId = webModelDeliveryStatus?.actorId || "";
+  const deliveryName = displayNameMap.get(deliveryActorId) || deliveryActorId;
+  const deliveryUnverified = webModelDeliveryStatus?.state === "ambiguous";
+  const unverified = groupDelivery
+    ? browserRecipientIds.filter(
+        (id) =>
+          recipientStatus[id]?.delivery_state === "ambiguous" ||
+          (deliveryUnverified && id === deliveryActorId),
+      )
+    : [];
+  // A member named as unverified gets no second label: an unverified record joins that label,
+  // and a step proved for the same member does not outweigh it.
+  const deliveryShown =
+    Boolean(webModelDeliveryStatus) &&
+    (!groupDelivery ||
+      (browserRecipientIds.includes(deliveryActorId) && !unverified.includes(deliveryActorId)));
+  // Only a plain browser submission, with every browser recipient's delivery accepted, speaks
+  // for them all.
+  const deliveryNamed =
+    groupDelivery &&
+    !(
+      webModelDeliveryStatus?.state === "submitted" &&
+      browserRecipientIds.includes(deliveryActorId) &&
+      browserRecipientIds.every((id) => recipientStatus[id]?.delivery_state === "accepted")
+    );
+  const deliveryLabel = webModelDeliveryStatus
+    ? deliveryNamed
+      ? t("webModelDelivery.forMembers", {
+          label: t(`webModelDelivery.${webModelDeliveryStatus.state}`),
+          names: deliveryName,
+        })
+      : t(`webModelDelivery.${webModelDeliveryStatus.state}`)
+    : "";
+  const unverifiedLabel = unverified.length
+    ? t("webModelDelivery.forMembers", {
+        label: t("webModelDelivery.ambiguous"),
+        names: unverified.map((id) => displayNameMap.get(id) || id).join(", "),
+      })
+    : "";
+  // The record explains only its own member, so beside another name it says whose it is.
+  const unverifiedDetail =
+    deliveryUnverified && deliveryDetail && unverified.includes(deliveryActorId)
+      ? unverified.length === 1
+        ? deliveryDetail
+        : t("webModelDelivery.detailFor", { actor: deliveryName, detail: deliveryDetail })
+      : undefined;
   // Tones, not palette colours: the waiting colour is kept for what waits on the user.
   const deliveryTone =
     webModelDeliveryStatus?.state === "failed"
@@ -140,7 +198,8 @@ export function MessageFooter({
   const hasStatus = Boolean(
     connectDelivery ||
     connectCancellation ||
-    webModelDeliveryStatus ||
+    deliveryShown ||
+    unverified.length > 0 ||
     undelivered.length > 0 ||
     obligationSummary ||
     visibleReadStatusEntries.length > 0,
@@ -182,7 +241,7 @@ export function MessageFooter({
             {t(`connectCancellation.${connectCancellation.state}`)}
           </span>
         ) : null}
-        {webModelDeliveryStatus ? (
+        {webModelDeliveryStatus && deliveryShown ? (
           <span
             className={STATUS_LABEL_CLASS}
             data-status-tone={deliveryTone}
@@ -195,10 +254,10 @@ export function MessageFooter({
                 aria-hidden="true"
               />
             ) : null}
-            <span className="truncate">{deliveryLabel}</span>
+            <span className={deliveryNamed ? NAMED_TEXT_CLASS : "truncate"}>{deliveryLabel}</span>
           </span>
         ) : null}
-        {webModelDeliveryStatus ? (
+        {webModelDeliveryStatus && !groupDelivery ? (
           <WebModelDeliveryRecovery
             groupId={event.group_id}
             status={webModelDeliveryStatus}
@@ -209,6 +268,28 @@ export function MessageFooter({
             readOnly={readOnly}
           />
         ) : null}
+        {unverified.length > 0 ? (
+          <span
+            className={STATUS_LABEL_CLASS}
+            data-status-tone="muted"
+            data-delivery-unverified
+            title={unverifiedDetail}
+          >
+            <span className={NAMED_TEXT_CLASS}>{unverifiedLabel}</span>
+          </span>
+        ) : null}
+        {unverified.map((id) => (
+          <GroupDeliveryRecovery
+            key={id}
+            actorId={id}
+            actorLabel={displayNameMap.get(id) || id}
+            eventId={event.id}
+            groupId={event.group_id}
+            status={webModelDeliveryStatus}
+            readOnly={readOnly}
+            isDark={isDark}
+          />
+        ))}
         {undelivered.length > 0 ? (
           statusStatic ? (
             <span className={STATUS_LABEL_CLASS} data-status-tone="error" data-delivery-failed>

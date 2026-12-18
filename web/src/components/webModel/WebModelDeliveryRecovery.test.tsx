@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, StrictMode } from "react";
+import type { Actor } from "../../types";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({ load: vi.fn(), resume: vi.fn() }));
@@ -14,7 +15,8 @@ vi.mock("../browser/ProjectedBrowserSurfacePanel", () => ({
     <div data-browser={sessionIdentity} />
   ),
 }));
-import { WebModelDeliveryRecovery } from "./WebModelDeliveryRecovery";
+import { GroupDeliveryRecovery, WebModelDeliveryRecovery } from "./WebModelDeliveryRecovery";
+import { GroupDeliveryContext, useGroupDeliveryBatches } from "./groupDeliveryBatches";
 import { useUIStore } from "../../stores";
 const prefix = "webModelDelivery.recovery.";
 describe("message-local delivery recovery", () => {
@@ -121,5 +123,197 @@ describe("message-local delivery recovery", () => {
     await act(async () => root.render(<WebModelDeliveryRecovery {...props()} readOnly />));
     expect(button("open")).toBeUndefined();
     expect(mocks.load).not.toHaveBeenCalled();
+  });
+
+  const member = (id = "P0", generation = "original"): Actor => ({
+    id,
+    generation,
+    runtime: "web_model",
+    web_model_delivery_attention: "ambiguous",
+  });
+  const current = (id = "batch-one", events = ["msg"]) => ({
+    ok: true,
+    result: {
+      browser_surface: { active: true },
+      browser_session: {
+        ...response(id).result.browser_session,
+        delivery_target: { kind: "existing_chat" },
+        last_event_ids: events,
+      },
+    },
+  });
+
+  function Rows({
+    actors = [member()],
+    groupId = "g_one",
+    eventIds = ["msg"],
+    readOnly = false,
+    status = props().status,
+  }: {
+    actors?: Actor[];
+    groupId?: string;
+    eventIds?: string[];
+    readOnly?: boolean;
+    status?: ReturnType<typeof props>["status"] & { recoveryClosed?: boolean };
+  }) {
+    const context = useGroupDeliveryBatches(groupId, actors, readOnly);
+    return (
+      <GroupDeliveryContext.Provider value={context}>
+        {eventIds.map((eventId) =>
+          actors.map(({ id }) => (
+            <div key={eventId + id} data-target={eventId + id}>
+              <GroupDeliveryRecovery
+                eventId={eventId}
+                actorId={id}
+                actorLabel={id}
+                isDark={false}
+                groupId={groupId}
+                readOnly={readOnly}
+                status={status}
+              />
+            </div>
+          )),
+        )}
+      </GroupDeliveryContext.Provider>
+    );
+  }
+  const targets = () =>
+    [...host.querySelectorAll("button")].map((b) => b.parentElement?.dataset.target);
+
+  it("shares one lookup per alert through list changes and row remounts", async () => {
+    const history = Array.from({ length: 100 }, (_, i) => "old" + i);
+    mocks.load.mockResolvedValue(current());
+    const show = (eventIds: string[]) =>
+      act(async () => {
+        root.render(
+          <StrictMode>
+            <Rows eventIds={eventIds} />
+          </StrictMode>,
+        );
+      });
+    await show(history);
+    expect(targets()).toEqual([]);
+    await show([...history, "msg"]);
+    expect(targets()).toEqual(["msgP0"]);
+    await show([]);
+    await show(["msg"]);
+    expect(targets()).toEqual(["msgP0"]);
+    expect(mocks.load).toHaveBeenCalledExactlyOnceWith("g_one", "P0", { inspect: false });
+  });
+
+  it("does not load a batch without a matching alert and a writable administrator", async () => {
+    await act(async () =>
+      root.render(<Rows actors={[{ ...member(), web_model_delivery_attention: null }]} />),
+    );
+    await act(async () =>
+      root.render(<Rows actors={[{ ...member(), runtime: "chatgpt_dots" }]} />),
+    );
+    await act(async () => root.render(<Rows readOnly />));
+    await act(async () => useUIStore.setState({ isWebAdmin: false }));
+    await act(async () => root.render(<Rows />));
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(targets()).toEqual([]);
+  });
+
+  it("checks the projected batch too and drops it on release or loss of access", async () => {
+    mocks.load.mockResolvedValue(current());
+    await act(async () =>
+      root.render(<Rows status={{ ...props().status, deliveryId: "different" }} />),
+    );
+    expect(targets()).toEqual([]);
+    await act(async () =>
+      root.render(<Rows status={{ ...props().status, recoveryClosed: true }} />),
+    );
+    expect(targets()).toEqual([]);
+    await act(async () => root.render(<Rows />));
+    expect(targets()).toEqual(["msgP0"]);
+    await act(async () =>
+      root.render(<Rows actors={[{ ...member(), web_model_delivery_attention: null }]} />),
+    );
+    expect(targets()).toEqual([]);
+    await act(async () => root.render(<Rows />));
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+    expect(targets()).toEqual(["msgP0"]);
+    await act(async () => useUIStore.setState({ webReadOnly: true }));
+    expect(targets()).toEqual([]);
+  });
+
+  it("discards a late response after a member is replaced or the group changes", async () => {
+    let finish!: (value: ReturnType<typeof current>) => void;
+    mocks.load
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce(current("batch-two"));
+    await act(async () => root.render(<Rows />));
+    await act(async () => root.render(<Rows actors={[member("P0", "new")]} />));
+    await act(async () => finish(current()));
+    expect(targets()).toEqual([]);
+    await act(async () => root.render(<Rows groupId="g_two" />));
+    expect(mocks.load).toHaveBeenCalledTimes(3);
+    expect(targets()).toEqual([]);
+  });
+
+  it("rechecks message membership when the recovery dialog opens", async () => {
+    mocks.load
+      .mockResolvedValueOnce(current())
+      .mockResolvedValue(current("batch-one", ["another"]));
+    await act(async () => root.render(<Rows />));
+    await act(async () => button("openFor").click());
+    expect(button("resume").disabled).toBe(true);
+    expect(mocks.resume).not.toHaveBeenCalled();
+  });
+
+  it("allows checking while completion is pending but cannot release until the dialog verifies it", async () => {
+    const pending = current();
+    pending.result.browser_session.can_resume_delivery = false;
+    mocks.load.mockResolvedValue(pending);
+    await act(async () => root.render(<Rows />));
+    expect(mocks.load).toHaveBeenCalledTimes(1);
+    await act(async () => button("openFor").click());
+    expect(button("resume").disabled).toBe(true);
+    expect(mocks.resume).not.toHaveBeenCalled();
+    await act(async () => button("resume").click());
+    expect(mocks.resume).not.toHaveBeenCalled();
+    mocks.load.mockResolvedValue(current());
+    const close = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "common:close",
+    );
+    await act(async () => close!.click());
+    await act(async () => button("openFor").click());
+    expect(button("resume").disabled).toBe(false);
+  });
+
+  it("never offers a retained batch from a conversation that is no longer bound", async () => {
+    const old = current();
+    old.result.browser_session.delivery_target.kind = "none";
+    old.result.browser_session.can_resume_delivery = false;
+    mocks.load.mockResolvedValue(old);
+    await act(async () => root.render(<Rows />));
+    expect(mocks.load).toHaveBeenCalledTimes(1);
+    expect(targets()).toEqual([]);
+  });
+
+  it("resumes only the selected member and removes its actions for the entire batch", async () => {
+    mocks.load.mockImplementation((_group, actor) =>
+      Promise.resolve(actor === "P0" ? current() : current("other-batch", ["msg", "next"])),
+    );
+    mocks.resume.mockResolvedValue(response("other-batch", "resolved"));
+    await act(async () =>
+      root.render(<Rows actors={[member(), member("P1")]} eventIds={["msg", "next"]} />),
+    );
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+    expect(targets()).toEqual(["msgP0", "msgP1", "nextP1"]);
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[data-target="msgP1"] button')!.click(),
+    );
+    await act(async () => button("resume").click());
+    expect(mocks.resume).toHaveBeenCalledExactlyOnceWith("g_one", "P1", "other-batch");
+    expect(targets()).toEqual(["msgP0"]);
+    expect(document.body.textContent).toContain(prefix + "resolved");
   });
 });

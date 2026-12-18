@@ -1,10 +1,40 @@
 import {
   isBrowserWebModelRuntime,
   type Actor,
+  type ChatMessageData,
   type LedgerEvent,
   type WebModelDeliveryAttention,
   type WebModelDeliveryStatusPayload,
 } from "../types";
+import { isConnectMessage, isCrossInstanceInboundMessage } from "./crossInstanceMessages";
+import { isInboundCopy } from "./inboundCopy";
+
+// Message rows and pinned copies must agree on the local browser recipients.
+// Use the expanded recipients in member order, independent of receipt order.
+export function browserGroupRecipientIds(event: LedgerEvent, actors: readonly Actor[]): string[] {
+  const recipients = event._obligation_status;
+  const data = event.data as ChatMessageData | undefined;
+  if (
+    event.kind !== "chat.message" ||
+    !recipients ||
+    data?.message_mode === "mail" ||
+    isInboundCopy(event) ||
+    data?.dst_group_id ||
+    isCrossInstanceInboundMessage(event.by, data) ||
+    isConnectMessage(data) ||
+    data?.connect_message ||
+    event._connect_delivery
+  ) {
+    return [];
+  }
+  return actors
+    .filter(
+      (actor) =>
+        isBrowserWebModelRuntime(actor.runtime) &&
+        Object.prototype.hasOwnProperty.call(recipients, actor.id),
+    )
+    .map((actor) => actor.id);
+}
 
 export type WebModelDeliveryState =
   | "submitting"

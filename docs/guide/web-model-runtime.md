@@ -39,6 +39,12 @@ history. When the page next reads the delivery status, **Check and resume**
 disappears for that batch. The message still shows **Delivery unverified** while
 the batch remains unconfirmed.
 
+When a message went to several ChatGPT agents, a status that applies to only some
+of them names them, for example **Delivered to Web Model: Alice** or **Delivery
+unverified: Alice, Bob**. A private Web administrator can use **Check and resume**
+for each unverified agent whose current browser batch CCCC can match to this
+message.
+
 The Agent bar highlights the agent's tile when its browser delivery needs your
 attention, and the tile's tooltip says why: **Delivery unverified** for such a
 message, **Delivery paused** when an unsent draft holds the queue, or **Delivery

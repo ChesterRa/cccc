@@ -9,22 +9,75 @@ import { ModalFrame } from "../modals/ModalFrame";
 import { primaryButtonClass, secondaryButtonClass } from "../modals/settings/types";
 import { useUIStore } from "../../stores";
 import type { WebModelDeliveryStatus } from "../../utils/webModelDeliveryStatus";
+import { useGroupDeliveryBatch } from "./groupDeliveryBatches";
 
-type Scope = { groupId: string; actorId: string; actorLabel: string; deliveryId: string };
+type Scope = {
+  groupId: string;
+  actorId: string;
+  actorLabel: string;
+  deliveryId: string;
+  eventId?: string;
+  onResolved?: () => void;
+};
+
+type RecoveryProps = { groupId?: string; actorLabel: string; isDark: boolean; readOnly?: boolean };
+
+export function GroupDeliveryRecovery({
+  actorId,
+  eventId,
+  status,
+  ...props
+}: RecoveryProps & { actorId: string; eventId?: string; status?: WebModelDeliveryStatus }) {
+  // Only one recipient has a projected browser receipt. For everyone else the
+  // ordinary per-recipient receipt identifies no browser batch.
+  const own = status?.actorId === actorId ? status : undefined;
+  const closed = own && (own.state !== "ambiguous" || own.recoveryClosed || !own.deliveryId);
+  const batch = useGroupDeliveryBatch(
+    props.groupId,
+    actorId,
+    props.readOnly || closed ? undefined : eventId,
+  );
+  return (
+    <RecoveryButton
+      {...props}
+      actorId={actorId}
+      eventId={eventId}
+      deliveryId={own && own.deliveryId !== batch?.deliveryId ? undefined : batch?.deliveryId}
+      onResolved={batch?.dismiss}
+    />
+  );
+}
+
+export function WebModelDeliveryRecovery({
+  status,
+  ...props
+}: RecoveryProps & { status: WebModelDeliveryStatus }) {
+  return (
+    <RecoveryButton
+      {...props}
+      actorId={status.actorId}
+      deliveryId={
+        status.state === "ambiguous" && !status.recoveryClosed ? status.deliveryId : undefined
+      }
+    />
+  );
+}
 
 // Mount the observer only when opened, never one polling loop per message.
-export function WebModelDeliveryRecovery({
+function RecoveryButton({
   groupId,
-  status,
+  actorId,
+  deliveryId,
+  eventId,
+  onResolved,
   actorLabel,
   isDark,
   readOnly,
-}: {
-  groupId?: string;
-  status: WebModelDeliveryStatus;
-  actorLabel: string;
-  isDark: boolean;
-  readOnly?: boolean;
+}: RecoveryProps & {
+  actorId: string;
+  deliveryId?: string;
+  eventId?: string;
+  onResolved?: () => void;
 }) {
   const { t } = useTranslation("chat");
   const [scope, setScope] = useState<Scope | null>(null);
@@ -35,24 +88,17 @@ export function WebModelDeliveryRecovery({
   if (readOnly || !administrator) return null;
   return (
     <>
-      {status.state === "ambiguous" &&
-      !status.recoveryClosed &&
-      groupId &&
-      status.actorId &&
-      status.deliveryId ? (
+      {groupId && actorId && deliveryId ? (
         <button
           type="button"
           className="touch-target-sm rounded-lg px-2 py-1 text-xs font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
           onClick={() =>
-            setScope({
-              groupId,
-              actorId: status.actorId,
-              actorLabel,
-              deliveryId: status.deliveryId,
-            })
+            setScope({ groupId, actorId, actorLabel, deliveryId, eventId, onResolved })
           }
         >
-          {t("webModelDelivery.recovery.open")}
+          {eventId
+            ? t("webModelDelivery.recovery.openFor", { actor: actorLabel })
+            : t("webModelDelivery.recovery.open")}
         </button>
       ) : null}
       {scope
@@ -114,7 +160,10 @@ function RecoveryDialog({
     };
   }, [load]);
   const session = result?.browser_session;
-  const sameDelivery = session?.last_delivery_id === scope.deliveryId;
+  const sameDelivery =
+    session?.last_delivery_id === scope.deliveryId &&
+    (!scope.eventId ||
+      (Array.isArray(session.last_event_ids) && session.last_event_ids.includes(scope.eventId)));
   const resolved =
     acknowledged ||
     (sameDelivery &&
@@ -133,6 +182,7 @@ function RecoveryDialog({
       if (!response.ok) setActionError(response.error.message);
       else {
         setAcknowledged(true);
+        scope.onResolved?.();
         setResult(response.result);
       }
     } catch (e) {

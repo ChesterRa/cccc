@@ -230,6 +230,8 @@
     "bound": "已绑定 ChatGPT 会话",
     "pending": "已投递，正在绑定 ChatGPT 会话",
     "ambiguous": "ChatGPT 投递未能确认",
+    "forMembers": "{{label}}：{{names}}",
+    "detailFor": "{{actor}}：{{detail}}",
     "failed": "Web 模型 投递失败",
     "evidence": {
       "message_echo": "已在 ChatGPT 会话里看到这条消息。",
@@ -260,6 +262,7 @@
     "permissionHintDismiss": "不再提示",
     "recovery": {
       "open": "检查并恢复",
+      "openFor": "检查并恢复：{{actor}}",
       "title": "Web 模型 投递 · {{actor}}",
       "instructions": "请检查下方对话。如果消息仍在输入框中，请发送或清除，并等待 Web 模型 回答结束。",
       "noReplay": "CCCC 核实本批消息已发送后会自动恢复。手动继续只放行后续排队消息，不会重发本批消息，也不会清空会话。",

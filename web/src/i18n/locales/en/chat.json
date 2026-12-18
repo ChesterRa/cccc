@@ -230,6 +230,8 @@
     "bound": "ChatGPT chat bound",
     "pending": "Delivered; binding ChatGPT chat",
     "ambiguous": "Delivery unverified",
+    "forMembers": "{{label}}: {{names}}",
+    "detailFor": "{{actor}}: {{detail}}",
     "failed": "Web Model delivery failed",
     "evidence": {
       "message_echo": "The message appeared in the ChatGPT conversation.",
@@ -260,6 +262,7 @@
     "permissionHintDismiss": "Don't show again",
     "recovery": {
       "open": "Check and resume",
+      "openFor": "Check and resume: {{actor}}",
       "title": "Web Model delivery · {{actor}}",
       "instructions": "Check the conversation below. If the message is still in the input box, send it or clear it, then wait for Web Model to finish responding.",
       "noReplay": "CCCC checks whether this batch was sent and resumes automatically when confirmed. Continuing manually only releases later queued messages; it does not resend this batch or clear the conversation.",

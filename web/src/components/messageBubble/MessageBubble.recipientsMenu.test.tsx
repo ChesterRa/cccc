@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { Actor, LedgerEvent } from "../../types";
 import { MessageBubble } from "../MessageBubble";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, fields?: { names: string }) =>
+      key === "webModelDelivery.forMembers" ? fields?.names : key,
+  }),
+}));
 
 const worker = { id: "worker", title: "Worker", runtime: "codex", enabled: true } as Actor;
 
@@ -30,13 +35,13 @@ let host: HTMLDivElement;
 let root: Root;
 let onShowRecipients: ReturnType<typeof vi.fn<() => void>>;
 
-async function render(event: LedgerEvent, readOnly = false) {
+async function render(event: LedgerEvent, readOnly = false, actors: Actor[] = [worker]) {
   await act(async () =>
     root.render(
       <MessageBubble
         event={event}
-        actorById={new Map([["worker", worker]])}
-        actors={[worker]}
+        actorById={new Map(actors.map((a) => [a.id, a]))}
+        actors={actors}
         displayNameMap={new Map([["worker", "Worker"]])}
         agentState={null}
         taskById={new Map()}
@@ -50,6 +55,33 @@ async function render(event: LedgerEvent, readOnly = false) {
     ),
   );
 }
+
+it("uses the expanded browser recipients in member order only for local chat delivery", async () => {
+  const browser = (id: string): Actor => ({ id, runtime: "web_model" });
+  const actors = [browser("b"), worker, browser("a"), browser("c")];
+  const ambiguous = { delivery_state: "ambiguous" };
+  const states = { a: ambiguous, b: ambiguous, worker: ambiguous };
+  const message = sent(states);
+  const label = () => host.querySelector("[data-delivery-unverified]")?.textContent;
+  await render({ ...message, data: { text: "Hi", to: ["@all"] } }, false, actors);
+  expect(label()).toBe("b, a");
+  await render(sent(states, "mail"), false, actors);
+  expect(label()).toBeUndefined();
+  await render({ ...message, data: { text: "Hi", dst_instance_id: "remote" } }, false, actors);
+  expect(label()).toBeUndefined();
+  await render(
+    {
+      ...message,
+      by: "g_elsewhere::user",
+      data: { ...message.data, src_group_id: "g_elsewhere", src_event_id: "original" },
+    },
+    false,
+    actors,
+  );
+  expect(label()).toBeUndefined();
+  await render(message, false, [browser("b"), { id: "a", runtime: "chatgpt_dots" }]);
+  expect(label()).toBeUndefined();
+});
 
 async function openTouchMenu() {
   const touch = host.querySelector<HTMLButtonElement>(".message-actions-menu button");

@@ -36,7 +36,10 @@ import {
 } from "./messageBubble/quickReplies";
 import { MessageFooter } from "./messageBubble/MessageBubbleChrome";
 import { getGroupBlobUrl } from "../services/api/groups";
-import type { WebModelDeliveryStatus } from "../utils/webModelDeliveryStatus";
+import {
+  browserGroupRecipientIds,
+  type WebModelDeliveryStatus,
+} from "../utils/webModelDeliveryStatus";
 import {
   buildToLabel,
   buildVisibleReadStatusEntries,
@@ -826,6 +829,7 @@ export const MessageBubble = memo(
         readOnly={readOnly}
         obligationSummary={obligationSummary}
         visibleReadStatusEntries={visibleReadStatusEntries}
+        browserRecipientIds={browserGroupRecipientIds(ev, actors)}
         webModelDeliveryStatus={webModelDeliveryStatus}
         readPreviewEntries={readPreviewEntries}
         readPreviewOverflow={readPreviewOverflow}

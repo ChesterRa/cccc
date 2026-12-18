@@ -226,6 +226,8 @@
     "bound": "ChatGPT 会話を紐付け済み",
     "pending": "配信済み、ChatGPT 会話を紐付け中",
     "ambiguous": "ChatGPT 配信を確認できません",
+    "forMembers": "{{label}}: {{names}}",
+    "detailFor": "{{actor}}: {{detail}}",
     "failed": "Web モデル 配信に失敗",
     "evidence": {
       "message_echo": "ChatGPT の会話にこのメッセージが表示されました。",
@@ -256,6 +258,7 @@
     "permissionHintDismiss": "今後表示しない",
     "recovery": {
       "open": "確認して再開",
+      "openFor": "確認して再開: {{actor}}",
       "title": "Web モデル への配信 · {{actor}}",
       "instructions": "下の会話を確認してください。メッセージが入力欄に残っている場合は送信または削除し、Web モデル の応答が終わるまで待ってください。",
       "noReplay": "CCCC はこのバッチの送信を確認すると自動で再開します。手動での再開は後続の待機メッセージだけを進めます。このバッチの再送や会話の消去は行いません。",

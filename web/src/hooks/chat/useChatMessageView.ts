@@ -2,9 +2,10 @@ import { useMemo } from "react";
 import type { OutboxEntry } from "../../stores/chatOutboxStore";
 import type { GroupChatBucket } from "../../stores/groupStoreCore";
 import { getChatSession } from "../../stores/useUIStore";
-import type { Actor, GroupDoc, LedgerEvent } from "../../types";
+import type { Actor, GroupDoc, LedgerEvent, ObligationStatus } from "../../types";
 import { isFormalChatMessageEvent } from "../../utils/chatSend";
 import { hasRenderableChatMessageContent } from "../../utils/ledgerEventHandlers";
+import { browserGroupRecipientIds } from "../../utils/webModelDeliveryStatus";
 import {
   shouldRestoreScrollSnapshot,
   shouldShowInConversation,
@@ -32,6 +33,15 @@ const EMPTY_SENDERS: readonly string[] = [];
 const EMPTY_IDS: readonly string[] = [];
 
 type ChatEmptyState = "ready" | "hydrating" | "business_empty" | "filtered_empty";
+
+// A browser member's delivery only moves forward: an unsettled one settles, and an unverified
+// one can still be confirmed. A copy showing an earlier step is the older copy.
+function laterBrowserDelivery(was: string, now: string): boolean {
+  return (
+    ((was === "" || was === "claimed") && (now === "ambiguous" || now === "accepted")) ||
+    (was === "ambiguous" && now === "accepted")
+  );
+}
 
 export function useChatMessageView(input: {
   selectedGroupId: string;
@@ -164,12 +174,42 @@ export function useChatMessageView(input: {
     () => (task.active ? collectTaskConversation(task.events, unfilteredLiveEvents, taskId) : null),
     [task.active, task.events, taskId, unfilteredLiveEvents],
   );
+  // A pinned row is read when the view opens. In a message to several browser Web Model
+  // members, each member's delivery may since have moved on in the loaded copy, which live
+  // receipts keep current; the row takes only such a step, and nothing else from that copy.
+  const pinnedEvents = useMemo(() => {
+    if (!pinned.active) return pinned.events;
+    const loaded = new Map(unfilteredLiveEvents.map((event) => [event.id, event]));
+    return pinned.events.map((event) => {
+      const own = event._obligation_status;
+      const live = event.id ? loaded.get(event.id)?._obligation_status : undefined;
+      if (!own || !live) return event;
+      // The same members the row names, so the two never disagree on which messages apply.
+      const members = browserGroupRecipientIds(event, input.actors);
+      if (members.length < 2) return event;
+      let next: Record<string, ObligationStatus> | null = null;
+      for (const id of members) {
+        const now = live[id];
+        if (!now || !laterBrowserDelivery(own[id].delivery_state, now.delivery_state)) continue;
+        next ??= { ...own };
+        next[id] = {
+          ...own[id],
+          delivery_state: now.delivery_state,
+          delivery_reason: now.delivery_reason,
+          delivery_reason_code: now.delivery_reason_code,
+          delivery_evidence: now.delivery_evidence,
+          waiting_reason: now.waiting_reason,
+        };
+      }
+      return next ? { ...event, _obligation_status: next } : event;
+    });
+  }, [pinned.active, pinned.events, input.actors, unfilteredLiveEvents]);
   const displayedMessages = useMemo(() => {
     if (taskConversation) return taskConversation.events.map(toVisibleConversationEvent);
     return pinned.active
-      ? pinned.events.filter((event) => !senders.length || senders.includes(event.by ?? ""))
+      ? pinnedEvents.filter((event) => !senders.length || senders.includes(event.by ?? ""))
       : chatMessages;
-  }, [taskConversation, pinned.active, pinned.events, senders, chatMessages]);
+  }, [taskConversation, pinned.active, pinnedEvents, senders, chatMessages]);
 
   const hasAnyChatMessages = useMemo(
     () =>

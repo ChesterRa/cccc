@@ -42,6 +42,7 @@ import { useVirtualMessageMetadata } from "./virtualMessageList/useVirtualMessag
 import type { VirtualMessageListProps } from "./virtualMessageList/types";
 import { useReplyTargetNavigation } from "./virtualMessageList/useReplyTargetNavigation";
 import { MessageRows } from "./virtualMessageList/MessageRows";
+import { GroupDeliveryContext, useGroupDeliveryBatches } from "./webModel/groupDeliveryBatches";
 import { useVirtualScrollState } from "./virtualMessageList/useVirtualScrollState";
 import { useScrollAnchorRestoration as useAnchorRestoration } from "./virtualMessageList/useScrollAnchorRestoration";
 import { useInitialMessageScroll } from "./virtualMessageList/useInitialMessageScroll";
@@ -1779,8 +1780,13 @@ const VirtualMessageListInner = function VirtualMessageListInner({
 
 export const VirtualMessageList = memo(function VirtualMessageList(props: VirtualMessageListProps) {
   const resetKey = props.viewKey ?? props.groupId;
+  const deliveries = useGroupDeliveryBatches(props.groupId, props.actors, props.readOnly);
   // Group/window switches must remount the virtualizer instance. Reusing a
   // single instance across transcripts lets measurement/order caches bleed
   // into the next view, which is worse than a brief re-measure on mount.
-  return <VirtualMessageListInner key={resetKey} {...props} resetKey={resetKey} />;
+  return (
+    <GroupDeliveryContext.Provider value={deliveries}>
+      <VirtualMessageListInner key={resetKey} {...props} resetKey={resetKey} />
+    </GroupDeliveryContext.Provider>
+  );
 });
