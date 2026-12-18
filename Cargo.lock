@@ -7005,9 +7005,9 @@ dependencies = [
 
 [[package]]
 name = "weixin-agent"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9905f7cc5fb0c5a9d00836612a8a0fbc31ca808c2bfcec87d6548aea045111e7"
+checksum = "44ab77d9ab8779492bd067cc42e679ffd27ed1c6d3058aebe0f505b55d43294d"
 dependencies = [
  "aes",
  "async-trait",

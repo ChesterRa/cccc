@@ -114,7 +114,10 @@ impl MessageHandler for Handler {
         match inbound_decision(&self.home, &self.group_id, PLATFORM, &context.from, text).await {
             InboundDecision::Forward => {}
             InboundDecision::Reply(body) => {
-                context.reply_text(&body).await?;
+                context
+                    .reply_text(&body)
+                    .await
+                    .map_err(super::weixin_outbound::without_server_text)?;
                 return Ok(());
             }
         }

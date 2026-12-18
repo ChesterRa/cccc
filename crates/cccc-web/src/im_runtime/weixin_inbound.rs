@@ -45,7 +45,7 @@ async fn materialize_one(
     context
         .download_media(media, &download_path)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| super::weixin_outbound::without_server_text(error).to_string())?;
     store_file(
         home,
         group_id,
@@ -62,6 +62,8 @@ fn media_defaults(media_type: MediaType) -> (&'static str, &'static str, &'stati
         MediaType::Video => ("file", "video.mp4", "video/mp4"),
         MediaType::Voice => ("file", "voice.silk", "audio/silk"),
         MediaType::File => ("file", "file", "application/octet-stream"),
+        // A media kind added after this SDK release is kept as an ordinary file.
+        _ => ("file", "file", "application/octet-stream"),
     }
 }
 

@@ -54,7 +54,7 @@ dingtalk-stream = "0.1.7"
 teloxide = { version = "0.17", default-features = false, features = ["rustls"] }
 serenity = { version = "0.12.5", default-features = false, features = ["client", "gateway", "model", "http", "rustls_backend"] }
 lark-channel = { version = "0.4", features = ["websocket"] }
-weixin-agent = "0.2.0"
+weixin-agent = "0.3.0"
 fs2 = "0.4"
 fs_at = "0.2.1"
 flate2 = "1.1"

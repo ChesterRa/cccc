@@ -38,6 +38,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   other uncertain imports do. When NotebookLM rejects a Data Table creation request with
   an invalid argument error, CCCC now suggests requesting CSV text in a space query,
   because NotebookLM Studio no longer creates new Data Tables.
+- When WeChat returned HTTP 200 with a nonzero `ret` code, the bridge treated an
+  outgoing Group message as sent. CCCC now records the rejection code in the Group's IM
+  bridge log. For message and attachment failures, the bridge omits the server's
+  response text from its error reports. With weixin-agent 0.3.0, an unrecognized
+  message item no longer prevents the bridge from reading the other messages received
+  with it. Unsupported content is skipped.
 
 ## [0.4.78]
 

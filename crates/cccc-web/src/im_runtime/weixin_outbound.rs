@@ -183,7 +183,7 @@ impl WeixinSender for WeixinClient {
         WeixinClient::send_text(self, user_id, text, context_token)
             .await
             .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| without_server_text(error).to_string())
     }
 
     async fn send_media(
@@ -195,7 +195,26 @@ impl WeixinSender for WeixinClient {
         WeixinClient::send_media(self, user_id, path, context_token)
             .await
             .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| without_server_text(error).to_string())
+    }
+}
+
+/// Text a WeChat server sends back is not under CCCC's control, so an error keeps
+/// the SDK's own description and the server's code but not the server's text.
+pub(super) fn without_server_text(error: weixin_agent::Error) -> weixin_agent::Error {
+    match error {
+        weixin_agent::Error::Api { errcode, .. } => weixin_agent::Error::Api {
+            errcode,
+            errmsg: String::new(),
+        },
+        // The SDK appends a CDN reply body after its own prefix, such as "client error 400: ".
+        weixin_agent::Error::CdnUpload(mut message) => {
+            if let Some(end) = message.find(": ") {
+                message.truncate(end);
+            }
+            weixin_agent::Error::CdnUpload(message)
+        }
+        error => error,
     }
 }
 
