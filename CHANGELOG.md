@@ -25,6 +25,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- CCCC could type messages into a managed Codex agent's sign-in menu and mark them as
+  written to the terminal. When opening a terminal, CCCC now waits up to half a second
+  for Codex to confirm a recognized account or that no sign-in is required. Without
+  that confirmation, CCCC holds automatic input. You can still type in the terminal.
+  An otherwise idle agent shows as waiting. CCCC retries queued messages when Codex
+  signals that the conversation is ready. If that signal never arrives, choose
+  **Done, send now** once the conversation is open.
+- When an agent in ACP mode, such as Antigravity, or a Pi or Hermes agent was busy
+  with a CCCC turn, repeated delivery attempts could add failure records every few
+  seconds. Once the whole batch is confirmed as not submitted, CCCC now waits while
+  the same turn remains busy. A new message joining the batch can trigger another
+  attempt for each waiting message.
 - A message sent to several ChatGPT browser agents in one Group showed a single agent's
   browser result without naming that agent. When one agent's delivery could not be
   verified and another agent's result arrived later, the first agent's status and its

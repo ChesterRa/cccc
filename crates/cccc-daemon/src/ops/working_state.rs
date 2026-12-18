@@ -182,12 +182,14 @@ fn runtime_actor_snapshot(
         return owner_unavailable_fields(error);
     }
     let actual = super::local_headless::structured_state(group_id, &actor.id);
-    let retained_pty = cccc_runtime::status(group_id, &actor.id).is_ok_and(|status| status.running);
+    let terminal = cccc_runtime::status(group_id, &actor.id)
+        .ok()
+        .filter(|s| s.running);
     let runner_effective = if !actor.external_session_id.is_empty() {
         "headless"
     } else if let Some(actual) = actual.as_ref() {
         actual["runner"].as_str().unwrap_or("pty")
-    } else if retained_pty {
+    } else if terminal.is_some() {
         "pty"
     } else {
         match actor.runtime.runner_for(actor.runtime_mode) {
@@ -195,7 +197,22 @@ fn runtime_actor_snapshot(
             RunnerKind::Pty => "pty",
         }
     };
-    fields(home, actor, group, running, runner_effective)
+    let mut result = fields(home, actor, group, running, runner_effective);
+    // This is the member's displayed readiness, not a turn or an admission signal.
+    if result["effective_working_state"] == "idle"
+        && actual
+            .as_ref()
+            .is_some_and(|state| state["runtime"] == "codex")
+        && terminal.is_some_and(|t| t.launch.is_none() && t.startup_input_pending)
+    {
+        result.insert("effective_working_state".into(), json!("waiting"));
+        result.insert(
+            "effective_working_reason".into(),
+            json!("managed_agent_session_pending"),
+        );
+        result.insert("effective_working_updated_at".into(), Value::Null);
+    }
+    result
 }
 
 /// A Web Model member's CCCC turn, from the canonical active turn that a claim

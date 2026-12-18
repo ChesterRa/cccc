@@ -186,6 +186,10 @@ impl TerminalStateMirror {
         (self.cols, self.rows)
     }
 
+    pub(crate) fn codex_input_ready(&self) -> bool {
+        self.queries.codex_input_ready()
+    }
+
     pub(crate) fn program_report(&self) -> Option<TerminalProgramReport> {
         self.queries.program_report()
     }

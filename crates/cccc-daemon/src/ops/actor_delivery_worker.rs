@@ -252,6 +252,23 @@ pub(super) fn process_batch_tracked(
         refill_released_jobs(&job.home, &current_group, &current_actor);
         return BatchOutcome::Delivered;
     }
+    if transport == "managed_session" && attempted.is_empty() {
+        let waiting = || {
+            managed_waiting(
+                &current_group.group_id,
+                &current_actor.id,
+                owner.as_ref(),
+                jobs,
+            )
+        };
+        let blocked = match &target {
+            Some(target) => target.observe(waiting),
+            None => !crate::session_owner::enabled(&job.home) && waiting(),
+        };
+        if blocked && pause_unsubmitted(jobs, &current_group, &current_actor) {
+            return BatchOutcome::Retry;
+        }
+    }
     if !refresh_claims(jobs, &current_group, &current_actor) {
         return BatchOutcome::Retry;
     }
@@ -270,7 +287,6 @@ pub(super) fn process_batch_tracked(
             target.as_ref(),
         );
     }
-    let jobs = jobs.as_slice();
     if transport == "managed_session" {
         return process_managed_batch(
             jobs,
@@ -283,6 +299,7 @@ pub(super) fn process_batch_tracked(
             target.as_ref(),
         );
     }
+    let jobs = jobs.as_slice();
     if owner.is_none()
         && target.is_none()
         && let Ok(resolved) = super::actor_profile_runtime::resolve(&job.home, &current_actor)
@@ -842,6 +859,63 @@ fn defer_external_job(job: &mut DeliveryJob) -> BatchOutcome {
     BatchOutcome::Retry
 }
 
+/// A reason to wait is not evidence that a previous submission wrote nothing.
+fn managed_waiting(
+    group: &str,
+    actor: &str,
+    owner: Option<&actor_runtime::RegisteredOwner>,
+    jobs: &[DeliveryJob],
+) -> bool {
+    use actor_runtime::{OwnerIdentity, OwnerState, RegisteredOwner};
+    let Some(RegisteredOwner {
+        identity: OwnerIdentity::Managed {
+            generation: Some(generation),
+        },
+        state: OwnerState::Running,
+    }) = owner
+    else {
+        return false;
+    };
+    let Some(state) = super::local_headless::structured_state(group, actor) else {
+        return false;
+    };
+    if state["generation"].as_str() != Some(generation.as_str()) || state["running"] != true {
+        return false;
+    }
+    if state["runtime"] == "codex" {
+        return cccc_runtime::status(group, actor).is_ok_and(|viewer| {
+            viewer.running && viewer.launch.is_none() && viewer.startup_input_pending
+        });
+    }
+    busy_single_turn(&state, jobs)
+}
+
+fn busy_single_turn(state: &serde_json::Value, jobs: &[DeliveryJob]) -> bool {
+    // The structured working flag excludes turns typed in a shared Hermes terminal.
+    // Early notices still go through admission so the owner can withdraw them.
+    state["working"] == true
+        && serde_json::from_value(state["runtime"].clone())
+            .is_ok_and(super::codex_voice_analyst::AnalystSession::structured_runtime)
+        && !super::local_headless::held_batch(jobs.iter().map(|j| &j.event), chrono::Utc::now())
+}
+
+/// Keep the in-memory slots and order. A new source in the batch still needs
+/// its first real attempt, even if another source is already waiting.
+fn pause_unsubmitted(jobs: &mut [DeliveryJob], group: &cccc_core::GroupDoc, actor: &Actor) -> bool {
+    if jobs.is_empty()
+        || !jobs.iter().all(|job| {
+            cccc_core::inbox::delivery_is_unsubmitted(&job.home, group, &actor.id, &job.event.id)
+                .unwrap_or(false)
+        })
+    {
+        return false;
+    }
+    for job in jobs {
+        job.claimed = false;
+    }
+    true
+}
+
 /// An in-memory job can outlive an Unsubmitted or Failed settlement. Reclaim
 /// before the next native attempt rather than trusting its old `claimed` flag.
 fn refresh_claims(jobs: &mut Vec<DeliveryJob>, group: &cccc_core::GroupDoc, actor: &Actor) -> bool {
@@ -1017,7 +1091,7 @@ fn process_deepseek_batch(
 
 #[allow(clippy::too_many_arguments)]
 fn process_managed_batch(
-    jobs: &[DeliveryJob],
+    jobs: &mut [DeliveryJob],
     home: &cccc_core::HomeLayout,
     group: &cccc_core::GroupDoc,
     actor: &Actor,
@@ -1094,6 +1168,9 @@ fn process_managed_batch(
     if started.load(Ordering::Acquire) {
         attempted.extend(jobs.iter().map(|job| job.event.id.clone()));
     }
+    if outcome == super::local_headless::BatchSubmission::ViewerHeld && !attempted.is_empty() {
+        return BatchOutcome::Retry;
+    }
     settle_managed_batch(jobs, outcome)
 }
 
@@ -1120,15 +1197,32 @@ fn withdraw_stale_mail_notices(
     }
 }
 
-/// Record a managed submission's outcome. Returns Retry only for Deferred,
-/// the one outcome that enters automatic retry.
+/// Keep deferred work on the same worker, including a locally held viewer.
 fn settle_managed_batch(
-    jobs: &[DeliveryJob],
+    jobs: &mut [DeliveryJob],
     outcome: crate::ops::local_headless::BatchSubmission,
 ) -> BatchOutcome {
     match outcome {
         crate::ops::local_headless::BatchSubmission::Accepted(evidence) => {
             finish_jobs(jobs, evidence);
+        }
+        crate::ops::local_headless::BatchSubmission::ViewerHeld => {
+            // An independent owner records this at the controller. Only the
+            // local viewer returns ViewerHeld directly to the worker.
+            use super::runtime_delivery::{DeliveryOutcome, OwnerAcknowledgement};
+            for job in jobs.iter_mut().filter(|job| job.claimed) {
+                match super::actor_delivery::write_job_state(
+                    job,
+                    DeliveryOutcome::Unsubmitted("Waiting for terminal startup input"),
+                    OwnerAcknowledgement::NotOffered,
+                ) {
+                    Ok(_) => job.claimed = false,
+                    Err(error) => {
+                        tracing::warn!(message = %error.message, "failed to release unsubmitted viewer claim")
+                    }
+                }
+            }
+            return BatchOutcome::Retry;
         }
         crate::ops::local_headless::BatchSubmission::Deferred => return BatchOutcome::Retry,
         crate::ops::local_headless::BatchSubmission::Withheld => {
@@ -1358,6 +1452,94 @@ mod tests {
 
     use super::*;
     use cccc_contracts::{Actor, ActorRuntime, ActorSubmit, Event};
+
+    #[test]
+    fn waiting_requires_a_receipt_for_every_source_before_pausing_reclaims() {
+        use crate::ops::local_headless::BatchSubmission;
+        use crate::ops::runtime_delivery::{self, DeliveryOutcome, OwnerAcknowledgement};
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("pending delivery", "").expect("group");
+        let actor = Actor::new("peer1");
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save fixture group");
+        let ledger = store.ledger_path(&group.group_id).expect("ledger");
+        let claim = || {
+            let mut event = Event::new("chat.message", &group.group_id);
+            event.by = "user".into();
+            event.data = serde_json::json!({"text":"work","to":["peer1"],"message_mode":"send"})
+                .as_object()
+                .expect("message fields")
+                .clone();
+            cccc_core::ledger::append(&ledger, &event).expect("source");
+            runtime_delivery::claim(&home, &group, &actor, &event.id, "managed_session", false)
+                .expect("first attempt");
+            DeliveryJob {
+                home: home.clone(),
+                group: group.clone(),
+                actor: actor.clone(),
+                event,
+                claimed: true,
+                transport: "managed_session",
+            }
+        };
+        let count = || {
+            cccc_core::ledger::read_all(&ledger)
+                .expect("read receipts")
+                .len()
+        };
+        let mut jobs = vec![claim()];
+        assert!(!pause_unsubmitted(&mut jobs, &group, &actor));
+        assert_eq!(
+            settle_managed_batch(&mut jobs, BatchSubmission::ViewerHeld),
+            BatchOutcome::Retry
+        );
+        assert!(!jobs[0].claimed);
+        let settled = count();
+        for _ in 0..3 {
+            assert!(pause_unsubmitted(&mut jobs, &group, &actor));
+        }
+        assert_eq!(count(), settled);
+        jobs.push(claim());
+        assert!(!pause_unsubmitted(&mut jobs, &group, &actor));
+        assert!(jobs[1].claimed);
+        assert!(refresh_claims(&mut jobs, &group, &actor));
+        assert_eq!(jobs.len(), 2);
+        for job in &jobs {
+            assert!(job.claimed);
+            super::super::actor_delivery::write_job_state(
+                job,
+                DeliveryOutcome::Unsubmitted("busy"),
+                OwnerAcknowledgement::NotOffered,
+            )
+            .expect("owner settlement");
+        }
+        assert!(pause_unsubmitted(&mut jobs, &group, &actor));
+        assert!(jobs.iter().all(|job| !job.claimed));
+        let busy = |runtime: &str, working: bool| serde_json::json!({"runtime":runtime, "working": working});
+        for runtime in ["antigravity", "pi", "hermes"] {
+            assert!(busy_single_turn(&busy(runtime, true), &jobs));
+            assert!(!busy_single_turn(&busy(runtime, false), &jobs));
+        }
+        for runtime in ["codex", "claude", "opencode", "kilo", "deepseek", "other"] {
+            assert!(!busy_single_turn(&busy(runtime, true), &jobs));
+        }
+        let state = busy("antigravity", true);
+        let notice = &mut jobs[0].event;
+        notice.kind = "system.notify".into();
+        notice.by = "system".into();
+        notice.data = serde_json::json!({"kind":"mail_notice","target_actor_id":"peer1","context":{"deliver_by":"2099-01-01T00:00:00Z"}})
+            .as_object().expect("notice fields").clone();
+        assert!(
+            !busy_single_turn(&state, &jobs[..1]),
+            "early Mail reaches withdrawal"
+        );
+        assert!(
+            busy_single_turn(&state, &jobs),
+            "ordinary work remains in a mixed batch"
+        );
+    }
 
     #[test]
     fn the_preamble_comes_due_with_a_new_session_hour_or_text() {
@@ -1652,17 +1834,20 @@ mod tests {
             .map(|(state, _)| state)
         };
 
-        let held = notice("mail_notice");
+        let mut held = notice("mail_notice");
         assert_eq!(
-            settle_managed_batch(std::slice::from_ref(&held), BatchSubmission::Withheld),
+            settle_managed_batch(std::slice::from_mut(&mut held), BatchSubmission::Withheld),
             BatchOutcome::Delivered,
             "a withheld notice leaves the retry lane"
         );
         assert_eq!(state(&held).as_deref(), Some("withdrawn"));
 
-        let deferred = notice("mail_notice");
+        let mut deferred = notice("mail_notice");
         assert_eq!(
-            settle_managed_batch(std::slice::from_ref(&deferred), BatchSubmission::Deferred),
+            settle_managed_batch(
+                std::slice::from_mut(&mut deferred),
+                BatchSubmission::Deferred
+            ),
             BatchOutcome::Retry,
             "Deferred still retries"
         );

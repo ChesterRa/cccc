@@ -68,14 +68,24 @@ promotion screens MUST NOT receive automatic preambles, payload bytes or submit
 keys. A verified chat input region or an explicit user release for the exact
 PTY generation may pass the gate; reconnecting a controller or preserving the
 owner MUST NOT reset it. A generation-bound release writes no native input.
-Generic viewer/confirmation terminals and ACP sessions do not use this gate.
+The managed Codex Actor's terminal retains its own startup hold for the life of
+that viewer across controller reconnects. Only a qualifying native readiness
+report or explicit user release for this generation can pass that hold. Other
+viewers, confirmation terminals and ACP sessions do not use this gate.
 
-While a new PTY is still waiting, the controller may return a zero-input result
+While a new primary PTY is still waiting, the controller may return a zero-input result
 before admission only after excluding any existing source execution. A final
 writer check remains necessary. An admitted operation that explicitly proves
 zero submission may be reclaimed only after every source event's Unsubmitted
 state is durably recorded. This permits the same pending work to retry; unknown
 or partially written execution MUST retain its original non-replay semantics.
+A managed submission held at the viewer returns Deferred with `started=false`
+and no written input. During a Codex terminal startup hold or a busy
+single-turn managed session, the worker may delay reclaiming an unattempted
+batch only when every source has durable proof of non-submission for this
+recipient. It MUST recheck current ownership and readiness on retry. This does
+not change the withdrawal of early Mail notices or authorize replay of
+uncertain input.
 
 Hello reports whether Start remains open. StopAll permanently closes Start on
 that instance; an unrelated new member then uses a fresh default owner. An old
@@ -253,9 +263,9 @@ policy. An attempted turn with an unknown result is settled Ambiguous before
 any automatic wake, even if its native generation has exited. Observing an
 in-flight claim does not register a second settlement worker. Each definite retry attempt records Failed, acknowledges that completed fact and
 claims again before another native submission. Unsubmitted attempts likewise
-need a fresh durable claim. Unknown outcomes cannot take this path. No separate
+need a fresh durable claim. A delayed reclaim performs no native submission. Unknown outcomes cannot take this path. No separate
 retry journal or automatic replay policy belongs to the owner. Between attempts,
-the visible delivery state can briefly be Failed; the in-memory retry budget
+the visible delivery state can be Failed; the in-memory retry budget
 does not survive a daemon restart during that backoff.
 
 When recovery prepares a retry before taking the Group write permit, it must

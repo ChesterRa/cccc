@@ -548,7 +548,7 @@ pub(super) fn append_job_state<'a>(
     )
 }
 
-fn write_job_state<'a>(
+pub(super) fn write_job_state<'a>(
     job: &DeliveryJob,
     outcome: impl Into<DeliveryRecord<'a>>,
     owner: crate::ops::runtime_delivery::OwnerAcknowledgement,

@@ -2092,6 +2092,17 @@ fn terminal_handoff_evidence_distinguishes_zero_byte_deferral_from_partial_write
         ))
     );
 
+    let held = classify_terminal_handoff(&started, || {
+        PtyHandoff::NotWritten(PtyHandoffReason::StartupInputPending)
+    });
+    assert_eq!(held, BatchSubmission::ViewerHeld);
+    assert!(!started.load(Ordering::Acquire));
+    #[cfg(unix)]
+    assert_eq!(
+        held.owner_result(false),
+        serde_json::json!({"backend":"managed","outcome":"Deferred","started":false})
+    );
+
     // 3. Conservative owner guard: Deferred paired with started=true still upgrades to Unconfirmed.
     assert_eq!(
         reconcile_owner_submission(Some(BatchSubmission::Deferred), true),

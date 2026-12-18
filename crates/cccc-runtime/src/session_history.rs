@@ -367,6 +367,11 @@ impl SessionHistory {
         Ok(())
     }
 
+    pub(crate) fn codex_input_ready(&self) -> Result<bool, RuntimeError> {
+        let state = self.state.lock().map_err(|_| RuntimeError::Poisoned)?;
+        Ok(state.accepting_output && state.terminal.codex_input_ready())
+    }
+
     pub(crate) fn observe_program_status(&self) -> TerminalProgramObservation {
         self.changes.borrow().program_status
     }

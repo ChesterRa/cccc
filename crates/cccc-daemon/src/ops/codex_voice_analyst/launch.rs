@@ -474,7 +474,11 @@ impl AnalystSession {
     }
 
     pub(crate) fn structured_only(&self) -> bool {
-        self.runtime.supports_acp_mode() || self.runtime == ActorRuntime::Pi
+        Self::structured_runtime(self.runtime)
+    }
+
+    pub(crate) fn structured_runtime(runtime: ActorRuntime) -> bool {
+        runtime.supports_acp_mode() || runtime == ActorRuntime::Pi
     }
 
     pub(crate) fn resumable(&self) -> bool {

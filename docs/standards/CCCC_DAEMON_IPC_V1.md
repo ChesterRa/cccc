@@ -4985,9 +4985,11 @@ The working-state fields are an observation at read time. They do not reserve
 the Actor for the caller: a later send or task assignment is not conditioned
 on the state that was read.
 
-A primary PTY for a runtime with a startup input gate may publish
+A primary PTY for a runtime with a startup input gate, or a managed Codex
+Actor's gated terminal, may publish
 `runtime_startup_input: { generation: string; manual_release?: true }` while its first automatic input
-is waiting for the native chat input region. The generation identifies the
+is waiting for that terminal to be ready (for a primary PTY, its native chat
+input region). The generation identifies the
 actual PTY instance. `manual_release`, when present, means that instance
 requires explicit release, regardless of the Actor's next-start configuration.
 It is a read-only observation; it contains no terminal text
@@ -5000,11 +5002,11 @@ chat input (`>`) with no onboarding wizard or trust prompt detected. The
 lower border may include a context usage indicator. An explicit user release
 applies only to the current PTY generation. Qoder CLI and Mistral Vibe in default
 mode always use the input gate. Qoder waits for explicit user release. Vibe
-can also release when its initialized terminal input region is visible. ACP, external native sessions and generic
-viewer or confirmation terminals do not use this gate. Automatic preambles,
-business text
-and submission keys MUST remain unwritten until a verified input region or an
-explicit user release. A timeout MUST NOT release the gate. Pending work resumes
+can also release when its initialized terminal input region is visible. ACP, external native sessions and other
+viewer or confirmation terminals do not use this gate. While gated, automatic
+preambles, business text
+and submission keys MUST remain unwritten until a verified readiness signal for
+that terminal or an explicit user release. A timeout MUST NOT release the gate. Pending work resumes
 without being duplicated when the same terminal becomes ready. Once passed,
 this gate belongs to the Session and MUST survive maintenance preservation;
 launching a new Session requires a new gate.
@@ -5014,13 +5016,14 @@ launching a new Session requires a new gate.
 returns `{ released: true }`. It is explicitly user-only, checks the current
 live PTY generation, and is idempotent for that generation. The operation fails
 with `runtime_session_changed` if the supplied generation does not identify the
-member's current live primary PTY. This allows queued CCCC input into the
+member's current live primary PTY or gated Codex terminal. This allows queued CCCC input into the
 selected Session; it MUST NOT press a native key, answer a trust/privacy prompt,
 change provider permissions or start a terminal. Callers should first let the
 user inspect and handle the native startup UI. Retired members return
-`runtime_retired` before releasing queued startup input. If the terminal exits before
+`runtime_retired` before releasing queued startup input. If a primary PTY exits before
 the gate passes, automatic delivery remains paused until an explicit user
-lifecycle retry. Ready detection is limited to startup; it is not provider
+lifecycle retry. A detached Codex viewer loses only its own gate. Opening
+another viewer requires a fresh check. Ready detection is limited to startup; it is not provider
 admission evidence or a general native permission-dialog protocol.
 
 Each observable Actor row includes the Boolean `runtime_confirmation_required`.
@@ -5453,7 +5456,7 @@ Notes:
 - Message delivery and its transport record MUST also follow the registered running surface. Saving ACP mode on a live native PTY MUST preserve native delivery until explicit restart or the next start; a live managed session continues managed delivery after saving native mode. A registered Claude workspace-trust prompt MUST remain pending recovery rather than becoming a native task-input surface, including after a saved Runtime edit.
 - A running surface keeps the Runtime and submit settings it launched with until a launch replaces it; saved values apply from that launch. A delivery records its outcome on the transport that claimed it, even if the owner changes first. When the claiming PTY is gone and the saved configuration pulls, work it never wrote returns as `unsubmitted` on that transport for the next pull, and work it may have written is recorded `ambiguous`.
 - A managed Actor's native terminal is an attachment, not its provider lifetime. Its exit MUST NOT mark a healthy provider stopped, even before terminal-exit reconciliation. If the provider later exits, CCCC MUST record only the provider exit and MUST NOT also report the detached viewer's exit as an Actor stop. Reconciliation MUST follow the registered owner rather than saved next-launch Runtime settings and MUST NOT detach a replacement terminal. Explicit `actor_start`, writable `term_attach` and message delivery MAY reopen the terminal against the same healthy managed session; status reads and passive viewer attachments MUST NOT start it. A stopped or disconnected provider MUST NOT be restarted by terminal attachment. Confirmed provider process absence alone MUST NOT invalidate a durable Claude conversation receipt; existing identity and transcript validation still govern resume.
-- A daemon-launched actor whose executable is directly identified as `codex` MUST use one daemon-owned Codex app-server thread and MUST attach Codex's writable native TUI to that exact thread. Unsupported subcommands, wrappers, or prompt tails fail explicitly instead of silently selecting another transport. The app-server and TUI MUST receive the same executable, supported user-supplied Codex global arguments, profile/model/provider configuration, and private environment. When the command does not specify web search, CCCC MUST apply its live search default to the app-server alone. The attached TUI uses the thread's search setting. CCCC-owned listener, MCP identity, approval, and sandbox settings remain host-controlled. For both Actors and Voice Analyst, execution-policy overrides MUST be applied to the app-server; the remote TUI MUST attach without approval, sandbox, or shell-environment policy overrides. Stop/start MUST validate the version-2 managed receipt for this runtime, workspace and effective Codex store. A supported model or reasoning change MUST resume the same thread and confirm the selection returned by `thread/resume` before delivery. Legacy Codex receipts MUST NOT be resumed.
+- A daemon-launched actor whose executable is directly identified as `codex` MUST use one daemon-owned Codex app-server thread and MUST attach Codex's writable native TUI to that exact thread. Unsupported subcommands, wrappers, or prompt tails fail explicitly instead of silently selecting another transport. The app-server and TUI MUST receive the same executable, supported user-supplied Codex global arguments, profile/model/provider configuration, and private environment. When the command does not specify web search, CCCC MUST apply its live search default to the app-server alone. The attached TUI uses the thread's search setting. CCCC-owned listener, MCP identity, approval, and sandbox settings remain host-controlled. For both Actors and Voice Analyst, execution-policy overrides MUST be applied to the app-server; the remote TUI MUST attach without approval, sandbox, or shell-environment policy overrides. Stop/start MUST validate the version-2 managed receipt for this runtime, workspace and effective Codex store. A supported model or reasoning change MUST resume the same thread and confirm the selection returned by `thread/resume` before delivery. Legacy Codex receipts MUST NOT be resumed. Before opening or reopening a managed Codex Actor's terminal, CCCC checks the associated app-server account without requesting a token refresh. Unless the provider explicitly requires no OpenAI authentication or reports a recognized account, the terminal starts with automatic input held. The check is bounded. Failure or an unknown result keeps the hold. The current terminal's idle root OSC 7501 report identifying Codex, or an explicit release by the user for that terminal generation, allows queued input. A subsequent account or login notification alone cannot release it. While an otherwise idle Actor awaits startup input its effective working state is `waiting`. A usable thread receipt does not establish terminal readiness. Without a separate session owner, a managed Codex terminal hold proven to have written no input for the current attempt is recorded as retryable non-submission for each affected source. An unknown result MUST NOT be treated as proof of non-submission.
 - A daemon-launched `pi` Actor MUST use the official Pi JSONL RPC surface, with derived `runner=headless`, `runtime_state_source=managed_session` and default Runtime mode; no new RPC mode or native terminal attachment is implied. The resolved executable MUST report Pi 1.1.0 or newer. CCCC owns working directory, session identity, instructions and session-local CCCC MCP registration. Host lookup/initialization/status MUST NOT send a synthetic model prompt. A `prompt` response is command disposition, not task completion: `started` may admit its exact owner; `queued` or `handled` MUST NOT be mistaken for that owner's model result. Completion MUST follow `agent_settled` and its aborted/error outcome rather than `agent_end`; full final messages and streamed deltas MUST belong to the same generation and turn. Unknown admission or lost output MUST NOT be replayed automatically. Cancellation MUST fence the owned turn, clear pending provider input before `abort`, and await settlement before assigning a replacement turn. Pi may acknowledge abort while a preflight is still pending. Unless official `started` disposition or the exact live user record proved provider execution before abort, the session MUST invalidate and its owner MUST stop the process; dialog admission alone MUST NOT justify warm reuse. The attempted receipt remains and no replacement turn may enter that unresolved process. Pi's uncorrelated `steer` MUST NOT be advertised as safe exact-turn steering. On stop/start a Pi Actor MUST verify the same idle session, file and provider home, including effective `PI_CODING_AGENT_DIR`, `HOME` and `USERPROFILE` selectors. Explicit member values take precedence over inherited values. The automatic resume rules below apply to Actors. Failed resume requires an explicit retry or New session. Session-local MCP registration MUST reject a conflicting global/project `cccc` entry or another server name aliasing CCCC's tool prefix without overwriting user configuration. Native permissions and other configured MCP connections remain provider-owned; task-tool restriction is not a filesystem or complete MCP sandbox.
 - For Chet on Pi only, CCCC MUST send the original prompt unchanged. If
   it starts with `/` and Pi has already replied `started` to that prompt,

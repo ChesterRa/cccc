@@ -173,6 +173,41 @@ impl Session {
         detached
     }
 
+    pub(super) fn open_viewer(&self) -> io::Result<cccc_runtime::SessionStatus> {
+        let viewer = self
+            .viewer
+            .lock()
+            .map_err(|_| super::poisoned())?
+            .clone()
+            .ok_or_else(|| io::Error::other("managed viewer launch configuration is missing"))?;
+        let history = super::super::actor_runtime::terminal_history::config(
+            &self.home,
+            &self.group_id,
+            &self.actor_id,
+        )?;
+        let start = if self.managed.runtime() == ActorRuntime::Codex
+            && block_on_managed(self.managed.hold_codex_viewer())
+        {
+            cccc_runtime::start_held_codex_viewer
+        } else {
+            cccc_runtime::start_with_history
+        };
+        start(
+            cccc_runtime::LaunchSpec {
+                group_id: self.group_id.clone(),
+                actor_id: self.actor_id.clone(),
+                runner: cccc_contracts::RunnerKind::Pty,
+                command: viewer.command,
+                cwd: viewer.cwd,
+                env: viewer.env,
+                cols: 120,
+                rows: 40,
+            },
+            history,
+        )
+        .map_err(io::Error::other)
+    }
+
     pub(super) fn reattach_viewer(&self) -> io::Result<()> {
         self.delivery_viewer().map(drop)
     }
@@ -195,31 +230,7 @@ impl Session {
         {
             return Ok(Some(status));
         }
-        let viewer = self
-            .viewer
-            .lock()
-            .map_err(|_| super::poisoned())?
-            .clone()
-            .ok_or_else(|| io::Error::other("managed viewer launch configuration is missing"))?;
-        let history = super::super::actor_runtime::terminal_history::config(
-            &self.home,
-            &self.group_id,
-            &self.actor_id,
-        )?;
-        let status = cccc_runtime::start_with_history(
-            cccc_runtime::LaunchSpec {
-                group_id: self.group_id.clone(),
-                actor_id: self.actor_id.clone(),
-                runner: cccc_contracts::RunnerKind::Pty,
-                command: viewer.command,
-                cwd: viewer.cwd,
-                env: viewer.env,
-                cols: 120,
-                rows: 40,
-            },
-            history,
-        )
-        .map_err(io::Error::other)?;
+        let status = self.open_viewer()?;
         self.attach_terminal(status.pid);
         output::emit(
             self,

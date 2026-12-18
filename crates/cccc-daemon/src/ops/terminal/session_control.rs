@@ -10,16 +10,16 @@ pub(super) fn ready(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }
     let (group, actor) = ids(request)?;
     let generation = required_arg(request, "generation")?;
-    let doc = load_pty_target(home, &group, &actor).map_err(|error| {
-        if error.code == "not_pty_actor" {
-            stale_startup_input()
-        } else {
-            error
-        }
-    })?;
-    if let Some(member) = cccc_core::actors::find(&doc, &actor)
-        && let Some(retired) =
-            crate::ops::actor_runtime::retirement(home, &group, member).map_err(OpError::io)?
+    // The next launch may be headless while the live Codex viewer still
+    // owns a gate. The runtime checks gate support and generation together.
+    let doc = GroupStore::new(home.clone())
+        .map_err(OpError::io)?
+        .load(&group)
+        .map_err(|_| OpError::new("group_not_found", format!("group not found: {group}")))?;
+    let member = cccc_core::actors::find(&doc, &actor)
+        .ok_or_else(|| OpError::new("actor_not_found", format!("actor not found: {actor}")))?;
+    if let Some(retired) =
+        crate::ops::actor_runtime::retirement(home, &group, member).map_err(OpError::io)?
     {
         return Err(retired.into());
     }

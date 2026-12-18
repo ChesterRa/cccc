@@ -11,6 +11,14 @@ import { Button } from "../ui/button";
 
 const NOTICE_CLASS = "shrink-0 border-b border-[var(--glass-border-subtle)] px-4 py-2";
 
+/** The running terminal decides the advice, not the next-launch setting. Codex can draw a
+ *  composer before it asks the user to sign in, so its input box is no sign of readiness. */
+function startupInputHintKey(actor: Actor): string {
+  if (actor.runtime_startup_input?.manual_release) return "runtimeStartupInputHintQoder";
+  if (actor.effective_runtime === "codex") return "runtimeStartupInputHintCodex";
+  return "runtimeStartupInputHint";
+}
+
 /** What to do while a prompt waits in this terminal, or after the terminal closed before CCCC
  *  could use it; the header already names the state. The terminal stays the user's own control
  *  surface: the startup release lets CCCC send what is waiting, so it is offered only for after
@@ -62,11 +70,7 @@ export function ActorRuntimeConfirmationNotice({
         className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${NOTICE_CLASS}`}
       >
         <SettingsNotice tone="warning" className="flex-1 basis-64">
-          {t(
-            actor.runtime_startup_input?.manual_release
-              ? "runtimeStartupInputHintQoder"
-              : "runtimeStartupInputHint",
-          )}
+          {t(startupInputHintKey(actor))}
         </SettingsNotice>
         <Button
           type="button"

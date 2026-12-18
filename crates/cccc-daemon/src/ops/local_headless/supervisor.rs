@@ -6,7 +6,7 @@ use super::{
     run_managed_launch,
 };
 use cccc_contracts::event::DeliveryEvidence;
-use cccc_contracts::{Actor, ActorRuntime, Event, RunnerKind, utc_now};
+use cccc_contracts::{Actor, ActorRuntime, Event, utc_now};
 use cccc_core::{GroupDoc, HomeLayout};
 use serde_json::{Map, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -419,37 +419,13 @@ pub(super) fn attach_managed(
         return Err(cleanup_failed_start(&item, error));
     }
     if app.tui_ready() {
-        let history = match super::super::actor_runtime::terminal_history::config(
-            home,
-            &group.group_id,
-            &actor.id,
-        ) {
-            Ok(history) => history,
-            Err(error) => {
-                return Err(cleanup_failed_start(&item, error));
-            }
-        };
-        let terminal = match lifecycle_timing::run_sync("runtime.terminal_attach", || {
-            cccc_runtime::start_with_history(
-                cccc_runtime::LaunchSpec {
-                    group_id: group.group_id.clone(),
-                    actor_id: actor.id.clone(),
-                    runner: RunnerKind::Pty,
-                    command: app.actor_tui_command(),
-                    cwd: cwd.clone(),
-                    env: app.tui_environment(),
-                    cols: 120,
-                    rows: 40,
-                },
-                history,
-            )
-            .map_err(io::Error::other)
-        }) {
-            Ok(status) => status,
-            Err(error) => {
-                return Err(cleanup_failed_start(&item, error));
-            }
-        };
+        let terminal =
+            match lifecycle_timing::run_sync("runtime.terminal_attach", || item.open_viewer()) {
+                Ok(status) => status,
+                Err(error) => {
+                    return Err(cleanup_failed_start(&item, error));
+                }
+            };
         item.attach_terminal(terminal.pid);
     }
     if let Err(error) = sessions()
@@ -1114,9 +1090,13 @@ pub(super) fn classify_terminal_handoff(
         cccc_runtime::PtyHandoff::Accepted => {
             BatchSubmission::Accepted(Some(DeliveryEvidence::TerminalWritten))
         }
-        cccc_runtime::PtyHandoff::NotWritten(_) => {
+        cccc_runtime::PtyHandoff::NotWritten(reason) => {
             started.store(false, Ordering::Release);
-            BatchSubmission::Deferred
+            if matches!(reason, cccc_runtime::PtyHandoffReason::StartupInputPending) {
+                BatchSubmission::ViewerHeld
+            } else {
+                BatchSubmission::Deferred
+            }
         }
         cccc_runtime::PtyHandoff::Uncertain(_) => BatchSubmission::Unconfirmed,
     }
@@ -1157,6 +1137,9 @@ fn submit_managed_viewer(
 ) -> BatchSubmission {
     if !viewer.running {
         return BatchSubmission::Deferred;
+    }
+    if actor.runtime == ActorRuntime::Codex && viewer.startup_input_pending {
+        return BatchSubmission::ViewerHeld;
     }
     classify_terminal_handoff(started, || {
         super::super::actor_delivery::submit_terminal_text_for_session(

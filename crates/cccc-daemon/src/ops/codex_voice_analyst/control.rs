@@ -32,7 +32,50 @@ impl StopInterrupt {
     }
 }
 
+fn codex_account_ready(result: &Value) -> bool {
+    match result["requiresOpenaiAuth"].as_bool() {
+        Some(false) => true,
+        Some(true) => matches!(
+            result["account"]["type"].as_str(),
+            Some("apiKey" | "chatgpt")
+        ),
+        None => false,
+    }
+}
+
+#[test]
+fn only_known_accounts_or_explicitly_disabled_auth_skip_the_codex_hold() {
+    for kind in ["chatgpt", "apiKey"] {
+        assert!(codex_account_ready(
+            &json!({"requiresOpenaiAuth": true, "account":{"type":kind}})
+        ));
+    }
+    assert!(codex_account_ready(
+        &json!({"requiresOpenaiAuth": false, "account":null})
+    ));
+    for result in [
+        json!({"requiresOpenaiAuth":true, "account":null}),
+        json!({"requiresOpenaiAuth":true, "account":{"type":"unknown"}}),
+        json!({"account":{"type":"apiKey"}}),
+        json!({"requiresOpenaiAuth":"false"}),
+    ] {
+        assert!(!codex_account_ready(&result));
+    }
+}
+
 impl AnalystSession {
+    /// Check before launching this viewer. A late account change cannot tell
+    /// us if the login UI still needs the user's final confirmation.
+    pub(crate) async fn hold_codex_viewer(&self) -> bool {
+        let ManagedProtocol::Codex(protocol) = &self.protocol else {
+            return false;
+        };
+        let budget = Duration::from_millis(500);
+        let query = protocol.request("account/read", json!({"refreshToken": false}), budget);
+        // Include the time spent waiting for the command queue.
+        !matches!(tokio::time::timeout(budget, query).await, Ok(Ok(result)) if codex_account_ready(&result))
+    }
+
     pub(crate) async fn cancel_pending_input(
         &self,
         generation: &str,

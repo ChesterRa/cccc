@@ -37,6 +37,22 @@ fn start_inner(
     start_inner_environment(spec, history, PtyEnvironment::Inherited, None)
 }
 
+/// Start a managed Codex viewer whose account check did not establish readiness.
+/// The hold must exist before the new session is visible to a writer.
+pub fn start_held_codex_viewer(
+    spec: LaunchSpec,
+    history: HistoryConfig,
+) -> Result<SessionStatus, RuntimeError> {
+    start_inner_environment_with_hook(
+        spec,
+        Some(history),
+        PtyEnvironment::Inherited,
+        None,
+        true,
+        || {},
+    )
+}
+
 /// Launch an Actor's primary PTY. Its attribution is set before the session is
 /// registered, so no reader can find the process without it.
 pub fn start_actor_with_history(
@@ -61,7 +77,7 @@ pub(crate) fn start_inner_environment(
     environment: PtyEnvironment,
     launch: Option<ActorLaunch>,
 ) -> Result<SessionStatus, RuntimeError> {
-    start_inner_environment_with_hook(spec, history, environment, launch, || {})
+    start_inner_environment_with_hook(spec, history, environment, launch, false, || {})
 }
 
 #[cfg(test)]
@@ -76,6 +92,7 @@ pub(crate) fn start_actor_with_history_and_post_spawn_hook(
         Some(history),
         PtyEnvironment::Inherited,
         Some(launch),
+        false,
         after_spawn,
     )
 }
@@ -85,6 +102,7 @@ fn start_inner_environment_with_hook(
     history: Option<HistoryConfig>,
     environment: PtyEnvironment,
     launch: Option<ActorLaunch>,
+    hold_codex_viewer: bool,
     after_spawn: impl FnOnce(),
 ) -> Result<SessionStatus, RuntimeError> {
     let key = (spec.group_id.clone(), spec.actor_id.clone());
@@ -107,6 +125,9 @@ fn start_inner_environment_with_hook(
         let _ = after_spawn;
         Session::start_with_environment(spec, history, history_cursor_floor, environment, launch)?
     };
+    if hold_codex_viewer {
+        session.hold_codex_viewer();
+    }
     let status = session.status();
     let mut registry = sessions().write().map_err(|_| RuntimeError::Poisoned)?;
     if registry.contains_key(&key) {
@@ -167,7 +188,7 @@ pub fn status_with_program_report(
     })
 }
 
-/// Explicit user release for the exact primary PTY observed in the waiting UI.
+/// Explicit user release for the exact terminal observed in the waiting UI.
 /// This writes no native key and does not affect a replacement session.
 pub fn release_startup_input(
     group: &str,

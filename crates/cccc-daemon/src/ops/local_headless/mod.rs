@@ -224,6 +224,8 @@ pub struct HeadlessStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchSubmission {
     Deferred,
+    /// A managed Codex viewer refused this attempt before any input.
+    ViewerHeld,
     Accepted(Option<DeliveryEvidence>),
     Unconfirmed,
     /// Early Mail notices the Actor is no longer ready for. Nothing was sent;
@@ -241,7 +243,7 @@ impl BatchSubmission {
     pub(crate) fn owner_result(self, started: bool) -> serde_json::Value {
         use serde_json::json;
         let outcome = match self {
-            Self::Deferred => "Deferred",
+            Self::Deferred | Self::ViewerHeld => "Deferred",
             Self::Accepted(_) => "Accepted",
             Self::Unconfirmed => "Unconfirmed",
             Self::Withheld => "Withheld",

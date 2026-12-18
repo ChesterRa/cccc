@@ -1625,7 +1625,13 @@ pub(super) fn submit(
                 if snapshot
                     .terminal
                     .as_ref()
-                    .is_some_and(|terminal| terminal.running && terminal.startup_input_pending)
+                    // Managed viewers report a zero-input result through their
+                    // own submission, including its durable acknowledgement.
+                    .is_some_and(|terminal| {
+                        terminal.launch.is_some()
+                            && terminal.running
+                            && terminal.startup_input_pending
+                    })
                 {
                     return Ok(
                         serde_json::json!({"backend":"pty","outcome":"not_written","reason":"waiting for terminal startup input"}),

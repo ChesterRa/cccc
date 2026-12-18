@@ -23,7 +23,7 @@ pub(crate) struct TerminalQueryResponder {
     state: QueryState,
     osc_payload: Vec<u8>,
     csi_payload: Vec<u8>,
-    program_report: Option<TerminalProgramReport>,
+    program_report: Option<(TerminalProgramReport, bool)>,
 }
 
 pub(crate) struct TerminalQueryResponse {
@@ -57,7 +57,12 @@ impl TerminalQueryResponder {
     }
 
     pub(crate) fn program_report(&self) -> Option<TerminalProgramReport> {
+        self.program_report.map(|(report, _)| report)
+    }
+
+    pub(crate) fn codex_input_ready(&self) -> bool {
         self.program_report
+            .is_some_and(|(report, codex)| codex && report.state == TerminalProgramState::Idle)
     }
 
     fn advance(&mut self, byte: u8, end_offset: usize, responses: &mut Vec<TerminalQueryResponse>) {
@@ -190,11 +195,11 @@ impl TerminalQueryResponder {
                     });
                 }
                 Some(Update::Clear) => self.program_report = None,
-                Some(Update::Report(report)) => self.program_report = Some(report),
+                Some(Update::Report(report, codex)) => self.program_report = Some((report, codex)),
                 _ => {}
             }
         } else if self.osc_payload == b"133;A" || self.osc_payload.starts_with(b"133;A;") {
-            if self.program_report.is_some_and(|report| {
+            if self.program_report().is_some_and(|report| {
                 matches!(
                     report.state,
                     TerminalProgramState::Working | TerminalProgramState::Blocked

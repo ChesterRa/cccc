@@ -75,7 +75,7 @@ pub struct SessionStatus {
     /// terminals have none. Only the daemon reads it.
     #[serde(skip)]
     pub launch: Option<ActorLaunch>,
-    /// Automatic input has not yet observed this primary PTY's chat input.
+    /// A primary PTY or managed Codex viewer is still awaiting startup input.
     /// The owning Session retains this fact across daemon reconnections.
     #[serde(default)]
     pub startup_input_pending: bool,
@@ -83,6 +83,7 @@ pub struct SessionStatus {
 
 pub struct Session {
     status: SessionStatus,
+    codex_viewer_gate: bool,
     group_terminal_generation: Option<String>,
     collaboration: Option<Arc<crate::group_terminal::Collaboration>>,
     antigravity_onboarding_file: Option<PathBuf>,
@@ -323,6 +324,7 @@ impl Session {
                 launch,
                 startup_input_pending,
             },
+            codex_viewer_gate: false,
             group_terminal_generation,
             collaboration,
             antigravity_onboarding_file,
@@ -344,7 +346,19 @@ impl Session {
             .is_some_and(crate::startup_input::antigravity_onboarding_complete)
     }
 
-    fn startup_input_satisfied(&self, runtime: ActorRuntime) -> Result<bool, RuntimeError> {
+    pub(crate) fn hold_codex_viewer(&mut self) {
+        self.codex_viewer_gate = true;
+        self.status.startup_input_pending = true;
+    }
+
+    fn startup_input_satisfied(&self) -> Result<bool, RuntimeError> {
+        if self.codex_viewer_gate {
+            return self.history.codex_input_ready();
+        }
+        let Some(launch) = self.status.launch else {
+            return Ok(false);
+        };
+        let runtime = launch.runtime;
         if runtime == ActorRuntime::Antigravity {
             if !self.antigravity_onboarding_complete() {
                 return Ok(false);
@@ -358,10 +372,7 @@ impl Session {
         if !self.status.startup_input_pending {
             return Ok(true);
         }
-        let Some(launch) = self.status.launch else {
-            return Ok(false);
-        };
-        if self.startup_input_satisfied(launch.runtime)? {
+        if self.startup_input_satisfied()? {
             self.status.startup_input_pending = false;
         }
         Ok(!self.status.startup_input_pending)
@@ -370,10 +381,11 @@ impl Session {
     pub(crate) fn release_startup_input(&mut self, generation: &str) -> bool {
         if self.status().running
             && self.status.started_at == generation
-            && self
-                .status
-                .launch
-                .is_some_and(|launch| crate::startup_input::supports_gate(launch.runtime))
+            && (self.codex_viewer_gate
+                || self
+                    .status
+                    .launch
+                    .is_some_and(|launch| crate::startup_input::supports_gate(launch.runtime)))
         {
             self.status.startup_input_pending = false;
             return true;
@@ -394,15 +406,13 @@ impl Session {
             let _ = self.process_tree.terminate();
         }
         let mut observed = self.status.clone();
-        if observed.running
-            && observed.startup_input_pending
-            && let Some(launch) = observed.launch
-        {
+        if self.codex_viewer_gate && !observed.running {
+            // An exited viewer is replaceable; only a primary PTY stays paused.
+            observed.startup_input_pending = false;
+        } else if observed.running && observed.startup_input_pending {
             // A status read observes readiness without granting a later write.
             // Submission checks the current input region again under its gate.
-            observed.startup_input_pending = !self
-                .startup_input_satisfied(launch.runtime)
-                .unwrap_or(false);
+            observed.startup_input_pending = !self.startup_input_satisfied().unwrap_or(false);
         }
         observed
     }
@@ -437,7 +447,7 @@ impl Session {
             self.status.exit_detail = Some(exit.to_string());
         }
         self.finish_output()?;
-        Ok(self.status.clone())
+        Ok(self.status())
     }
 
     pub(crate) fn input_writer(&mut self) -> Result<SharedPtyWriter, RuntimeError> {

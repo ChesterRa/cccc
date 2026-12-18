@@ -296,6 +296,7 @@ it("shows a terminal's startup wait only after the delay and releases that termi
   const notice = host.querySelector('[data-runtime-confirmation="startup"]')!;
   expect(notice.getAttribute("role")).toBe("status");
   expect(notice.textContent).toContain("runtimeStartupInputHint");
+  expect(notice.textContent).not.toContain("runtimeStartupInputHintCodex");
   expect(host.textContent).toContain("runtimeStartupInputPending");
   const button = notice.querySelector("button")!;
   expect(button.textContent).toBe("runtimeStartupInputRelease");
@@ -317,6 +318,48 @@ it("shows a terminal's startup wait only after the delay and releases that termi
   await render(true, { ...waiting, runtime_startup_input: null }, "g_startup", false, false);
   expect(host.querySelector("[data-runtime-confirmation]")).toBeNull();
   expect(host.textContent).not.toContain("runtimeStartupInputPending");
+});
+
+it("asks a held Codex terminal to finish sign-in first, judged by the running runtime", async () => {
+  // A managed session reports its live runtime; a primary PTY reports none (actor_listing.rs).
+  const codex: Actor = {
+    id: "codex",
+    title: "Codex",
+    runtime: "codex",
+    effective_runtime: "codex",
+    runner_effective: "pty",
+    running: true,
+    runtime_state_source: "managed_session",
+    runtime_startup_input: { generation: "2026-12-19T00:00:00.000001Z" },
+  };
+  const kiro: Actor = {
+    id: "kiro",
+    title: "Kiro",
+    runtime: "codex",
+    runner_effective: "pty",
+    running: true,
+    runtime_state_source: "terminal",
+    runtime_startup_input: { generation: "2026-12-19T00:00:00.000002Z" },
+  };
+  const hint = () => host.querySelector('[data-runtime-confirmation="startup"]')?.textContent ?? "";
+  await render(true, codex, "g_codex_startup", false, false);
+  // The same delay applies, so a terminal that reports its conversation quickly shows nothing.
+  expect(host.querySelector("[data-runtime-confirmation]")).toBeNull();
+  await act(async () => {
+    vi.advanceTimersByTime(STARTUP_INPUT_WAIT_SHOWN_AFTER_MS);
+  });
+  expect(hint()).toContain("runtimeStartupInputHintCodex");
+  expect(hint()).toContain("runtimeStartupInputRelease");
+  // Saving Pi for the next launch does not change the Codex terminal that is waiting now.
+  await render(true, { ...codex, runtime: "pi" }, "g_codex_startup", false, false);
+  expect(hint()).toContain("runtimeStartupInputHintCodex");
+  // A waiting Kiro terminal keeps its own advice even after Codex is saved for the next launch.
+  await render(true, kiro, "g_codex_startup", false, false);
+  await act(async () => {
+    vi.advanceTimersByTime(STARTUP_INPUT_WAIT_SHOWN_AFTER_MS);
+  });
+  expect(hint()).toContain("runtimeStartupInputHint");
+  expect(hint()).not.toContain("runtimeStartupInputHintCodex");
 });
 
 it("explains a retired runtime above a stopped ACP member's history", async () => {

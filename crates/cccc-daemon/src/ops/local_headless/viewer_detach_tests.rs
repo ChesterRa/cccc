@@ -80,7 +80,7 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
     let viewer_spec = || cccc_runtime::LaunchSpec {
         group_id: group.group_id.clone(),
         actor_id: "claude-1".into(),
-        runner: RunnerKind::Pty,
+        runner: cccc_contracts::RunnerKind::Pty,
         command: viewer.command.clone(),
         cwd: viewer.cwd.clone(),
         env: viewer.env.clone(),
