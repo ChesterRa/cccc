@@ -437,28 +437,6 @@ export function scheduleDeferredUnreadRefresh(groupId: string, task: () => void)
   deferredUnreadRefreshTimers.set(gid, timer);
 }
 
-export function mergeActorUnreadCounts(
-  nextActors: Actor[],
-  previousActors: Actor[],
-  actorsAtReadStart?: Actor[],
-): Actor[] {
-  if (!nextActors.length || !previousActors.length)
-    return reuseEqualActors(nextActors, previousActors, actorsAtReadStart);
-  const unreadByActorId = new Map(
-    previousActors
-      .filter((actor) => typeof actor?.unread_count === "number")
-      .map((actor) => [String(actor.id || ""), Number(actor.unread_count || 0)] as const),
-  );
-
-  const merged = nextActors.map((actor) => {
-    if (typeof actor?.unread_count === "number") return actor;
-    const actorId = String(actor.id || "");
-    if (!actorId || !unreadByActorId.has(actorId)) return actor;
-    return { ...actor, unread_count: unreadByActorId.get(actorId) ?? 0 };
-  });
-  return reuseEqualActors(merged, previousActors, actorsAtReadStart);
-}
-
 function actorValueFingerprint(value: unknown): string {
   if (Array.isArray(value)) return JSON.stringify(value);
   if (value && typeof value === "object") {
@@ -487,83 +465,90 @@ function actorShallowEqual(a: Actor, b: Actor): boolean {
   return true;
 }
 
-function mergeTerminalReports(
-  nextActors: Actor[],
-  previousActors: Actor[],
-  actorsAtReadStart?: Actor[],
-): Actor[] {
-  const byId = new Map(previousActors.map((actor) => [actor.id, actor]));
-  const atReadStart =
-    actorsAtReadStart && new Map(actorsAtReadStart.map((actor) => [actor.id, actor]));
-  return nextActors.map((actor) => {
-    const previous = byId.get(actor.id);
-    if (
-      !previous ||
-      previous.created_at !== actor.created_at ||
-      previous.generation !== actor.generation
-    )
-      return actor;
-    const incomingReport = actor.terminal_program_status;
-    const previousReport = previous.terminal_program_status;
-    const startedWith = atReadStart?.get(actor.id)?.terminal_program_status?.session_started_at;
-    // A read still in flight after the PTY changes may return an abandoned session.
+/** How a member list answer was read. */
+export type ActorListRead = {
+  /**
+   * The members shown when the read left: [] for a warm read, which starts only for an
+   * uncached Group and so has nothing to tell an event's change from its own answer.
+   */
+  start?: Actor[];
+  /** The answer has no unread counts: keep the shown ones until an answer that has them. */
+  keepUnread?: boolean;
+};
+
+type ActorListFieldRule = (
+  incoming: Actor,
+  shown: Actor,
+  started: Actor | undefined,
+  read: ActorListRead,
+) => Actor;
+
+function sameRegistration(a: Actor, b: Actor): boolean {
+  return a.created_at === b.created_at && a.generation === b.generation;
+}
+
+// Fields an event can change while a member list read is out. Every other field comes from
+// the answer as read. Each rule says whether it holds across a member's restart.
+const ACTOR_LIST_FIELD_RULES: ActorListFieldRule[] = [
+  // Unread counts follow the member id. Keeping one never invents it, and a count of 0 in the
+  // answer is a count.
+  (incoming, shown, _started, read) =>
+    !read.keepUnread ||
+    typeof incoming.unread_count === "number" ||
+    typeof shown.unread_count !== "number"
+      ? incoming
+      : { ...incoming, unread_count: shown.unread_count },
+  // A read still in flight after the PTY changes may return an abandoned session.
+  (incoming, shown, started, read) => {
+    if (!sameRegistration(incoming, shown)) return incoming;
+    const incomingReport = incoming.terminal_program_status;
+    const shownReport = shown.terminal_program_status;
     const report =
-      atReadStart &&
-      startedWith !== previousReport?.session_started_at &&
-      incomingReport?.session_started_at !== previousReport?.session_started_at
-        ? previousReport
-        : preferLaterTerminalReport(incomingReport, previousReport);
-    return report === incomingReport ? actor : { ...actor, terminal_program_status: report };
-  });
-}
+      read.start &&
+      started?.terminal_program_status?.session_started_at !== shownReport?.session_started_at &&
+      incomingReport?.session_started_at !== shownReport?.session_started_at
+        ? shownReport
+        : preferLaterTerminalReport(incomingReport, shownReport);
+    return report === incomingReport ? incoming : { ...incoming, terminal_program_status: report };
+  },
+  // The daemon publishes a member's delivery state only when it changes. A list read that was
+  // in flight when actor.activity changed it may carry the earlier value; keep the newer one.
+  (incoming, shown, started) => {
+    if (!started || !sameRegistration(incoming, shown)) return incoming;
+    const current = shown.web_model_delivery_attention ?? null;
+    if (current === (started.web_model_delivery_attention ?? null)) return incoming;
+    return (incoming.web_model_delivery_attention ?? null) === current
+      ? incoming
+      : { ...incoming, web_model_delivery_attention: current };
+  },
+];
 
-// The daemon publishes a member's delivery state only when it changes. A list read that was
-// in flight when actor.activity changed it may carry the earlier value; keep the newer one.
-function mergeWebModelDeliveryAttention(
+/**
+ * Merges a member list answer with the members shown now. Returns the shown array itself
+ * when nothing changed, so views that hold it do not render again.
+ */
+export function mergeActorList(
   nextActors: Actor[],
-  previousActors: Actor[],
-  actorsAtReadStart: Actor[],
+  shownActors: Actor[],
+  read: ActorListRead = {},
 ): Actor[] {
-  const byId = new Map(previousActors.map((actor) => [actor.id, actor]));
-  const atReadStart = new Map(actorsAtReadStart.map((actor) => [actor.id, actor]));
-  return nextActors.map((actor) => {
-    const previous = byId.get(actor.id);
-    const started = atReadStart.get(actor.id);
-    if (
-      !previous ||
-      !started ||
-      previous.created_at !== actor.created_at ||
-      previous.generation !== actor.generation
-    )
-      return actor;
-    const current = previous.web_model_delivery_attention ?? null;
-    if (current === (started.web_model_delivery_attention ?? null)) return actor;
-    return (actor.web_model_delivery_attention ?? null) === current
-      ? actor
-      : { ...actor, web_model_delivery_attention: current };
+  if (nextActors === shownActors) return shownActors;
+  const shownById = new Map(shownActors.map((actor) => [actor.id, actor]));
+  const startedById = new Map((read.start || []).map((actor) => [actor.id, actor]));
+  const merged = nextActors.map((incoming) => {
+    const shown = shownById.get(incoming.id);
+    if (!shown) return incoming;
+    const started = startedById.get(incoming.id);
+    return ACTOR_LIST_FIELD_RULES.reduce(
+      (actor, rule) => rule(actor, shown, started, read),
+      incoming,
+    );
   });
-}
-
-export function reuseEqualActors(
-  nextActors: Actor[],
-  previousActors: Actor[],
-  actorsAtReadStart?: Actor[],
-): Actor[] {
-  if (nextActors === previousActors) return previousActors;
-  const reportsPresent =
-    nextActors.some((actor) => actor.terminal_program_status) ||
-    (actorsAtReadStart && previousActors.some((actor) => actor.terminal_program_status));
-  const withReports = reportsPresent
-    ? mergeTerminalReports(nextActors, previousActors, actorsAtReadStart)
-    : nextActors;
-  const merged = actorsAtReadStart
-    ? mergeWebModelDeliveryAttention(withReports, previousActors, actorsAtReadStart)
-    : withReports;
-  if (merged.length !== previousActors.length) return merged;
+  if (merged.length !== shownActors.length) return merged;
   for (let index = 0; index < merged.length; index += 1) {
-    if (!actorShallowEqual(merged[index], previousActors[index])) return merged;
+    if (!actorShallowEqual(merged[index], shownActors[index])) return merged;
   }
-  return previousActors;
+  return shownActors;
 }
 
 export function saveCurrentViewSnapshot(groupId: string, state: GroupStateSnapshot): void {

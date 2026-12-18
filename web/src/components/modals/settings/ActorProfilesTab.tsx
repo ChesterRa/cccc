@@ -9,6 +9,7 @@ import * as api from "../../../services/api";
 import { parsePrivateEnvSetText, parsePrivateEnvUnsetText } from "../../../utils/privateEnvInput";
 import { formatCapabilityIdInput, parseCapabilityIdInput } from "../../../utils/capabilityAutoload";
 import { useGroupStore } from "../../../stores";
+import { actorProfileMatchesRef } from "../../../utils/actorProfiles";
 import {
   dangerButtonClass,
   inputClass,
@@ -904,9 +905,27 @@ export function ActorProfilesTab({
       }
       const profile = upsertResp.result?.profile;
       const profileId = String(profile?.id || "").trim();
-      if (!profileId) {
+      if (!profile || !profileId) {
         if (isCurrentEditor()) setEditorErr(t("actorProfiles.saveFailed"));
         return;
+      }
+      // A stopped DeepSeek member shows the manual-start hint only while its profile also selects
+      // DeepSeek: read the member list again once the saved runtime can have changed it.
+      const { selectedGroupId, actors } = useGroupStore.getState();
+      if (
+        selectedGroupId &&
+        actors.some(
+          (actor) =>
+            actor.runtime === "deepseek" &&
+            !actor.running &&
+            actorProfileMatchesRef(profile, {
+              profileId: actor.profile_id,
+              profileScope: actor.profile_scope,
+              profileOwner: actor.profile_owner,
+            }),
+        )
+      ) {
+        void refreshActors(selectedGroupId);
       }
 
       // Configuration is committed even if a subsequent secret operation fails.

@@ -122,6 +122,49 @@ async fn missing_group_reads_return_a_resource_error_instead_of_empty_state() {
     daemon.0.abort();
 }
 
+#[tokio::test]
+async fn only_the_private_member_list_carries_the_manual_start_hint() {
+    use cccc_core::deepseek_restart_gate as gate;
+
+    let (_temp, home, group_id, daemon) = running_home().await;
+    let member = GroupStore::new(home.clone())
+        .expect("store")
+        .mutate(&group_id, |group| {
+            let mut member = Actor::new("deepseek-peer");
+            member.runtime = cccc_contracts::ActorRuntime::Deepseek;
+            group.actors.push(member.clone());
+            Ok(member)
+        })
+        .expect("add DeepSeek member");
+    gate::record_running_generation(&home, &group_id, &member.id, &member.created_at, "launch")
+        .expect("record launch");
+    gate::require_manual_restart(
+        &home,
+        &group_id,
+        &member.id,
+        &member.created_at,
+        "launch",
+        "credential_rejected",
+    )
+    .expect("close gate");
+
+    let path = format!("/api/v1/groups/{group_id}/actors");
+    let private = get(&home, path.clone()).await;
+    let exhibit = get_from(
+        auth_support::authenticated_app_with_mode(home.clone(), cccc_web::WebMode::Exhibit),
+        path,
+    )
+    .await;
+    daemon.0.abort();
+
+    let private = actor(&private, "deepseek-peer").expect("private listing");
+    assert_eq!(private["running"], false);
+    assert_eq!(private["runtime_manual_start_required"], true);
+    let exhibit = actor(&exhibit, "deepseek-peer").expect("exhibit listing");
+    assert_eq!(exhibit["running"], false);
+    assert!(exhibit.get("runtime_manual_start_required").is_none());
+}
+
 fn actor<'a>(payload: &'a Value, id: &str) -> Option<&'a Value> {
     payload["result"]["actors"]
         .as_array()?
@@ -130,10 +173,13 @@ fn actor<'a>(payload: &'a Value, id: &str) -> Option<&'a Value> {
 }
 
 async fn get(home: &HomeLayout, path: String) -> Value {
+    get_from(auth_support::authenticated_app(home.clone()), path).await
+}
+
+async fn get_from(app: axum::Router, path: String) -> Value {
     let response = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        auth_support::authenticated_app(home.clone())
-            .oneshot(Request::get(&path).body(Body::empty()).expect("request")),
+        app.oneshot(Request::get(&path).body(Body::empty()).expect("request")),
     )
     .await
     .unwrap_or_else(|_| panic!("request timed out: {path}"))

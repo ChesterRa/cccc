@@ -354,6 +354,26 @@ it("shows each member as a tile whose state is in its tone and accessible text, 
   expect(mocks.add).toHaveBeenCalledTimes(1);
 });
 
+it("marks a member that will not start on its own while it is shown stopped", async () => {
+  const gated = actor("ds", {
+    runtime: "deepseek",
+    runner: "headless",
+    running: false,
+    effective_working_state: "stopped",
+    runtime_manual_start_required: true,
+  });
+  const tile = () => chips()[0].querySelector<HTMLButtonElement>("button")!;
+  const description = () =>
+    document.getElementById(tile().getAttribute("aria-describedby")!)?.textContent;
+  await render([gated]);
+  expect(tile().dataset.tone).toBe("attention");
+  expect(description()).toContain("actors:runtimeManualStartRequired");
+  // A cached Group's member counts as running until its list answers, as its stop control does.
+  await render([gated], "g1", [], true);
+  expect(tile().dataset.tone).not.toBe("attention");
+  expect(description()).not.toContain("actors:runtimeManualStartRequired");
+});
+
 it("moves members that do not fit behind +N and says which have unread Mail or queued work", async () => {
   await render([
     actor("alpha", { unread_count: 4 }),

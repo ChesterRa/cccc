@@ -1,8 +1,16 @@
 // @vitest-environment happy-dom
 import { useUIStore } from "../../stores/useUIStore";
 import { useGroupStore } from "../../stores/useGroupStore";
-import { groupViewCache, saveGroupView } from "../../stores/groupStoreCore";
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  groupViewCache,
+  internalActorsRequestEpochByGroup,
+  refreshActorsInFlight,
+  refreshActorsQueued,
+  saveGroupView,
+} from "../../stores/groupStoreCore";
+import * as api from "../../services/api";
+import { clearActorsReadOnlyRequest } from "../../services/api/base";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Actor, ChatMessageData, LedgerEvent } from "../../types";
 import { processLedgerEvent, type LedgerEventProcessorDeps } from "./ledgerEventProcessor";
@@ -653,5 +661,174 @@ describe("a sent message whose HTTP receipt and live frame race", () => {
     expect(
       useGroupStore.getState().chatByGroup.g_uncached.events[0]._obligation_status,
     ).toBeUndefined();
+  });
+});
+
+describe("member list reload after a delivery failure", () => {
+  const groupId = "g_shared_read";
+  const answers: Array<(actors: Actor[]) => void> = [];
+
+  beforeEach(() => {
+    answers.length = 0;
+    // Only HTTP is replaced: fetchActors and its shared read stay real.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            answers.push((actors) =>
+              resolve({
+                ok: true,
+                status: 200,
+                statusText: "OK",
+                text: async () => JSON.stringify({ ok: true, result: { actors } }),
+              }),
+            );
+          }),
+      ),
+    );
+    refreshActorsInFlight.clear();
+    refreshActorsQueued.clear();
+    internalActorsRequestEpochByGroup.clear();
+    clearActorsReadOnlyRequest(groupId);
+    groupViewCache.clear();
+    useGroupStore.setState({
+      selectedGroupId: groupId,
+      actors: [{ id: "peer", running: true }],
+      internalRuntimeActorsByGroup: {},
+      groups: [{ group_id: groupId, title: "Fixture", topic: "", state: "active" }],
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const failure = (reason_code: string) =>
+    ({
+      kind: "runtime.delivery",
+      data: {
+        actor_id: "peer",
+        source_event_id: "e1",
+        state: "failed",
+        reason_code,
+        retryable: true,
+      },
+    }) as unknown as LedgerEvent;
+  const working: Actor = { id: "peer", running: true };
+  const gated: Actor = { id: "peer", running: false, runtime_manual_start_required: true };
+  const storeDeps = () => {
+    const { deps } = processorDeps();
+    deps.refreshActors = useGroupStore.getState().refreshActors;
+    return deps;
+  };
+  const shownActors = () => useGroupStore.getState().actors;
+  const settled = () => vi.waitFor(() => expect(refreshActorsInFlight.has(groupId)).toBe(false));
+
+  it.each([
+    {
+      reason_code: "resume_workspace",
+      shown: { runtime_session_refused_reason: "resume_workspace" },
+    },
+    { reason_code: "credential_rejected", shown: { runtime_manual_start_required: true } },
+  ])(
+    "does not settle for a read that left before the failure ($reason_code)",
+    async ({ reason_code, shown }) => {
+      const { deps } = processorDeps();
+      deps.refreshActors = useGroupStore.getState().refreshActors;
+      // The minute poll's read is still out when the failure arrives.
+      const poll = useGroupStore.getState().refreshInternalRuntimeActors(groupId);
+      expect(answers).toHaveLength(1);
+      processLedgerEvent(
+        groupId,
+        {
+          kind: "runtime.delivery",
+          data: {
+            actor_id: "peer",
+            source_event_id: "e1",
+            state: "failed",
+            reason_code,
+            retryable: true,
+          },
+        } as unknown as LedgerEvent,
+        deps,
+      );
+      const stopped = { id: "peer", running: false, ...shown } as Actor;
+      answers[0]([{ id: "peer", running: true }]);
+      await poll;
+      await vi.waitFor(() => {
+        for (const answer of answers.slice(1)) answer([stopped]);
+        expect(refreshActorsInFlight.has(groupId)).toBe(false);
+      });
+      expect(useGroupStore.getState().actors).toEqual([stopped]);
+    },
+  );
+
+  it("brings the hint back after an initial load that left before the failure lands last", async () => {
+    for (const read of [
+      "fetchGroup",
+      "fetchLedgerTail",
+      "fetchContext",
+      "fetchSettings",
+      "fetchPresentation",
+    ] as const) {
+      vi.spyOn(api, read).mockResolvedValue({
+        ok: false,
+        error: { code: "fixture", message: "Fixture read" },
+      });
+    }
+    const deps = storeDeps();
+    void useGroupStore.getState().loadGroup(groupId);
+    expect(answers).toHaveLength(1);
+    processLedgerEvent(groupId, failure("credential_rejected"), deps);
+    expect(answers).toHaveLength(2);
+    answers[1]([gated]);
+    await vi.waitFor(() => expect(shownActors()).toEqual([gated]));
+    // The initial load's answer is older than the failure and still wins when it lands.
+    answers[0]([working]);
+    await vi.waitFor(() => expect(shownActors()).toEqual([working]));
+    // Its follow-up full read runs on the next timer turn and brings the hint back.
+    await vi.waitFor(() => expect(answers).toHaveLength(3));
+    answers[2]([{ ...gated, unread_count: 0 }]);
+    await settled();
+    expect(shownActors()).toEqual([{ ...gated, unread_count: 0 }]);
+    // The load reads its presentation a moment later; let that finish against the stub.
+    await vi.waitFor(() => expect(api.fetchPresentation).toHaveBeenCalledOnce());
+  });
+
+  it("reloads when the gate closes again while the member still shows the first close", async () => {
+    useGroupStore.setState({ actors: [gated] });
+    const deps = storeDeps();
+    // A manual start reloads the list, and that read is served while the member runs.
+    processLedgerEvent(
+      groupId,
+      { kind: "actor.start", data: { actor_id: "peer" } } as unknown as LedgerEvent,
+      deps,
+    );
+    expect(answers).toHaveLength(1);
+    // The key is still wrong: the gate closes again before that read answers.
+    processLedgerEvent(groupId, failure("credential_rejected"), deps);
+    answers[0]([working]);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]([gated]);
+    await settled();
+    expect(shownActors()).toEqual([gated]);
+  });
+
+  it("commits the reload after a slower full read that left before the failure", async () => {
+    const deps = storeDeps();
+    // A full read with unread counts is out, as after a Mail read.
+    void useGroupStore.getState().refreshActors(groupId, { includeUnread: true });
+    expect(answers).toHaveLength(1);
+    processLedgerEvent(groupId, failure("context_window_exceeded"), deps);
+    // The reload waits behind it instead of reading alongside it.
+    expect(answers).toHaveLength(1);
+    answers[0]([{ ...working, unread_count: 3 }]);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]([gated]);
+    await settled();
+    // The reload has no unread counts, so the count from the full read stays.
+    expect(shownActors()).toEqual([{ ...gated, unread_count: 3 }]);
   });
 });

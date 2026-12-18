@@ -301,6 +301,135 @@ mod tests {
             .collect()
     }
 
+    fn listed_restart_hint(
+        home: &HomeLayout,
+        group: &GroupDoc,
+        include: Option<bool>,
+    ) -> Option<serde_json::Value> {
+        let mut request = cccc_contracts::DaemonRequest {
+            v: 1,
+            op: "actor_list".into(),
+            args: Default::default(),
+        };
+        if let Some(include) = include {
+            request
+                .args
+                .insert("include_manual_start".into(), include.into());
+        }
+        let rows = crate::ops::actor_listing::list(home, group, &request).expect("list members");
+        rows[0].get("runtime_manual_start_required").cloned()
+    }
+
+    #[test]
+    fn listed_deepseek_hint_follows_the_restore_gate_only_on_request() {
+        use cccc_core::deepseek_restart_gate as gate;
+
+        let (_temp, home, store, group) = restore_fixture(ActorRuntime::Deepseek);
+        let id = &group.group_id;
+        let actor = &group.actors[0];
+        let resolved = crate::ops::actor_profile_runtime::resolve(&home, actor).expect("resolve");
+        let directory = store
+            .state_dir(id)
+            .expect("state")
+            .join("deepseek")
+            .join(&actor.id);
+        let path = directory.join("runtime-state.json");
+        let check = |blocked: bool| {
+            assert_eq!(
+                listed_restart_hint(&home, &group, Some(true)),
+                blocked.then_some(true.into())
+            );
+            assert_eq!(deepseek_restore_blocked(&home, &group, &resolved), blocked);
+        };
+        assert_eq!(listed_restart_hint(&home, &group, Some(true)), None);
+        assert!(!directory.exists());
+        gate::record_running_generation(&home, id, &actor.id, &actor.created_at, "first")
+            .expect("start");
+        check(false);
+        gate::require_manual_restart(
+            &home,
+            id,
+            &actor.id,
+            &actor.created_at,
+            "first",
+            "credential_rejected",
+        )
+        .expect("gate");
+        assert_eq!(listed_restart_hint(&home, &group, None), None);
+        assert_eq!(listed_restart_hint(&home, &group, Some(false)), None);
+        check(true);
+        std::fs::write(&path, b"{").expect("invalid gate");
+        check(true);
+        gate::record_running_generation(&home, id, &actor.id, &actor.created_at, "next")
+            .expect("restart");
+        check(false);
+        std::fs::remove_file(&path).expect("remove gate");
+        std::fs::create_dir(&path).expect("unreadable as file");
+        assert_eq!(listed_restart_hint(&home, &group, Some(true)), None);
+    }
+
+    #[test]
+    fn a_gate_is_shown_only_for_the_current_eligible_deepseek_member() {
+        use cccc_core::{deepseek_restart_gate as gate, profiles::ProfileStore, runtime_switches};
+        use serde_json::json;
+
+        let (_temp, home, _store, mut group) = restore_fixture(ActorRuntime::Deepseek);
+        let actor = &group.actors[0];
+        let id = &group.group_id;
+        gate::record_running_generation(&home, id, &actor.id, &actor.created_at, "launch")
+            .expect("start");
+        gate::require_manual_restart(
+            &home,
+            id,
+            &actor.id,
+            &actor.created_at,
+            "launch",
+            "context_window_exceeded",
+        )
+        .expect("gate");
+        let profiles = ProfileStore::new(home.clone()).expect("profiles");
+        for runtime in ["deepseek", "codex"] {
+            let profile = json!({"id":runtime, "name":runtime, "runtime":runtime});
+            profiles
+                .upsert(profile.as_object().expect("object").clone(), None)
+                .expect("profile");
+        }
+        group.actors[0].profile_id = "deepseek".into();
+        let hint = |doc: &GroupDoc| listed_restart_hint(&home, doc, Some(true));
+        assert_eq!(hint(&group), Some(json!(true)));
+        let mut other = group.clone();
+        other.actors[0].runtime = ActorRuntime::Codex;
+        assert_eq!(hint(&other), None);
+        let from = runtime_switches::Endpoint::of(&other.actors[0]);
+        for profile in ["codex", "missing"] {
+            other = group.clone();
+            other.actors[0].profile_id = profile.into();
+            assert_eq!(hint(&other), None);
+        }
+        other = group.clone();
+        other.actors[0].enabled = false;
+        assert_eq!(hint(&other), None);
+        other = group.clone();
+        other.actors[0].external_session_id = "native".into();
+        assert_eq!(hint(&other), None);
+        other = group.clone();
+        other.actors[0].created_at = "2025-01-01T00:00:00Z".into();
+        assert_eq!(hint(&other), None);
+        let actor = &group.actors[0];
+        let pending = runtime_switches::SwitchRecord {
+            op_id: "switch".into(),
+            actor_id: actor.id.clone(),
+            actor_generation: cccc_core::actors::generation_identity(actor),
+            from,
+            to: runtime_switches::Endpoint::of(actor),
+            at: actor.created_at.clone(),
+            pending: true,
+            clear_private_env: false,
+        };
+        runtime_switches::set_records(&mut group, &[pending]);
+        assert_eq!(hint(&group), None);
+    }
+
     #[test]
     fn startup_records_running_web_session_before_first_delivery() {
         let (temp, home, _store, group) = restore_fixture(ActorRuntime::WebModel);

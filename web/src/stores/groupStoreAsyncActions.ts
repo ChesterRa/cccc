@@ -27,8 +27,7 @@ import {
   loadGroupInFlight,
   loadGroupToken,
   loadSelectedGroupId,
-  mergeActorUnreadCounts,
-  reuseEqualActors,
+  mergeActorList,
   patchGroupRuntimeStatus,
   presentationRequestEpochByGroup,
   refreshActorsInFlight,
@@ -148,6 +147,26 @@ export function createGroupStoreAsyncActions(
   // The actors a Group shows now: the selected Group's from the store, another's from its cache.
   const shownActors = (gid: string): Actor[] =>
     get().selectedGroupId === gid ? get().actors : getCachedGroupView(gid)?.actors || [];
+  // Every member list read keeps what was shown when it left, so its answer can be merged with
+  // what events changed while it was out.
+  const beginActorListRead = (gid: string, read: { keepUnread: boolean; warm?: boolean }) => ({
+    gid,
+    keepUnread: read.keepUnread,
+    // A warm read starts only for an uncached Group and does not prime its hidden runtimes.
+    actors: read.warm ? [] : shownActors(gid),
+    internalActors: read.warm ? [] : get().internalRuntimeActorsByGroup[gid] || [],
+  });
+  type ActorListReadStart = ReturnType<typeof beginActorListRead>;
+  const mergeShownActors = (read: ActorListReadStart, answer: Actor[]) =>
+    mergeActorList(answer, shownActors(read.gid), {
+      start: read.actors,
+      keepUnread: read.keepUnread,
+    });
+  const mergeInternalActors = (read: ActorListReadStart, answer: Actor[]) =>
+    mergeActorList(answer, get().internalRuntimeActorsByGroup[read.gid] || [], {
+      start: read.internalActors,
+      keepUnread: read.keepUnread,
+    });
   const settleChatWindowPending = (groupId: string, requestId?: number) => {
     const gid = groupId.trim();
     const pending = get().chatByGroup[gid]?.chatWindowPending;
@@ -270,29 +289,17 @@ export function createGroupStoreAsyncActions(
       }
       refreshActorsInFlight.add(gid);
       try {
-        const actorsAtReadStart = shownActors(gid);
-        const internalActorsAtReadStart = get().internalRuntimeActorsByGroup[gid] || [];
+        const listRead = beginActorListRead(gid, { keepUnread: !includeUnread });
         const resp = await api.fetchActors(gid, includeUnread, undefined, {
           includeInternal: true,
         });
         if (resp.ok) {
           const split = splitFetchedActors(resp.result.actors || []);
-          const prevActors = shownActors(gid);
-          const prevInternalActors = get().internalRuntimeActorsByGroup[gid] || [];
-          const nextActors = includeUnread
-            ? reuseEqualActors(split.actors, prevActors, actorsAtReadStart)
-            : mergeActorUnreadCounts(split.actors, prevActors, actorsAtReadStart);
-          const nextInternalRuntimeActors = includeUnread
-            ? reuseEqualActors(
-                split.internalRuntimeActors,
-                prevInternalActors,
-                internalActorsAtReadStart,
-              )
-            : mergeActorUnreadCounts(
-                split.internalRuntimeActors,
-                prevInternalActors,
-                internalActorsAtReadStart,
-              );
+          const nextActors = mergeShownActors(listRead, split.actors);
+          const nextInternalRuntimeActors = mergeInternalActors(
+            listRead,
+            split.internalRuntimeActors,
+          );
           const current = get();
           const runtimeFallback =
             current.groupDoc?.group_id === gid
@@ -361,19 +368,18 @@ export function createGroupStoreAsyncActions(
       if (refreshActorsInFlight.has(inFlightKey)) return;
       refreshActorsInFlight.add(inFlightKey);
       try {
-        const actorsAtReadStart = get().internalRuntimeActorsByGroup[gid] || [];
+        const listRead = beginActorListRead(gid, { keepUnread: false });
         const resp = await api.fetchActors(gid, false, undefined, { includeInternal: true });
         if (!resp.ok) return;
         if (!isLatestGroupRequestEpoch(internalActorsRequestEpochByGroup, gid, epoch)) return;
-        const nextActors = splitFetchedActors(resp.result.actors || []).internalRuntimeActors;
+        const internalRuntimeActors = mergeInternalActors(
+          listRead,
+          splitFetchedActors(resp.result.actors || []).internalRuntimeActors,
+        );
         set((state) => ({
           internalRuntimeActorsByGroup: {
             ...state.internalRuntimeActorsByGroup,
-            [gid]: reuseEqualActors(
-              nextActors,
-              state.internalRuntimeActorsByGroup[gid] || [],
-              actorsAtReadStart,
-            ),
+            [gid]: internalRuntimeActors,
           },
         }));
       } catch (e) {
@@ -507,11 +513,7 @@ export function createGroupStoreAsyncActions(
         : shouldDeferInitialTailRefresh(chatBucket)
           ? delayCachedTailRefresh(fetchTail, loadSignal)
           : fetchTail();
-      // A warmup starts only for an uncached Group and does not prime its hidden runtimes.
-      const actorsAtReadStart = warmupRead ? [] : shownActors(gid);
-      const internalActorsAtReadStart = warmupRead
-        ? []
-        : get().internalRuntimeActorsByGroup[gid] || [];
+      const listRead = beginActorListRead(gid, { keepUnread: true, warm: Boolean(warmupRead) });
       const actorsPromise = warmupRead
         ? warmupRead.then((result) => result.actors)
         : api.fetchActors(gid, false, { signal: loadSignal }, { includeInternal: true });
@@ -584,21 +586,19 @@ export function createGroupStoreAsyncActions(
       void actorsPromise
         .then((actorsResp) => {
           if (!actorsResp.ok) return;
-          const split = splitFetchedActors(actorsResp.result.actors || []);
           // This read has no unread counts. Keep the ones shown until the deferred unread
           // refresh answers, as refreshActors does, so mail marks do not vanish and return.
-          commitViewPatch({
-            actors: mergeActorUnreadCounts(split.actors, shownActors(gid), actorsAtReadStart),
-          });
+          const split = splitFetchedActors(actorsResp.result.actors || []);
+          commitViewPatch({ actors: mergeShownActors(listRead, split.actors) });
           if (isLatestSelection()) {
+            const internalRuntimeActors = mergeInternalActors(
+              listRead,
+              split.internalRuntimeActors,
+            );
             set((state) => ({
               internalRuntimeActorsByGroup: {
                 ...state.internalRuntimeActorsByGroup,
-                [gid]: mergeActorUnreadCounts(
-                  split.internalRuntimeActors,
-                  state.internalRuntimeActorsByGroup[gid] || [],
-                  internalActorsAtReadStart,
-                ),
+                [gid]: internalRuntimeActors,
               },
               selectedGroupActorsHydrating: false,
               selectedGroupActorStatusProvisional: false,
@@ -689,6 +689,7 @@ export function createGroupStoreAsyncActions(
 
       warmGroupInFlight.add(gid);
       try {
+        const listRead = beginActorListRead(gid, { keepUnread: true, warm: true });
         const {
           group: show,
           ledgerTail: tail,
@@ -706,10 +707,9 @@ export function createGroupStoreAsyncActions(
           patch.hasMoreHistory = !!tail.result.has_more;
         }
         if (actorsResp.ok) {
-          patch.actors = mergeActorUnreadCounts(
+          patch.actors = mergeShownActors(
+            listRead,
             splitFetchedActors(actorsResp.result.actors || []).actors,
-            shownActors(gid),
-            [],
           );
         }
         saveGroupView(gid, patch);

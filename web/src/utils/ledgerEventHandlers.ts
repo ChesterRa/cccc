@@ -365,13 +365,31 @@ const ACTOR_UNREAD_REFRESH_EVENTS = new Set(["mail.read"]);
 
 export type ActorRefreshMode = "none" | "readonly" | "unread";
 
+// A DeepSeek member stopped by one of these failures waits for a manual start. The stop writes
+// one such failure and later messages wait without one, so each failure reloads the list.
+const MANUAL_START_REASON_CODES = new Set([
+  "credential_rejected",
+  "credential_unavailable",
+  "context_window_exceeded",
+]);
+
+/**
+ * For a delivery failure after which the member list shows a refusal or a recovery hint: whether
+ * a shown member already shows it. Null for failures that leave the member list as it is.
+ */
+export function memberStopShown(reasonCode: unknown): ((actor: Actor) => boolean) | null {
+  // An automatic start its saved conversation refused. A refused page can hold hundreds of
+  // messages, so their reloads stop once the member shows that refusal.
+  const refusal = resumeRefusalReason(reasonCode);
+  if (refusal) return (actor) => actor.runtime_session_refused_reason === refusal;
+  return MANUAL_START_REASON_CODES.has(String(reasonCode || "")) ? () => false : null;
+}
+
 export function getActorRefreshMode(ev: unknown): ActorRefreshMode {
   if (ev === null || typeof ev !== "object") return "none";
   const kind = String((ev as BaseLedgerEvent).kind || "");
   if (ACTOR_UNREAD_REFRESH_EVENTS.has(kind)) return "unread";
   if (ACTOR_READONLY_REFRESH_EVENTS.has(kind)) return "readonly";
   if (kind.startsWith("actor.")) return "readonly";
-  // An automatic start its saved conversation refused: the member now says why.
-  if (isRuntimeDeliveryEvent(ev) && resumeRefusalReason(ev.data?.reason_code)) return "readonly";
   return "none";
 }

@@ -345,14 +345,29 @@ fn entry_running(holder: &RuntimeEntry) -> bool {
     }
 }
 
-pub(super) fn manual_restart_required(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> bool {
+fn manual_restart_in_memory(group: &GroupDoc, actor: &Actor) -> bool {
     let key = (group.group_id.clone(), actor.id.clone());
-    if sessions()
+    sessions()
         .read()
         .ok()
         .and_then(|map| map.get(&key).cloned())
         .is_some_and(|holder| holder.manual_restart_required.load(Ordering::Acquire))
-    {
+}
+
+/// Listing a member must neither take the launch lock nor infer a pause from a failed read.
+pub(super) fn manual_restart_observed(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> bool {
+    manual_restart_in_memory(group, actor)
+        || cccc_core::deepseek_restart_gate::observe_manual_restart(
+            home,
+            &group.group_id,
+            &actor.id,
+            &actor.created_at,
+        )
+        .unwrap_or(false)
+}
+
+pub(super) fn manual_restart_required(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> bool {
+    if manual_restart_in_memory(group, actor) {
         return true;
     }
     match cccc_core::deepseek_restart_gate::manual_restart_required(

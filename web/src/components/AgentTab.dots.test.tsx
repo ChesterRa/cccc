@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   access: true,
   settingsOpen: false,
   connectionFailed: false,
+  // A cached Group's member counts as running until its list answers.
+  assumeRunning: false,
   groupDoc: null as GroupDoc | null,
 }));
 vi.mock("react-i18next", () => ({
@@ -55,7 +57,7 @@ vi.mock("../stores", () => ({
 }));
 vi.mock("../hooks/useActorDisplayState", () => ({
   useActorDisplayState: ({ actor }: { actor: Actor }) => ({
-    isRunning: actor.running,
+    isRunning: actor.running || mocks.assumeRunning,
     workingState: actor.effective_working_state,
   }),
 }));
@@ -119,6 +121,7 @@ beforeEach(() => {
   mocks.access = true;
   mocks.settingsOpen = false;
   mocks.connectionFailed = false;
+  mocks.assumeRunning = false;
   mocks.groupDoc = { group_id: "g_dot", state: "active" };
   vi.useFakeTimers();
   mocks.load.mockResolvedValue(dotsState());
@@ -946,4 +949,29 @@ it("says which change kept a stopped member from resuming, and not while it runs
   expect(host.querySelector("[data-resume-refused]")).toBeNull();
   await render(false, { ...refused, running: true }, "g_refused");
   expect(host.querySelector("[data-resume-refused]")).toBeNull();
+});
+
+it("asks for a manual start only while the member is shown stopped", async () => {
+  const gated: Actor = {
+    id: "ds",
+    runtime: "deepseek",
+    runner: "headless",
+    runner_effective: "headless",
+    runtime_state_source: "managed_session",
+    enabled: true,
+    running: false,
+    effective_working_state: "stopped",
+    runtime_manual_start_required: true,
+  };
+  const banner = () => host.querySelector("[data-manual-start-required]");
+  const button = (label: string) => host.querySelector(`button[aria-label="${label}"]`);
+  await render(false, gated, "g_ds");
+  expect(banner()?.textContent).toContain("runtimeManualStartRequired");
+  expect(button("launchAgentLabel")).not.toBeNull();
+  // Shown as running, the member offers Stop: no request to start it as well.
+  mocks.assumeRunning = true;
+  await render(false, gated, "g_ds");
+  expect(banner()).toBeNull();
+  expect(button("launchAgentLabel")).toBeNull();
+  expect(button("quitAgent")).not.toBeNull();
 });

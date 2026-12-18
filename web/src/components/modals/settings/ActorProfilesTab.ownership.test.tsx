@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { ActorProfile } from "../../../types";
+import type { Actor, ActorProfile } from "../../../types";
 
 const mocks = vi.hoisted(() => ({
   fetchWebAccessSession: vi.fn(),
@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
 }));
 const groupStore = vi.hoisted(() => ({
   groups: [] as { group_id: string }[],
+  selectedGroupId: "",
+  actors: [] as Actor[],
   refreshGroups: vi.fn(),
   refreshActors: vi.fn(),
 }));
@@ -75,6 +77,8 @@ describe("ActorProfilesTab async ownership fencing", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     groupStore.groups = [];
+    groupStore.selectedGroupId = "";
+    groupStore.actors = [];
     mocks.fetchWebAccessSession.mockResolvedValue({
       ok: true,
       result: { web_access_session: { user_id: "u1", current_browser_signed_in: true } },
@@ -346,5 +350,43 @@ describe("ActorProfilesTab async ownership fencing", () => {
     );
     expect(searchInput).not.toBeNull();
     expect(host.textContent).not.toContain("actorProfiles.searchPlaceholder");
+  });
+
+  it.each([
+    ["reads the member list again for a stopped DeepSeek member on the saved profile", "global", 1],
+    ["leaves it for a member on a personal profile with the same id", "user", 0],
+  ] as const)("%s", async (_title, profileScope, reads) => {
+    const saved = { ...makeProfile("p-ds", "DeepSeek P"), runtime: "deepseek" } as ActorProfile;
+    mocks.saveProfile.mockResolvedValue({ ok: true, result: { profile: saved } });
+    groupStore.selectedGroupId = "g1";
+    groupStore.actors = [
+      {
+        id: "ds",
+        runtime: "deepseek",
+        running: false,
+        profile_id: "p-ds",
+        profile_scope: profileScope,
+        profile_owner: profileScope === "user" ? "u1" : undefined,
+      } as Actor,
+    ];
+    await act(async () =>
+      root.render(
+        <ActorProfilesTab
+          isDark={false}
+          isActive
+          scope="global"
+          editorOnly
+          editorRequest={{ profile: saved, nonce: 1 }}
+        />,
+      ),
+    );
+    await act(async () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button")]
+        .find((e) => e.textContent === "common:save")!
+        .click(),
+    );
+    expect(mocks.saveProfile).toHaveBeenCalledTimes(1);
+    expect(groupStore.refreshActors).toHaveBeenCalledTimes(reads);
+    if (reads) expect(groupStore.refreshActors).toHaveBeenCalledWith("g1");
   });
 });

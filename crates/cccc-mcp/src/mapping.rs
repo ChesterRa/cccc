@@ -94,7 +94,11 @@ pub fn daemon_call(
             }
             return Ok((op, args));
         }
-        "cccc_actor" => return action(args, actions::actor),
+        "cccc_actor" => {
+            // The manual-start hint belongs to the interactive Web member list.
+            args.remove("include_manual_start");
+            return action(args, actions::actor);
+        }
         "cccc_actor_notes" => return action(args, actions::actor_notes),
         "cccc_coordination" => return context_action(args, "coordination"),
         "cccc_task" => return context_action(args, "task"),
@@ -479,6 +483,24 @@ mod tests {
     use super::daemon_call;
     use crate::argument_normalization::normalize_message_author;
     use serde_json::{Map, Value, json};
+
+    #[test]
+    fn actor_list_does_not_request_the_web_manual_start_hint() {
+        for action in ["get", "list"] {
+            let input = json!({
+                "action":action, "group_id":"g_example", "include_unread":true,
+                "include_manual_start":true
+            });
+            let (op, args) =
+                daemon_call("cccc_actor", input.as_object().expect("arguments").clone())
+                    .expect("actor list mapping");
+            assert_eq!(op, "actor_list");
+            assert_eq!(
+                Value::Object(args),
+                json!({"group_id":"g_example", "include_unread":true})
+            );
+        }
+    }
 
     #[test]
     fn a_tool_caller_cannot_take_a_browser_turn_back() {

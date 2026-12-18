@@ -651,6 +651,27 @@ describe("useGroupStore actors fetch policy", () => {
     ]);
   });
 
+  function replyWithActors(actors: Actor[]) {
+    vi.mocked(api.fetchActors).mockResolvedValueOnce({ ok: true, result: { actors } });
+  }
+
+  it("distinguishes an unknown unread count from an explicit zero", async () => {
+    const actors = [{ id: "known" }, { id: "unknown" }, { id: "new" }];
+    useGroupStore.setState({ actors: [{ id: "known", unread_count: 4 }, { id: "unknown" }] });
+    replyWithActors(actors);
+    await useGroupStore.getState().refreshActors("g-demo", { includeUnread: false });
+    expect(useGroupStore.getState().actors).toEqual([
+      { id: "known", unread_count: 4 },
+      { id: "unknown" },
+      { id: "new" },
+    ]);
+
+    const counted = actors.map((actor) => ({ ...actor, unread_count: 0 }));
+    replyWithActors(counted);
+    await useGroupStore.getState().refreshActors("g-demo");
+    expect(useGroupStore.getState().actors).toEqual(counted);
+  });
+
   it("refreshActors splits internal runtime actors from the primary actor list", async () => {
     vi.mocked(api.fetchActors).mockResolvedValue({
       ok: true,
@@ -669,6 +690,23 @@ describe("useGroupStore actors fetch policy", () => {
     expect(useGroupStore.getState().internalRuntimeActorsByGroup["g-demo"]).toEqual([
       { id: "voice-secretary", internal_kind: "voice_secretary", running: true },
     ]);
+  });
+
+  it("polls only internal rows without reusing their last unread count", async () => {
+    const secretary = { id: "voice-secretary", internal_kind: "voice_secretary" };
+    const peer = { id: "peer", running: true, unread_count: 2 };
+    const internal = () => useGroupStore.getState().internalRuntimeActorsByGroup["g-demo"];
+    replyWithActors([peer, { ...secretary, running: false, unread_count: 1 }]);
+    await useGroupStore.getState().refreshActors("g-demo");
+    expect(internal()[0].unread_count).toBe(1);
+
+    replyWithActors([
+      { id: peer.id, running: false },
+      { ...secretary, running: true },
+    ]);
+    await useGroupStore.getState().refreshInternalRuntimeActors("g-demo");
+    expect(internal()).toEqual([{ ...secretary, running: true }]);
+    expect(useGroupStore.getState().actors).toEqual([peer]);
   });
 
   it("filterUiEvents drops runtime-only ledger events from chat tail", () => {
@@ -722,6 +760,189 @@ describe("useGroupStore actors fetch policy", () => {
       },
     ]);
   });
+
+  function deferActorList() {
+    let resolve!: (value: Awaited<ReturnType<typeof api.fetchActors>>) => void;
+    vi.mocked(api.fetchActors).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    return (actors: Actor[]) => resolve({ ok: true, result: { actors } });
+  }
+
+  async function settleInitialList(gid: string) {
+    // Observe the initial list before the follow-up request for unread counts.
+    await groupStoreCore.loadGroupInFlight.get(gid);
+    groupStoreCore.clearDeferredUnreadRefresh(gid);
+  }
+
+  it("updates unread counts even if another member disappeared during the read", async () => {
+    const peer = { id: "peer" };
+    const other = { id: "other", generation: "first" };
+    replyWithActors([peer, other]);
+    await useGroupStore.getState().refreshActors("g-demo", { includeUnread: false });
+
+    const finish = deferActorList();
+    const pending = useGroupStore.getState().refreshActors("g-demo");
+    replyWithActors([peer]);
+    await useGroupStore.getState().loadGroup("g-demo");
+    await settleInitialList("g-demo");
+    expect(useGroupStore.getState().actors).toEqual([peer]);
+    finish([
+      { ...peer, unread_count: 3 },
+      { ...other, generation: "next", unread_count: 0 },
+    ]);
+    await pending;
+    expect(useGroupStore.getState().actors).toContainEqual({ ...peer, unread_count: 3 });
+  });
+
+  const terminal = {
+    id: "terminal",
+    running: true,
+    idle_seconds: null,
+    effective_working_state: "waiting",
+    effective_working_reason: "pty_running_state_unknown",
+    effective_working_updated_at: null,
+    effective_active_task_id: null,
+  };
+  const report: TerminalProgramStatus = {
+    session_started_at: "2026-09-08T10:00:01.000002Z",
+    revision: 1,
+    state: "working",
+    waiting_for: null,
+  };
+  const newerReport: TerminalProgramStatus = {
+    ...report,
+    revision: 2,
+    state: "blocked",
+    waiting_for: "auth",
+  };
+
+  it.each([false, true])(
+    "publishes a report-only change immediately (terminalProgramOnly=%s)",
+    (only) => {
+      useGroupStore.setState({ actors: [{ ...terminal, terminal_program_status: report }] });
+      const next = { ...terminal, terminal_program_status: newerReport };
+      useGroupStore.getState().updateActorActivity([next], "g-demo", only);
+      expect(useGroupStore.getState().actors[0].terminal_program_status).toEqual(newerReport);
+      expect(groupStoreCore.getCachedGroupActors("g-demo")[0].terminal_program_status).toEqual(
+        newerReport,
+      );
+    },
+  );
+
+  it("accepts a new PTY on a pure refresh when the shown session did not change during the read", async () => {
+    useGroupStore.setState({ actors: [{ ...terminal, terminal_program_status: newerReport }] });
+    const next = { ...report, session_started_at: "2026-09-08T10:15:00Z" };
+    replyWithActors([{ ...terminal, terminal_program_status: next }]);
+    await useGroupStore.getState().refreshActors("g-demo", { includeUnread: false });
+    expect(useGroupStore.getState().actors[0].terminal_program_status).toEqual(next);
+  });
+
+  it("ignores terminal-only activity after a late list shows the member stopped", async () => {
+    const finish = deferActorList();
+    await useGroupStore.getState().loadGroup("g-demo");
+    replyWithActors([{ ...terminal, terminal_program_status: report, unread_count: 1 }]);
+    await useGroupStore.getState().refreshActors("g-demo");
+    finish([{ id: terminal.id, running: false, effective_working_state: "stopped" }]);
+    await settleInitialList("g-demo");
+
+    const row = useGroupStore.getState().actors[0];
+    expect(row.running).toBe(false);
+    const next = { ...terminal, terminal_program_status: newerReport };
+    useGroupStore.getState().updateActorActivity([next], "g-demo", true);
+    expect(useGroupStore.getState().actors[0]).toBe(row);
+  });
+
+  const web = { id: "web", runtime: "web_model", running: true };
+
+  it("accepts delivery attention on the first list after switching to Web Model", async () => {
+    useGroupStore.setState({ actors: [{ id: web.id, runtime: "codex" }] });
+    replyWithActors([{ ...web, web_model_delivery_attention: "failed" }]);
+    await useGroupStore.getState().refreshActors("g-demo", { includeUnread: false });
+    expect(useGroupStore.getState().actors[0].web_model_delivery_attention).toBe("failed");
+  });
+
+  it.each([{ created_at: "2026-09-08T10:00:01Z" }, { generation: "replacement" }])(
+    "keeps a replacement's own report and delivery attention after changing %o",
+    async (change) => {
+      const original = { created_at: "2026-09-08T09:00:00Z", generation: "first" };
+      useGroupStore.setState({
+        actors: [
+          { ...terminal, ...original, terminal_program_status: report },
+          { ...web, ...original, web_model_delivery_attention: null },
+        ],
+      });
+
+      const finish = deferActorList();
+      const pending = useGroupStore.getState().refreshActors("g-demo", { includeUnread: false });
+      useGroupStore.getState().updateActorActivity(
+        [
+          { id: terminal.id, running: false, effective_working_state: "stopped" },
+          { ...web, web_model_delivery_attention: "ambiguous" },
+        ],
+        "g-demo",
+      );
+      const replacement = { ...original, ...change };
+      const actors: Actor[] = [
+        {
+          ...terminal,
+          ...replacement,
+          terminal_program_status: { ...report, session_started_at: "2026-09-08T10:10:00Z" },
+        },
+        { ...web, ...replacement, web_model_delivery_attention: "failed" },
+      ];
+      finish(actors);
+      await pending;
+      expect(useGroupStore.getState().actors).toEqual(actors);
+    },
+  );
+
+  it("accepts a first PTY report and list delivery state when the warmup had no baseline", async () => {
+    const gid = "g-cold";
+    const finish = deferActorList();
+    const warming = useGroupStore.getState().warmGroup(gid);
+    useGroupStore.getState().setSelectedGroupId(gid);
+    await useGroupStore.getState().loadGroup(gid);
+    expect(api.fetchActors).toHaveBeenCalledTimes(1);
+    replyWithActors([{ ...web, web_model_delivery_attention: "ambiguous", unread_count: 1 }]);
+    await useGroupStore.getState().refreshActors(gid);
+    const listed: Actor[] = [
+      { ...web, web_model_delivery_attention: "failed" },
+      { ...terminal, terminal_program_status: report },
+    ];
+    finish(listed);
+    await Promise.all([warming, settleInitialList(gid)]);
+    const expected = [{ ...listed[0], unread_count: 1 }, listed[1]];
+    expect(useGroupStore.getState().actors).toEqual(expected);
+    expect(groupStoreCore.getCachedGroupActors(gid)).toEqual(expected);
+  });
+
+  it.each([
+    { name: "missing", incoming: undefined, expected: report },
+    {
+      name: "another-pty",
+      incoming: { ...report, session_started_at: "2026-09-08T09:00:00Z" },
+      expected: report,
+    },
+    { name: "newer-revision", incoming: newerReport, expected: newerReport },
+  ])(
+    "merges a late warmup with a terminal confirmed by a full refresh ($name)",
+    async ({ name, incoming, expected }) => {
+      const gid = "g-warm-" + name;
+      const finish = deferActorList();
+      const warming = useGroupStore.getState().warmGroup(gid);
+      replyWithActors([{ ...terminal, terminal_program_status: report, unread_count: 2 }]);
+      await useGroupStore.getState().refreshActors(gid);
+      finish([{ ...terminal, terminal_program_status: incoming }]);
+      await warming;
+      expect(groupStoreCore.getCachedGroupActors(gid)[0]).toMatchObject({
+        terminal_program_status: expected,
+        unread_count: 2,
+      });
+    },
+  );
 
   it("keeps the latest terminal report across a delayed list response and activity", async () => {
     const groupId = "g-terminal-report";

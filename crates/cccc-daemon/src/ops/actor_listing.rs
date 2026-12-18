@@ -23,6 +23,7 @@ fn list_snapshot(
 ) -> Result<Vec<Value>, OpError> {
     let include_internal = bool_arg(request, "include_internal");
     let include_unread = bool_arg(request, "include_unread");
+    let include_manual_start = bool_arg(request, "include_manual_start");
     let actor_ids = group
         .actors
         .iter()
@@ -48,6 +49,13 @@ fn list_snapshot(
                 if status.available {
                     object.extend(runtime_session::listed_actor_fields(home, group, &actor));
                     object.insert("running".into(), Value::Bool(status.running));
+                    if include_manual_start
+                        && !status.running
+                        && !object.contains_key("runtime_retired")
+                        && manual_start_required(home, group, &actor)
+                    {
+                        object.insert("runtime_manual_start_required".into(), Value::Bool(true));
+                    }
                     let actual =
                         super::local_headless::structured_state(&group.group_id, &actor.id);
                     let retained_pty = cccc_runtime::status(&group.group_id, &actor.id)
@@ -117,6 +125,22 @@ fn list_snapshot(
             Ok(value)
         })
         .collect()
+}
+
+fn manual_start_required(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> bool {
+    use cccc_contracts::ActorRuntime;
+
+    // Delivery without an owner uses the saved runtime. Restore resolves the
+    // profile first. Show the hint only when both paths use the DeepSeek gate.
+    actor.enabled
+        && actor.external_session_id.is_empty()
+        && actor.runtime == ActorRuntime::Deepseek
+        && cccc_core::runtime_switches::pending_for(group, actor).is_none()
+        && matches!(
+            super::actor_profile_runtime::configured_runtime(home, actor),
+            Ok(ActorRuntime::Deepseek)
+        )
+        && super::deepseek_runtime::manual_restart_observed(home, group, actor)
 }
 
 fn web_model_queue_fields(

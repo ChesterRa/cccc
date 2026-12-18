@@ -1,5 +1,6 @@
 import type { Actor } from "../types";
 import { hasManagedRuntimeOutput } from "./headlessRuntimeSupport";
+import { manualStartHintShown } from "./manualStartHint";
 import { getTerminalProgramReport } from "./terminalProgramStatus";
 import { UNOBSERVABLE_WORKING_STATE } from "./terminalWorkingState";
 import { webModelDeliveryAttention } from "./webModelDeliveryStatus";
@@ -14,10 +15,7 @@ export interface RuntimeRingSubject {
   runner?: string;
 }
 
-/**
- * The one rule for a member's state colour. The member dock and the sidebar's bars both call
- * it, so a member cannot read differently in the two places.
- */
+/** The one rule for a member's state colour in the member dock. */
 export function getRuntimeRingTone(
   item: RuntimeRingSubject,
   isRunning: boolean,
@@ -28,6 +26,7 @@ export function getRuntimeRingTone(
   if (item.actor.runtime_confirmation_required) return "attention";
   if (startupWaiting) return "attention";
   if (item.actor.runtime_confirmation_paused === true) return "attention";
+  if (manualStartHintShown(item.actor, isRunning)) return "attention";
   if (webModelDeliveryAttention(item.actor, isRunning)) return "attention";
   const actorState = String(workingState || "")
     .trim()

@@ -62,6 +62,7 @@
   "runtimeStartupInputPending": "Waiting for the terminal",
   "runtimeStartupInputHint": "This terminal may be showing a startup prompt or welcome screen. Handle it in the terminal yourself; once the terminal shows its chat input box, CCCC sends the waiting messages. Only if you see the chat input box and the messages still have not been sent, choose Done, send now.",
   "runtimeStartupInputHintQoder": "Qoder does not tell CCCC when it is ready, so waiting messages are sent only when you choose Done, send now. Sign in or handle any prompt in the terminal first, then choose it once the chat input box shows.",
+  "runtimeManualStartRequired": "It won't start automatically for now. Check its settings, then try starting it manually.",
   "runtimeStartupInputRelease": "Done, send now",
   "runtimeStartupInputReleaseTitle": "Release this terminal's waiting messages",
   "runtimeStartupInputPaused": "Startup not finished",

@@ -4897,7 +4897,7 @@ receive `permission_denied`.
 
 Args:
 ```ts
-{ group_id: string; include_unread?: boolean }
+{ group_id: string; include_unread?: boolean; include_manual_start?: boolean }
 ```
 
 Result:
@@ -4912,6 +4912,19 @@ or `null` when no such refusal is known. Its values are the five
 This field describes a launch decision, not a provider failure. An existing
 owner may still be running with earlier settings. Listing members MUST NOT
 start a runtime or perform a new launch precheck.
+
+With `include_manual_start: true`, a row may include
+`runtime_manual_start_required: true` for an enabled, stopped, observable
+managed DeepSeek member. Its saved runtime, and its profile when it
+has one, must select DeepSeek. A pending runtime switch or a retired runtime
+suppresses the hint. It describes the gate on message-triggered starts
+and daemon restore. Starting the whole Group can still attempt a launch.
+The field carries no failure reason. An unreadable file leaves the disk
+state unknown, whereas an invalid record blocks automatic starts. The
+field is omitted unless the gate is observed to block. Observing it
+MUST NOT create directories, take the restart lock or change the gate.
+Only the normal Web member list requests this observation. The exhibit
+and MCP ports omit the request, and `actor.activity` does not carry it.
 
 When a running headless Actor has no authoritative local turn state,
 `effective_working_state` is `unknown` with

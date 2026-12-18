@@ -5,8 +5,7 @@ import {
   deriveRuntimeStatusFromActors,
   EMPTY_CHAT_BUCKET,
   INITIAL_LEDGER_TAIL_LIMIT,
-  mergeActorUnreadCounts,
-  reuseEqualActors,
+  mergeActorList,
   shouldDeferInitialTailRefresh,
 } from "./groupStoreCore";
 
@@ -50,7 +49,7 @@ describe("actor refresh stability", () => {
       },
     ];
 
-    expect(reuseEqualActors(refreshed, previous)).toBe(previous);
+    expect(mergeActorList(refreshed, previous)).toBe(previous);
   });
 
   it("keeps a delivery state that changed while the member list was being read", () => {
@@ -66,17 +65,17 @@ describe("actor refresh stability", () => {
     // actor.activity cleared it during the read; the list still says ambiguous.
     const current = [member(null)];
     const staleList = [member("ambiguous")];
-    expect(reuseEqualActors(staleList, current, atReadStart)).toBe(current);
+    expect(mergeActorList(staleList, current, { start: atReadStart })).toBe(current);
     // Unchanged during the read: the list is the newer observation.
     expect(
-      reuseEqualActors([member("blocked")], atReadStart, atReadStart)[0]
+      mergeActorList([member("blocked")], atReadStart, { start: atReadStart })[0]
         .web_model_delivery_attention,
     ).toBe("blocked");
     // A recreated member does not inherit the earlier member's state.
     const recreated = [{ ...member("failed"), created_at: "2026-12-06T05:00:00Z" }];
-    expect(reuseEqualActors(recreated, current, atReadStart)[0].web_model_delivery_attention).toBe(
-      "failed",
-    );
+    expect(
+      mergeActorList(recreated, current, { start: atReadStart })[0].web_model_delivery_attention,
+    ).toBe("failed");
   });
 
   it("preserves array identity when readonly refresh only reuses existing unread counts", () => {
@@ -94,7 +93,7 @@ describe("actor refresh stability", () => {
       { id: "claude-1", role: "peer", runtime: "claude", runner: "pty", running: true },
     ];
 
-    expect(mergeActorUnreadCounts(readonlyRefresh, previous)).toBe(previous);
+    expect(mergeActorList(readonlyRefresh, previous, { keepUnread: true })).toBe(previous);
   });
 
   it("keeps fallback lifecycle when actors refresh has no running actors", () => {

@@ -24,9 +24,11 @@ import {
   isContextSyncEvent,
   isPresentationClearEvent,
   isPresentationPublishEvent,
+  memberStopShown,
   shouldIncrementUnread,
 } from "../../utils/ledgerEventHandlers";
 import { getPresentationMessageRefs, getPresentationRefStatus } from "../../utils/presentationRefs";
+import { isRuntimeUnobservable } from "../../utils/terminalWorkingState";
 import {
   completeCanonicalOutboxReconciliation,
   reconcileCanonicalOutboxEvent,
@@ -74,6 +76,12 @@ export type LedgerEventProcessorDeps = {
   markPresentationSlotAttention: ModalState["markPresentationSlotAttention"];
   clearPresentationSlotAttention: ModalState["clearPresentationSlotAttention"];
 };
+
+// A shared list read that left before this event may still be out: reload from a new one.
+function reloadActorList(groupId: string, deps: LedgerEventProcessorDeps): void {
+  clearActorsReadOnlyRequest(groupId);
+  void deps.refreshActors(groupId, { includeUnread: false });
+}
 
 export function processLedgerEvent(
   groupId: string,
@@ -149,17 +157,23 @@ export function processLedgerEvent(
       if (
         store.selectedGroupId === groupId &&
         updates.some((row) => {
+          const shown = current.get(row.id);
           const incoming = row.terminal_program_status;
-          const currentReport = current.get(row.id)?.terminal_program_status;
+          const currentReport = shown?.terminal_program_status;
           return (
-            (incoming?.state || currentReport?.state) &&
-            incoming?.session_started_at !== currentReport?.session_started_at
+            // The member can be observed again. Its list row carries what an activity row does
+            // not, such as a refusal or a manual-start hint.
+            (!terminalProgramOnly &&
+              shown !== undefined &&
+              isRuntimeUnobservable(shown) &&
+              !isRuntimeUnobservable(row)) ||
+            ((incoming?.state || currentReport?.state) &&
+              incoming?.session_started_at !== currentReport?.session_started_at)
           );
         })
       ) {
         // This also covers the first report from a terminal and a lost observation.
-        clearActorsReadOnlyRequest(groupId);
-        void deps.refreshActors(groupId, { includeUnread: false });
+        reloadActorList(groupId, deps);
       }
     }
     return;
@@ -202,19 +216,17 @@ export function processLedgerEvent(
         groupId,
       );
     }
-    // A refused page can hold hundreds of messages: reload until the member shows the reason.
+    // Reload until the member shows the refusal; a manual-start hint reloads every time.
+    const shown = data && memberStopShown(data.reasonCode);
     if (
       data &&
-      getActorRefreshMode(event) === "readonly" &&
+      shown &&
       !(
         store.selectedGroupId === groupId &&
-        store.actors.some(
-          (actor) =>
-            actor.id === data.actorId && actor.runtime_session_refused_reason === data.reasonCode,
-        )
+        store.actors.some((actor) => actor.id === data.actorId && shown(actor))
       )
     ) {
-      void deps.refreshActors(groupId, { includeUnread: false });
+      reloadActorList(groupId, deps);
     }
     return;
   }
@@ -325,6 +337,6 @@ export function processLedgerEvent(
   if (refreshMode === "unread") {
     void deps.refreshActors(groupId, { includeUnread: true });
   } else if (refreshMode === "readonly") {
-    void deps.refreshActors(groupId, { includeUnread: false });
+    reloadActorList(groupId, deps);
   }
 }

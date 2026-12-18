@@ -429,6 +429,9 @@ export type Actor = {
    * saved record are unchanged: resume_workspace, resume_storage, resume_address,
    * resume_settings or resume_model_unconfirmed. */
   runtime_session_refused_reason?: string | null;
+  /** A stopped DeepSeek member that messages and daemon restore will not start until someone
+   *  starts it by hand. Present only when true, and only in the private Web member list. */
+  runtime_manual_start_required?: true;
   /** The member's terminal is waiting for the user before managed runtime admission: Claude's
    *  confirmation or Hermes's first setup. */
   runtime_confirmation_required?: boolean;

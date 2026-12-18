@@ -32,6 +32,7 @@ import {
   RUNTIME_INFO,
 } from "../types";
 import { useActorDisplayState } from "../hooks/useActorDisplayState";
+import { manualStartHintShown } from "../utils/manualStartHint";
 import { classNames } from "../utils/classNames";
 import { formatFullTime, formatTime } from "../utils/time";
 import {
@@ -1126,6 +1127,15 @@ export function AgentTab({
 
       <ActorRuntimeConfirmationNotice actor={actor} groupId={groupId} readOnly={readOnly} />
       <RuntimeSwitchPendingNotice actor={actor} groupId={groupId} />
+      {manualStartHintShown(actor, isRunning) ? (
+        <div
+          role="status"
+          data-manual-start-required
+          className="shrink-0 border-b border-[var(--glass-border-subtle)] px-4 py-2"
+        >
+          <SettingsNotice tone="warning">{t("runtimeManualStartRequired")}</SettingsNotice>
+        </div>
+      ) : null}
 
       {/* Terminal or Status Area */}
       {/* contain: layout prevents terminal content changes from triggering parent layout recalculation */}

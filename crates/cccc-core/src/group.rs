@@ -261,6 +261,14 @@ impl GroupStore {
         Ok(self.group_dir(group_id)?.join("state"))
     }
 
+    /// Resolve a validated state path without initializing the home during a read.
+    pub(crate) fn state_dir_at(
+        home: &HomeLayout,
+        group_id: &str,
+    ) -> io::Result<std::path::PathBuf> {
+        Self { home: home.clone() }.state_dir(group_id)
+    }
+
     #[must_use]
     pub fn home(&self) -> &HomeLayout {
         &self.home

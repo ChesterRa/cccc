@@ -38,6 +38,7 @@ import { VoiceCallTargetBadge } from "../../features/codexVoice/voiceCallMark";
 import { buildRuntimeDockTickerEntries } from "./runtimeDockTickerEntries";
 import { buildRuntimeDockItems, type RuntimeDockItem } from "./runtimeDockItems";
 import { getRuntimeRingTone, type RuntimeRingTone } from "../../utils/runtimeRingTone";
+import { manualStartHintShown } from "../../utils/manualStartHint";
 import { useStartupInputWaiting } from "../../hooks/useStartupInputWaiting";
 import { useUiStylePrefs, type LcdMotion } from "../../utils/uiStyle";
 
@@ -294,6 +295,7 @@ function RuntimeDockActorButtonView({
     }
     if (item.actor.runtime_confirmation_paused === true)
       return t(`actors:${confirmationKeys.paused}`);
+    if (manualStartHintShown(item.actor, isRunning)) return t("actors:runtimeManualStartRequired");
     const deliveryAttention = webModelDeliveryAttention(item.actor, isRunning);
     if (deliveryAttention) return t(`chat:webModelDelivery.activity.${deliveryAttention}`);
     if (nativeStatusKey) {
