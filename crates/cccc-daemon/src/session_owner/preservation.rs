@@ -5,11 +5,16 @@ use super::browser::BrowserResourceState;
 use super::controller;
 use super::protocol::{ActorSnapshot, GroupTerminalState, OwnerSnapshot};
 use super::receipt::{AgentIdentity, GroupTerminalObservations};
+use crate::ops::actor_runtime::{OwnerIdentity, OwnerState};
 use cccc_core::HomeLayout;
 use cccc_core::update_capabilities::{KeepDecision, KeepRefusal, UpdateCapabilities};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::time::{Duration, Instant};
+
+/// For a stopped DeepSeek member whose automatic start the gate holds, the
+/// gate the member list also reads; whether a start settles it is rechecked.
+const MANUAL_START_MESSAGE: &str = "This member won't start automatically for now. Check its settings and start it manually. Once it's running, try again.";
 
 const PREFLIGHT_BUDGET: Duration = Duration::from_secs(5);
 
@@ -248,7 +253,21 @@ fn complete_decision(
             }
         }
     }
-    let mut decision = decide(candidate, owners);
+    // Only a member whose saved identity matches the observed one, and whose
+    // automatic start the DeepSeek gate holds, is told to start it manually.
+    let manual_start = |actor: &ActorSnapshot| {
+        cccc_core::GroupStore::new(home.clone())
+            .and_then(|store| store.load(&actor.actor.group_id))
+            .is_ok_and(|group| {
+                group.group_id == actor.actor.group_id
+                    && group.actors.iter().any(|saved| {
+                        saved.id == actor.actor.actor_id
+                            && saved.created_at == actor.actor.actor_created_at
+                            && crate::ops::actor_listing::manual_start_required(home, &group, saved)
+                    })
+            })
+    };
+    let mut decision = decide(candidate, owners, &manual_start);
     if !decision.allowed {
         for reason in &mut decision.refusals {
             if reason.code == "group_terminal_unconfirmed"
@@ -350,13 +369,28 @@ fn uncovered_members(
             {
                 continue;
             }
+            // No holder has it, and the DeepSeek gate the member list reads
+            // keeps it from starting on its own, so waiting alone will not
+            // settle it.
+            let manual = !occupied.contains(&(id.clone(), actor.id.clone()))
+                && crate::ops::actor_listing::manual_start_required(home, group, actor);
             refusals.push(KeepRefusal {
-                code: "member_state_unconfirmed".into(),
+                code: if manual {
+                    "member_manual_start_required"
+                } else {
+                    "member_state_unconfirmed"
+                }
+                .into(),
                 group_id: Some(id.clone()),
                 actor_id: Some(actor.id.clone()),
                 owner_id: None,
                 display_name: (!actor.title.trim().is_empty()).then(|| actor.title.trim().into()),
-                message: "CCCC could not confirm this enabled member's session resources; try again once its start or stop settles, or choose restart agents.".into(),
+                message: if manual {
+                    MANUAL_START_MESSAGE
+                } else {
+                    "CCCC could not confirm this enabled member's session resources; try again once its start or stop settles, or choose restart agents."
+                }
+                .into(),
             });
         }
     }
@@ -364,11 +398,38 @@ fn uncovered_members(
     Ok(refusals)
 }
 
-fn decide(candidate: &UpdateCapabilities, owners: Vec<OwnerRead>) -> KeepDecision {
+/// `manual_start` reads saved settings for a stopped member that only a
+/// DeepSeek holder reports; everything else here works on the observations.
+fn decide(
+    candidate: &UpdateCapabilities,
+    owners: Vec<OwnerRead>,
+    manual_start: &dyn Fn(&ActorSnapshot) -> bool,
+) -> KeepDecision {
     if let Some(reason) =
         tool_contract_refusal(candidate, cccc_contracts::MCP_DAEMON_ACCEPTED_CONTRACTS)
     {
         return refused(reason);
+    }
+    // A manual start stops at an unreadable holder or a second holder of the
+    // same member name, browsers and older creations included, so only a
+    // member every readable holder confirms is told to start it manually.
+    let all_readable = owners.iter().all(|owner| owner.result.is_ok());
+    let mut holders = BTreeMap::<(String, String), usize>::new();
+    for (_, snapshot) in owners.iter().filter_map(|owner| owner.result.as_ref().ok()) {
+        let actors = snapshot
+            .actors
+            .iter()
+            .filter(|actor| !positively_exited(actor))
+            .map(|actor| (actor.actor.group_id.clone(), actor.actor.actor_id.clone()));
+        let browsers = snapshot
+            .browsers
+            .iter()
+            .filter(|browser| browser.resource.state != BrowserResourceState::Exited)
+            .flat_map(|browser| browser.identities())
+            .map(|identity| (identity.group_id, identity.actor_id));
+        for member in actors.chain(browsers) {
+            *holders.entry(member).or_default() += 1;
+        }
     }
     let mut refusals = Vec::new();
     let mut members = BTreeSet::new();
@@ -443,11 +504,22 @@ fn decide(candidate: &UpdateCapabilities, owners: Vec<OwnerRead>) -> KeepDecisio
                 actor.actor.actor_id.clone(),
                 actor.actor.actor_created_at.clone(),
             );
+            let unique = holders.get(&(key.0.clone(), key.1.clone())) == Some(&1);
             if !members.insert(key) {
                 refusals.push(refusal(Some(&owner.owner_id), Some(&actor), "member_state_unconfirmed", "This member appears in more than one session holder; its current identity is unconfirmed."));
                 continue;
             }
-            if let Some(reason) = member_refusal(&owner.owner_id, &actor) {
+            let manual = || {
+                all_readable
+                    && unique
+                    && actor.observation_error.is_none()
+                    && actor.owner.as_ref().is_some_and(|holder| {
+                        matches!(holder.identity, OwnerIdentity::DeepSeek { .. })
+                            && holder.state == OwnerState::Holding
+                    })
+                    && manual_start(&actor)
+            };
+            if let Some(reason) = member_refusal(&owner.owner_id, &actor, manual) {
                 refusals.push(reason);
             }
         }
@@ -509,7 +581,11 @@ fn tool_contract_refusal(candidate: &UpdateCapabilities, current: &[u32]) -> Opt
     })
 }
 
-fn member_refusal(owner: &str, actor: &ActorSnapshot) -> Option<KeepRefusal> {
+fn member_refusal(
+    owner: &str,
+    actor: &ActorSnapshot,
+    manual_start: impl FnOnce() -> bool,
+) -> Option<KeepRefusal> {
     // A positively exited member is not in the retained cohort. An absent or
     // unreadable owner, a starting member, and an unknown exit are different.
     if positively_exited(actor) {
@@ -517,6 +593,9 @@ fn member_refusal(owner: &str, actor: &ActorSnapshot) -> Option<KeepRefusal> {
     }
     let reason = |code, message| Some(refusal(Some(owner), Some(actor), code, message));
     if !controller::running(actor) {
+        if manual_start() {
+            return reason("member_manual_start_required", MANUAL_START_MESSAGE);
+        }
         return reason(
             "member_state_unconfirmed",
             "This member's current running state could not be confirmed; wait for it to settle and try again.",

@@ -722,6 +722,7 @@ const KEEP_REASONS = new Set([
   "runtime_not_covered",
   "remote_resource_unconfirmed",
   "group_terminal_unconfirmed",
+  "member_manual_start_required",
 ]);
 
 /** One refusal, led by whom it is about when it names someone. */

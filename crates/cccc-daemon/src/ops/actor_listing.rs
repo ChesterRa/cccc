@@ -127,7 +127,7 @@ fn list_snapshot(
         .collect()
 }
 
-fn manual_start_required(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> bool {
+pub(crate) fn manual_start_required(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> bool {
     use cccc_contracts::ActorRuntime;
 
     // Delivery without an owner uses the saved runtime. Restore resolves the

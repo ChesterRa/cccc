@@ -1,5 +1,5 @@
 use super::client::{self, Client};
-use super::facade::OwnedTerminalExit;
+use super::facade::{ExitConfirmation, OwnedProviderExit, OwnedTerminalExit};
 use super::protocol::{
     ActorRef, ActorSnapshot, ChetState, ExecutionFact, Failure, GroupTerminalAction,
     GroupTerminalRead, GroupTerminalRef, GroupTerminalState, Mutation, OperationId,
@@ -40,6 +40,7 @@ struct MemberRegistration {
     start: Option<OperationId>,
     start_pending: bool,
     terminal_exited: AtomicBool,
+    confirmed_exit: ExitConfirmation,
 }
 
 #[derive(Clone)]
@@ -89,6 +90,7 @@ impl Controller {
             start: Some(operation.clone()),
             start_pending: true,
             terminal_exited: AtomicBool::new(false),
+            confirmed_exit: Default::default(),
         });
         self.members
             .lock()
@@ -176,6 +178,7 @@ pub(super) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained
                     start: None,
                     start_pending: false,
                     terminal_exited: AtomicBool::new(terminal_exited(snapshot)),
+                    confirmed_exit: Default::default(),
                 }),
             );
         }
@@ -354,7 +357,7 @@ pub(crate) struct OwnerObservations {
     source: ObservationSource,
     snapshots: Arc<super::projection::Snapshots>,
     exited_terminals: Vec<OwnedTerminalExit>,
-    provider_exits: Vec<AgentIdentity>,
+    provider_exits: Vec<OwnedProviderExit>,
 }
 
 #[derive(Default)]
@@ -409,10 +412,10 @@ impl OwnerObservations {
         &self.exited_terminals
     }
 
-    pub(crate) fn provider_exits(&self, group_id: &str) -> Vec<AgentIdentity> {
+    pub(crate) fn provider_exits(&self, group_id: &str) -> Vec<OwnedProviderExit> {
         self.provider_exits
             .iter()
-            .filter(|exit| exit.group_id == group_id)
+            .filter(|exit| exit.actor.group_id == group_id)
             .cloned()
             .collect()
     }
@@ -421,7 +424,11 @@ impl OwnerObservations {
         self.exited_terminals
             .iter()
             .map(|exit| exit.status.group_id.clone())
-            .chain(self.provider_exits.iter().map(|exit| exit.group_id.clone()))
+            .chain(
+                self.provider_exits
+                    .iter()
+                    .map(|exit| exit.actor.group_id.clone()),
+            )
             .collect()
     }
 }
@@ -468,43 +475,7 @@ pub(super) fn observe_owners_for_maintenance(home: &HomeLayout) -> io::Result<Ow
                     .iter()
                     .filter(|member| member.observation_error.is_none())
                 {
-                    if terminal_exited(snapshot)
-                        && let Some(entry) = controller
-                            .registration(&snapshot.actor.group_id, &snapshot.actor.actor_id)?
-                        && Arc::ptr_eq(&client, &entry.client)
-                        && !entry.start_pending
-                        && entry.actor == snapshot.actor
-                    {
-                        // The exact terminal cannot run again. A replacement
-                        // has its own registration, even under the same name.
-                        entry.terminal_exited.store(true, Ordering::Release);
-                    }
-                    if snapshot.provider_exited {
-                        observed
-                            .provider_exits
-                            .push(identity(&snapshot.actor, &client.address.owner_id));
-                    }
-                    if let Some(status) =
-                        snapshot.terminal.as_ref().filter(|status| !status.running)
-                    {
-                        if let Some(managed) = &snapshot.managed_status {
-                            // Losing a viewer is not a provider exit. Apply the
-                            // detachment to its original holder outside the Group permit.
-                            if managed.pid.is_some() {
-                                let detach = Mutation::DetachViewer {
-                                    actor: snapshot.actor.clone(),
-                                };
-                                if let Err(error) = wait_viewer_detach(&client, detach) {
-                                    tracing::debug!(%error, "managed terminal detachment remains unconfirmed");
-                                }
-                            }
-                        } else {
-                            observed.exited_terminals.push(OwnedTerminalExit {
-                                status: status.clone(),
-                                actor_created_at: snapshot.actor.actor_created_at.clone(),
-                            });
-                        }
-                    }
+                    observe_exit(&mut observed, &controller, &client, snapshot)?;
                 }
             }
             Err(error) => {
@@ -517,6 +488,74 @@ pub(super) fn observe_owners_for_maintenance(home: &HomeLayout) -> io::Result<Ow
         );
     }
     Ok(observed)
+}
+
+fn observe_exit(
+    observed: &mut OwnerObservations,
+    controller: &Controller,
+    client: &Arc<Client>,
+    snapshot: &ActorSnapshot,
+) -> io::Result<()> {
+    use crate::ops::actor_runtime::OwnerIdentity;
+
+    let stopped = snapshot.terminal.as_ref().filter(|status| !status.running);
+    if stopped.is_none() && !snapshot.provider_exited && !terminal_exited(snapshot) {
+        return Ok(());
+    }
+    let actor = &snapshot.actor;
+    let entry = controller
+        .registration(&actor.group_id, &actor.actor_id)?
+        .filter(|entry| {
+            Arc::ptr_eq(client, &entry.client)
+                && !entry.start_pending
+                && same_member(&entry.actor, actor)
+        });
+    if terminal_exited(snapshot)
+        && let Some(entry) = &entry
+        && entry.actor == *actor
+    {
+        entry.terminal_exited.store(true, Ordering::Release);
+    }
+    // A setup terminal can acquire a managed generation without another Start.
+    // Reconciliation compares the full event ID before sharing a confirmation.
+    let confirmed = entry
+        .filter(|entry| {
+            entry.actor.generation.is_none() || entry.actor.generation == actor.generation
+        })
+        .map(|entry| Arc::clone(&entry.confirmed_exit));
+    if snapshot.provider_exited {
+        observed.provider_exits.push(OwnedProviderExit {
+            actor: identity(actor, &client.address.owner_id),
+            confirmed: confirmed.clone(),
+        });
+    }
+    if let Some(status) = stopped {
+        if let Some(managed) = &snapshot.managed_status {
+            // Detach at the original holder outside the Group permit.
+            if managed.pid.is_some() {
+                let detach = Mutation::DetachViewer {
+                    actor: actor.clone(),
+                };
+                if let Err(error) = wait_viewer_detach(client, detach) {
+                    tracing::debug!(%error, "managed terminal detachment remains unconfirmed");
+                }
+            }
+        } else if !matches!(
+            snapshot.owner.as_ref().map(|owner| &owner.identity),
+            Some(OwnerIdentity::Managed {
+                generation: Some(_)
+            })
+        ) {
+            // A detached viewer can outlive managed_status. Only the provider
+            // reports that generation's exit, even before provider_exited arrives.
+            observed.exited_terminals.push(OwnedTerminalExit {
+                status: status.clone(),
+                actor_created_at: actor.actor_created_at.clone(),
+                confirmed,
+            });
+        }
+    }
+    Ok(())
 }
 
 fn wait_viewer_detach(client: &Client, detach: Mutation) -> io::Result<()> {
@@ -1234,6 +1273,7 @@ fn replace_start(
                     start: previous.start.clone(),
                     start_pending: false,
                     terminal_exited: AtomicBool::new(false),
+                    confirmed_exit: Default::default(),
                 }),
             );
         } else {
@@ -2443,6 +2483,93 @@ mod tests {
             },
             preamble: String::new(),
         }
+    }
+
+    #[test]
+    fn a_setup_exit_and_a_later_managed_exit_share_only_the_registration() {
+        use crate::ops::actor_runtime::{OwnerIdentity, OwnerState, RegisteredOwner};
+
+        let temp = tempfile::tempdir().expect("fixture directory");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let _home = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+            .expect("lock")
+            .expect("fixture home exclusive");
+        initialize(&home).expect("controller");
+        let controller = for_home(&home).expect("fixture controller");
+        let client = Arc::new(Client::disconnected(super::super::transport::Address {
+            owner_id: "owner".into(),
+            instance: "fixture".into(),
+            contract: super::super::protocol::CONTRACT,
+            pid: std::process::id(),
+            socket: temp.path().join("unused.sock"),
+        }));
+        let mut owner: OwnerSnapshot =
+            serde_json::from_str(include_str!("fixtures/contract1/snapshot.json"))
+                .expect("snapshot");
+        let mut snapshot = owner.actors.remove(0);
+        let generation = snapshot
+            .actor
+            .generation
+            .take()
+            .expect("managed generation");
+        snapshot.owner = Some(RegisteredOwner {
+            identity: OwnerIdentity::Managed { generation: None },
+            state: OwnerState::Holding,
+        });
+        snapshot.managed_status = None;
+        let terminal = snapshot.terminal.as_mut().expect("terminal");
+        terminal.running = false;
+        terminal.exit_code = Some(0);
+        let operation = OperationId {
+            instance: client.address.instance.clone(),
+            epoch: 1,
+            sequence: 1,
+        };
+        let observe = |snapshot: &ActorSnapshot| {
+            let mut observed = OwnerObservations::default();
+            observe_exit(&mut observed, &controller, &client, snapshot).expect("observe");
+            observed
+        };
+        let pending = controller
+            .remember_start(&client, &snapshot.actor, &operation)
+            .expect("pending setup");
+        assert!(observe(&snapshot).exited_terminals[0].confirmed.is_none());
+        replace_start(&controller, &pending, Some(snapshot.actor.clone())).expect("register setup");
+        let setup = observe(&snapshot);
+        let slot = setup.exited_terminals[0]
+            .confirmed
+            .as_ref()
+            .expect("registered setup");
+        assert!(setup.provider_exits.is_empty());
+
+        // A detached viewer can remain after the managed status disappears,
+        // including the interval before the reader confirms a provider exit.
+        snapshot.actor.generation = Some(generation.clone());
+        let viewer = snapshot.terminal.as_mut().expect("viewer");
+        viewer.started_at = "2026-11-19T01:04:00Z".into();
+        viewer.exit_code = Some(1);
+        snapshot.owner.as_mut().expect("owner").identity = OwnerIdentity::Managed {
+            generation: Some(generation),
+        };
+        assert!(observe(&snapshot).exit_group_ids().is_empty());
+        snapshot.provider_exited = true;
+        let exited = observe(&snapshot);
+        assert!(exited.exited_terminals.is_empty());
+        assert_eq!(exited.provider_exits.len(), 1);
+        assert!(Arc::ptr_eq(
+            slot,
+            exited.provider_exits[0]
+                .confirmed
+                .as_ref()
+                .expect("provider")
+        ));
+        snapshot.actor.actor_created_at.push_str("-replacement");
+        assert!(observe(&snapshot).provider_exits[0].confirmed.is_none());
+        controller
+            .confirm_stop(&pending)
+            .expect("release registration");
+        finish(&home, ShutdownMode::Stop, "fixture-shutdown".into()).expect("clean fixture owner");
     }
 
     #[test]

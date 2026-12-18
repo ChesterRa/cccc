@@ -1443,7 +1443,8 @@
       "preflight_timeout": "Checking the agents took too long. Try again shortly.",
       "runtime_not_covered": "This agent's current launch method cannot be kept running through a restart yet; choose Restart agents.",
       "remote_resource_unconfirmed": "CCCC could not verify the saved connections or unfinished work for Dots or Grok members. Check their connection and work status before trying again.",
-      "group_terminal_unconfirmed": "The Group terminal's state cannot be confirmed; it may be starting or stopping. Try again once it settles, or choose Restart agents."
+      "group_terminal_unconfirmed": "The Group terminal's state cannot be confirmed; it may be starting or stopping. Try again once it settles, or choose Restart agents.",
+      "member_manual_start_required": "This member won't start automatically for now. Check its settings and start it manually. Once it's running, try again."
     },
     "preparingLocal": "Checking the program. CCCC keeps running during the check.",
     "restartingLocal": "Restarting CCCC {{version}}. The result appears here when CCCC is back.",

@@ -6,6 +6,7 @@ use cccc_runtime::SessionStatus;
 
 use super::runtime_error;
 use crate::dispatch::OpError;
+use crate::session_owner::{ExitConfirmation, OwnedProviderExit};
 
 #[cfg(test)]
 pub fn reap_exited() -> Result<Vec<SessionStatus>, OpError> {
@@ -66,10 +67,7 @@ pub(crate) fn reconcile_observed_exits(
                     status.exit_code,
                     status.exit_detail.as_deref(),
                     "runtime",
-                    Some(&format!(
-                        "{}:{}",
-                        status.actor_generation, status.started_at
-                    )),
+                    Some(ExitSession::terminal(status, exit.confirmed.as_ref())),
                 )?;
             }
         }
@@ -80,13 +78,14 @@ pub(crate) fn reconcile_observed_exits(
 fn reconcile_provider_observations(
     store: &GroupStore,
     group_id: &str,
-    exits: Vec<crate::session_owner::AgentIdentity>,
+    exits: Vec<OwnedProviderExit>,
 ) -> Result<(), OpError> {
     if exits.is_empty() {
         return Ok(());
     }
     let group = store.load(group_id).map_err(OpError::io)?;
-    for actor in exits {
+    for exit in exits {
+        let actor = exit.actor;
         if actor.group_id != group_id
             || !group.actors.iter().any(|current| {
                 current.id == actor.actor_id && current.created_at == actor.actor_created_at
@@ -104,7 +103,10 @@ fn reconcile_provider_observations(
             None,
             None,
             "managed_reader",
-            Some(&format!("managed:{}:{generation}", actor.actor_created_at)),
+            Some(ExitSession {
+                key: format!("managed:{}:{generation}", actor.actor_created_at),
+                confirmed: exit.confirmed.as_ref(),
+            }),
         )?;
     }
     Ok(())
@@ -138,9 +140,7 @@ fn reconcile_one(store: &GroupStore, status: SessionStatus) -> Result<(), OpErro
         status.exit_code,
         status.exit_detail.as_deref(),
         "runtime",
-        remote_session
-            .then(|| format!("{}:{}", status.actor_generation, status.started_at))
-            .as_deref(),
+        remote_session.then(|| ExitSession::terminal(&status, None)),
     )
 }
 
@@ -170,6 +170,33 @@ pub(crate) fn record_process_exit(
     )
 }
 
+struct ExitSession<'a> {
+    key: String,
+    confirmed: Option<&'a ExitConfirmation>,
+}
+
+impl<'a> ExitSession<'a> {
+    fn terminal(status: &SessionStatus, confirmed: Option<&'a ExitConfirmation>) -> Self {
+        Self {
+            key: format!("{}:{}", status.actor_generation, status.started_at),
+            confirmed,
+        }
+    }
+
+    fn recorded(&self, id: &str) -> bool {
+        self.confirmed
+            .is_some_and(|last| last.lock().is_ok_and(|last| last.as_deref() == Some(id)))
+    }
+
+    fn confirm(&self, id: String) {
+        if let Some(last) = self.confirmed
+            && let Ok(mut last) = last.lock()
+        {
+            *last = Some(id);
+        }
+    }
+}
+
 fn append_exit_event(
     store: &GroupStore,
     group_id: &str,
@@ -177,21 +204,26 @@ fn append_exit_event(
     exit_code: Option<u32>,
     exit_detail: Option<&str>,
     source: &str,
-    session: Option<&str>,
+    session: Option<ExitSession<'_>>,
 ) -> Result<(), OpError> {
     let mut event = Event::new("actor.stop", group_id);
     let path = store.ledger_path(group_id).map_err(OpError::io)?;
-    if let Some(session) = session {
+    if let Some(session) = &session {
         use sha2::{Digest, Sha256};
-        let seed = ["owned-pty-exit", group_id, actor_id, session].join("\0");
+        let seed = ["owned-pty-exit", group_id, actor_id, &session.key].join("\0");
         event.id = format!("{:x}", Sha256::digest(seed.as_bytes()))[..32].to_owned();
-        // The controller's existing serialized Group maintenance is the only
-        // producer. A retained terminal remains readable after exit, so its
-        // observation is deduplicated across ticks and controller replacement.
+        // Group maintenance serializes these writes. A replacement controller
+        // starts without a confirmation and checks the ledger again.
+        if session.recorded(&event.id) {
+            return Ok(());
+        }
+        #[cfg(test)]
+        tests::LOOKUPS.set(tests::LOOKUPS.get() + 1);
         if ledger::find_event(&path, &event.id)
             .map_err(OpError::io)?
             .is_some()
         {
+            session.confirm(event.id);
             return Ok(());
         }
     }
@@ -209,11 +241,75 @@ fn append_exit_event(
         data.insert("exit_detail".into(), detail.into());
     }
     event.data = data;
-    ledger::append(&path, &event).map_err(OpError::io)
+    ledger::append(&path, &event).map_err(OpError::io)?;
+    if let Some(session) = session {
+        session.confirm(event.id);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    thread_local! {
+        pub(super) static LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn exit_confirmation_requires_a_successful_ledger_check_for_each_new_id() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let group = store.create("exits", "").expect("group").group_id;
+        let path = store.ledger_path(&group).expect("ledger");
+        let segments = store
+            .state_dir(&group)
+            .expect("state")
+            .join("ledger/segments");
+        std::fs::create_dir_all(&segments).expect("segments");
+        let damaged = segments.join("broken.jsonl.gz");
+        let confirmed = crate::session_owner::ExitConfirmation::default();
+        let record = |key: &str, confirmed: Option<&crate::session_owner::ExitConfirmation>| {
+            super::append_exit_event(
+                &store,
+                &group,
+                "member",
+                Some(17),
+                None,
+                "runtime",
+                Some(super::ExitSession {
+                    key: key.into(),
+                    confirmed,
+                }),
+            )
+        };
+        let before = LOOKUPS.get();
+        std::fs::write(&damaged, b"not gzip").expect("unreadable archive");
+        assert!(record("first", Some(&confirmed)).is_err());
+        assert!(confirmed.lock().expect("confirmation").is_none());
+        std::fs::remove_file(damaged).expect("restore readable history");
+        record("first", Some(&confirmed)).expect("retry");
+        record("first", Some(&confirmed)).expect("repeat");
+        assert_eq!(LOOKUPS.get() - before, 2);
+        // A fresh controller must find the existing event even after rotation.
+        cccc_core::ledger_archive::compact(&home, &group, "test")
+            .expect("rotate")
+            .expect("segment");
+        let fresh = crate::session_owner::ExitConfirmation::default();
+        record("first", Some(&fresh)).expect("recover confirmation");
+        record("first", Some(&fresh)).expect("already recovered");
+        assert_eq!(LOOKUPS.get() - before, 3);
+        record("next", Some(&fresh)).expect("new identity");
+        record("next", Some(&fresh)).expect("new identity repeated");
+        assert_eq!(LOOKUPS.get() - before, 4);
+        let events = ledger::read_all(&path).expect("events");
+        let exits: Vec<_> = events
+            .iter()
+            .filter(|event| event.kind == "actor.stop")
+            .collect();
+        assert_eq!(exits.len(), 2);
+        assert_ne!(exits[0].id, exits[1].id);
+    }
+
     #[test]
     fn retained_provider_exit_is_recorded_once_and_cannot_stop_a_recreated_actor() {
         let temp = tempfile::tempdir().expect("isolated test directory");
@@ -237,10 +333,25 @@ mod tests {
             generation: Some("managed-generation".into()),
             owner_id: None,
         };
-        super::reconcile_provider_observations(&store, &group.group_id, vec![exit.clone()])
-            .expect("reconcile provider exit observations");
-        super::reconcile_provider_observations(&store, &group.group_id, vec![exit.clone()])
-            .expect("reconcile provider exit observations");
+        let confirmed = crate::session_owner::ExitConfirmation::default();
+        let observation = |actor| super::OwnedProviderExit {
+            actor,
+            confirmed: Some(confirmed.clone()),
+        };
+        let before = LOOKUPS.get();
+        super::reconcile_provider_observations(
+            &store,
+            &group.group_id,
+            vec![observation(exit.clone())],
+        )
+        .expect("reconcile provider exit observations");
+        super::reconcile_provider_observations(
+            &store,
+            &group.group_id,
+            vec![observation(exit.clone())],
+        )
+        .expect("reconcile provider exit observations");
+        assert_eq!(LOOKUPS.get() - before, 1);
         let path = store
             .ledger_path(&group.group_id)
             .expect("resolve group ledger");
@@ -260,12 +371,13 @@ mod tests {
         super::reconcile_provider_observations(
             &store,
             &group.group_id,
-            vec![crate::session_owner::AgentIdentity {
+            vec![observation(crate::session_owner::AgentIdentity {
                 generation: Some("another-old-generation".into()),
                 ..exit
-            }],
+            })],
         )
         .expect("reconcile provider exit observations");
+        assert_eq!(LOOKUPS.get() - before, 1, "ignore the earlier member");
         assert_eq!(
             cccc_core::ledger::read_all(&path)
                 .expect("read resulting ledger")

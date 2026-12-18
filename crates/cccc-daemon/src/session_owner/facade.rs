@@ -1,6 +1,7 @@
 use cccc_contracts::event::DeliveryEvidence;
 use cccc_core::HomeLayout;
 use std::io;
+use std::sync::{Arc, Mutex};
 
 #[cfg(unix)]
 pub(crate) use super::controller::{OwnedTarget, OwnerObservations};
@@ -25,9 +26,20 @@ impl OwnedTarget {
 #[derive(Default)]
 pub(crate) struct OwnerObservations;
 
+/// Last exit event confirmed in the ledger for one controller registration.
+/// This is local to the daemon and never travels in a shutdown receipt.
+pub(crate) type ExitConfirmation = Arc<Mutex<Option<String>>>;
+
 pub(crate) struct OwnedTerminalExit {
     pub status: cccc_runtime::SessionStatus,
     pub actor_created_at: String,
+    pub confirmed: Option<ExitConfirmation>,
+}
+
+#[derive(Clone)]
+pub(crate) struct OwnedProviderExit {
+    pub actor: super::AgentIdentity,
+    pub confirmed: Option<ExitConfirmation>,
 }
 
 #[cfg(not(unix))]
@@ -44,7 +56,7 @@ impl OwnerObservations {
     pub(crate) fn exited_terminals(&self) -> &[OwnedTerminalExit] {
         &[]
     }
-    pub(crate) fn provider_exits(&self, _group_id: &str) -> Vec<super::AgentIdentity> {
+    pub(crate) fn provider_exits(&self, _group_id: &str) -> Vec<OwnedProviderExit> {
         Vec::new()
     }
     pub(crate) fn exit_group_ids(&self) -> Vec<String> {

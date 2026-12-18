@@ -4,7 +4,7 @@ pub(crate) mod actor_delivery;
 pub(crate) mod actor_delivery_preamble;
 mod actor_delivery_render;
 pub(crate) mod actor_delivery_worker;
-mod actor_listing;
+pub(crate) mod actor_listing;
 pub(crate) mod actor_profile_runtime;
 mod actor_retirement;
 pub(crate) mod actor_runtime;

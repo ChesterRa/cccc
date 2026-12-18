@@ -614,6 +614,15 @@ it("shows why agents cannot keep running and opens the named member on request",
             display_name: "Night shift",
             message: "fixture terminal sentence the page does not show",
           },
+          // A member that waits for a manual start, with its member to open.
+          {
+            code: "member_manual_start_required",
+            group_id: "g_1",
+            actor_id: "helper",
+            owner_id: null,
+            display_name: "Helper",
+            message: "fixture manual start sentence the page does not show",
+          },
         ],
       }),
       in_place: false,
@@ -646,12 +655,19 @@ it("shows why agents cannot keep running and opens the named member on request",
     'update.keepReasonFor {"name":"Night shift","reason":"update.keepReason.group_terminal_unconfirmed"}',
   );
   expect(text()).not.toContain("fixture terminal sentence the page does not show");
+  expect(text()).toContain(
+    'update.keepReasonFor {"name":"Helper","reason":"update.keepReason.member_manual_start_required"}',
+  );
+  expect(text()).not.toContain("fixture manual start sentence the page does not show");
   const memberButtons = [...host.querySelectorAll("button")].filter(
     (element) => element.textContent === "update.viewMember",
   );
-  expect(memberButtons).toHaveLength(3);
+  expect(memberButtons).toHaveLength(4);
   await act(async () => memberButtons[1].click());
   expect(openMember).toHaveBeenCalledExactlyOnceWith("g_1", "lead");
+  await act(async () => memberButtons[3].click());
+  expect(openMember).toHaveBeenCalledTimes(2);
+  expect(openMember).toHaveBeenLastCalledWith("g_1", "helper");
   expect(api.startUpdate).not.toHaveBeenCalled();
 
   await click("update.restartAgents");
