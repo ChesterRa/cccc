@@ -61,7 +61,9 @@ fn normalized(rt: Runtime, command: &[String]) -> (Vec<String>, String, String) 
 /// the launch. The owner also received the controller's unrelated shell state.
 pub(crate) fn effective(rt: Runtime, env: &Env, member: &Env) -> Env {
     let mut selected = member.clone();
-    selected.retain(|key, _| key != "PATH" && !key.starts_with("CCCC_"));
+    selected.retain(|key, _| {
+        key != "PATH" && !key.starts_with("CCCC_") && !native_acp::systemd_invocation_variable(key)
+    });
     let keys: &[&str] = match rt {
         Runtime::Opencode => &[
             "OPENAI_BASE_URL",
@@ -165,7 +167,8 @@ pub(crate) fn parts(rt: Runtime, cwd: &Path, cmd: &[String], env: &Env) -> Parts
     let mut inline = BTreeMap::new();
 
     for (key, value) in env {
-        if key == "PATH" || key.starts_with("CCCC_") {
+        if key == "PATH" || key.starts_with("CCCC_") || native_acp::systemd_invocation_variable(key)
+        {
             continue;
         }
         // Compare the parsed configuration, not its formatting. The provider

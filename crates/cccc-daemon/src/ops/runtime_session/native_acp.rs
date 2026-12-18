@@ -77,13 +77,27 @@ pub(crate) fn launch(
     command: &[String],
     env: &BTreeMap<String, String>,
 ) -> (Value, LaunchParts) {
+    // These describe the systemd invocation, rather than the provider or its
+    // store. Keep them in the child environment, outside its identity.
+    let stable: BTreeMap<String, String> = env
+        .iter()
+        .filter(|(key, _)| !systemd_invocation_variable(key))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
     // Hash launch settings, including provider storage/auth selectors, without
     // separately hashing a model name. The complete command is included.
-    let encoded = serde_json::to_vec(&(command, env)).expect("ACP identity serializes");
+    let encoded = serde_json::to_vec(&(command, &stable)).expect("ACP identity serializes");
     (
         json!({"workspace_path":workspace_path(cwd),"launch_fingerprint":format!("{:x}",Sha256::digest(encoded))}),
-        LaunchParts::split(env, |env| (command, env)),
+        LaunchParts::split(&stable, |env| (command, env)),
     )
+}
+
+pub(super) fn systemd_invocation_variable(key: &str) -> bool {
+    matches!(
+        key,
+        "INVOCATION_ID" | "JOURNAL_STREAM" | "MANAGERPID" | "NOTIFY_SOCKET" | "SYSTEMD_EXEC_PID"
+    ) || key.starts_with("LISTEN_")
 }
 
 /// The launcher and precheck compare settings only for a session that
@@ -279,5 +293,80 @@ mod tests {
             decision::refused(&resumes(elsewhere.path(), &new_path).expect_err("workspace")),
             Some(decision::Conflict::Workspace)
         );
+    }
+
+    #[test]
+    fn native_acp_identity_ignores_volatile_systemd_invocation_env() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = temp.path().join("receipt.json");
+        let command = ["agent".to_owned(), "--acp".to_owned()];
+        let environment: BTreeMap<String, String> = [
+            ("CCCC_ACTOR_ID", "example-actor"),
+            ("CCCC_CLI", "/usr/local/bin/cccc"),
+            ("CCCC_GROUP_ID", "example-group"),
+            ("HOME", "/home/example"),
+            ("INVOCATION_ID", "00000000000000000000000000000001"),
+            ("JOURNAL_STREAM", "0:1"),
+            ("LISTEN_FDS", "1"),
+            ("LISTEN_PID", "101"),
+            ("MANAGERPID", "1"),
+            ("NOTIFY_SOCKET", "/run/systemd/notify"),
+            ("PATH", "/usr/local/bin:/usr/bin"),
+            ("PROBE_SETTING", "same"),
+            ("SYSTEMD_EXEC_PID", "101"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect();
+
+        let mut next = environment.clone();
+        next.insert(
+            "INVOCATION_ID".into(),
+            "00000000000000000000000000000002".into(),
+        );
+        next.insert("JOURNAL_STREAM".into(), "0:2".into());
+        next.insert("LISTEN_FDS".into(), "2".into());
+        next.insert("LISTEN_FDNAMES".into(), "daemon".into());
+        next.insert("LISTEN_PID".into(), "202".into());
+        next.insert("MANAGERPID".into(), "2".into());
+        next.insert(
+            "NOTIFY_SOCKET".into(),
+            "/run/user/1000/systemd/notify".into(),
+        );
+        next.insert("SYSTEMD_EXEC_PID".into(), "202".into());
+
+        let (identity, parts) = launch(temp.path(), &command, &environment);
+        let (next_identity, next_parts) = launch(temp.path(), &command, &next);
+        assert_eq!((&next_identity, &next_parts), (&identity, &parts));
+
+        let current = adapter::parts(
+            ActorRuntime::Kimi,
+            temp.path(),
+            &command,
+            &adapter::effective(ActorRuntime::Kimi, &environment, &environment),
+        );
+        record(
+            &path,
+            &identity,
+            &parts,
+            "acp-saved",
+            true,
+            Some((cccc_contracts::RuntimeMode::Acp, &current)),
+        )
+        .expect("record");
+
+        assert_eq!(
+            apply_receipt(&path, temp.path(), &command, &next)
+                .expect("resume across systemd restart")
+                .as_deref(),
+            Some("acp-saved")
+        );
+
+        let mut changed_home = next.clone();
+        changed_home.insert("HOME".into(), "/home/different".into());
+        assert_ne!(launch(temp.path(), &command, &changed_home).0, identity);
+        let error = apply_receipt(&path, temp.path(), &command, &changed_home)
+            .expect_err("changed home refused");
+        assert_eq!(decision::refused(&error), Some(decision::Conflict::Storage));
     }
 }
