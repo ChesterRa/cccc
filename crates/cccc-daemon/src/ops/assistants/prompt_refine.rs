@@ -375,7 +375,7 @@ fn render_input(
         sections.push(format!("Recent context:\n{composer_context}"));
     }
     let mut required = format!(
-        "Required output:\nUse the task tool cccc_voice_secretary_task(action=\"draft\", draft_text=\"...\").\n{draft_rule}"
+        "Required output:\nUse cccc_voice_secretary_task(action=\"draft\", task_id=TASK_ID, draft_text=\"...\") with the TASK_ID from this turn.\n{draft_rule}"
     );
     if dictated {
         required.push_str(

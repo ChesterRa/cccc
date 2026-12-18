@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- Before choosing or expanding a plan, the collaboration instructions now ask
+  agents to compare it with the simplest way to deliver the full outcome and
+  with keeping things as they are. They also ask agents to weigh frequency,
+  impact, side effects, upkeep and the cost of delaying this or more important work.
+- The `refs` parameter of the message tools now shows how to link a task. The
+  `cccc_capability_use` tool now says that a `tool_name` without `tool_arguments`
+  still calls that tool, and that you omit `tool_name` to only enable a capability.
+
 ### Fixed
 
 - A message sent to several ChatGPT browser agents in one Group showed a single agent's
@@ -55,6 +65,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   first user message begins and ends with the same expanded text. This applies
   to input that reaches Pi with a leading slash, such as a follow-up with no
   Group selected.
+- When an agent asked the user a question with the wrong fields, the error told it to
+  set `message_mode`, which MCP tools reject. The error now gives `mode` for MCP and
+  `message_mode` for daemon IPC.
+- The notice that a member had not replied suggested `cccc_terminal`, which may be
+  missing from the member's tool list. The notice now gives the `cccc_capability_use`
+  call with that member's ID filled in.
+- Capability search did not look at the tools inside a capability, although its
+  description says you can search by tool name. A search for `cccc_terminal` now
+  finds the diagnostics pack by its tool name.
+- The Voice Secretary's instructions for refining a prompt showed the draft call
+  without the task ID that every call needs, and a call copied from that example was
+  rejected as an expired task. The example now includes the task ID.
+- ChatGPT browser agents were told to default to `cccc_code_exec` for non-trivial work
+  even when it could not run, such as on a CCCC host without Node.js. They are now
+  told to use the direct tools when `cccc_code_exec` is unavailable.
+- When the daemon was not running, CLI commands suggested `cccc daemon start`, which
+  does not start the Web UI. They now suggest `cccc` to start the daemon and Web UI,
+  or `cccc daemon start` for the daemon only.
 
 ## [0.4.78]
 

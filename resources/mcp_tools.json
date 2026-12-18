@@ -248,6 +248,7 @@
         },
         "refs": {
           "type": "array",
+          "description": "To link a task, use {\"kind\":\"task_ref\",\"task_id\":\"T12\"}.",
           "items": {
             "type": "object"
           }
@@ -323,7 +324,7 @@
         },
         "suggested_user_message": {
           "type": "string",
-          "description": "Optional next message to suggest to the human in the CCCC Web composer when this message is addressed to user. It is not sent automatically and must not be used for approvals, permissions, or decisions."
+          "description": "Only to user. Suggest a draft in the Web composer. Never auto-sent. Do not use for approvals, permissions or decisions."
         },
         "dst_instance_id": {
           "type": "string",
@@ -436,6 +437,7 @@
         },
         "refs": {
           "type": "array",
+          "description": "To link a task, use {\"kind\":\"task_ref\",\"task_id\":\"T12\"}.",
           "items": {
             "type": "object"
           }
@@ -521,6 +523,7 @@
         },
         "refs": {
           "type": "array",
+          "description": "To link a task, use {\"kind\":\"task_ref\",\"task_id\":\"T12\"}.",
           "items": {
             "type": "object"
           }
@@ -2099,7 +2102,8 @@
         },
         "tool_name": {
           "type": "string",
-          "default": ""
+          "default": "",
+          "description": "Requests a call even without tool_arguments. To activate only, omit tool_name and pass capability_id."
         },
         "tool_arguments": {
           "type": "object",

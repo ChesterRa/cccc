@@ -58,7 +58,7 @@ CCCC 支持 Linux x86-64（glibc 2.28+）、Apple Silicon macOS 11+ 和 Windows 
 cccc
 ```
 
-它会启动 daemon 和 Web UI。打开 **http://127.0.0.1:8848**，本机使用无需密码。让其他机器访问 Web UI 之前，先在**设置 → 整个实例 → Web 访问**中创建**管理员访问令牌**；公网访问请使用 HTTPS。
+它会启动 daemon 和 Web UI。打开 **http://127.0.0.1:8848**，本机使用无需密码。让其他机器访问 Web UI 之前，先在**设置与更多 → 全部设置 → 整个实例 → Web 访问**中创建**管理员访问令牌**；公网访问请使用 HTTPS。
 
 升级：用安装脚本装的，运行 `cccc update`；用 pip 装的，先运行 `cccc daemon stop` 并关掉前台运行的 `cccc`，再运行一次上面的 pip 命令，详见[升级步骤](https://chesterra.github.io/cccc/guide/operations#upgrade)。Docker、从源码构建和从 0.3.x 迁移见[入门指南](https://chesterra.github.io/cccc/guide/getting-started/)。
 

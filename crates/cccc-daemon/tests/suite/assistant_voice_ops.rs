@@ -555,12 +555,14 @@ fn prompt_refine_instructions_match_the_published_task_action() {
     let tools: Vec<Value> =
         serde_json::from_str(include_str!("../../../../resources/mcp_tools.json"))
             .expect("published tool catalog");
-    let actions = tools
+    let schema = &tools
         .iter()
         .find(|tool| tool["name"] == "cccc_voice_secretary_task")
-        .expect("task tool")["inputSchema"]["properties"]["action"]["enum"]
+        .expect("task tool")["inputSchema"];
+    let actions = schema["properties"]["action"]["enum"]
         .as_array()
         .expect("published actions");
+    let required = schema["required"].as_array().expect("required parameters");
     for operation in [
         "append_to_composer_end",
         "replace",
@@ -592,6 +594,12 @@ fn prompt_refine_instructions_match_the_published_task_action() {
             "Prompt requests unpublished task action: {action}"
         );
         assert_eq!(action, "draft");
+        for parameter in required.iter().filter_map(Value::as_str) {
+            assert!(
+                output.contains(&format!("{parameter}=")),
+                "Prompt omits required parameter: {parameter}"
+            );
+        }
         assert!(output.contains(if operation == "append_to_composer_end" {
             "only the text to add"
         } else {

@@ -233,11 +233,12 @@ impl CapabilityStore {
                     return true;
                 }
                 let haystack = format!(
-                    "{} {} {} {} {}",
+                    "{} {} {} {} {} {}",
                     item.id,
                     item.name,
                     item.description,
                     item.tags.join(" "),
+                    item.tool_names.join(" "),
                     searchable_metadata(&Value::Object(item.metadata.clone()))
                 )
                 .to_lowercase();
@@ -1395,6 +1396,18 @@ mod tests {
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
         home.initialize().expect("initialize");
         (temp, CapabilityStore::new(home))
+    }
+
+    #[test]
+    fn a_tool_name_finds_the_pack_that_provides_it() {
+        let (_temp, store) = store();
+        for query in ["cccc_terminal", "CCCC_Terminal"] {
+            let found = store.search(query).expect("search");
+            assert!(
+                found.iter().any(|item| item.id == "pack:diagnostics"),
+                "{query}"
+            );
+        }
     }
 
     #[test]

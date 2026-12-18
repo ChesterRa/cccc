@@ -21,7 +21,9 @@ fn daemon_call_error(error: ClientError) -> anyhow::Error {
         error @ ClientError::OutcomeUnknown { .. } => anyhow::Error::new(error).context(
             "The request's outcome could not be confirmed. Check the result before trying again",
         ),
-        error => anyhow::anyhow!("daemon unavailable ({error}); run `cccc daemon start`"),
+        error => anyhow::anyhow!(
+            "daemon unavailable ({error}); run `cccc` to start the daemon and Web UI, or `cccc daemon start` for the daemon only"
+        ),
     }
 }
 

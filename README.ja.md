@@ -58,7 +58,7 @@ CCCC は Linux x86-64（glibc 2.28+）、Apple Silicon の macOS 11+、Windows x
 cccc
 ```
 
-daemon と Web UI が起動します。**http://127.0.0.1:8848** を開いてください。ローカルで使うだけならパスワードは不要です。ほかのマシンから Web UI を開けるようにする前に、**設定 → このインスタンス → Web アクセス** で **管理者アクセストークン** を作成し、公開アクセスには HTTPS を使ってください。
+daemon と Web UI が起動します。**http://127.0.0.1:8848** を開いてください。ローカルで使うだけならパスワードは不要です。ほかのマシンから Web UI を開けるようにする前に、**設定とその他 → すべての設定 → このインスタンス → Web アクセス** で **管理者アクセストークン** を作成し、公開アクセスには HTTPS を使ってください。
 
 アップグレードは、インストールスクリプトで入れた場合は `cccc update` を実行します。pip で入れた場合は、先に `cccc daemon stop` を実行してフォアグラウンドの `cccc` を閉じてから、上の pip コマンドをもう一度実行します。詳しくは[アップグレード手順](https://chesterra.github.io/cccc/guide/operations#upgrade)を参照してください。Docker、ソースからのビルド、0.3.x からの移行は[はじめに](https://chesterra.github.io/cccc/guide/getting-started/)にあります。
 

@@ -58,7 +58,7 @@ CCCC runs on Linux x86-64 (glibc 2.28+), Apple Silicon macOS 11+ and Windows x86
 cccc
 ```
 
-It starts the daemon and the Web UI. Open **http://127.0.0.1:8848**; local use needs no password. Before you open the Web UI to other machines, create an **Admin Access Token** in **Settings → This instance → Web Access**, and use HTTPS for public access.
+It starts the daemon and the Web UI. Open **http://127.0.0.1:8848**; local use needs no password. Before you open the Web UI to other machines, create an **Admin Access Token** in **Settings and more → All settings → This instance → Web Access**, and use HTTPS for public access.
 
 To upgrade, run `cccc update` if you used the install script. For a pip install, run `cccc daemon stop` and close any foreground `cccc` first, then run the pip command again; see the [upgrade steps](https://chesterra.github.io/cccc/guide/operations#upgrade). Docker, building from source and moving from 0.3.x are in [Getting Started](https://chesterra.github.io/cccc/guide/getting-started/).
 

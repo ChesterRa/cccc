@@ -46,12 +46,17 @@ pub(super) fn sender_reply_body(group: &GroupDoc, event: &Event) -> String {
                 && recipient.external_session_id.is_empty()
                 && super::super::actor_runtime::has_primary_pty(&group.group_id, &recipient.id)
         }) {
-            text.push_str(
-                " If you have access to this member’s terminal, use cccc_terminal to review it.",
-            );
+            text.push_str(&terminal_hint(&obligation.recipient_actor_id));
         }
     }
     text
+}
+
+fn terminal_hint(actor_id: &str) -> String {
+    let arguments = serde_json::json!({"target_actor_id": actor_id});
+    format!(
+        " If you have access to this member’s terminal, review it with cccc_capability_use(tool_name=\"cccc_terminal\", tool_arguments={arguments})."
+    )
 }
 
 fn voice_action(event: &Event, context: Option<&serde_json::Map<String, Value>>) -> String {
@@ -215,6 +220,16 @@ mod tests {
             )
         );
         assert!(!text.contains("cccc_terminal"));
+    }
+
+    #[test]
+    fn the_terminal_hint_is_a_call_for_that_member() {
+        assert_eq!(
+            terminal_hint("codex-1"),
+            " If you have access to this member’s terminal, review it with \
+             cccc_capability_use(tool_name=\"cccc_terminal\", \
+             tool_arguments={\"target_actor_id\":\"codex-1\"})."
+        );
     }
 
     #[test]

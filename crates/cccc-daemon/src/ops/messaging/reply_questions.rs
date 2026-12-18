@@ -138,7 +138,7 @@ pub(super) fn require_user_request(by: &str, data: &Map<String, Value>) -> Resul
     }
     Err(OpError::new(
         "invalid_question",
-        "a question needs message_mode=request_reply and to=[\"user\"] only, from a sender other than the user, within this Group",
+        "A question must go to the user alone from another sender in this Group. Set to=[\"user\"] and use mode=\"request_reply\" in MCP or message_mode=\"request_reply\" in daemon IPC.",
     ))
 }
 
