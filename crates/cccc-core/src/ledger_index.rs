@@ -1,10 +1,11 @@
 use cccc_contracts::Event;
 use std::collections::HashMap;
 use std::io;
+use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
-use crate::ledger::{SourceRevision, read_all_uncached, revisions};
+use crate::ledger::snapshot::{Snapshot, Source};
 
 mod cache;
 mod queries;
@@ -14,7 +15,8 @@ type ClientKey = (String, String, String);
 
 #[derive(Default)]
 struct LedgerIndex {
-    revisions: Vec<SourceRevision>,
+    sources: Vec<Source>,
+    offsets: Vec<u64>,
     events: Vec<Event>,
     positions: HashMap<String, usize>,
     client_ids: HashMap<ClientKey, usize>,
@@ -24,41 +26,18 @@ struct LedgerIndex {
 }
 
 impl LedgerIndex {
-    fn rebuild(path: &Path, revisions: Vec<SourceRevision>) -> io::Result<Self> {
-        let events = read_all_uncached(path)?;
-        let mut index = Self {
-            revisions,
-            events,
-            ..Self::default()
-        };
-        index.reindex();
-        index.estimated_bytes = estimate_events_bytes(&index.events);
+    fn rebuild(snapshot: &Snapshot) -> io::Result<Self> {
+        let mut index = Self::default();
+        let offsets = snapshot.visit(&[], |event, _| {
+            index.push_event(event);
+            ControlFlow::Continue(())
+        })?;
+        index.sources = snapshot.sources.clone();
+        index.offsets = offsets;
         Ok(index)
     }
 
-    fn reindex(&mut self) {
-        self.positions.clear();
-        self.client_ids.clear();
-        self.relays.clear();
-        self.actor_generations.clear();
-        for (position, event) in self.events.iter().enumerate() {
-            self.positions.insert(event.id.clone(), position);
-            if let Some(client_id) = event
-                .data
-                .get("client_id")
-                .and_then(serde_json::Value::as_str)
-            {
-                self.client_ids.insert(
-                    (event.kind.clone(), event.by.clone(), client_id.to_owned()),
-                    position,
-                );
-            }
-            index_relay(&mut self.relays, &self.events, event, position);
-            index_actor_generation(event, position, &mut self.actor_generations);
-        }
-    }
-
-    fn push(&mut self, event: Event, next_revisions: Vec<SourceRevision>) {
+    fn push_event(&mut self, event: Event) {
         let position = self.events.len();
         self.positions.insert(event.id.clone(), position);
         if let Some(client_id) = event
@@ -77,7 +56,6 @@ impl LedgerIndex {
             .estimated_bytes
             .saturating_add(estimate_event_bytes(&event));
         self.events.push(event);
-        self.revisions = next_revisions;
     }
 }
 
@@ -100,10 +78,6 @@ fn index_actor_generation(
     {
         actor_generations.insert(actor_id.to_owned(), position);
     }
-}
-
-fn estimate_events_bytes(events: &[Event]) -> u64 {
-    events.iter().map(estimate_event_bytes).sum()
 }
 
 fn estimate_event_bytes(event: &Event) -> u64 {
@@ -147,93 +121,83 @@ fn estimate_value_bytes(value: &serde_json::Value) -> u64 {
 }
 
 fn current(path: &Path) -> io::Result<Arc<RwLock<LedgerIndex>>> {
-    // Observe the sources under the stable ledger lock, then release it before
-    // taking the index lock below so the lock order stays index -> ledger.
-    // Compaction renames the active file and adds segments; outside the lock a
-    // look can miss a source, and a partial list can even match a cached one
-    // (path, length and mtime are not a file generation), returning stale events.
-    let observed = {
-        let _source_lock = crate::ledger::acquire_reader_lock(path)?;
-        revisions(path)?
-    };
-    let weight = observed.iter().map(|revision| revision.len).sum();
+    // Capture source identities and committed byte bounds under a short
+    // shared lock, then release it before taking the index lock or decoding
+    // so appends never wait on disk reads or gzip decompression.
+    let snapshot = Snapshot::open(path)?;
+    let weight = snapshot.sources.iter().map(|source| source.len).sum();
     let entry = cache::entry(path, weight);
     if entry
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .revisions
-        == observed
+        .sources
+        == snapshot.sources
     {
         return Ok(entry);
     }
     let mut index = entry
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // Metadata and events must describe the same committed history. Refresh
-    // after both locks: another reader or append may have updated the index
-    // while this reader waited. Appenders release the writer lock before
-    // note_append takes the index lock, so this order cannot form a lock cycle.
-    let source_lock = crate::ledger::acquire_reader_lock(path)?;
-    let next_revisions = revisions(path)?;
-    if index.revisions != next_revisions {
-        *index = LedgerIndex::rebuild(path, next_revisions)?;
-        cache::note_rebuild();
+    let snapshot = Snapshot::open(path)?;
+    if index.sources != snapshot.sources {
+        if !index.sources.is_empty() && snapshot.extends(&index.sources) {
+            let offsets = index.offsets.clone();
+            match snapshot.visit(&offsets, |event, _| {
+                index.push_event(event);
+                ControlFlow::Continue(())
+            }) {
+                Ok(next_offsets) => {
+                    index.sources = snapshot.sources;
+                    index.offsets = next_offsets;
+                }
+                Err(error) => {
+                    *index = LedgerIndex::default();
+                    return Err(error);
+                }
+            }
+        } else {
+            *index = LedgerIndex::rebuild(&snapshot)?;
+            cache::note_rebuild();
+        }
     }
     let weight = index
-        .revisions
+        .sources
         .iter()
-        .map(|revision| revision.len)
+        .map(|source| source.len)
         .sum::<u64>()
         .max(index.estimated_bytes);
-    drop(source_lock);
     drop(index);
     cache::update_weight(path, weight, &entry);
     Ok(entry)
 }
 
-pub(crate) fn note_append(path: &Path, event: &Event, encoded_len: usize) {
-    let cached = cache::get(path);
-    let Some(cached) = cached else { return };
-    let Ok(next_revisions) = revisions(path) else {
+pub(crate) fn note_append(path: &Path, event: &Event, source: Source, start: u64, end: u64) {
+    let Some(cached) = cache::get(path) else {
         return;
     };
-    let source_bytes: u64 = next_revisions.iter().map(|revision| revision.len).sum();
-    let mut index = cached
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if index.revisions == next_revisions {
-        // A rebuild already included this committed append.
+    // Never block appends on readers or rebuilds; a missed notification is
+    // recovered incrementally from byte offsets on the next query.
+    let Ok(mut index) = cached.try_write() else {
+        return;
+    };
+    let Some(active_idx) = index.sources.iter().position(|token| token.path == path) else {
+        return;
+    };
+    if index.sources[active_idx].identity != source.identity {
         return;
     }
-    let previous_len = index
-        .revisions
-        .iter()
-        .find(|revision| revision.path == path)
-        .map(|revision| revision.len);
-    let next_len = next_revisions
-        .iter()
-        .find(|revision| revision.path == path)
-        .map(|revision| revision.len);
-    let other_sources_unchanged = index
-        .revisions
-        .iter()
-        .filter(|revision| revision.path != path)
-        .eq(next_revisions
-            .iter()
-            .filter(|revision| revision.path != path));
-    let exact_append = previous_len
-        .zip(next_len)
-        .is_some_and(|(before, after)| after == before.saturating_add(encoded_len as u64));
-    // A delayed callback may describe an event already loaded by a rebuild,
-    // while the file has grown by a different event of the same encoded size.
-    if exact_append && other_sources_unchanged && !index.positions.contains_key(&event.id) {
-        index.push(event.clone(), next_revisions);
-        let weight = source_bytes.max(index.estimated_bytes);
-        drop(index);
-        cache::update_weight(path, weight, &cached);
-    } else {
-        index.revisions.clear();
+    if index.offsets.get(active_idx).copied() != Some(start)
+        || index.positions.contains_key(&event.id)
+    {
+        return;
     }
+    index.push_event(event.clone());
+    index.sources[active_idx] = source;
+    index.offsets[active_idx] = end;
+    let source_bytes: u64 = index.sources.iter().map(|token| token.len).sum();
+    let weight = source_bytes.max(index.estimated_bytes);
+    drop(index);
+    cache::update_weight(path, weight, &cached);
 }
 
 pub use cache::Stats;
@@ -316,14 +280,6 @@ pub(crate) fn is_cached(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
-    use fs2::FileExt;
-    #[cfg(unix)]
-    use std::fs::File;
-    #[cfg(unix)]
-    use std::thread;
-    #[cfg(unix)]
-    use std::time::{Duration, Instant};
 
     #[test]
     fn delayed_notification_cannot_apply_an_already_indexed_event_for_a_new_append() {
@@ -349,19 +305,26 @@ mod tests {
             .append(true)
             .open(&path)
             .expect("source");
+        let start = file.metadata().expect("metadata").len();
         file.write_all(&encoded).expect("second event");
         file.sync_data().expect("commit");
         drop(source_lock);
-        note_append(&path, &first, encoded.len());
+        let end = start + encoded.len() as u64;
+        let source = Snapshot::open(&path)
+            .expect("snapshot")
+            .sources
+            .pop()
+            .expect("active");
+        note_append(&path, &first, source.clone(), start, end);
         assert_eq!(
             crate::ledger::read_all(&path).expect("current index"),
             vec![first, second.clone()]
         );
-        note_append(&path, &second, encoded.len());
+        note_append(&path, &second, source, start, end);
         let entry = cache::get(&path).expect("cache");
         assert_eq!(
-            entry.read().expect("index").revisions,
-            revisions(&path).expect("revisions")
+            entry.read().expect("index").sources,
+            Snapshot::open(&path).expect("snapshot").sources
         );
     }
 
@@ -398,6 +361,7 @@ mod tests {
         let second = Event::new("chat.message", "g_fixture");
         crate::ledger::append(&path, &first).expect("first event");
         let entry = current(&path).expect("warm index");
+        let rebuilds_before = stats().index_rebuilds;
 
         // Commit without the append notification so the cache really is stale.
         let mut encoded = serde_json::to_vec(&second).expect("encode");
@@ -415,10 +379,63 @@ mod tests {
         let index = current(&path).expect("caught up");
         let index = index.read().expect("index");
         assert_eq!(index.events, vec![first, second]);
-        assert_eq!(index.revisions, revisions(&path).expect("revisions"));
+        assert_eq!(
+            index.sources,
+            Snapshot::open(&path).expect("snapshot").sources
+        );
+        assert_eq!(stats().index_rebuilds, rebuilds_before);
     }
 
-    #[cfg(unix)]
+    #[test]
+    fn append_does_not_block_while_index_lock_is_held_and_catches_up_without_rebuild() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = temp.path().join("ledger.jsonl");
+        let first = Event::new("chat.message", "g_fixture");
+        let second = Event::new("chat.message", "g_fixture");
+        let third = Event::new("chat.message", "g_fixture");
+        crate::ledger::append(&path, &first).expect("first event");
+        let entry = current(&path).expect("warm index");
+        let rebuilds_before = stats().index_rebuilds;
+
+        let reader_guard = entry.read().expect("read lock");
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let writer_path = path.clone();
+        let writer_event = second.clone();
+        let writer = std::thread::spawn(move || {
+            tx.send(crate::ledger::append(&writer_path, &writer_event))
+                .expect("send append result");
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(2))
+            .expect("append must not block on index read lock")
+            .expect("append second");
+        writer.join().expect("join writer");
+        drop(reader_guard);
+
+        let writer_guard = entry.write().expect("write lock");
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let writer_path = path.clone();
+        let writer_event = third.clone();
+        let writer = std::thread::spawn(move || {
+            tx.send(crate::ledger::append(&writer_path, &writer_event))
+                .expect("send append result");
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(2))
+            .expect("append must not block on index write lock")
+            .expect("append third");
+        writer.join().expect("join writer");
+        drop(writer_guard);
+
+        assert_eq!(
+            crate::ledger::read_all(&path).expect("caught up"),
+            vec![first, second, third]
+        );
+        assert_eq!(
+            stats().index_rebuilds,
+            rebuilds_before,
+            "missed append notifications must catch up incrementally without a full rebuild"
+        );
+    }
+
     #[test]
     fn concurrent_cold_read_and_append_do_not_duplicate_the_committed_event() {
         let temp = tempfile::tempdir().expect("tempdir");
@@ -426,41 +443,44 @@ mod tests {
         let first = Event::new("chat.message", "g_fixture");
         let second = Event::new("chat.message", "g_fixture");
         crate::ledger::append(&path, &first).expect("first event");
+        let entry = current(&path).expect("warm index");
+        let rebuilds_before = stats().index_rebuilds;
+        let start = std::fs::metadata(&path).expect("metadata").len();
 
-        // Pause the cold reader after revision capture, before source reading.
-        // Unix source-file locks are advisory; the actual writer uses its own
-        // stable ledger lock, so the old implementation permits an append here.
-        let source = File::open(&path).expect("source");
-        source.lock_exclusive().expect("pause source reads");
-        let reader_path = path.clone();
-        let reader = thread::spawn(move || crate::ledger::read_all(&reader_path));
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let mut rebuilding = false;
-        while Instant::now() < deadline {
-            if cache::get(&path).is_some_and(|entry| entry.try_read().is_err()) {
-                rebuilding = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
-        let original_len = source.metadata().expect("metadata").len();
+        // Hold the index write lock so the append's note_append try_write
+        // misses; the append still commits to the file.
+        let index_guard = entry.write().expect("hold index lock");
         let writer_path = path.clone();
         let writer_event = second.clone();
-        let writer = thread::spawn(move || crate::ledger::append(&writer_path, &writer_event));
-        let deadline = Instant::now() + Duration::from_millis(200);
-        while Instant::now() < deadline
-            && source.metadata().expect("metadata").len() == original_len
-        {
-            thread::sleep(Duration::from_millis(1));
-        }
-        FileExt::unlock(&source).expect("release reader");
-        reader.join().expect("reader thread").expect("read");
+        let writer = std::thread::spawn(move || crate::ledger::append(&writer_path, &writer_event));
         writer.join().expect("writer thread").expect("append");
-        assert!(rebuilding, "reader must reach the source-read barrier");
+        drop(index_guard);
+        let end = std::fs::metadata(&path).expect("metadata").len();
+
+        // The missed notification is recovered by incremental catch-up from
+        // the byte offsets, not a rebuild, and the committed event appears
+        // exactly once.
         assert_eq!(
-            crate::ledger::read_all(&path).expect("cached events"),
-            vec![first, second],
-            "a delayed append notification must not duplicate data read during rebuild"
+            crate::ledger::read_all(&path).expect("caught up"),
+            vec![first.clone(), second.clone()]
+        );
+        assert_eq!(
+            stats().index_rebuilds,
+            rebuilds_before,
+            "missed append notifications must catch up incrementally without a full rebuild"
+        );
+
+        // Replay the delayed notification with the append's exact offsets:
+        // the committed event must not be indexed a second time.
+        let source = Snapshot::open(&path)
+            .expect("snapshot")
+            .sources
+            .pop()
+            .expect("active");
+        note_append(&path, &second, source, start, end);
+        assert_eq!(
+            crate::ledger::read_all(&path).expect("replayed notification"),
+            vec![first, second]
         );
     }
 
