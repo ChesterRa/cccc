@@ -37,11 +37,14 @@ function matchesMentionFilter(item: ComposerMentionSuggestion, needle: string): 
     .some((part) => String(part).toLowerCase().includes(needle));
 }
 
+/** Recipient selectors offered after "@" alongside the Group's agents. */
+export const MENTION_SELECTORS = ["@all", "@foreman", "@peers"];
+
 function buildAgentMentionSuggestions(
   recipientActors: Pick<Actor, "id" | "title">[],
   needle: string,
 ): ComposerMentionSuggestion[] {
-  const base = ["@all", "@foreman", "@peers"];
+  const base = MENTION_SELECTORS;
   const actorItems = recipientActors
     .map((actor) => {
       const id = String(actor.id || "").trim();

@@ -16,7 +16,7 @@ type Props = {
   promptAutoRefine: boolean;
   onPromptAutoRefineChange: (enabled: boolean) => void;
   mode: VoiceSecretaryCaptureMode;
-  modes: Array<{ key: VoiceSecretaryCaptureMode; label: string }>;
+  modes: Array<{ key: VoiceSecretaryCaptureMode; label: string; description?: string }>;
   onModeChange?: (mode: VoiceSecretaryCaptureMode) => void;
   language: string;
   languageDisabled: boolean;
@@ -107,8 +107,18 @@ export function VoiceMobileMenu(props: Props) {
                       aria-pressed={active}
                       onClick={() => choose(() => props.onModeChange?.(mode.key))}
                     >
-                      {mode.label}
-                      {active ? " ✓" : ""}
+                      <span className="flex min-w-0 flex-col items-start">
+                        <span>
+                          {mode.label}
+                          {active ? " ✓" : ""}
+                        </span>
+                        {/* The same one-line purpose the desktop menu gives each mode. */}
+                        {mode.description ? (
+                          <span className="text-xs font-normal text-[var(--color-text-muted)]">
+                            {mode.description}
+                          </span>
+                        ) : null}
+                      </span>
                     </Button>
                     {mode.key === "prompt" ? (
                       <div className="pb-0.5 pl-4 pr-3">

@@ -311,7 +311,6 @@
     "selfEvolvingGroupNoCandidates": "このグループではまだ自己進化 skill が作成されていません。横断ライブラリは「設定 > このインスタンス > 能力ガバナンス」で管理します。",
     "selfProposedShowCandidates": "生成 skill を表示",
     "selfProposedGenerated": "生成済み",
-    "selfProposedSource": "ソース",
     "selfProposedGroups": "グループ",
     "selfProposedGroupSkillCount": "{{count}} 件の skill",
     "selfProposedUngroupedTitle": "未分類 / legacy",

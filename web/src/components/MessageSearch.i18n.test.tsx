@@ -52,6 +52,12 @@ it.each([
           </I18nextProvider>,
         );
       });
+      if (language === "ja") {
+        // Keep the negative ending visible in a narrow search field.
+        expect(host.querySelector("form input")?.getAttribute("placeholder")).toBe(
+          "検索（大小文字を区別しない）",
+        );
+      }
       vi.mocked(apiJson).mockResolvedValueOnce({
         ok: true,
         result: {

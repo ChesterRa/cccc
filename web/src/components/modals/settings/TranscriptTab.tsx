@@ -2,6 +2,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Actor } from "../../../types";
+import { memberDisplayNames } from "../../../utils/memberDisplayNames";
 import { SelectCombobox } from "../../SelectCombobox";
 import { dangerButtonClass, inputClass, secondaryButtonClass } from "./types";
 import {
@@ -70,6 +71,7 @@ export function TranscriptTab({
   const { t } = useTranslation("settings");
   const ids = { visibility: useId(), maxChars: useId() };
   const ghost = secondaryButtonClass("sm");
+  const memberNames = memberDisplayNames(devActors, []);
 
   return (
     <SettingsPage
@@ -146,8 +148,8 @@ export function TranscriptTab({
                     devActors.length
                       ? devActors.map((a) => ({
                           value: a.id,
-                          // Use the same role words as the member tabs.
-                          label: `${a.id}${
+                          // Use the same names and role words as the member tabs.
+                          label: `${memberNames.get(a.id) ?? a.id}${
                             a.role
                               ? ` (${t(a.role === "foreman" ? "actors:groupRoleForeman" : "actors:groupRolePeer")})`
                               : ""
@@ -160,6 +162,8 @@ export function TranscriptTab({
                   ariaLabel={t("transcript.actor")}
                   className={inputClass()}
                   searchable
+                  // A shared title ends with the ID: wrap the option rather than cut it off.
+                  wrapOptionLabels
                 />
               </span>
             </div>

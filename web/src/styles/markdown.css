@@ -106,6 +106,12 @@
   min-width: 8rem;
 }
 
+/* A short value beside a label can fit even when the two column minimums
+   would push it off screen. Long values still use the table's natural width. */
+.prose.markdown-body .markdown-table-scroll tr > :nth-child(2):last-child {
+  min-width: 0;
+}
+
 /* Code Block Wrapper & Header */
 .code-block-wrapper {
   margin-top: 0.75rem;

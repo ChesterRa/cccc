@@ -308,7 +308,6 @@
     "selfEvolvingGroupNoCandidates": "当前工作组还没有产生自我迭代 skill。跨工作组的能力库请到“设置 > 整个实例 > 能力治理”管理。",
     "selfProposedShowCandidates": "显示生成的 skill",
     "selfProposedGenerated": "已生成",
-    "selfProposedSource": "来源",
     "selfProposedGroups": "工作组",
     "selfProposedGroupSkillCount": "{{count}} 个 skill",
     "selfProposedUngroupedTitle": "未归属 / legacy",

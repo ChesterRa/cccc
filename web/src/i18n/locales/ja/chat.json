@@ -738,7 +738,7 @@
   "searchMessages": "メッセージの検索",
   "searchLoadFailed": "検索を読み込めませんでした。未送信の内容を送信またはコピーしてから、ページを更新してください。",
   "query": "クエリ",
-  "searchPlaceholder": "検索テキスト (大文字と小文字は区別されません)…",
+  "searchPlaceholder": "検索（大小文字を区別しない）",
   "kind": "種類",
   "kindAll": "すべて",
   "kindChat": "チャット",

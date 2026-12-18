@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 
+import { readFileSync } from "node:fs";
+import { URL as NodeURL } from "node:url";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -190,6 +192,41 @@ describe("MarkdownRenderer Mermaid contract", () => {
 });
 
 describe("MarkdownRenderer table contract", () => {
+  it("lets a short value shrink only when it is the second of two columns", () => {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(
+      new NodeURL("../../src/styles/markdown.css", import.meta.url),
+      "utf8",
+    );
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(
+      <MarkdownRenderer
+        content={
+          "| Channel | Total |\n| --- | ---: |\n| Online | 18.20 |\n\n| A | B | C |\n| --- | --- | --- |\n| a | b | c |"
+        }
+      />,
+    );
+    document.head.append(style);
+    document.body.append(host);
+    try {
+      const [pair, wide] = host.querySelectorAll("table");
+      const minimums = (table: Element, cell: string) =>
+        [...table.querySelectorAll(cell)].map((el) => parseFloat(getComputedStyle(el).minWidth));
+      for (const cell of ["th", "td"]) {
+        const [label, value] = minimums(pair!, cell);
+        const [first, middle, last] = minimums(wide!, cell);
+        expect(label).toBeGreaterThan(0);
+        expect(value).toBe(0);
+        expect(first).toBe(label);
+        expect(middle).toBeGreaterThan(0);
+        expect(last).toBe(middle);
+      }
+    } finally {
+      host.remove();
+      style.remove();
+    }
+  });
+
   it("wraps Markdown tables in one keyboard-accessible horizontal scroll region", () => {
     const html = renderToStaticMarkup(
       <MarkdownRenderer

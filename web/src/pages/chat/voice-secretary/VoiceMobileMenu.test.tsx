@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { VoiceMobileMenu } from "./VoiceMobileMenu";
@@ -32,6 +32,11 @@ describe("mobile voice options", () => {
     languageSaving = false,
     disabled = false,
     mode: VoiceSecretaryCaptureMode = "prompt",
+    modes: ComponentProps<typeof VoiceMobileMenu>["modes"] = [
+      { key: "prompt", label: "Prompt" },
+      { key: "document", label: "Document" },
+      { key: "instruction", label: "Ask" },
+    ],
   ) {
     await act(async () => {
       root.render(
@@ -41,11 +46,7 @@ describe("mobile voice options", () => {
           promptAutoRefine={promptAutoRefine}
           onPromptAutoRefineChange={onPromptAutoRefineChange}
           mode={mode}
-          modes={[
-            { key: "prompt", label: "Prompt" },
-            { key: "document", label: "Document" },
-            { key: "instruction", label: "Ask" },
-          ]}
+          modes={modes}
           onModeChange={onModeChange}
           language="mixed"
           languageDisabled={settingsLocked || languageSaving}
@@ -85,6 +86,18 @@ describe("mobile voice options", () => {
       expect(host.querySelector("button")!.getAttribute("aria-expanded")).toBe("false");
     },
   );
+  it("shows each mode's purpose inside its button, so tapping the purpose chooses the mode", async () => {
+    await open(false, false, false, false, "prompt", [
+      { key: "prompt", label: "Prompt", description: "Dictate into the composer" },
+      { key: "document", label: "Document", description: "Record into working docs" },
+    ]);
+    expect(option("Prompt ✓Dictate into the composer").getAttribute("aria-pressed")).toBe("true");
+    const purpose = [...document.querySelectorAll(".voice-mobile-menu button span")].find(
+      (el) => el.textContent === "Record into working docs",
+    )!;
+    await act(async () => (purpose as HTMLElement).click());
+    expect(onModeChange).toHaveBeenCalledWith("document");
+  });
   it("changes language through the same menu", async () => {
     await open();
     await act(async () => option("English").click());

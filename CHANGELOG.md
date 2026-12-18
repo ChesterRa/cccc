@@ -23,6 +23,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   `cccc_capability_use` tool now says that a `tool_name` without `tool_arguments`
   still calls that tool, and that you omit `tool_name` to only enable a capability.
 - CI's live Kilo checks run against Kilo 7.10.0.
+- On a phone, the Voice Secretary's capture mode menu now shows a one-line
+  description of each mode, as the desktop menu does.
 
 ### Fixed
 
@@ -111,6 +113,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - When the daemon was not running, CLI commands suggested `cccc daemon start`, which
   does not start the Web UI. They now suggest `cccc` to start the daemon and Web UI,
   or `cccc daemon start` for the daemon only.
+- Short two-column Markdown tables in messages can now fit on a phone without
+  scrolling sideways, even with larger text. Wider tables still scroll.
+- On a phone, the recipient status window took up most of the screen even for one
+  recipient. It now opens centered and only as tall as its content, and a long list
+  scrolls inside it.
+- An empty Voice Secretary document now leaves less space above the recording button,
+  so the button is visible without scrolling on common phone sizes.
+- On a phone, the Japanese hint in message search was cut off before the words saying
+  that search ignores case. The hint is now shorter.
+- In the @ menu, the entries for all agents, the foreman and peers showed a second @
+  beside the menu's own @ mark. They now read like agent names, for example `@ all`.
+  The text inserted into the message is unchanged.
+- The agent list in the Transcript settings showed agents by ID. It now shows them by
+  name, as the rest of the Web UI does, adds the ID when two agents share a title, and
+  wraps long names in the open list so the ID stays visible.
+- A Group's Skills tab in Project Context showed a box with the internal source name
+  `agent_self_proposed`. The summary now shows only the Group's skill count.
 
 ## [0.4.78]
 

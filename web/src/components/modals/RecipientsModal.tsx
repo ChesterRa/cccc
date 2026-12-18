@@ -133,7 +133,7 @@ export function RecipientsModal({
       titleId="recipients-title"
       title={titleContent}
       closeAriaLabel={t("common:close")}
-      panelClassName="w-full max-w-md max-h-[80vh] sm:max-h-[calc(100dvh-8rem)]"
+      panelClassName="w-full min-w-0 max-w-md self-center max-sm:mx-3 max-h-[80vh] sm:max-h-[calc(100dvh-8rem)]"
       modalRef={modalRef}
     >
       <div className="p-4 sm:p-5 overflow-auto flex-1 min-h-0">

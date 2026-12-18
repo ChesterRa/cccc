@@ -3,7 +3,7 @@ import { useComposerMenuHeight } from "./useComposerMenuHeight";
 import { useTranslation } from "react-i18next";
 
 import { classNames } from "../../utils/classNames";
-import type { ComposerMentionSuggestion } from "./chatMentionSuggestions";
+import { MENTION_SELECTORS, type ComposerMentionSuggestion } from "./chatMentionSuggestions";
 
 type ChatMentionMenuProps = {
   isSmallScreen: boolean;
@@ -67,6 +67,11 @@ export function ChatMentionMenu({
         const startsSection = hasTasks && item.kind !== items[index - 1]?.kind;
         const isTask = item.kind === "task";
         const taskStatus = isTask ? taskStatusLabelKey(item.taskStatus) : undefined;
+        // The row's mark is already "@", so a selector shows "@ all", like "@ Builder".
+        const label =
+          item.kind === "agent" && MENTION_SELECTORS.includes(item.value)
+            ? item.value.slice(1)
+            : item.label;
         return (
           <Fragment key={JSON.stringify([item.kind, item.remote?.instance_id, item.value])}>
             {startsSection ? (
@@ -104,7 +109,7 @@ export function ChatMentionMenu({
                         isTask ? "truncate" : "break-words",
                       )}
                     >
-                      {item.label}
+                      {label}
                     </div>
                     {taskStatus ? (
                       <span

@@ -101,6 +101,16 @@
     padding: 12px;
     scroll-padding-block: 12px;
   }
+  [data-voice-document-panel] > [data-voice-document-empty] {
+    /* Let the hint use just the space it needs before the recording controls. */
+    flex-basis: auto;
+  }
+  [data-voice-document-empty] > svg {
+    display: none;
+  }
+  [data-voice-document-empty] > svg + p {
+    margin-top: 0;
+  }
   [data-voice-document-panel] > .voice-document-footer {
     /* Keep the input in normal flow: a sticky footer can cover the entire
        document on short screens when an error or readiness notice is shown. */

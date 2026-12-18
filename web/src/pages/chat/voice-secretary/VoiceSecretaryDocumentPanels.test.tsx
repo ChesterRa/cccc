@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 
+import { readFileSync } from "node:fs";
+import { URL as NodeURL } from "node:url";
+import type { Window as HappyWindow } from "happy-dom";
 import type { TFunction } from "i18next";
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
@@ -203,6 +206,30 @@ describe("Voice Secretary document panels", () => {
       );
     });
     expect(onSelectDocument).toHaveBeenCalledWith(documents[1]);
+  });
+
+  it("reserves no document-sized space for the empty hint on phones", async () => {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(
+      new NodeURL("./voiceWorkspaceMobile.css", import.meta.url),
+      "utf8",
+    );
+    const { happyDOM } = window as unknown as HappyWindow;
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    happyDOM.setViewport({ width: 360, height: 740 });
+    document.head.append(style);
+    try {
+      await act(async () => root.render(workspacePanel({ documentDraft: "" })));
+      const hint = host.querySelector("[data-voice-document-empty]")!;
+      expect(getComputedStyle(hint).flexBasis).toBe("auto");
+      expect(getComputedStyle(hint.querySelector("svg")!).display).toBe("none");
+      await act(async () => root.render(workspacePanel({ view: "transcript" })));
+      const transcript = host.querySelector(".voice-document-content")!;
+      expect(getComputedStyle(transcript).flexBasis).not.toBe("auto");
+    } finally {
+      style.remove();
+      happyDOM.setViewport(viewport);
+    }
   });
 
   it("shows the load failure instead of an empty document and offers a retry", async () => {

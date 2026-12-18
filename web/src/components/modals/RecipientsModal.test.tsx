@@ -74,6 +74,14 @@ function statusCells(markup: string) {
 }
 
 describe("RecipientsModal", () => {
+  it("centers a short phone list and keeps a scrollable limit for long lists", () => {
+    const markup = renderModal([entry()]);
+    expect(markup).toContain("self-center");
+    expect(markup).toContain("max-sm:mx-3");
+    expect(markup).toContain("max-h-[80vh]");
+    expect(markup).toContain("overflow-auto");
+  });
+
   it("offers one visible promotion action for unread Mail", () => {
     const markup = renderModal([entry()]);
 

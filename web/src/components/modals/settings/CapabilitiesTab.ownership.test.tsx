@@ -670,3 +670,11 @@ it.each(["global", "selfEvolving"] as const)(
     expect(api.fetchCapabilityOverview).toHaveBeenCalledTimes(loads + 1);
   },
 );
+
+it("summarizes a Group's own skills without the internal source name", async () => {
+  await render();
+  const texts = [...host.querySelectorAll("div")].map((el) => el.textContent);
+  expect(texts).toContain("capabilities.selfEvolvingGroupCount");
+  expect(texts).not.toContain("agent_self_proposed");
+  expect(host.textContent).not.toContain("capabilities.selfProposedGroups");
+});

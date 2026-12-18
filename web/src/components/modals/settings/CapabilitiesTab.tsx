@@ -1105,7 +1105,7 @@ export function CapabilitiesTab({
         </div>
         <div className={settingsWorkspaceBodyClass}>
           {showProposalSummary ? (
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className={`grid gap-3 ${selfEvolvingSurface ? "" : "md:grid-cols-2"}`}>
               <div className={settingsWorkspacePanelClass(_isDark)}>
                 <div className="text-[0.625rem] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
                   {t(
@@ -1118,20 +1118,17 @@ export function CapabilitiesTab({
                   {selfProposedCandidates.length}
                 </div>
               </div>
-              <div className={settingsWorkspacePanelClass(_isDark)}>
-                <div className="text-[0.625rem] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
-                  {t(
-                    selfEvolvingSurface
-                      ? "capabilities.selfProposedSource"
-                      : "capabilities.selfProposedGroups",
-                  )}
+              {/* A Group's own page lists only that Group's skills, so it has no group count. */}
+              {selfEvolvingSurface ? null : (
+                <div className={settingsWorkspacePanelClass(_isDark)}>
+                  <div className="text-[0.625rem] uppercase tracking-[0.12em] text-[var(--color-text-muted)]">
+                    {t("capabilities.selfProposedGroups")}
+                  </div>
+                  <div className="mt-1 text-lg font-semibold text-[var(--color-text-primary)]">
+                    {selfProposedGroupSections.length}
+                  </div>
                 </div>
-                <div
-                  className={`${selfEvolvingSurface ? "text-sm font-mono" : "text-lg font-semibold"} mt-1 text-[var(--color-text-primary)]`}
-                >
-                  {selfEvolvingSurface ? SELF_PROPOSED_SOURCE_ID : selfProposedGroupSections.length}
-                </div>
-              </div>
+              )}
             </div>
           ) : null}
           {selfEvolvingSurface ? (

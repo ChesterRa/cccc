@@ -28,6 +28,32 @@ afterEach(async () => {
 });
 const render = (node: React.ReactNode) => act(async () => root.render(node));
 const click = (element: Element) => act(async () => (element as HTMLElement).click());
+const transcriptProps = () => ({
+  isDark: false,
+  busy: false,
+  groupId: "g1",
+  devActors: [] as Actor[],
+  terminalVisibility: "foreman" as const,
+  setTerminalVisibility: vi.fn(),
+  transcriptDirty: false,
+  onSaveTranscriptSettings: vi.fn(),
+  tailActorId: "",
+  setTailActorId: vi.fn(),
+  tailMaxChars: 8000,
+  setTailMaxChars: vi.fn(),
+  tailStripAnsi: true,
+  setTailStripAnsi: vi.fn(),
+  tailCompact: true,
+  setTailCompact: vi.fn(),
+  tailText: "",
+  tailHint: "",
+  tailErr: "",
+  tailBusy: false,
+  tailCopyInfo: "",
+  onLoadTail: vi.fn(),
+  onCopyTail: vi.fn(),
+  onClearTail: vi.fn(),
+});
 
 describe("settings kit", () => {
   it("toggles a switch only while it is enabled", async () => {
@@ -132,33 +158,7 @@ describe("settings pages on the kit", () => {
 
   it("transcript: visibility and the tail viewer remain available", async () => {
     const setVisibility = vi.fn();
-    const props = {
-      isDark: false,
-      busy: false,
-      groupId: "g1",
-      devActors: [] as Actor[],
-      terminalVisibility: "foreman" as const,
-      setTerminalVisibility: setVisibility,
-      transcriptDirty: false,
-      onSaveTranscriptSettings: vi.fn(),
-      tailActorId: "",
-      setTailActorId: vi.fn(),
-      tailMaxChars: 8000,
-      setTailMaxChars: vi.fn(),
-      tailStripAnsi: true,
-      setTailStripAnsi: vi.fn(),
-      tailCompact: true,
-      setTailCompact: vi.fn(),
-      tailText: "",
-      tailHint: "",
-      tailErr: "",
-      tailBusy: false,
-      tailCopyInfo: "",
-      onLoadTail: vi.fn(),
-      onCopyTail: vi.fn(),
-      onClearTail: vi.fn(),
-    };
-    await render(<TranscriptTab {...props} />);
+    await render(<TranscriptTab {...transcriptProps()} setTerminalVisibility={setVisibility} />);
     // Every visible label must point at a real control; the actor picker is named by aria-label.
     for (const label of host.querySelectorAll("label[for]")) {
       expect(document.getElementById(label.getAttribute("for")!)).not.toBeNull();
@@ -179,6 +179,29 @@ describe("settings pages on the kit", () => {
     // Clearing sits in its own danger card and needs a chosen actor.
     const danger = host.querySelector('[data-settings-card="danger"] button') as HTMLButtonElement;
     expect(danger.disabled).toBe(true);
+  });
+
+  it("transcript: the tail viewer names agents as the member tabs do, adding the ID to a shared title", async () => {
+    const devActors = [
+      { id: "writer", title: "Builder", role: "foreman" },
+      { id: "r1", title: "Reviewer", role: "peer" },
+      { id: "r2", title: "Reviewer", role: "peer" },
+    ] as Actor[];
+    await render(<TranscriptTab {...transcriptProps()} devActors={devActors} />);
+    await click(host.querySelector('[aria-label="transcript.actor"]')!);
+    await vi.waitFor(() => {
+      expect(
+        [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.textContent),
+      ).toEqual([
+        "Builder (actors:groupRoleForeman)",
+        "Reviewer · r1 (actors:groupRolePeer)",
+        "Reviewer · r2 (actors:groupRolePeer)",
+      ]);
+    });
+    // A long shared title wraps, so the ID stays on screen instead of being cut off.
+    for (const option of document.querySelectorAll('[role="option"]')) {
+      expect(option.querySelector(".truncate")).toBeNull();
+    }
   });
 
   it("navigation: the scope switch is a pressed-button group, explained beside it when locked", async () => {
