@@ -300,6 +300,13 @@ async fn one_delegation_maps_to_one_turn_and_supports_steer_interrupt_and_tui() 
     .expect("completion event");
     assert_eq!(completion.generation, "generation-a");
     assert_eq!(completion.message["params"]["turn"]["id"], "turn-1");
+    let (settled_retry, newly_started) = session
+        .start_turn_with_admission("generation-a", "delegation-1", "settled retry")
+        .await
+        .expect("settled retry");
+    assert_eq!(settled_retry, first);
+    assert!(!newly_started);
+    assert_eq!(turn_starts.load(Ordering::SeqCst), 1);
 
     session
         .steer("generation-a", &first.turn_id, "also inspect the tests")

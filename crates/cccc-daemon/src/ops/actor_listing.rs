@@ -73,6 +73,10 @@ fn list_snapshot(
                             },
                         );
                         object.insert("effective_runtime".into(), actual["runtime"].clone());
+                        object.insert(
+                            "idle_turn_generation".into(),
+                            actual["idle_turn_generation"].clone(),
+                        );
                     } else if retained_pty {
                         object.insert("runtime_state_source".into(), json!("terminal"));
                         object.insert("runner_effective".into(), json!("pty"));

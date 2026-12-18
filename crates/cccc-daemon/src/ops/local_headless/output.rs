@@ -340,6 +340,7 @@ fn complete_turn(session: &Session, message: &Value) {
         return;
     };
     active_turn.take();
+    drop(active_turn);
     // A completed turn is not automatically a successful turn. Providers report
     // failure out of band (ACP stopReason, a model API error surfaced as an
     // errored assistant message), and reporting "idle" for a rejected turn hid
@@ -377,6 +378,7 @@ fn complete_turn(session: &Session, message: &Value) {
             "headless.turn.completed"
         }
     };
+    session.record_completed_turn(&turn_id);
     // Native successful completion keeps its existing status-only handling.
     // Structured providers and non-success outcomes close this stream once.
     if session.managed.structured_only() || kind != "headless.turn.completed" {

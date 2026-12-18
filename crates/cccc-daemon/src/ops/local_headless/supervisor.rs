@@ -413,6 +413,7 @@ pub(super) fn attach_managed(
         stop_lock: Mutex::new(()),
         startup_prompt: Mutex::new(Some(prompt)),
         active_turn: Mutex::new(None),
+        turn_cut: Mutex::new(super::notice_gate::TurnCut::default()),
         journal_private,
     });
     if let Err(error) = managed_reader::spawn(Arc::clone(&item), app.subscribe()) {
@@ -508,6 +509,17 @@ pub fn stop(group_id: &str, actor_id: &str) -> io::Result<()> {
     super::workspace_trust_recovery::cancel(&key)?;
     let _start = StartGuard::acquire(&key)?;
     stop_locked(&key)
+}
+
+pub(crate) fn stop_if_idle(group_id: &str, actor_id: &str, expected: &str) -> io::Result<()> {
+    let key = (group_id.to_owned(), actor_id.to_owned());
+    let _start = StartGuard::acquire(&key)?;
+    let item = lookup(&key).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::WouldBlock, "actor idle state is unavailable")
+    })?;
+    // Both delivery paths share the reservation. A failed stop lets the
+    // same session accept deliveries again.
+    item.stop_at_idle_cut(expected, || stop_locked(&key))
 }
 
 /// A managed Actor's runtime session is only its viewer attachment (for
@@ -848,8 +860,17 @@ pub(crate) fn submit_batch_marked(
     if cancelled.load(std::sync::atomic::Ordering::Acquire) {
         return BatchSubmission::Deferred;
     }
-    item.admit_batch(source_events, || {
-        submit_admitted(home, group, actor, source_events, cancelled, started, &item)
+    item.admit_batch(source_events, |sequence| {
+        submit_admitted(
+            home,
+            group,
+            actor,
+            source_events,
+            cancelled,
+            started,
+            &item,
+            sequence,
+        )
     })
 }
 
@@ -867,6 +888,7 @@ pub fn ready_for_mail_notice(group_id: &str, actor_id: &str) -> bool {
         .is_some_and(|item| item.running() && item.ready_for_mail_notice())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn submit_admitted(
     home: &HomeLayout,
     group: &GroupDoc,
@@ -875,6 +897,7 @@ fn submit_admitted(
     cancelled: &AtomicBool,
     started: &AtomicBool,
     item: &Session,
+    sequence: u64,
 ) -> BatchSubmission {
     let Some(delivery) = super::super::actor_delivery_render::render_batch_with_mail_context(
         home,
@@ -893,6 +916,7 @@ fn submit_admitted(
         cancelled,
         started,
         item,
+        sequence,
     )
 }
 
@@ -918,7 +942,7 @@ pub(crate) fn submit_prepared(
     {
         return BatchSubmission::Deferred;
     }
-    item.admit_batch(source_events, || {
+    item.admit_batch(source_events, |sequence| {
         submit_prepared_admitted(
             home,
             group,
@@ -928,6 +952,7 @@ pub(crate) fn submit_prepared(
             cancelled,
             started,
             &item,
+            sequence,
         )
     })
 }
@@ -942,6 +967,7 @@ fn submit_prepared_admitted(
     cancelled: &AtomicBool,
     started: &AtomicBool,
     item: &Session,
+    sequence: u64,
 ) -> BatchSubmission {
     let mut delivery = delivery.to_owned();
     let mut instruction_notice = item.workspace.clone().for_actor(actor).and_then(|scope| {
@@ -982,9 +1008,9 @@ fn submit_prepared_admitted(
                     biased;
                     result = async {
                         if item.managed.runtime() == cccc_contracts::ActorRuntime::Opencode {
-                            item.managed.submit_bound_opencode(item.managed.generation(), &id, prepared).await
+                            item.managed.submit_bound_opencode(item.managed.generation(), &id, prepared).await.map(|()| None)
                         } else {
-                            item.managed.start_turn(item.managed.generation(), &id, prepared).await.map(drop)
+                            item.managed.start_turn_with_admission(item.managed.generation(), &id, prepared).await.map(Some)
                         }
                     } => result,
                     _ = async {
@@ -997,7 +1023,14 @@ fn submit_prepared_admitted(
                     )),
                 }
             }) {
-                Ok(_) => {
+                Ok(receipt) => {
+                    if let Some((receipt, newly_started)) = receipt {
+                        if newly_started {
+                            item.record_admitted_turn(sequence, &receipt.turn_id);
+                        } else {
+                            item.record_replayed_admission(sequence);
+                        }
+                    }
                     outcome = BatchSubmission::Accepted(Some(DeliveryEvidence::ChannelAccepted));
                     true
                 }
@@ -1269,6 +1302,7 @@ pub(crate) fn structured_state(group: &str, actor: &str) -> Option<serde_json::V
         || item.managed.has_cancellable_prompt();
     Some(serde_json::json!({
         "generation": item.managed.generation(),
+        "idle_turn_generation": item.idle_turn_generation(),
         "runtime": item.managed.runtime(),
         "runtime_mode": item.managed.runtime_mode(),
         "runner": if item.managed.tui_ready() { "pty" } else { "headless" },
