@@ -1620,7 +1620,12 @@ fn pending_mail_context_preserves_message_outcome() {
         "peer1",
         "cccc_message_send",
         &Default::default(),
-        Some(&stale),
+        Some(RequestContext {
+            group_id: &stale.group_id,
+            actor_id: &stale.actor_id,
+            binding: None,
+            native_binding: Some(&stale),
+        }),
     );
     assert_eq!(native, original);
 }

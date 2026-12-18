@@ -1,4 +1,4 @@
-//! Local authority fences using real daemon handlers and a delayed IPC reply.
+//! Authority checks using real daemon handlers and a delayed IPC reply.
 use cccc_client::DaemonClient;
 use cccc_contracts::{Actor, ActorRuntime, DaemonRequest, GroupState};
 use cccc_core::{GroupStore, HomeLayout, web_model_connectors as bindings};
@@ -130,11 +130,11 @@ async fn reply_gate(fixture: &Fixture, expected_op: &'static str) -> ReplyGate {
         let mut line = String::new();
         stream.read_line(&mut line).await.expect("request");
         let request: DaemonRequest = serde_json::from_str(&line).expect("JSON request");
-        assert_eq!(request.op, expected_op, "expected the preparation read");
-        // Prepare a valid canonical response before Stop. Delaying only its
-        // transmission models revocation after the daemon read has finished.
+        assert_eq!(request.op, expected_op);
+        // Delay only the reply. The operation itself has already completed
+        // when the test changes the caller's authority.
         let response = cccc_daemon::handle_request(&home, &request);
-        assert!(response.ok, "owned preparation read must succeed");
+        assert!(response.ok, "the original operation must succeed");
         observed_tx.send(request).expect("observe request");
         release_rx.await.expect("release response");
         let mut payload = serde_json::to_vec(&response).expect("JSON response");
@@ -150,6 +150,106 @@ async fn reply_gate(fixture: &Fixture, expected_op: &'static str) -> ReplyGate {
         observed,
         release,
         server,
+    }
+}
+
+#[tokio::test]
+async fn web_model_receipts_keep_the_result_but_require_current_authority_for_mail() {
+    use cccc_contracts::Event;
+
+    enum Change {
+        None,
+        ReplaceActor,
+        EndTurn,
+    }
+
+    for (tool, op, args) in [
+        (
+            "cccc_message_send",
+            "send",
+            json!({"to":["user"],"text":"Ready"}),
+        ),
+        (
+            "cccc_task",
+            "context_sync",
+            json!({"action":"create","title":"Review","waiting_on":"external","status":"active"}),
+        ),
+    ] {
+        for change in [Change::None, Change::ReplaceActor, Change::EndTurn] {
+            let f = Fixture::new();
+            let ReplyGate {
+                observed,
+                release,
+                server,
+                ..
+            } = reply_gate(&f, op).await;
+            let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":tool,"arguments":args}});
+            let invoke = crate::handle_request_for_binding(&f.home, &request, &f.binding);
+            let finish = async {
+                let sent = observed.await.expect("daemon completed the operation");
+                assert_eq!(sent.args["by"], f.actor_id);
+                assert_eq!(sent.args.get("_cccc_web_binding"), Some(&f.binding));
+                let store = GroupStore::new(f.home.clone()).expect("store");
+                let mut group = store.load(&f.group_id).expect("group");
+                let path = store.ledger_path(&f.group_id).expect("ledger");
+                match change {
+                    Change::None => {}
+                    Change::ReplaceActor => {
+                        group.actors[0].generation = "new-member".into();
+                        store.save(&group).expect("replace member");
+                        let mut added = Event::new("actor.add", &f.group_id);
+                        added.data.insert("actor".into(), json!(group.actors[0]));
+                        cccc_core::ledger::append(&path, &added).expect("registration boundary");
+                    }
+                    Change::EndTurn => {
+                        group.extra.get_mut("runtime_states").expect("runtime")["dots"]["active_turn_id"] =
+                            Value::Null;
+                        store.save(&group).expect("end turn");
+                    }
+                }
+                let mut mail = Event::new("chat.message", &f.group_id);
+                mail.by = "user".into();
+                mail.data = json!({"text":"For the current reader","to":[f.actor_id],"message_mode":"mail"})
+                    .as_object().expect("mail").clone();
+                cccc_core::ledger::append(&path, &mail).expect("append");
+                let pending =
+                    cccc_core::inbox::tool_mail_pending_summary(&f.home, &group, &f.actor_id)
+                        .expect("summary")
+                        .expect("unread mail");
+                assert_eq!(pending["count"], 1);
+                release.send(()).expect("return the committed result");
+            };
+            let (reply, ()) = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+                tokio::join!(invoke, finish)
+            })
+            .await
+            .expect("bounded reply");
+            server.await.expect("daemon");
+            let result = &reply["result"];
+            assert!(reply.get("error").is_none() && result["isError"] != true);
+            let payload = &result["structuredContent"];
+            match op {
+                "send" => assert!(payload["event"]["id"].is_string()),
+                _ => assert_eq!(
+                    payload["task_revisions"]
+                        .as_object()
+                        .expect("task revisions")
+                        .len(),
+                    1
+                ),
+            }
+            let text: Value =
+                serde_json::from_str(result["content"][0]["text"].as_str().expect("text"))
+                    .expect("receipt");
+            assert_eq!(&text, payload);
+            if matches!(change, Change::None) {
+                assert_eq!(payload["mail_pending"]["count"], 1);
+                assert_eq!(payload["mail_pending"]["action"], "cccc_inbox_read()");
+            } else {
+                assert!(payload.get("mail_pending").is_none());
+            }
+        }
     }
 }
 

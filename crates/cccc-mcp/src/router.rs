@@ -1,5 +1,5 @@
 use cccc_client::DaemonClient;
-use cccc_contracts::{DaemonRequest, local_session::LocalSessionBinding};
+use cccc_contracts::DaemonRequest;
 use cccc_core::HomeLayout;
 use serde_json::{Map, Value, json};
 
@@ -226,15 +226,7 @@ async fn call_scoped(
             return Ok(if message_operation {
                 let (group_id, actor_id, fields) =
                     message_context.as_ref().expect("message context");
-                with_post_message_context(
-                    home,
-                    result,
-                    group_id,
-                    actor_id,
-                    name,
-                    fields,
-                    native_binding,
-                )
+                with_post_message_context(home, result, group_id, actor_id, name, fields, context)
             } else {
                 result
             });
@@ -318,13 +310,7 @@ async fn call_scoped(
                         .get("by")
                         .and_then(Value::as_str)
                         .unwrap_or_default();
-                    insert_mail_pending_context(
-                        home,
-                        &mut result,
-                        group_id,
-                        actor_id,
-                        native_binding,
-                    );
+                    insert_mail_pending_context(home, &mut result, group_id, actor_id, context);
                 }
             }
             if name == "cccc_actor_notes" {
@@ -336,15 +322,7 @@ async fn call_scoped(
     let result = tool_result(payload);
     Ok(if message_operation {
         let (group_id, actor_id, fields) = message_context.as_ref().expect("message context");
-        with_post_message_context(
-            home,
-            result,
-            group_id,
-            actor_id,
-            name,
-            fields,
-            native_binding,
-        )
+        with_post_message_context(home, result, group_id, actor_id, name, fields, context)
     } else {
         result
     })
@@ -1192,7 +1170,7 @@ fn with_post_message_context(
     actor_id: &str,
     name: &str,
     fields: &crate::response_projection::EchoedFields,
-    native_binding: Option<&LocalSessionBinding>,
+    context: Option<RequestContext<'_>>,
 ) -> Value {
     let failed = result["isError"] == true;
     if let Some(payload) = result
@@ -1202,7 +1180,7 @@ fn with_post_message_context(
         if !failed && direct_user_message(name, group_id, payload) {
             payload.insert("continuation".into(), json!(CONTINUATION));
         }
-        insert_mail_pending_context(home, payload, group_id, actor_id, native_binding);
+        insert_mail_pending_context(home, payload, group_id, actor_id, context);
         crate::response_projection::apply(name, payload, fields);
         let text = serde_json::to_string_pretty(payload).unwrap_or_else(|_| "{}".into());
         result["content"] = json!([{"type":"text","text":text}]);
@@ -1215,7 +1193,7 @@ fn insert_mail_pending_context(
     payload: &mut Map<String, Value>,
     group_id: &str,
     actor_id: &str,
-    native_binding: Option<&LocalSessionBinding>,
+    context: Option<RequestContext<'_>>,
 ) {
     if group_id.is_empty() || matches!(actor_id, "" | "user" | "system") {
         return;
@@ -1230,9 +1208,16 @@ fn insert_mail_pending_context(
     else {
         return;
     };
-    // Membership may have changed while the receipt was in flight or the
-    // inbox was read. A stale binding invalidates only the optional summary.
-    if let Some(binding) = native_binding {
+    // Membership or pairing may have changed while the receipt was in flight
+    // or the inbox was read. Only the optional summary depends on this check.
+    if let Some(binding) = context.and_then(|ctx| ctx.binding)
+        && (binding["group_id"] != group_id
+            || binding["actor_id"] != actor_id
+            || crate::local_tools::revalidate_binding(home, Some(binding)).is_err())
+    {
+        return;
+    }
+    if let Some(binding) = context.and_then(|ctx| ctx.native_binding) {
         if binding.group_id != group_id
             || binding.actor_id != actor_id
             || cccc_core::local_sessions::validate_binding(home, binding).is_err()

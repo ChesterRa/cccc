@@ -8383,9 +8383,11 @@ merely to count unread Mail. A reverse scan MAY stop at the cursor or generation
 boundary; segment discovery and reads MUST share the ledger reader boundary so
 concurrent rotation cannot hide events. These reads MUST NOT advance the cursor.
 
-Before attaching a passive summary to a native MCP message or task receipt,
-MCP MUST revalidate the original session binding for the same Group and Actor
-after reading the summary. If the binding cannot be confirmed, MCP MUST omit
+Before attaching a passive summary to an MCP message or task receipt for a
+native session or a Web Model, MCP MUST revalidate the original binding for
+the same Group and Actor after reading the summary. For Web Models this
+includes the conversation pairing and any required turn execution authority.
+If the binding cannot be confirmed, MCP MUST omit
 `mail_pending` from both the structured result and its text representation.
 This check MUST preserve the operation's outcome and MUST NOT retry it.
 
