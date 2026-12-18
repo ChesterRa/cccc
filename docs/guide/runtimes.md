@@ -179,7 +179,7 @@ CCCC keeps its current terminal agent support instead of creating a synthetic
 startup prompt or a second Chet-only session path.
 
 Linux CI checks empty-session recovery with Codex 0.179.0 and Claude Code
-2.1.352. It also runs both native Kilo probes with version 7.9.0. To repeat
+2.1.352. It also runs both native Kilo probes with version 7.10.0. To repeat
 the Kilo checks locally after building the current `cccc` binary:
 
 ```bash

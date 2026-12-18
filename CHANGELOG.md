@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - The `refs` parameter of the message tools now shows how to link a task. The
   `cccc_capability_use` tool now says that a `tool_name` without `tool_arguments`
   still calls that tool, and that you omit `tool_name` to only enable a capability.
+- CI's live Kilo checks run against Kilo 7.10.0.
 
 ### Fixed
 
