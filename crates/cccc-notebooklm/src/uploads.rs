@@ -146,8 +146,13 @@ fn settle_registration(
 }
 
 fn incomplete_upload(source_id: &str, stage: &str, error: Error) -> Error {
+    // An inner unresolved outcome already says so; do not repeat its prefix.
+    let detail = match error {
+        Error::Unresolved(message) => message,
+        error => error.to_string(),
+    };
     Error::Unresolved(format!(
-        "file source {source_id} was registered; {stage} failed: {error}"
+        "file source {source_id} was registered; {stage} failed: {detail}"
     ))
 }
 
@@ -225,7 +230,33 @@ fn finalize_upload(client: &Client, raw_url: &str, path: &Path, file_size: u64) 
         .body(Body::new(file))
         .send()?;
     client.capture_cookies(&response)?;
-    classify_upload_status(&response, &path.display().to_string())
+    let name = path.display().to_string();
+    classify_upload_status(&response, &name)?;
+    let upload_status = response
+        .headers()
+        .get("x-goog-upload-status")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let body = response.bytes()?;
+    confirm_finalized(upload_status.as_deref(), &body, &name)
+}
+
+/// A finalize request can answer HTTP 200 and still reject the file, or close
+/// without saying that the upload is complete. Only an explicit `final` upload
+/// status means NotebookLM kept the bytes.
+fn confirm_finalized(upload_status: Option<&str>, body: &[u8], name: &str) -> Result<()> {
+    // The rejection body can carry request details; keep them out of the error.
+    if body.trim_ascii_start().starts_with(b"APPLICATION_ERROR;") {
+        return Err(Error::Refused(format!(
+            "the final upload step of {name:?} was rejected"
+        )));
+    }
+    if upload_status != Some("final") {
+        return Err(Error::Unresolved(format!(
+            "NotebookLM did not confirm that the upload of {name:?} finished"
+        )));
+    }
+    Ok(())
 }
 
 fn upload_client() -> Result<HttpClient> {
@@ -653,5 +684,43 @@ mod tests {
             assert!(message.contains("403"), "{message}");
             assert!(!message.contains("upload_id"), "{message}");
         }
+    }
+
+    #[test]
+    fn finalize_counts_only_an_explicit_final_status_as_stored() {
+        confirm_finalized(Some("final"), b"", "notes.md").expect("confirmed upload");
+
+        let rejected = confirm_finalized(
+            Some("final"),
+            b"\n APPLICATION_ERROR;private request detail",
+            "notes.md",
+        )
+        .expect_err("an application error rejects the upload despite HTTP 200");
+        let Error::Refused(message) = &rejected else {
+            panic!("a rejected finalize is a refusal: {rejected}");
+        };
+        assert!(message.contains("notes.md"), "{message}");
+        assert!(!message.contains("private request detail"), "{message}");
+
+        for status in [None, Some("active"), Some("cancelled")] {
+            let error = confirm_finalized(status, b"", "notes.md")
+                .expect_err("an unconfirmed finalize is not a stored upload");
+            assert!(matches!(error, Error::Unresolved(_)), "{status:?}: {error}");
+            assert!(error.may_have_committed(), "{status:?}");
+        }
+
+        let wrapped = incomplete_upload("source_123", "sending or finalizing the bytes", rejected);
+        assert!(matches!(wrapped, Error::Unresolved(_)), "{wrapped}");
+
+        let unconfirmed = confirm_finalized(None, b"", "notes.md").expect_err("unconfirmed");
+        let wrapped =
+            incomplete_upload("source_123", "sending or finalizing the bytes", unconfirmed)
+                .to_string();
+        assert_eq!(
+            wrapped.matches("unresolved remote outcome").count(),
+            1,
+            "{wrapped}"
+        );
+        assert!(wrapped.contains("source_123"), "{wrapped}");
     }
 }

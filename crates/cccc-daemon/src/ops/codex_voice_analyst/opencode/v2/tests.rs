@@ -245,6 +245,104 @@ fn resumed_inbox_blocks_until_all_existing_items_settle_without_reassigning_them
 }
 
 #[test]
+fn v2_synthetic_delivery_tracks_a_late_result_without_claiming_user_input() {
+    let (inner, mut receiver) = inner();
+    let mut state = events::State::default();
+    enqueue(&mut state, &inner, "msg_parent", "question");
+    deliver(&mut state, &inner, "msg_parent");
+    answer(&mut state, &inner, "msg_parent");
+    observe(&mut state, &inner, "session.execution.succeeded", json!({}));
+    assert!(state.active.is_none());
+    drain(&mut receiver);
+
+    native_input::register(&mut state.native, "unrelated".into(), "result".into())
+        .expect("register input with identical text");
+    observe(
+        &mut state,
+        &inner,
+        "session.inbox.enqueued",
+        json!({"inboxID":"msg_result","item":{"type":"synthetic","delivery":"steer","payload":{"text":"result"}}}),
+    );
+    observe(&mut state, &inner, "session.execution.started", json!({}));
+    assert!(drain(&mut receiver).is_empty());
+    deliver(&mut state, &inner, "msg_result");
+    answer(&mut state, &inner, "msg_result");
+    observe(&mut state, &inner, "session.execution.succeeded", json!({}));
+
+    let events = drain(&mut receiver);
+    assert_eq!(events.len(), 3);
+    assert!(events.iter().all(|e| e.requested_delegation_id.is_none()));
+    assert_eq!(events[0].message["method"], "turn/started");
+    assert_eq!(events[0].message["params"]["turn"]["id"], "msg_result");
+    assert_eq!(events[1].message["params"]["turnId"], "msg_result");
+    assert_eq!(events[2].message["method"], "turn/completed");
+    assert_eq!(events[2].message["params"]["turn"]["id"], "msg_result");
+    assert_eq!(events[2].message["params"]["turn"]["status"], "completed");
+    assert_eq!(state.native.len(), 1);
+    assert!(state.active.is_none());
+}
+
+#[test]
+fn v2_synthetic_delivery_during_a_turn_keeps_the_parent_turn() {
+    for delivery in ["steer", "queue"] {
+        let (inner, mut receiver) = inner();
+        let mut state = events::State::default();
+        enqueue(&mut state, &inner, "msg_parent", "question");
+        deliver(&mut state, &inner, "msg_parent");
+        drain(&mut receiver);
+        observe(
+            &mut state,
+            &inner,
+            "session.inbox.enqueued",
+            json!({"inboxID":"msg_result","item":{"type":"synthetic","delivery":delivery}}),
+        );
+        // The parent finishes a step before it consumes the result, but the
+        // execution itself is still active.
+        answer(&mut state, &inner, "msg_parent");
+        drain(&mut receiver);
+        deliver(&mut state, &inner, "msg_result");
+        assert!(drain(&mut receiver).is_empty());
+        answer(&mut state, &inner, "msg_result");
+        observe(&mut state, &inner, "session.execution.succeeded", json!({}));
+        let events = drain(&mut receiver);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].message["params"]["turnId"], "msg_parent");
+        assert_eq!(events[1].message["params"]["turn"]["id"], "msg_parent");
+        assert_eq!(events[1].message["params"]["turn"]["status"], "completed");
+    }
+}
+
+#[test]
+fn v2_resumed_synthetic_item_tracks_work_without_fencing_group_input() {
+    let (inner, mut receiver) = inner();
+    let mut state = events::State::default();
+    state
+        .restore_inbox(
+            &inner.session_id,
+            &json!({"data":[{
+                "sessionID":inner.session_id,"id":"msg_result","type":"synthetic","delivery":"steer"
+            }]}),
+        )
+        .expect("restore outstanding result");
+    assert!(state.inherited.is_empty());
+    state.controlled = Some(("msg_group".into(), "group".into()));
+    enqueue(&mut state, &inner, "msg_group", "next");
+    deliver(&mut state, &inner, "msg_result");
+    answer(&mut state, &inner, "msg_result");
+    observe(&mut state, &inner, "session.execution.succeeded", json!({}));
+    let events = drain(&mut receiver);
+    assert!(events.iter().all(|e| e.requested_delegation_id.is_none()));
+    assert_eq!(
+        events.last().expect("completion").message["params"]["turn"]["id"],
+        "msg_result"
+    );
+    deliver(&mut state, &inner, "msg_group");
+    let started = receiver.try_recv().expect("queued Group turn");
+    assert_eq!(started.requested_delegation_id.as_deref(), Some("group"));
+    assert_eq!(started.message["params"]["turn"]["id"], "msg_group");
+}
+
+#[test]
 fn v2_queued_inputs_have_separate_turns_and_do_not_settle_on_an_rpc_receipt() {
     let (inner, mut receiver) = inner();
     let mut state = events::State::default();

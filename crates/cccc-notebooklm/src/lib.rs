@@ -33,7 +33,8 @@ use auth::AuthState;
 // Wire baseline: notebooklm-py v0.8.1 (tag commit 01c419a0474e0191b88e94c572d605b4899a9c2b).
 // RPC refusal handling, chat answer selection and provider mappings follow
 // v0.8.6-8-g9e611cd5. Chat quota markers, explicit quiz and flashcard
-// language, and the frontend build label follow v0.8.7.
+// language, and the frontend build label follow v0.8.7. The upload finalize
+// acknowledgement follows v0.8.7-1-gb24444be.
 pub(crate) const BASE_URL: &str = "https://notebook.google.com";
 const BASE_HOST: &str = "notebook.google.com";
 const LEGACY_BASE_HOST: &str = "notebooklm.google.com";

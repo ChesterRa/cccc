@@ -68,13 +68,16 @@ impl Client {
             ));
         }
         let params = generation_params(notebook_id, &source_ids, kind, language, instructions)?;
-        let result = self.rpc_with(
-            rpc::CREATE_ARTIFACT,
-            params,
-            &format!("/notebook/{notebook_id}"),
-            rpc::NullResult::AllowUnlessRejected,
-        )?;
-        parse_generation(normalize_kind(kind)?, result)
+        let normalized = normalize_kind(kind)?;
+        let result = self
+            .rpc_with(
+                rpc::CREATE_ARTIFACT,
+                params,
+                &format!("/notebook/{notebook_id}"),
+                rpc::NullResult::AllowUnlessRejected,
+            )
+            .map_err(|error| studio_create_error(normalized, error))?;
+        parse_generation(normalized, result)
     }
 
     pub fn wait_for_artifact(
@@ -451,6 +454,21 @@ fn generation_params(
     Ok(json!([client, notebook_id, descriptor]))
 }
 
+/// Studio stopped creating new Data Tables and answers such a request with an
+/// empty invalid-argument status; point to what still works.
+fn studio_create_error(kind: &str, error: Error) -> Error {
+    match error {
+        Error::Refused(message)
+            if kind == "data_table" && message.contains("(invalid argument)") =>
+        {
+            Error::Refused(format!(
+                "{message}; NotebookLM Studio no longer creates new Data Tables; ask for the table as CSV text with a space query instead"
+            ))
+        }
+        error => error,
+    }
+}
+
 fn normalize_kind(kind: &str) -> Result<&'static str> {
     match kind {
         "audio" => Ok("audio"),
@@ -654,6 +672,27 @@ fn http_url(value: &Value) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_data_table_names_the_chat_alternative() {
+        let refused = studio_create_error("data_table", rpc::status_error(rpc::CREATE_ARTIFACT, 3));
+        let Error::Refused(message) = &refused else {
+            panic!("a refused create stays a refusal: {refused}");
+        };
+        assert!(
+            message.contains("no longer creates new Data Tables"),
+            "{message}"
+        );
+        assert!(!refused.may_have_committed());
+
+        for (kind, code) in [("data_table", 7), ("report", 3)] {
+            let error = studio_create_error(kind, rpc::status_error(rpc::CREATE_ARTIFACT, code));
+            assert!(
+                !error.to_string().contains("Data Tables"),
+                "{kind} {code}: {error}"
+            );
+        }
+    }
 
     #[test]
     fn generation_payload_uses_python_source_id_nesting() {

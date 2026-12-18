@@ -37,14 +37,18 @@ fn string<'a>(value: &'a Value, key: &str) -> io::Result<&'a str> {
         })
 }
 
+fn tracks_inbox_item(item: &Value) -> bool {
+    matches!(item["type"].as_str(), Some("user" | "synthetic"))
+}
+
 impl State {
-    /// Outstanding items from a previous owner have no trustworthy current
-    /// delegation. Observe them like native input and fence Group admission.
+    /// Restored items have no current delegation. Only outstanding user input
+    /// from a previous owner fences Group admission.
     pub(super) fn restore_inbox(&mut self, session_id: &str, inbox: &Value) -> io::Result<()> {
         let rows = inbox["data"]
             .as_array()
             .ok_or_else(|| io::Error::other("OpenCode V2 returned invalid inbox data"))?;
-        for item in rows.iter().filter(|item| item["type"] == "user") {
+        for item in rows.iter().filter(|item| tracks_inbox_item(item)) {
             let id = string(item, "id")?;
             if item["sessionID"] != session_id
                 || !id.starts_with("msg_")
@@ -54,7 +58,9 @@ impl State {
                     "OpenCode V2 returned an invalid resumed inbox",
                 ));
             }
-            self.inherited.insert(id.to_owned());
+            if item["type"] == "user" {
+                self.inherited.insert(id.to_owned());
+            }
             self.pending.insert(id.to_owned(), item.clone());
         }
         Ok(())
@@ -80,7 +86,7 @@ impl State {
             self.last_sequence = Some(sequence);
         }
         match event["type"].as_str().unwrap_or_default() {
-            "session.inbox.enqueued" if data["item"]["type"] == "user" => {
+            "session.inbox.enqueued" if tracks_inbox_item(&data["item"]) => {
                 if self.pending.len() >= 256 {
                     return Err(io::Error::other(
                         "OpenCode V2 queued-input observation limit exceeded",
@@ -127,8 +133,10 @@ impl State {
                 let Some(item) = self.pending.remove(id) else {
                     return Ok(());
                 };
-                let inherited = self.inherited.contains(id);
-                let delegation = if inherited {
+                // A subagent result can start another execution after its parent
+                // finished. It cannot claim a user input, even with identical text.
+                let synthetic = item["type"] == "synthetic";
+                let delegation = if synthetic || self.inherited.contains(id) {
                     None
                 } else if self
                     .controlled
@@ -142,7 +150,7 @@ impl State {
                         .remove(id)
                         .or_else(|| native_input::observe(&mut self.native, input_text))
                 };
-                if item["delivery"] == "queue" || self.active.is_none() {
+                if self.active.is_none() || (!synthetic && item["delivery"] == "queue") {
                     if self.active.is_some() {
                         self.finish(inner, "completed", None);
                     }

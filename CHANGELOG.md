@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Fixed
+
+- A message sent to several ChatGPT browser agents in one Group showed a single agent's
+  browser result without naming that agent. When one agent's delivery could not be
+  verified and another agent's result arrived later, the first agent's status and its
+  **Check and resume** button disappeared from the row. The row now names the agent
+  whose result it shows and lists unverified deliveries together. The plain
+  **Delivered to Web Model** label stays unnamed when all the ChatGPT recipients have
+  accepted the message. A private Web administrator gets **Check and resume** for each
+  unverified agent whose current browser batch CCCC can match to this message. Messages
+  to one ChatGPT agent, Mail, and messages exchanged with other Groups or connected
+  instances look as before.
+- A managed OpenCode agent stopped when a subagent it had started returned its result
+  after the agent had already finished its answer. CCCC now follows the agent while
+  OpenCode works on the returned result, without counting that result as a new user
+  message, and the agent returns to idle and takes the next message.
+- A NotebookLM file import could be recorded as successful when NotebookLM answered the
+  final upload step with HTTP success but rejected the file or did not confirm that the
+  upload had finished. Such an import now stays open for you to check in NotebookLM, as
+  other uncertain imports do. When NotebookLM rejects a Data Table creation request with
+  an invalid argument error, CCCC now suggests requesting CSV text in a space query,
+  because NotebookLM Studio no longer creates new Data Tables.
+
 ## [0.4.78]
 
 ### Added

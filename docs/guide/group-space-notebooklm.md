@@ -130,14 +130,18 @@ baseline for the personal-app host, source requests, and audio output format.
 RPC refusal handling, streamed answer selection, artifact status, source types,
 and notebook roles follow `v0.8.6-8-g9e611cd5` (2026-11-03). Chat quota
 classification, explicit output language for quizzes and flashcards, and the
-frontend build label follow v0.8.7. The adapter supports attached-scope local
-files, pasted text, Web URLs, YouTube, and Google Drive Docs/Slides/Sheets.
+frontend build label follow v0.8.7. A file upload counts as stored only when
+NotebookLM confirms its final step, as in `v0.8.7-1-gb24444be` (2026-12-04).
+The adapter supports attached-scope local files, pasted text, Web URLs,
+YouTube, and Google Drive Docs/Slides/Sheets.
 
 Each explicit ingest is recorded before the provider write. A normal request
 makes one provider attempt and settles the job; failed jobs are retried only by
 an explicit `space jobs retry`. A job left `running` after a process
 interruption or an ambiguous provider response represents an uncertain provider
-result. While the job is `running`, CCCC reuses it for the same request and
+result. A file whose final upload step NotebookLM rejects or does not confirm
+leaves its job `running` in the same way, because the source was already
+registered. While the job is `running`, CCCC reuses it for the same request and
 blocks direct retries.
 Use the original notebook ID in the message or job details to verify the
 result. A matching source from a follow-up listing is a candidate to check.
