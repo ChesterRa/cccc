@@ -237,15 +237,16 @@ fn append_with(
             let source = snapshot::Source::from_file(path, &file).ok();
             let _ = FileExt::unlock(&lock);
             if let Some(source) = source {
+                let end = original_len + encoded.len() as u64;
                 crate::inbox::projection::note_append(
                     path,
                     event,
-                    source,
+                    source.clone(),
                     original_len,
-                    original_len + encoded.len() as u64,
+                    end,
                 );
+                crate::ledger_index::note_append(path, event, source, original_len, end);
             }
-            crate::ledger_index::note_append(path, event, encoded.len());
             return Ok(());
         }
         file.set_len(original_len).map_err(|rollback| {
@@ -264,15 +265,10 @@ fn append_with(
     let source = snapshot::Source::from_file(path, &file).ok();
     let _ = FileExt::unlock(&lock);
     if let Some(source) = source {
-        crate::inbox::projection::note_append(
-            path,
-            event,
-            source,
-            original_len,
-            original_len + encoded.len() as u64,
-        );
+        let end = original_len + encoded.len() as u64;
+        crate::inbox::projection::note_append(path, event, source.clone(), original_len, end);
+        crate::ledger_index::note_append(path, event, source, original_len, end);
     }
-    crate::ledger_index::note_append(path, event, encoded.len());
     Ok(())
 }
 
@@ -344,6 +340,7 @@ pub fn read_all(path: &Path) -> io::Result<Vec<Event>> {
     crate::ledger_index::inspect(path, |events, _| events.to_vec())
 }
 
+#[cfg(test)]
 pub(crate) fn read_all_uncached(path: &Path) -> io::Result<Vec<Event>> {
     let group_id = ledger_group_id(path);
     let mut events = Vec::new();
@@ -930,13 +927,13 @@ mod tests {
         let event = Event::new("chat.message", "g_test");
         let encoded = serde_json::to_vec(&event).expect("encode event");
         let split = encoded.len() / 2;
+        let writer_lock = acquire_writer_lock(&path).expect("lock writer");
         let mut writer = OpenOptions::new()
             .create(true)
             .append(true)
             .read(true)
             .open(&path)
             .expect("open ledger");
-        writer.lock_exclusive().expect("lock writer");
         writer.write_all(&encoded[..split]).expect("partial append");
         writer.flush().expect("flush partial append");
 
@@ -954,7 +951,7 @@ mod tests {
         writer.write_all(&encoded[split..]).expect("finish append");
         writer.write_all(b"\n").expect("append newline");
         writer.flush().expect("flush complete append");
-        FileExt::unlock(&writer).expect("unlock writer");
+        FileExt::unlock(&writer_lock).expect("unlock writer");
         let events = receiver
             .recv_timeout(std::time::Duration::from_secs(1))
             .expect("reader completed")
