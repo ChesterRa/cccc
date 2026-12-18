@@ -178,8 +178,8 @@ additional Hub/session lifecycle work, not simply the existing ACP adapter.
 CCCC keeps its current terminal agent support instead of creating a synthetic
 startup prompt or a second Chet-only session path.
 
-Linux CI checks empty-session recovery with Codex 0.178.0 and Claude Code
-2.1.351. It also runs both native Kilo probes with version 7.9.0. To repeat
+Linux CI checks empty-session recovery with Codex 0.179.0 and Claude Code
+2.1.352. It also runs both native Kilo probes with version 7.9.0. To repeat
 the Kilo checks locally after building the current `cccc` binary:
 
 ```bash
@@ -796,7 +796,7 @@ CCCC registers its MCP tools with a session-only extension and rejects a conflic
 
 The existing native TUI remains the default. Choose **ACP** in agent or Runtime Profile settings for a structured workspace without a terminal. See [runtime modes](#native-tui-or-official-acp) for how the execution surface is chosen. Saving a mode/model change applies on the next start. Use **Save & Restart** to apply it immediately. A running session keeps its actual mode until restarted. Updating a command or repeating the same Runtime without specifying a mode preserves its ACP selection.
 
-In a TUI agent command, you can pass `--remote-control-name <name>` alongside `--remote-control`. Antigravity CLI 1.5.28 accepts this flag, although `agy --help` doesn't list it, and CCCC passes it through unchanged. ACP mode rejects both flags. Check the flag again after upgrading agy: 1.5.28 refuses to start on a flag it doesn't define.
+In a TUI agent command, you can pass `--remote-control-name <name>` alongside `--remote-control`. Antigravity CLI 1.6.0 accepts this flag, although `agy --help` doesn't list it, and CCCC passes it through unchanged. ACP mode rejects both flags. Check the flag again after upgrading agy. Version 1.6.0 refuses to start on a flag it doesn't define.
 
 ACP mode runs the Antigravity CLI you installed. Install `agy` on the computer that runs CCCC and put it on the `PATH` the agent uses. Setup checks that your terminal's `PATH` finds it, without starting it:
 
@@ -1154,6 +1154,12 @@ surveys suppressed. Commands whose executable basename is not `agy` (such as
 custom wrapper scripts) are also left unchanged, so native surveys may still
 appear unless suppressed by the wrapper or user settings. CCCC does not
 recognize or dismiss surveys by matching UI text.
+
+Antigravity CLI 1.6.0 adds **Shared Server** in `/config`. CCCC leaves this
+preference to Antigravity. To run a TUI agent independently when your saved
+setting is `attach` or `auto-start`, add `--no-server` to that agent's
+`agy` command. To use independent sessions by default, keep **Shared Server**
+set to `off`.
 
 CCCC runs `agy mcp add cccc cccc mcp` before starting a TUI agent and during
 `cccc setup --runtime antigravity`. It requires an AGY CLI version supporting

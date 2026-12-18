@@ -198,7 +198,7 @@ impl AnalystSession {
             // The task owner records the session before cancelling/cleaning it.
             return Ok(session);
         }
-        let prepared = launch_command::prepare(&config.command, &config.environment)?;
+        let prepared = launch_command::codex_prefixes(&config.command, &config.environment, None)?;
         let executable =
             super::super::codex_mcp::configure_actor_cli(home, &mut config.environment)?
                 .ok_or_else(|| {
@@ -212,8 +212,8 @@ impl AnalystSession {
         config
             .environment
             .insert(PROFILE_ENV.into(), profile.clone());
-        let remote_tui_prefix = prepared.remote_tui_prefix.clone();
-        let mut command = prepared.remote_tui_prefix;
+        let remote_tui_prefix = prepared.remote_tui_prefix;
+        let mut command = prepared.app_server;
         let binary = std::fs::canonicalize(&command[0])?;
         // Never grant an arbitrary wrapper's parent: it may contain workspace
         // data. The official npm wrapper alone needs sibling helper packages.

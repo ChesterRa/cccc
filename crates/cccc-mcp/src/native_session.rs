@@ -1509,6 +1509,15 @@ mod tests {
             .as_str()
             .expect("recipient ID")
             .to_owned();
+        // The example inbox read above consumed the original Mail.
+        let mut later = Event::new("chat.message", &member_group.group_id);
+        later.by = mail.by;
+        later.data = mail.data;
+        cccc_core::ledger::append(
+            &groups.ledger_path(&member_group.group_id).expect("ledger"),
+            &later,
+        )
+        .expect("unread Mail before reply");
         let reply = context.handle(&home, &client, &json!({"id":2,"method":"tools/call","params":{
             "name":"cccc_message_reply","arguments":{"group_id":member_group.group_id,"event_id":incoming.id,"text":"Done from the original member","_cccc_native_binding":{"actor_id":"forged"}}
         }})).await;
@@ -1525,6 +1534,10 @@ mod tests {
             member_group.group_id
         );
         assert!(reply["result"]["structuredContent"]["continuation"].is_string());
+        assert_eq!(
+            reply["result"]["structuredContent"]["mail_pending"]["action"],
+            examples["next_calls"]["inbox_read"]
+        );
         for (tool, explicit_mode, nested) in [
             ("cccc_message_send", None, false),
             ("cccc_message_send", Some("mail"), false),

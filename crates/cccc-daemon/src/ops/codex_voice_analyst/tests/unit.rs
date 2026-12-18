@@ -110,7 +110,7 @@ fn codex_pins_the_selected_program_instead_of_searching_the_child_path() {
 }
 
 #[test]
-fn default_launch_keeps_permission_overrides_on_app_server_only() {
+fn default_launch_keeps_search_and_permission_overrides_on_app_server_only() {
     let executable = std::env::current_exe().expect("test executable");
     let prepared = launch_command::prepare(
         &[executable.to_string_lossy().into_owned()],
@@ -125,6 +125,8 @@ fn default_launch_keeps_permission_overrides_on_app_server_only() {
     assert_eq!(
         &prepared.app_server[prepared.remote_tui_prefix.len()..],
         [
+            "-c",
+            "web_search=\"live\"",
             "--dangerously-bypass-approvals-and-sandbox",
             "-c",
             "shell_environment_policy.inherit=all",
@@ -137,16 +139,14 @@ fn default_launch_keeps_permission_overrides_on_app_server_only() {
             "ws://127.0.0.1:0"
         ]
     );
-    assert!(
-        prepared
-            .remote_tui_prefix
-            .windows(2)
-            .any(|pair| pair == ["-c", "web_search=\"live\""])
-    );
     assert_eq!(
-        &prepared.remote_tui_prefix[1..3],
+        &prepared.remote_tui_prefix[1..],
         ["-c", "check_for_update_on_startup=false"]
     );
+    let prefixes = launch_command::codex_prefixes(&[], &BTreeMap::new(), Some(&executable))
+        .expect("secretary command prefixes");
+    assert_eq!(prefixes.remote_tui_prefix, prepared.remote_tui_prefix);
+    assert_eq!(prefixes.app_server, prepared.app_server[..5]);
 }
 
 #[test]
@@ -283,8 +283,6 @@ fn app_server_replaces_actor_host_policy_but_preserves_user_model_options() {
             "check_for_update_on_startup=false",
             "--model",
             "gpt-test",
-            "-c",
-            "web_search=\"live\"",
         ]
     );
 }

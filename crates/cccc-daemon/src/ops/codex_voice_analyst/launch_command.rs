@@ -23,6 +23,30 @@ pub(super) fn prepare_codex(
     environment: &BTreeMap<String, String>,
     executable: Option<&Path>,
 ) -> io::Result<PreparedLaunch> {
+    let mut launch = codex_prefixes(configured, environment, executable)?;
+    // Remote resume clients cannot override permissions owned by app-server.
+    launch.app_server.extend([
+        "--dangerously-bypass-approvals-and-sandbox".into(),
+        "-c".into(),
+        "shell_environment_policy.inherit=all".into(),
+        "-c".into(),
+        "approval_policy=\"never\"".into(),
+        "-c".into(),
+        "sandbox_mode=\"danger-full-access\"".into(),
+        "app-server".into(),
+        "--listen".into(),
+        "ws://127.0.0.1:0".into(),
+    ]);
+    Ok(launch)
+}
+
+/// Build the command prefixes for the server and the attached TUI.
+/// The caller completes `app_server` with its own policy and listener.
+pub(super) fn codex_prefixes(
+    configured: &[String],
+    environment: &BTreeMap<String, String>,
+    executable: Option<&Path>,
+) -> io::Result<PreparedLaunch> {
     let default_command = ["codex".to_owned()];
     let configured = if configured.is_empty() {
         &default_command[..]
@@ -39,26 +63,12 @@ pub(super) fn prepare_codex(
         "check_for_update_on_startup=false".into(),
     ];
     remote_tui_prefix.extend(arguments.iter().cloned());
-    if !has_web_search {
-        remote_tui_prefix.extend(["-c".into(), "web_search=\"live\"".into()]);
-    }
-    // Remote resume clients cannot override permissions owned by app-server.
-    let permission_overrides = [
-        "--dangerously-bypass-approvals-and-sandbox".into(),
-        "-c".into(),
-        "shell_environment_policy.inherit=all".into(),
-        "-c".into(),
-        "approval_policy=\"never\"".into(),
-        "-c".into(),
-        "sandbox_mode=\"danger-full-access\"".into(),
-    ];
     let mut app_server = remote_tui_prefix.clone();
-    app_server.extend(permission_overrides);
-    app_server.extend([
-        "app-server".into(),
-        "--listen".into(),
-        "ws://127.0.0.1:0".into(),
-    ]);
+    if !has_web_search {
+        // The attached TUI uses the thread's search setting. Repeating this
+        // default there triggers a deprecation warning in Codex 0.179.0.
+        app_server.extend(["-c".into(), "web_search=\"live\"".into()]);
+    }
     Ok(PreparedLaunch {
         app_server,
         remote_tui_prefix,

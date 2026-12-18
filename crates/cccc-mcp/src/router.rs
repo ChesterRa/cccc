@@ -1,5 +1,5 @@
 use cccc_client::DaemonClient;
-use cccc_contracts::DaemonRequest;
+use cccc_contracts::{DaemonRequest, local_session::LocalSessionBinding};
 use cccc_core::HomeLayout;
 use serde_json::{Map, Value, json};
 
@@ -61,11 +61,9 @@ async fn call_scoped(
     context: Option<RequestContext<'_>>,
     via_capability_use: bool,
 ) -> Result<Value, ToolCallError> {
-    let native_source = context
-        .and_then(|context| context.native_binding)
-        .map(|binding| binding.source_id.as_str());
-    let native = native_source.is_some();
-    if let Some(binding) = context.and_then(|context| context.native_binding) {
+    let native_binding = context.and_then(|context| context.native_binding);
+    let native = native_binding.is_some();
+    if let Some(binding) = native_binding {
         crate::remote_native::authorize(home, binding, name, &arguments)?;
         if name == "cccc_session" && cccc_core::session_nodes::is_remote_source(&binding.source_id)
         {
@@ -235,7 +233,7 @@ async fn call_scoped(
                     actor_id,
                     name,
                     fields,
-                    native_source,
+                    native_binding,
                 )
             } else {
                 result
@@ -325,7 +323,7 @@ async fn call_scoped(
                         &mut result,
                         group_id,
                         actor_id,
-                        native_source,
+                        native_binding,
                     );
                 }
             }
@@ -345,7 +343,7 @@ async fn call_scoped(
             actor_id,
             name,
             fields,
-            native_source,
+            native_binding,
         )
     } else {
         result
@@ -1194,7 +1192,7 @@ fn with_post_message_context(
     actor_id: &str,
     name: &str,
     fields: &crate::response_projection::EchoedFields,
-    native_source: Option<&str>,
+    native_binding: Option<&LocalSessionBinding>,
 ) -> Value {
     let failed = result["isError"] == true;
     if let Some(payload) = result
@@ -1204,7 +1202,7 @@ fn with_post_message_context(
         if !failed && direct_user_message(name, group_id, payload) {
             payload.insert("continuation".into(), json!(CONTINUATION));
         }
-        insert_mail_pending_context(home, payload, group_id, actor_id, native_source);
+        insert_mail_pending_context(home, payload, group_id, actor_id, native_binding);
         crate::response_projection::apply(name, payload, fields);
         let text = serde_json::to_string_pretty(payload).unwrap_or_else(|_| "{}".into());
         result["content"] = json!([{"type":"text","text":text}]);
@@ -1217,7 +1215,7 @@ fn insert_mail_pending_context(
     payload: &mut Map<String, Value>,
     group_id: &str,
     actor_id: &str,
-    native_source: Option<&str>,
+    native_binding: Option<&LocalSessionBinding>,
 ) {
     if group_id.is_empty() || matches!(actor_id, "" | "user" | "system") {
         return;
@@ -1232,7 +1230,17 @@ fn insert_mail_pending_context(
     else {
         return;
     };
-    crate::bootstrap::name_group_in_mail_read(&mut pending, group_id, native_source);
+    // Membership may have changed while the receipt was in flight or the
+    // inbox was read. A stale binding invalidates only the optional summary.
+    if let Some(binding) = native_binding {
+        if binding.group_id != group_id
+            || binding.actor_id != actor_id
+            || cccc_core::local_sessions::validate_binding(home, binding).is_err()
+        {
+            return;
+        }
+        crate::bootstrap::name_group_in_mail_read(&mut pending, group_id, Some(&binding.source_id));
+    }
     payload.insert("mail_pending".into(), pending);
 }
 

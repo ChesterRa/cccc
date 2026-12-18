@@ -43,6 +43,10 @@ async fn deadline<T>(future: impl std::future::Future<Output = T>) -> T {
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::with_reply_hook(|_, _| {}).await
+    }
+
+    async fn with_reply_hook(hook: impl Fn(&HomeLayout, &DaemonRequest) + Send + 'static) -> Self {
         let temp = tempfile::tempdir().expect("fixture");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
         home.initialize().expect("initialize");
@@ -129,6 +133,9 @@ impl Fixture {
                 deadline(stream.read_line(&mut line)).await.expect("read");
                 let request: DaemonRequest = serde_json::from_str(&line).expect("request");
                 let response = cccc_daemon::handle_request(&server_home, &request);
+                if response.ok {
+                    hook(&server_home, &request);
+                }
                 deadline(stream.get_mut().write_all(
                     format!("{}\n", serde_json::to_string(&response).expect("response")).as_bytes(),
                 ))
@@ -198,17 +205,21 @@ async fn remote_coordination_reads_and_preserves_parameter_authority() {
     );
 }
 
-#[tokio::test]
-async fn remote_mail_hint_leaves_the_hub_choice_to_the_device() {
-    let f = Fixture::new().await;
-    let mut mail = Event::new("chat.message", &f.group.group_id);
+fn append_mail(store: &GroupStore, group_id: &str, recipient: &str) {
+    let mut mail = Event::new("chat.message", group_id);
     mail.by = "lead".into();
-    mail.data = json!({"to":[f.peer.id],"text":"Read later","message_mode":"mail"})
+    mail.data = json!({"to":[recipient],"text":"Read later","message_mode":"mail"})
         .as_object()
         .expect("mail data")
         .clone();
-    let ledger = f.store.ledger_path(&f.group.group_id).expect("ledger");
+    let ledger = store.ledger_path(group_id).expect("ledger");
     cccc_core::ledger::append(&ledger, &mail).expect("unread Mail");
+}
+
+#[tokio::test]
+async fn remote_mail_hint_leaves_the_hub_choice_to_the_device() {
+    let f = Fixture::new().await;
+    append_mail(&f.store, &f.group.group_id, &f.peer.id);
     // A device session selects this Hub with hub_id. Naming only the Group would let a Pi or
     // OpenCode session run the read on its own computer, so the hint stays as it was.
     let bootstrap = call(&f.home, &f.binding, "cccc_bootstrap", json!({})).await;
@@ -217,6 +228,84 @@ async fn remote_mail_hint_leaves_the_hub_choice_to_the_device() {
         payload(&bootstrap)["mail_pending"]["action"],
         "cccc_inbox_read()"
     );
+}
+
+#[tokio::test]
+async fn native_receipts_omit_mail_for_a_replaced_member_without_losing_the_result() {
+    for (name, op, args) in [
+        (
+            "cccc_message_send",
+            "send",
+            json!({"to":["lead"],"mode":"mail","text":"Done","insight":"Test handoff"}),
+        ),
+        (
+            "cccc_task",
+            "context_sync",
+            json!({"action":"create","title":"Pending","waiting_on":"external"}),
+        ),
+    ] {
+        for replace in [false, true] {
+            // The operation succeeds before the membership change. Only the optional
+            // summary reads Mail that arrived while the response was in flight.
+            let f = Fixture::with_reply_hook(move |home, request| {
+                if request.op != op {
+                    return;
+                }
+                let binding: LocalSessionBinding =
+                    serde_json::from_value(request.args["_cccc_native_binding"].clone())
+                        .expect("request binding");
+                let store = GroupStore::new(home.clone()).expect("group store");
+                let gid = &binding.group_id;
+                if replace {
+                    let mut group = store.load(gid).expect("stored group");
+                    let actor = group
+                        .actors
+                        .iter_mut()
+                        .find(|a| a.id == binding.actor_id)
+                        .expect("bound peer");
+                    actor.generation = "replacement".into();
+                    let mut added = Event::new("actor.add", gid);
+                    added.data.insert("actor".into(), json!(actor));
+                    store.save(&group).expect("replace peer");
+                    cccc_core::ledger::append(&store.ledger_path(gid).expect("ledger"), &added)
+                        .expect("new member boundary");
+                }
+                append_mail(&store, gid, &binding.actor_id);
+            })
+            .await;
+            let response = call(&f.home, &f.binding, name, args.clone()).await;
+            let receipt = payload(&response);
+            if name == "cccc_task" {
+                assert_eq!(
+                    receipt["task_revisions"]
+                        .as_object()
+                        .expect("task revisions")
+                        .len(),
+                    1
+                );
+            } else {
+                assert!(receipt["event"]["id"].is_string());
+            }
+            let text: Value = serde_json::from_str(
+                response["result"]["content"][0]["text"]
+                    .as_str()
+                    .expect("text receipt"),
+            )
+            .expect("JSON receipt");
+            assert_eq!(text, *receipt);
+            let current = f.store.load(&f.group.group_id).expect("current group");
+            let unread = cccc_core::inbox::tool_mail_pending_summary(&f.home, &current, &f.peer.id)
+                .expect("mail summary")
+                .expect("one unread Mail for the current membership");
+            assert_eq!(unread["count"], 1);
+            if replace {
+                assert!(receipt.get("mail_pending").is_none());
+            } else {
+                assert_eq!(receipt["mail_pending"]["count"], 1);
+                assert_eq!(receipt["mail_pending"]["action"], "cccc_inbox_read()");
+            }
+        }
+    }
 }
 
 #[tokio::test]

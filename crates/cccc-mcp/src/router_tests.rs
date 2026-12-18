@@ -1605,34 +1605,24 @@ fn pending_mail_context_preserves_message_outcome() {
         "cccc_inbox_read()"
     );
 
-    // A native session on this host must name its Group to read Mail, so its hint does. A
-    // session on another computer reaches this Hub with hub_id, so its hint stays as it was.
-    let remote = format!(
-        "{}device-source",
-        cccc_contracts::session_node::REMOTE_SOURCE_PREFIX
+    let stale = cccc_contracts::local_session::LocalSessionBinding {
+        group_id: group.group_id.clone(),
+        actor_id: "peer1".into(),
+        actor_generation: "previous".into(),
+        source_id: "claude:fixture".into(),
+        session_revision: "retired".into(),
+    };
+    let original = super::tool_result(json!({"partial_failure":true}));
+    let native = with_post_message_context(
+        &home,
+        original.clone(),
+        &group.group_id,
+        "peer1",
+        "cccc_message_send",
+        &Default::default(),
+        Some(&stale),
     );
-    for (source, action) in [
-        (
-            "claude:fixture",
-            format!("cccc_inbox_read(group_id=\"{}\")", group.group_id),
-        ),
-        (remote.as_str(), "cccc_inbox_read()".to_owned()),
-    ] {
-        let native = with_post_message_context(
-            &home,
-            super::tool_result(json!({"event":{"id":"event-2","kind":"chat.message"}})),
-            &group.group_id,
-            "peer1",
-            "cccc_message_send",
-            &Default::default(),
-            Some(source),
-        );
-        assert_eq!(native["structuredContent"]["mail_pending"]["count"], 1);
-        assert_eq!(
-            native["structuredContent"]["mail_pending"]["action"], action,
-            "{source}"
-        );
-    }
+    assert_eq!(native, original);
 }
 
 #[test]
