@@ -4,7 +4,7 @@ import { readRetryDetail } from "./useSseErrorDetailText";
 import { useEffect, useRef } from "react";
 import { useGroupStore, useUIStore, useModalStore } from "../stores";
 import { getChatSession, groupMessagesVisible } from "../stores/useUIStore";
-import { mergeStreamingActivity } from "../stores/chatStreamingSessions";
+import { mergeStreamingActivity, replySessionKey } from "../stores/chatStreamingSessions";
 import { beginContextRequest, isLatestContextRequest } from "../stores/groupStoreCore";
 import * as api from "../services/api";
 import type { FetchContextOptions } from "../services/api";
@@ -589,9 +589,7 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
           const stoppedSession =
             eventType === "headless.session.stopped" && actor.running === false;
           const bucket = currentGroup.chatByGroup[groupId];
-          const reply = pendingEventId
-            ? bucket?.replySessionsByPendingEventId[pendingEventId]
-            : undefined;
+          const reply = bucket?.replySessionsByKey[replySessionKey(actorId, pendingEventId)];
           // The text row may have closed at message.completed while its reply
           // session still waits for turn.completed.
           const unsettledReply =

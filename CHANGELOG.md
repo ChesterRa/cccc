@@ -47,6 +47,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   unverified agent whose current browser batch CCCC can match to this message. Messages
   to one ChatGPT agent, Mail, and messages exchanged with other Groups or connected
   instances look as before.
+- When one message went to two DeepSeek agents in a Group and one agent finished it
+  before the other began, CCCC could mark the message as delivered to the second agent
+  without ever sending it there. When both answered at once, each agent's terminal view
+  in the Web showed both answers, and the agent that finished second kept showing as
+  working. CCCC now keeps each agent's turn, answer and status apart. It does not
+  automatically resend messages it previously marked as delivered in error. If an agent
+  missed one, send it a new message. If you kept DeepSeek agents running through an
+  update, restart them before sending one message to several of them.
 - A managed OpenCode agent stopped when a subagent it had started returned its result
   after the agent had already finished its answer. CCCC now follows the agent while
   OpenCode works on the returned result, without counting that result as a new user

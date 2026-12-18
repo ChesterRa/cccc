@@ -314,7 +314,8 @@ fn deliver_prepared_with_timeout(
     };
     // The deadline is a silence window: provider progress below moves it.
     let mut turn_deadline = Instant::now() + turn_timeout;
-    let attempt_id = format!("{session_id}:{request_id}");
+    // Separate ACP processes can issue the same session and request IDs.
+    let attempt_id = format!("{}:{request_id}", holder.generation);
     let turn_id = format!("deepseek:{}:{attempt_id}", event.id);
     let stream_id = format!("{turn_id}:message");
     macro_rules! fail {

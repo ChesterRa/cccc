@@ -12,7 +12,7 @@ export function useRuntimeDockWorkCards(args: {
     | "previewSessionsByActorId"
     | "latestActorTextByActorId"
     | "latestActorActivitiesByActorId"
-    | "replySessionsByPendingEventId"
+    | "replySessionsByKey"
   >;
 }): LiveWorkCard[] {
   return useMemo(
@@ -24,7 +24,7 @@ export function useRuntimeDockWorkCards(args: {
         previewSessionsByActorId: args.bucket?.previewSessionsByActorId || {},
         latestActorTextByActorId: args.bucket?.latestActorTextByActorId || {},
         latestActorActivitiesByActorId: args.bucket?.latestActorActivitiesByActorId || {},
-        replySessionsByPendingEventId: args.bucket?.replySessionsByPendingEventId || {},
+        replySessionsByKey: args.bucket?.replySessionsByKey || {},
       }),
     [
       args.actors,
@@ -33,7 +33,7 @@ export function useRuntimeDockWorkCards(args: {
       args.bucket?.latestActorPreviewByActorId,
       args.bucket?.latestActorTextByActorId,
       args.bucket?.previewSessionsByActorId,
-      args.bucket?.replySessionsByPendingEventId,
+      args.bucket?.replySessionsByKey,
     ],
   );
 }

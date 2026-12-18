@@ -6,6 +6,8 @@ import {
   normalizeReplySessionTimestamp,
   upsertReplySession,
   migrateReplySession,
+  dropOrphanedReplySession,
+  replySessionKey,
 } from "./chatStreamingSessions";
 
 export type StreamingChatBucket = {
@@ -13,8 +15,8 @@ export type StreamingChatBucket = {
   streamingEvents: LedgerEvent[];
   streamingTextByStreamId: Record<string, string>;
   streamingActivitiesByStreamId: Record<string, StreamingActivity[]>;
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>;
-  pendingEventIdByStreamId: Record<string, string>;
+  replySessionsByKey: Record<string, StreamingReplySession>;
+  replySessionKeyByStreamId: Record<string, string>;
 };
 
 export type StreamingChatBucketPatch = Partial<StreamingChatBucket>;
@@ -126,37 +128,37 @@ function removeStreamBindings(
 ): {
   streamingTextByStreamId: Record<string, string>;
   streamingActivitiesByStreamId: Record<string, StreamingActivity[]>;
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>;
-  pendingEventIdByStreamId: Record<string, string>;
+  replySessionsByKey: Record<string, StreamingReplySession>;
+  replySessionKeyByStreamId: Record<string, string>;
 } {
   const removedSet = new Set(
     removedStreamIds.map((value) => String(value || "").trim()).filter(Boolean),
   );
   const nextStreamingTextByStreamId = { ...bucket.streamingTextByStreamId };
   const nextStreamingActivitiesByStreamId = { ...bucket.streamingActivitiesByStreamId };
-  const nextReplySessionsByPendingEventId = { ...bucket.replySessionsByPendingEventId };
-  const nextPendingEventIdByStreamId = { ...bucket.pendingEventIdByStreamId };
+  const nextReplySessionsByKey = { ...bucket.replySessionsByKey };
+  const nextReplySessionKeyByStreamId = { ...bucket.replySessionKeyByStreamId };
 
   for (const streamId of removedSet) {
     delete nextStreamingTextByStreamId[streamId];
     delete nextStreamingActivitiesByStreamId[streamId];
 
-    const pendingEventId = String(nextPendingEventIdByStreamId[streamId] || "").trim();
-    delete nextPendingEventIdByStreamId[streamId];
-    if (!pendingEventId) continue;
+    const sessionKey = String(nextReplySessionKeyByStreamId[streamId] || "").trim();
+    delete nextReplySessionKeyByStreamId[streamId];
+    if (!sessionKey) continue;
 
-    const session = nextReplySessionsByPendingEventId[pendingEventId];
+    const session = nextReplySessionsByKey[sessionKey];
     if (!session) continue;
 
-    const remainingStreamIds = Object.keys(nextPendingEventIdByStreamId).filter(
-      (candidateStreamId) => nextPendingEventIdByStreamId[candidateStreamId] === pendingEventId,
+    const remainingStreamIds = Object.keys(nextReplySessionKeyByStreamId).filter(
+      (candidateStreamId) => nextReplySessionKeyByStreamId[candidateStreamId] === sessionKey,
     );
     if (remainingStreamIds.length <= 0) {
-      delete nextReplySessionsByPendingEventId[pendingEventId];
+      delete nextReplySessionsByKey[sessionKey];
       continue;
     }
 
-    nextReplySessionsByPendingEventId[pendingEventId] = {
+    nextReplySessionsByKey[sessionKey] = {
       ...session,
       currentStreamId: remainingStreamIds.includes(String(session.currentStreamId || "").trim())
         ? session.currentStreamId
@@ -167,8 +169,8 @@ function removeStreamBindings(
   return {
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   };
 }
 
@@ -204,13 +206,13 @@ export function upsertStreamingEventPatch(
   }
   const patch: StreamingChatBucketPatch = { streamingEvents: nextStreamingEvents };
   if (pendingEventId && actorId) {
-    const { replySessionsByPendingEventId, pendingEventIdByStreamId } = upsertReplySession(
-      bucket.replySessionsByPendingEventId,
-      bucket.pendingEventIdByStreamId,
+    const { replySessionsByKey, replySessionKeyByStreamId } = upsertReplySession(
+      bucket.replySessionsByKey,
+      bucket.replySessionKeyByStreamId,
       { pendingEventId, actorId, streamId, phase: event._streaming ? "streaming" : "pending" },
     );
-    patch.replySessionsByPendingEventId = replySessionsByPendingEventId;
-    patch.pendingEventIdByStreamId = pendingEventIdByStreamId;
+    patch.replySessionsByKey = replySessionsByKey;
+    patch.replySessionKeyByStreamId = replySessionKeyByStreamId;
   }
   return patch;
 }
@@ -286,8 +288,8 @@ export function upsertStreamingActivityPatch(
   const nextStreamingEvents = bucket.streamingEvents.slice();
   const nextActivity: StreamingActivity = { ...activity, id: activityId, summary };
   let targetStreamId = streamId;
-  let nextReplySessionsByPendingEventId = bucket.replySessionsByPendingEventId;
-  let nextPendingEventIdByStreamId = bucket.pendingEventIdByStreamId;
+  let nextReplySessionsByKey = bucket.replySessionsByKey;
+  let nextReplySessionKeyByStreamId = bucket.replySessionKeyByStreamId;
 
   if (targetIndex < 0) {
     if (!pendingEventId) return null;
@@ -309,9 +311,9 @@ export function upsertStreamingActivityPatch(
       },
     });
     ({
-      replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-      pendingEventIdByStreamId: nextPendingEventIdByStreamId,
-    } = upsertReplySession(nextReplySessionsByPendingEventId, nextPendingEventIdByStreamId, {
+      replySessionsByKey: nextReplySessionsByKey,
+      replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
+    } = upsertReplySession(nextReplySessionsByKey, nextReplySessionKeyByStreamId, {
       pendingEventId,
       actorId: targetActorId,
       streamId: targetStreamId,
@@ -324,8 +326,8 @@ export function upsertStreamingActivityPatch(
         ...bucket.streamingActivitiesByStreamId,
         [targetStreamId]: [nextActivity],
       },
-      replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-      pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+      replySessionsByKey: nextReplySessionsByKey,
+      replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
     };
   }
 
@@ -338,8 +340,8 @@ export function upsertStreamingActivityPatch(
           stream_id?: unknown;
         })
       : {};
-  targetStreamId =
-    streamId || String(data.stream_id || "").trim() || `pending:${pendingEventId}:${targetActorId}`;
+  const previousStreamId = String(data.stream_id || "").trim();
+  targetStreamId = streamId || previousStreamId || `pending:${pendingEventId}:${targetActorId}`;
   const previousActivities = Array.isArray(data.activities) ? data.activities : [];
   const nextActivities = normalizeStreamingActivityLog(
     dedupeStreamingActivities(previousActivities.concat(nextActivity)).sort((left, right) =>
@@ -356,11 +358,22 @@ export function upsertStreamingActivityPatch(
       activities: nextActivities,
     },
   };
+  const nextStreamingActivitiesByStreamId = {
+    ...bucket.streamingActivitiesByStreamId,
+    [targetStreamId]: nextActivities,
+  };
+  // The placeholder now carries the real stream, so its old stream ID must not
+  // keep the reply session open after the real stream ends.
+  if (previousStreamId && previousStreamId !== targetStreamId) {
+    delete nextStreamingActivitiesByStreamId[previousStreamId];
+    nextReplySessionKeyByStreamId = { ...nextReplySessionKeyByStreamId };
+    delete nextReplySessionKeyByStreamId[previousStreamId];
+  }
   if (pendingEventId) {
     ({
-      replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-      pendingEventIdByStreamId: nextPendingEventIdByStreamId,
-    } = upsertReplySession(nextReplySessionsByPendingEventId, nextPendingEventIdByStreamId, {
+      replySessionsByKey: nextReplySessionsByKey,
+      replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
+    } = upsertReplySession(nextReplySessionsByKey, nextReplySessionKeyByStreamId, {
       pendingEventId,
       actorId: targetActorId,
       streamId: targetStreamId,
@@ -370,12 +383,9 @@ export function upsertStreamingActivityPatch(
   }
   return {
     streamingEvents: nextStreamingEvents,
-    streamingActivitiesByStreamId: {
-      ...bucket.streamingActivitiesByStreamId,
-      [targetStreamId]: nextActivities,
-    },
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   };
 }
 
@@ -394,7 +404,7 @@ export function removeStreamingEventPatch(
     targetStreamId,
   );
   const hadPendingBinding = Object.prototype.hasOwnProperty.call(
-    bucket.pendingEventIdByStreamId,
+    bucket.replySessionKeyByStreamId,
     targetStreamId,
   );
   const nextStreamingEvents = bucket.streamingEvents.filter((item) => {
@@ -406,8 +416,8 @@ export function removeStreamingEventPatch(
   const {
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   } = removeStreamBindings(bucket, [targetStreamId]);
   if (
     nextStreamingEvents.length === bucket.streamingEvents.length &&
@@ -421,8 +431,8 @@ export function removeStreamingEventPatch(
     streamingEvents: nextStreamingEvents,
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   };
 }
 
@@ -448,15 +458,15 @@ export function removeStreamingEventsByPrefixPatch(
   const {
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   } = removeStreamBindings(bucket, removedStreamIds);
   return {
     streamingEvents: nextStreamingEvents,
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   };
 }
 
@@ -470,7 +480,8 @@ export function promoteStreamingEventsByPrefixPatch(
   if (!targetPrefix || !targetPendingEventId) return null;
 
   let changed = false;
-  const renamedStreamIds = new Map<string, string>();
+  // Several members can share one local source, each with its own stream.
+  const renamedStreams = new Map<string, { streamId: string; actorId: string }>();
   const nextStreamingEvents = bucket.streamingEvents.map((item) => {
     const data =
       item.data && typeof item.data === "object"
@@ -485,7 +496,7 @@ export function promoteStreamingEventsByPrefixPatch(
     changed = true;
     const actorId = String(item.by || "").trim();
     const nextStreamId = `pending:${targetPendingEventId}:${actorId}`;
-    renamedStreamIds.set(streamId, nextStreamId);
+    renamedStreams.set(streamId, { streamId: nextStreamId, actorId });
     return {
       ...item,
       data: {
@@ -500,7 +511,7 @@ export function promoteStreamingEventsByPrefixPatch(
 
   const nextStreamingTextByStreamId = { ...bucket.streamingTextByStreamId };
   const nextStreamingActivitiesByStreamId = { ...bucket.streamingActivitiesByStreamId };
-  const nextPendingEventIdByStreamId = { ...bucket.pendingEventIdByStreamId };
+  const nextReplySessionKeyByStreamId = { ...bucket.replySessionKeyByStreamId };
   for (const streamId of Object.keys(bucket.streamingTextByStreamId || {})) {
     if (!streamId.startsWith(targetPrefix)) continue;
     const actorId = streamId.slice(targetPrefix.length).trim();
@@ -517,39 +528,43 @@ export function promoteStreamingEventsByPrefixPatch(
     nextStreamingActivitiesByStreamId[nextStreamId] = nextStreamingActivitiesByStreamId[streamId];
     delete nextStreamingActivitiesByStreamId[streamId];
   }
-  for (const [previousStreamId, nextStreamId] of renamedStreamIds.entries()) {
-    delete nextPendingEventIdByStreamId[previousStreamId];
-    nextPendingEventIdByStreamId[nextStreamId] = targetPendingEventId;
+  for (const [previousStreamId, renamed] of renamedStreams.entries()) {
+    delete nextReplySessionKeyByStreamId[previousStreamId];
+    nextReplySessionKeyByStreamId[renamed.streamId] = replySessionKey(
+      renamed.actorId,
+      targetPendingEventId,
+    );
   }
   const previousPendingEventId =
     targetPrefix.startsWith("local:") && targetPrefix.endsWith(":")
       ? targetPrefix.slice("local:".length, -1)
       : "";
   const {
-    replySessionsByPendingEventId: migratedReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: migratedPendingEventIdByStreamId,
+    replySessionsByKey: migratedReplySessionsByKey,
+    replySessionKeyByStreamId: migratedReplySessionKeyByStreamId,
   } = migrateReplySession(
-    bucket.replySessionsByPendingEventId,
-    nextPendingEventIdByStreamId,
+    bucket.replySessionsByKey,
+    nextReplySessionKeyByStreamId,
     previousPendingEventId,
     targetPendingEventId,
   );
-  const replySessionsByPendingEventId = { ...migratedReplySessionsByPendingEventId };
-  const migratedSession = replySessionsByPendingEventId[targetPendingEventId];
-  const migratedCurrentStreamId = String(migratedSession?.currentStreamId || "").trim();
-  if (migratedSession && migratedCurrentStreamId && renamedStreamIds.has(migratedCurrentStreamId)) {
-    replySessionsByPendingEventId[targetPendingEventId] = {
-      ...migratedSession,
-      currentStreamId: renamedStreamIds.get(migratedCurrentStreamId),
-    };
+  const replySessionsByKey = { ...migratedReplySessionsByKey };
+  for (const renamed of renamedStreams.values()) {
+    const sessionKey = replySessionKey(renamed.actorId, targetPendingEventId);
+    const migratedSession = replySessionsByKey[sessionKey];
+    const migratedCurrentStreamId = String(migratedSession?.currentStreamId || "").trim();
+    const nextCurrentStreamId = renamedStreams.get(migratedCurrentStreamId)?.streamId;
+    if (migratedSession && nextCurrentStreamId) {
+      replySessionsByKey[sessionKey] = { ...migratedSession, currentStreamId: nextCurrentStreamId };
+    }
   }
 
   return {
     streamingEvents: nextStreamingEvents,
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId,
-    pendingEventIdByStreamId: migratedPendingEventIdByStreamId,
+    replySessionsByKey,
+    replySessionKeyByStreamId: migratedReplySessionKeyByStreamId,
   };
 }
 
@@ -633,14 +648,25 @@ export function promoteStreamingEventToStreamPatch(
       nextStreamingActivitiesByStreamId[previousStreamId];
     delete nextStreamingActivitiesByStreamId[previousStreamId];
   }
-  const nextPendingEventIdByStreamId = { ...bucket.pendingEventIdByStreamId };
+  const targetSessionKey = replySessionKey(targetActorId, targetPendingEventId);
+  const nextReplySessionKeyByStreamId = { ...bucket.replySessionKeyByStreamId };
+  let retainedReplySessionsByKey = bucket.replySessionsByKey;
   if (previousStreamId && previousStreamId !== targetStreamId) {
-    delete nextPendingEventIdByStreamId[previousStreamId];
+    const previousSessionKey = String(nextReplySessionKeyByStreamId[previousStreamId] || "").trim();
+    delete nextReplySessionKeyByStreamId[previousStreamId];
+    // A local placeholder taken over before its posted ID arrives leaves no
+    // stream for its old session.
+    retainedReplySessionsByKey = dropOrphanedReplySession(
+      retainedReplySessionsByKey,
+      nextReplySessionKeyByStreamId,
+      previousSessionKey,
+      targetSessionKey,
+    );
   }
-  nextPendingEventIdByStreamId[targetStreamId] = targetPendingEventId;
-  const { replySessionsByPendingEventId, pendingEventIdByStreamId } = upsertReplySession(
-    bucket.replySessionsByPendingEventId,
-    nextPendingEventIdByStreamId,
+  nextReplySessionKeyByStreamId[targetStreamId] = targetSessionKey;
+  const { replySessionsByKey, replySessionKeyByStreamId } = upsertReplySession(
+    retainedReplySessionsByKey,
+    nextReplySessionKeyByStreamId,
     {
       pendingEventId: targetPendingEventId,
       actorId: targetActorId,
@@ -653,8 +679,8 @@ export function promoteStreamingEventToStreamPatch(
     streamingEvents: nextStreamingEvents,
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId,
-    pendingEventIdByStreamId,
+    replySessionsByKey,
+    replySessionKeyByStreamId,
   };
 }
 
@@ -870,20 +896,30 @@ export function reconcileStreamingMessagePatch(
     delete nextStreamingTextByStreamId[removedStreamId];
     delete nextStreamingActivitiesByStreamId[removedStreamId];
   }
-  const nextPendingEventIdByStreamId = { ...bucket.pendingEventIdByStreamId };
+  const targetSessionKey = replySessionKey(targetActorId, targetPendingEventId);
+  const nextReplySessionKeyByStreamId = { ...bucket.replySessionKeyByStreamId };
+  let previousSessionKey = "";
   if (previousStreamId && previousStreamId !== targetStreamId) {
-    delete nextPendingEventIdByStreamId[previousStreamId];
+    previousSessionKey = String(nextReplySessionKeyByStreamId[previousStreamId] || "").trim();
+    delete nextReplySessionKeyByStreamId[previousStreamId];
   }
-  if (targetPendingEventId) {
-    nextPendingEventIdByStreamId[targetStreamId] = targetPendingEventId;
+  if (targetSessionKey) {
+    nextReplySessionKeyByStreamId[targetStreamId] = targetSessionKey;
   } else {
-    delete nextPendingEventIdByStreamId[targetStreamId];
+    delete nextReplySessionKeyByStreamId[targetStreamId];
   }
   for (const removedStreamId of removedPlaceholderStreamIds) {
-    delete nextPendingEventIdByStreamId[removedStreamId];
+    delete nextReplySessionKeyByStreamId[removedStreamId];
   }
-  const { replySessionsByPendingEventId, pendingEventIdByStreamId } = targetPendingEventId
-    ? upsertReplySession(bucket.replySessionsByPendingEventId, nextPendingEventIdByStreamId, {
+  // A local placeholder taken over by this stream leaves no stream for its old session.
+  const retainedReplySessionsByKey = dropOrphanedReplySession(
+    bucket.replySessionsByKey,
+    nextReplySessionKeyByStreamId,
+    previousSessionKey,
+    targetSessionKey,
+  );
+  const { replySessionsByKey, replySessionKeyByStreamId } = targetPendingEventId
+    ? upsertReplySession(retainedReplySessionsByKey, nextReplySessionKeyByStreamId, {
         pendingEventId: targetPendingEventId,
         actorId: targetActorId,
         streamId: targetStreamId,
@@ -891,16 +927,16 @@ export function reconcileStreamingMessagePatch(
         updatedAt: normalizeReplySessionTimestamp(args.ts),
       })
     : {
-        replySessionsByPendingEventId: bucket.replySessionsByPendingEventId,
-        pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+        replySessionsByKey: retainedReplySessionsByKey,
+        replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
       };
 
   return {
     streamingEvents: dedupedStreamingEvents,
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId,
-    pendingEventIdByStreamId,
+    replySessionsByKey,
+    replySessionKeyByStreamId,
   };
 }
 
@@ -912,8 +948,8 @@ export function completeStreamingEventsForActorPatch(
   const targetActorId = String(actorId || "").trim();
   if (!targetActorId) return null;
   let changed = false;
-  let nextReplySessionsByPendingEventId = bucket.replySessionsByPendingEventId;
-  let nextPendingEventIdByStreamId = bucket.pendingEventIdByStreamId;
+  let nextReplySessionsByKey = bucket.replySessionsByKey;
+  let nextReplySessionKeyByStreamId = bucket.replySessionKeyByStreamId;
   const nextStreamingEvents = bucket.streamingEvents.map((item) => {
     if (String(item.by || "").trim() !== targetActorId) return item;
     const data =
@@ -941,9 +977,9 @@ export function completeStreamingEventsForActorPatch(
     if (pendingEventId) {
       changed = true;
       ({
-        replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-        pendingEventIdByStreamId: nextPendingEventIdByStreamId,
-      } = upsertReplySession(nextReplySessionsByPendingEventId, nextPendingEventIdByStreamId, {
+        replySessionsByKey: nextReplySessionsByKey,
+        replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
+      } = upsertReplySession(nextReplySessionsByKey, nextReplySessionKeyByStreamId, {
         pendingEventId,
         actorId: targetActorId,
         streamId: itemStreamId,
@@ -957,8 +993,8 @@ export function completeStreamingEventsForActorPatch(
   if (!changed) return null;
   return {
     streamingEvents: nextStreamingEvents,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   };
 }
 
@@ -982,16 +1018,16 @@ export function clearStreamingEventsForActorPatch(
   const {
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   } = removeStreamBindings(bucket, removedStreamIds);
   if (nextStreamingEvents.length === bucket.streamingEvents.length) return null;
   return {
     streamingEvents: nextStreamingEvents,
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   };
 }
 
@@ -1053,15 +1089,15 @@ export function clearEmptyStreamingEventsForActorPatch(
   const {
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   } = removeStreamBindings(bucket, removedStreamIds);
   return {
     streamingEvents: nextStreamingEvents,
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   };
 }
 
@@ -1120,15 +1156,15 @@ export function clearTransientStreamingEventsForActorPatch(
   const {
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   } = removeStreamBindings(bucket, removedStreamIds);
   return {
     streamingEvents: nextStreamingEvents,
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   };
 }
 
@@ -1167,17 +1203,18 @@ export function clearStreamingPlaceholderPatch(
   const {
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionsByKey: nextReplySessionsByKey,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   } = removeStreamBindings(bucket, removedStreamIds);
+  const sessionKey = replySessionKey(targetActorId, targetPendingEventId);
   return {
     streamingEvents: nextStreamingEvents,
     streamingTextByStreamId: nextStreamingTextByStreamId,
     streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-    replySessionsByPendingEventId: {
-      ...nextReplySessionsByPendingEventId,
-      [targetPendingEventId]: {
-        ...(nextReplySessionsByPendingEventId[targetPendingEventId] || {
+    replySessionsByKey: {
+      ...nextReplySessionsByKey,
+      [sessionKey]: {
+        ...(nextReplySessionsByKey[sessionKey] || {
           pendingEventId: targetPendingEventId,
           actorId: targetActorId,
           phase: "pending" as const,
@@ -1187,6 +1224,6 @@ export function clearStreamingPlaceholderPatch(
         updatedAt: Date.now(),
       },
     },
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+    replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
   };
 }

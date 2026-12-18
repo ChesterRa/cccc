@@ -63,8 +63,8 @@ describe("buildLiveWorkCards", () => {
       latestActorActivitiesByActorId: {
         coder: [{ id: "tool-1", kind: "tool", status: "started", summary: "search docs" }],
       },
-      replySessionsByPendingEventId: {
-        "evt-1": {
+      replySessionsByKey: {
+        "coder:evt-1": {
           pendingEventId: "evt-1",
           actorId: "coder",
           currentStreamId: "stream-1",
@@ -128,15 +128,15 @@ describe("buildLiveWorkCards", () => {
       latestActorActivitiesByActorId: {
         helper: [{ id: "queued-1", kind: "queued", status: "started", summary: "queued" }],
       },
-      replySessionsByPendingEventId: {
-        "evt-complete": {
+      replySessionsByKey: {
+        "reviewer:evt-complete": {
           pendingEventId: "evt-complete",
           actorId: "reviewer",
           currentStreamId: "stream-complete",
           phase: "completed",
           updatedAt: Date.parse("2025-01-02T12:00:00Z"),
         },
-        "evt-pending": {
+        "helper:evt-pending": {
           pendingEventId: "evt-pending",
           actorId: "helper",
           currentStreamId: "stream-pending",
@@ -176,7 +176,7 @@ describe("buildLiveWorkCards", () => {
       latestActorPreviewByActorId: {},
       latestActorTextByActorId: {},
       latestActorActivitiesByActorId: {},
-      replySessionsByPendingEventId: {},
+      replySessionsByKey: {},
     });
 
     expect(cards).toEqual([]);
@@ -228,8 +228,8 @@ describe("buildLiveWorkCards", () => {
       latestActorPreviewByActorId: {},
       latestActorTextByActorId: {},
       latestActorActivitiesByActorId: { coder: activities },
-      replySessionsByPendingEventId: {
-        "evt-activities": {
+      replySessionsByKey: {
+        "coder:evt-activities": {
           pendingEventId: "evt-activities",
           actorId: "coder",
           currentStreamId: "stream-activities",
@@ -297,8 +297,8 @@ describe("buildLiveWorkCards", () => {
       },
       latestActorTextByActorId: { coder: "Final answer body" },
       latestActorActivitiesByActorId: {},
-      replySessionsByPendingEventId: {
-        "evt-transcript": {
+      replySessionsByKey: {
+        "coder:evt-transcript": {
           pendingEventId: "evt-transcript",
           actorId: "coder",
           currentStreamId: "stream-final",
@@ -398,8 +398,8 @@ describe("buildLiveWorkCards", () => {
           },
         ],
       },
-      replySessionsByPendingEventId: {
-        "evt-2": {
+      replySessionsByKey: {
+        "coder:evt-2": {
           pendingEventId: "evt-2",
           actorId: "coder",
           currentStreamId: "stream-2",

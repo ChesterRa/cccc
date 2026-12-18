@@ -308,7 +308,7 @@ pub(super) fn persist_terminal(
             projection.event.id, projection.attempt_id
         )
     } else {
-        format!("deepseek.turn:{kind}:{}", projection.event.id)
+        super::recovery::completion_key(projection.group, projection.actor, &projection.event.id)
     };
     if append_terminal(holder, projection, kind, data, &dedupe_key).is_err() {
         return TurnDelivery::Incomplete;

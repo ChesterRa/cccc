@@ -34,7 +34,11 @@ import type {
   ObligationStatus,
   StreamingActivity,
 } from "../types";
-import { dedupeStreamingActivities, type StreamingReplySession } from "./chatStreamingSessions";
+import {
+  dedupeStreamingActivities,
+  replySessionKey,
+  type StreamingReplySession,
+} from "./chatStreamingSessions";
 import { projectSenderHistory, type SenderHistory } from "./senderHistoryProjection";
 
 export type ChatWindowMode = "go" | "peek";
@@ -70,8 +74,8 @@ export type GroupChatBucket = {
   streamingEvents: LedgerEvent[];
   streamingTextByStreamId: Record<string, string>;
   streamingActivitiesByStreamId: Record<string, StreamingActivity[]>;
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>;
-  pendingEventIdByStreamId: Record<string, string>;
+  replySessionsByKey: Record<string, StreamingReplySession>;
+  replySessionKeyByStreamId: Record<string, string>;
   rawHeadlessEventsByActorId: Record<string, HeadlessStreamEvent[]>;
   previewSessionsByActorId: Record<string, HeadlessPreviewSession[]>;
   latestActorPreviewByActorId: Record<string, HeadlessPreviewSession>;
@@ -102,8 +106,8 @@ export const EMPTY_CHAT_BUCKET: GroupChatBucket = {
   streamingEvents: [],
   streamingTextByStreamId: {},
   streamingActivitiesByStreamId: {},
-  replySessionsByPendingEventId: {},
-  pendingEventIdByStreamId: {},
+  replySessionsByKey: {},
+  replySessionKeyByStreamId: {},
   rawHeadlessEventsByActorId: {},
   previewSessionsByActorId: {},
   latestActorPreviewByActorId: {},
@@ -581,8 +585,8 @@ export function getGroupChatBucket(
       ...stored,
       streamingTextByStreamId: stored.streamingTextByStreamId || {},
       streamingActivitiesByStreamId: stored.streamingActivitiesByStreamId || {},
-      replySessionsByPendingEventId: stored.replySessionsByPendingEventId || {},
-      pendingEventIdByStreamId: stored.pendingEventIdByStreamId || {},
+      replySessionsByKey: stored.replySessionsByKey || {},
+      replySessionKeyByStreamId: stored.replySessionKeyByStreamId || {},
       rawHeadlessEventsByActorId: stored.rawHeadlessEventsByActorId || {},
       previewSessionsByActorId:
         stored.previewSessionsByActorId ||
@@ -604,8 +608,8 @@ export function getGroupChatBucket(
     streamingEvents: [],
     streamingTextByStreamId: {},
     streamingActivitiesByStreamId: {},
-    replySessionsByPendingEventId: {},
-    pendingEventIdByStreamId: {},
+    replySessionsByKey: {},
+    replySessionKeyByStreamId: {},
     rawHeadlessEventsByActorId: {},
     previewSessionsByActorId: {},
     latestActorPreviewByActorId: {},
@@ -649,7 +653,7 @@ function deriveHeadlessPreviewIndex(
   streamingEvents: LedgerEvent[],
   streamingTextByStreamId: Record<string, string>,
   streamingActivitiesByStreamId: Record<string, StreamingActivity[]>,
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>,
+  replySessionsByKey: Record<string, StreamingReplySession>,
 ): {
   previewSessionsByActorId: Record<string, HeadlessPreviewSession[]>;
   latestActorPreviewByActorId: Record<string, HeadlessPreviewSession>;
@@ -665,7 +669,8 @@ function deriveHeadlessPreviewIndex(
     { updatedAt: string; text: string; activities: StreamingActivity[] }
   >();
 
-  const sessionEntriesByPendingEventId = new Map<
+  // Keyed by member and source: members answering the same message keep their own text.
+  const sessionEntriesByKey = new Map<
     string,
     Array<{
       actorId: string;
@@ -775,7 +780,8 @@ function deriveHeadlessPreviewIndex(
 
     noteActorSession(actorId, pendingEventId);
 
-    const sessionEntries = sessionEntriesByPendingEventId.get(pendingEventId);
+    const sessionKey = replySessionKey(actorId, pendingEventId);
+    const sessionEntries = sessionEntriesByKey.get(sessionKey);
     const nextEntry = {
       actorId,
       streamId,
@@ -791,11 +797,11 @@ function deriveHeadlessPreviewIndex(
     if (sessionEntries) {
       sessionEntries.push(nextEntry);
     } else {
-      sessionEntriesByPendingEventId.set(pendingEventId, [nextEntry]);
+      sessionEntriesByKey.set(sessionKey, [nextEntry]);
     }
   }
 
-  for (const session of Object.values(replySessionsByPendingEventId || {})) {
+  for (const session of Object.values(replySessionsByKey || {})) {
     const actorId = String(session?.actorId || "").trim();
     const pendingEventId = String(session?.pendingEventId || "").trim();
     if (!actorId || !pendingEventId) continue;
@@ -805,8 +811,9 @@ function deriveHeadlessPreviewIndex(
   for (const [actorId, pendingEventIds] of pendingEventIdsByActorId.entries()) {
     const actorSessions = Array.from(pendingEventIds)
       .map((pendingEventId) => {
-        const session = replySessionsByPendingEventId[pendingEventId];
-        const entries = sessionEntriesByPendingEventId.get(pendingEventId) || [];
+        const sessionKey = replySessionKey(actorId, pendingEventId);
+        const session = replySessionsByKey[sessionKey];
+        const entries = sessionEntriesByKey.get(sessionKey) || [];
         const previousPreview = findPreviousPreview(actorId, pendingEventId);
         const previousBlocks = previousPreview?.transcriptBlocks || [];
         const previousActivities = previousPreview?.activities || [];
@@ -934,8 +941,8 @@ export function buildChatBucketPatch(
     patch.streamingEvents !== undefined ? patch.streamingEvents : prev.streamingEvents;
   const prevStreamingTextByStreamId = prev.streamingTextByStreamId || {};
   const prevStreamingActivitiesByStreamId = prev.streamingActivitiesByStreamId || {};
-  const prevReplySessionsByPendingEventId = prev.replySessionsByPendingEventId || {};
-  const prevPendingEventIdByStreamId = prev.pendingEventIdByStreamId || {};
+  const prevReplySessionsByKey = prev.replySessionsByKey || {};
+  const prevReplySessionKeyByStreamId = prev.replySessionKeyByStreamId || {};
   const prevRawHeadlessEventsByActorId = prev.rawHeadlessEventsByActorId || {};
   const prevPreviewSessionsByActorId =
     prev.previewSessionsByActorId ||
@@ -953,14 +960,12 @@ export function buildChatBucketPatch(
     patch.streamingActivitiesByStreamId !== undefined
       ? patch.streamingActivitiesByStreamId
       : prevStreamingActivitiesByStreamId;
-  const nextReplySessionsByPendingEventId =
-    patch.replySessionsByPendingEventId !== undefined
-      ? patch.replySessionsByPendingEventId
-      : prevReplySessionsByPendingEventId;
-  const nextPendingEventIdByStreamId =
-    patch.pendingEventIdByStreamId !== undefined
-      ? patch.pendingEventIdByStreamId
-      : prevPendingEventIdByStreamId;
+  const nextReplySessionsByKey =
+    patch.replySessionsByKey !== undefined ? patch.replySessionsByKey : prevReplySessionsByKey;
+  const nextReplySessionKeyByStreamId =
+    patch.replySessionKeyByStreamId !== undefined
+      ? patch.replySessionKeyByStreamId
+      : prevReplySessionKeyByStreamId;
   const nextRawHeadlessEventsByActorId =
     patch.rawHeadlessEventsByActorId !== undefined
       ? patch.rawHeadlessEventsByActorId
@@ -969,7 +974,7 @@ export function buildChatBucketPatch(
     nextStreamingEvents !== prev.streamingEvents ||
     nextStreamingTextByStreamId !== prevStreamingTextByStreamId ||
     nextStreamingActivitiesByStreamId !== prevStreamingActivitiesByStreamId ||
-    nextReplySessionsByPendingEventId !== prevReplySessionsByPendingEventId ||
+    nextReplySessionsByKey !== prevReplySessionsByKey ||
     !prev.previewSessionsByActorId ||
     !prev.latestActorPreviewByActorId ||
     !prev.latestActorTextByActorId ||
@@ -980,7 +985,7 @@ export function buildChatBucketPatch(
         nextStreamingEvents,
         nextStreamingTextByStreamId,
         nextStreamingActivitiesByStreamId,
-        nextReplySessionsByPendingEventId,
+        nextReplySessionsByKey,
       )
     : {
         previewSessionsByActorId: prevPreviewSessionsByActorId,
@@ -1008,8 +1013,8 @@ export function buildChatBucketPatch(
           streamingEvents: nextStreamingEvents,
           streamingTextByStreamId: nextStreamingTextByStreamId,
           streamingActivitiesByStreamId: nextStreamingActivitiesByStreamId,
-          replySessionsByPendingEventId: nextReplySessionsByPendingEventId,
-          pendingEventIdByStreamId: nextPendingEventIdByStreamId,
+          replySessionsByKey: nextReplySessionsByKey,
+          replySessionKeyByStreamId: nextReplySessionKeyByStreamId,
           rawHeadlessEventsByActorId: nextRawHeadlessEventsByActorId,
           previewSessionsByActorId: previewIndex.previewSessionsByActorId,
           latestActorPreviewByActorId: previewIndex.latestActorPreviewByActorId,

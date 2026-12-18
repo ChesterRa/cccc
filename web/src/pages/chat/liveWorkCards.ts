@@ -99,7 +99,7 @@ export function buildLiveWorkCards(args: {
   previewSessionsByActorId?: Record<string, HeadlessPreviewSession[]>;
   latestActorTextByActorId: Record<string, string>;
   latestActorActivitiesByActorId: Record<string, StreamingActivity[]>;
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>;
+  replySessionsByKey: Record<string, StreamingReplySession>;
 }): LiveWorkCard[] {
   const latestEventByActorId = new Map<string, LedgerEvent>();
   for (const event of Array.isArray(args.events) ? args.events : []) {
@@ -111,7 +111,7 @@ export function buildLiveWorkCards(args: {
   }
 
   const latestSessionByActorId = new Map<string, StreamingReplySession>();
-  for (const session of Object.values(args.replySessionsByPendingEventId || {})) {
+  for (const session of Object.values(args.replySessionsByKey || {})) {
     const actorId = String(session?.actorId || "").trim();
     if (!actorId) continue;
     const existing = latestSessionByActorId.get(actorId);

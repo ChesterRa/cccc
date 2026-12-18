@@ -102,7 +102,7 @@ it("restores snapshots silently, ignores replayed deltas, and admits only fresh 
       previewSessionsByActorId: b.previewSessionsByActorId,
       latestActorTextByActorId: b.latestActorTextByActorId,
       latestActorActivitiesByActorId: b.latestActorActivitiesByActorId,
-      replySessionsByPendingEventId: b.replySessionsByPendingEventId,
+      replySessionsByKey: b.replySessionsByKey,
     });
     return {
       text: b.streamingTextByStreamId.s,
@@ -616,8 +616,8 @@ it.each([
       if (output === "transient") {
         expect(bucket().streamingEvents).toHaveLength(0);
       } else {
-        expect(bucket().replySessionsByPendingEventId["first-request"].phase).toBe("completed");
-        expect(bucket().replySessionsByPendingEventId["next-request"].phase).toBe("pending");
+        expect(bucket().replySessionsByKey["acp:first-request"].phase).toBe("completed");
+        expect(bucket().replySessionsByKey["acp:next-request"].phase).toBe("pending");
         expect(bucket().streamingEvents.filter((event) => event._streaming)).toEqual([
           expect.objectContaining({
             data: expect.objectContaining({ pending_event_id: "next-request" }),
@@ -881,7 +881,7 @@ it.each([
           flushFrames();
         });
         expect(bucket().streamingEvents[0]!._streaming).toBe(false);
-        expect(bucket().replySessionsByPendingEventId.request.phase).toBe("streaming");
+        expect(bucket().replySessionsByKey["acp:request"].phase).toBe("streaming");
       }
       if (state === "working") {
         // An older turn may still have visible output when the next one starts.
@@ -951,7 +951,7 @@ it.each([
             data: expect.objectContaining({ stream_id: "generation:next-turn" }),
           }),
         );
-        expect(bucket().replySessionsByPendingEventId["next-request"].phase).toBe("streaming");
+        expect(bucket().replySessionsByKey["acp:next-request"].phase).toBe("streaming");
       }
       if (outcome === "session.stopped" && !ignoredOldStop) {
         expect(bucket().streamingEvents).toHaveLength(0);
@@ -964,12 +964,12 @@ it.each([
         expect(bucket().streamingActivitiesByStreamId["generation:turn"]).toEqual([
           expect.objectContaining({ id: "progress", summary: "Considering approaches" }),
         ]);
-        expect(bucket().replySessionsByPendingEventId.request.phase).toBe("completed");
+        expect(bucket().replySessionsByKey["acp:request"].phase).toBe("completed");
       } else {
         expect(bucket().streamingTextByStreamId["generation:turn"]).toBe("Partial answer");
       }
       if (output === "closed") {
-        expect(bucket().replySessionsByPendingEventId.request.phase).toBe("completed");
+        expect(bucket().replySessionsByKey["acp:request"].phase).toBe("completed");
       }
       const settled = bucket();
       await act(async () => {
@@ -1236,3 +1236,102 @@ it.each([
     }
   },
 );
+
+it("keeps two DeepSeek agents answering one message apart on the live stream", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const original = useGroupStore.getState();
+  const sources = stubEventSources();
+  const frames = new Map<number, FrameRequestCallback>();
+  let frameId = 0;
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    frames.set(++frameId, callback);
+    return frameId;
+  });
+  vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => frames.delete(id));
+  const flushFrames = () => {
+    const callbacks = [...frames.values()];
+    frames.clear();
+    for (const callback of callbacks) callback(performance.now());
+  };
+  const actors: Actor[] = ["ds1", "ds2"].map((id) => ({
+    id,
+    runtime: "deepseek",
+    runner: "headless",
+    runtime_state_source: "managed_session",
+    running: true,
+  }));
+  useGroupStore.setState({
+    selectedGroupId: "g",
+    actors,
+    groups: [{ group_id: "g", running: true }],
+    chatByGroup: {},
+    refreshActors: vi.fn().mockResolvedValue(undefined),
+  });
+  let connection: ReturnType<typeof useSSE>;
+  function Probe() {
+    connection = useSSE({
+      activeTabRef: { current: "chat" },
+      chatAtBottomRef: { current: true },
+      actorsRef: { current: actors },
+    });
+    return null;
+  }
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  // Both agents answer the same source message, each from its own process.
+  const frame = (
+    actorId: string,
+    type: string,
+    ms: number,
+    extra: Record<string, unknown>,
+  ): HeadlessStreamEvent => ({
+    id: `${actorId}:${type}`,
+    group_id: "g",
+    actor_id: actorId,
+    type,
+    ts: `2026-12-19T00:00:00.${ms}Z`,
+    data: {
+      event_id: "source",
+      turn_id: `deepseek:source:${actorId}-generation:3`,
+      stream_id: `deepseek:source:${actorId}-generation:3:message`,
+      ...extra,
+    },
+  });
+  const preview = (actorId: string) =>
+    useGroupStore.getState().chatByGroup.g!.latestActorPreviewByActorId[actorId];
+  try {
+    await act(async () => root.render(<Probe />));
+    await act(async () => connection!.connectStream("g"));
+    const stream = sources.find((source) => source.url.includes("/headless/stream"))!;
+    await act(async () => {
+      stream.emit("headless", frame("ds1", "headless.message.delta", 100, { delta: "Papaya" }));
+      stream.emit("headless", frame("ds2", "headless.message.delta", 110, { delta: "Radish" }));
+      flushFrames();
+    });
+    expect(preview("ds1")).toMatchObject({ latestText: "Papaya", phase: "streaming" });
+    expect(preview("ds2")).toMatchObject({ latestText: "Radish", phase: "streaming" });
+    await act(async () => {
+      stream.emit("headless", frame("ds1", "headless.message.completed", 200, { text: "Papaya" }));
+      stream.emit("headless", frame("ds1", "headless.turn.completed", 210, {}));
+      flushFrames();
+    });
+    // The first agent to finish does not end the other's answer.
+    expect(preview("ds1")).toMatchObject({ latestText: "Papaya", phase: "completed" });
+    expect(preview("ds2")).toMatchObject({ latestText: "Radish", phase: "streaming" });
+    await act(async () => {
+      stream.emit("headless", frame("ds2", "headless.message.completed", 300, { text: "Radish" }));
+      stream.emit("headless", frame("ds2", "headless.turn.completed", 310, {}));
+      flushFrames();
+    });
+    expect(preview("ds1")).toMatchObject({ latestText: "Papaya", phase: "completed" });
+    expect(preview("ds2")).toMatchObject({ latestText: "Radish", phase: "completed" });
+  } finally {
+    await act(async () => {
+      connection!.cleanup();
+      root.unmount();
+    });
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    useGroupStore.setState(original);
+  }
+});

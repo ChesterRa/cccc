@@ -15,8 +15,8 @@ function makeBucket(overrides?: Partial<StreamingChatBucket>): StreamingChatBuck
     streamingEvents: [],
     streamingTextByStreamId: {},
     streamingActivitiesByStreamId: {},
-    replySessionsByPendingEventId: {},
-    pendingEventIdByStreamId: {},
+    replySessionsByKey: {},
+    replySessionKeyByStreamId: {},
     ...overrides,
   };
 }
@@ -51,7 +51,7 @@ describe("reconcileStreamingMessagePatch", () => {
         },
       ],
       streamingActivitiesByStreamId: { "s-1": activities },
-      pendingEventIdByStreamId: { "s-1": "evt-1" },
+      replySessionKeyByStreamId: { "s-1": "coder:evt-1" },
     });
 
     const patch = reconcileStreamingMessagePatch(bucket, "g-1", "coder", {
@@ -102,8 +102,8 @@ describe("reconcileStreamingMessagePatch", () => {
         },
       ],
       streamingTextByStreamId: { "stream-commentary": "Commentary" },
-      replySessionsByPendingEventId: {
-        "evt-codex": {
+      replySessionsByKey: {
+        "coder:evt-codex": {
           pendingEventId: "evt-codex",
           actorId: "coder",
           currentStreamId: "stream-commentary",
@@ -111,7 +111,7 @@ describe("reconcileStreamingMessagePatch", () => {
           updatedAt: Date.parse("2026-04-09T10:00:00Z"),
         },
       },
-      pendingEventIdByStreamId: { "stream-commentary": "evt-codex" },
+      replySessionKeyByStreamId: { "stream-commentary": "coder:evt-codex" },
     });
 
     const patch = reconcileStreamingMessagePatch(bucket, "g-1", "coder", {
@@ -127,7 +127,7 @@ describe("reconcileStreamingMessagePatch", () => {
     });
 
     expect(patch?.streamingEvents?.[0]?._streaming).toBe(false);
-    expect(patch?.replySessionsByPendingEventId?.["evt-codex"]).toMatchObject({
+    expect(patch?.replySessionsByKey?.["coder:evt-codex"]).toMatchObject({
       currentStreamId: "stream-commentary",
       phase: "streaming",
     });
@@ -154,8 +154,8 @@ describe("reconcileStreamingMessagePatch", () => {
         },
       ],
       streamingTextByStreamId: { "stream-final": "Final answer" },
-      replySessionsByPendingEventId: {
-        "evt-codex": {
+      replySessionsByKey: {
+        "coder:evt-codex": {
           pendingEventId: "evt-codex",
           actorId: "coder",
           currentStreamId: "stream-final",
@@ -163,13 +163,13 @@ describe("reconcileStreamingMessagePatch", () => {
           updatedAt: Date.parse("2026-04-09T10:00:10Z"),
         },
       },
-      pendingEventIdByStreamId: { "stream-final": "evt-codex" },
+      replySessionKeyByStreamId: { "stream-final": "coder:evt-codex" },
     });
 
     const patch = completeStreamingEventsForActorPatch(bucket, "coder");
 
     expect(patch?.streamingEvents?.[0]?._streaming).toBe(false);
-    expect(patch?.replySessionsByPendingEventId?.["evt-codex"]).toMatchObject({
+    expect(patch?.replySessionsByKey?.["coder:evt-codex"]).toMatchObject({
       currentStreamId: "stream-final",
       phase: "completed",
     });
@@ -197,8 +197,8 @@ describe("reconcileStreamingMessagePatch", () => {
         },
       ],
       streamingTextByStreamId: { "stream-final": "Final answer" },
-      replySessionsByPendingEventId: {
-        "evt-codex": {
+      replySessionsByKey: {
+        "coder:evt-codex": {
           pendingEventId: "evt-codex",
           actorId: "coder",
           currentStreamId: "stream-final",
@@ -206,7 +206,7 @@ describe("reconcileStreamingMessagePatch", () => {
           updatedAt: completedAt,
         },
       },
-      pendingEventIdByStreamId: { "stream-final": "evt-codex" },
+      replySessionKeyByStreamId: { "stream-final": "coder:evt-codex" },
     });
 
     const patch = reconcileStreamingMessagePatch(bucket, "g-1", "coder", {
@@ -221,7 +221,7 @@ describe("reconcileStreamingMessagePatch", () => {
       phase: "commentary",
     });
 
-    expect(patch?.replySessionsByPendingEventId?.["evt-codex"]).toMatchObject({
+    expect(patch?.replySessionsByKey?.["coder:evt-codex"]).toMatchObject({
       currentStreamId: "stream-final",
       phase: "completed",
       updatedAt: completedAt,
@@ -269,8 +269,8 @@ describe("upsertStreamingActivityPatch", () => {
           },
         ],
       },
-      replySessionsByPendingEventId: {
-        "evt-1": {
+      replySessionsByKey: {
+        "coder:evt-1": {
           pendingEventId: "evt-1",
           actorId: "coder",
           currentStreamId: "s-1",
@@ -278,7 +278,7 @@ describe("upsertStreamingActivityPatch", () => {
           updatedAt: Date.parse("2026-04-06T08:00:00.000Z"),
         },
       },
-      pendingEventIdByStreamId: { "s-1": "evt-1" },
+      replySessionKeyByStreamId: { "s-1": "coder:evt-1" },
     });
 
     const patch = upsertStreamingActivityPatch(
@@ -316,7 +316,7 @@ describe("upsertStreamingActivityPatch", () => {
       summary: "final",
       ts: "2026-04-06T08:00:00.000Z",
     });
-    expect((patch?.replySessionsByPendingEventId || {})["evt-1"]).toMatchObject({
+    expect((patch?.replySessionsByKey || {})["coder:evt-1"]).toMatchObject({
       currentStreamId: "s-1",
       phase: "streaming",
     });
@@ -338,8 +338,8 @@ describe("removeStreamingEventPatch", () => {
           },
         ],
       },
-      replySessionsByPendingEventId: {
-        "evt-1": {
+      replySessionsByKey: {
+        "coder:evt-1": {
           pendingEventId: "evt-1",
           actorId: "coder",
           currentStreamId: "s-stale",
@@ -347,7 +347,7 @@ describe("removeStreamingEventPatch", () => {
           updatedAt: Date.parse("2026-04-06T08:00:00.000Z"),
         },
       },
-      pendingEventIdByStreamId: { "s-stale": "evt-1" },
+      replySessionKeyByStreamId: { "s-stale": "coder:evt-1" },
     });
 
     const patch = removeStreamingEventPatch(bucket, "s-stale");
@@ -355,7 +355,7 @@ describe("removeStreamingEventPatch", () => {
     expect(patch).not.toBeNull();
     expect(patch?.streamingTextByStreamId || {}).not.toHaveProperty("s-stale");
     expect(patch?.streamingActivitiesByStreamId || {}).not.toHaveProperty("s-stale");
-    expect(patch?.pendingEventIdByStreamId || {}).not.toHaveProperty("s-stale");
-    expect(patch?.replySessionsByPendingEventId || {}).not.toHaveProperty("evt-1");
+    expect(patch?.replySessionKeyByStreamId || {}).not.toHaveProperty("s-stale");
+    expect(patch?.replySessionsByKey || {}).not.toHaveProperty("coder:evt-1");
   });
 });

@@ -124,7 +124,7 @@ describe("group memory retention", () => {
     expect(Object.keys(buckets)).toHaveLength(8);
     expect(buckets.g0).toBeUndefined();
     expect(buckets.g19.streamingEvents[0]._streaming).toBe(false);
-    expect(buckets.g19.replySessionsByPendingEventId.pending19.phase).toBe("completed");
+    expect(buckets.g19.replySessionsByKey["actor:pending19"].phase).toBe("completed");
   });
 
   it.each(["pending", "streaming"] as const)(
@@ -133,13 +133,18 @@ describe("group memory retention", () => {
       let buckets: Record<string, GroupChatBucket> = {
         waiting: {
           ...EMPTY_CHAT_BUCKET,
-          replySessionsByPendingEventId: {
-            pending: { pendingEventId: "pending", actorId: "actor", phase, updatedAt: Date.now() },
+          replySessionsByKey: {
+            "actor:pending": {
+              pendingEventId: "pending",
+              actorId: "actor",
+              phase,
+              updatedAt: Date.now(),
+            },
           },
         },
       };
       for (let i = 0; i < 20; i++) buckets = ensureGroupChatBucket(buckets, `g${i}`);
-      expect(buckets.waiting.replySessionsByPendingEventId.pending.phase).toBe(phase);
+      expect(buckets.waiting.replySessionsByKey["actor:pending"].phase).toBe(phase);
       expect(Object.keys(buckets)).toHaveLength(8);
     },
   );
@@ -174,9 +179,14 @@ describe("group memory retention", () => {
               data: { stream_id: "s", pending_placeholder: true },
             },
           ],
-          pendingEventIdByStreamId: { s: "pending" },
-          replySessionsByPendingEventId: {
-            pending: { pendingEventId: "pending", actorId: "actor", phase, updatedAt: Date.now() },
+          replySessionKeyByStreamId: { s: "actor:pending" },
+          replySessionsByKey: {
+            "actor:pending": {
+              pendingEventId: "pending",
+              actorId: "actor",
+              phase,
+              updatedAt: Date.now(),
+            },
           },
         },
       };

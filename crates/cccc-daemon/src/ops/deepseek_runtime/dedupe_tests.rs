@@ -4,6 +4,41 @@ use serde_json::{Map, Value, json};
 use std::io::Write;
 
 #[test]
+fn a_completion_belongs_to_the_recipient_that_processed_the_source() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let group = GroupStore::new(home.clone())
+        .expect("store")
+        .create("deepseek recipients", "")
+        .expect("group");
+    let actor = Actor::new("alpha");
+    let append = |key: &str| {
+        crate::ops::local_headless::append_event_with_dedupe(
+            &home,
+            &group.group_id,
+            &actor.id,
+            "headless.turn.completed",
+            Map::from_iter([("event_id".into(), json!("source"))]),
+            Some(key),
+        )
+        .expect("write completion");
+    };
+    let completed =
+        |recipient: &Actor| recovery::has_completed_event(&home, &group, recipient, "source");
+    append("deepseek.turn:headless.turn.completed:source");
+    assert!(!completed(&actor));
+    append(&recovery::completion_key(&group, &actor, "source"));
+    assert!(completed(&actor));
+    assert!(!completed(&Actor::new("beta")));
+    let mut replacement = actor.clone();
+    replacement.created_at = "2030-01-01T00:00:00Z".into();
+    assert!(!completed(&replacement));
+    assert!(!recovery::has_completed_event(
+        &home, &group, &actor, "other"
+    ));
+}
+
+#[test]
 fn pending_wal_rebuilds_marker_without_duplicate_event() {
     use sha2::Digest;
     let temp = tempfile::tempdir().expect("tempdir");

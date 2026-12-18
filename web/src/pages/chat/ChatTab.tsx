@@ -581,7 +581,7 @@ export function ChatTab({
         previewSessionsByActorId: bucket.previewSessionsByActorId,
         latestActorTextByActorId: bucket.latestActorTextByActorId,
         latestActorActivitiesByActorId: bucket.latestActorActivitiesByActorId,
-        replySessionsByPendingEventId: bucket.replySessionsByPendingEventId,
+        replySessionsByKey: bucket.replySessionsByKey,
       };
     }),
   );

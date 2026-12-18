@@ -96,7 +96,7 @@ describe("chatStreamingSessions", () => {
     const completedAt = Date.parse("2026-04-09T10:00:10Z");
     const result = upsertReplySession(
       {
-        "evt-codex": {
+        "coder:evt-codex": {
           pendingEventId: "evt-codex",
           actorId: "coder",
           currentStreamId: "stream-final",
@@ -104,7 +104,7 @@ describe("chatStreamingSessions", () => {
           updatedAt: completedAt,
         },
       },
-      { "stream-final": "evt-codex" },
+      { "stream-final": "coder:evt-codex" },
       {
         pendingEventId: "evt-codex",
         actorId: "coder",
@@ -114,11 +114,11 @@ describe("chatStreamingSessions", () => {
       },
     );
 
-    expect(result.replySessionsByPendingEventId["evt-codex"]).toMatchObject({
+    expect(result.replySessionsByKey["coder:evt-codex"]).toMatchObject({
       currentStreamId: "stream-final",
       phase: "completed",
       updatedAt: completedAt,
     });
-    expect(result.pendingEventIdByStreamId["stream-late-delta"]).toBe("evt-codex");
+    expect(result.replySessionKeyByStreamId["stream-late-delta"]).toBe("coder:evt-codex");
   });
 });

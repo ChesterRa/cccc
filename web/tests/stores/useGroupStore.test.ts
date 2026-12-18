@@ -2389,7 +2389,7 @@ describe("useGroupStore streaming placeholder cleanup", () => {
     expect(bucket.streamingEvents[0]?.data?.stream_id).toBe("f2");
     expect(bucket.streamingTextByStreamId["c2"]).toBeUndefined();
     expect(bucket.streamingTextByStreamId["f2"]).toBe("Final answer");
-    expect(bucket.replySessionsByPendingEventId["evt-2"]).toMatchObject({
+    expect(bucket.replySessionsByKey["peer-1:evt-2"]).toMatchObject({
       pendingEventId: "evt-2",
       actorId: "peer-1",
       currentStreamId: "f2",
@@ -2864,8 +2864,8 @@ describe("useGroupStore streaming placeholder cleanup", () => {
         ts: "2026-04-03T16:25:01Z",
       },
     ]);
-    expect(bucket.pendingEventIdByStreamId["stream-4"]).toBe("e4");
-    expect(bucket.replySessionsByPendingEventId["e4"]).toMatchObject({
+    expect(bucket.replySessionKeyByStreamId["stream-4"]).toBe("peer-1:e4");
+    expect(bucket.replySessionsByKey["peer-1:e4"]).toMatchObject({
       pendingEventId: "e4",
       actorId: "peer-1",
       currentStreamId: "stream-4",
@@ -3189,7 +3189,7 @@ describe("useGroupStore streaming placeholder cleanup", () => {
         ts: "2026-04-04T14:39:01Z",
       },
     ]);
-    expect(bucket.replySessionsByPendingEventId["evt-1"]).toMatchObject({
+    expect(bucket.replySessionsByKey["peer-1:evt-1"]).toMatchObject({
       pendingEventId: "evt-1",
       actorId: "peer-1",
       currentStreamId: "pending:evt-1:peer-1",
@@ -3232,14 +3232,14 @@ describe("useGroupStore streaming placeholder cleanup", () => {
     mod.useGroupStore.getState().promoteStreamingEventsByPrefix("local:msg-3:", "evt-3", "g-demo");
 
     const bucket = mod.useGroupStore.getState().chatByGroup["g-demo"];
-    expect(bucket.replySessionsByPendingEventId["msg-3"]).toBeUndefined();
-    expect(bucket.replySessionsByPendingEventId["evt-3"]).toMatchObject({
+    expect(bucket.replySessionsByKey["peer-1:msg-3"]).toBeUndefined();
+    expect(bucket.replySessionsByKey["peer-1:evt-3"]).toMatchObject({
       pendingEventId: "evt-3",
       actorId: "peer-1",
       currentStreamId: "pending:evt-3:peer-1",
     });
-    expect(bucket.pendingEventIdByStreamId["local:msg-3:peer-1"]).toBeUndefined();
-    expect(bucket.pendingEventIdByStreamId["pending:evt-3:peer-1"]).toBe("evt-3");
+    expect(bucket.replySessionKeyByStreamId["local:msg-3:peer-1"]).toBeUndefined();
+    expect(bucket.replySessionKeyByStreamId["pending:evt-3:peer-1"]).toBe("peer-1:evt-3");
   });
 
   it("preserves headless preview index references when non-preview bucket fields change", async () => {

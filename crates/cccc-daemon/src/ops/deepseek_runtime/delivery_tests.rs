@@ -337,7 +337,7 @@ done"#.into()];
 
 #[cfg(unix)]
 #[test]
-fn failed_attempt_output_does_not_hide_successful_retry() {
+fn two_recipients_keep_separate_attempts_and_completions_for_one_source() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     let store = GroupStore::new(home.clone()).expect("store");
@@ -360,22 +360,31 @@ else
   fi
 fi
 done"#;
-    let mut actor = Actor::new("deepseek");
-    actor.runtime = ActorRuntime::Deepseek;
-    actor.command = vec!["sh".into(), "-c".into(), script.into()];
-    group.actors.push(actor.clone());
+    // Both providers report fake-session and number their requests from 3.
+    for id in ["alpha", "beta"] {
+        let mut actor = Actor::new(id);
+        actor.runtime = ActorRuntime::Deepseek;
+        actor.command = vec!["sh".into(), "-c".into(), script.into()];
+        group.actors.push(actor);
+    }
     store.save(&group).expect("save");
-    start(&home, &group, &actor, temp.path()).expect("start");
     let mut event = Event::new("chat.message", &group.group_id);
     event.by = "user".into();
-    event.data = serde_json::json!({"to":["deepseek"],"text":"hello"})
+    event.data = serde_json::json!({"to":["alpha","beta"],"text":"hello"})
         .as_object()
         .cloned()
         .expect("event data");
     let cancelled = AtomicBool::new(false);
-
-    assert!(!deliver(&home, &group, &actor, &event, &cancelled));
-    assert!(deliver(&home, &group, &actor, &event, &cancelled));
+    for actor in &group.actors {
+        start(&home, &group, actor, temp.path()).expect("start");
+        assert!(matches!(
+            super::deliver(&home, &group, actor, &event, &cancelled),
+            TurnDelivery::Failed(_)
+        ));
+        assert!(deliver(&home, &group, actor, &event, &cancelled));
+        assert!(deliver(&home, &group, actor, &event, &cancelled));
+        stop(&group.group_id, &actor.id);
+    }
 
     let events = std::fs::read_to_string(
         store
@@ -387,32 +396,36 @@ done"#;
     .lines()
     .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("event json"))
     .collect::<Vec<_>>();
-    let deltas = events
-        .iter()
-        .filter(|event| {
-            event.get("type").and_then(serde_json::Value::as_str) == Some("headless.message.delta")
-        })
-        .filter_map(|event| {
-            event
-                .pointer("/data/delta")
-                .and_then(serde_json::Value::as_str)
-        })
-        .collect::<Vec<_>>();
-    let completed = events
-        .iter()
-        .filter(|event| {
-            event.get("type").and_then(serde_json::Value::as_str)
-                == Some("headless.message.completed")
-        })
-        .filter_map(|event| {
-            event
-                .pointer("/data/text")
-                .and_then(serde_json::Value::as_str)
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(deltas, ["partial", "complete"]);
-    assert_eq!(completed, ["partial", "complete"]);
-    stop(&group.group_id, &actor.id);
+    let mut keys = std::collections::HashSet::new();
+    for actor in &group.actors {
+        let mut deltas = Vec::new();
+        let mut completed = Vec::new();
+        let mut requests = Vec::new();
+        let mut terminals = Vec::new();
+        for row in events.iter().filter(|row| row["actor_id"] == actor.id) {
+            let data = &row["data"];
+            match row["type"].as_str().expect("event kind") {
+                "headless.turn.started" => {
+                    assert_eq!(data["session_id"], "fake-session");
+                    requests.push(data["request_id"].as_u64().expect("request number"));
+                }
+                "headless.message.delta" => deltas.push(data["delta"].as_str().expect("delta")),
+                "headless.message.completed" => {
+                    completed.push(data["text"].as_str().expect("text"))
+                }
+                "headless.turn.failed" | "headless.turn.completed" => {
+                    terminals.push(data["status"].as_str().expect("status"));
+                }
+                _ => continue,
+            }
+            assert_eq!(data["event_id"], event.id);
+            assert!(keys.insert(row["dedupe_key"].as_str().expect("dedupe key")));
+        }
+        assert_eq!(requests, [3, 4]);
+        assert_eq!(terminals, ["failed", "completed"]);
+        assert_eq!(deltas, ["partial", "complete"]);
+        assert_eq!(completed, ["partial", "complete"]);
+    }
 }
 
 #[cfg(unix)]

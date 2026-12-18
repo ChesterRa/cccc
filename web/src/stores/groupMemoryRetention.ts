@@ -1,3 +1,4 @@
+import { replySessionKey } from "./chatStreamingSessions";
 import type { GroupChatBucket } from "./groupStoreCore";
 import type {
   Actor,
@@ -86,7 +87,7 @@ export class GroupViewCache<T extends { cachedAt: number }> extends Map<string, 
 }
 
 function hasActiveReply(bucket: GroupChatBucket): boolean {
-  const sessions = bucket.replySessionsByPendingEventId;
+  const sessions = bucket.replySessionsByKey;
   if (
     Object.values(sessions).some(
       (session) => session.phase === "pending" || session.phase === "streaming",
@@ -98,9 +99,10 @@ function hasActiveReply(bucket: GroupChatBucket): boolean {
     const data = event.data as
       | { pending_event_id?: string; stream_id?: string; pending_placeholder?: boolean }
       | undefined;
-    const pendingId =
-      data?.pending_event_id || bucket.pendingEventIdByStreamId[data?.stream_id || ""];
-    const session = sessions[pendingId];
+    const sessionKey =
+      replySessionKey(event.by, data?.pending_event_id) ||
+      bucket.replySessionKeyByStreamId[data?.stream_id || ""];
+    const session = sessions[sessionKey];
     // Terminal sessions can retain output or placeholder records for display.
     if (session?.phase === "completed" || session?.phase === "failed") return false;
     return Boolean(event._streaming || data?.pending_placeholder);

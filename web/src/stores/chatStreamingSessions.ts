@@ -130,46 +130,71 @@ export function normalizeReplySessionTimestamp(ts?: string): number {
   return Number.isFinite(ms) ? ms : Date.now();
 }
 
+/**
+ * Several members can answer one source message, so a reply session belongs to
+ * a member and a source. Actor IDs cannot contain ":", so the key is unambiguous.
+ */
+export function replySessionKey(actorId: unknown, pendingEventId: unknown): string {
+  const actor = String(actorId || "").trim();
+  const pending = String(pendingEventId || "").trim();
+  return actor && pending ? `${actor}:${pending}` : "";
+}
+
+type ReplySessionIndex = {
+  replySessionsByKey: Record<string, StreamingReplySession>;
+  replySessionKeyByStreamId: Record<string, string>;
+};
+
+/** Removes a session that no stream refers to any more, unless it is the one being kept. */
+export function dropOrphanedReplySession(
+  replySessionsByKey: Record<string, StreamingReplySession>,
+  replySessionKeyByStreamId: Record<string, string>,
+  sessionKey: string,
+  keepKey = "",
+): Record<string, StreamingReplySession> {
+  const key = String(sessionKey || "").trim();
+  if (!key || key === keepKey || !replySessionsByKey[key]) return replySessionsByKey;
+  if (Object.values(replySessionKeyByStreamId).includes(key)) return replySessionsByKey;
+  const next = { ...replySessionsByKey };
+  delete next[key];
+  return next;
+}
+
 export function pruneReplySessions(
   sessions: Record<string, StreamingReplySession>,
-  pendingEventIdByStreamId: Record<string, string>,
-): {
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>;
-  pendingEventIdByStreamId: Record<string, string>;
-} {
+  replySessionKeyByStreamId: Record<string, string>,
+): ReplySessionIndex {
   const values = Object.values(sessions);
   if (values.length <= STREAMING_REPLY_SESSION_LIMIT) {
-    return { replySessionsByPendingEventId: sessions, pendingEventIdByStreamId };
+    return { replySessionsByKey: sessions, replySessionKeyByStreamId };
   }
 
   const removable = values
     .filter((session) => session.phase === "completed" || session.phase === "failed")
     .sort((left, right) => left.updatedAt - right.updatedAt);
   if (removable.length <= 0) {
-    return { replySessionsByPendingEventId: sessions, pendingEventIdByStreamId };
+    return { replySessionsByKey: sessions, replySessionKeyByStreamId };
   }
 
   const overflow = Math.max(0, values.length - STREAMING_REPLY_SESSION_LIMIT);
   const nextSessions = { ...sessions };
-  const nextPendingEventIdByStreamId = { ...pendingEventIdByStreamId };
+  const nextKeyByStreamId = { ...replySessionKeyByStreamId };
   for (const session of removable.slice(0, overflow)) {
-    delete nextSessions[session.pendingEventId];
-    for (const streamId of Object.keys(nextPendingEventIdByStreamId)) {
-      if (nextPendingEventIdByStreamId[streamId] === session.pendingEventId) {
-        delete nextPendingEventIdByStreamId[streamId];
+    const key = replySessionKey(session.actorId, session.pendingEventId);
+    delete nextSessions[key];
+    for (const streamId of Object.keys(nextKeyByStreamId)) {
+      if (nextKeyByStreamId[streamId] === key) {
+        delete nextKeyByStreamId[streamId];
       }
     }
   }
 
-  return {
-    replySessionsByPendingEventId: nextSessions,
-    pendingEventIdByStreamId: nextPendingEventIdByStreamId,
-  };
+  return { replySessionsByKey: nextSessions, replySessionKeyByStreamId: nextKeyByStreamId };
 }
 
 export function upsertReplySession(
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>,
-  pendingEventIdByStreamId: Record<string, string>,
+  replySessionsByKey: Record<string, StreamingReplySession>,
+  replySessionKeyByStreamId: Record<string, string>,
   args: {
     pendingEventId: string;
     actorId: string;
@@ -178,18 +203,16 @@ export function upsertReplySession(
     canonicalEventId?: string;
     updatedAt?: number;
   },
-): {
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>;
-  pendingEventIdByStreamId: Record<string, string>;
-} {
+): ReplySessionIndex {
   const pendingEventId = String(args.pendingEventId || "").trim();
   const actorId = String(args.actorId || "").trim();
   const streamId = String(args.streamId || "").trim();
-  if (!pendingEventId || !actorId) {
-    return { replySessionsByPendingEventId, pendingEventIdByStreamId };
+  const key = replySessionKey(actorId, pendingEventId);
+  if (!key) {
+    return { replySessionsByKey, replySessionKeyByStreamId };
   }
 
-  const existing = replySessionsByPendingEventId[pendingEventId];
+  const existing = replySessionsByKey[key];
   const requestedPhase = args.phase || existing?.phase || "pending";
   const keepTerminalSession =
     Boolean(existing) &&
@@ -211,55 +234,54 @@ export function upsertReplySession(
         : Date.now(),
   };
 
-  const nextReplySessionsByPendingEventId = {
-    ...replySessionsByPendingEventId,
-    [pendingEventId]: nextSession,
-  };
-  const nextPendingEventIdByStreamId = { ...pendingEventIdByStreamId };
+  const nextReplySessionsByKey = { ...replySessionsByKey, [key]: nextSession };
+  const nextKeyByStreamId = { ...replySessionKeyByStreamId };
   if (streamId) {
-    nextPendingEventIdByStreamId[streamId] = pendingEventId;
+    nextKeyByStreamId[streamId] = key;
   }
-  return pruneReplySessions(nextReplySessionsByPendingEventId, nextPendingEventIdByStreamId);
+  return pruneReplySessions(nextReplySessionsByKey, nextKeyByStreamId);
 }
 
+/** Moves every member's session for one source to another source, such as a local ID to the posted event. */
 export function migrateReplySession(
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>,
-  pendingEventIdByStreamId: Record<string, string>,
+  replySessionsByKey: Record<string, StreamingReplySession>,
+  replySessionKeyByStreamId: Record<string, string>,
   previousPendingEventId: string,
   nextPendingEventId: string,
-): {
-  replySessionsByPendingEventId: Record<string, StreamingReplySession>;
-  pendingEventIdByStreamId: Record<string, string>;
-} {
-  const fromKey = String(previousPendingEventId || "").trim();
-  const toKey = String(nextPendingEventId || "").trim();
-  if (!fromKey || !toKey || fromKey === toKey) {
-    return { replySessionsByPendingEventId, pendingEventIdByStreamId };
+): ReplySessionIndex {
+  const fromId = String(previousPendingEventId || "").trim();
+  const toId = String(nextPendingEventId || "").trim();
+  if (!fromId || !toId || fromId === toId) {
+    return { replySessionsByKey, replySessionKeyByStreamId };
   }
 
-  const source = replySessionsByPendingEventId[fromKey];
-  if (!source) {
-    return { replySessionsByPendingEventId, pendingEventIdByStreamId };
+  const sources = Object.values(replySessionsByKey).filter(
+    (session) => String(session.pendingEventId || "").trim() === fromId,
+  );
+  if (sources.length <= 0) {
+    return { replySessionsByKey, replySessionKeyByStreamId };
   }
 
-  const target = replySessionsByPendingEventId[toKey];
-  const merged: StreamingReplySession = {
-    pendingEventId: toKey,
-    actorId: target?.actorId || source.actorId,
-    currentStreamId: target?.currentStreamId || source.currentStreamId,
-    canonicalEventId: target?.canonicalEventId || source.canonicalEventId,
-    phase: target?.phase || source.phase,
-    updatedAt: Math.max(target?.updatedAt || 0, source.updatedAt || 0, Date.now()),
-  };
-
-  const nextReplySessionsByPendingEventId = { ...replySessionsByPendingEventId };
-  delete nextReplySessionsByPendingEventId[fromKey];
-  nextReplySessionsByPendingEventId[toKey] = merged;
-  const nextPendingEventIdByStreamId = { ...pendingEventIdByStreamId };
-  for (const streamId of Object.keys(nextPendingEventIdByStreamId)) {
-    if (nextPendingEventIdByStreamId[streamId] === fromKey) {
-      nextPendingEventIdByStreamId[streamId] = toKey;
+  const nextReplySessionsByKey = { ...replySessionsByKey };
+  const nextKeyByStreamId = { ...replySessionKeyByStreamId };
+  for (const source of sources) {
+    const fromKey = replySessionKey(source.actorId, fromId);
+    const toKey = replySessionKey(source.actorId, toId);
+    const target = nextReplySessionsByKey[toKey];
+    delete nextReplySessionsByKey[fromKey];
+    nextReplySessionsByKey[toKey] = {
+      pendingEventId: toId,
+      actorId: source.actorId,
+      currentStreamId: target?.currentStreamId || source.currentStreamId,
+      canonicalEventId: target?.canonicalEventId || source.canonicalEventId,
+      phase: target?.phase || source.phase,
+      updatedAt: Math.max(target?.updatedAt || 0, source.updatedAt || 0, Date.now()),
+    };
+    for (const streamId of Object.keys(nextKeyByStreamId)) {
+      if (nextKeyByStreamId[streamId] === fromKey) {
+        nextKeyByStreamId[streamId] = toKey;
+      }
     }
   }
-  return pruneReplySessions(nextReplySessionsByPendingEventId, nextPendingEventIdByStreamId);
+  return pruneReplySessions(nextReplySessionsByKey, nextKeyByStreamId);
 }
