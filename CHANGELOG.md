@@ -6,6 +6,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.78]
+
+### Added
+
+- When CCCC has stopped a DeepSeek member after a missing credential, an authentication
+  failure or a context-window error, the Web's Runtime Dock and member page say that it
+  will not start automatically and ask you to check its settings before starting it
+  manually. With `include_manual_start: true`, `actor_list` can return
+  `runtime_manual_start_required: true` for an eligible stopped member. The exhibit view
+  and MCP do not request it.
+- When such a member keeps a local restart from keeping agents running, the refusal says
+  to check its settings and start it manually (`member_manual_start_required`) instead of
+  asking to wait for its state to settle.
+
+### Changed
+
+- Appending to a Group's ledger no longer waits for its history index rebuild to finish (#280).
+- Linux CI checks empty-session recovery with Codex 0.179.0 and Claude Code 2.1.352.
+- The runtime guide describes Antigravity CLI 1.6.0's Shared Server setting and when to
+  add `--no-server`.
+
+### Fixed
+
+- A managed member whose terminal closed before its provider exited could get two stop
+  records for one exit. CCCC now records only the provider's exit.
+- Background maintenance no longer looks up an already recorded member exit in the
+  Group's history on every pass.
+- With Codex 0.179.0, CCCC's own live search default no longer causes a deprecation
+  warning in the Codex terminals it starts: CCCC passes it only to the Codex app server.
+- Message and task receipts for native sessions and Web Model members could carry the
+  member's unread Mail count after the caller's session binding had changed, such as
+  after the member was replaced, a ChatGPT Web Model conversation was paired again, or a
+  ChatGPT Dots or Grok Bot turn ended. CCCC now omits the unread Mail hint if it cannot
+  confirm the original session binding when preparing a message or task receipt, and
+  does not retry the completed action.
+
 ## [0.4.77]
 
 ### Changed
