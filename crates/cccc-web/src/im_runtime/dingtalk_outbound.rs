@@ -240,6 +240,12 @@ fn route_target(target: &DingTalkTarget) -> Result<TargetRoute<'_>, String> {
     }
 }
 
+const NOT_SENT_LISTS: [&str; 3] = [
+    "invalidStaffIdList",
+    "flowControlledStaffIdList",
+    "filteredStaffIdList",
+];
+
 fn validate_openapi_response(status: StatusCode, body: &[u8]) -> Result<(), String> {
     if !status.is_success() {
         return Err(format!("DingTalk OpenAPI HTTP {status}"));
@@ -255,7 +261,16 @@ fn validate_openapi_response(status: StatusCode, body: &[u8]) -> Result<(), Stri
             .and_then(Value::as_str)
             .is_some_and(|key| !key.trim().is_empty()) =>
         {
-            Ok(())
+            // A query key alone does not confirm delivery to the one recipient in this request.
+            match NOT_SENT_LISTS.into_iter().find(|list| {
+                value
+                    .get(*list)
+                    .and_then(Value::as_array)
+                    .is_some_and(|ids| !ids.is_empty())
+            }) {
+                Some(list) => Err(format!("DingTalk OpenAPI listed the recipient in {list}")),
+                None => Ok(()),
+            }
         }
         None => Err("DingTalk OpenAPI response has no success marker".into()),
     }

@@ -44,6 +44,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   response text from its error reports. With weixin-agent 0.3.0, an unrecognized
   message item no longer prevents the bridge from reading the other messages received
   with it. Unsupported content is skipped.
+- When DingTalk's one-to-one send API listed the recipient as invalid, rate-limited or
+  filtered, CCCC could still count the text or attachment as sent. CCCC now treats the
+  send as failed and uses the failed reaction for a matching message in progress. CCCC
+  uses this API for attachments and for text it cannot send through the chat's reply
+  link.
 
 ## [0.4.78]
 
