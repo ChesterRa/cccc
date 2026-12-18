@@ -22,6 +22,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   after the agent had already finished its answer. CCCC now follows the agent while
   OpenCode works on the returned result, without counting that result as a new user
   message, and the agent returns to idle and takes the next message.
+- A managed OpenCode agent started with `--auto`, which its default launch command
+  includes, stopped at OpenCode's permission prompts, such as reading a `.env` file or
+  an operation set to `ask`, until someone answered in its terminal. CCCC now gives each
+  such request a one-time approval for that session and the subagents CCCC can trace
+  back to it, also while the terminal is closed. Chet on OpenCode gets the same when its
+  command includes `--auto`, which its default command does not. Operations set to
+  `deny` stay blocked, other chats opened in the terminal and the global Voice Secretary
+  get no answer from CCCC, and no lasting approval rule is written. To keep OpenCode's
+  own prompts, remove `--auto` and restart the agent or Chet; changing only this switch
+  keeps the same conversation.
 - A NotebookLM file import could be recorded as successful when NotebookLM answered the
   final upload step with HTTP success but rejected the file or did not confirm that the
   upload had finished. Such an import now stays open for you to check in NotebookLM, as

@@ -45,7 +45,7 @@ mod launch_secretary;
 pub(crate) mod lifecycle_timing;
 mod native_input;
 mod opencode;
-pub(super) use opencode::validate_kilo_member_command;
+pub(super) use opencode::{matches_opencode_auto_switch, validate_kilo_member_command};
 mod pi_rpc;
 #[cfg(test)]
 pub(crate) use pi_rpc::{

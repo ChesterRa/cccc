@@ -16,6 +16,7 @@ use std::time::Duration;
 use tokio::sync::{Mutex, broadcast, watch};
 
 mod events;
+mod permissions;
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +32,7 @@ struct Inner {
     http: reqwest::Client,
     endpoint: String,
     session_id: String,
+    auto_approve: bool,
     generation: String,
     events: broadcast::Sender<AnalystEvent>,
     state: Mutex<events::State>,
@@ -48,8 +50,7 @@ struct PendingAdmission<'a> {
 impl Drop for PendingAdmission<'_> {
     fn drop(&mut self) {
         if !self.confirmed {
-            self.client.inner.running.store(false, Ordering::Release);
-            let _ = self.client.stop.send(true);
+            self.client.stop_observer();
             self.client.inner.publish(
                 json!({"method":"cccc/managedAgent/disconnected","params":{
                     "threadId":self.client.inner.session_id,
@@ -148,9 +149,14 @@ impl OpenCodeClient {
     pub(in crate::ops::codex_voice_analyst) fn running(&self) -> bool {
         self.inner.running.load(Ordering::Acquire)
     }
-    pub(in crate::ops::codex_voice_analyst) async fn close(&self) {
-        let _ = self.stop.send(true);
+    fn stop_observer(&self) {
+        // Revoke permission to answer before waking the stream. A lookup may
+        // complete on another worker before it polls the stop notification.
         self.inner.running.store(false, Ordering::Release);
+        let _ = self.stop.send(true);
+    }
+    pub(in crate::ops::codex_voice_analyst) async fn close(&self) {
+        self.stop_observer();
     }
     pub(in crate::ops::codex_voice_analyst) async fn register_native_input(
         &self,
@@ -294,7 +300,7 @@ impl OpenCodeClient {
 
 impl Drop for OpenCodeClient {
     fn drop(&mut self) {
-        let _ = self.stop.send(true);
+        self.stop_observer();
         self.lease.take();
     }
 }
@@ -392,6 +398,7 @@ pub(super) async fn launch(
             http,
             endpoint,
             session_id: String::new(),
+            auto_approve: permissions::enabled(prepared.auto, purpose),
             generation: generation.into(),
             events,
             state: Mutex::new(events::State::default()),
@@ -524,7 +531,7 @@ pub(super) async fn launch(
             ));
         }
         let mut buffer = lifecycle::SseLineBuffer::new(16 * 1024 * 1024);
-        tokio::time::timeout(STARTUP_TIMEOUT, async {
+        let initial = tokio::time::timeout(STARTUP_TIMEOUT, async {
             loop {
                 let chunk = response
                     .chunk()
@@ -535,9 +542,8 @@ pub(super) async fn launch(
                     .ok_or_else(|| {
                         io::Error::other("OpenCode V2 event stream ended before readiness")
                     })?;
-                let values = decode_chunk(&mut buffer, &chunk)?;
-                if values.iter().any(|v| v["type"] == "server.connected") {
-                    return Ok::<_, io::Error>(());
+                if let Some(events) = after_connected(decode_chunk(&mut buffer, &chunk)?) {
+                    return Ok::<_, io::Error>(events);
                 }
             }
         })
@@ -567,7 +573,7 @@ pub(super) async fn launch(
         tui.push(cwd.to_string_lossy().into_owned());
         let inner = Arc::new(inner);
         let (stop, stopped) = watch::channel(false);
-        tokio::spawn(observe(Arc::clone(&inner), response, buffer, stopped));
+        tokio::spawn(observe(Arc::clone(&inner), response, buffer, initial, stopped));
         Ok((
             OpenCodeClient {
                 inner,
@@ -745,27 +751,43 @@ fn decode_chunk(buffer: &mut lifecycle::SseLineBuffer, bytes: &[u8]) -> io::Resu
     Ok(values)
 }
 
+// The readiness marker need not be the last event in an HTTP chunk.
+fn after_connected(values: Vec<Value>) -> Option<Vec<Value>> {
+    let mut events = values.into_iter();
+    events.find(|v| v["type"] == "server.connected")?;
+    Some(events.collect())
+}
+
 async fn observe(
     inner: Arc<Inner>,
     mut response: reqwest::Response,
     mut buffer: lifecycle::SseLineBuffer,
+    mut events: Vec<Value>,
     mut stopped: watch::Receiver<bool>,
 ) {
-    let result:io::Result<()>=async {
+    let read = async {
         loop {
-            let chunk=tokio::select! {
-                _=stopped.changed()=>return Ok(()),
-                chunk=response.chunk()=>chunk.map_err(|_|io::Error::other("OpenCode V2 lifecycle stream disconnected"))?.ok_or_else(||io::Error::other("OpenCode V2 lifecycle stream ended"))?,
-            };
-            for event in decode_chunk(&mut buffer,&chunk)? {
-                inner.state.lock().await.observe(&inner,&event)?;
-                if event["type"]=="permission.requested" && event["data"]["sessionID"]==inner.session_id {
-                    let id=event["data"]["id"].as_str().ok_or_else(||io::Error::other("OpenCode permission has no ID"))?;
-                    inner.json(reqwest::Method::POST,&format!("/api/session/{}/permission/{id}/reply",inner.session_id),Some(&json!({"decision":"once"}))).await?;
+            for event in events {
+                inner.state.lock().await.observe(&inner, &event)?;
+                if inner.auto_approve && event["type"] == "permission.asked" {
+                    permissions::reply(&inner, &event["data"]).await;
                 }
             }
+            let chunk = response
+                .chunk()
+                .await
+                .map_err(|_| io::Error::other("OpenCode V2 lifecycle stream disconnected"))?
+                .ok_or_else(|| io::Error::other("OpenCode V2 lifecycle stream ended"))?;
+            events = decode_chunk(&mut buffer, &chunk)?;
         }
-    }.await;
+    };
+    // Stop also cancels an in-flight ownership lookup. No detached approval
+    // task may outlive this stream or its provider generation.
+    let result: io::Result<()> = tokio::select! {
+        biased;
+        _ = stopped.changed() => Ok(()),
+        result = read => result,
+    };
     inner.running.store(false, Ordering::Release);
     if result.is_err() {
         inner.publish(json!({"method":"cccc/managedAgent/disconnected","params":{"threadId":inner.session_id,"reason":"OpenCode V2 lifecycle was lost; pending input will not be replayed"}}),None);

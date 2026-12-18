@@ -2,7 +2,7 @@
 use super::read;
 use super::{
     adapter, command_fingerprint,
-    decision::{Change, Conflict},
+    decision::{self, Change, Conflict, Parts},
     model_from_command, paths, resume_enabled, string, workspace_path,
 };
 use cccc_contracts::{ActorRuntime, utc_now};
@@ -54,7 +54,14 @@ pub fn prepare_managed(
             "The saved OpenCode session belongs to V1. Choose New session in CCCC to start V2; the V1 receipt and provider history are retained for explicit migration with OpenCode's tools",
         ));
     }
-    let change = compare(runtime, &document, cwd, base_command, environment)?;
+    let change = compare(
+        runtime,
+        &document,
+        (group_id, actor_id),
+        cwd,
+        base_command,
+        environment,
+    )?;
     let session_id = string(&document, "provider_session_id");
     let mut attempt = super::resume_failure::begin(&mut document, session_id)?;
     if let Some(a) = attempt.as_mut() {
@@ -74,7 +81,7 @@ pub(super) fn check(
     env: &BTreeMap<String, String>,
 ) -> std::io::Result<()> {
     if let Some(doc) = paths::read(home, group, actor, runtime)? {
-        compare(runtime, &doc, cwd, cmd, env)?;
+        compare(runtime, &doc, (group, actor), cwd, cmd, env)?;
     }
     Ok(())
 }
@@ -82,6 +89,7 @@ pub(super) fn check(
 fn compare(
     runtime: ActorRuntime,
     doc: &Map<String, Value>,
+    member: (&str, &str),
     cwd: &Path,
     cmd: &[String],
     env: &BTreeMap<String, String>,
@@ -110,9 +118,36 @@ fn compare(
     {
         return Err(Conflict::Settings.into_io());
     }
-    adapter::compare(runtime, cmd, doc, &parts, false, |prior| {
-        string(doc, "command_fingerprint") == command_fingerprint(prior)
-    })
+    let fingerprint = string(doc, "command_fingerprint");
+    let result = adapter::compare(runtime, cmd, doc, &parts, false, |prior| {
+        fingerprint == command_fingerprint(prior)
+    });
+    // Keep the original digests, including for receipts written before the
+    // switch was honored. Only a change to this host policy may be ignored.
+    if runtime == ActorRuntime::Opencode
+        && result
+            .as_ref()
+            .is_err_and(|e| decision::refused(e) == Some(Conflict::Settings))
+        && string(doc, "runtime") == "opencode"
+        && string(doc, "group_id") == member.0
+        && string(doc, "actor_id") == member.1
+        && matches!(
+            (
+                string(doc, "status").as_str(),
+                doc.get("resume_eligible").and_then(Value::as_bool)
+            ),
+            ("usable", Some(true)) | ("resume_failed", Some(false))
+        )
+        && let Some(saved) = Parts::from_receipt(doc)
+        && saved.settings != parts.settings
+        && super::super::codex_voice_analyst::matches_opencode_auto_switch(cmd, |prior| {
+            fingerprint == command_fingerprint(prior)
+                && saved == adapter::parts(runtime, cwd, prior, env)
+        })
+    {
+        return Ok(None);
+    }
+    result
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -247,6 +282,76 @@ mod tests {
             .map(|attempt| attempt.session_id.as_str()),
             Some(SESSION_ID)
         );
+    }
+
+    #[test]
+    fn only_the_opencode_auto_switch_can_change_without_changing_the_receipt() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let group = GroupStore::new(home.clone())
+            .expect("store")
+            .create("Policy", "")
+            .expect("group");
+        let actor = "opencode-1";
+        let member = (group.group_id.as_str(), actor);
+        let cwd = temp.path();
+        let env = BTreeMap::new();
+        let args = |words: &[&str]| words.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        let off = args(&["opencode", "--agent", "build", "--model", "test/model"]);
+        let on = args(&[
+            "opencode",
+            "--agent",
+            "build",
+            "--auto",
+            "--model",
+            "test/model",
+        ]);
+        for (prior, next) in [(&on, &off), (&off, &on)] {
+            let rt = ActorRuntime::Opencode;
+            record_managed(
+                rt, &home, member.0, actor, cwd, prior, &env, SESSION_ID, false,
+            )
+            .expect("save");
+            let stored = read(&home, member.0, actor).expect("receipt");
+            assert_eq!(
+                string(&stored, "command_fingerprint"),
+                command_fingerprint(prior)
+            );
+            for command in [prior, next] {
+                check(rt, &home, member.0, actor, cwd, command, &env).expect("preflight");
+                let attempt = prepare_managed(rt, &home, member.0, actor, cwd, command, &env)
+                    .expect("launch")
+                    .expect("resume");
+                assert_eq!(attempt.session_id, SESSION_ID);
+                assert!(attempt.change.is_none());
+            }
+            for (from, to) in [("build", "other"), ("test/model", "test/changed")] {
+                let mut changed = next.clone();
+                *changed
+                    .iter_mut()
+                    .find(|v| v.as_str() == from)
+                    .expect("option") = to.into();
+                assert!(compare(rt, &stored, member, cwd, &changed, &env).is_err());
+            }
+            let changed = BTreeMap::from([("OTHER".to_owned(), "changed".to_owned())]);
+            assert!(compare(rt, &stored, member, cwd, next, &changed).is_err());
+            for key in [
+                "actor_id",
+                "group_id",
+                "status",
+                "resume_eligible",
+                "command_fingerprint",
+                Parts::KEY,
+            ] {
+                let mut damaged = stored.clone();
+                damaged.remove(key);
+                assert!(
+                    compare(rt, &damaged, member, cwd, next, &env).is_err(),
+                    "{key}"
+                );
+            }
+        }
     }
 
     #[test]

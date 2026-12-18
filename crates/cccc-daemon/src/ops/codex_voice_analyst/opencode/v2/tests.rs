@@ -7,6 +7,7 @@ fn inner() -> (Inner, broadcast::Receiver<AnalystEvent>) {
             http: reqwest::Client::new(),
             endpoint: "http://127.0.0.1:1".into(),
             session_id: "ses_fixture".into(),
+            auto_approve: false,
             generation: "generation".into(),
             events,
             state: Mutex::new(events::State::default()),
@@ -959,4 +960,169 @@ fn ordinary_cancel_settles_only_the_confirmed_inbox_identity() {
             .id,
         "msg_human"
     );
+}
+
+#[test]
+fn permission_policy_is_specific_to_the_launch_purpose_and_switch() {
+    for purpose in [SessionPurpose::Actor, SessionPurpose::VoiceAnalyst] {
+        assert!(permissions::enabled(true, purpose));
+        assert!(!permissions::enabled(false, purpose));
+    }
+    assert!(!permissions::enabled(true, SessionPurpose::VoiceSecretary));
+}
+
+#[tokio::test]
+async fn permission_stream_approves_only_the_bound_tree_once_per_request() {
+    use axum::{
+        Json, Router,
+        extract::Path,
+        http::StatusCode,
+        routing::{get, post},
+    };
+    use std::future::IntoFuture;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("permission server");
+    let endpoint = format!("http://{}", listener.local_addr().expect("address"));
+    let (send, mut got) = tokio::sync::mpsc::unbounded_channel();
+    let (pause, mut paused) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new()
+        .route("/empty", get(|| async { "" }))
+        .route(
+            "/api/session/ses_pending",
+            get(move || {
+                let (resume, wait) = tokio::sync::oneshot::channel();
+                pause.send(resume).expect("signal lookup");
+                async move {
+                    wait.await.expect("resume lookup");
+                    Json(json!({"data":{"id":"ses_pending","parentID":"ses_fixture"}}))
+                }
+            }),
+        )
+        .route(
+            "/api/session/{id}",
+            get(|Path(id): Path<String>| async move {
+                let parent = match id.as_str() {
+                    "ses_child" | "ses_mismatch" => "ses_fixture",
+                    "ses_nested" => "ses_child",
+                    "ses_cycle" => "ses_cycle",
+                    _ => return Json(json!({"data":{"id":id}})),
+                };
+                let actual = if id == "ses_mismatch" {
+                    "ses_child"
+                } else {
+                    &id
+                };
+                Json(json!({"data":{"id":actual,"parentID":parent}}))
+            }),
+        )
+        .route(
+            "/api/session/{id}/permission/{request}/reply",
+            post(
+                move |Path((session, id)): Path<(String, String)>, Json(body): Json<Value>| {
+                    let status = if id == "per_taken" {
+                        StatusCode::NOT_FOUND
+                    } else {
+                        StatusCode::NO_CONTENT
+                    };
+                    send.send((session, id, body)).expect("record reply");
+                    async move { status }
+                },
+            ),
+        );
+    let server = tokio::spawn(axum::serve(listener, app).into_future());
+    let asked = |session: &str, id: &str| json!({"type":"permission.asked","data":{"sessionID":session,"id":id}});
+    let frame = || {
+        after_connected(vec![
+            json!({"type":"server.connected"}),
+            asked("ses_fixture", "per_taken"),
+            asked("ses_child", "per_child"),
+            asked("ses_nested", "per_nested"),
+            asked("ses_other", "per_other"),
+            asked("ses_mismatch", "per_mismatch"),
+            asked("ses_cycle", "per_cycle"),
+            asked("ses_fixture", "per_../bad"),
+            asked("ses_bad/../ses_fixture", "per_path"),
+            json!({"type":"permission.replied","data":{"sessionID":"ses_fixture","id":"per_done"}}),
+            asked("ses_fixture", "per_last"),
+        ])
+        .expect("readiness")
+    };
+    let (stop, stopped) = watch::channel(false);
+    for (enabled, stopping) in [(false, false), (true, false), (true, true)] {
+        let (mut client, _) = inner();
+        client.endpoint = endpoint.clone();
+        client.auto_approve = enabled;
+        if stopping {
+            stop.send(true).expect("stop owner");
+        }
+        let response = client
+            .http
+            .get(format!("{}/empty", client.endpoint))
+            .send()
+            .await
+            .expect("response");
+        super::observe(
+            Arc::new(client),
+            response,
+            lifecycle::SseLineBuffer::new(4096),
+            frame(),
+            stopped.clone(),
+        )
+        .await;
+        if enabled && !stopping {
+            for (session, id) in [
+                ("ses_fixture", "per_taken"),
+                ("ses_child", "per_child"),
+                ("ses_nested", "per_nested"),
+                ("ses_fixture", "per_last"),
+            ] {
+                assert_eq!(
+                    got.try_recv().expect("one scoped decision"),
+                    (
+                        session.to_owned(),
+                        id.to_owned(),
+                        json!({"decision":"once"})
+                    )
+                );
+            }
+        }
+        assert!(got.try_recv().is_err());
+    }
+    // Let an in-flight lookup finish without polling the stop receiver.
+    // Closing or dropping the owner must independently prevent the POST.
+    for explicit_close in [true, false] {
+        let (mut client, _) = inner();
+        client.endpoint = endpoint.clone();
+        client.auto_approve = true;
+        let shared = Arc::new(client);
+        let (stop, stopped) = watch::channel(false);
+        let mut owner = Some(OpenCodeClient {
+            inner: Arc::clone(&shared),
+            stop,
+            lease: None,
+        });
+        let event = asked("ses_pending", "per_pending");
+        let stop_during_lookup = async {
+            let resume = paused.recv().await.expect("lookup");
+            if explicit_close {
+                owner.as_ref().expect("owner").close().await;
+            } else {
+                drop(owner.take());
+            }
+            assert!(*stopped.borrow());
+            resume.send(()).expect("finish lookup");
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                permissions::reply(&shared, &event["data"]),
+                stop_during_lookup
+            )
+        })
+        .await
+        .expect("lookup finished");
+        assert!(!shared.running.load(Ordering::Acquire));
+        assert!(got.try_recv().is_err());
+    }
+    server.abort();
 }

@@ -84,7 +84,7 @@ CCCC applies runtime-specific launch defaults for agents it starts. These defaul
 | `qoder` | `qoder --permission-mode bypass_permissions` (TUI), `qoder --acp` (ACP) | Qoder owns workspace trust and the Bypass Permissions policy. |
 | `vibe` | `vibe --auto-approve` (TUI), `vibe-acp` (ACP) | Auto-approve is applied when Vibe offers it. Per-workspace and administrator settings still apply. |
 | `pi` | `pi` | Uses official RPC; project trust and native-tool permissions remain Pi's responsibility. Extension decisions remain explicit user interactions. |
-| `opencode` | `opencode --auto` | CCCC owns the V2 permission boundary and selects only request-scoped one-time approval; it never writes a persistent provider approval. |
+| `opencode` | `opencode --auto` | With `--auto`, CCCC answers permission requests once, including requests to read `.env`. Explicit denials still apply. |
 | `amp` | `amp` | No extra CCCC launch flag; Amp's current CLI default is already direct tool execution. |
 | `auggie` | `auggie` | Use Auggie permissions or settings for per-tool approval policy; CCCC does not inject a broad wildcard permission rule. |
 | `kilo` | `kilo` | Request-scoped one-time ACP approval; no persistent provider approval is written. |
@@ -436,13 +436,29 @@ an explicit runtime-command `--model provider/model` overrides the launch choice
 Stop/start validates and reloads the same V2 managed receipt and workspace.
 A retained V1 ACP receipt is not automatically resumed as V2. Choose
 **New session** explicitly to start V2; original provider history remains available
-for migration using OpenCode's tools. CCCC does not convert the V1 receipt. CCCC owns server/session, authentication, cwd,
-MCP and permissions; it accepts model, agent and logging options. V1's `--pure`
+for migration using OpenCode's tools. CCCC does not convert the V1 receipt.
+CCCC manages the server, session, authentication, working directory and MCP.
+It accepts model, agent and logging options and the `--auto` switch. V1's `--pure`
 flag is no longer accepted. V2 exposes session-wide interruption without an
 expected-turn guard, so CCCC rejects exact-turn interrupt requests rather than
 risk stopping newer work. Use the native TUI to interrupt, or **Quit** to stop
-the agent's owned backend. Each permission request is approved only once; no
-persistent provider approval is written. Kilo retains its separate ACP adapter.
+the agent's owned backend. Kilo retains its separate ACP adapter.
+
+The default launch command for a managed member is `opencode --auto`.
+Chet's custom command defaults to `opencode`. To enable automatic approval
+for Chet, add `--auto` to its command or select a profile that includes it.
+With `--auto`, CCCC answers each permission request with **Allow once**,
+even when the terminal is closed.
+This includes reading files such as `.env` and operations you set to `ask`.
+OpenCode still blocks operations set to `deny`. CCCC writes no persistent
+approval rule. It answers only for the bound session and subagents it can
+trace back to that session. Other chats you open in the terminal, external
+sessions and the global Voice Secretary are outside this policy.
+
+To keep OpenCode's own prompts, remove `--auto` from the launch command
+and restart the member or Chet. Adding or removing only this switch
+allows the same conversation to resume. Other changes to launch settings
+still go through the usual resume checks.
 
 The Rust daemon also owns the lifetime of every process-backed agent. On Windows, the daemon host and each terminal agent use non-breakaway Job Objects with `KILL_ON_JOB_CLOSE`; Codex and actor-launched MCP descendants inherit containment when they are created, so an abrupt daemon or combined Web-process exit cannot leave them orphaned. On POSIX, each terminal agent is a separate session and normal stop/reap terminates its entire process group. Process cleanup never removes `group.yaml`, `ledger.jsonl`, or retained terminal history.
 

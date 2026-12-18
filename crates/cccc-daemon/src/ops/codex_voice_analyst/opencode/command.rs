@@ -69,8 +69,9 @@ pub(super) fn launch_prefix(
     ))
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct ParsedArguments {
+    pub(super) auto: bool,
     pub(super) acp_arguments: Vec<String>,
     pub(super) tui_arguments: Vec<String>,
     pub(super) model: Option<String>,
@@ -100,7 +101,10 @@ pub(super) fn parse_arguments(arguments: &[String]) -> io::Result<ParsedArgument
     while index < arguments.len() {
         let argument = arguments[index].as_str();
         match argument {
-            "--auto" => index += 1,
+            "--auto" => {
+                parsed.auto = true;
+                index += 1;
+            }
             "--pure" | "--print-logs" => {
                 parsed.acp_arguments.push(argument.into());
                 parsed.tui_arguments.push(argument.into());
@@ -144,6 +148,40 @@ pub(super) fn parse_arguments(arguments: &[String]) -> io::Result<ParsedArgument
         }
     }
     Ok(parsed)
+}
+
+/// Receipts store a digest of the original argv, including the position of
+/// --auto. Only accept a standalone switch, never a value of another option.
+pub(in crate::ops) fn matches_opencode_auto_switch(
+    command: &[String],
+    matches_saved: impl Fn(&[String]) -> bool,
+) -> bool {
+    let Some((_, args)) = command.split_first() else {
+        return false;
+    };
+    let Ok(mut expected) = parse_arguments(args) else {
+        return false;
+    };
+    expected.auto = !expected.auto;
+    let mut prior = command.to_vec();
+    for pos in 1..=command.len() {
+        if expected.auto {
+            prior.insert(pos, "--auto".into());
+        } else if command.get(pos).is_some_and(|arg| arg == "--auto") {
+            prior.remove(pos);
+        } else {
+            continue;
+        }
+        if matches_saved(&prior) {
+            return parse_arguments(&prior[1..]).is_ok_and(|saved| saved == expected);
+        }
+        if expected.auto {
+            prior.remove(pos);
+        } else {
+            prior.insert(pos, "--auto".into());
+        }
+    }
+    false
 }
 
 pub(super) fn write_voice_agent(
@@ -232,8 +270,24 @@ mod tests {
         .expect("managed arguments");
         assert_eq!(parsed.model.as_deref(), Some("openai/gpt-5"));
         assert_eq!(parsed.agent.as_deref(), Some("build"));
+        assert!(parsed.auto);
         assert_eq!(parsed.acp_arguments, ["--pure"]);
         assert!(!parsed.tui_arguments.contains(&"--auto".into()));
+    }
+
+    #[test]
+    fn only_a_standalone_auto_switch_controls_approval() {
+        for args in [
+            vec!["--agent", "--auto"],
+            vec!["--agent=--auto"],
+            vec!["--log-level", "--auto"],
+        ] {
+            let args: Vec<_> = args.into_iter().map(str::to_owned).collect();
+            assert!(!parse_arguments(&args).expect("option value").auto);
+        }
+        let args = ["opencode", "--agent", "--auto", "--print-logs"].map(str::to_owned);
+        assert!(!matches_opencode_auto_switch(&args, |prior| prior
+            == ["opencode", "--agent", "--print-logs"]));
     }
 
     #[test]
