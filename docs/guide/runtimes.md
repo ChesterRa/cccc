@@ -804,6 +804,14 @@ The same adapter is available to Chet and the resident global Secretary. There i
 
 CCCC owns `--mode rpc`, the working directory, session ID, instructions and its session-local MCP registration. Model/provider/thinking options remain configurable. Startup and read-only inspection send no model prompt. A prompt response is admission only; completion comes from `agent_settled`, including aborted or failed outcomes. Provider retries/compaction must not turn `agent_end` into premature completion. Cancellation clears queued input before aborting the exact owned turn. Pi can acknowledge an abort while an unresolved preflight is still pending; cancellation before confirmed provider execution therefore invalidates and stops that process rather than reusing it. The attempted receipt remains and uncertain work is not replayed. Pi's uncorrelated steering command is not exposed as safe exact-turn steering.
 
+In Chet, Pi can expand a prompt template or skill when the text it receives
+starts with `/`. For example, after the first turn with no group selected,
+`/skill:demo hello` can invoke a skill named `demo`. On the first turn and
+with group context, a prefix keeps the command literal. CCCC waits for the
+answer when Pi confirms the prompt started and the first user message
+opens and closes with the same expanded text. This also allows other
+rewrites of slash inputs under the same conditions.
+
 Stop/start verifies the idle session, its session file and the Pi home (`PI_CODING_AGENT_DIR`). Missing or conflicting resume data fails explicitly; it is not silently replaced. New session deliberately selects a new identity. Confirm/select/input/editor extension interactions use generation- and turn-scoped CCCC request tokens; old replies cannot answer a replacement request.
 
 CCCC registers its MCP tools with a session-only extension and rejects a conflicting user/project `cccc` entry rather than overwriting it. Other MCP server names that alias CCCC's tool prefix are also rejected. The Secretary exposes only its task MCP tools and required native working tools. Pi can still connect other user-configured MCP servers; CCCC does not claim strict MCP or filesystem isolation, and does not copy or rewrite provider credentials. The current batch does not add a second SDK host, third-party ACP bridge or terminal-session clone.

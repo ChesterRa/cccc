@@ -1,5 +1,5 @@
 //! Pi's native JSONL RPC port. Command acceptance is not a model terminal.
-use super::{AnalystEvent, MANAGED_AGENT_DISCONNECTED_METHOD};
+use super::{AnalystEvent, MANAGED_AGENT_DISCONNECTED_METHOD, SessionPurpose};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
@@ -73,6 +73,7 @@ impl PiRpcClient {
         stdout: ChildStdout,
         generation: String,
         session_id: String,
+        purpose: SessionPurpose,
     ) -> io::Result<Self> {
         if generation.is_empty() || session_id.is_empty() {
             return Err(io::Error::new(
@@ -94,6 +95,7 @@ impl PiRpcClient {
             events.clone(),
             generation,
             session_id,
+            purpose == SessionPurpose::VoiceAnalyst,
             Arc::clone(&permissions),
             Arc::clone(&running),
             Arc::clone(&prompt_receipt),

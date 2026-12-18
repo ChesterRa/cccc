@@ -49,6 +49,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   send as failed and uses the failed reaction for a matching message in progress. CCCC
   uses this API for attachments and for text it cannot send through the chat's reply
   link.
+- With Pi as Chet, when Pi expanded a prompt template or skill command, CCCC
+  disconnected Chet's Pi session and the answer stayed unconfirmed. CCCC now
+  keeps waiting for the answer when Pi confirms that the prompt started and the
+  first user message begins and ends with the same expanded text. This applies
+  to input that reaches Pi with a leading slash, such as a follow-up with no
+  Group selected.
 
 ## [0.4.78]
 

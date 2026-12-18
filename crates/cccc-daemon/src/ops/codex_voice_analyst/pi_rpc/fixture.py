@@ -31,6 +31,13 @@ for line in sys.stdin:
     if typ=='get_state':response(r,{'sessionId':sid,'sessionFile':session_file,'isStreaming':active is not None,'isCompacting':False,'pendingMessageCount':int(queued)})
     elif typ=='prompt':
         text=r['message'];active=text
+        if text == '/tpl hello':
+            response(r, {'disposition': 'started'})
+            for kind in ('message_start', 'message_end'):
+                emit({'type': kind, 'message': {'role': 'user', 'content': 'expanded fixture'}})
+            final(False)
+            active = None
+            continue
         if text=='handled':response(r,{'disposition':'handled'});active=None;continue
         if text=='queued':
             response(r,{'disposition':'queued'});queued=True;continue

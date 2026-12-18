@@ -9,6 +9,14 @@ const LENGTH_STOPPED: &str = concat!(
     "the context window or output budget is used up"
 );
 
+#[derive(Default)]
+enum UserEcho {
+    #[default]
+    Literal,
+    FirstSlash,
+    AwaitingEnd(String),
+}
+
 pub(super) struct Turn {
     pub id: String,
     pub delegation_id: String,
@@ -17,6 +25,7 @@ pub(super) struct Turn {
     pub provider_started: bool,
     pub cancelling: bool,
     pub admission: Option<oneshot::Sender<io::Result<String>>>,
+    echo: UserEcho,
     final_text: String,
     failure: Option<&'static str>,
     message: u64,
@@ -38,6 +47,7 @@ impl Turn {
             provider_started: false,
             cancelling: false,
             admission: Some(admission),
+            echo: UserEcho::Literal,
             final_text: String::new(),
             failure: None,
             message: 0,
@@ -67,8 +77,15 @@ impl Turn {
         }
     }
 
-    /// The RPC port has a single fixed owner. Only the exact live controlled
-    /// user record (or a blocking dialog handling it) admits that owner's turn.
+    // Only the response correlated to this prompt can allow an expansion.
+    // A literal user record before the response has already consumed that slot.
+    pub(super) fn prompt_started(&mut self, chet: bool) {
+        if chet && !self.provider_started && self.text.starts_with('/') {
+            self.echo = UserEcho::FirstSlash;
+        }
+        self.provider_started = true;
+    }
+
     pub(super) fn observe(
         &mut self,
         record: &Value,
@@ -77,9 +94,28 @@ impl Turn {
         session: &str,
     ) -> io::Result<bool> {
         let typ = record["type"].as_str().unwrap_or_default();
-        if matches!(typ, "message_start" | "message_end") && record["message"]["role"] == "user" {
+        let user =
+            matches!(typ, "message_start" | "message_end") && record["message"]["role"] == "user";
+        if user || matches!(self.echo, UserEcho::AwaitingEnd(_)) {
             let text = message_text(&record["message"]);
-            if text != self.text {
+            let expired = self
+                .admission
+                .as_ref()
+                .is_some_and(oneshot::Sender::is_closed);
+            let live = !self.cancelling && !expired;
+            let valid = match std::mem::take(&mut self.echo) {
+                UserEcho::FirstSlash
+                    if live && typ == "message_start" && !text.is_empty() && text != self.text =>
+                {
+                    self.echo = UserEcho::AwaitingEnd(text);
+                    return Ok(false);
+                }
+                UserEcho::AwaitingEnd(expected) => {
+                    live && user && typ == "message_end" && text == expected
+                }
+                _ => text == self.text,
+            };
+            if !valid {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "Pi emitted a different user prompt; controlled ownership was not inferred",
@@ -386,6 +422,66 @@ pub(crate) fn replay_captured_turn(captured: &str, thread_id: &str) -> Vec<Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_first_live_started_slash_echo_may_differ() {
+        let (events, _) = broadcast::channel(16);
+        let user =
+            |kind: &str, text: &str| json!({"type":kind,"message":{"role":"user","content":text}});
+        let start = user("message_start", "expanded");
+        let end = user("message_end", "expanded");
+        let observe = |t: &mut Turn, msg: &Value| t.observe(msg, &events, "g", "s");
+        let fresh = |text: &str| {
+            let (tx, rx) = oneshot::channel();
+            (Turn::new("owner".into(), text.into(), tx), rx)
+        };
+        let started = || {
+            let (mut t, rx) = fresh("/tpl");
+            t.prompt_started(true);
+            (t, rx)
+        };
+        let (mut ordinary, _rx) = fresh("text");
+        ordinary.prompt_started(true);
+        assert!(observe(&mut ordinary, &start).is_err());
+        let (mut unstarted, _rx) = fresh("/tpl");
+        assert!(observe(&mut unstarted, &start).is_err());
+        for (mut t, _rx) in [fresh("/tpl"), started()] {
+            observe(&mut t, &user("message_start", "/tpl")).expect("admit the original prompt");
+            assert!(t.provider_started);
+            t.prompt_started(true);
+            assert!(observe(&mut t, &start).is_err());
+        }
+        for invalid in [user("message_start", ""), end.clone()] {
+            let (mut t, _rx) = started();
+            assert!(observe(&mut t, &invalid).is_err());
+        }
+        for after_start in [false, true] {
+            let (mut cancel, _rx) = started();
+            let (mut expired, rx) = started();
+            if after_start {
+                observe(&mut cancel, &start).expect("begin expansion before cancellation");
+                observe(&mut expired, &start).expect("begin expansion before expiry");
+            }
+            cancel.cancelling = true;
+            drop(rx);
+            let msg = if after_start { &end } else { &start };
+            assert!(observe(&mut cancel, msg).is_err());
+            assert!(observe(&mut expired, msg).is_err());
+        }
+        for next in [
+            user("message_end", "/tpl"),
+            start.clone(),
+            json!({"type":"agent_settled"}),
+            end.clone(),
+        ] {
+            let (mut t, _rx) = started();
+            observe(&mut t, &start).expect("wait for the expanded echo");
+            assert!(!t.admitted);
+            assert_eq!(observe(&mut t, &next).is_ok(), next == end);
+            assert_eq!(t.admitted, next == end);
+            assert!(observe(&mut t, &start).is_err());
+        }
+    }
 
     /// The single turn/completed a replay publishes.
     fn settled_turn(events: &[Value]) -> Value {

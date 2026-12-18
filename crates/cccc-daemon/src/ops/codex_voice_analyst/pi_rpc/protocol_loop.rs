@@ -47,6 +47,7 @@ pub(super) async fn run(
     events: broadcast::Sender<super::AnalystEvent>,
     generation: String,
     session_id: String,
+    chet: bool,
     permissions: Arc<Mutex<BTreeMap<String, VisibleInteraction>>>,
     running: Arc<AtomicBool>,
     prompt_receipt: Arc<
@@ -339,7 +340,7 @@ pub(super) async fn run(
                             } else if record["data"]["disposition"] != "started" {
                                 break 'protocol "Pi returned an unsupported prompt disposition";
                             } else {
-                                turn.provider_started = true;
+                                turn.prompt_started(chet);
                             }
                         }
                         Pending::CancelClear { turn_id, response } => {

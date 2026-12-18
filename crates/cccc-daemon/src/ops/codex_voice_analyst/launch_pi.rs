@@ -242,7 +242,8 @@ impl AnalystSession {
                 }
             };
         let owner = Arc::new(owner);
-        let protocol = match PiRpcClient::new(stdin, stdout, generation.clone(), id.clone()) {
+        let protocol = PiRpcClient::new(stdin, stdout, generation.clone(), id.clone(), purpose);
+        let protocol = match protocol {
             Ok(protocol) => protocol,
             Err(error) => {
                 return resume_failure::finish_launch(

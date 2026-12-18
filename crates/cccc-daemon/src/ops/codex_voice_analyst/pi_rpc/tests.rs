@@ -50,13 +50,23 @@ fn executable(root: &Path) -> String {
 }
 impl Fixture {
     fn new() -> Self {
+        Self::for_purpose(SessionPurpose::VoiceAnalyst)
+    }
+
+    fn for_purpose(purpose: SessionPurpose) -> Self {
         let temp = tempfile::tempdir().expect("create isolated Pi fixture home");
         let command = vec![executable(temp.path())];
         let (owner, input, output) =
             process::spawn_piped_quiet(&command, temp.path(), &environment(temp.path()))
                 .expect("spawn isolated Pi fixture");
-        let client = PiRpcClient::new(input, output, "generation".into(), "fixture-session".into())
-            .expect("open fixture RPC owner");
+        let client = PiRpcClient::new(
+            input,
+            output,
+            "generation".into(),
+            "fixture-session".into(),
+            purpose,
+        )
+        .expect("open fixture RPC owner");
         Self {
             client,
             owner,
@@ -190,6 +200,38 @@ async fn chet_and_secretary_can_start_pi_beside_cccc_without_exporting_its_direc
             .stop(session.generation())
             .await
             .expect("stop fixture");
+    }
+}
+
+#[tokio::test]
+async fn only_chet_accepts_pi_slash_expansion_without_extra_commands() {
+    for purpose in [
+        SessionPurpose::VoiceAnalyst,
+        SessionPurpose::Actor,
+        SessionPurpose::VoiceSecretary,
+    ] {
+        let f = Fixture::for_purpose(purpose);
+        let mut events = f.client.subscribe();
+        let result = f
+            .client
+            .start_prompt("fixture-session", "d", "/tpl hello")
+            .await;
+        if purpose == SessionPurpose::VoiceAnalyst {
+            let completed = event(&mut events, "turn/completed").await;
+            let turn = &completed["params"]["turn"];
+            assert_eq!(turn["id"], result.expect("admit the expanded Chet prompt"));
+            assert_eq!(turn["status"], "completed");
+        } else {
+            assert!(result.is_err());
+            event(&mut events, MANAGED_AGENT_DISCONNECTED_METHOD).await;
+        }
+        let wire =
+            std::fs::read_to_string(f.temp.path().join("wire.jsonl")).expect("read Pi commands");
+        assert_eq!(
+            serde_json::from_str::<Value>(&wire).expect("only the prompt was sent"),
+            json!({"type":"prompt"})
+        );
+        f.stop().await;
     }
 }
 
