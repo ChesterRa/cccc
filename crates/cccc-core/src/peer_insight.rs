@@ -13,6 +13,10 @@ pub const TEAM_FEEDBACK_SEED: &str = "- If a teammate or the team setup is mater
 
 pub const FOREMAN_TEAM_FIT_SEED: &str = "- On assigning work, a block or a handoff, check who owns what and whether each member's setup fits; adjust tasks within your authority and tell the user privately what needs their decision.";
 
+pub const FOREMAN_DECISION_SEED: &str = "- When another view could change a consequential decision, ask for it before sharing yours. Compare options by the same criteria and check disputed claims against evidence.";
+
+pub const TEAM_REVIEW_SEED: &str = "- When you review a teammate's work, name the strongest risk or alternative you see, or say you found none.";
+
 pub const PEER_INSIGHT_FIELD_DESCRIPTION: &str = "Help a teammate see what matters. Where do effort and stakes, actions and results, or question and purpose diverge most? What would fix the cause? Use actual feedback, choices and constraints. Label guesses about future users or uses. Share conclusions only. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters.";
 
 pub const SUPERVISOR_MAGIC_KERNEL: &str = r#"Silently imagine that a clear-sighted, exacting supervisor with a broader grasp
@@ -184,5 +188,7 @@ mod tests {
         assert!(FOREMAN_TEAM_MODE_SEED.split_whitespace().count() <= 45);
         assert!(TEAM_FEEDBACK_SEED.split_whitespace().count() <= 45);
         assert!(FOREMAN_TEAM_FIT_SEED.split_whitespace().count() <= 45);
+        assert!(FOREMAN_DECISION_SEED.split_whitespace().count() <= 45);
+        assert!(TEAM_REVIEW_SEED.split_whitespace().count() <= 45);
     }
 }

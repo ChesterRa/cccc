@@ -12,6 +12,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   agents to compare it with the simplest way to deliver the full outcome and
   with keeping things as they are. They also ask agents to weigh frequency,
   impact, side effects, upkeep and the cost of delaying this or more important work.
+- The collaboration instructions now ask agents to close a task once its result is
+  ready to use or act on, stating the result and any material limits, and to keep
+  verified facts apart from inferences in reports. When a Group has more than one
+  enabled agent, they also ask each agent reviewing a teammate's work to name the
+  strongest risk or alternative it sees, or to say it found none, and ask the foreman
+  to seek another view before sharing its own when that view could change a
+  consequential decision.
 - The `refs` parameter of the message tools now shows how to link a task. The
   `cccc_capability_use` tool now says that a `tool_name` without `tool_arguments`
   still calls that tool, and that you omit `tool_name` to only enable a capability.

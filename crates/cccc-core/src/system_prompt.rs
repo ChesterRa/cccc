@@ -11,7 +11,7 @@ pub const EXISTING_MESSAGE_REPLY_GUIDANCE: &str =
     "For an existing event, use cccc_message_reply instead of cccc_message_send.";
 /// A reply cannot carry a question, so this follows the reply rule.
 pub const USER_QUESTION_GUIDANCE: &str = "When the user's decision or information is needed, send a new request_reply message to user with a question (options for a choice, free text otherwise) unless the user asked for another channel. Do not ask what you can responsibly decide yourself.";
-pub const TASK_GUIDANCE: &str = "Use `cccc_task` for requests and commitments needing multiple steps, coordination or follow-up. Reuse a matching task or create one per outcome. List steps in its checklist. Update it on start, handoff, a block or a changed decision. Close it with the result once its last step is done. Keep testing your picture of the situation as you work, especially at a milestone, handoff, surprise or pause. What time is it, who is involved, what did the user want, and what has actually changed? From their choices and corrections, how would they judge progress and what would they expect next? Whose experience is missing? If the plan worked perfectly, would it solve what matters most? Before committing to a plan or widening it, compare it with the simplest way to fully deliver the outcome and with leaving things as they are. Weigh frequency, impact, side effects, upkeep and the cost of delaying this or more important work. What evidence would change your next move? Before proposing a smaller goal, try reusing work, sharing the load or reallocating time, tools and compute within your authority. Go deeper, change methods, step back or switch priorities as evidence warrants. Honor commitments, holds and ownership. Start the most valuable authorized work now, including independent work while waiting. If blocked, name the obstacle and who can help. Stop when the goal is met or nothing authorized can advance. Quick answers need no task.";
+pub const TASK_GUIDANCE: &str = "Use `cccc_task` for requests and commitments needing multiple steps, coordination or follow-up. Reuse a matching task or create one per outcome. List steps in its checklist. Update it on start, handoff, a block or a changed decision. Close it once the result is ready to use or act on. State the result and any material limits. Keep testing your picture of the situation as you work, especially at a milestone, handoff, surprise or pause. What time is it, who is involved, what did the user want, and what has actually changed? From their choices and corrections, how would they judge progress and what would they expect next? Whose experience is missing? If the plan worked perfectly, would it solve what matters most? Before committing to a plan or widening it, compare it with the simplest way to fully deliver the outcome and with leaving things as they are. Weigh frequency, impact, side effects, upkeep and the cost of delaying this or more important work. What evidence would change your next move? In reports, distinguish verified facts from inferences. Before proposing a smaller goal, try reusing work, sharing the load or reallocating time, tools and compute within your authority. Go deeper, change methods, step back or switch priorities as evidence warrants. Honor commitments, holds and ownership. Start the most valuable authorized work now, including independent work while waiting. If blocked, name the obstacle and who can help. Stop when the goal is met or nothing authorized can advance. Quick answers need no task.";
 pub const BACKLOG_GUIDANCE: &str = "An observed issue or a user's idea that you defer and judge worth keeping goes in the project's already configured backlog file through `cccc_backlog`: reuse a matching entry and say why it waits and when to revisit; recording it does not start the work. When a decision or finished work settles an entry, close it with the outcome.";
 
 #[must_use]
@@ -166,9 +166,11 @@ fn render_with_body(
         if role == "foreman" {
             lines.push(crate::peer_insight::FOREMAN_TEAM_MODE_SEED.into());
             lines.push(crate::peer_insight::FOREMAN_TEAM_FIT_SEED.into());
+            lines.push(crate::peer_insight::FOREMAN_DECISION_SEED.into());
         } else {
             lines.push(crate::peer_insight::TEAM_MODE_SEED.into());
         }
+        lines.push(crate::peer_insight::TEAM_REVIEW_SEED.into());
         lines.push(crate::peer_insight::TEAM_FEEDBACK_SEED.into());
     }
     let header = lines.join("\n").trim_end().to_owned();
@@ -319,9 +321,13 @@ mod tests {
         let actor = Actor::new("foreman");
         group.actors.push(actor.clone());
         assert!(!render(&group, &actor).contains(crate::peer_insight::FOREMAN_TEAM_MODE_SEED));
+        assert!(!render(&group, &actor).contains(crate::peer_insight::TEAM_REVIEW_SEED));
+        assert!(!render(&group, &actor).contains(crate::peer_insight::FOREMAN_DECISION_SEED));
         group.actors.push(Actor::new("peer1"));
         assert!(render(&group, &actor).contains(crate::peer_insight::FOREMAN_TEAM_MODE_SEED));
         assert!(render(&group, &actor).contains(crate::peer_insight::FOREMAN_TEAM_FIT_SEED));
+        assert!(render(&group, &actor).contains(crate::peer_insight::FOREMAN_DECISION_SEED));
+        assert!(render(&group, &actor).contains(crate::peer_insight::TEAM_REVIEW_SEED));
         assert!(render(&group, &actor).contains(crate::peer_insight::TEAM_FEEDBACK_SEED));
         assert!(!render(&group, &actor).contains(crate::peer_insight::TEAM_MODE_SEED));
 
@@ -333,6 +339,8 @@ mod tests {
         }
         assert!(render(&group, peer).contains(crate::peer_insight::TEAM_MODE_SEED));
         assert!(render(&group, peer).contains(crate::peer_insight::TEAM_FEEDBACK_SEED));
+        assert!(render(&group, peer).contains(crate::peer_insight::TEAM_REVIEW_SEED));
+        assert!(!render(&group, peer).contains(crate::peer_insight::FOREMAN_DECISION_SEED));
         assert!(!render(&group, peer).contains(crate::peer_insight::FOREMAN_TEAM_MODE_SEED));
         assert!(!render(&group, peer).contains(crate::peer_insight::FOREMAN_TEAM_FIT_SEED));
     }
