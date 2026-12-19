@@ -108,11 +108,19 @@ pub(super) async fn download_file(
     url: &str,
     aes_key: Option<&str>,
 ) -> Result<DownloadedMedia, String> {
+    download_file_with_limit(url, aes_key, MAX_DOWNLOAD_BYTES).await
+}
+
+async fn download_file_with_limit(
+    url: &str,
+    aes_key: Option<&str>,
+    max_bytes: usize,
+) -> Result<DownloadedMedia, String> {
     let parsed = reqwest::Url::parse(url).map_err(|error| error.to_string())?;
     if parsed.scheme() != "https" && !cfg!(test) {
         return Err("WeCom media download URL must use HTTPS".into());
     }
-    let response = reqwest::Client::new()
+    let mut response = reqwest::Client::new()
         .get(parsed.clone())
         .timeout(MEDIA_TIMEOUT)
         .send()
@@ -122,7 +130,7 @@ pub(super) async fn download_file(
         .map_err(|error| format!("WeCom media download failed: {error}"))?;
     if response
         .content_length()
-        .is_some_and(|length| length > MAX_DOWNLOAD_BYTES as u64)
+        .is_some_and(|length| length > max_bytes as u64)
     {
         return Err("WeCom media download exceeds 50 MiB".into());
     }
@@ -131,16 +139,20 @@ pub(super) async fn download_file(
         .get(reqwest::header::CONTENT_DISPOSITION)
         .and_then(|value| value.to_str().ok())
         .and_then(content_disposition_filename);
-    let raw = response
-        .bytes()
+    let mut raw = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|error| format!("WeCom media download failed: {error}"))?;
-    if raw.len() > MAX_DOWNLOAD_BYTES {
-        return Err("WeCom media download exceeds 50 MiB".into());
+        .map_err(|error| format!("WeCom media download failed: {error}"))?
+    {
+        if chunk.len() > max_bytes.saturating_sub(raw.len()) {
+            return Err("WeCom media download exceeds 50 MiB".into());
+        }
+        raw.extend_from_slice(&chunk);
     }
     let bytes = match aes_key.map(str::trim).filter(|value| !value.is_empty()) {
         Some(key) => decrypt_media(&raw, key)?,
-        None => raw.to_vec(),
+        None => raw,
     };
     let filename = header_filename
         .or_else(|| {
@@ -212,21 +224,27 @@ fn safe_filename(value: &str) -> String {
 }
 
 fn content_disposition_filename(value: &str) -> Option<String> {
-    value.split(';').skip(1).find_map(|part| {
-        let (key, value) = part.trim().split_once('=')?;
-        if !matches!(
-            key.trim().to_ascii_lowercase().as_str(),
-            "filename" | "filename*"
-        ) {
-            return None;
+    let mut fallback = None;
+    for part in value.split(';').skip(1) {
+        let Some((key, raw_value)) = part.trim().split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        let trimmed = raw_value.trim().trim_matches('"');
+        if key == "filename*" {
+            let encoded = trimmed.split_once("''").map_or(trimmed, |(_, rest)| rest);
+            let decoded = percent_decode_str(encoded).decode_utf8_lossy().into_owned();
+            if !decoded.trim().is_empty() {
+                return Some(decoded);
+            }
+        } else if key == "filename" && fallback.is_none() {
+            let decoded = percent_decode_str(trimmed).decode_utf8_lossy().into_owned();
+            if !decoded.trim().is_empty() {
+                fallback = Some(decoded);
+            }
         }
-        let value = value
-            .trim()
-            .trim_matches('"')
-            .split_once("''")
-            .map_or(value, |(_, encoded)| encoded);
-        Some(percent_decode_str(value).decode_utf8_lossy().into_owned())
-    })
+    }
+    fallback
 }
 
 #[cfg(test)]
@@ -283,6 +301,46 @@ mod tests {
             .expect("download");
         assert_eq!(media.bytes, b"image");
         assert_eq!(media.filename, "photo one.png");
+        server.await.expect("server");
+    }
+
+    #[test]
+    fn strips_quotes_and_prefers_extended_content_disposition_filename() {
+        assert_eq!(
+            content_disposition_filename("attachment; filename=\"report.pdf\""),
+            Some("report.pdf".into())
+        );
+        assert_eq!(
+            content_disposition_filename(
+                "attachment; filename=\"fallback.pdf\"; filename*=UTF-8''final%20report.pdf"
+            ),
+            Some("final report.pdf".into())
+        );
+        assert_eq!(
+            content_disposition_filename("attachment; filename=\"\""),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_chunked_download_while_streaming() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("listener");
+        let address = listener.local_addr().expect("address");
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut request = [0_u8; 1024];
+            let _ = stream.read(&mut request).await;
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
+                )
+                .await;
+        });
+        let error = download_file_with_limit(&format!("http://{address}/stream"), None, 8)
+            .await
+            .err()
+            .expect("oversized stream must fail");
+        assert_eq!(error, "WeCom media download exceeds 50 MiB");
         server.await.expect("server");
     }
 }
