@@ -1,4 +1,4 @@
-use super::{WriteOutcome, digest, resolve_file, resolve_for_create, root};
+use super::{WriteOutcome, digest, reject_git_metadata, resolve_file, resolve_for_create, root};
 use crate::GroupDoc;
 use std::{fs, io, sync::Mutex};
 
@@ -29,8 +29,13 @@ pub fn write_file(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let candidate = resolve_for_create(&root, relative)?;
+    reject_git_metadata(&root, &candidate)?;
     let path = match fs::symlink_metadata(&candidate) {
-        Ok(_) => resolve_file(group, relative)?,
+        Ok(_) => {
+            let resolved = resolve_file(group, relative)?;
+            reject_git_metadata(&root, &resolved)?;
+            resolved
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => candidate,
         Err(error) => return Err(error),
     };
