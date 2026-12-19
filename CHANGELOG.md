@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.79]
+
 ### Changed
 
 - Before choosing or expanding a plan, the collaboration instructions now ask
