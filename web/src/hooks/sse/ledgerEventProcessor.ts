@@ -5,6 +5,7 @@ import { getCachedGroupActors } from "../../stores/groupStoreCore";
 import { groupMessagesVisible } from "../../stores/useUIStore";
 import { signalBacklogChanged } from "../../stores/backlogSignals";
 import type { Actor, ChatMessageData, LedgerEvent } from "../../types";
+import { chetGeneration, isChetAnswer, isChetMessage } from "../../utils/chetIdentity";
 import {
   extractMailReadData,
   extractCancelledReason,
@@ -81,6 +82,30 @@ export type LedgerEventProcessorDeps = {
 function reloadActorList(groupId: string, deps: LedgerEventProcessorDeps): void {
   clearActorsReadOnlyRequest(groupId);
   void deps.refreshActors(groupId, { includeUnread: false });
+}
+
+// A user message (including work delegated through Chet) can restore access
+// without an actor event. Broadcast recipients alone do not regain access.
+function mayRestoreAccess(groupId: string, event: LedgerEvent, store: GroupState): boolean {
+  if (groupId !== store.selectedGroupId) return false;
+  const data = event.data as ChatMessageData;
+  const to = data.to;
+  if (!Array.isArray(to) || !to.length || "answer" in data) return false;
+  if (event.by !== "user") {
+    const group = store.groupDoc;
+    if (
+      group?.group_id !== groupId ||
+      !isChetMessage(event, chetGeneration(group)) ||
+      isChetAnswer(event)
+    ) {
+      return false;
+    }
+  }
+  return store.actors.some(
+    (actor) =>
+      actor.enabled === false &&
+      (to.includes(actor.id) || (actor.role === "foreman" && to.includes("@foreman"))),
+  );
 }
 
 export function processLedgerEvent(
@@ -316,9 +341,11 @@ export function processLedgerEvent(
       (data?.message_mode === "send" || data?.message_mode === "request_reply")
     ) {
       const recipients = getRecipientActorIdsForEvent(nextEvent, deps.actors);
-      if (recipients.length > 0) {
-        if (seenElsewhere) void deps.refreshActors(groupId, { includeUnread: true });
-        else deps.incrementWebModelQueued(recipients);
+      if (seenElsewhere && recipients.length > 0) {
+        void deps.refreshActors(groupId, { includeUnread: true });
+      } else {
+        if (recipients.length > 0) deps.incrementWebModelQueued(recipients);
+        if (mayRestoreAccess(groupId, nextEvent, store)) reloadActorList(groupId, deps);
       }
     }
   }

@@ -93,6 +93,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   only for a Group set to idle. It reads the Group again when a message or delivery
   arrives for a Group it shows as paused, idle, stopped or offline, after an agent
   starts a new session, and when it falls behind the event stream.
+- In an open, active Group, a direct message from you or sent on your behalf by Chet
+  could enable an agent again while the Web still showed it as disabled, for example
+  offering **Enable CCCC access** for a Web Model agent, until the page was reloaded.
+  The Web now reads the Group's agents again when such a message names an agent it shows
+  as disabled.
 - A message sent to several ChatGPT browser agents in one Group showed a single agent's
   browser result without naming that agent. When one agent's delivery could not be
   verified and another agent's result arrived later, the first agent's status and its

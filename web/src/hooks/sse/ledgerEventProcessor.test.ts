@@ -2,6 +2,7 @@
 import { useUIStore } from "../../stores/useUIStore";
 import { useGroupStore } from "../../stores/useGroupStore";
 import {
+  getGroupChatBucket,
   groupViewCache,
   internalActorsRequestEpochByGroup,
   refreshActorsInFlight,
@@ -664,7 +665,75 @@ describe("a sent message whose HTTP receipt and live frame race", () => {
   });
 });
 
-describe("member list reload after a delivery failure", () => {
+describe("access restored by a message", () => {
+  const groupId = "g_access";
+  const actors: Actor[] = [
+    { id: "lead", role: "foreman", enabled: false },
+    { id: "peer", role: "peer", enabled: false },
+    { id: "online", role: "peer", enabled: true },
+  ];
+  const message = (by: string, to: string[], extra = {}): LedgerEvent => ({
+    id: "direct",
+    kind: "chat.message",
+    by,
+    data: { text: "Check the draft", message_mode: "send", to, ...extra },
+  });
+  const chet = { _cccc_chet_group_generation: "current" };
+
+  beforeEach(() => {
+    useGroupStore.setState({
+      selectedGroupId: groupId,
+      groupDoc: { group_id: groupId, generation: "current" },
+      actors,
+      chatByGroup: {},
+    });
+  });
+
+  it.each([
+    message("user", ["peer"]),
+    message("user", ["@peers", "@foreman"]),
+    message("user", ["@all", "peer"]),
+    message("user", ["peer"], { message_mode: "request_reply" }),
+    message("user", ["peer"], { reply_to: "previous" }),
+    message("svc:chet", ["peer"], chet),
+  ])("checks the full member list for a direct request from $by to $data.to", (event) => {
+    const { deps, refreshActors } = processorDeps();
+    // Hidden tabs leave deps.actors empty.
+    processLedgerEvent(groupId, event, deps);
+    expect(refreshActors.mock.calls).toEqual([[groupId, { includeUnread: false }]]);
+    expect(useGroupStore.getState().actors[1].enabled).toBe(false);
+  });
+
+  it.each([
+    message("user", ["online"]),
+    message("user", ["@all"]),
+    message("user", ["@peers"]),
+    message("user", ["peer"], { message_mode: "mail" }),
+    message("user", ["peer"], { answer: { option_id: "A" } }),
+    message("online", ["peer"]),
+    message("other::user", ["peer"]),
+    message("svc:chet", ["peer"], { _cccc_chet_group_generation: "old" }),
+    message("svc:chet", ["peer"], { ...chet, _cccc_chet_on_behalf_of: "user" }),
+  ])("skips an access read for $by to $data.to ($data.message_mode)", (event) => {
+    const { deps, refreshActors } = processorDeps();
+    processLedgerEvent(groupId, event, { ...deps, actors });
+    expect(refreshActors).not.toHaveBeenCalled();
+  });
+
+  it("leaves other Groups and replays alone and reuses an unread refresh for a known message", () => {
+    const { deps, refreshActors } = processorDeps();
+    const event = message("user", ["peer"]);
+    processLedgerEvent("other", event, deps);
+    processLedgerEvent(groupId, event, { ...deps, alreadyProcessed: true });
+    expect(refreshActors).not.toHaveBeenCalled();
+    const bucket = getGroupChatBucket({}, groupId);
+    useGroupStore.setState({ chatByGroup: { [groupId]: { ...bucket, events: [event] } } });
+    processLedgerEvent(groupId, event, { ...deps, actors });
+    expect(refreshActors.mock.calls).toEqual([[groupId, { includeUnread: true }]]);
+  });
+});
+
+describe("member list reload after a ledger event", () => {
   const groupId = "g_shared_read";
   const answers: Array<(actors: Actor[]) => void> = [];
 
@@ -723,6 +792,25 @@ describe("member list reload after a delivery failure", () => {
     deps.refreshActors = useGroupStore.getState().refreshActors;
     return deps;
   };
+
+  it("reads past an older poll when a direct message can restore access", async () => {
+    const actor = { id: "peer", enabled: false };
+    useGroupStore.setState({ actors: [actor], chatByGroup: {} });
+    const poll = useGroupStore.getState().refreshInternalRuntimeActors(groupId);
+    expect(answers).toHaveLength(1);
+    const incrementWebModelQueued = vi.fn();
+    processLedgerEvent(
+      groupId,
+      { id: "new", kind: "chat.message", by: "user", data: { to: ["peer"], message_mode: "send" } },
+      { ...storeDeps(), actors: [actor], incrementWebModelQueued },
+    );
+    expect(incrementWebModelQueued).toHaveBeenCalledExactlyOnceWith(["peer"]);
+    expect(answers).toHaveLength(2);
+    answers[0]([actor]);
+    await poll;
+    answers[1]([{ ...actor, enabled: true }]);
+    await vi.waitFor(() => expect(useGroupStore.getState().actors[0].enabled).toBe(true));
+  });
   const shownActors = () => useGroupStore.getState().actors;
   const settled = () => vi.waitFor(() => expect(refreshActorsInFlight.has(groupId)).toBe(false));
 
