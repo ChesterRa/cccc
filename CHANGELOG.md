@@ -64,6 +64,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   described under Fixed. If such an agent reports a failed turn, CCCC closes the
   delivery without running the turn again, and the sending agent may receive a delivery
   failure notice.
+
+### Fixed
+
 - CCCC could type messages into a managed Codex agent's sign-in menu and mark them as
   written to the terminal. When opening a terminal, CCCC now waits up to half a second
   for Codex to confirm a recognized account or that no sign-in is required. Without
@@ -76,6 +79,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   seconds. Once the whole batch is confirmed as not submitted, CCCC now waits while
   the same turn remains busy. A new message joining the batch can trigger another
   attempt for each waiting message.
+- Starting or restarting an agent, or starting a whole Group, could fail with "owner
+  operation outcome is unknown" after the agent had started. This happened when
+  CCCC's periodic maintenance handled the start while CCCC was still waiting for its
+  result. CCCC now lets the caller read the result before maintenance can reclaim it.
 - A message sent to several ChatGPT browser agents in one Group showed a single agent's
   browser result without naming that agent. When one agent's delivery could not be
   verified and another agent's result arrived later, the first agent's status and its

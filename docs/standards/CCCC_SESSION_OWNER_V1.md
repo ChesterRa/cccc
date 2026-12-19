@@ -113,9 +113,13 @@ takeover. The controller reserves the member and original operation identity
 before writing a Start frame. An unresolved Start cannot establish a routing
 target. The controller resolves that reservation after fenced non-admission or
 after the same owner proves the completed operation and its current registration.
-Maintenance may do this for the original operation without retrying the launch.
-A failed Start that still holds a registration remains occupied after its
-completed operation is acknowledged.
+Maintenance may do this for the original operation without retrying the launch
+once the Start caller has stopped waiting. While that caller waits, only it reads
+and acknowledges the completed operation: maintenance leaves the reservation,
+another Start for the member reports the earlier Start as unconfirmed, and a
+confirmed Stop marks the reservation so that the caller releases it instead of
+registering the member. A failed Start that still holds a registration remains
+occupied after its completed operation is acknowledged.
 
 Once a replacement factory is ready, non-default owners may retire when their
 last member and execution fact have been released. For an owner still accepting

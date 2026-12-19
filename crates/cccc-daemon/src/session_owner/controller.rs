@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 type OwnerClients = BTreeMap<String, Arc<Client>>;
@@ -32,6 +32,13 @@ struct Controller {
 
 type DeliveryRecoveryKey = (String, String, String, String);
 
+// Only the Start caller keeps this alive. A confirmed Stop must not
+// let a delayed Start reply put a stopped member back into service.
+#[derive(Default)]
+struct StartWaiter {
+    stopped: AtomicBool,
+}
+
 struct MemberRegistration {
     client: Arc<Client>,
     actor: ActorRef,
@@ -39,6 +46,7 @@ struct MemberRegistration {
     // a concurrent Stop can remove this registration without removing a new one.
     start: Option<OperationId>,
     start_pending: bool,
+    waiter: Weak<StartWaiter>,
     terminal_exited: AtomicBool,
     confirmed_exit: ExitConfirmation,
 }
@@ -83,12 +91,14 @@ impl Controller {
         client: &Arc<Client>,
         actor: &ActorRef,
         operation: &OperationId,
+        waiter: Weak<StartWaiter>,
     ) -> io::Result<Arc<MemberRegistration>> {
         let entry = Arc::new(MemberRegistration {
             client: client.clone(),
             actor: actor.clone(),
             start: Some(operation.clone()),
             start_pending: true,
+            waiter,
             terminal_exited: AtomicBool::new(false),
             confirmed_exit: Default::default(),
         });
@@ -103,12 +113,18 @@ impl Controller {
     fn confirm_stop(&self, registration: &Arc<MemberRegistration>) -> io::Result<()> {
         let mut members = self.members.lock().map_err(poisoned)?;
         let key = member_key(&registration.actor);
-        if members.get(&key).is_some_and(|member| {
-            member.pending_start().is_none()
-                && (Arc::ptr_eq(member, registration)
-                    || (registration.start.is_some() && member.start == registration.start))
-        }) {
-            members.remove(&key);
+        if let Some(member) = members.get(&key)
+            && (Arc::ptr_eq(member, registration)
+                || (registration.start.is_some() && member.start == registration.start))
+        {
+            if let Some(waiter) = member.waiter.upgrade() {
+                // Keep the receipt reachable if the caller leaves without reading it.
+                waiter.stopped.store(true, Ordering::Release);
+            } else if member.pending_start().is_none() {
+                members.remove(&key);
+            } else {
+                return Ok(());
+            }
             self.changed();
         }
         Ok(())
@@ -177,6 +193,7 @@ pub(super) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained
                     actor,
                     start: None,
                     start_pending: false,
+                    waiter: Weak::new(),
                     terminal_exited: AtomicBool::new(terminal_exited(snapshot)),
                     confirmed_exit: Default::default(),
                 }),
@@ -1179,6 +1196,17 @@ pub(super) fn start(
     actor: ActorRef,
     launch: PreparedLaunch,
 ) -> io::Result<ActorSnapshot> {
+    start_with_wait(home, actor, launch, |client, operation| {
+        client.wait(operation, Duration::from_secs(60))
+    })
+}
+
+fn start_with_wait(
+    home: &HomeLayout,
+    actor: ActorRef,
+    launch: PreparedLaunch,
+    wait: impl FnOnce(&Client, &OperationId) -> io::Result<serde_json::Value>,
+) -> io::Result<ActorSnapshot> {
     let controller = for_home(home)?;
     let _construction = controller.construction.lock().map_err(poisoned)?;
     resolve_start(&controller, &actor)?;
@@ -1201,13 +1229,19 @@ pub(super) fn start(
     // this factory non-default and retire it as empty. Only admission is under
     // this lock; provider initialization still waits outside it.
     let mut tracked = None;
+    let waiter = Arc::new(StartWaiter::default());
     let admission = client.mutate_tracked(
         Mutation::Start {
             actor: actor.clone(),
             launch: Box::new(launch),
         },
         |operation| {
-            tracked = Some(controller.remember_start(&client, &actor, operation)?);
+            tracked = Some(controller.remember_start(
+                &client,
+                &actor,
+                operation,
+                Arc::downgrade(&waiter),
+            )?);
             Ok(())
         },
     );
@@ -1219,7 +1253,7 @@ pub(super) fn start(
     }
     let operation = admission?;
     drop(_construction);
-    let result = client.wait(&operation, Duration::from_secs(60));
+    let result = wait(&client, &operation);
     if let Some(registration) = &tracked {
         if let Ok(value) = &result {
             let snapshot: ActorSnapshot =
@@ -1231,6 +1265,7 @@ pub(super) fn start(
         } else {
             // An execution error can leave an occupied reservation. Resolve
             // what the original owner can prove without replaying the Start.
+            drop(waiter);
             let _ = settle_start(&controller, registration);
         }
     }
@@ -1264,7 +1299,11 @@ fn replace_start(
         .get(&key)
         .is_some_and(|current| Arc::ptr_eq(current, previous))
     {
-        if let Some(actor) = actor {
+        let stopped = previous
+            .waiter
+            .upgrade()
+            .is_some_and(|w| w.stopped.load(Ordering::Acquire));
+        if let Some(actor) = actor.filter(|_| !stopped) {
             members.insert(
                 key,
                 Arc::new(MemberRegistration {
@@ -1272,6 +1311,7 @@ fn replace_start(
                     actor,
                     start: previous.start.clone(),
                     start_pending: false,
+                    waiter: Weak::new(),
                     terminal_exited: AtomicBool::new(false),
                     confirmed_exit: Default::default(),
                 }),
@@ -1288,10 +1328,20 @@ fn resolve_start(controller: &Controller, actor: &ActorRef) -> io::Result<()> {
     if let Some(registration) = controller.registration(&actor.group_id, &actor.actor_id)?
         && registration.start_pending
     {
+        if registration.waiter.upgrade().is_some() {
+            return Err(unresolved_start());
+        }
         registration.client.take_control()?;
         settle_start(controller, &registration)?;
     }
     Ok(())
+}
+
+fn unresolved_start() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::WouldBlock,
+        "previous member start is unconfirmed",
+    )
 }
 
 fn settle_start(controller: &Controller, registration: &Arc<MemberRegistration>) -> io::Result<()> {
@@ -1299,12 +1349,11 @@ fn settle_start(controller: &Controller, registration: &Arc<MemberRegistration>)
         return Ok(());
     };
     let client = &registration.client;
-    let unresolved = || {
-        io::Error::new(
-            io::ErrorKind::WouldBlock,
-            "previous member start is unconfirmed",
-        )
-    };
+    // Acknowledging a finished operation removes the result from the owner.
+    // Recovery can take over only when the original caller has left.
+    if registration.waiter.upgrade().is_some() {
+        return Err(unresolved_start());
+    }
     let (resolved, finished) = match client.query(operation)? {
         OperationState::NotAdmitted => (None, false),
         OperationState::Finished { .. } => {
@@ -1318,10 +1367,10 @@ fn settle_start(controller: &Controller, registration: &Arc<MemberRegistration>)
                     (Some(snapshot.actor), true)
                 }
                 None => (None, true),
-                _ => return Err(unresolved()),
+                _ => return Err(unresolved_start()),
             }
         }
-        OperationState::Pending | OperationState::Unknown => return Err(unresolved()),
+        OperationState::Pending | OperationState::Unknown => return Err(unresolved_start()),
     };
     let released = resolved.is_none();
     replace_start(controller, registration, resolved)?;
@@ -2538,7 +2587,7 @@ mod tests {
             observed
         };
         let pending = controller
-            .remember_start(&client, &snapshot.actor, &operation)
+            .remember_start(&client, &snapshot.actor, &operation, Weak::new())
             .expect("pending setup");
         assert!(observe(&snapshot).exited_terminals[0].confirmed.is_none());
         replace_start(&controller, &pending, Some(snapshot.actor.clone())).expect("register setup");
@@ -2579,6 +2628,115 @@ mod tests {
     }
 
     #[test]
+    fn maintenance_leaves_a_completed_start_to_the_waiting_caller() {
+        let temp = tempfile::tempdir().expect("fixture directory");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let _home = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+            .expect("lock")
+            .expect("fixture home exclusive");
+        initialize(&home).expect("controller");
+        let controller = for_home(&home).expect("fixture controller");
+        enum Reply {
+            Read,
+            Lost,
+            Invalid,
+        }
+        for (index, stop, reply) in [
+            (0, false, Reply::Read),
+            (1, true, Reply::Read),
+            (2, true, Reply::Lost),
+            (3, true, Reply::Invalid),
+        ] {
+            let actor = ActorRef {
+                group_id: format!("g_waiting_{index}"),
+                actor_id: "peer".into(),
+                actor_created_at: "created".into(),
+                generation: None,
+            };
+            let route = || {
+                controller
+                    .registration(&actor.group_id, &actor.actor_id)
+                    .expect("route")
+            };
+            let mut observed = None;
+            let result = start_with_wait(
+                &home,
+                actor.clone(),
+                test_pty(temp.path(), &actor),
+                |client, id| {
+                    let finished = client.wait(id, Duration::from_secs(10))?;
+                    let live: ActorSnapshot =
+                        serde_json::from_value(finished).expect("finished Start");
+                    let pending = route().expect("pending registration");
+                    assert_eq!(pending.pending_start(), Some(id));
+                    observe_owners_for_maintenance(&home)?;
+                    assert!(route().is_some_and(|r| Arc::ptr_eq(&r, &pending)));
+                    assert_eq!(
+                        resolve_start(&controller, &actor)
+                            .expect_err("the original caller is waiting")
+                            .kind(),
+                        io::ErrorKind::WouldBlock
+                    );
+                    if stop {
+                        perform(
+                            &live.actor,
+                            Mutation::Stop {
+                                actor: live.actor.clone(),
+                            },
+                        )?;
+                        assert!(route().is_some_and(|r| Arc::ptr_eq(&r, &pending)));
+                        assert!(snapshot(&actor.group_id, &actor.actor_id)?.is_none());
+                    }
+                    observed = Some((pending.client.clone(), id.clone()));
+                    match reply {
+                        Reply::Read => client.wait(id, Duration::from_secs(1)),
+                        Reply::Lost => Err(io::Error::other("fixture lost Start reply")),
+                        Reply::Invalid => Ok(serde_json::json!({})),
+                    }
+                },
+            );
+            let (client, id) = observed.expect("observed Start");
+            match reply {
+                Reply::Read => {
+                    result.expect("the original caller receives its reply");
+                }
+                Reply::Lost => assert!(
+                    matches!(result, Err(ref error) if error.to_string() == "fixture lost Start reply")
+                ),
+                Reply::Invalid => {
+                    // Decoding a malformed result exits before the caller can settle it.
+                    assert!(result.is_err());
+                    assert!(route().is_some_and(|entry| entry.pending_start() == Some(&id)));
+                    assert!(matches!(
+                        client.query(&id).expect("unread result"),
+                        OperationState::Finished { result: Ok(_) }
+                    ));
+                    observe_owners_for_maintenance(&home).expect("recover abandoned Start");
+                }
+            }
+            assert_eq!(
+                client.query(&id).expect("receipt after settlement"),
+                OperationState::Unknown
+            );
+            if stop {
+                assert!(route().is_none());
+            } else {
+                let registered = route().expect("registered member");
+                assert!(!registered.start_pending && registered.actor.generation.is_some());
+                perform(
+                    &registered.actor,
+                    Mutation::Stop {
+                        actor: registered.actor.clone(),
+                    },
+                )
+                .expect("stop fixture");
+            }
+        }
+        finish(&home, ShutdownMode::Stop, "fixture-shutdown".into()).expect("clean fixture owner");
+    }
+
+    #[test]
     fn uncertain_start_is_released_only_by_fenced_non_admission_or_retained_registration() {
         let temp = tempfile::tempdir().expect("fixture directory");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
@@ -2606,7 +2764,7 @@ mod tests {
         };
 
         let blocked = client.mutate_tracked(mutation(), |operation| {
-            controller.remember_start(&client, &actor, operation)?;
+            controller.remember_start(&client, &actor, operation, Weak::new())?;
             Err(io::Error::new(
                 io::ErrorKind::Interrupted,
                 "fixture before writing the frame",
@@ -2621,7 +2779,7 @@ mod tests {
 
         let first = client
             .mutate_tracked(mutation(), |operation| {
-                controller.remember_start(&client, &actor, operation)?;
+                controller.remember_start(&client, &actor, operation, Weak::new())?;
                 Ok(())
             })
             .expect("admit Start");
