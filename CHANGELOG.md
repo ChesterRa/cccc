@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   `cccc_capability_use` tool now says that a `tool_name` without `tool_arguments`
   still calls that tool, and that you omit `tool_name` to only enable a capability.
 - CI's live Kilo checks run against Kilo 7.10.0.
+- CI's live Claude Code checks run against Claude Code 2.1.353.
 - On a phone, the Voice Secretary's capture mode menu now shows a one-line
   description of each mode, as the desktop menu does.
 - DeepSeek agents now receive Group messages the same way as agents in ACP mode, such as
