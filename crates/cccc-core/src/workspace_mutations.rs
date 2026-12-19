@@ -1,6 +1,6 @@
 //! Entry operations share text-save serialization, but never follow the final symlink.
 use super::{
-    OutsideScope, resolve_for_create, root, safe_relative, to_relative, write::WRITE_GUARD,
+    reject_git_metadata, resolve_for_create, root, safe_relative, to_relative, write::WRITE_GUARD,
 };
 use crate::GroupDoc;
 use std::{
@@ -27,12 +27,7 @@ fn entry_path(root: &Path, relative: &str) -> io::Result<PathBuf> {
             .to_str()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path is not UTF-8"))?,
     )?;
-    let normalized = path
-        .strip_prefix(root)
-        .map_err(|_| io::Error::other(OutsideScope))?;
-    if normalized.components().any(|part| matches!(part, Component::Normal(name) if name.to_string_lossy().eq_ignore_ascii_case(".git"))) {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Git metadata cannot be changed through Files"));
-    }
+    reject_git_metadata(root, &path)?;
     Ok(path)
 }
 
