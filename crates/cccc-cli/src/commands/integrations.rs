@@ -356,24 +356,11 @@ pub async fn space(
             json!({"provider":provider,"by":by}),
         ),
     };
-    let can_start_ingest =
-        op == "group_space_ingest" || (op == "group_space_jobs" && value["action"] == "retry");
     let group_id = space_command_id(&value["group_id"], "g_").map(str::to_owned);
-    let mut response = call(client, op, value).await.map_err(|error| {
-        if can_start_ingest
-            && let Some(group_id) = &group_id
-            && matches!(
-                error.downcast_ref::<ClientError>(),
-                Some(ClientError::OutcomeUnknown { .. })
-            )
-        {
-            error.context(format!(
-                "Give the original request time to finish, then check `cccc space jobs list --group {group_id} --lane work` before submitting again"
-            ))
-        } else {
-            error
-        }
-    })?;
+    let outcome_unknown_hint = space_outcome_unknown_hint(op, &value);
+    let mut response = call(client, op, value)
+        .await
+        .map_err(|error| with_space_outcome_unknown_hint(error, outcome_unknown_hint))?;
     if let Some(error) = response.error.as_mut()
         && error.code == "space_provider_outcome_unresolved"
         && let Some(group_id) = group_id
@@ -401,6 +388,39 @@ fn space_command_id<'a>(value: &'a Value, prefix: &str) -> Option<&'a str> {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     })
+}
+
+fn space_lane(value: &Value) -> Option<&str> {
+    match value.as_str() {
+        Some(lane @ ("work" | "memory")) => Some(lane),
+        _ => None,
+    }
+}
+
+fn space_outcome_unknown_hint(op: &str, value: &Value) -> Option<String> {
+    let can_start_ingest =
+        op == "group_space_ingest" || (op == "group_space_jobs" && value["action"] == "retry");
+    if !can_start_ingest {
+        return None;
+    }
+    let group_id = space_command_id(&value["group_id"], "g_")?;
+    let lane = space_lane(&value["lane"])?;
+    Some(format!(
+        "Give the original request time to finish, then check `cccc space jobs list --group {group_id} --lane {lane}` before submitting again"
+    ))
+}
+
+fn with_space_outcome_unknown_hint(error: anyhow::Error, hint: Option<String>) -> anyhow::Error {
+    if let Some(hint) = hint
+        && matches!(
+            error.downcast_ref::<ClientError>(),
+            Some(ClientError::OutcomeUnknown { .. })
+        )
+    {
+        error.context(hint)
+    } else {
+        error
+    }
 }
 
 fn space_auth_request(action: &SpaceAuthAction) -> Result<(Method, String, Value)> {
@@ -478,5 +498,72 @@ mod tests {
             by: "user".into(),
         };
         assert!(space_auth_request(&invalid).is_err());
+    }
+
+    #[test]
+    fn space_outcome_unknown_hint_preserves_request_lane() {
+        let memory_ingest = json!({"group_id": "g_demo", "lane": "memory"});
+        assert_eq!(
+            space_outcome_unknown_hint("group_space_ingest", &memory_ingest).as_deref(),
+            Some(
+                "Give the original request time to finish, then check `cccc space jobs list --group g_demo --lane memory` before submitting again"
+            )
+        );
+
+        let work_retry = json!({"group_id": "g_demo", "lane": "work", "action": "retry"});
+        assert_eq!(
+            space_outcome_unknown_hint("group_space_jobs", &work_retry).as_deref(),
+            Some(
+                "Give the original request time to finish, then check `cccc space jobs list --group g_demo --lane work` before submitting again"
+            )
+        );
+
+        let memory_retry = json!({"group_id": "g_demo", "lane": "memory", "action": "retry"});
+        assert_eq!(
+            space_outcome_unknown_hint("group_space_jobs", &memory_retry).as_deref(),
+            Some(
+                "Give the original request time to finish, then check `cccc space jobs list --group g_demo --lane memory` before submitting again"
+            )
+        );
+
+        let list_jobs = json!({"group_id": "g_demo", "lane": "memory", "action": "list"});
+        assert_eq!(
+            space_outcome_unknown_hint("group_space_jobs", &list_jobs),
+            None
+        );
+
+        let invalid_lane = json!({"group_id": "g_demo", "lane": "work; rm -rf /"});
+        assert_eq!(
+            space_outcome_unknown_hint("group_space_ingest", &invalid_lane),
+            None
+        );
+
+        let invalid_group = json!({"group_id": "bad;id", "lane": "memory"});
+        assert_eq!(
+            space_outcome_unknown_hint("group_space_ingest", &invalid_group),
+            None
+        );
+    }
+
+    #[test]
+    fn with_space_outcome_unknown_hint_only_wraps_outcome_unknown_errors() {
+        let hint = space_outcome_unknown_hint(
+            "group_space_ingest",
+            &json!({"group_id": "g_demo", "lane": "memory"}),
+        );
+        let unknown = anyhow::Error::new(ClientError::OutcomeUnknown {
+            op: "group_space_ingest".into(),
+            message: "connection closed".into(),
+        });
+        let wrapped = with_space_outcome_unknown_hint(unknown, hint.clone());
+        assert!(
+            wrapped
+                .to_string()
+                .contains("cccc space jobs list --group g_demo --lane memory")
+        );
+
+        let timeout = anyhow::Error::new(ClientError::Timeout);
+        let untouched = with_space_outcome_unknown_hint(timeout, hint);
+        assert_eq!(untouched.to_string(), "daemon request timed out");
     }
 }
