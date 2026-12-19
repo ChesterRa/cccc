@@ -29,7 +29,7 @@ fn merge_set_cookie_values<'a>(
             .map_err(|error| Error::InvalidCredential(error.to_string()))?;
         let parsed = Cookie::parse(raw.to_owned())
             .map_err(|error| Error::InvalidCredential(error.to_string()))?;
-        let domain = parsed.domain().unwrap_or(host).to_owned();
+        let domain = cookie_domain(&parsed, host);
         let path = parsed.path().unwrap_or("/").to_owned();
         if parsed.max_age().is_some_and(|age| age.whole_seconds() <= 0) {
             cookies.retain(|value| !matches_cookie(value, &parsed, &domain, &path));
@@ -55,11 +55,25 @@ fn merge_set_cookie_values<'a>(
     Ok(())
 }
 
+fn cookie_domain(parsed: &Cookie<'_>, host: &str) -> String {
+    match parsed
+        .domain()
+        .map(|value| value.trim().trim_start_matches('.').trim_end_matches('.'))
+        .filter(|value| !value.is_empty())
+    {
+        Some(domain) => format!(".{}", domain.to_ascii_lowercase()),
+        None => host.trim().trim_end_matches('.').to_ascii_lowercase(),
+    }
+}
+
 fn matches_cookie(value: &Value, parsed: &Cookie<'_>, domain: &str, path: &str) -> bool {
     value["name"] == parsed.name()
-        && value["domain"]
-            .as_str()
-            .is_some_and(|value| value.trim_start_matches('.') == domain.trim_start_matches('.'))
+        && value["domain"].as_str().is_some_and(|stored| {
+            stored
+                .trim()
+                .trim_end_matches('.')
+                .eq_ignore_ascii_case(domain)
+        })
         && value["path"].as_str().unwrap_or("/") == path
 }
 
@@ -117,5 +131,23 @@ mod tests {
         let cookies = state["cookies"].as_array().expect("cookie array");
         assert_eq!(cookies.len(), 3);
         assert_eq!(cookies[2]["domain"], "notebooklm.google.com");
+    }
+
+    #[test]
+    fn preserves_domain_scope_for_new_set_cookie_headers() {
+        let mut state = json!({"cookies": []});
+        let dotted = HeaderValue::from_static("SIDCC=dotted; Domain=.google.com; Path=/; Secure");
+        let bare = HeaderValue::from_static("NID=bare; Domain=GOOGLE.COM; Path=/; Secure");
+        merge_set_cookie_values(&mut state, "accounts.google.com", [&dotted, &bare])
+            .expect("merge domain cookies");
+        let cookies = state["cookies"].as_array().expect("cookie array");
+        assert_eq!(cookies.len(), 2);
+        assert_eq!(cookies[0]["domain"], ".google.com");
+        assert_eq!(cookies[1]["domain"], ".google.com");
+
+        let raw = serde_json::to_string(&state).expect("serialize storage");
+        let (_, header, _) =
+            crate::auth::parse_storage(&raw, "notebook.google.com", "/").expect("auth header");
+        assert_eq!(header, "SIDCC=dotted; NID=bare");
     }
 }
