@@ -16,6 +16,7 @@ enum SequenceState {
 pub(crate) struct TerminalSequenceTracker {
     state: SequenceState,
     pending: Vec<u8>,
+    string_utf8_remaining: u8,
     snapshot_safe: bool,
     modes: TerminalModes,
 }
@@ -25,6 +26,7 @@ impl Default for TerminalSequenceTracker {
         Self {
             state: SequenceState::Ground,
             pending: Vec::new(),
+            string_utf8_remaining: 0,
             snapshot_safe: true,
             modes: TerminalModes::default(),
         }
@@ -113,8 +115,32 @@ impl TerminalSequenceTracker {
     }
 
     fn advance_string(&mut self, byte: u8, escaped: bool, unsupported: bool) {
+        if escaped {
+            if byte == b'\\' {
+                self.push_pending(byte);
+                self.complete();
+            } else {
+                self.restart_escape();
+                self.advance_escape(byte);
+            }
+            return;
+        }
+        // 0x9c is the C1 ST byte, but it is also a UTF-8 continuation byte
+        // (U+00DC is C3 9C), so only a 0x9c outside a multi-byte character
+        // ends the string.
+        if self.string_utf8_remaining > 0 && byte & 0xc0 == 0x80 {
+            self.string_utf8_remaining -= 1;
+            self.push_pending(byte);
+            return;
+        }
+        self.string_utf8_remaining = match byte {
+            0xc2..=0xdf => 1,
+            0xe0..=0xef => 2,
+            0xf0..=0xf4 => 3,
+            _ => 0,
+        };
         self.push_pending(byte);
-        if (byte == 0x07 && !unsupported) || (escaped && byte == b'\\') {
+        if matches!(byte, 0x18 | 0x1a | 0x9c) || (byte == 0x07 && !unsupported) {
             self.complete();
         } else {
             let next = byte == 0x1b;
@@ -162,12 +188,14 @@ impl TerminalSequenceTracker {
     }
 
     fn restart_escape(&mut self) {
+        self.string_utf8_remaining = 0;
         self.pending.clear();
         self.pending.push(0x1b);
         self.state = SequenceState::Escape;
     }
 
     fn complete(&mut self) {
+        self.string_utf8_remaining = 0;
         self.pending.clear();
         self.state = SequenceState::Ground;
     }
