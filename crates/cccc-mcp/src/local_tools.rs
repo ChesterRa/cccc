@@ -465,14 +465,30 @@ async fn send_files(
 
 pub(super) fn command(args: &Map<String, Value>) -> Result<Vec<String>, String> {
     if let Some(values) = args.get("command").and_then(Value::as_array) {
-        return Ok(values
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect());
+        let mut parts = Vec::with_capacity(values.len());
+        for value in values {
+            let part = value
+                .as_str()
+                .ok_or("command array elements must be strings")?;
+            parts.push(part.to_owned());
+        }
+        if parts
+            .first()
+            .is_none_or(|program| program.trim().is_empty())
+        {
+            return Err("command is required".into());
+        }
+        return Ok(parts);
     }
     let raw = first_non_blank(args, &["cmd", "command"]).ok_or("cmd is required")?;
-    shell_words::split(raw).map_err(|error| error.to_string())
+    let parts = shell_words::split(raw).map_err(|error| error.to_string())?;
+    if parts
+        .first()
+        .is_none_or(|program| program.trim().is_empty())
+    {
+        return Err("cmd is required".into());
+    }
+    Ok(parts)
 }
 
 pub(super) fn command_cwd(root: &Path, args: &Map<String, Value>) -> Result<PathBuf, String> {
@@ -859,6 +875,31 @@ mod tests {
             .expect("arguments");
 
         assert_eq!(command(&args).expect("command"), ["printf", "fallback"]);
+    }
+
+    #[test]
+    fn shell_command_rejects_non_string_array_elements_and_blank_programs() {
+        let parse = |value: serde_json::Value| command(value.as_object().expect("arguments"));
+        assert_eq!(
+            parse(json!({"command":["printf","%s",""]})).expect("empty argument stays valid"),
+            ["printf", "%s", ""]
+        );
+        for invalid in [
+            json!({"command":["git","checkout",123]}),
+            json!({"command":["rm","-rf",null]}),
+            json!({"command":[true]}),
+        ] {
+            let error = parse(invalid.clone()).expect_err("non-string element");
+            assert!(error.contains("strings"), "{invalid}: {error}");
+        }
+        for empty in [
+            json!({"command":[]}),
+            json!({"command":["","arg"]}),
+            json!({"command":["  ","arg"]}),
+            json!({"cmd":"\"\""}),
+        ] {
+            assert!(parse(empty.clone()).is_err(), "{empty}");
+        }
     }
 
     #[test]
