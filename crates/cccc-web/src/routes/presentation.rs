@@ -1,5 +1,5 @@
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
-use axum::http::Response;
+use axum::http::{HeaderValue, Response, header};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use cccc_core::GroupStore;
@@ -12,6 +12,11 @@ use crate::api::{ApiError, ApiResult, body_object, call, object};
 
 const MAX_PRESENTATION_UPLOAD_BYTES: usize = 20 * 1024 * 1024;
 const MULTIPART_OVERHEAD_BYTES: usize = 1024 * 1024;
+// Match the embedded preview iframe sandbox without `allow-same-origin` so direct
+// top-level navigation to an HTML asset stays in a unique opaque origin.
+const HTML_PREVIEW_CSP: &str =
+    "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads";
+const SANDBOX_ASSET_CSP: &str = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -252,15 +257,11 @@ async fn asset(
         GroupStore::new(state.home.clone()).map_err(|error| ApiError::bad(error.to_string()))?;
     let (path, mime, file_name) = presentation::asset_path(&store, &group_id, &slot_id)
         .map_err(|error| ApiError::not_found(error.to_string()))?;
-    let disposition = if query
+    let download = query
         .get("download")
-        .is_some_and(|value| value == "1" || value == "true")
-    {
-        "attachment"
-    } else {
-        "inline"
-    };
-    super::file_response::stream(
+        .is_some_and(|value| value == "1" || value == "true");
+    let disposition = if download { "attachment" } else { "inline" };
+    let mut response = super::file_response::stream(
         &path,
         &mime,
         Some("no-store"),
@@ -270,7 +271,34 @@ async fn asset(
         )),
     )
     .await
-    .map_err(|error| ApiError::not_found(error.to_string()))
+    .map_err(|error| ApiError::not_found(error.to_string()))?;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(asset_csp(&mime, download)),
+    );
+    Ok(response)
+}
+
+fn asset_csp(mime: &str, download: bool) -> &'static str {
+    if download {
+        return SANDBOX_ASSET_CSP;
+    }
+    let essence = mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match essence.as_str() {
+        "application/pdf" => super::file_response::PDF_PREVIEW_CSP,
+        "text/html" | "application/xhtml+xml" => HTML_PREVIEW_CSP,
+        _ => SANDBOX_ASSET_CSP,
+    }
 }
 
 async fn reference_snapshot(
@@ -456,7 +484,7 @@ fn card_type_for_url(value: &str) -> &'static str {
 mod tests {
     use super::*;
     use axum::body::Body;
-    use axum::http::{Request, StatusCode, header};
+    use axum::http::{Request, StatusCode};
     use cccc_core::HomeLayout;
     use http_body_util::BodyExt;
     use tower::ServiceExt;
@@ -528,6 +556,160 @@ mod tests {
             assert_eq!(
                 json["error"]["code"], "file_too_large",
                 "{endpoint}: {json}"
+            );
+        }
+    }
+
+    #[test]
+    fn asset_csp_isolates_html_svg_pdf_and_downloads() {
+        assert_eq!(asset_csp("text/html", false), HTML_PREVIEW_CSP);
+        assert_eq!(
+            asset_csp("TEXT/HTML; charset=utf-8", false),
+            HTML_PREVIEW_CSP
+        );
+        assert_eq!(asset_csp("application/xhtml+xml", false), HTML_PREVIEW_CSP);
+        assert!(!HTML_PREVIEW_CSP.contains("allow-same-origin"));
+        assert_eq!(
+            asset_csp("application/pdf", false),
+            super::super::file_response::PDF_PREVIEW_CSP
+        );
+        assert_eq!(
+            asset_csp("application/pdf; charset=binary", false),
+            super::super::file_response::PDF_PREVIEW_CSP
+        );
+        assert_eq!(asset_csp("image/svg+xml", false), SANDBOX_ASSET_CSP);
+        assert_eq!(asset_csp("image/png", false), SANDBOX_ASSET_CSP);
+        assert_eq!(asset_csp("text/html", true), SANDBOX_ASSET_CSP);
+        assert_eq!(asset_csp("application/pdf", true), SANDBOX_ASSET_CSP);
+    }
+
+    #[tokio::test]
+    async fn asset_handler_sets_nosniff_and_sandboxed_csp_headers() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let group = store
+            .create("presentation asset headers", "")
+            .expect("group");
+        presentation::publish(
+            &store,
+            &group.group_id,
+            presentation::Publish {
+                slot: "slot-1".into(),
+                card_type: "web_preview".into(),
+                title: "demo.html".into(),
+                content: "<h1>hello</h1>".into(),
+                by: "user".into(),
+                ..Default::default()
+            },
+        )
+        .expect("publish html");
+        let svg = cccc_core::blobs::store(
+            &home,
+            &group.group_id,
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+        )
+        .expect("store svg");
+        presentation::publish(
+            &store,
+            &group.group_id,
+            presentation::Publish {
+                slot: "slot-2".into(),
+                card_type: "image".into(),
+                title: "diagram.svg".into(),
+                blob_rel_path: svg.path,
+                by: "user".into(),
+                ..Default::default()
+            },
+        )
+        .expect("publish svg");
+        let pdf =
+            cccc_core::blobs::store(&home, &group.group_id, b"%PDF-1.7\n").expect("store pdf");
+        presentation::publish(
+            &store,
+            &group.group_id,
+            presentation::Publish {
+                slot: "slot-3".into(),
+                card_type: "pdf".into(),
+                title: "report.pdf".into(),
+                blob_rel_path: pdf.path,
+                by: "user".into(),
+                ..Default::default()
+            },
+        )
+        .expect("publish pdf");
+
+        let app = Router::new()
+            .route(
+                "/api/v1/groups/{group_id}/presentation/slots/{slot_id}/asset",
+                get(asset),
+            )
+            .with_state(crate::test_state(home));
+
+        let cases = [
+            (
+                format!(
+                    "/api/v1/groups/{}/presentation/slots/slot-1/asset",
+                    group.group_id
+                ),
+                HTML_PREVIEW_CSP,
+                "inline;",
+            ),
+            (
+                format!(
+                    "/api/v1/groups/{}/presentation/slots/slot-1/asset?download=1",
+                    group.group_id
+                ),
+                SANDBOX_ASSET_CSP,
+                "attachment;",
+            ),
+            (
+                format!(
+                    "/api/v1/groups/{}/presentation/slots/slot-2/asset",
+                    group.group_id
+                ),
+                SANDBOX_ASSET_CSP,
+                "inline;",
+            ),
+            (
+                format!(
+                    "/api/v1/groups/{}/presentation/slots/slot-3/asset",
+                    group.group_id
+                ),
+                super::super::file_response::PDF_PREVIEW_CSP,
+                "inline;",
+            ),
+        ];
+
+        for (uri, expected_csp, expected_disposition_prefix) in cases {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::get(uri.as_str())
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::OK, "{uri}");
+            assert_eq!(
+                response.headers().get(header::X_CONTENT_TYPE_OPTIONS),
+                Some(&HeaderValue::from_static("nosniff")),
+                "{uri}"
+            );
+            assert_eq!(
+                response.headers().get(header::CONTENT_SECURITY_POLICY),
+                Some(&HeaderValue::from_static(expected_csp)),
+                "{uri}"
+            );
+            let disposition = response
+                .headers()
+                .get(header::CONTENT_DISPOSITION)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("");
+            assert!(
+                disposition.starts_with(expected_disposition_prefix),
+                "{uri}: {disposition}"
             );
         }
     }
