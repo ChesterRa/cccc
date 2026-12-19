@@ -241,3 +241,41 @@ fn read_and_edit_share_path_aliases_and_moves_accept_the_advertised_destinations
         "unchanged"
     );
 }
+
+#[test]
+fn rejects_deleting_or_moving_the_active_scope_root() {
+    let temp = tempfile::tempdir().expect("workspace");
+    for raw in [".", "./"] {
+        let error = crate::repo::call(
+            temp.path(),
+            "delete",
+            json!({"path": raw}).as_object().expect("args"),
+        )
+        .expect_err("scope root delete must fail");
+        assert!(error.contains("active scope root"), "{error}");
+        assert!(temp.path().is_dir());
+    }
+    for args in [
+        json!({"path": ".", "dest_path": "."}),
+        json!({"path": ".", "dest_path": "renamed"}),
+    ] {
+        let error = crate::repo::call(temp.path(), "move", args.as_object().expect("args"))
+            .expect_err("scope root move must fail");
+        assert!(error.contains("active scope root"), "{error}");
+        assert!(temp.path().is_dir());
+    }
+    std::fs::write(temp.path().join("keep"), "unchanged").expect("fixture");
+    let error = crate::repo::call(
+        temp.path(),
+        "move",
+        json!({"path": "keep", "dest_path": "."})
+            .as_object()
+            .expect("args"),
+    )
+    .expect_err("move onto scope root must fail");
+    assert!(error.contains("active scope root"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join("keep")).expect("file"),
+        "unchanged"
+    );
+}
