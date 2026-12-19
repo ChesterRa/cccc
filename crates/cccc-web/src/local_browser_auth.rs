@@ -66,21 +66,47 @@ pub(crate) fn loopback_script_write(state: &AppState, request: &Request) -> bool
 }
 
 fn forwarded_client_is_remote(headers: &axum::http::HeaderMap) -> bool {
-    let mut values = ["cf-connecting-ip", "x-real-ip", "x-forwarded-for"]
-        .into_iter()
-        .filter_map(|name| headers.get(name))
-        .filter_map(|value| value.to_str().ok())
-        .filter_map(|value| value.split(',').next())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    if let Some(value) = crate::request_origin::forwarded_parameter(headers, "for") {
-        values.push(value);
+    for name in ["cf-connecting-ip", "x-real-ip", "x-forwarded-for"] {
+        for raw in headers.get_all(name) {
+            let Ok(value) = raw.to_str() else {
+                return true;
+            };
+            for entry in value
+                .split(',')
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+            {
+                if !forwarded_address_is_loopback(entry) {
+                    return true;
+                }
+            }
+        }
     }
-    values
-        .iter()
-        .any(|value| !forwarded_address_is_loopback(value))
+    for raw in headers.get_all("forwarded") {
+        let Ok(value) = raw.to_str() else {
+            return true;
+        };
+        for element in value.split(',') {
+            for part in element.split(';') {
+                let Some((key, raw_value)) = part.split_once('=') else {
+                    continue;
+                };
+                if !key.trim().eq_ignore_ascii_case("for") {
+                    continue;
+                }
+                let addr = raw_value.trim();
+                let addr = addr
+                    .strip_prefix('"')
+                    .and_then(|value| value.strip_suffix('"'))
+                    .unwrap_or(addr)
+                    .trim();
+                if addr.is_empty() || !forwarded_address_is_loopback(addr) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 fn forwarded_address_is_loopback(value: &str) -> bool {
@@ -194,5 +220,51 @@ mod tests {
                 .expect("request");
             assert!(!allowed_with_proxy(&request, true, true), "{name}");
         }
+    }
+
+    #[test]
+    fn spoofed_loopback_prefix_in_forwarded_chain_is_still_treated_as_remote() {
+        for (name, value) in [
+            ("x-forwarded-for", "127.0.0.1, 203.0.113.10"),
+            (
+                "forwarded",
+                "for=127.0.0.1;proto=http, for=203.0.113.10;proto=https",
+            ),
+        ] {
+            let request = Request::builder()
+                .uri("/api/v1/groups")
+                .header(header::HOST, "127.0.0.1:8848")
+                .header(name, value)
+                .body(Body::empty())
+                .expect("request");
+            assert!(!allowed_with_proxy(&request, true, true), "{name}: {value}");
+        }
+
+        let multi_xff = Request::builder()
+            .uri("/api/v1/groups")
+            .header(header::HOST, "127.0.0.1:8848")
+            .header("x-forwarded-for", "127.0.0.1")
+            .header("x-forwarded-for", "203.0.113.10")
+            .body(Body::empty())
+            .expect("request");
+        assert!(!allowed_with_proxy(&multi_xff, true, true));
+
+        let multi_forwarded = Request::builder()
+            .uri("/api/v1/groups")
+            .header(header::HOST, "127.0.0.1:8848")
+            .header("forwarded", "for=127.0.0.1")
+            .header("forwarded", "for=203.0.113.10")
+            .body(Body::empty())
+            .expect("request");
+        assert!(!allowed_with_proxy(&multi_forwarded, true, true));
+
+        let all_loopback = Request::builder()
+            .uri("/api/v1/groups")
+            .header(header::HOST, "127.0.0.1:8848")
+            .header("x-forwarded-for", "127.0.0.1, ::1")
+            .header("forwarded", "for=127.0.0.1, for=\"[::1]:8443\"")
+            .body(Body::empty())
+            .expect("request");
+        assert!(allowed_with_proxy(&all_loopback, true, true));
     }
 }
