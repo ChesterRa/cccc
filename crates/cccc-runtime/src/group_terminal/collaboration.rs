@@ -347,11 +347,80 @@ pub(super) fn epoch_ms() -> u64 {
 // Shell history, search, completion and yank can populate even an empty
 // prompt. We cannot tell whether a particular key actually found a match.
 fn may_fill_line(bytes: &[u8]) -> bool {
-    printable_input(bytes)
-        || matches!(bytes, b"\x1b[A" | b"\x1b[B" | b"\x1bOA" | b"\x1bOB")
-        || bytes
-            .iter()
-            .any(|byte| matches!(byte, 9 | 14 | 16 | 18 | 25))
+    if printable_input(bytes) {
+        return true;
+    }
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if byte == 0x1b {
+            let rest = &bytes[i..];
+            if rest.starts_with(b"\x1b[A")
+                || rest.starts_with(b"\x1b[B")
+                || rest.starts_with(b"\x1bOA")
+                || rest.starts_with(b"\x1bOB")
+            {
+                return true;
+            }
+            i += escape_sequence_len(rest);
+            continue;
+        }
+        if matches!(byte, 9 | 14 | 16 | 18 | 25) {
+            return true;
+        }
+        if byte < 0x20 || byte == 0x7f {
+            i += 1;
+            continue;
+        }
+        if byte < 0x80 {
+            return true;
+        }
+        let start = i;
+        while i < bytes.len() && bytes[i] >= 0x80 {
+            i += 1;
+        }
+        if std::str::from_utf8(&bytes[start..i])
+            .is_ok_and(|text| text.chars().any(|ch| !ch.is_control()))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn escape_sequence_len(rest: &[u8]) -> usize {
+    match rest.get(1) {
+        None | Some(0x1b) => 1,
+        Some(b'[') => {
+            let mut i = 2;
+            while i < rest.len() && matches!(rest[i], 0x30..=0x3f) {
+                i += 1;
+            }
+            while i < rest.len() && matches!(rest[i], 0x20..=0x2f) {
+                i += 1;
+            }
+            if i < rest.len() && matches!(rest[i], 0x40..=0x7e) {
+                i + 1
+            } else {
+                rest.len()
+            }
+        }
+        Some(b'O') => rest.len().min(3),
+        Some(b']') => {
+            let mut i = 2;
+            while i < rest.len() {
+                if rest[i] == 0x07 {
+                    return i + 1;
+                }
+                if rest[i] == 0x1b && rest.get(i + 1) == Some(&b'\\') {
+                    return i + 2;
+                }
+                i += 1;
+            }
+            rest.len()
+        }
+        Some(_) => 2,
+    }
 }
 
 #[cfg(test)]
@@ -394,4 +463,48 @@ fn protect_the_shell_draft_across_edits_and_pastes() {
     assert!(state.typed);
     state.observe_foreground(Some(2));
     assert!(!state.typed);
+}
+
+#[cfg(test)]
+#[test]
+fn protect_the_shell_draft_across_coalesced_and_partial_frames() {
+    let activity = Collaboration::new();
+    let shell = InputObservation {
+        shell: true,
+        foreground: Some(1),
+        ..Default::default()
+    };
+    let input = |bytes: &[u8]| {
+        activity
+            .record_user_input(bytes, bytes.len(), shell)
+            .expect("record key");
+        activity.state().expect("state").typed
+    };
+    for non_filling in [
+        b"\x1b[D".as_slice(),
+        b"\x1b[1;5D",
+        b"\x1b[3~",
+        b"\x1bOD",
+        b"\x1b[200~\x1b[201~",
+    ] {
+        assert!(!input(non_filling));
+    }
+    for filling in [
+        b"ls\x7f".as_slice(),
+        b"pending\x1b[D",
+        b"\x1b[Dpending",
+        b"\x1b[A\x1b[D",
+        b"\x1b[D\x1bOB",
+        b"sent\nnext\x1b[D",
+        "\u{00e9}\x1b[D".as_bytes(),
+    ] {
+        assert!(input(filling));
+        assert!(!input(b"\x03"));
+    }
+    let paste = b"\x1b[200~echo hi\x1b[201~";
+    let partial = b"\x1b[200~echo hi".len();
+    activity
+        .record_user_input(paste, partial, shell)
+        .expect("record partial paste");
+    assert!(activity.state().expect("state").typed);
 }
