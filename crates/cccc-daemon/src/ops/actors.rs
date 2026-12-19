@@ -968,6 +968,19 @@ pub(super) fn lifecycle_leading(
         _ => ActorAction::Restart,
     };
     authorize(&group, request, action, &actor_id)?;
+    let idle_generation = request
+        .args
+        .get("if_idle_at")
+        .map(|value| {
+            value
+                .as_str()
+                .filter(|value| !value.is_empty() && value.len() <= 256)
+                .ok_or_else(|| OpError::invalid("if_idle_at must be a nonempty turn generation"))
+        })
+        .transpose()?;
+    if idle_generation.is_some() && kind != "actor.new_session" {
+        return Err(OpError::invalid("if_idle_at requires actor new-session"));
+    }
     if kind != "actor.stop" {
         // Stopping stays available; a start waits for the switch's retry.
         super::actor_switch::refuse_pending(home, &group_id, &actor_id)?;
@@ -1068,6 +1081,9 @@ pub(super) fn lifecycle_leading(
     } else {
         None
     };
+    if let Some(expected) = idle_generation {
+        stop_at_idle_generation(home, &group_id, &actor_id, expected)?;
+    }
     if kind != "actor.start" || !runtime_was_running || retry_claude_trust {
         let reason = delivery_shutdown_reason(home, &group_id, &original_actor, kind)?;
         super::codex_voice_analyst::lifecycle_timing::run_sync("actor.delivery_shutdown", || {
@@ -1247,6 +1263,31 @@ pub(super) fn delivery_shutdown_reason(
         return Ok(actor_delivery::ShutdownReason::Stop);
     }
     Ok(actor_delivery::ShutdownReason::Replace)
+}
+
+fn stop_at_idle_generation(
+    home: &HomeLayout,
+    group_id: &str,
+    actor_id: &str,
+    expected: &str,
+) -> Result<(), OpError> {
+    let refused = |error: std::io::Error| OpError::new("idle_cut_refused", error.to_string());
+    #[cfg(unix)]
+    if crate::session_owner::enabled(home) {
+        return crate::session_owner::control(
+            group_id,
+            actor_id,
+            None,
+            crate::session_owner::Control::StopIfIdle {
+                turn_generation: expected.into(),
+            },
+        )
+        .map_err(refused)?
+        .map(|_| ())
+        .ok_or_else(|| OpError::new("idle_cut_refused", "actor idle state is unavailable"));
+    }
+    let _ = home;
+    super::local_headless::stop_if_idle(group_id, actor_id, expected).map_err(refused)
 }
 
 #[derive(Clone, Copy)]

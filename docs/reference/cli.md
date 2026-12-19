@@ -326,6 +326,7 @@ cccc actor start <actor_id>        # Start actor
 cccc actor stop <actor_id>         # Stop actor
 cccc actor restart <actor_id>      # Restart actor
 cccc actor new-session <actor_id>  # Restart actor on a new session
+cccc actor new-session <actor_id> --if-idle-at <idle_turn_generation>
 cccc actor remove <actor_id>       # Remove actor
 cccc actor update <actor_id> --scope /path/to/project
 cccc actor update <actor_id> --model-label "gpt-5-codex"   # An empty value clears it
@@ -344,6 +345,13 @@ this computer; like every local CLI call it is a declaration, not a credential.
 
 Agent scope arguments are project paths at the CLI boundary. CCCC resolves them
 to the attached scope key before persistence.
+
+For automated cuts, use the `idle_turn_generation` field from `cccc actor list`.
+The conditional cut refuses if delivery has entered the old session, its turn
+generation has changed, or authoritative idle state is unavailable. A missing
+or null field means the caller should skip that actor.
+If the provider cannot account for a pending delivery or the tracking limit
+is reached, the token can stay unavailable for the rest of that session.
 
 ## Message Commands
 

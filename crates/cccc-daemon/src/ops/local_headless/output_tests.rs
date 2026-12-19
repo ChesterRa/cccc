@@ -52,6 +52,7 @@ impl Fixture {
             stop_lock: Mutex::new(()),
             startup_prompt: Mutex::new(None),
             active_turn: Mutex::new(None),
+            turn_cut: Default::default(),
             journal_private,
         };
         Self {

@@ -1525,7 +1525,10 @@ pub(super) fn running_target(
 }
 
 pub(super) fn perform(actor: &ActorRef, mutation: Mutation) -> io::Result<serde_json::Value> {
-    let stopping = matches!(&mutation, Mutation::Stop { .. });
+    let stopping = matches!(
+        &mutation,
+        Mutation::Stop { .. } | Mutation::StopIfIdle { .. }
+    );
     let client = client_for(actor)?;
     let stopping_registration = if stopping {
         let controllers = controllers().lock().map_err(poisoned)?;

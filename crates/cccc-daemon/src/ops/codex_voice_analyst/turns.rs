@@ -99,13 +99,25 @@ impl AnalystSession {
         delegation_id: &str,
         text: &str,
     ) -> io::Result<TurnReceipt> {
+        self.start_turn_with_admission(expected_generation, delegation_id, text)
+            .await
+            .map(|(receipt, _)| receipt)
+    }
+
+    /// Return whether this call admitted new provider work with the receipt.
+    pub(crate) async fn start_turn_with_admission(
+        &self,
+        expected_generation: &str,
+        delegation_id: &str,
+        text: &str,
+    ) -> io::Result<(TurnReceipt, bool)> {
         self.require_generation(expected_generation)?;
         let delegation_id = required_value(delegation_id, "delegation_id")?;
         let text = required_value(text, "text")?;
         let mut delegations = self.delegations.lock().await;
         if let Some(state) = delegations.get(delegation_id) {
             return match state {
-                DelegationState::Started(receipt) => Ok(receipt.clone()),
+                DelegationState::Started(receipt) => Ok((receipt.clone(), false)),
                 DelegationState::InboxAccepted => Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
                     "OpenCode already accepted this input; no independent turn was reserved",
@@ -183,6 +195,6 @@ impl AnalystSession {
             delegation_id.to_owned(),
             DelegationState::Started(receipt.clone()),
         );
-        Ok(receipt)
+        Ok((receipt, true))
     }
 }

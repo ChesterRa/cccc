@@ -264,6 +264,7 @@ impl Backend {
                 &source.actor
             }
             Mutation::Stop { actor }
+            | Mutation::StopIfIdle { actor, .. }
             | Mutation::Permission { actor, .. }
             | Mutation::Interaction { actor, .. }
             | Mutation::CancelTurn { actor }
@@ -437,6 +438,7 @@ impl Backend {
         let wanted = match &mutation {
             Mutation::Submit { source, .. } => Some(&source.actor),
             Mutation::Stop { actor }
+            | Mutation::StopIfIdle { actor, .. }
             | Mutation::Permission { actor, .. }
             | Mutation::Interaction { actor, .. }
             | Mutation::CancelTurn { actor }
@@ -618,6 +620,15 @@ impl Backend {
                 serde_json::to_value(current).map_err(serialization_failure)
             }
             Mutation::Stop { actor } => {
+                self.stop(&actor)?;
+                Ok(json!({"stopped":true}))
+            }
+            Mutation::StopIfIdle {
+                actor,
+                turn_generation,
+            } => {
+                local_headless::stop_if_idle(&actor.group_id, &actor.actor_id, &turn_generation)
+                    .map_err(io_failure)?;
                 self.stop(&actor)?;
                 Ok(json!({"stopped":true}))
             }
