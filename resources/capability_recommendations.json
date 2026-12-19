@@ -1084,8 +1084,8 @@
         "The task requires verified lossless round-tripping of complex workbooks or desktop Excel behavior"
       ],
       "gotchas": [
-        "Tested Excel MCP Server 2.3.0 on one simple workbook; complex formulas, macros, external references and actual Excel editing were not tested",
-        "Tool reads can return correct formula values while saved formula caches are empty; recalculate and verify a delivery copy when cached values are needed",
+        "Tested Excel MCP Server 2.3.0 and 2.5.5 on one simple workbook; complex formulas, macros, external references and editing in Excel were not tested",
+        "On that workbook, 2.3.0 saved none of the 12 formula results in the file and 2.5.5 saved all 12; if delivery requires cached values, recalculate a copy and verify the results",
         "Adding a column did not expand the print area; check print areas, repeated titles and rendered pages before delivery",
         "Use absolute paths. The recipe has no allow-dir restriction; calls run with the file access of the user account running CCCC, and only saved changes survive a new process"
       ],
@@ -1151,6 +1151,15 @@
           "platform": "linux-x86_64",
           "path": "Saved-workbook formula-cache probe after member MCP calls",
           "result": "All 12 formula caches were empty despite correct values returned by tool reads. Later edited files also needed separate recalculation; adding a column did not expand the print area."
+        },
+        {
+          "level": "task_checked",
+          "outcome": "passed",
+          "observed_at": "2026-12-19T00:20:00.008692+00:00",
+          "build": "Excel MCP Server 2.5.5, uvx 0.9.8, Python 3.12.3",
+          "platform": "linux-x86_64",
+          "path": "Direct stdio calls via uvx, saved XLSX checks and LibreOffice 26.2.7.3 previews",
+          "result": "On the 85-row sample, 2.5.5 returned and cached all 12 formula results correctly. Both versions also edited copies of the same input file. The 2.5.5 edit cached all 18 results correctly. Its chart XML matched the 2.3.0 edit. The new column remained outside the print area. Desktop Excel was not tested."
         }
       ],
       "l10n": {
@@ -1165,8 +1174,8 @@
             "要求复杂工作簿无损往返或已经验证真实 Excel 的行为"
           ],
           "gotchas": [
-            "只在一份简单工作簿上验了 Excel MCP Server 2.3.0；复杂公式、宏、外部引用和真实 Excel 编辑未验",
-            "工具读出的公式值正确，文件缓存仍可能为空；交付需要缓存值时，另存副本重算并核对",
+            "只在一份简单工作簿上验了 Excel MCP Server 2.3.0 和 2.5.5；复杂公式、宏、外部引用和真实 Excel 编辑未验",
+            "保存这份工作簿时，2.3.0 的 12 个公式缓存全空，2.5.5 写入了全部 12 个结果；交付需要缓存值时，另存副本重算并核对",
             "新增一列时打印区没有自动扩展；交付前核打印区、重复表头和逐页预览",
             "使用绝对路径；配方没有 allow-dir 限制，按运行 CCCC 的系统用户的文件权限运行；重启进程后只保留已经存盘的修改"
           ],
@@ -1189,8 +1198,8 @@
             "複雑なブックの無損失な往復保存や、実際の Excel での動作保証が必要"
           ],
           "gotchas": [
-            "単純な 1 ブックで Excel MCP Server 2.3.0 を検証。複雑な数式、マクロ、外部参照、実際の Excel 編集は未検証",
-            "ツールが正しい数式値を返しても、保存ファイルのキャッシュは空の場合がある。キャッシュ値が必要なら納品用コピーを再計算して確認する",
+            "単純な 1 ブックで Excel MCP Server 2.3.0 と 2.5.5 を検証。複雑な数式、マクロ、外部参照、実際の Excel 編集は未検証",
+            "このブックの保存では、12 個の数式結果のキャッシュが 2.3.0 で 0 個、2.5.5 で 12 個。キャッシュ値が必要なら納品用コピーを再計算して確認する",
             "列の追加では印刷範囲が広がらなかった。納品前に印刷範囲、繰り返し見出し、各ページの出力を確認する",
             "絶対パスを使う。allow-dir 制限はなく、CCCC を動かすユーザーのファイル権限で動く。新しいプロセスに引き継げるのは保存済みの変更のみ"
           ],
@@ -1208,7 +1217,7 @@
         "command_candidates": [
           [
             "uvx",
-            "excel-mcp-server@2.3.0",
+            "excel-mcp-server@2.5.5",
             "stdio"
           ]
         ]

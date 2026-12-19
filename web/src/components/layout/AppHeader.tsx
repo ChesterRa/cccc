@@ -316,11 +316,11 @@ export function AppHeader({
               data-group-header-menu
             >
               <MoreIcon size={18} />
-              {/* Below 360 px the Presentation key lives in this menu, so its mark does too. */}
+              {/* Below 440 px the Presentation key lives in this menu, so its mark does too. */}
               {presentationAttention && voiceKey ? (
                 <span
                   data-status-dot="active"
-                  className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-cyan-500 min-[360px]:hidden dark:bg-cyan-200"
+                  className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-cyan-500 min-[440px]:hidden dark:bg-cyan-200"
                   aria-hidden="true"
                 />
               ) : null}

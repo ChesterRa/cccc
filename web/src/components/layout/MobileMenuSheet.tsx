@@ -39,7 +39,7 @@ export interface MobileMenuSheetProps {
    */
   resources?: { open: number; onOpen: () => void };
   /**
-   * The Group's Presentation on a phone narrower than 360 px, whose header gives the
+   * The Group's Presentation on a phone narrower than 440 px, whose header gives the
    * Presentation key's place to the realtime voice key.
    */
   presentation?: { attention: boolean; onOpen: () => void };
@@ -219,7 +219,7 @@ export function MobileMenuSheet({
             ) : null}
             {presentation ? (
               <button
-                className={`${rowButtonClass} min-[360px]:hidden`}
+                className={`${rowButtonClass} min-[440px]:hidden`}
                 onClick={() => {
                   onClose();
                   presentation.onOpen();

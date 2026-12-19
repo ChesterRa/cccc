@@ -66,8 +66,8 @@ it("marks ⋮ when Presentation needs a look, for the phones that keep Presentat
     useModalStore.setState({ presentationAttention: { "group-1": { "slot-1": true } } }),
   );
   const dot = menu().querySelector("[data-status-dot]");
-  // Shown only below 360 px, where the Presentation key itself has moved into the menu.
-  expect(dot?.className).toContain("min-[360px]:hidden");
+  // Shown only below 440 px, where the Presentation key itself has moved into the menu.
+  expect(dot?.className).toContain("min-[440px]:hidden");
   // Another Group's attention does not mark this one.
   await act(async () =>
     useModalStore.setState({ presentationAttention: { "group-2": { "slot-1": true } } }),
@@ -89,7 +89,7 @@ it("marks Chet attention on the phone's sidebar key", async () => {
   expect(host.querySelector("[data-voice-header-key]")).toBeNull();
 });
 
-it("lists Presentation in the phone menu below 360 px, opening it and closing the menu", async () => {
+it("lists Presentation in the phone menu below 440 px, opening it and closing the menu", async () => {
   const onOpen = vi.fn();
   const onClose = vi.fn();
   await act(async () =>
@@ -114,7 +114,7 @@ it("lists Presentation in the phone menu below 360 px, opening it and closing th
     ),
   );
   const entry = document.querySelector<HTMLButtonElement>("[data-mobile-menu-presentation]")!;
-  expect(entry.className).toContain("min-[360px]:hidden");
+  expect(entry.className).toContain("min-[440px]:hidden");
   expect(entry.textContent).toContain("chat:presentationTitle");
   expect(entry.querySelector("[data-status-dot]")).not.toBeNull();
   await act(async () => entry.click());

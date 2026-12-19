@@ -1684,12 +1684,12 @@ export function ChatTab({
                       </>
                     ) : !chatWindowProps ? (
                       // A phone's header keeps room for the Group title; its open resources
-                      // are listed in the menu instead. Below 360 px, when the header carries the
+                      // are listed in the menu instead. Below 440 px, when the header carries the
                       // realtime voice key, the Presentation key moves there too.
                       <>
                         <PresentationTrigger
                           mobile
-                          className={voiceHeaderKey ? "max-[360px]:hidden" : undefined}
+                          className={voiceHeaderKey ? "max-[440px]:hidden" : undefined}
                           presentation={groupPresentation}
                           attentionSlots={presentationAttention}
                           isDark={isDark}

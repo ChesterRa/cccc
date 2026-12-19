@@ -122,6 +122,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   so the button is visible without scrolling on common phone sizes.
 - On a phone, the Japanese hint in message search was cut off before the words saying
   that search ignores case. The hint is now shorter.
+- On a 390 px phone at the default text size, Group names such as `Storefront` were cut
+  off when the Group header also showed the realtime voice key. In that case the
+  **Presentation** key now moves into the ⋮ menu on screens narrower than 440 px instead
+  of 360 px, which gives the name about 44 px more. A dot on the menu button still shows
+  when Presentation has new content.
 - In the @ menu, the entries for all agents, the foreman and peers showed a second @
   beside the menu's own @ mark. They now read like agent names, for example `@ all`.
   The text inserted into the message is unchanged.
@@ -130,6 +135,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   wraps long names in the open list so the ID stays visible.
 - A Group's Skills tab in Project Context showed a box with the internal source name
   `agent_self_proposed`. The summary now shows only the Group's skill count.
+
+### Security
+
+- The recommended Excel MCP Server now installs version 2.5.5 instead of 2.3.0. It includes
+  fixes for five moderate-severity issues affecting 2.3.0. In a check on a simple workbook,
+  2.5.5 also saved the formula results in the file, where 2.3.0 saved none; the notes agents
+  read for this entry now describe both versions. An existing installation keeps its version
+  until you choose **Update everywhere** in the Capability Center, or **Check and update**
+  when its version is not recorded.
 
 ## [0.4.78]
 
