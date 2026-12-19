@@ -372,7 +372,12 @@ fn entering_a_web_model_starts_nothing_and_waits_for_its_connection() {
 #[test]
 fn a_kept_push_session_is_not_reported_as_a_web_model_turn() {
     let fixture = Fixture::new();
-    let source = deepseek_with_an_open_turn(&fixture);
+    // The provider reports progress and keeps the turn open, so the kept session
+    // has taken the message and journals its turn.
+    let source = deepseek_prompted(
+        &fixture,
+        r#"printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working"}}}}'"#,
+    );
     fixture.browser_member();
     let observe = || {
         crate::ops::working_state::runtime_actor_fields(
@@ -392,12 +397,36 @@ fn a_kept_push_session_is_not_reported_as_a_web_model_turn() {
         assert!(Instant::now() < deadline, "no observed turn: {fields:?}");
         std::thread::sleep(Duration::from_millis(10));
     };
-    assert_eq!(kept["effective_working_reason"], "headless_turn_active");
-    assert!(
-        kept["effective_active_task_id"]
-            .as_str()
-            .is_some_and(|turn| { turn.starts_with(&format!("deepseek:{}:", source.id)) })
+    assert_eq!(
+        kept["effective_working_reason"],
+        "provider_headless_session"
     );
+    let turn = kept["effective_active_task_id"]
+        .as_str()
+        .filter(|turn| !turn.is_empty())
+        .expect("the active turn's id");
+    // It is the turn the kept session journaled for this message once taken.
+    let journal = cccc_core::GroupStore::new(fixture.home.clone())
+        .expect("store")
+        .state_dir(&fixture.group_id)
+        .expect("state directory")
+        .join("headless/events.jsonl");
+    let journaled = || {
+        std::fs::read_to_string(&journal)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .any(|row| {
+                row["type"] == "headless.turn.started"
+                    && row["actor_id"] == "x"
+                    && row["data"]["turn_id"] == turn
+                    && row["data"]["event_id"] == source.id.as_str()
+            })
+    };
+    while !journaled() {
+        assert!(Instant::now() < deadline, "turn {turn} was not journaled");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(kept["effective_working_updated_at"].is_string());
 
     stop_worker_for_a_restart(&fixture);

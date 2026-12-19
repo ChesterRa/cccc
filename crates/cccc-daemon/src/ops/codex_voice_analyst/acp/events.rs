@@ -359,6 +359,26 @@ pub(super) fn settle_turn(
     error: Option<&str>,
     active: &mut Option<ActiveTurn>,
 ) {
+    settle_report(
+        events,
+        generation,
+        session_id,
+        expected_turn_id,
+        status,
+        json!(error),
+        active,
+    );
+}
+
+pub(super) fn settle_report(
+    events: &broadcast::Sender<AnalystEvent>,
+    generation: &str,
+    session_id: &str,
+    expected_turn_id: &str,
+    status: &str,
+    error: Value,
+    active: &mut Option<ActiveTurn>,
+) {
     if active
         .as_ref()
         .is_none_or(|turn| turn.turn_id != expected_turn_id)

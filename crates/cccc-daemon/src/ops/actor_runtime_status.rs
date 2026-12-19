@@ -39,7 +39,7 @@ fn resolve_observed(
             pid: None,
         };
     }
-    if super::deepseek_runtime::running(&group.group_id, &actor.id) {
+    if super::working_state::retained_deepseek_turn(&group.group_id, actor).is_some() {
         return RuntimeStatus {
             available: true,
             running: true,

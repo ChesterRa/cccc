@@ -25,9 +25,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - CI's live Kilo checks run against Kilo 7.10.0.
 - On a phone, the Voice Secretary's capture mode menu now shows a one-line
   description of each mode, as the desktop menu does.
-
-### Fixed
-
+- DeepSeek agents now receive Group messages the same way as agents in ACP mode, such as
+  Kimi Code or Copilot. A message counts as delivered once the agent shows it has taken
+  the message, for example by writing a reply or calling a tool, rather than when the
+  whole turn succeeds. A turn that fails after that is not run again. Before, CCCC ran
+  the whole message up to three more times, which could repeat what the agent had
+  already done, such as sending a message, editing a file or running a command. The
+  agent's output shows the failure; check what it did and send the message again if
+  needed. Permission requests from DeepSeek Harness are still rejected.
+- DeepSeek Harness reports a model step only when the step is complete. CCCC now cancels
+  a DeepSeek turn after 60 minutes without reported progress, instead of 5 minutes,
+  records the result and does not run it again. Before, if one step went 5 minutes
+  without reporting progress, CCCC could cancel the turn and run it again from the
+  start, even while the model was still generating.
+- After a missing or rejected API key or a context-window overflow, a DeepSeek agent
+  stays stopped until it is started or restarted individually, and messages sent to it
+  meanwhile wait. Starting the whole Group and scheduled starts or restarts now skip it
+  too, so a key that is still wrong does not use up waiting messages unattended. When
+  you start the agent, it receives the waiting messages in order; the message that
+  failed is not sent again. Before, starting the agent or the whole Group sent the
+  failed message again.
+- For ordinary messages and reply requests between agents in the same Group, an agent
+  that sends a message to a DeepSeek agent no longer gets “Delivery to … failed” when
+  the DeepSeek agent took the message and its turn failed later. It gets “Delivery to …
+  was uncertain” when CCCC cannot confirm whether the DeepSeek agent took the message.
+  If reply reminders are on and no reply has arrived, the reminder can now come earlier:
+  it counts from when the DeepSeek agent takes the message, not from when its turn
+  succeeds.
+- A DeepSeek agent's own status and turn tools now behave as they do for Pi and other
+  managed agents: setting its status, or waiting for or completing a turn, is refused
+  with `provider_managed_headless`, and reading its status returns what CCCC observes.
+- After updating, CCCC does not automatically resend messages whose records show a
+  failed DeepSeek turn. To try again, choose **Retry** in the recipient list when
+  available, or send a new message. Messages held back only because CCCC stopped or
+  could not start the agent stay queued. If you keep DeepSeek agents running through the
+  update (**Keep agents running**), restart them: until then they keep the earlier
+  delivery, including the problem with one message sent to several DeepSeek agents
+  described under Fixed. If such an agent reports a failed turn, CCCC closes the
+  delivery without running the turn again, and the sending agent may receive a delivery
+  failure notice.
 - CCCC could type messages into a managed Codex agent's sign-in menu and mark them as
   written to the terminal. When opening a terminal, CCCC now waits up to half a second
   for Codex to confirm a recognized account or that no sign-in is required. Without
@@ -56,8 +92,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   in the Web showed both answers, and the agent that finished second kept showing as
   working. CCCC now keeps each agent's turn, answer and status apart. It does not
   automatically resend messages it previously marked as delivered in error. If an agent
-  missed one, send it a new message. If you kept DeepSeek agents running through an
-  update, restart them before sending one message to several of them.
+  missed one, send it a new message.
+- DeepSeek agents did not receive CCCC's collaboration instructions or the Group's own
+  instructions. The first message after each start now carries them, as for agents in
+  ACP mode, and later messages no longer repeat the line about send modes.
+- When DeepSeek continued on its own after a command it had moved to the background
+  finished, its reply appeared only when the next message arrived, as part of that
+  message's turn. When no message is in progress, the reply now appears in the agent's
+  output on its own.
 - A managed OpenCode agent stopped when a subagent it had started returned its result
   after the agent had already finished its answer. CCCC now follows the agent while
   OpenCode works on the returned result, without counting that result as a new user

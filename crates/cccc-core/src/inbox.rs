@@ -14,6 +14,7 @@ use crate::ledger;
 use crate::{GroupDoc, GroupStore, HomeLayout};
 
 mod deliveries;
+pub use deliveries::delivery_retryable;
 mod foreman;
 mod notices;
 pub(crate) mod projection;

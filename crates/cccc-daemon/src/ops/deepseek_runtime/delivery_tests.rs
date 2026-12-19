@@ -1,9 +1,11 @@
 use super::*;
-use cccc_contracts::{ActorRuntime, Event};
+use crate::ops::local_headless::{self as headless, BatchSubmission};
+use cccc_contracts::{ActorRuntime, Event, event::DeliveryEvidence};
 use cccc_core::{GroupStore, ledger};
+use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
-/// These tests ask only whether the turn completed.
 fn deliver(
     home: &HomeLayout,
     group: &GroupDoc,
@@ -11,33 +13,16 @@ fn deliver(
     event: &Event,
     cancelled: &AtomicBool,
 ) -> bool {
-    super::deliver(home, group, actor, event, cancelled) == TurnDelivery::Completed
+    matches!(
+        headless::submit_batch(home, group, actor, std::slice::from_ref(event), cancelled),
+        BatchSubmission::Accepted(_)
+    )
 }
 
-#[cfg(unix)]
-fn observed_actor(home: &HomeLayout, group: &GroupDoc, actor_id: &str) -> serde_json::Value {
-    let response = crate::handle_request(
-        home,
-        &cccc_contracts::DaemonRequest {
-            v: 1,
-            op: "actor_list".into(),
-            args: serde_json::Map::from_iter([(
-                "group_id".into(),
-                serde_json::json!(group.group_id),
-            )]),
-        },
-    );
-    assert!(response.ok, "{:?}", response.error);
-    response.result["actors"]
-        .as_array()
-        .expect("actors")
-        .iter()
-        .find(|actor| actor["id"] == actor_id)
-        .expect("fixture Actor")
-        .clone()
+fn stop(group: &str, actor: &str) {
+    headless::stop(group, actor).expect("stop DeepSeek");
 }
 
-#[cfg(unix)]
 #[test]
 fn changed_instruction_before_first_turn_is_delivered_once() {
     let temp = tempfile::tempdir().expect("isolated fixture");
@@ -110,11 +95,14 @@ done"#;
     assert_eq!(prompts.len(), 2);
     assert!(prompts[0].contains("INSTRUCTION FILES CHANGED"));
     assert!(prompts[0].contains("AGENTS.md"));
+    assert!(prompts[0].contains("[CCCC] You are"));
+    assert!(prompts[0].contains("New messages: use mode="));
+    assert!(!prompts[1].contains("[CCCC] You are"));
+    assert!(!prompts[1].contains("New messages: use mode="));
     assert!(!prompts[1].contains("INSTRUCTION FILES CHANGED"));
     stop(&group.group_id, &actor.id);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_running_session_takes_messages_whatever_was_saved_since() {
     let temp = tempfile::tempdir().expect("isolated fixture");
@@ -156,9 +144,9 @@ done"#;
     let saved = group.actors[0].clone();
     assert_eq!(
         crate::ops::actor_delivery::delivery_transport(&home, &group, &saved).expect("owner"),
-        "deepseek"
+        "managed_session"
     );
-    crate::ops::runtime_delivery::claim(&home, &group, &saved, &event.id, "deepseek", false)
+    crate::ops::runtime_delivery::claim(&home, &group, &saved, &event.id, "managed_session", false)
         .expect("claim");
     let job = crate::ops::actor_delivery::DeliveryJob {
         home: home.clone(),
@@ -166,7 +154,7 @@ done"#;
         actor: saved.clone(),
         event: event.clone(),
         claimed: true,
-        transport: "deepseek",
+        transport: "managed_session",
     };
 
     let outcome = crate::ops::actor_delivery_worker::process_batch(
@@ -182,94 +170,11 @@ done"#;
     assert_eq!(
         crate::ops::runtime_delivery::latest_state(&home, &group.group_id, &saved.id, &event.id)
             .expect("delivery state"),
-        Some(("accepted".to_owned(), "deepseek".to_owned()))
+        Some(("accepted".to_owned(), "managed_session".to_owned()))
     );
     stop(&group.group_id, &saved.id);
 }
 
-#[cfg(unix)]
-#[test]
-fn fake_acp_delivery_persists_update_and_terminal_before_success() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let store = GroupStore::new(home.clone()).expect("store");
-    let mut group = store.create("deepseek delivery", "").expect("group");
-    let script = r#"while IFS= read -r line; do
-if printf '%s' "$line" | grep -q '"method":"initialize"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
-elif printf '%s' "$line" | grep -q '"method":"session/new"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
-else
-  printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-session","updateOrdinal":0,"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"thinking"}}}}'
-  printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-session","updateOrdinal":1,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}'
-  printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-session","updateOrdinal":2,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}'
-  rid=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-  printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "${rid:-3}"
-fi
-done"#;
-    let mut actor = Actor::new("deepseek");
-    actor.runtime = ActorRuntime::Deepseek;
-    actor.command = vec!["sh".into(), "-c".into(), script.into()];
-    group.actors.push(actor.clone());
-    store.save(&group).expect("save group");
-    start(&home, &group, &actor, temp.path()).expect("start");
-    let fresh = observed_actor(&home, &group, &actor.id);
-    assert_eq!(fresh["effective_working_state"], "unknown");
-    assert_eq!(
-        fresh["effective_working_reason"],
-        "headless_running_state_unknown"
-    );
-    assert!(fresh["effective_working_updated_at"].is_null());
-    let mut event = Event::new("chat.message", &group.group_id);
-    event.by = "user".into();
-    event.data = serde_json::json!({"to":["deepseek"],"text":"hello"})
-        .as_object()
-        .cloned()
-        .expect("event data");
-    ledger::append(&store.ledger_path(&group.group_id).expect("ledger"), &event)
-        .expect("append event");
-    let cancelled = AtomicBool::new(false);
-    assert!(deliver(&home, &group, &actor, &event, &cancelled));
-    let settled = observed_actor(&home, &group, &actor.id);
-    assert!(deliver(&home, &group, &actor, &event, &cancelled));
-    let path = store
-        .state_dir(&group.group_id)
-        .expect("state")
-        .join("headless/events.jsonl");
-    let text = std::fs::read_to_string(path).expect("headless events");
-    assert_eq!(text.matches("headless.message.delta").count(), 2);
-    assert!(text.contains("headless.message.completed"));
-    assert!(text.contains("headless.turn.completed"));
-    let events = text
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("event json"))
-        .collect::<Vec<_>>();
-    let finished = events.last().expect("recorded completion");
-    assert_eq!(finished["type"], "headless.turn.completed");
-    let stream = finished["data"]["stream_id"]
-        .as_str()
-        .expect("terminal stream");
-    assert!(
-        events
-            .iter()
-            .any(|event| event["type"] == "headless.activity.updated"
-                && event["data"]["stream_id"] == stream)
-    );
-    assert!(
-        events
-            .iter()
-            .any(|event| event["type"] == "headless.message.delta"
-                && event["data"]["stream_id"] == stream)
-    );
-    assert_eq!(settled["effective_working_state"], "idle");
-    assert_eq!(settled["effective_working_reason"], "headless_turn_idle");
-    assert_eq!(settled["effective_working_updated_at"], finished["ts"]);
-    let duplicate = observed_actor(&home, &group, &actor.id);
-    assert_eq!(duplicate["effective_working_updated_at"], finished["ts"]);
-    stop(&group.group_id, &actor.id);
-}
-
-#[cfg(unix)]
 #[test]
 fn prepared_deepseek_input_does_not_follow_a_replaced_generation() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -293,13 +198,13 @@ done"#.into()];
     group.actors.push(actor.clone());
     store.save(&group).expect("save group");
     let generation = || {
-        registered_generation(&group.group_id, &actor.id)
+        headless::registered_generation(&group.group_id, &actor.id)
             .expect("registered DeepSeek holder")
             .0
     };
     start(&home, &group, &actor, temp.path()).expect("start original");
     let old = generation();
-    stop_confirmed(&group.group_id, &actor.id).expect("stop original");
+    headless::stop(&group.group_id, &actor.id).expect("stop original");
     start(&home, &group, &actor, temp.path()).expect("start replacement");
     let current = generation();
     assert_ne!(old, current);
@@ -308,23 +213,26 @@ done"#.into()];
     let started = AtomicBool::new(false);
     let event = Event::new("chat.message", &group.group_id);
     let submit = |generation| {
-        deliver_prepared(
+        headless::submit_prepared(
             &home,
             &group,
             &actor,
             generation,
-            &event,
+            std::slice::from_ref(&event),
             "GENERATION_BOUND_INPUT",
             &cancelled,
             &started,
         )
     };
     let path = temp.path().join("submitted.jsonl");
-    assert_eq!(submit(&old), TurnDelivery::Incomplete);
+    assert_eq!(submit(&old), BatchSubmission::Deferred);
     assert!(!started.load(std::sync::atomic::Ordering::Acquire));
     assert!(!path.exists());
 
-    assert_eq!(submit(&current), TurnDelivery::Completed);
+    assert_eq!(
+        submit(&current),
+        BatchSubmission::Accepted(Some(DeliveryEvidence::ChannelAccepted))
+    );
     assert_eq!(
         std::fs::read_to_string(path)
             .expect("provider input")
@@ -332,673 +240,9 @@ done"#.into()];
             .count(),
         1
     );
-    stop_confirmed(&group.group_id, &actor.id).expect("stop replacement");
+    headless::stop(&group.group_id, &actor.id).expect("stop replacement");
 }
 
-#[cfg(unix)]
-#[test]
-fn two_recipients_keep_separate_attempts_and_completions_for_one_source() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let store = GroupStore::new(home.clone()).expect("store");
-    let mut group = store.create("deepseek retry output", "").expect("group");
-    let script = r#"attempt=0
-while IFS= read -r line; do
-if printf '%s' "$line" | grep -q '"method":"initialize"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
-elif printf '%s' "$line" | grep -q '"method":"session/new"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
-else
-  attempt=$((attempt + 1))
-  rid=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-  if [ "$attempt" -eq 1 ]; then
-    printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"partial"}}}}'
-    printf '{"jsonrpc":"2.0","id":%s,"error":{"message":"temporary"}}\n' "$rid"
-  else
-    printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"complete"}}}}'
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$rid"
-  fi
-fi
-done"#;
-    // Both providers report fake-session and number their requests from 3.
-    for id in ["alpha", "beta"] {
-        let mut actor = Actor::new(id);
-        actor.runtime = ActorRuntime::Deepseek;
-        actor.command = vec!["sh".into(), "-c".into(), script.into()];
-        group.actors.push(actor);
-    }
-    store.save(&group).expect("save");
-    let mut event = Event::new("chat.message", &group.group_id);
-    event.by = "user".into();
-    event.data = serde_json::json!({"to":["alpha","beta"],"text":"hello"})
-        .as_object()
-        .cloned()
-        .expect("event data");
-    let cancelled = AtomicBool::new(false);
-    for actor in &group.actors {
-        start(&home, &group, actor, temp.path()).expect("start");
-        assert!(matches!(
-            super::deliver(&home, &group, actor, &event, &cancelled),
-            TurnDelivery::Failed(_)
-        ));
-        assert!(deliver(&home, &group, actor, &event, &cancelled));
-        assert!(deliver(&home, &group, actor, &event, &cancelled));
-        stop(&group.group_id, &actor.id);
-    }
-
-    let events = std::fs::read_to_string(
-        store
-            .state_dir(&group.group_id)
-            .expect("state")
-            .join("headless/events.jsonl"),
-    )
-    .expect("headless events")
-    .lines()
-    .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("event json"))
-    .collect::<Vec<_>>();
-    let mut keys = std::collections::HashSet::new();
-    for actor in &group.actors {
-        let mut deltas = Vec::new();
-        let mut completed = Vec::new();
-        let mut requests = Vec::new();
-        let mut terminals = Vec::new();
-        for row in events.iter().filter(|row| row["actor_id"] == actor.id) {
-            let data = &row["data"];
-            match row["type"].as_str().expect("event kind") {
-                "headless.turn.started" => {
-                    assert_eq!(data["session_id"], "fake-session");
-                    requests.push(data["request_id"].as_u64().expect("request number"));
-                }
-                "headless.message.delta" => deltas.push(data["delta"].as_str().expect("delta")),
-                "headless.message.completed" => {
-                    completed.push(data["text"].as_str().expect("text"))
-                }
-                "headless.turn.failed" | "headless.turn.completed" => {
-                    terminals.push(data["status"].as_str().expect("status"));
-                }
-                _ => continue,
-            }
-            assert_eq!(data["event_id"], event.id);
-            assert!(keys.insert(row["dedupe_key"].as_str().expect("dedupe key")));
-        }
-        assert_eq!(requests, [3, 4]);
-        assert_eq!(terminals, ["failed", "completed"]);
-        assert_eq!(deltas, ["partial", "complete"]);
-        assert_eq!(completed, ["partial", "complete"]);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn credential_failure_is_structured_secret_free_and_stops_runtime() {
-    for (message, code, expected) in [
-        (
-            "no API key for DEEPSEEK_API_KEY",
-            "credential_unavailable",
-            "DeepSeek API credential is not configured",
-        ),
-        (
-            "Internal error: turn failed: Invalid token",
-            "credential_rejected",
-            "DeepSeek API credential was rejected",
-        ),
-        (
-            "Incorrect API key provided for DEEPSEEK_API_KEY",
-            "credential_rejected",
-            "DeepSeek API credential was rejected",
-        ),
-        (
-            "Internal error: turn failed: Authentication Fails, Your api key: fixture-key is invalid",
-            "credential_rejected",
-            "DeepSeek API credential was rejected",
-        ),
-        (
-            "Internal error: turn failed: Unauthorized",
-            "credential_rejected",
-            "DeepSeek API credential was rejected",
-        ),
-        (
-            r#"Internal error: turn failed: 401: {"message":"Unauthorized"}"#,
-            "credential_rejected",
-            "DeepSeek API credential was rejected",
-        ),
-    ] {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-        let store = GroupStore::new(home.clone()).expect("store");
-        let mut group = store.create("deepseek credential", "").expect("group");
-        let script = r#"while IFS= read -r line; do
-if printf '%s' "$line" | grep -q '"method":"initialize"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
-elif printf '%s' "$line" | grep -q '"method":"session/new"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
-else
-  rid=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-  printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":%s,"data":"diagnostic=should-not-leak"}}\n' "${rid:-3}" "$TEST_FAILURE_JSON"
-fi
-done"#;
-        let mut actor = Actor::new("deepseek");
-        actor.runtime = ActorRuntime::Deepseek;
-        actor.command = vec!["sh".into(), "-c".into(), script.into()];
-        actor.env.insert(
-            "TEST_FAILURE_JSON".into(),
-            serde_json::json!(message).to_string(),
-        );
-        group.actors.push(actor.clone());
-        store.save(&group).expect("save");
-        start(&home, &group, &actor, temp.path()).expect("start");
-        let mut event = Event::new("chat.message", &group.group_id);
-        event.by = "user".into();
-        event.data = serde_json::json!({"to":["deepseek"],"text":"hello"})
-            .as_object()
-            .cloned()
-            .expect("event data");
-
-        let TurnDelivery::Failed(reason) =
-            super::deliver(&home, &group, &actor, &event, &AtomicBool::new(false))
-        else {
-            panic!("expected typed credential failure");
-        };
-        assert_eq!(reason.code.as_deref(), Some(code));
-        assert!(reason.text.contains(expected));
-        assert!(!running(&group.group_id, &actor.id));
-        assert_eq!(
-            crate::ops::group_runtime::status(&home, &group)["running_actor_count"],
-            0
-        );
-        let stopped = observed_actor(&home, &group, &actor.id);
-        assert_eq!(stopped["running"], false);
-        assert_eq!(stopped["effective_working_state"], "stopped");
-        assert!(stopped["effective_working_updated_at"].is_null());
-        assert!(stopped["effective_active_task_id"].is_null());
-        assert!(manual_restart_required(&home, &group, &actor));
-        let events = std::fs::read_to_string(
-            store
-                .state_dir(&group.group_id)
-                .expect("state")
-                .join("headless/events.jsonl"),
-        )
-        .expect("headless events");
-        assert!(events.contains(code));
-        assert!(events.contains("environment"));
-        assert!(events.contains(expected));
-        assert!(!events.contains("should-not-leak"));
-        assert!(!events.contains("fixture-key"));
-        stop(&group.group_id, &actor.id);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn unknown_provider_error_keeps_diagnostic_but_redacts_launch_secrets() {
-    let temp = tempfile::tempdir().expect("isolated fixture");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let store = GroupStore::new(home.clone()).expect("store");
-    let mut group = store.create("deepseek diagnostic", "").expect("group");
-    let script = r#"attempt=0
-while IFS= read -r line; do
-if printf '%s' "$line" | grep -q '"method":"initialize"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
-elif printf '%s' "$line" | grep -q '"method":"session/new"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
-else
-  rid=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-  attempt=$((attempt + 1))
-  if [ "$attempt" -eq 1 ]; then
-    printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"HTTP 404 model fixture_private_model was not found; key fixture_old_key","data":{"nested":["fixture_private_model", "fixture_old_key"]}}}\n' "${rid:-3}"
-  else
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"max_tokens","detail":"fixture_old_key"}}\n' "${rid:-3}"
-  fi
-fi
-done"#;
-    let mut actor = Actor::new("deepseek");
-    actor.runtime = ActorRuntime::Deepseek;
-    actor.command = vec!["sh".into(), "-c".into(), script.into()];
-    actor
-        .env
-        .insert("DEEPSEEK_API_KEY".into(), "fixture_old_key".into());
-    actor
-        .env
-        .insert("DEEPSEEK_MODEL".into(), "fixture_private_model".into());
-    group.actors.push(actor.clone());
-    store.save(&group).expect("save");
-    start_with_private_values(
-        &home,
-        &group,
-        &actor,
-        temp.path(),
-        vec!["fixture_private_model".into()],
-    )
-    .expect("start fake ACP");
-    crate::ops::actor_secrets::replace(
-        &home,
-        &group.group_id,
-        &actor.id,
-        [("DEEPSEEK_API_KEY".into(), "fixture_new_key".into())].into(),
-    )
-    .expect("change saved key while actor runs");
-    let mut event = Event::new("chat.message", &group.group_id);
-    event.by = "user".into();
-    event.data = serde_json::json!({"to":["deepseek"],"text":"hello"})
-        .as_object()
-        .cloned()
-        .expect("event data");
-    let reason = match super::deliver(&home, &group, &actor, &event, &AtomicBool::new(false)) {
-        TurnDelivery::Failed(reason) => reason,
-        other => panic!("expected provider failure, got {other:?}"),
-    };
-    assert!(reason.text.contains("HTTP 404 model"));
-    assert!(reason.text.contains("was not found"));
-    assert!(reason.text.contains("[redacted]"));
-    assert_eq!(reason.code, None);
-    assert!(!manual_restart_required(&home, &group, &actor));
-    assert!(running(&group.group_id, &actor.id));
-    let failure = observed_actor(&home, &group, &actor.id);
-    assert_eq!(failure["effective_working_state"], "error");
-    assert_eq!(failure["effective_working_reason"], reason.text);
-    assert!(failure["effective_active_task_id"].is_null());
-    crate::ops::runtime_delivery::append_state(
-        &home,
-        &group.group_id,
-        &actor.id,
-        &actor.created_at,
-        &event.id,
-        "deepseek",
-        crate::ops::runtime_delivery::DeliveryOutcome::Failed(&reason.text),
-    )
-    .expect("write delivery reason");
-    assert!(matches!(
-        super::deliver(&home, &group, &actor, &event, &AtomicBool::new(false)),
-        TurnDelivery::Failed(_)
-    ));
-    let journal = std::fs::read_to_string(
-        store
-            .state_dir(&group.group_id)
-            .expect("state")
-            .join("headless/events.jsonl"),
-    )
-    .expect("headless events");
-    assert!(journal.contains("max_tokens"));
-    let events = journal
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("journal entry"))
-        .filter(|event| event["type"] == "headless.turn.failed")
-        .collect::<Vec<_>>();
-    assert_eq!(events.len(), 2);
-    assert_eq!(failure["effective_working_updated_at"], events[0]["ts"]);
-    assert_eq!(
-        failure["effective_working_reason"],
-        events[0]["data"]["error"]["message"]
-    );
-    let no_diagnostic = observed_actor(&home, &group, &actor.id);
-    assert_eq!(
-        no_diagnostic["effective_working_reason"],
-        "headless_turn_failed"
-    );
-    assert_eq!(
-        no_diagnostic["effective_working_updated_at"],
-        events[1]["ts"]
-    );
-    for path in [
-        store
-            .state_dir(&group.group_id)
-            .expect("state")
-            .join("headless/events.jsonl"),
-        store.ledger_path(&group.group_id).expect("ledger"),
-    ] {
-        let contents = std::fs::read_to_string(path).expect("persisted events");
-        assert!(contents.contains("HTTP 404 model"));
-        assert!(!contents.contains("fixture_old_key"));
-        assert!(!contents.contains("fixture_private_model"));
-    }
-    stop(&group.group_id, &actor.id);
-}
-
-#[cfg(unix)]
-#[test]
-fn context_overflow_is_structured_and_requires_manual_restart() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let store = GroupStore::new(home.clone()).expect("store");
-    let mut group = store
-        .create("deepseek context overflow", "")
-        .expect("group");
-    let script = r#"while IFS= read -r line; do
-if printf '%s' "$line" | grep -q '"method":"initialize"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
-elif printf '%s' "$line" | grep -q '"method":"session/new"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
-else
-  rid=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-  printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"This model request failed","data":"maximum context length is 1048576 tokens; diagnostic=should-not-leak"}}\n' "${rid:-3}"
-fi
-done"#;
-    let mut actor = Actor::new("deepseek");
-    actor.runtime = ActorRuntime::Deepseek;
-    actor.command = vec!["sh".into(), "-c".into(), script.into()];
-    group.actors.push(actor.clone());
-    store.save(&group).expect("save");
-    start(&home, &group, &actor, temp.path()).expect("start");
-    let mut event = Event::new("chat.message", &group.group_id);
-    event.by = "user".into();
-    event.data = serde_json::json!({"to":["deepseek"],"text":"hello"})
-        .as_object()
-        .cloned()
-        .expect("event data");
-
-    assert!(!deliver(
-        &home,
-        &group,
-        &actor,
-        &event,
-        &AtomicBool::new(false),
-    ));
-    assert!(!running(&group.group_id, &actor.id));
-    assert!(manual_restart_required(&home, &group, &actor));
-    let events = std::fs::read_to_string(
-        store
-            .state_dir(&group.group_id)
-            .expect("state")
-            .join("headless/events.jsonl"),
-    )
-    .expect("headless events");
-    assert!(events.contains("context_window_exceeded"));
-    assert!(events.contains("context"));
-    assert!(events.contains("restart the actor to create a fresh session"));
-    assert!(!events.contains("should-not-leak"));
-    stop(&group.group_id, &actor.id);
-    assert!(manual_restart_required(&home, &group, &actor));
-    start(&home, &group, &actor, temp.path()).expect("explicit restart");
-    assert!(!manual_restart_required(&home, &group, &actor));
-    stop(&group.group_id, &actor.id);
-}
-
-#[cfg(unix)]
-#[test]
-fn fake_acp_output_append_failure_does_not_report_delivery_success() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let store = GroupStore::new(home.clone()).expect("store");
-    let mut group = store.create("deepseek append failure", "").expect("group");
-    let script = r#"while IFS= read -r line; do
-if printf '%s' "$line" | grep -q '"method":"initialize"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
-elif printf '%s' "$line" | grep -q '"method":"session/new"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
-elif printf '%s' "$line" | grep -q '"method":"session/cancel"'; then
-  :
-else
-  printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fake-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}'
-  rid=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-  printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "${rid:-3}"
-fi
-done"#;
-    let mut actor = Actor::new("deepseek");
-    actor.runtime = ActorRuntime::Deepseek;
-    actor.command = vec!["sh".into(), "-c".into(), script.into()];
-    group.actors.push(actor.clone());
-    store.save(&group).expect("save");
-    start(&home, &group, &actor, temp.path()).expect("start");
-    let state = store.state_dir(&group.group_id).expect("state");
-    std::fs::create_dir_all(&state).expect("state dir");
-    std::fs::write(state.join("headless"), b"not a directory").expect("failure fixture");
-    let mut event = Event::new("chat.message", &group.group_id);
-    event.by = "user".into();
-    event.data = serde_json::json!({"to":["deepseek"],"text":"hello"})
-        .as_object()
-        .cloned()
-        .expect("event data");
-    let cancelled = AtomicBool::new(false);
-    assert!(!deliver(&home, &group, &actor, &event, &cancelled));
-    assert!(running(&group.group_id, &actor.id));
-    std::fs::remove_file(state.join("headless")).expect("remove failure fixture");
-    assert!(deliver(&home, &group, &actor, &event, &cancelled));
-    stop(&group.group_id, &actor.id);
-}
-
-#[cfg(unix)]
-#[test]
-fn unconfirmed_cancel_stops_supervisor_after_durable_write_failure() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let store = GroupStore::new(home.clone()).expect("store");
-    let mut group = store.create("deepseek cancel failure", "").expect("group");
-    let script = r#"while IFS= read -r line; do
-if printf '%s' "$line" | grep -q '"method":"initialize"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
-elif printf '%s' "$line" | grep -q '"method":"session/new"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
-fi
-done"#;
-    let mut actor = Actor::new("deepseek");
-    actor.runtime = ActorRuntime::Deepseek;
-    actor.command = vec!["sh".into(), "-c".into(), script.into()];
-    group.actors.push(actor.clone());
-    store.save(&group).expect("save");
-    start(&home, &group, &actor, temp.path()).expect("start");
-    let state = store.state_dir(&group.group_id).expect("state");
-    std::fs::create_dir_all(&state).expect("state dir");
-    std::fs::write(state.join("headless"), b"not a directory").expect("failure fixture");
-    let mut event = Event::new("chat.message", &group.group_id);
-    event.by = "user".into();
-    event.data = serde_json::json!({"to":["deepseek"],"text":"hello"})
-        .as_object()
-        .cloned()
-        .expect("event data");
-    assert!(!deliver(
-        &home,
-        &group,
-        &actor,
-        &event,
-        &AtomicBool::new(false),
-    ));
-    assert!(!running(&group.group_id, &actor.id));
-    stop(&group.group_id, &actor.id);
-}
-
-#[cfg(unix)]
-#[test]
-fn cancelled_terminal_is_not_completed_or_delivered() {
-    let temp = tempfile::tempdir().expect("isolated fixture");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let store = GroupStore::new(home.clone()).expect("store");
-    let mut group = store.create("DeepSeek cancelled turn", "").expect("group");
-    let mut actor = Actor::new("deepseek");
-    actor.runtime = ActorRuntime::Deepseek;
-    actor.command = vec!["sh".into(), "-c".into(), r#"
-while IFS= read -r line; do
-case "$line" in
- *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fixture"}}}' ;;
- *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}' ;;
- *'"method":"session/prompt"'*)
-    rid=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}\n' "$rid"
-    exec 0<&-
-    touch fixture-input-closed
-    exec sleep 60 ;;
-esac
-done
-"#.into()];
-    group.actors.push(actor.clone());
-    store.save(&group).expect("save actor");
-    start(&home, &group, &actor, temp.path()).expect("start fixture");
-    let message = || {
-        let mut event = Event::new("chat.message", &group.group_id);
-        event.by = "user".into();
-        event
-            .data
-            .insert("to".into(), serde_json::json!([actor.id]));
-        event
-            .data
-            .insert("text".into(), serde_json::json!("fixture"));
-        event
-    };
-    let event = message();
-    let cancelled = AtomicBool::new(false);
-    assert_eq!(
-        super::deliver(&home, &group, &actor, &event, &cancelled),
-        TurnDelivery::Incomplete
-    );
-    let state = observed_actor(&home, &group, &actor.id);
-    let path = store
-        .state_dir(&group.group_id)
-        .expect("state")
-        .join("headless/events.jsonl");
-    let journal = std::fs::read_to_string(&path).expect("journal");
-    let terminal: serde_json::Value =
-        serde_json::from_str(journal.lines().last().expect("terminal")).expect("event");
-    assert_eq!(terminal["type"], "headless.turn.cancelled");
-    assert_eq!(terminal["data"]["status"], "cancelled");
-    assert!(terminal["data"]["error"].is_null());
-    assert_eq!(state["effective_working_state"], "idle");
-    assert_eq!(state["effective_working_updated_at"], terminal["ts"]);
-
-    let next = message();
-    cancelled.store(true, Ordering::Release);
-    assert_eq!(
-        super::deliver(&home, &group, &actor, &next, &cancelled),
-        TurnDelivery::Incomplete
-    );
-    let before_write = observed_actor(&home, &group, &actor.id);
-    assert_eq!(before_write["effective_working_updated_at"], terminal["ts"]);
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
-    while !temp.path().join("fixture-input-closed").exists() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "fixture never closed its input"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    cancelled.store(false, Ordering::Release);
-    assert_eq!(
-        super::deliver(&home, &group, &actor, &next, &cancelled),
-        TurnDelivery::Incomplete
-    );
-    let after_failed_write = observed_actor(&home, &group, &actor.id);
-    assert_eq!(after_failed_write["running"], true);
-    assert_eq!(after_failed_write["effective_working_state"], "unknown");
-    assert!(after_failed_write["effective_working_updated_at"].is_null());
-    assert_eq!(std::fs::read_to_string(path).expect("journal"), journal);
-    stop(&group.group_id, &actor.id);
-}
-
-#[cfg(unix)]
-fn start_standby_deepseek(title: &str) -> (tempfile::TempDir, HomeLayout, GroupDoc, Actor) {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-    let store = GroupStore::new(home.clone()).expect("store");
-    let mut group = store.create(title, "").expect("group");
-    let script = r#"while IFS= read -r line; do
-if printf '%s' "$line" | grep -q '"method":"initialize"'; then
-  printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
-else
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
-fi
-done"#;
-    let mut actor = Actor::new("deepseek");
-    actor.runtime = ActorRuntime::Deepseek;
-    actor.runner = cccc_contracts::RunnerKind::Headless;
-    actor.command = vec!["sh".into(), "-c".into(), script.into()];
-    group.actors.push(actor.clone());
-    store.save(&group).expect("save");
-    start(&home, &group, &actor, temp.path()).expect("start");
-    (temp, home, group, actor)
-}
-
-#[cfg(unix)]
-#[test]
-fn self_reported_status_does_not_substitute_for_a_deepseek_turn() {
-    let (_temp, home, group, actor) = start_standby_deepseek("self-reported DeepSeek status");
-    let written = crate::handle_request(
-        &home,
-        &cccc_contracts::DaemonRequest {
-            v: 1,
-            op: "headless_set_status".into(),
-            args: serde_json::json!({
-                "group_id": group.group_id, "actor_id": actor.id, "by": actor.id,
-                "status": "idle", "task_id": "self-reported-task"
-            })
-            .as_object()
-            .expect("arguments")
-            .clone(),
-        },
-    );
-    let listed = observed_actor(&home, &group, &actor.id);
-    stop(&group.group_id, &actor.id);
-
-    assert!(written.ok, "{:?}", written.error);
-    assert_eq!(written.result["state"]["status"], "idle");
-    assert_eq!(written.result["state"]["task_id"], "self-reported-task");
-    assert_eq!(listed["running"], true);
-    assert_eq!(listed["effective_working_state"], "unknown");
-    assert_eq!(
-        listed["effective_working_reason"],
-        "headless_running_state_unknown"
-    );
-    assert!(listed["effective_working_updated_at"].is_null());
-    assert!(listed["effective_active_task_id"].is_null());
-}
-
-#[cfg(unix)]
-#[test]
-fn running_query_does_not_wait_for_the_supervisor_turn_lock() {
-    let (_temp, _home, group, actor) = start_standby_deepseek("deepseek nonblocking status");
-    let key = (group.group_id.clone(), actor.id.clone());
-    let holder = sessions()
-        .read()
-        .expect("sessions")
-        .get(&key)
-        .cloned()
-        .expect("holder");
-    let guard = holder.supervisor.lock().expect("turn lock");
-    holder.observe_turn_start("nonblocking:turn", "one".into());
-    let started = std::time::Instant::now();
-    assert!(running(&group.group_id, &actor.id));
-    let observed = running_turn(&group.group_id, &actor)
-        .flatten()
-        .expect("turn");
-    assert_eq!(observed.task_id.as_deref(), Some("nonblocking:turn"));
-    assert_eq!(observed.updated_at, "one");
-    assert!(started.elapsed() < std::time::Duration::from_millis(50));
-    let owner_view = owned_turn(
-        &group.group_id,
-        &actor.id,
-        &actor.created_at,
-        &holder.generation,
-    )
-    .expect("observed owner generation");
-    assert_eq!(owner_view.task_id, observed.task_id);
-    assert!(
-        owned_turn(
-            &group.group_id,
-            &actor.id,
-            &actor.created_at,
-            "old-generation"
-        )
-        .is_none()
-    );
-    let recreated = Actor {
-        created_at: "different-member-creation".into(),
-        ..actor.clone()
-    };
-    assert!(matches!(
-        running_turn(&group.group_id, &recreated),
-        Some(None)
-    ));
-    assert!(
-        owned_turn(
-            &group.group_id,
-            &actor.id,
-            &recreated.created_at,
-            &holder.generation
-        )
-        .is_none()
-    );
-    drop(guard);
-    stop(&group.group_id, &actor.id);
-}
-
-#[cfg(unix)]
 #[test]
 fn launch_workspace_projection_tracks_the_deepseek_owner_not_saved_settings() {
     use cccc_contracts::DaemonRequest;
@@ -1113,21 +357,12 @@ done"#.into()];
         prompt.contains(&format!("workspace: {}\n", roots[0].display())),
         "{prompt}"
     );
-    // A busy protocol lock must not make a read projection wait or switch roots.
-    let holder = sessions()
-        .read()
-        .expect("sessions")
-        .get(&(group.group_id.clone(), actor.id.clone()))
-        .cloned()
-        .expect("owner");
-    let turn = holder.supervisor.lock().expect("active turn");
-    assert_eq!(show().result["effective_scope"]["path"], json!(roots[0]));
-    drop(turn);
     stop(&group.group_id, &actor.id);
     assert_eq!(
         show().result["effective_scope"],
         json!({"path":roots[1],"scope_key":"scope_b","source":"actor_default"})
     );
+    actor.runtime = ActorRuntime::Deepseek;
     start(&home, &group, &actor, &roots[1]).expect("next fixture launch");
     assert_eq!(show().result["effective_scope"]["path"], json!(roots[1]));
     assert_eq!(
@@ -1136,4 +371,417 @@ done"#.into()];
             .trim(),
         roots[1].to_string_lossy()
     );
+}
+
+struct Fixture {
+    temp: tempfile::TempDir,
+    home: HomeLayout,
+    group: GroupDoc,
+}
+
+impl Fixture {
+    fn new(body: &str, ids: &[&str]) -> Self {
+        let temp = tempfile::tempdir().expect("isolated member");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home layout");
+        let store = GroupStore::new(home.clone()).expect("open group store");
+        let group = store
+            .create("DeepSeek delivery", "")
+            .expect("create delivery group");
+        let mut group = cccc_core::group_scope::attach(
+            &store,
+            &group.group_id,
+            cccc_core::scope::detect(temp.path()).expect("detect project"),
+        )
+        .expect("attach project");
+        let script = format!(
+            r#"
+read -r init
+printf '%s\n' '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1,"agentInfo":{{"name":"fixture"}}}}}}'
+read -r new
+printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"same"}}}}'
+while IFS= read -r line; do
+    rid=$(printf '%s' "$line"|sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+    printf '%s\n' "$line" >> "$CCCC_ACTOR_ID.requests"
+    {body}
+done"#
+        );
+        for id in ids {
+            let mut actor = Actor::new(*id);
+            actor.runtime = ActorRuntime::Deepseek;
+            actor.normalize_runtime_constraints();
+            actor.command = vec!["sh".into(), "-c".into(), script.clone()];
+            actor
+                .env
+                .insert("DEEPSEEK_API_KEY".into(), "fixture-private-value".into());
+            group.actors.push(actor);
+        }
+        store.save(&group).expect("save delivery group");
+        let fixture = Self { temp, home, group };
+        for actor in &fixture.group.actors {
+            start(&fixture.home, &fixture.group, actor, fixture.temp.path())
+                .expect("start DeepSeek fixture");
+        }
+        fixture
+    }
+
+    fn message(&self, text: &str) -> Event {
+        let mut event = Event::new("chat.message", &self.group.group_id);
+        event.by = "user".into();
+        event.data = json!({
+            "message_mode": "send",
+            "text": text,
+            "to": self.group.actors.iter().map(|actor| &actor.id).collect::<Vec<_>>(),
+        })
+        .as_object()
+        .expect("message data")
+        .clone();
+        ledger::append(
+            &GroupStore::new(self.home.clone())
+                .expect("open group store")
+                .ledger_path(&self.group.group_id)
+                .expect("group ledger path"),
+            &event,
+        )
+        .expect("append message");
+        event
+    }
+
+    fn submit(&self, index: usize, event: &Event) -> BatchSubmission {
+        headless::submit_batch(
+            &self.home,
+            &self.group,
+            &self.group.actors[index],
+            std::slice::from_ref(event),
+            &AtomicBool::new(false),
+        )
+    }
+
+    fn wait_for(&self, kind: &str, count: usize) -> Vec<Value> {
+        let path = GroupStore::new(self.home.clone())
+            .expect("open group store")
+            .state_dir(&self.group.group_id)
+            .expect("group state directory")
+            .join("headless/events.jsonl");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let journal = std::fs::read_to_string(&path).unwrap_or_default();
+            assert!(!journal.contains("fixture-private-value"));
+            let rows: Vec<Value> = journal
+                .lines()
+                .filter_map(|s| serde_json::from_str(s).ok())
+                .collect();
+            if rows.iter().filter(|row| row["type"] == kind).count() >= count {
+                return rows;
+            }
+            assert!(Instant::now() < deadline, "missing {kind}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        headless::stop_group(&self.group.group_id).expect("stop members");
+    }
+}
+
+#[test]
+fn a_second_source_joining_deferred_work_gets_its_own_turn_in_order() {
+    use crate::ops::{
+        actor_delivery::DeliveryJob,
+        actor_delivery_worker::{BatchOutcome, process_batch},
+        runtime_delivery,
+    };
+    let mut f = Fixture::new(
+        r#"
+        if [ "$rid" = 3 ]; then
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"same","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"busy"}}}}'
+            i=0; while [ ! -f release ]; do i=$((i+1)); [ "$i" -lt 450 ] || exit 1; sleep 0.02; done
+        fi
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$rid"
+        "#,
+        &["alpha"],
+    );
+    // A saved change for the next launch must not combine inputs to the running member.
+    f.group.actors[0].runtime = ActorRuntime::Custom;
+    f.group.running = true;
+    f.group.state = cccc_contracts::GroupState::Active;
+    GroupStore::new(f.home.clone())
+        .expect("open group store")
+        .save(&f.group)
+        .expect("save new launch settings");
+    let first = f.message("active");
+    assert!(matches!(f.submit(0, &first), BatchSubmission::Accepted(_)));
+    let claim = |text| {
+        let event = f.message(text);
+        let actor = f.group.actors[0].clone();
+        let transport = "managed_session";
+        runtime_delivery::claim(&f.home, &f.group, &actor, &event.id, transport, false)
+            .expect("claim waiting message");
+        DeliveryJob {
+            home: f.home.clone(),
+            group: f.group.clone(),
+            actor,
+            event,
+            claimed: true,
+            transport,
+        }
+    };
+    let attempt = |jobs: &mut Vec<DeliveryJob>| {
+        process_batch(jobs, &mut String::new(), &AtomicBool::new(false))
+    };
+    let mut jobs = vec![claim("waiting-one")];
+    assert_eq!(attempt(&mut jobs), BatchOutcome::Retry);
+    jobs.push(claim("waiting-two"));
+    let ids = [first.id, jobs[0].event.id.clone(), jobs[1].event.id.clone()];
+    assert_eq!(attempt(&mut jobs), BatchOutcome::Retry);
+    std::fs::write(f.temp.path().join("release"), "").expect("release first prompt");
+    f.wait_for("headless.turn.completed", 1);
+    assert_eq!(attempt(&mut jobs), BatchOutcome::Retry);
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].event.id, ids[2]);
+    f.wait_for("headless.turn.completed", 2);
+    assert_eq!(attempt(&mut jobs), BatchOutcome::Delivered);
+    let events = f.wait_for("headless.turn.completed", 3);
+    let actual = events
+        .iter()
+        .filter(|e| e["type"] == "headless.turn.started")
+        .map(|e| {
+            e["data"]["event_id"]
+                .as_str()
+                .expect("turn source event ID")
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(actual, ids);
+    crate::ops::actor_delivery::drain_group(&f.home, &f.group.group_id);
+}
+
+#[test]
+fn two_recipients_keep_separate_attempts_and_completions_for_one_source() {
+    let fixture = Fixture::new(
+        r#"
+        printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"same","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s"}}}}\n' "$CCCC_ACTOR_ID"
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$rid"
+    "#,
+        &["alpha", "beta"],
+    );
+    let event = fixture.message("same source");
+    for i in 0..2 {
+        assert_eq!(
+            fixture.submit(i, &event),
+            BatchSubmission::Accepted(Some(DeliveryEvidence::ChannelAccepted))
+        );
+    }
+    let rows = fixture.wait_for("headless.turn.completed", 2);
+    let mut streams = std::collections::HashSet::new();
+    for actor in &fixture.group.actors {
+        let events: Vec<_> = rows
+            .iter()
+            .filter(|e| e["actor_id"] == actor.id && e["data"]["event_id"] == event.id)
+            .collect();
+        assert_eq!(
+            events
+                .iter()
+                .map(|e| e["type"].as_str().expect("journal event type"))
+                .collect::<Vec<_>>(),
+            [
+                "headless.turn.started",
+                "headless.message.delta",
+                "headless.message.completed",
+                "headless.turn.completed"
+            ]
+        );
+        let stream = &events[0]["data"]["stream_id"];
+        assert!(events.iter().all(|e| &e["data"]["stream_id"] == stream));
+        assert_eq!(events[1]["data"]["delta"], actor.id);
+        assert!(streams.insert(stream.as_str().expect("message stream ID")));
+    }
+}
+
+#[test]
+fn background_text_between_prompts_has_no_source_or_working_turn() {
+    let fixture = Fixture::new(
+        r#"
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$rid"
+        if [ "$rid" = 3 ]; then
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"other","update":{"sessionUpdate":"agent_message_chunk","messageId":"other","content":{"type":"text","text":"foreign"}}}}'
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"same","_meta":{"isReplay":true},"update":{"sessionUpdate":"agent_message_chunk","messageId":"replay","content":{"type":"text","text":"past"}}}}'
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"same","update":{"sessionUpdate":"agent_message_chunk","messageId":"job1","content":{"type":"text","text":"background"}}}}'
+        fi
+    "#,
+        &["ds"],
+    );
+    let first = fixture.message("first");
+    assert!(matches!(
+        fixture.submit(0, &first),
+        BatchSubmission::Accepted(_)
+    ));
+    let rows = fixture.wait_for("headless.message.completed", 2);
+    let deltas: Vec<_> = rows
+        .iter()
+        .filter(|e| e["type"] == "headless.message.delta")
+        .collect();
+    assert_eq!(deltas.len(), 1);
+    let data = &deltas[0]["data"];
+    assert_eq!(data["delta"], "background");
+    assert!(data.get("event_id").is_none() && data.get("turn_id").is_none());
+    assert_eq!(
+        headless::status(&fixture.group.group_id, "ds")
+            .expect("running member status")
+            .status,
+        "idle"
+    );
+    assert_eq!(
+        crate::ops::runtime_delivery::latest_state(
+            &fixture.home,
+            &fixture.group.group_id,
+            "ds",
+            &first.id
+        )
+        .expect("read first receipt"),
+        None
+    );
+    let next = fixture.message("next");
+    assert!(matches!(
+        fixture.submit(0, &next),
+        BatchSubmission::Accepted(_)
+    ));
+    let rows = fixture.wait_for("headless.turn.completed", 2);
+    assert_eq!(
+        rows.iter()
+            .filter(|e| e["type"] == "headless.turn.started")
+            .count(),
+        2
+    );
+    assert!(
+        rows.iter()
+            .any(|e| e["type"] == "headless.turn.completed" && e["data"]["event_id"] == next.id)
+    );
+    assert!(
+        !rows
+            .iter()
+            .any(|e| e["data"]["event_id"] == next.id && e["data"]["delta"] == "background")
+    );
+}
+
+#[test]
+fn writing_shows_work_before_admission_but_only_a_receipt_starts_the_journal_turn() {
+    let f = Fixture::new(
+        r#"
+        i=0; while [ ! -f release ]; do i=$((i+1)); [ "$i" -lt 450 ] || exit 1; sleep 0.02; done
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$rid"
+        "#,
+        &["ds"],
+    );
+    let message = f.message("working");
+    let pending = std::thread::scope(|scope| {
+        let input = scope.spawn(|| f.submit(0, &message));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut status = None;
+        while Instant::now() < deadline {
+            if let Some(state) = headless::status(&f.group.group_id, "ds")
+                && state.status == "working"
+            {
+                status = Some(state);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let before = f.wait_for("headless.session.started", 1);
+        std::fs::write(f.temp.path().join("release"), "").expect("release pending prompt");
+        assert!(matches!(
+            input.join().expect("join submission"),
+            BatchSubmission::Accepted(_)
+        ));
+        assert!(before.iter().all(|e| e["type"] != "headless.turn.started"));
+        status
+            .expect("pending work")
+            .task_id
+            .expect("pending turn id")
+    });
+    let rows = f.wait_for("headless.turn.completed", 1);
+    assert!(rows.iter().any(|e| e["type"] == "headless.turn.started"
+        && e["data"]["turn_id"] == pending
+        && e["data"]["event_id"] == message.id));
+}
+
+#[test]
+fn custom_busy_diagnostic_is_unconfirmed_and_a_later_tool_failure_is_accepted() {
+    let fixture = Fixture::new(
+        r#"
+        if [ "$rid" = 4 ]; then
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"same","update":{"sessionUpdate":"tool_call","toolCallId":"call","title":"Read","status":"in_progress"}}}'
+        fi
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"Internal error: turn failed: Server busy %s","data":{"private":"%s"}}}\n' "$rid" "$DEEPSEEK_API_KEY" "$DEEPSEEK_API_KEY"
+    "#,
+        &["ds"],
+    );
+    let first = fixture.message("first");
+    assert_eq!(fixture.submit(0, &first), BatchSubmission::Unconfirmed);
+    let second = fixture.message("second");
+    assert!(matches!(
+        fixture.submit(0, &second),
+        BatchSubmission::Accepted(_)
+    ));
+    let rows = fixture.wait_for("headless.turn.failed", 1);
+    assert_eq!(
+        rows.iter()
+            .filter(|e| e["type"] == "headless.turn.started")
+            .count(),
+        1
+    );
+    assert!(rows.iter().any(|e| {
+        e["type"] == "headless.control.failed"
+            && e["data"]["event_id"] == first.id
+            && e["data"]["error"]["message"]
+                .as_str()
+                .expect("diagnostic message")
+                .contains("-32603")
+    }));
+    assert!(
+        rows.iter()
+            .any(|e| e["type"] == "headless.turn.failed" && e["data"]["event_id"] == second.id)
+    );
+    assert!(!manual_restart_required(
+        &fixture.home,
+        &fixture.group,
+        &fixture.group.actors[0]
+    ));
+}
+
+#[test]
+fn a_nested_error_sets_the_manual_start_gate_before_the_result_is_published() {
+    let fixture = Fixture::new(
+        r#"
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"request failed","data":{"detail":"maximum context length exceeded"}}}\n' "$rid"
+    "#,
+        &["ds"],
+    );
+    let event = fixture.message("overflow");
+    assert_eq!(fixture.submit(0, &event), BatchSubmission::Unconfirmed);
+    let actor = &fixture.group.actors[0];
+    assert!(manual_restart_required(
+        &fixture.home,
+        &fixture.group,
+        actor
+    ));
+    let rows = fixture.wait_for("headless.control.failed", 1);
+    assert!(rows.iter().any(|e| {
+        e["data"]["error"]["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("exceeded the model context window"))
+    }));
+    assert!(rows.iter().all(|e| {
+        !e["type"]
+            .as_str()
+            .expect("journal event type")
+            .starts_with("headless.turn.")
+    }));
+    let mut different = actor.clone();
+    different.created_at.push_str("-recreated");
+    assert!(!manual_restart_required(
+        &fixture.home,
+        &fixture.group,
+        &different
+    ));
 }

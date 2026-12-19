@@ -15,7 +15,12 @@ pub(super) fn spawn(
         ))
         .spawn(move || loop {
             match managed_runtime().block_on(events.recv()) {
-                Ok(event) => {
+                Ok(mut event) => {
+                    if session.managed.runtime()==cccc_contracts::ActorRuntime::Deepseek
+                        && event.message["method"]=="turn/started"
+                        && let Some(source)=event.requested_delegation_id.as_deref().and_then(|id| id.strip_prefix("actor-delivery:")){
+                            event.message["params"]["event_id"]=Value::from(source);
+                    }
                     let disconnected = event.message.get("method").and_then(Value::as_str)
                         == Some(
                             super::super::codex_voice_analyst::MANAGED_AGENT_DISCONNECTED_METHOD,

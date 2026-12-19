@@ -8,7 +8,7 @@ use cccc_runtime::{ActorLaunch, RuntimeError, SessionStatus};
 use std::io;
 
 use crate::dispatch::OpError;
-use crate::ops::{deepseek_runtime, local_headless};
+use crate::ops::local_headless;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum OwnerState {
@@ -73,16 +73,6 @@ pub(crate) fn registered_owner(
     #[cfg(unix)]
     if let Some(snapshot) = crate::session_owner::snapshot(group_id, actor_id)? {
         return Ok(snapshot.owner);
-    }
-    // Every stop removes or refuses a DeepSeek entry before another owner starts,
-    // so a registered one is the only owner.
-    if let Some((generation, running)) = deepseek_runtime::registered_generation(group_id, actor_id)
-    {
-        return Ok(Some(RegisteredOwner::new(
-            OwnerIdentity::DeepSeek { generation },
-            running,
-            OwnerState::Holding,
-        )));
     }
     if let Some((generation, running)) = local_headless::registered_generation(group_id, actor_id) {
         return Ok(Some(RegisteredOwner::new(

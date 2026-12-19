@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub(super) struct Launch {
+pub(crate) struct Launch {
     pub command: Vec<String>,
     pub cwd: PathBuf,
     pub session_cwd: PathBuf,

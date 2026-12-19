@@ -185,9 +185,7 @@ pub(super) fn apply_resolved(
         super::local_headless::ensure_viewer(&group.group_id, actor_id).map_err(OpError::io)?;
         super::capabilities::apply_actor_startup_baseline(home, group, actor);
         return Ok(
-            if super::local_headless::running(&group.group_id, actor_id)
-                || super::deepseek_runtime::running(&group.group_id, actor_id)
-            {
+            if super::local_headless::running(&group.group_id, actor_id) {
                 None
             } else {
                 status(&group.group_id, actor_id).filter(|status| status.running)
@@ -249,7 +247,7 @@ pub(super) fn apply_resolved(
     }
     super::capabilities::apply_actor_startup_baseline(home, group, actor);
     if actor.runtime == ActorRuntime::Deepseek {
-        super::deepseek_runtime::apply(home, group, actor, "actor.start")?;
+        super::deepseek_runtime::start_actor(home, group, actor)?;
         return Ok(None);
     }
     if super::local_headless::supports(actor) {
@@ -642,7 +640,6 @@ fn stop_registered(group: &GroupDoc, actor_id: &str) -> Result<Option<SessionSta
     }
     let result = (|| {
         super::local_headless::stop(&group.group_id, actor_id).map_err(OpError::io)?;
-        super::deepseek_runtime::stop(&group.group_id, actor_id);
         stop(group, actor_id)
     })();
     result.map_err(|mut error: OpError| {
@@ -684,10 +681,8 @@ pub(super) fn stop_owner_confirmed(
         return Ok(running);
     }
     let was_running = super::local_headless::running(&group.group_id, actor_id)
-        || super::deepseek_runtime::running(&group.group_id, actor_id)
         || cccc_runtime::status(&group.group_id, actor_id).is_ok_and(|status| status.running);
     super::local_headless::stop(&group.group_id, actor_id).map_err(OpError::io)?;
-    super::deepseek_runtime::stop_confirmed(&group.group_id, actor_id).map_err(OpError::io)?;
     stop(group, actor_id)?;
     Ok(was_running)
 }
@@ -774,6 +769,9 @@ pub fn start_group(
     let mut started_actor_ids = Vec::new();
     for actor in eligible {
         let was_running = actor_is_running(group, actor);
+        if !was_running && super::deepseek_runtime::launch_blocked(home, group, actor) {
+            continue;
+        }
         // A native Grok terminal whose saved conversation failed to resume
         // waits for an explicit start, like the members skipped below.
         if !was_running
@@ -840,10 +838,8 @@ pub fn start_group(
 }
 
 pub(super) fn actor_is_running(group: &GroupDoc, actor: &Actor) -> bool {
-    super::local_headless::registered_running(&group.group_id, &actor.id).unwrap_or_else(|| {
-        super::deepseek_runtime::running(&group.group_id, &actor.id)
-            || status(&group.group_id, &actor.id).is_some_and(|status| status.running)
-    })
+    super::local_headless::registered_running(&group.group_id, &actor.id)
+        .unwrap_or_else(|| status(&group.group_id, &actor.id).is_some_and(|status| status.running))
 }
 
 /// Launch of a running receiver on this machine, including a native session.
@@ -874,7 +870,6 @@ pub(super) fn local_receiver_launch(
 }
 
 pub(crate) fn stop_all() -> Result<Vec<SessionStatus>, cccc_runtime::RuntimeError> {
-    super::deepseek_runtime::stop_all();
     cccc_runtime::stop_all()
 }
 
@@ -883,7 +878,6 @@ pub fn stop_group(home: &HomeLayout, group: &GroupDoc) -> Result<Vec<SessionStat
     super::dots_events::invalidate_group(home, group)?;
     super::grok_webhook::invalidate_group(home, group)?;
     super::local_headless::stop_group(&group.group_id).map_err(OpError::io)?;
-    super::deepseek_runtime::stop_group(&group.group_id);
     let mut stopped = Vec::new();
     for actor in &group.actors {
         if let Some(status) = stop(group, &actor.id)? {

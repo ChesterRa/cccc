@@ -37,6 +37,7 @@ mod launch_command;
 pub(super) use launch_command::{
     codex_app_server_command, codex_member_arguments, is_bare_runtime_program,
 };
+mod launch_deepseek;
 mod launch_grok;
 mod launch_native_acp;
 mod launch_opencode;

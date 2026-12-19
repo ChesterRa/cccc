@@ -26,6 +26,11 @@ fn project_structured_event(session: &Session, message: &Value) {
         ("turn_id".into(), json!(turn_id)),
         ("stream_id".into(), json!(stream_id)),
     ]);
+    if let Ok(active) = session.active_turn.lock()
+        && let Some(source) = active.as_ref().and_then(|turn| turn.event_id.as_deref())
+    {
+        data.insert("event_id".into(), json!(source));
+    }
     let kind = match message["method"].as_str().unwrap_or_default() {
         "turn/started" => "headless.turn.started",
         "item/agentMessage/delta" => {
@@ -197,6 +202,29 @@ fn handle_announced_message(session: &Session, message: Value) {
     if is_foreign_thread(session.managed.thread_id(), &message) {
         return;
     }
+    if message["method"] == "cccc/pendingInput"
+        && session.managed.runtime() == cccc_contracts::ActorRuntime::Deepseek
+    {
+        let id = message["params"]["turnId"].as_str().map(str::to_owned);
+        session.set_status(if id.is_some() { "working" } else { "idle" }, id);
+        return;
+    }
+    if message["method"] == "cccc/backgroundMessage"
+        && session.managed.runtime() == cccc_contracts::ActorRuntime::Deepseek
+    {
+        let params = &message["params"];
+        if let (Some(id), Some(text)) = (params["messageId"].as_str(), params["text"].as_str()) {
+            // One committed harness message, outside a CCCC prompt. Finish
+            // the stream without manufacturing a turn or a reply receipt.
+            let stream = format!("{}:background:{id}", session.managed.generation());
+            let mut data = Map::from_iter([("stream_id".into(), json!(stream))]);
+            data.insert("delta".into(), json!(text));
+            emit(session, "headless.message.delta", data.clone());
+            data.remove("delta");
+            emit(session, "headless.message.completed", data);
+        }
+        return;
+    }
     if message.get("method").and_then(Value::as_str) == Some("turn/started") {
         if handle_managed_turn_started(session, &message) && session.managed.structured_only() {
             project_structured_event(session, &message);
@@ -289,7 +317,11 @@ fn handle_managed_turn_started(session: &Session, message: &Value) -> bool {
     let Some(turn_id) = turn_id else {
         return false;
     };
-    match observe_started_turn(&session.active_turn, turn_id) {
+    match observe_started_turn(
+        &session.active_turn,
+        turn_id,
+        message["params"]["event_id"].as_str(),
+    ) {
         StartedTurnDisposition::Adopted => {
             session.set_status("working", Some(turn_id.to_owned()));
             true
@@ -311,6 +343,7 @@ fn handle_managed_turn_started(session: &Session, message: &Value) -> bool {
 fn observe_started_turn(
     active_turn: &std::sync::Mutex<Option<ActiveTurn>>,
     turn_id: &str,
+    source: Option<&str>,
 ) -> StartedTurnDisposition {
     let Ok(mut active_turn) = active_turn.lock() else {
         return StartedTurnDisposition::Conflict;
@@ -321,6 +354,7 @@ fn observe_started_turn(
         None => {
             *active_turn = Some(ActiveTurn {
                 turn_id: turn_id.to_owned(),
+                event_id: source.map(str::to_owned),
             });
             StartedTurnDisposition::Adopted
         }
@@ -339,6 +373,7 @@ fn complete_turn(session: &Session, message: &Value) {
         // A completion for some other turn is not this session's to settle.
         return;
     };
+    let source = current.event_id.clone();
     active_turn.take();
     // A completed turn is not automatically a successful turn. Providers report
     // failure out of band (ACP stopReason, a model API error surfaced as an
@@ -357,6 +392,9 @@ fn complete_turn(session: &Session, message: &Value) {
             json!(format!("{}:{turn_id}", session.managed.generation())),
         ),
     ]);
+    if let Some(source) = source {
+        data.insert("event_id".into(), json!(source));
+    }
     if session.managed.structured_only() {
         emit(session, "headless.message.completed", data.clone());
     }
@@ -364,7 +402,17 @@ fn complete_turn(session: &Session, message: &Value) {
     let kind = match settled.outcome {
         TurnSettle::Failed(reason) => {
             let reason = sanitize_multiline_diagnostic(&reason, &session.journal_private);
-            data.insert("error".into(), json!(reason));
+            let error = &message["params"]["turn"]["error"];
+            if session.managed.runtime() == cccc_contracts::ActorRuntime::Deepseek
+                && error["code"].is_string()
+            {
+                data.insert(
+                    "error".into(),
+                    json!({"code":error["code"],"message":reason}),
+                );
+            } else {
+                data.insert("error".into(), json!(reason));
+            }
             session.set_status_with_reason("error", None, Some(reason));
             "headless.turn.failed"
         }
@@ -515,7 +563,7 @@ mod tests {
         let active_turn = std::sync::Mutex::new(None);
 
         assert_eq!(
-            observe_started_turn(&active_turn, "turn-terminal"),
+            observe_started_turn(&active_turn, "turn-terminal", None),
             StartedTurnDisposition::Adopted
         );
         let active = active_turn.lock().expect("active turn");
@@ -546,14 +594,15 @@ mod tests {
     fn a_repeated_started_event_matches_the_active_turn_but_not_an_overlap() {
         let active_turn = std::sync::Mutex::new(Some(ActiveTurn {
             turn_id: "turn-terminal".into(),
+            event_id: None,
         }));
 
         assert_eq!(
-            observe_started_turn(&active_turn, "turn-terminal"),
+            observe_started_turn(&active_turn, "turn-terminal", None),
             StartedTurnDisposition::Matched
         );
         assert_eq!(
-            observe_started_turn(&active_turn, "turn-overlap"),
+            observe_started_turn(&active_turn, "turn-overlap", None),
             StartedTurnDisposition::Conflict
         );
     }

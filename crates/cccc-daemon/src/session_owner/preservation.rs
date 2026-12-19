@@ -514,8 +514,15 @@ fn decide(
                     && unique
                     && actor.observation_error.is_none()
                     && actor.owner.as_ref().is_some_and(|holder| {
-                        matches!(holder.identity, OwnerIdentity::DeepSeek { .. })
-                            && holder.state == OwnerState::Holding
+                        holder.state == OwnerState::Holding
+                            && match holder.identity {
+                                OwnerIdentity::DeepSeek { .. } => true,
+                                OwnerIdentity::Managed { .. } => actor
+                                    .structured
+                                    .as_ref()
+                                    .is_some_and(|state| state["runtime"] == "deepseek"),
+                                OwnerIdentity::Pty { .. } => false,
+                            }
                     })
                     && manual_start(&actor)
             };

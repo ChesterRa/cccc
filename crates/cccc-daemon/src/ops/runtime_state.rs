@@ -175,6 +175,9 @@ fn headless_status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let actor = actor(&group, &actor_id)?;
     if super::local_headless::supports(actor) {
         let state = super::local_headless::status(&group.group_id, &actor_id)
+            .or_else(|| {
+                super::working_state::retained_deepseek_turn(&group.group_id, actor).flatten()
+            })
             .map(|state| serde_json::to_value(state).unwrap_or(Value::Null))
             .unwrap_or_else(|| default_state(&group, &actor_id));
         return object(json!({"state":state}));

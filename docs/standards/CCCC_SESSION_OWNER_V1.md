@@ -9,8 +9,8 @@ runtime ownership and reject maintenance preservation as unsupported.
 ## Ownership and authority
 
 The daemon remains the sole collaboration scheduler and ledger writer. A
-session owner holds the existing managed-session objects, PTYs and DeepSeek
-execution loops. It executes only explicit finite commands. It does not select
+session owner holds the existing managed-session objects, PTYs and, in an
+owner kept from an earlier version, DeepSeek execution loops. It executes only explicit finite commands. It does not select
 Inbox work, render new tasks, append collaboration events or restore members
 from saved Group configuration on its own.
 
@@ -298,10 +298,10 @@ may share one snapshot per owner instance. Outside that scope, observations
 read the owner directly. Writes invalidate the current request's projection.
 Wait/follow loops and delivery decisions must not retain a scoped or time-based cache.
 
-An Actor snapshot may include `deepseek_turn` from a running DeepSeek member's
-owner. The observation belongs to that member identity and session generation
-and stays in the owner while it retains the session. Earlier owners may omit
-the field. Its presence or absence has no bearing on process liveness or the
+Only an owner kept from an earlier version may include `deepseek_turn` in an
+Actor snapshot, for a running DeepSeek member. The observation belongs to that
+member identity and session generation and stays in the owner while it retains
+the session. Its presence or absence has no bearing on process liveness or the
 admission of a delivery.
 
 A member getter failure is retained with its identity as a private per-member

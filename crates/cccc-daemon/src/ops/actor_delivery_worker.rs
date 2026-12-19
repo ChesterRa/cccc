@@ -11,7 +11,6 @@ use crate::ops::actor_delivery::{
     CompletedDelivery, DeliveryJob, append_job_state, complete_job, finish_job, tell_sender,
 };
 use crate::ops::actor_runtime;
-use crate::ops::deepseek_runtime::TurnDelivery;
 use crate::ops::runtime_delivery::DeliveryReason;
 use crate::ops::runtime_session::decision::Conflict;
 
@@ -35,9 +34,6 @@ pub(super) enum BatchOutcome {
     /// has no attached scope); the delivery must be settled Failed instead of
     /// retried.
     Terminal(DeliveryReason),
-    /// The runtime ran a turn for the first job and the provider reported it
-    /// failed. The caller bounds how many such turns one job may cost.
-    Rejected(DeliveryReason),
 }
 
 /// Scope-resolution errors match `actor_new_session`: without an attached scope
@@ -102,8 +98,8 @@ pub(super) fn process_batch(
 }
 
 /// As [`process_batch`], adding to `attempted` the event ids of managed work
-/// right before its submission can begin: a PTY payload write, a DeepSeek
-/// request, or a managed session's input. A runtime replacement records work
+/// right before its submission can begin: a PTY payload write or a managed
+/// session's input. A runtime replacement records work
 /// that stays unconfirmed as ambiguous instead of offering it again. `wakes`
 /// holds the automatic starts this batch has used, across retries.
 pub(super) fn process_batch_tracked(
@@ -252,7 +248,59 @@ pub(super) fn process_batch_tracked(
         refill_released_jobs(&job.home, &current_group, &current_actor);
         return BatchOutcome::Delivered;
     }
+    if transport == "managed_session"
+        && attempted.is_empty()
+        && target.is_none()
+        && owner
+            .as_ref()
+            .is_none_or(|o| o.state != actor_runtime::OwnerState::Running)
+        && super::deepseek_runtime::launch_blocked(&job.home, &current_group, &current_actor)
+    {
+        // Leave the unsent sources in order without claiming them on every
+        // tick or exhausting the automatic start budget.
+        for waiting in jobs.iter_mut().filter(|job| job.claimed) {
+            use super::runtime_delivery::{DeliveryOutcome, OwnerAcknowledgement};
+            if super::actor_delivery::write_job_state(
+                waiting,
+                DeliveryOutcome::Unsubmitted("Waiting for manual start"),
+                OwnerAcknowledgement::NotOffered,
+            )
+            .is_ok()
+            {
+                waiting.claimed = false;
+            }
+        }
+        return BatchOutcome::Retry;
+    }
+    // A retry can acquire more sources while it waits, even for a runtime
+    // that never merges fresh jobs. DeepSeek binds one source to each turn.
+    // Check the live holder before the saved settings for its next launch.
+    let single = jobs.len() > 1
+        && match transport {
+            "deepseek" => true,
+            "managed_session" => {
+                let read = || {
+                    super::local_headless::structured_state(
+                        &current_group.group_id,
+                        &current_actor.id,
+                    )
+                };
+                match target.as_ref().map_or_else(read, |t| t.observe(read)) {
+                    Some(state) => state["runtime"] == "deepseek",
+                    None => {
+                        super::actor_profile_runtime::configured_runtime(&job.home, &current_actor)
+                            .is_ok_and(|runtime| runtime == ActorRuntime::Deepseek)
+                    }
+                }
+            }
+            _ => false,
+        };
     if transport == "managed_session" && attempted.is_empty() {
+        let jobs = if single {
+            &mut jobs[..1]
+        } else {
+            jobs.as_mut_slice()
+        };
         let waiting = || {
             managed_waiting(
                 &current_group.group_id,
@@ -269,15 +317,15 @@ pub(super) fn process_batch_tracked(
             return BatchOutcome::Retry;
         }
     }
-    if !refresh_claims(jobs, &current_group, &current_actor) {
+    if !refresh_claims(jobs, &current_group, &current_actor, single) {
         return BatchOutcome::Retry;
     }
     if jobs.is_empty() {
         return BatchOutcome::Delivered;
     }
-    if transport == "deepseek" {
-        return process_deepseek_batch(
-            jobs,
+    if matches!(transport, "managed_session" | "deepseek") {
+        let result = process_managed_batch(
+            if single { &mut jobs[..1] } else { jobs },
             &job.home,
             &current_group,
             &current_actor,
@@ -286,18 +334,12 @@ pub(super) fn process_batch_tracked(
             wakes,
             target.as_ref(),
         );
-    }
-    if transport == "managed_session" {
-        return process_managed_batch(
-            jobs,
-            &job.home,
-            &current_group,
-            &current_actor,
-            cancelled,
-            attempted,
-            wakes,
-            target.as_ref(),
-        );
+        if single && jobs.len() > 1 && matches!(result, BatchOutcome::Delivered) {
+            attempted.remove(&jobs.remove(0).event.id);
+            *wakes = WakeBudget::default();
+            return BatchOutcome::Retry;
+        }
+        return result;
     }
     let jobs = jobs.as_slice();
     if owner.is_none()
@@ -918,9 +960,14 @@ fn pause_unsubmitted(jobs: &mut [DeliveryJob], group: &cccc_core::GroupDoc, acto
 
 /// An in-memory job can outlive an Unsubmitted or Failed settlement. Reclaim
 /// before the next native attempt rather than trusting its old `claimed` flag.
-fn refresh_claims(jobs: &mut Vec<DeliveryJob>, group: &cccc_core::GroupDoc, actor: &Actor) -> bool {
+fn refresh_claims(
+    jobs: &mut Vec<DeliveryJob>,
+    group: &cccc_core::GroupDoc,
+    actor: &Actor,
+    single: bool,
+) -> bool {
     let mut index = 0;
-    while index < jobs.len() {
+    while index < jobs.len() && (!single || index == 0) {
         let job = &mut jobs[index];
         let state = match super::runtime_delivery::latest_state(
             &job.home,
@@ -954,14 +1001,14 @@ fn refresh_claims(jobs: &mut Vec<DeliveryJob>, group: &cccc_core::GroupDoc, acto
 }
 
 /// Unknown ownership cannot spend an automatic wake or be treated as stopped.
-fn push_owner_running(group: &str, actor: &str, deepseek: bool) -> std::io::Result<bool> {
+fn push_owner_running(group: &str, actor: &str) -> std::io::Result<bool> {
     use actor_runtime::{OwnerIdentity, OwnerState};
     let Some(owner) = actor_runtime::registered_owner(group, actor)? else {
         return Ok(false);
     };
     if !matches!(
-        (&owner.identity, deepseek),
-        (OwnerIdentity::DeepSeek { .. }, true) | (OwnerIdentity::Managed { .. }, false)
+        owner.identity,
+        OwnerIdentity::DeepSeek { .. } | OwnerIdentity::Managed { .. }
     ) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::WouldBlock,
@@ -995,7 +1042,12 @@ fn settle_deepseek_attempts(
         );
         match fact {
             Ok(RetainedDelivery::Pending) => return Some(BatchOutcome::Retry),
-            Ok(RetainedDelivery::Failed(reason)) => return Some(BatchOutcome::Rejected(reason)),
+            Ok(RetainedDelivery::Failed(reason)) => {
+                let job = jobs.remove(0);
+                attempted.remove(&job.event.id);
+                super::actor_delivery::close_rejected(&job, &reason);
+                tell_sender(&job, false);
+            }
             Ok(RetainedDelivery::Accepted(evidence)) => complete_job(&jobs.remove(0), evidence),
             Ok(RetainedDelivery::Unsubmitted) => {
                 attempted.remove(&job.event.id);
@@ -1021,74 +1073,6 @@ fn settle_deepseek_attempts(
     None
 }
 
-/// Delivered jobs leave `jobs`, so a rejected batch starts with the failed turn.
-#[allow(clippy::too_many_arguments)]
-fn process_deepseek_batch(
-    jobs: &mut Vec<DeliveryJob>,
-    home: &cccc_core::HomeLayout,
-    group: &cccc_core::GroupDoc,
-    actor: &Actor,
-    cancelled: &AtomicBool,
-    attempted: &mut HashSet<String>,
-    wakes: &mut WakeBudget,
-    target: Option<&crate::session_owner::OwnedTarget>,
-) -> BatchOutcome {
-    if let Some(outcome) = settle_deepseek_attempts(jobs, home, group, actor, attempted) {
-        return outcome;
-    }
-    let running = match target.map_or_else(
-        || push_owner_running(&group.group_id, &actor.id, true),
-        |_| Ok(true),
-    ) {
-        Ok(running) => running,
-        Err(_) => return BatchOutcome::Retry,
-    };
-    if !running {
-        if crate::ops::deepseek_runtime::manual_restart_required(home, group, actor) {
-            return BatchOutcome::Retry;
-        }
-        match wakes.spend(&group.group_id, &actor.id) {
-            Ok(true) => {}
-            Ok(false) => return BatchOutcome::Retry,
-            Err(reason) => return BatchOutcome::Terminal(reason),
-        }
-        match actor_runtime::apply(home, group, &actor.id, "actor.start") {
-            Ok(_)
-                if matches!(
-                    push_owner_running(&group.group_id, &actor.id, true),
-                    Ok(true)
-                ) => {}
-            Ok(_) => return BatchOutcome::Retry,
-            Err(error) => {
-                return match terminal_reason(&error) {
-                    Some(reason) => BatchOutcome::Terminal(reason),
-                    None => BatchOutcome::Retry,
-                };
-            }
-        }
-    }
-    while let Some(job) = jobs.first() {
-        if cancelled.load(Ordering::Acquire) {
-            return BatchOutcome::Retry;
-        }
-        let started = AtomicBool::new(false);
-        let delivery = crate::ops::deepseek_runtime::deliver_marked(
-            home, group, actor, &job.event, cancelled, &started, target,
-        );
-        if started.load(Ordering::Acquire) {
-            attempted.insert(job.event.id.clone());
-        }
-        match delivery {
-            TurnDelivery::Completed => {
-                complete_job(&jobs.remove(0), Some(DeliveryEvidence::ChannelAccepted));
-            }
-            TurnDelivery::Failed(reason) => return BatchOutcome::Rejected(reason),
-            TurnDelivery::Incomplete => return BatchOutcome::Retry,
-        }
-    }
-    BatchOutcome::Delivered
-}
-
 #[allow(clippy::too_many_arguments)]
 fn process_managed_batch(
     jobs: &mut [DeliveryJob],
@@ -1101,13 +1085,16 @@ fn process_managed_batch(
     target: Option<&crate::session_owner::OwnedTarget>,
 ) -> BatchOutcome {
     let running = match target.map_or_else(
-        || push_owner_running(&group.group_id, &actor.id, false),
+        || push_owner_running(&group.group_id, &actor.id),
         |_| Ok(true),
     ) {
         Ok(running) => running,
         Err(_) => return BatchOutcome::Retry,
     };
     if !running {
+        if super::deepseek_runtime::launch_blocked(home, group, actor) {
+            return BatchOutcome::Retry;
+        }
         // While the user answers a confirmation nothing is started, so nothing
         // is spent: the wait can outlast every start this batch has.
         if !actor_runtime::confirmation_required(&group.group_id, &actor.id) {
@@ -1118,11 +1105,7 @@ fn process_managed_batch(
             }
         }
         match actor_runtime::apply(home, group, &actor.id, "actor.start") {
-            Ok(None)
-                if matches!(
-                    push_owner_running(&group.group_id, &actor.id, false),
-                    Ok(true)
-                ) => {}
+            Ok(None) if matches!(push_owner_running(&group.group_id, &actor.id), Ok(true)) => {}
             Ok(_) => return BatchOutcome::Retry,
             Err(error) => {
                 if let Some(reason) = terminal_reason(&error) {
@@ -1206,6 +1189,13 @@ fn settle_managed_batch(
         crate::ops::local_headless::BatchSubmission::Accepted(evidence) => {
             finish_jobs(jobs, evidence);
         }
+        crate::ops::local_headless::BatchSubmission::LegacyFailed => {
+            let reason = "DeepSeek ACP turn failed";
+            for job in jobs {
+                super::actor_delivery::close_rejected(job, &reason.into());
+                tell_sender(job, false);
+            }
+        }
         crate::ops::local_headless::BatchSubmission::ViewerHeld => {
             // An independent owner records this at the controller. Only the
             // local viewer returns ViewerHeld directly to the worker.
@@ -1252,7 +1242,7 @@ fn settle_managed_batch(
 }
 
 /// Terminal programs other than Custom take a batch as one submission. Managed
-/// and DeepSeek sessions take their messages one turn at a time.
+/// sessions take their messages one turn at a time.
 pub(super) fn merges_batches(job: &DeliveryJob) -> bool {
     use actor_runtime::{OwnerIdentity, RegisteredOwner};
     if !job.actor.external_session_id.is_empty() {
@@ -1273,9 +1263,7 @@ pub(super) fn merges_batches(job: &DeliveryJob) -> bool {
         })) => actor_runtime::as_launched(&job.actor, launch),
         Ok(Some(_)) | Err(_) => return false,
     };
-    actor.runtime != ActorRuntime::Custom
-        && actor.runtime != ActorRuntime::Deepseek
-        && !crate::ops::local_headless::supports(&actor)
+    actor.runtime != ActorRuntime::Custom && !crate::ops::local_headless::supports(&actor)
 }
 
 fn finish_jobs(jobs: &[DeliveryJob], evidence: Option<DeliveryEvidence>) {
@@ -1454,6 +1442,91 @@ mod tests {
     use cccc_contracts::{Actor, ActorRuntime, ActorSubmit, Event};
 
     #[test]
+    fn a_gated_deepseek_member_keeps_its_queue_without_using_the_wake_budget() {
+        use crate::ops::runtime_delivery;
+        use cccc_core::deepseek_restart_gate as gate;
+        let temp = tempfile::tempdir().expect("temporary group directory");
+        let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home layout");
+        let store = GroupStore::new(home.clone()).expect("open group store");
+        let mut group = store
+            .create("manual start", "")
+            .expect("create gated group");
+        let mut actor = Actor::new("ds");
+        actor.runtime = ActorRuntime::Deepseek;
+        actor.command = vec!["not-a-provider".into()];
+        actor.normalize_runtime_constraints();
+        group.actors.push(actor.clone());
+        group.running = true;
+        group.state = GroupState::Active;
+        store.save(&group).expect("save running group");
+        let id = &group.group_id;
+        gate::record_running_generation(&home, id, &actor.id, &actor.created_at, "g1")
+            .expect("record current generation");
+        assert!(
+            gate::require_manual_restart(
+                &home,
+                id,
+                &actor.id,
+                &actor.created_at,
+                "g1",
+                "credential_rejected"
+            )
+            .expect("set manual start gate")
+        );
+        let mut event = Event::new("chat.message", id);
+        event.by = "user".into();
+        event.data = serde_json::json!({"text":"queued","to":["ds"],"message_mode":"send"})
+            .as_object()
+            .expect("message data")
+            .clone();
+        let ledger = store.ledger_path(id).expect("group ledger path");
+        cccc_core::ledger::append(&ledger, &event).expect("append queued message");
+        let transport = "managed_session";
+        runtime_delivery::claim(&home, &group, &actor, &event.id, transport, false)
+            .expect("claim queued message");
+        let mut jobs = vec![DeliveryJob {
+            home: home.clone(),
+            group: group.clone(),
+            actor: actor.clone(),
+            event: event.clone(),
+            claimed: true,
+            transport,
+        }];
+        let mut wakes = WakeBudget::default();
+        let mut attempted = HashSet::new();
+        for _ in 0..=WAKES_PER_BATCH {
+            assert_eq!(
+                process_batch_tracked(
+                    &mut jobs,
+                    &mut String::new(),
+                    &AtomicBool::new(false),
+                    &mut attempted,
+                    &mut wakes
+                ),
+                BatchOutcome::Retry
+            );
+        }
+        assert_eq!(wakes.spent, 0);
+        assert!(attempted.is_empty());
+        assert!(
+            cccc_core::inbox::delivery_is_unsubmitted(&home, &group, &actor.id, &event.id)
+                .expect("read unsubmitted state")
+        );
+        assert_eq!(
+            cccc_core::ledger::read_all(&ledger)
+                .expect("read delivery receipts")
+                .iter()
+                .filter(|e| e.kind == "runtime.delivery")
+                .count(),
+            2
+        );
+        assert!(
+            gate::manual_restart_required(&home, id, &actor.id, &actor.created_at)
+                .expect("read manual start gate")
+        );
+    }
+
+    #[test]
     fn waiting_requires_a_receipt_for_every_source_before_pausing_reclaims() {
         use crate::ops::local_headless::BatchSubmission;
         use crate::ops::runtime_delivery::{self, DeliveryOutcome, OwnerAcknowledgement};
@@ -1504,7 +1577,7 @@ mod tests {
         jobs.push(claim());
         assert!(!pause_unsubmitted(&mut jobs, &group, &actor));
         assert!(jobs[1].claimed);
-        assert!(refresh_claims(&mut jobs, &group, &actor));
+        assert!(refresh_claims(&mut jobs, &group, &actor, false));
         assert_eq!(jobs.len(), 2);
         for job in &jobs {
             assert!(job.claimed);
@@ -1518,11 +1591,11 @@ mod tests {
         assert!(pause_unsubmitted(&mut jobs, &group, &actor));
         assert!(jobs.iter().all(|job| !job.claimed));
         let busy = |runtime: &str, working: bool| serde_json::json!({"runtime":runtime, "working": working});
-        for runtime in ["antigravity", "pi", "hermes"] {
+        for runtime in ["antigravity", "pi", "hermes", "deepseek"] {
             assert!(busy_single_turn(&busy(runtime, true), &jobs));
             assert!(!busy_single_turn(&busy(runtime, false), &jobs));
         }
-        for runtime in ["codex", "claude", "opencode", "kilo", "deepseek", "other"] {
+        for runtime in ["codex", "claude", "opencode", "kilo", "other"] {
             assert!(!busy_single_turn(&busy(runtime, true), &jobs));
         }
         let state = busy("antigravity", true);
@@ -1950,7 +2023,10 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(settled[0], ("claimed".to_owned(), "pty".to_owned()));
         assert_eq!(settled[1], ("failed".to_owned(), "pty".to_owned()));
-        assert_eq!(settled[2], ("claimed".to_owned(), "deepseek".to_owned()));
+        assert_eq!(
+            settled[2],
+            ("claimed".to_owned(), "managed_session".to_owned())
+        );
         super::super::actor_delivery::shutdown_actor(&group.group_id, &actor.id);
     }
 

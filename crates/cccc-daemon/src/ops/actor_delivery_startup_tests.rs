@@ -772,15 +772,12 @@ fn unknown_deepseek_attempt_settles_before_any_auto_wake() {
     }];
     let mut wakes = WakeBudget::default();
     assert_eq!(
-        process_deepseek_batch(
+        process_batch_tracked(
             &mut jobs,
-            &home,
-            &group,
-            &actor,
+            &mut String::new(),
             &AtomicBool::new(false),
             &mut attempted,
             &mut wakes,
-            None,
         ),
         BatchOutcome::Delivered
     );

@@ -17,9 +17,8 @@ pub const DEEPSEEK_DEFAULT_MODEL: &str = "deepseek-flash";
 pub const DEEPSEEK_PROTOCOL_VERSION: u64 = 1;
 /// ACP SDK in the pinned release's dependency graph.
 pub const DEEPSEEK_ACP_SDK_VERSION: &str = "1.4.0";
-/// A turn fails when the provider sends nothing for this long. Every ACP
-/// update or permission request restarts the window, so a turn that keeps
-/// working is not cut off.
-pub const DEEPSEEK_TURN_TIMEOUT_SECONDS: u64 = 300;
+/// Silence between live ACP updates. The harness can generate and retry
+/// without reporting progress until it commits the entire model step.
+pub const DEEPSEEK_TURN_TIMEOUT_SECONDS: u64 = 60 * 60;
 /// Output budget that preserves room for prompt and MCP tool context.
 pub const DEEPSEEK_MAX_OUTPUT_TOKENS: u64 = 65536;

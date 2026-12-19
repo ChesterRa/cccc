@@ -1548,9 +1548,10 @@ or model; **Remove this key** removes a saved key. The launch command remains
 available under advanced details. Restarting from the Agent inspector does not
 commit an open configuration draft. When CCCC recognizes
 a missing DeepSeek credential, an authentication failure, or a context-window
-error, it stops the Agent. Automatic delivery and daemon restore skip it. Check
-the settings, then start or restart the Agent to retry pending messages. The
-Runtime Dock marks the stopped Agent with an attention ring. Its tooltip and
+error, it stops the Agent. Automatic delivery, daemon restore, starting the
+Group and scheduled starts or restarts skip it, and its messages wait. Check the settings, then start or restart
+the Agent: it receives the waiting messages, earliest first, and the message
+that failed is not sent again. The Runtime Dock marks the stopped Agent with an attention ring. Its tooltip and
 the Agent inspector explain the next step. Custom gateways must support
 DeepSeek streaming Chat Completions and tool calls. DeepSeek's URL, model, and
 key explanations are under **Connection help**, collapsed by default.

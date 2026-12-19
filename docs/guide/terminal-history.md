@@ -102,8 +102,8 @@ fresh retained range before continuing.
 When a second Ctrl-C or the launcher's normal-shutdown deadline forces exit,
 the launcher terminates registered OS process trees directly. This path does not
 call normal runtime stop, wait for session/protocol locks, or add another cleanup
-timeout. PTY agents, managed provider processes and their helpers, DeepSeek
-supervisors, and Web-owned detached daemons register ownership during spawn.
+timeout. PTY agents, managed provider processes (DeepSeek included) and their
+helpers, and Web-owned detached daemons register ownership during spawn.
 Registration and forced admission closure are serialized, so a new child cannot
 slip between creation and registration during forced exit.
 

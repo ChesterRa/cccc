@@ -7,6 +7,7 @@ use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+mod deepseek;
 mod diagnostic;
 mod events;
 mod framing;
@@ -296,6 +297,48 @@ impl AcpClient {
         prompt_completion: PromptCompletion,
         private_values: PrivateValues,
     ) -> io::Result<Self> {
+        Self::connect(
+            stdin,
+            stdout,
+            generation,
+            runtime,
+            permission_policy,
+            prompt_completion,
+            private_values,
+            None,
+        )
+    }
+
+    pub(super) fn deepseek(
+        stdin: ChildStdin,
+        stdout: ChildStdout,
+        generation: String,
+        policy: crate::ops::deepseek_runtime::Policy,
+        private: Vec<String>,
+    ) -> io::Result<Self> {
+        Self::connect(
+            stdin,
+            stdout,
+            generation,
+            "deepseek",
+            PermissionPolicy::Reject,
+            PromptCompletion::ResponseWithActivityReceipt,
+            PrivateValues::DiagnosticsOnly(private),
+            Some(policy),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn connect(
+        stdin: ChildStdin,
+        stdout: ChildStdout,
+        generation: String,
+        runtime: &'static str,
+        permission_policy: PermissionPolicy,
+        prompt_completion: PromptCompletion,
+        private_values: PrivateValues,
+        deepseek: Option<crate::ops::deepseek_runtime::Policy>,
+    ) -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel(COMMAND_CAPACITY);
         let (frames, frame_receiver) = mpsc::channel(FRAME_CAPACITY);
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
@@ -321,6 +364,7 @@ impl AcpClient {
             std::sync::Arc::clone(&prompt_receipt),
             private_values,
             std::sync::Arc::clone(&open_prompt),
+            deepseek,
         ));
         Ok(Self {
             commands,

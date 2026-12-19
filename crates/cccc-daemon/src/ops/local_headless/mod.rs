@@ -3,9 +3,6 @@ mod claude_resume_tests;
 mod confirmation_pause;
 mod confirmation_terminal;
 mod events;
-mod events_migration;
-#[cfg(test)]
-mod events_migration_tests;
 #[cfg(all(test, unix))]
 pub(crate) mod gateway_fixture;
 mod hermes_setup;
@@ -23,15 +20,13 @@ mod workspace_trust_recovery;
 #[cfg(test)]
 pub(crate) use managed_reader::verify_claude_reader_release;
 
-pub(crate) use events::{
-    append as append_event, append_with_dedupe as append_event_with_dedupe,
-    append_with_dedupe_timestamp as append_event_with_dedupe_timestamp,
-    contains_dedupe as contains_event_dedupe,
-};
+#[cfg(test)]
+pub(crate) use events::append as append_event;
+pub(crate) use events::contains_dedupe as contains_event_dedupe;
 pub(crate) use notice_gate::held_batch;
 pub(super) use output::journal_private_values;
-pub(crate) use supervisor::submit_prepared;
 pub(crate) use supervisor::{legacy_codex_server, precheck_config};
+pub(crate) use supervisor::{start_deepseek, submit_prepared};
 
 /// The command a member's native terminal starts from, before CCCC adds its own.
 pub(crate) fn terminal_command(actor: &cccc_contracts::Actor) -> Vec<String> {
@@ -227,6 +222,8 @@ pub enum BatchSubmission {
     /// A managed Codex viewer refused this attempt before any input.
     ViewerHeld,
     Accepted(Option<DeliveryEvidence>),
+    /// A retained runtime replied with a definitive turn failure.
+    LegacyFailed,
     Unconfirmed,
     /// Early Mail notices the Actor is no longer ready for. Nothing was sent;
     /// the unread tick re-issues them once the Actor is idle and the Mail is
@@ -246,6 +243,7 @@ impl BatchSubmission {
             Self::Deferred | Self::ViewerHeld => "Deferred",
             Self::Accepted(_) => "Accepted",
             Self::Unconfirmed => "Unconfirmed",
+            Self::LegacyFailed => "LegacyFailed",
             Self::Withheld => "Withheld",
         };
         let mut result = json!({"backend":"managed","outcome":outcome,"started":started});
@@ -257,6 +255,15 @@ impl BatchSubmission {
 
     #[cfg(unix)]
     pub(crate) fn from_owner_result(result: &serde_json::Value) -> Option<Self> {
+        if result["backend"] == "deepseek" {
+            use super::deepseek_runtime::TurnDelivery;
+            return Some(match TurnDelivery::from_owner_result(result)? {
+                TurnDelivery::Completed => Self::Accepted(Some(DeliveryEvidence::ChannelAccepted)),
+                TurnDelivery::Failed(_) => Self::LegacyFailed,
+                TurnDelivery::Incomplete if result["started"] == false => Self::Deferred,
+                TurnDelivery::Incomplete => Self::Unconfirmed,
+            });
+        }
         Some(match result.get("outcome")?.as_str()? {
             "Deferred" => Self::Deferred,
             "Accepted" => Self::Accepted(DeliveryEvidence::from_json(&result["delivery_evidence"])),
@@ -270,6 +277,7 @@ impl BatchSubmission {
 #[derive(Debug)]
 struct ActiveTurn {
     turn_id: String,
+    event_id: Option<String>,
 }
 
 /// Everything needed to re-open the viewer attachment (`claude attach` or

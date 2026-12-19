@@ -190,22 +190,20 @@ fn force_termination_bypasses_session_locks_and_closes_admission() {
     stdout
         .read_line(&mut String::new())
         .expect("read child readiness");
-    let mut deepseek = crate::deepseek_supervisor::DeepSeekSupervisor::default();
-    deepseek
-        .start(
-            &["sh".into(), "-c".into(), "sleep 60".into()],
-            temp.path(),
-            &[],
-        )
-        .expect("complete start in fixture");
-    let held_deepseek = Mutex::new(deepseek);
-    let mut supervisor = held_deepseek.lock().expect("lock test state");
+    // A managed ACP client can hold the child lock during an outstanding request.
+    let (managed, _tree) = shell("sleep 60");
+    let managed = Mutex::new(managed);
+    let mut held_child = managed.lock().expect("lock child");
     force_terminate_owned().expect("terminate all owned processes");
     expect_pipe_closes(stdout);
     assert!(!child.wait().expect("reap child process").success());
     assert!(OwnedProcessTree::spawn(&mut Command::new("sh")).is_err());
     let deadline = Instant::now() + Duration::from_secs(5);
-    while supervisor.is_running() {
+    while held_child
+        .try_wait()
+        .expect("poll managed process")
+        .is_none()
+    {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -216,5 +214,4 @@ fn force_termination_bypasses_session_locks_and_closes_admission() {
     drop(owner);
     drop(held_session);
     crate::stop("force", "pty").expect("stop owned runtime");
-    supervisor.stop().expect("stop owned runtime");
 }

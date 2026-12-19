@@ -350,7 +350,7 @@ impl Drop for Fixture {
         actor_delivery::shutdown_group(&self.group_id);
         let _ = cccc_runtime::stop(&self.group_id, "x");
         let _ = cccc_runtime::stop(&self.group_id, "y");
-        crate::ops::deepseek_runtime::stop_group(&self.group_id);
+        let _ = crate::ops::local_headless::stop_group(&self.group_id);
     }
 }
 
@@ -1621,7 +1621,7 @@ fn stop_worker_for_a_restart(fixture: &Fixture) {
     )
     .expect("reason");
     crate::ops::actor_delivery::shutdown_actor_for(&fixture.group_id, "x", reason);
-    crate::ops::deepseek_runtime::stop(&fixture.group_id, "x");
+    crate::ops::local_headless::stop(&fixture.group_id, "x").expect("stop the managed session");
 }
 
 #[test]
@@ -1635,8 +1635,10 @@ fn a_deepseek_turn_cut_off_by_a_restart_is_ambiguous_and_not_replayed() {
     assert!(!fixture.pending().contains(&cut.id));
 }
 
+/// A turn that fails on the context window closes the manual-start gate. The
+/// message it was given is settled, so a manual start does not run it again.
 #[test]
-fn a_deepseek_turn_that_asks_for_a_restart_stays_undelivered() {
+fn a_deepseek_turn_that_asks_for_a_restart_is_not_run_again() {
     let fixture = Fixture::new();
     let cut = deepseek_prompted(
         &fixture,
@@ -1648,7 +1650,7 @@ fn a_deepseek_turn_that_asks_for_a_restart_stays_undelivered() {
     let deadline = Instant::now() + Duration::from_secs(5);
     // The gate is written before the owner stops running.
     while !crate::ops::deepseek_runtime::manual_restart_required(&fixture.home, &group, &actor)
-        || crate::ops::deepseek_runtime::running(&fixture.group_id, "x")
+        || crate::ops::local_headless::running(&fixture.group_id, "x")
     {
         assert!(Instant::now() < deadline, "the provider never failed");
         std::thread::sleep(Duration::from_millis(10));
@@ -1656,8 +1658,8 @@ fn a_deepseek_turn_that_asks_for_a_restart_stays_undelivered() {
 
     stop_worker_for_a_restart(&fixture);
 
-    assert_ne!(fixture.delivery_state(&cut).as_deref(), Some("ambiguous"));
-    assert!(fixture.pending().contains(&cut.id));
+    assert_eq!(fixture.delivery_state(&cut).as_deref(), Some("ambiguous"));
+    assert!(!fixture.pending().contains(&cut.id));
 }
 
 #[test]

@@ -293,6 +293,38 @@ fn unknown_headless_turn() -> (String, String, Option<String>, Option<String>) {
     )
 }
 
+// A session owner that survived an update can still report the old observation.
+pub(super) fn retained_deepseek_turn(
+    group_id: &str,
+    actor: &Actor,
+) -> Option<Option<super::local_headless::HeadlessStatus>> {
+    #[cfg(unix)]
+    {
+        if actor.external_session_id.is_empty()
+            && let Some(snapshot) = crate::session_owner::snapshot(group_id, &actor.id).ok()?
+        {
+            use crate::ops::actor_runtime::{OwnerIdentity, OwnerState};
+            let owner = snapshot.owner?;
+            let OwnerIdentity::DeepSeek { generation } = owner.identity else {
+                return None;
+            };
+            if owner.state != OwnerState::Running {
+                return None;
+            }
+            if snapshot.actor.actor_created_at != actor.created_at {
+                return None;
+            }
+            if snapshot.actor.generation.as_deref() != Some(generation.as_str()) {
+                return Some(None);
+            }
+            return Some(snapshot.deepseek_turn);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (group_id, actor);
+    None
+}
+
 pub(super) fn fields(
     home: &HomeLayout,
     actor: &Actor,
@@ -302,7 +334,7 @@ pub(super) fn fields(
 ) -> Map<String, Value> {
     let group_id = group.group_id.as_str();
     let deepseek = running
-        .then(|| super::deepseek_runtime::running_turn(group_id, actor))
+        .then(|| retained_deepseek_turn(group_id, actor))
         .flatten();
     let runner_effective = if deepseek.is_some() {
         "headless"

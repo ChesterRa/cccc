@@ -7,8 +7,6 @@ mod diagnostic;
 pub use diagnostic::{DiagnosticLog, diagnostic, log_diagnostics_to};
 #[cfg(target_os = "macos")]
 pub mod darwin_process;
-pub mod deepseek_acp;
-pub mod deepseek_supervisor;
 mod executable;
 pub mod group_terminal;
 mod history_access;

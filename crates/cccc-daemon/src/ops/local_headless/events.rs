@@ -8,9 +8,6 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::process;
 use uuid::Uuid;
 
-const DEDUPE_SCAN_BYTES: u64 = 256 * 1024;
-const DEDUPE_SCAN_LINES: usize = 4096;
-const DEDUPE_READY: &str = "index.ready";
 const DEDUPE_PENDING: &str = "pending.json";
 const MAX_PENDING_LINE_BYTES: u64 = 1024 * 1024;
 
@@ -21,30 +18,6 @@ pub(crate) fn append(
     kind: &str,
     data: Map<String, Value>,
 ) -> io::Result<()> {
-    append_with_dedupe(home, group_id, actor_id, kind, data, None)
-}
-
-pub(crate) fn append_with_dedupe(
-    home: &HomeLayout,
-    group_id: &str,
-    actor_id: &str,
-    kind: &str,
-    data: Map<String, Value>,
-    dedupe_key: Option<&str>,
-) -> io::Result<()> {
-    append_with_dedupe_timestamp(home, group_id, actor_id, kind, data, dedupe_key).map(|_| ())
-}
-
-/// Return the actual timestamp of a new journal entry. A matching dedupe
-/// marker is success for delivery callers but supplies no new observation.
-pub(crate) fn append_with_dedupe_timestamp(
-    home: &HomeLayout,
-    group_id: &str,
-    actor_id: &str,
-    kind: &str,
-    data: Map<String, Value>,
-    dedupe_key: Option<&str>,
-) -> io::Result<Option<String>> {
     let store = GroupStore::new(home.clone())?;
     let directory = store.state_dir(group_id)?.join("headless");
     fs::create_dir_all(&directory)?;
@@ -64,35 +37,10 @@ pub(crate) fn append_with_dedupe_timestamp(
     lock.lock_exclusive()?;
     let result = (|| {
         let marker_dir = directory.join("events.dedupe");
-        fs::create_dir_all(&marker_dir)?;
+        // A retained owner may have left a journal entry between its
+        // reservation and commit. Complete that write before appending.
         recover_pending(&path, &marker_dir)?;
-        let timestamp = utc_now();
-        if let Some(key) = dedupe_key.filter(|value| !value.is_empty()) {
-            ensure_dedupe_index(&path, &marker_dir)?;
-            let marker = marker_dir.join(dedupe_marker_name(key));
-            if marker.exists() {
-                if marker_matches(&marker, key) {
-                    return Ok(None);
-                }
-                if repair_marker_from_events(&path, &marker, key)? {
-                    return Ok(None);
-                }
-                return Err(io::Error::other("deepseek dedupe marker is invalid"));
-            }
-            let payload = event_payload(group_id, actor_id, kind, data, Some(key), &timestamp);
-            let line = serialize_event_line(&payload)?;
-            let offset = events.seek(SeekFrom::End(0))?;
-            write_pending_atomic(&marker_dir, key, offset, &line, &payload)?;
-            append_event_line(&mut events, &line)?;
-            write_dedupe_marker_atomic(&marker, key)?;
-            fs::remove_file(marker_dir.join(DEDUPE_PENDING)).ok();
-            return Ok(Some(timestamp));
-        }
-        append_payload(
-            &mut events,
-            &event_payload(group_id, actor_id, kind, data, None, &timestamp),
-        )?;
-        Ok(Some(timestamp))
+        append_payload(&mut events, &event_payload(group_id, actor_id, kind, data))
     })();
     FileExt::unlock(&lock).ok();
     result
@@ -117,9 +65,7 @@ pub(crate) fn contains_dedupe(home: &HomeLayout, group_id: &str, key: &str) -> i
     lock.lock_exclusive()?;
     let result = (|| {
         let marker_dir = directory.join("events.dedupe");
-        fs::create_dir_all(&marker_dir)?;
         recover_pending(&path, &marker_dir)?;
-        ensure_dedupe_index(&path, &marker_dir)?;
         Ok(marker_matches(
             &marker_dir.join(dedupe_marker_name(key)),
             key,
@@ -129,21 +75,14 @@ pub(crate) fn contains_dedupe(home: &HomeLayout, group_id: &str, key: &str) -> i
     result
 }
 
-fn event_payload(
-    group_id: &str,
-    actor_id: &str,
-    kind: &str,
-    data: Map<String, Value>,
-    dedupe_key: Option<&str>,
-    timestamp: &str,
-) -> Value {
+fn event_payload(group_id: &str, actor_id: &str, kind: &str, data: Map<String, Value>) -> Value {
     json!({
         "id": Uuid::new_v4().simple().to_string(),
-        "ts": timestamp,
+        "ts": utc_now(),
         "group_id": group_id,
         "actor_id": actor_id,
         "type": kind,
-        "dedupe_key": dedupe_key,
+        "dedupe_key": null,
         "data": data,
     })
 }
@@ -263,97 +202,11 @@ fn ensure_event_at_offset(
     Ok(())
 }
 
-fn find_event(path: &std::path::Path, key: &str, event_id: Option<&str>) -> io::Result<bool> {
-    if path.metadata()?.len() > DEDUPE_SCAN_BYTES {
-        return Ok(false);
-    }
-    let mut text = String::new();
-    OpenOptions::new()
-        .read(true)
-        .open(path)?
-        .read_to_string(&mut text)?;
-    if text.lines().count() > DEDUPE_SCAN_LINES {
-        return Ok(false);
-    }
-    Ok(text.lines().any(|line| {
-        serde_json::from_str::<Value>(line)
-            .ok()
-            .is_some_and(|value| {
-                value.get("dedupe_key").and_then(Value::as_str) == Some(key)
-                    || event_id
-                        .is_some_and(|id| value.get("id").and_then(Value::as_str) == Some(id))
-            })
-    }))
-}
-
 fn marker_matches(path: &std::path::Path, key: &str) -> bool {
     fs::read_to_string(path)
         .ok()
         .and_then(|value| value.lines().next().map(str::to_owned))
         .is_some_and(|value| value == key)
-}
-
-fn ensure_dedupe_index(path: &std::path::Path, marker_dir: &std::path::Path) -> io::Result<()> {
-    let ready = marker_dir.join(DEDUPE_READY);
-    if ready.exists() {
-        return Ok(());
-    }
-    super::events_migration::scan_dedupe_keys(path, |key| {
-        let marker = marker_dir.join(dedupe_marker_name(key));
-        if !marker_matches(&marker, key) {
-            write_dedupe_marker_atomic(&marker, key)?;
-        }
-        Ok(())
-    })?;
-    write_dedupe_marker_atomic(&ready, "ready")
-}
-
-fn repair_marker_from_events(
-    path: &std::path::Path,
-    marker: &std::path::Path,
-    key: &str,
-) -> io::Result<bool> {
-    if find_event(path, key, None)? {
-        write_dedupe_marker_atomic(marker, key)?;
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-fn write_pending_atomic(
-    marker_dir: &std::path::Path,
-    key: &str,
-    offset: u64,
-    line: &[u8],
-    payload: &Value,
-) -> io::Result<()> {
-    let pending = marker_dir.join(DEDUPE_PENDING);
-    let temp = marker_dir.join(format!("pending.tmp-{}", process::id()));
-    let line = std::str::from_utf8(line)
-        .map_err(|_| io::Error::other("pending dedupe line is not UTF-8"))?;
-    let event_id = payload
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| io::Error::other("pending dedupe event id missing"))?;
-    let value = json!({
-        "schema": 1,
-        "key": key,
-        "event_id": event_id,
-        "offset": offset,
-        "line_len": line.len(),
-        "line": line,
-        "event": payload
-    });
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(&temp)?;
-    serde_json::to_writer(&mut file, &value).map_err(io::Error::other)?;
-    file.write_all(b"\n")?;
-    file.flush()?;
-    file.sync_all()?;
-    fs::rename(temp, pending)
 }
 
 fn dedupe_marker_name(key: &str) -> String {

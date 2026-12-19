@@ -1,29 +1,15 @@
-use super::{running, start_with_private_values, stop};
+use super::start_with_private_values;
 use crate::dispatch::OpError;
 use crate::ops::{actor_profile_runtime, actor_runtime, actor_secrets};
 use cccc_contracts::{Actor, DEEPSEEK_DEFAULT_MODEL, DEEPSEEK_MODEL_ENV};
 use cccc_core::{GroupDoc, HomeLayout};
 use std::collections::BTreeMap;
 
-pub fn apply(
+pub(crate) fn start_actor(
     home: &HomeLayout,
     group: &GroupDoc,
     actor: &Actor,
-    kind: &str,
 ) -> Result<(), OpError> {
-    match kind {
-        "actor.stop" => stop(&group.group_id, &actor.id),
-        "actor.restart" | "actor.new_session" => {
-            stop(&group.group_id, &actor.id);
-            start_actor(home, group, actor)?;
-        }
-        _ if !running(&group.group_id, &actor.id) => start_actor(home, group, actor)?,
-        _ => {}
-    }
-    Ok(())
-}
-
-fn start_actor(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<(), OpError> {
     let (actor, private_env) = prepared_launch_actor(home, group, actor)?;
     let cwd = actor_runtime::working_directory(group, &actor)?;
     let private_values = private_env

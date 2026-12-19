@@ -778,6 +778,71 @@ fn managed_terminal_actor_exposes_daemon_owned_structured_status() {
         Some("provider_managed_headless")
     );
 }
+
+#[test]
+fn deepseek_and_pi_use_supervised_status_and_turns_even_before_launch() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let created = call(&home, "group_create", json!({"title":"supervised status"}));
+    let group_id = created.result["group"]["group_id"]
+        .as_str()
+        .expect("group id");
+
+    for (id, runtime) in [("ds", "deepseek"), ("pi1", "pi")] {
+        call(
+            &home,
+            "actor_add",
+            json!({"group_id":group_id,"actor_id":id,"runtime":runtime,"by":"user"}),
+        );
+        let args = json!({"group_id":group_id,"actor_id":id,"by":id});
+        for (op, message) in [
+            (
+                "headless_set_status",
+                "local managed-runtime headless status is owned by the daemon supervisor",
+            ),
+            (
+                "runtime_wait_next_turn",
+                "local managed-runtime headless actors receive turns from the daemon supervisor",
+            ),
+            (
+                "runtime_complete_turn",
+                "local managed-runtime headless turns are completed by the daemon supervisor",
+            ),
+        ] {
+            let mut request = args.clone();
+            if op == "headless_set_status" {
+                request["status"] = json!("working");
+            }
+            let error = raw_call(&home, op, request)
+                .error
+                .expect("supervised operation");
+            assert_eq!(error.code, "provider_managed_headless", "{runtime} {op}");
+            assert_eq!(error.message, message, "{runtime} {op}");
+        }
+
+        // An older installation may have saved a status reported by the member.
+        for (enabled, expected) in [(true, "idle"), (false, "stopped")] {
+            store
+                .mutate(group_id, |group| {
+                    group
+                        .actors
+                        .iter_mut()
+                        .find(|actor| actor.id == id)
+                        .expect("member")
+                        .enabled = enabled;
+                    group
+                        .extra
+                        .insert("runtime_states".into(), json!({(id):{"status":"working"}}));
+                    Ok(())
+                })
+                .expect("status fixture");
+            let status = call(&home, "headless_status", args.clone());
+            assert_eq!(status.result["state"]["status"], expected, "{runtime}");
+        }
+    }
+}
+
 #[test]
 fn runtime_wait_rejects_an_unknown_explicit_transport_without_claiming_work() {
     let temp = tempfile::tempdir().expect("tempdir");

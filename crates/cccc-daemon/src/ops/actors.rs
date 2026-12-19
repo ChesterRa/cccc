@@ -1231,12 +1231,9 @@ pub(super) fn lifecycle_leading(
     object(response)
 }
 
-/// A restart replaces the session: what it may hold is not sent again. A DeepSeek
-/// turn is the exception. It runs until the provider answers and its message stays
-/// undelivered until then, so relaunching DeepSeek runs it again, as Stop and Start
-/// do. Moving to another runtime stays a replacement.
+/// A restart replaces the session. Its unconfirmed work must not be replayed.
 pub(super) fn delivery_shutdown_reason(
-    home: &HomeLayout,
+    _home: &HomeLayout,
     group_id: &str,
     actor: &Actor,
     kind: &str,
@@ -1249,15 +1246,7 @@ pub(super) fn delivery_shutdown_reason(
     if !matches!(kind, "actor.restart" | "actor.new_session") {
         return Ok(actor_delivery::ShutdownReason::Stop);
     }
-    // Registered, not running: a failed turn that asks for a restart still owns its work.
-    let stays_on_deepseek = super::deepseek_runtime::registered_generation(group_id, &actor.id)
-        .is_some()
-        && actor_profile_runtime::resolve(home, actor)?.runtime == ActorRuntime::Deepseek;
-    Ok(if stays_on_deepseek {
-        actor_delivery::ShutdownReason::Stop
-    } else {
-        actor_delivery::ShutdownReason::Replace
-    })
+    Ok(actor_delivery::ShutdownReason::Replace)
 }
 
 #[derive(Clone, Copy)]

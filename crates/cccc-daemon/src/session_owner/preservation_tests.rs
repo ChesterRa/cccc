@@ -795,7 +795,10 @@ fn only_a_single_readable_deepseek_holding_asks_the_manual_start_gate() {
         },
         state: OwnerState::Holding,
     });
-    assert_eq!(code(managed), "member_state_unconfirmed");
+    assert_eq!(code(managed.clone()), "member_state_unconfirmed");
+    managed.structured =
+        Some(serde_json::json!({"runtime":"deepseek","generation":"first","running":false}));
+    assert_eq!(code(managed), "member_manual_start_required");
     let mut exited = deepseek_holding(&group);
     exited.provider_exited = true;
     exited.owner.as_mut().expect("holder").state = OwnerState::Running;

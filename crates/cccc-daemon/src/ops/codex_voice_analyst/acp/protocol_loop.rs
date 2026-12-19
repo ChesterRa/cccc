@@ -1,6 +1,8 @@
+use super::deepseek;
 use super::events::{
     ActiveTurn, ToolCall, handle_notification, publish_approval_required,
-    publish_permission_status, publish_started, settle_turn, status_from_stop_reason,
+    publish_permission_status, publish_started, settle_report, settle_turn,
+    status_from_stop_reason,
 };
 use super::framing::{parse_frame, write_message};
 use super::pending::PendingKind;
@@ -61,7 +63,9 @@ pub(super) async fn run(
     prompt_receipt: SharedPromptReceipt,
     private_values: PrivateValues,
     open_prompt: Arc<AtomicBool>,
+    deepseek: Option<crate::ops::deepseek_runtime::Policy>,
 ) {
+    let mut silence = deepseek::Silence::default();
     let _open_prompt_cleared = OpenPromptGuard(Arc::clone(&open_prompt));
     let diagnostic_values = private_values.diagnostics();
     let mut next_id = 1_u64;
@@ -98,6 +102,20 @@ pub(super) async fn run(
             break error.to_string();
         }
         tokio::select! {
+            _ = silence.wait(), if deepseek.is_some() && active.is_some() => {
+                if cancelling_turn_id.is_some() {
+                    break deepseek::TIMEOUT.to_owned();
+                }
+                let now = Instant::now();
+                silence.cancel(now);
+                cancelling_turn_id = active.as_ref().map(|turn| turn.turn_id.clone());
+                let cancel = write_message(&stdin, json!({
+                    "jsonrpc":"2.0", "method":"session/cancel", "params":{"sessionId":session_id}
+                }));
+                if !matches!(tokio::time::timeout_at(now + super::STOP_TIMEOUT, cancel).await, Ok(Ok(()))) {
+                    break deepseek::TIMEOUT.to_owned();
+                }
+            }
             _ = &mut settle_timer, if deferred_settlement.is_some() => {
                 let settlement = deferred_settlement
                     .take()
@@ -197,6 +215,14 @@ pub(super) async fn run(
                     });
                     match write_message(&stdin, message).await {
                         Ok(()) => {
+                            if deepseek.is_some() {
+                                silence.progress(Instant::now());
+                                // Show work immediately. Only admission can open a journal turn.
+                                super::events::publish(&events, &generation, json!({
+                                    "method":"cccc/pendingInput",
+                                    "params":{"threadId":session_id,"turnId":turn_id}
+                                }));
+                            }
                             pending.insert(id, PendingKind::Prompt {
                                 turn_id: turn_id.clone(),
                                 delegation_id: request.delegation_id,
@@ -441,13 +467,37 @@ pub(super) async fn run(
                     Ok(message) => message,
                     Err(error) => break error.to_string(),
                 };
-                if prompt_completion == PromptCompletion::ResponseWithActivityReceipt
-                    && loading_request_id.is_none()
+                let live = loading_request_id.is_none()
                     && message.pointer("/params/_meta/isReplay").and_then(Value::as_bool) != Some(true)
-                    && message.pointer("/params/sessionId").and_then(Value::as_str) == Some(session_id.as_str())
-                    && (is_turn_activity(&message) || message["method"] == "session/request_permission")
+                    && message.pointer("/params/sessionId").and_then(Value::as_str) == Some(session_id.as_str());
+                if deepseek.is_some() && message["method"] == "session/update" {
+                    if !live || session_id.is_empty() || message.get("id").is_some() {
+                        continue;
+                    }
+                    let update = &message["params"]["update"];
+                    if active.is_none() {
+                        if let Some((id, text)) = deepseek::idle_text(update) {
+                            super::events::publish(&events, &generation, json!({
+                                "method":"cccc/backgroundMessage",
+                                "params":{"threadId":session_id,"messageId":id,"text":text}
+                            }));
+                        }
+                        continue;
+                    }
+                    if deepseek::progress(update) {
+                        if cancelling_turn_id.is_none() {
+                            silence.progress(Instant::now());
+                        }
+                    } else if update["sessionUpdate"] != "user_message_chunk" {
+                        continue;
+                    }
+                }
+                if prompt_completion == PromptCompletion::ResponseWithActivityReceipt && live
+                    && (deepseek.is_none() || cancelling_turn_id.is_none())
+                    && (is_turn_activity(&message) || (message["method"] == "session/request_permission"
+                        && (deepseek.is_none() || message.get("id").is_some())))
                 {
-                    admit_activity_prompt(&mut pending,&mut active,&events,&generation,&session_id);
+                    admit_activity_prompt(&mut pending, &mut active, &events, &generation, &session_id);
                 }
                 if let Some(method) = message.get("method").and_then(Value::as_str) {
                     if message.get("id").is_some() {
@@ -471,7 +521,9 @@ pub(super) async fn run(
                             if let Err(error) = write_message(&stdin, json!({"jsonrpc":"2.0","id":id,"result":result})).await {
                                 break error.to_string();
                             }
-                            if !allowed {
+                            if deepseek.is_some() {
+                                silence.progress(Instant::now());
+                            } else if !allowed {
                                 publish_approval_required(
                                     &events,
                                     &generation,
@@ -582,7 +634,15 @@ pub(super) async fn run(
                 if loading_request_id == Some(id) {
                     loading_request_id = None;
                 }
-                let result = if let Some(error) = message.get("error") {
+                let failure = match (&deepseek, &kind, message.get("error")) {
+                    (Some(policy), PendingKind::Prompt { .. }, Some(error)) => {
+                        Some(deepseek::Failure::record(policy, &generation, error, diagnostic_values))
+                    }
+                    _ => None,
+                };
+                let result = if let Some(failure) = &failure {
+                    Err(failure.error())
+                } else if let Some(error) = message.get("error") {
                     let method = match &kind {
                         PendingKind::Request { method, .. } => method.as_str(),
                         PendingKind::Prompt { .. } => "session/prompt",
@@ -633,8 +693,29 @@ pub(super) async fn run(
                         response,
                         ..
                     } => {
+                        let timeout = std::mem::take(&mut silence).timed_out;
+                        let cancelling = cancelling_turn_id.as_deref() == Some(turn_id.as_str());
+                        let gate = failure.as_ref().is_some_and(|error| error.stop);
+                        if deepseek.is_some()
+                            && let Some(error) = deepseek::pending_rejection(
+                                &message, failure.as_ref(), cancelling, timeout,
+                            )
+                            && let Some(response) = response
+                        {
+                            clear_unadmitted_turn(&mut active, &turn_id);
+                            super::events::publish(&events, &generation, json!({
+                                "method":"cccc/pendingInput",
+                                "params":{"threadId":session_id,"turnId":null}
+                            }));
+                            cancelling_turn_id = None;
+                            let _ = response.send(Err(error));
+                            if gate {
+                                break "DeepSeek manual restart required".to_owned();
+                            }
+                            continue;
+                        }
                         match result {
-                            Err(error) if response.is_some() => {
+                            Err(error) if response.is_some() && deepseek.is_none() => {
                                 clear_unadmitted_turn(&mut active, &turn_id);
                                 let cancelled = cancelling_turn_id.as_deref() == Some(turn_id.as_str());
                                 let error = if cancelled {
@@ -699,7 +780,18 @@ pub(super) async fn run(
                                     }
                                     Err(error) => ("failed", Some(error.to_string())),
                                 };
-                                if prompt_completion != PromptCompletion::BoundedPostResponseDrain {
+                                if deepseek.is_some() {
+                                    let (status, detail) = if timeout {
+                                        ("failed", deepseek::timeout_detail())
+                                    } else {
+                                        (status, failure.map(|failure| failure.detail).unwrap_or_else(|| json!(error)))
+                                    };
+                                    settle_report(&events, &generation, &session_id, &turn_id, status, detail, &mut active);
+                                    cancelling_turn_id = None;
+                                    if gate {
+                                        break "DeepSeek manual restart required".to_owned();
+                                    }
+                                } else if prompt_completion != PromptCompletion::BoundedPostResponseDrain {
                                     settle_turn(
                                         &events,
                                         &generation,
@@ -734,6 +826,30 @@ pub(super) async fn run(
             }
         }
     };
+    if deepseek.is_some()
+        && let Some(id) = active
+            .as_ref()
+            .filter(|turn| turn.admitted)
+            .map(|turn| turn.turn_id.clone())
+    {
+        let detail = if silence.timed_out {
+            json!({"code":"timeout","message":deepseek::TIMEOUT})
+        } else {
+            json!(super::diagnostic::sanitize(
+                &terminal_error,
+                diagnostic_values
+            ))
+        };
+        settle_report(
+            &events,
+            &generation,
+            &session_id,
+            &id,
+            "failed",
+            detail,
+            &mut active,
+        );
+    }
     open_prompt.store(false, Ordering::Release);
     if let Ok(mut items) = permissions.lock() {
         items.clear();

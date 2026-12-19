@@ -39,9 +39,42 @@ struct State {
     transport: String,
     location: Location,
     // pending_sources skips malformed state records; latest_state does not.
-    // The flag is the record's own `retryable`: true stopped before submission,
-    // false used up its automatic retries, absent is an ordinary record.
+    // The retry decision folded for this source in the current membership.
     pending: Option<(String, usize, Option<bool>)>,
+}
+
+/// Older DeepSeek workers could claim an already failed turn again, then
+/// release that later claim without sending anything. Such a release does not
+/// erase evidence that the original input ran. Ordinary launch or worker
+/// failures remain recoverable. A new transport follows its own receipts.
+pub fn delivery_retryable(event: &Event, previous: impl FnOnce() -> Option<bool>) -> Option<bool> {
+    let get = |key: &str| {
+        event
+            .data
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    };
+    let flag = event.data.get("retryable").and_then(Value::as_bool);
+    if get("transport") != "deepseek" {
+        return flag;
+    }
+    let state = get("state");
+    let reason = get("reason");
+    let ran = matches!(
+        get("reason_code"),
+        "credential_rejected" | "credential_unavailable" | "context_window_exceeded"
+    ) || reason.starts_with("Internal error: turn failed: ")
+        || matches!(
+            reason,
+            "DeepSeek ACP turn timed out" | "DeepSeek ACP turn failed"
+        );
+    if (state == "failed" && ran)
+        || (matches!(state, "failed" | "claimed") && previous() == Some(false))
+    {
+        return Some(false);
+    }
+    flag
 }
 
 impl DeliveryState {
@@ -158,6 +191,18 @@ impl DeliveryState {
             // latest_state/claim historically include pre-readd delivery facts.
             // pending() applies the actor generation boundary separately.
             let states = self.latest.entry(actor.to_owned()).or_default();
+            let previous = || {
+                states
+                    .get(source)
+                    .filter(|s| s.transport == "deepseek")
+                    .and_then(|s| s.pending.as_ref())
+                    .filter(|(_, pos, _)| {
+                        self.generations
+                            .get(actor)
+                            .is_none_or(|boundary| pos > boundary)
+                    })
+                    .and_then(|(_, _, flag)| *flag)
+            };
             let pending = event
                 .data
                 .get("state")
@@ -166,7 +211,7 @@ impl DeliveryState {
                     (
                         state.to_owned(),
                         position,
-                        event.data.get("retryable").and_then(Value::as_bool),
+                        delivery_retryable(event, previous),
                     )
                 })
                 .or_else(|| states.get(source).and_then(|state| state.pending.clone()));

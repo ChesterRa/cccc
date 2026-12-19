@@ -37,9 +37,7 @@ pub enum DeliveryOutcome<'a> {
     Failed(&'a str),
     /// This attempt stopped before any native transport submission.
     Unsubmitted(&'a str),
-    /// The runtime ran this delivery and it failed again after the delivery
-    /// worker's bounded retries: it stays failed, and automatic delivery does not
-    /// start it again. An explicit delivery request still may.
+    /// A definitive failure requiring an explicit delivery request.
     RetriesExhausted(&'a str),
     Ambiguous(&'a str),
     /// Never sent and not to be retried: a newer event supersedes it.
@@ -574,8 +572,7 @@ fn claim_with(
         }
         // A terminal append may have succeeded while its owner's Ack exchange
         // failed. Finish that reclamation under the claim lock, before this
-        // claim hides the terminal proof. This also fences explicit retries
-        // racing the worker's bounded retry backoff.
+        // claim hides the terminal proof.
         for (actor, _) in deliveries {
             if matches!(policy, ClaimPolicy::GapCatchup(_))
                 || !actor.external_session_id.is_empty()
@@ -647,6 +644,20 @@ pub fn settle_stranded_claims(home: &HomeLayout, group: &GroupDoc) -> Result<usi
             if matches!(retained, crate::session_owner::RetainedDelivery::Pending) {
                 continue;
             }
+            let retained = if transport == "deepseek"
+                && matches!(retained, crate::session_owner::RetainedDelivery::Unknown)
+                && super::deepseek_runtime::has_completed_event(
+                    home,
+                    group,
+                    actor,
+                    &source_event_id,
+                ) {
+                crate::session_owner::RetainedDelivery::Accepted(Some(
+                    cccc_contracts::event::DeliveryEvidence::ChannelAccepted,
+                ))
+            } else {
+                retained
+            };
             append_state(
                 home,
                 &group.group_id,
@@ -675,7 +686,8 @@ fn retained_outcome<'a>(
             DeliveryOutcome::Unsubmitted("retained operation ended before native input")
         }
         RetainedDelivery::Failed(reason) => {
-            return DeliveryOutcome::Failed(&reason.text).with_reason_code(reason.code.as_deref());
+            return DeliveryOutcome::RetriesExhausted(&reason.text)
+                .with_reason_code(reason.code.as_deref());
         }
         RetainedDelivery::Withdrawn => {
             DeliveryOutcome::Withdrawn("retained early Mail notice was withheld")
@@ -1813,6 +1825,111 @@ mod tests {
             latest_state(&home, &group.group_id, "peer1", "source-1").expect("first state"),
             None
         );
+    }
+
+    #[test]
+    fn old_deepseek_failures_and_never_submitted_work_survive_an_update_differently() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("deepseek upgrade", "").expect("group");
+        let actor = Actor::new("peer1");
+        group.actors.push(actor.clone());
+        store.save(&group).expect("save");
+        let path = store.ledger_path(&group.group_id).expect("path");
+        for (scenario, automatic) in [
+            ("stopped", true),
+            ("handoff", false),
+            ("provider", false),
+            ("retained", false),
+            ("timeout", false),
+            ("unknown", true),
+            ("other runtime", true),
+        ] {
+            let mut event = Event::new("chat.message", &group.group_id);
+            event.by = "user".into();
+            event.data = json!({"message_mode":"send","text":scenario,"to":["peer1"]})
+                .as_object()
+                .expect("message data")
+                .clone();
+            ledger::append(&path, &event).expect("append");
+            let transport = if scenario == "other runtime" {
+                "managed_session"
+            } else {
+                "deepseek"
+            };
+            let write = |outcome: DeliveryOutcome<'_>, code: Option<&str>| {
+                append_state(
+                    &home,
+                    &group.group_id,
+                    &actor.id,
+                    &actor.created_at,
+                    &event.id,
+                    transport,
+                    outcome.with_reason_code(code),
+                )
+                .expect("receipt");
+            };
+            write(DeliveryOutcome::Claimed, None);
+            match scenario {
+                "stopped" => write(
+                    DeliveryOutcome::Failed("delivery worker stopped before runtime acceptance"),
+                    None,
+                ),
+                "handoff" => {
+                    write(
+                        DeliveryOutcome::Failed("API credential rejected"),
+                        Some("credential_rejected"),
+                    );
+                    write(DeliveryOutcome::Claimed, None);
+                    write(
+                        DeliveryOutcome::Unsubmitted(
+                            "delivery worker stopped before runtime acceptance",
+                        ),
+                        None,
+                    );
+                }
+                "provider" | "other runtime" => write(
+                    DeliveryOutcome::Failed("Internal error: turn failed: Server busy in progress"),
+                    None,
+                ),
+                "timeout" => write(DeliveryOutcome::Failed("DeepSeek ACP turn timed out"), None),
+                "retained" => write(DeliveryOutcome::Accepted(None), None),
+                _ => write(DeliveryOutcome::Failed("launch error"), None),
+            }
+            assert_eq!(
+                pending_sources(&home, &group, &actor, 100)
+                    .expect("read pending deliveries")
+                    .iter()
+                    .any(|item| item.id == event.id),
+                automatic,
+                "{scenario}"
+            );
+            if scenario == "handoff" {
+                assert!(
+                    !inbox::delivery_is_unsubmitted(&home, &group, &actor.id, &event.id)
+                        .expect("read unsubmitted state")
+                );
+            }
+            assert_eq!(
+                claim(&home, &group, &actor, &event.id, "managed_session", false)
+                    .expect("claim delivery")
+                    == ClaimResult::Claimed,
+                automatic,
+                "{scenario}"
+            );
+            if !automatic {
+                let (ok, _) = claim_deliveries(
+                    &home,
+                    &group,
+                    &[(&actor, "managed_session")],
+                    &event.id,
+                    false,
+                )
+                .expect("explicit");
+                assert_eq!(ok, scenario != "retained", "{scenario}");
+            }
+        }
     }
 
     #[test]

@@ -88,6 +88,7 @@ pub(super) fn uses_managed_session(actor: &Actor) -> bool {
                 | ActorRuntime::Codex
                 | ActorRuntime::Opencode
                 | ActorRuntime::Kilo
+                | ActorRuntime::Deepseek
                 | ActorRuntime::Pi
                 | ActorRuntime::Hermes
         ) || actor.runtime.is_headless_acp(actor.runtime_mode))
@@ -382,12 +383,75 @@ pub(super) fn attach_managed(
     cwd: std::path::PathBuf,
     app: AnalystSession,
 ) -> io::Result<()> {
+    let journal_private = managed_private_values(actor, &app.tui_environment());
+    attach_with_diagnostics(home, group, actor, key, cwd, app, journal_private)
+}
+
+/// DeepSeek already carries its complete environment, including the controller's
+/// inherited values. Only the member's own secrets and sensitive host values
+/// should participate in diagnostic redaction.
+pub(crate) fn start_deepseek(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    cwd: std::path::PathBuf,
+    mut private_values: Vec<String>,
+) -> io::Result<()> {
+    let key = (group.group_id.clone(), actor.id.clone());
+    let _guard = StartGuard::acquire(&key)?;
+    stop_locked(&key)?;
+    let snapshot = super::super::instruction_files::Snapshot::read(&cwd);
+    let generation = uuid::Uuid::new_v4().simple().to_string();
+    let (launch, env) =
+        super::super::deepseek_runtime::prepare(home, group, actor, &cwd, &generation)?;
+    private_values.extend(super::output::journal_private_values(
+        &BTreeMap::new(),
+        &env,
+        cccc_runtime::unicode_environment(),
+    ));
+    private_values.retain(|value| !value.is_empty());
+    private_values.sort_by(|a, b| b.len().cmp(&a.len()).then(a.cmp(b)));
+    private_values.dedup();
+    let policy = super::super::deepseek_runtime::Policy {
+        home: home.clone(),
+        group_id: group.group_id.clone(),
+        actor_id: actor.id.clone(),
+        created_at: actor.created_at.clone(),
+        pinned: cccc_runtime::deepseek_managed_command(&actor.command),
+    };
+    let app = run_managed_launch(AnalystSession::launch_deepseek(
+        launch,
+        env,
+        generation.clone(),
+        policy,
+        private_values.clone(),
+    ))?;
+    if let Some(snapshot) = snapshot {
+        super::super::instruction_files::record(
+            home,
+            &group.group_id,
+            actor,
+            &format!("headless:{generation}"),
+            snapshot,
+        );
+    }
+    attach_with_diagnostics(home, group, actor, key, cwd, app, private_values)
+}
+
+fn attach_with_diagnostics(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    key: Key,
+    cwd: std::path::PathBuf,
+    app: AnalystSession,
+    journal_private: Vec<String>,
+) -> io::Result<()> {
     let app = Arc::new(app);
     let workspace = super::super::actor_runtime::LaunchWorkspace::capture(group, actor, &cwd);
     let scope = workspace.clone().for_actor(actor);
     let prompt =
         cccc_core::system_prompt::render_session_with_scope(home, group, actor, scope.as_ref());
-    let journal_private = managed_private_values(actor, &app.tui_environment());
     let item = Arc::new(Session {
         home: home.clone(),
         group_id: group.group_id.clone(),
@@ -427,6 +491,17 @@ pub(super) fn attach_managed(
                 }
             };
         item.attach_terminal(terminal.pid);
+    }
+    if item.managed.runtime() == ActorRuntime::Deepseek
+        && let Err(error) = cccc_core::deepseek_restart_gate::record_running_generation(
+            home,
+            &group.group_id,
+            &actor.id,
+            &actor.created_at,
+            item.managed.generation(),
+        )
+    {
+        return Err(cleanup_failed_start(&item, error));
     }
     if let Err(error) = sessions()
         .write()
@@ -662,6 +737,7 @@ pub(crate) fn registered_running(group_id: &str, actor_id: &str) -> Option<bool>
                 matches!(
                     owner.identity,
                     super::super::actor_runtime::OwnerIdentity::Managed { .. }
+                        | super::super::actor_runtime::OwnerIdentity::DeepSeek { .. }
                 )
                 .then_some(owner.state == super::super::actor_runtime::OwnerState::Running)
             });
@@ -705,6 +781,7 @@ pub(crate) fn registered_workspace(
                 if matches!(
                     owner.identity,
                     super::super::actor_runtime::OwnerIdentity::Managed { .. }
+                        | super::super::actor_runtime::OwnerIdentity::DeepSeek { .. }
                 ) {
                     snapshot.workspace.map(|workspace| {
                         (
@@ -818,7 +895,9 @@ pub(crate) fn submit_batch_marked(
     let Some(item) = lookup(&(group.group_id.clone(), actor.id.clone())) else {
         return BatchSubmission::Deferred;
     };
-    if !item.running() {
+    if !item.running()
+        || (item.managed.runtime() == ActorRuntime::Deepseek && source_events.len() != 1)
+    {
         return BatchSubmission::Deferred;
     }
     if cancelled.load(std::sync::atomic::Ordering::Acquire) {
@@ -889,6 +968,7 @@ pub(crate) fn submit_prepared(
         return BatchSubmission::Deferred;
     };
     if item.managed.generation() != generation
+        || (item.managed.runtime() == ActorRuntime::Deepseek && source_events.len() != 1)
         || !item.running()
         || cancelled.load(Ordering::Acquire)
     {
@@ -919,6 +999,13 @@ fn submit_prepared_admitted(
     started: &AtomicBool,
     item: &Session,
 ) -> BatchSubmission {
+    if item.managed.runtime() == ActorRuntime::Deepseek
+        && super::super::deepseek_runtime::manual_restart_required(home, group, actor)
+    {
+        // A permanent failure can close admission before the reader has
+        // observed the provider exit. This next input has not been offered.
+        return BatchSubmission::Deferred;
+    }
     let mut delivery = delivery.to_owned();
     let mut instruction_notice = item.workspace.clone().for_actor(actor).and_then(|scope| {
         super::super::instruction_files::check(

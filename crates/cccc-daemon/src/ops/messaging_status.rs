@@ -113,6 +113,7 @@ struct DeliveryStatus {
     state: String,
     reason: String,
     browser_transport: bool,
+    legacy_deepseek: bool,
     reason_code: Option<String>,
     evidence: Option<DeliveryEvidence>,
     retryable: Option<bool>,
@@ -860,7 +861,16 @@ fn collect_message_outcomes_from<'a>(
             event.data.get("actor_id").and_then(Value::as_str),
             event.data.get("state").and_then(Value::as_str),
         ) {
+            let recipients = deliveries.entry(source_event_id.to_owned()).or_default();
+            let previous = || {
+                recipients
+                    .get(actor_id)
+                    .filter(|r| r.legacy_deepseek)
+                    .and_then(|r| r.retryable)
+            };
             let record = DeliveryStatus {
+                legacy_deepseek: event.data.get("transport").and_then(Value::as_str)
+                    == Some("deepseek"),
                 state: state.to_owned(),
                 reason: event
                     .data
@@ -884,12 +894,9 @@ fn collect_message_outcomes_from<'a>(
                 } else {
                     None
                 },
-                retryable: event.data.get("retryable").and_then(Value::as_bool),
+                retryable: inbox::delivery_retryable(event, previous),
             };
-            deliveries
-                .entry(source_event_id.to_owned())
-                .or_default()
-                .insert(actor_id.to_owned(), record);
+            recipients.insert(actor_id.to_owned(), record);
         }
     }
     (deliveries, replies, cancellations)

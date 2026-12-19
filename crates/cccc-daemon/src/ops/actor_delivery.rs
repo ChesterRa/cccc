@@ -31,9 +31,6 @@ const QUEUE_CAPACITY: usize = 256;
 const COMPLETION_CAPACITY: usize = 4096;
 const BATCH_CAPACITY: usize = 64;
 const DEFERRED_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(4);
-/// Retries of a turn the provider ran and failed: after the first turn and
-/// this many more, the delivery is settled Failed with the provider's error.
-const FAILED_TURN_RETRIES: u32 = 3;
 const TERMINAL_SUBMIT_DELAY: std::time::Duration = std::time::Duration::from_millis(1_500);
 const TERMINAL_REPEAT_SUBMIT_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -588,9 +585,8 @@ fn fail_job(job: &DeliveryJob, reason: &DeliveryReason) {
     );
 }
 
-/// The runtime ran this delivery and its bounded retries failed too: the failure
-/// stays visible, and only an explicit delivery request starts it again.
-fn exhaust_job(job: &DeliveryJob, reason: &DeliveryReason) {
+/// An explicit rejection must not enter automatic catch-up again.
+pub(super) fn close_rejected(job: &DeliveryJob, reason: &DeliveryReason) {
     settle_failure(
         job,
         DeliveryOutcome::RetriesExhausted(&reason.text).with_reason_code(reason.code.as_deref()),
@@ -821,7 +817,6 @@ fn configured_for_push(actor: &Actor) -> bool {
     !actor.external_session_id.is_empty()
         || !crate::ops::actor_runtime::is_structured(actor)
         || crate::ops::local_headless::supports(actor)
-        || actor.runtime == ActorRuntime::Deepseek
 }
 
 fn running_push_owner(group: &GroupDoc, actor: &Actor) -> std::io::Result<bool> {
@@ -1459,9 +1454,7 @@ pub(super) fn owner_transport(
 }
 
 fn saved_transport(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> &'static str {
-    if actor.runtime == ActorRuntime::Deepseek {
-        "deepseek"
-    } else if actor.runtime == ActorRuntime::ChatgptDots {
+    if actor.runtime == ActorRuntime::ChatgptDots {
         "web_model_pull"
     } else if actor.runtime.is_web_model() {
         web_model_delivery_transport(home, group, actor)
@@ -1641,8 +1634,6 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
         let mut attempted = HashSet::<String>::new();
         let mut deferred = Vec::new();
         let mut deferred_failures: u32 = 0;
-        // Failed turns of the job at the head of the batch, by event id.
-        let mut failed_turns = (String::new(), 0_u32);
         let mut wakes = actor_delivery_worker::WakeBudget::default();
         while !thread_cancelled.load(Ordering::Acquire) {
             let mut batch = if deferred.is_empty() {
@@ -1683,7 +1674,6 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
             }
             let mut delivered = false;
             let mut terminal_reason = None;
-            let mut rejected = None;
             for attempt in 0..3 {
                 match actor_delivery_worker::process_batch_tracked(
                     &mut batch,
@@ -1698,12 +1688,6 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                     }
                     actor_delivery_worker::BatchOutcome::Terminal(reason) => {
                         terminal_reason = Some(reason);
-                        break;
-                    }
-                    // The provider already ran and failed this turn: try again
-                    // only after the deferred backoff, never at once.
-                    actor_delivery_worker::BatchOutcome::Rejected(reason) => {
-                        rejected = Some(reason);
                         break;
                     }
                     actor_delivery_worker::BatchOutcome::Retry => {}
@@ -1727,35 +1711,6 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                     Ok(job) => deferred.push(job),
                     Err(_) => wakes = Default::default(),
                 }
-            } else if let Some(reason) = rejected {
-                let head = batch.first().map(|job| job.event.id.clone());
-                if head.as_ref() != Some(&failed_turns.0) {
-                    failed_turns = (head.unwrap_or_default(), 0);
-                }
-                failed_turns.1 += 1;
-                if failed_turns.1 > FAILED_TURN_RETRIES && !batch.is_empty() {
-                    let job = batch.remove(0);
-                    exhaust_job(&job, &reason);
-                    tell_sender(&job, false);
-                    failed_turns = (String::new(), 0);
-                } else if let Some(job) = batch.first_mut() {
-                    // A definitive native failure settles this attempt before
-                    // another claim can authorize the existing bounded retry.
-                    // Keep the in-flight worker slot throughout the backoff.
-                    match append_job_state(
-                        job,
-                        DeliveryOutcome::Failed(&reason.text)
-                            .with_reason_code(reason.code.as_deref()),
-                    ) {
-                        Ok(_) => {
-                            job.claimed = false;
-                            attempted.remove(&job.event.id);
-                        }
-                        Err(error) => tracing::warn!(message = %error.message, "failed native outcome still awaits settlement"),
-                    }
-                }
-                deferred = batch;
-                deferred_failures = deferred_failures.saturating_add(1);
             } else if !delivered {
                 deferred = batch;
                 deferred_failures = deferred_failures.saturating_add(1);
@@ -1797,15 +1752,25 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
             let (outcome, acknowledgement) = if attempted.contains(&job.event.id) {
                 (
                     CompletedDelivery::Ambiguous(
-                        if replacing { "runtime replaced while this delivery was being submitted" }
-                        else { "runtime stopped after submission before its outcome was confirmed" }.into(),
+                        if replacing {
+                            "runtime replaced while this delivery was being submitted"
+                        } else {
+                            "runtime stopped after submission before its outcome was confirmed"
+                        }
+                        .into(),
                     ),
                     OwnerAcknowledgement::AfterWritePermit { known_only: true },
                 )
             } else if replacing || native {
-                (CompletedDelivery::Unsubmitted(reason), OwnerAcknowledgement::NotOffered)
+                (
+                    CompletedDelivery::Unsubmitted(reason),
+                    OwnerAcknowledgement::NotOffered,
+                )
             } else {
-                (CompletedDelivery::Failed(reason), OwnerAcknowledgement::NotOffered)
+                (
+                    CompletedDelivery::Failed(reason),
+                    OwnerAcknowledgement::NotOffered,
+                )
             };
             finish_job_with_owner(&job, outcome, acknowledgement);
         }

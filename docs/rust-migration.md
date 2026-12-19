@@ -391,8 +391,8 @@ and actor health comes from the real provider process. Web Model retains its
 pull-consumer contract: the executor obtains an ordered direct-delivery batch with
 `cccc_runtime_wait_next_turn` and closes that exact active turn with
 `cccc_runtime_complete_turn`. Runtime completion does not advance the Inbox read
-cursor; only `cccc_inbox_read` consumes Inbox contents. DeepSeek remains a
-Runtime-specific ACP integration without a native terminal.
+cursor; only `cccc_inbox_read` consumes Inbox contents. DeepSeek uses the
+shared ACP delivery and has no native terminal.
 
 ChatGPT Web Model delivery uses one browser transaction boundary. It selects a
 visible editable composer, confines Send discovery to that

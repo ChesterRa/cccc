@@ -115,7 +115,7 @@ DeepSeek Harness is an upstream developer preview, so CCCC pins the release it h
 
 Updating CCCC from a release that used an earlier DeepSeek Harness takes two steps. First run `cccc setup --runtime deepseek` once on the CCCC host. A DeepSeek Agent kept running through the update (**Keep agents running**) continues its current conversation with the tools of the process it started with; then restart it to use the current release's tools. Every DeepSeek launch starts a new Harness session: sessions from earlier releases stay in `CCCC_HOME/groups/<group_id>/state/deepseek/<actor_id>/sessions`, and CCCC's Group messages and tasks are unaffected. Until setup completes, **Restart** and **New session** report `setup_required` without stopping the running Agent, and an Agent that is not running reports the same when it starts, including after **Restart agents**; start it again once setup completes.
 
-DeepSeek's connection form writes `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, and `DEEPSEEK_MODEL` to the Agent's existing private environment, and Runtime Profiles can carry the same variables. A saved value wins; without one, the Agent uses `DEEPSEEK_BASE_URL` or `DEEPSEEK_MODEL` from the environment it starts with (its own environment settings first, then the daemon's), and otherwise `https://api.deepseek.com` and `deepseek-flash`, the name DeepSeek's API documentation gives for its current Flash model; custom model IDs are passed unchanged after trimming surrounding whitespace. Each Agent's profile layer reads the model from that Agent's own process environment, so changing one Agent does not change other Agents. Save and restart the Agent to apply connection changes. Custom gateways must support DeepSeek streaming Chat Completions and tool calls; an OpenAI-compatible label alone does not establish that compatibility. A missing API key, or an authentication failure CCCC recognizes (such as DeepSeek rejecting the key), stops the current DeepSeek process and pauses automatic delivery; correct the saved connection settings and explicitly launch or restart the Agent to retry its pending messages. CCCC handles a recognized context-window error the same way. The next launch starts a fresh session. Daemon restore skips paused Agents. Starting the whole Group, including on a schedule, can still try to start them. The interactive Web shows a manual-start hint. Editing a draft or using a separate inspector restart does not save it.
+DeepSeek's connection form writes `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, and `DEEPSEEK_MODEL` to the Agent's existing private environment, and Runtime Profiles can carry the same variables. A saved value wins; without one, the Agent uses `DEEPSEEK_BASE_URL` or `DEEPSEEK_MODEL` from the environment it starts with (its own environment settings first, then the daemon's), and otherwise `https://api.deepseek.com` and `deepseek-flash`, the name DeepSeek's API documentation gives for its current Flash model; custom model IDs are passed unchanged after trimming surrounding whitespace. Each Agent's profile layer reads the model from that Agent's own process environment, so changing one Agent does not change other Agents. Save and restart the Agent to apply connection changes. Custom gateways must support DeepSeek streaming Chat Completions and tool calls; an OpenAI-compatible label alone does not establish that compatibility. A missing API key, or an authentication failure CCCC recognizes (such as DeepSeek rejecting the key), stops the current DeepSeek process and pauses automatic delivery; correct the saved connection settings, then launch or restart the Agent yourself. It then receives the messages that waited, earliest first; the message that failed is not sent again. CCCC handles a recognized context-window error the same way. The next launch starts a fresh session. Daemon restore, starting the whole Group, and scheduled starts or restarts skip paused Agents. The interactive Web shows a manual-start hint. Editing a draft or using a separate inspector restart does not save it.
 
 For a custom runtime, provide the command when creating or editing the agent:
 
@@ -505,28 +505,36 @@ the agent's `running` value, and stopping the agent or Group closes the owned
 provider session. Internal `headless.*` event names remain a wire-format detail;
 they are not a selectable agent mode.
 
-DeepSeek ACP prompts are sent as `ContentBlock[]`. ACP agent-message chunks are
-projected to `headless.message.delta` and `headless.message.completed`; turn
-boundaries use `headless.turn.started` plus `headless.turn.completed` or
-`headless.turn.failed`. This is the same durable event contract used by Web SSE
-and reconnect snapshots. The daemon inherits its process environment, then
-overlays actor/profile values. For the managed launcher it sets `DSH_HOME` to
-the agent's own `CCCC_HOME/groups/<group_id>/state/deepseek/<actor_id>/harness`
-directory, so ACP session data stays per agent in `harness/sessions` there,
-never in the attached project. A custom launcher command keeps the sibling
+DeepSeek ACP prompts are sent as `ContentBlock[]`. DeepSeek receives Group
+messages like the other ACP agents: one prompt at a time, recorded as accepted
+once the same session shows activity for it or returns a result confirming
+admission, and not run again automatically after a failure, cancellation or
+timeout. ACP agent-message chunks are projected to `headless.message.delta` and
+`headless.message.completed`; turn boundaries use `headless.turn.started` plus
+`headless.turn.completed`, `headless.turn.failed` or `headless.turn.cancelled`.
+This is the same durable event contract used by Web SSE and reconnect snapshots.
+The daemon inherits its process environment, then overlays actor/profile values.
+For the managed launcher it sets `DSH_HOME` to the agent's own
+`CCCC_HOME/groups/<group_id>/state/deepseek/<actor_id>/harness` directory, so
+ACP session data stays per agent in `harness/sessions` there, never in the
+attached project. A custom launcher command keeps the sibling
 `<actor_id>/sessions` directory, where sessions from earlier preview releases
-also remain. Installation stops after 15 minutes, and a provider turn fails
-after 300 seconds without provider output.
-A timed-out turn is cancelled and recorded as failed only after its terminal
-response; if confirmation cannot be obtained, the supervisor is stopped before
-the source message remains eligible for retry. Missing credentials and
-context-window overflow stop the current runtime and require a lifecycle
-start/restart, preventing a permanently invalid request from entering a provider
-retry loop. That gate is durable across daemon restarts; daemon restore and
-message-triggered auto-wake leave it closed, while a successfully initialized
-lifecycle start opens it for the replacement provider process. Existing large
-managed-headless logs receive a one-time streaming dedupe-index migration
-when DeepSeek first writes to them, without loading the full log into memory.
+also remain. Installation stops after 15 minutes.
+
+DeepSeek reports a model step only when the step finishes, so a long answer can
+show no output for a while. A turn that shows no progress for 60 minutes is
+cancelled and recorded, and its message is not sent again; if the cancellation
+cannot be confirmed, the DeepSeek process is stopped. When a command DeepSeek
+moved to the background finishes, DeepSeek may continue on its own. Its reply
+then appears in the agent's output by itself, without a message; if a message
+arrives while DeepSeek is still working, that reply may appear with the
+message's turn. Missing or rejected credentials and context-window overflow stop
+the current runtime and require a start or restart of the agent, so a request
+that cannot succeed does not keep launching DeepSeek. That gate is durable
+across daemon restarts. Daemon restore, starting the Group, scheduled starts or
+restarts and message-triggered auto-wake leave it closed, and messages keep waiting in order. A successfully
+initialized start or restart of the agent opens it; delivery resumes with the
+earliest waiting message, and the message that failed is not sent again.
 
 For daemon-managed Codex protocol turns, a provider status of `failed`, `error`,
 or `cancelled`, or an explicit provider error, is persisted as

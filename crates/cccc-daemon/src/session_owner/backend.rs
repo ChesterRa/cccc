@@ -716,21 +716,7 @@ impl Backend {
                     };
                 };
                 let started = AtomicBool::new(false);
-                if let Some(OwnerIdentity::DeepSeek { generation }) = &verified_owner {
-                    if events.len() != 1 {
-                        return Err(Failure::new(
-                            "invalid_input",
-                            "DeepSeek executes one event per operation",
-                        ));
-                    }
-                    let event = events.first().ok_or_else(|| {
-                        Failure::new("invalid_input", "DeepSeek needs one source event")
-                    })?;
-                    let result = deepseek_runtime::deliver_prepared(
-                        home, &group, &actor, generation, event, &text, &cancelled, &started,
-                    );
-                    Ok(result.owner_result(started.load(Ordering::Acquire)))
-                } else if let Some(OwnerIdentity::Managed {
+                if let Some(OwnerIdentity::Managed {
                     generation: Some(generation),
                 }) = &verified_owner
                 {
@@ -992,7 +978,6 @@ impl Backend {
             cancelled.store(true, Ordering::Release);
         }
         local_headless::stop(&actor.group_id, &actor.actor_id).map_err(io_failure)?;
-        deepseek_runtime::stop_confirmed(&actor.group_id, &actor.actor_id).map_err(io_failure)?;
         match cccc_runtime::stop(&actor.group_id, &actor.actor_id) {
             Ok(_) | Err(cccc_runtime::RuntimeError::NotFound(_, _)) => {}
             Err(error) => return Err(runtime_failure(error)),
@@ -1329,17 +1314,7 @@ fn snapshot(actor: &ActorRef) -> Result<ActorSnapshot, Failure> {
             Err(cccc_runtime::RuntimeError::NotFound(_, _)) => (None, None),
             Err(error) => return Err(runtime_failure(error)),
         };
-    let workspace = local_headless::registered_workspace(group, id)
-        .or_else(|| deepseek_runtime::registered_workspace(group, id))
-        .map(|(_, workspace)| workspace);
-    let deepseek_turn = owner.as_ref().and_then(|owner| match &owner.identity {
-        actor_runtime::OwnerIdentity::DeepSeek { generation }
-            if owner.state == actor_runtime::OwnerState::Running =>
-        {
-            deepseek_runtime::owned_turn(group, id, &actor.actor_created_at, generation)
-        }
-        _ => None,
-    });
+    let workspace = local_headless::registered_workspace(group, id).map(|(_, workspace)| workspace);
     Ok(ActorSnapshot {
         actor: ActorRef {
             generation,
@@ -1352,7 +1327,7 @@ fn snapshot(actor: &ActorRef) -> Result<ActorSnapshot, Failure> {
         terminal,
         terminal_program_status,
         managed_status: local_headless::status(group, id),
-        deepseek_turn,
+        deepseek_turn: None,
         provider_exited: false,
         workspace,
         structured: local_headless::structured_state(group, id),

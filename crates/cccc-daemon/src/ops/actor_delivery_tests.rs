@@ -414,7 +414,7 @@ done"#;
             actor: actor.clone(),
             event: event.clone(),
             claimed: false,
-            transport: "deepseek",
+            transport: "managed_session",
         })
         .expect("submit fixture delivery");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -429,7 +429,8 @@ done"#;
     }
     worker.shutdown();
     drain_group(&home, &group.group_id);
-    crate::ops::deepseek_runtime::stop(&group.group_id, &actor.id);
+    crate::ops::local_headless::stop(&group.group_id, &actor.id)
+        .expect("stop fake DeepSeek runtime");
     let recorded = std::fs::read_to_string(prompt_log).expect("read provider method log");
     let methods = recorded.lines().collect::<Vec<_>>();
     eprintln!("fake provider methods: {methods:?}");
@@ -450,18 +451,27 @@ done"#;
         .filter_map(|record| record.data.get("state").and_then(serde_json::Value::as_str))
         .collect::<Vec<_>>();
     assert_eq!(states, ["claimed", "ambiguous"]);
+    let automatic = crate::ops::runtime_delivery::claim(
+        &home,
+        &group,
+        &actor,
+        &event.id,
+        "managed_session",
+        false,
+    )
+    .expect("claim fixture delivery");
     assert_eq!(
-        crate::ops::runtime_delivery::claim(&home, &group, &actor, &event.id, "deepseek", false)
-            .expect("claim fixture delivery"),
+        automatic,
         crate::ops::runtime_delivery::ClaimResult::Terminal("ambiguous".into())
     );
 }
 
-/// A non-credential provider failure is retried, then the next delivery
-/// gets its turn instead of waiting behind the failed one forever.
+/// A provider failure after the prompt was written is not run again: the
+/// failed delivery stays uncertain, its reason stays visible, and the next
+/// delivery gets its turn instead of waiting behind it.
 #[cfg(unix)]
 #[test]
-fn a_failed_provider_turn_releases_the_next_delivery_after_its_retry_limit() {
+fn a_failed_provider_turn_is_not_run_again_and_the_next_delivery_follows() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     let store = GroupStore::new(home.clone()).expect("store");
@@ -471,7 +481,7 @@ if printf '%s' "$line" | grep -q '"method":"initialize"'; then
   printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"fake"}}}'
 elif printf '%s' "$line" | grep -q '"method":"session/new"'; then
   printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}'
-else
+elif printf '%s' "$line" | grep -q '"method":"session/prompt"'; then
   rid=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
   echo "$rid" >> "$PROMPT_LOG"
   if printf '%s' "$line" | grep -q NEXT_READY; then
@@ -515,133 +525,211 @@ done"#;
         .expect("claims")
         .extend([key.clone(), next_key.clone()]);
     let worker = spawn_worker(&(group.group_id.clone(), actor.id.clone()));
-    worker
-        .sender
-        .as_ref()
-        .expect("sender")
-        .send(DeliveryJob {
-            home: home.clone(),
-            group: group.clone(),
-            actor: actor.clone(),
-            event: event.clone(),
-            claimed: true,
-            transport: "deepseek",
-        })
-        .expect("enqueue");
-    worker
-        .sender
-        .as_ref()
-        .expect("sender")
-        .send(DeliveryJob {
-            home: home.clone(),
-            group: group.clone(),
-            actor: actor.clone(),
-            event: followup.clone(),
-            claimed: true,
-            transport: "deepseek",
-        })
-        .expect("enqueue follow-up behind failed delivery");
+    for source in [&event, &followup] {
+        worker
+            .sender
+            .as_ref()
+            .expect("sender")
+            .send(DeliveryJob {
+                home: home.clone(),
+                group: group.clone(),
+                actor: actor.clone(),
+                event: source.clone(),
+                claimed: true,
+                transport: "managed_session",
+            })
+            .expect("enqueue");
+    }
+    let state_of = |source: &Event| {
+        crate::ops::runtime_delivery::latest_state(&home, &group.group_id, &actor.id, &source.id)
+            .expect("state")
+            .map(|(state, _)| state)
+    };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         drain_group(&home, &group.group_id);
-        let state = crate::ops::runtime_delivery::latest_state(
-            &home,
-            &group.group_id,
-            &actor.id,
-            &event.id,
-        )
-        .expect("state");
-        let next_state = crate::ops::runtime_delivery::latest_state(
-            &home,
-            &group.group_id,
-            &actor.id,
-            &followup.id,
-        )
-        .expect("next state");
-        if state.is_some_and(|(state, _)| state == "failed")
-            && next_state.is_some_and(|(state, _)| state == "accepted")
-        {
+        let (first, next) = (state_of(&event), state_of(&followup));
+        if first.as_deref() == Some("ambiguous") && next.as_deref() == Some("accepted") {
             break;
         }
-        let turns = std::fs::read_to_string(&prompt_log)
+        let prompts = std::fs::read_to_string(&prompt_log)
             .map(|log| log.lines().count())
             .unwrap_or_default();
         assert!(
             std::time::Instant::now() < deadline,
-            "still retrying after {turns} failed turns"
+            "first={first:?} next={next:?} after {prompts} prompts"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    // Nothing more is sent once the delivery has failed.
+    // Nothing more is sent once the failed delivery is settled.
     std::thread::sleep(std::time::Duration::from_secs(2));
     worker.shutdown();
-    crate::ops::deepseek_runtime::stop(&group.group_id, &actor.id);
-    let turns = std::fs::read_to_string(&prompt_log).expect("prompt log");
-    // The failed turn and three retries, then the next task exactly once.
-    assert_eq!(turns.lines().count(), 5);
+    crate::ops::local_headless::stop(&group.group_id, &actor.id).expect("stop");
+    let prompts = std::fs::read_to_string(&prompt_log).expect("prompt log");
+    // The failed turn once, then the next task once.
+    assert_eq!(prompts.lines().count(), 2);
     assert!(!in_flight().lock().expect("claims").contains(&key));
     assert!(!in_flight().lock().expect("claims").contains(&next_key));
     let events =
         ledger::read_all(&store.ledger_path(&group.group_id).expect("ledger")).expect("events");
-    let failures: Vec<_> = events
-        .iter()
-        .filter(|event| event.kind == "runtime.delivery")
-        .filter(|event| {
-            event.data.get("state").and_then(serde_json::Value::as_str) == Some("failed")
-        })
-        .filter_map(|event| event.data.get("reason").and_then(serde_json::Value::as_str))
-        .collect();
-    assert_eq!(failures.len(), 4);
-    assert!(
-        failures
+    let states_of = |source: &Event| {
+        events
             .iter()
-            .all(|reason| reason.contains("upstream stream ended (HTTP 503)"))
-    );
-    let attempts = events
-        .iter()
-        .filter(|record| {
-            record.kind == "runtime.delivery"
-                && record.data.get("source_event_id") == Some(&json!(event.id))
-        })
-        .filter_map(|record| record.data.get("state").and_then(serde_json::Value::as_str))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        attempts,
-        [
-            "claimed", "failed", "claimed", "failed", "claimed", "failed", "claimed", "failed"
-        ]
-    );
-    // Its retries are used up, so starting the Actor, resuming the Group or
-    // restarting the daemon must not run it again; an explicit retry may.
+            .filter(|record| {
+                record.kind == "runtime.delivery"
+                    && record.data.get("source_event_id") == Some(&json!(source.id))
+            })
+            .filter_map(|record| record.data.get("state").and_then(serde_json::Value::as_str))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(states_of(&event), ["claimed", "ambiguous"]);
+    assert_eq!(states_of(&followup), ["claimed", "accepted"]);
+    // The provider's reason stays visible with the Actor's output.
+    let journal = std::fs::read_to_string(
+        store
+            .state_dir(&group.group_id)
+            .expect("state directory")
+            .join("headless/events.jsonl"),
+    )
+    .expect("headless journal");
+    assert!(journal.contains("upstream stream ended (HTTP 503)"));
+    // Starting the Actor, resuming the Group or restarting the daemon must not
+    // run it again; only an explicit retry that accepts the uncertainty may.
     let still_pending = crate::ops::runtime_delivery::pending_sources(&home, &group, &actor, 10)
         .expect("pending sources")
         .iter()
         .any(|source| source.id == event.id);
-    let automatic =
-        crate::ops::runtime_delivery::claim(&home, &group, &actor, &event.id, "deepseek", false)
-            .expect("automatic claim");
-    assert!(
-        !still_pending
-            && automatic == crate::ops::runtime_delivery::ClaimResult::Terminal("failed".into()),
-        "used-up delivery: pending={still_pending}, automatic claim={automatic:?}"
-    );
-    let exhausted = events
-        .iter()
-        .rfind(|event| {
-            event.kind == "runtime.delivery"
-                && event.data.get("state").and_then(serde_json::Value::as_str) == Some("failed")
-        })
-        .expect("failed record");
-    assert_eq!(exhausted.data.get("retryable"), Some(&json!(false)));
-    let (claimed, _) = crate::ops::runtime_delivery::claim_deliveries(
+    let automatic = crate::ops::runtime_delivery::claim(
         &home,
         &group,
-        &[(&actor, "deepseek")],
+        &actor,
         &event.id,
+        "managed_session",
         false,
     )
-    .expect("explicit claim");
-    assert!(claimed, "an explicit retry still claims a used-up delivery");
+    .expect("automatic claim");
+    assert!(
+        !still_pending
+            && automatic == crate::ops::runtime_delivery::ClaimResult::Terminal("ambiguous".into()),
+        "uncertain delivery: pending={still_pending}, automatic claim={automatic:?}"
+    );
+    let explicit = |force_ambiguous| {
+        crate::ops::runtime_delivery::claim_deliveries(
+            &home,
+            &group,
+            &[(&actor, "managed_session")],
+            &event.id,
+            force_ambiguous,
+        )
+        .expect("explicit claim")
+        .0
+    };
+    assert!(
+        !explicit(false),
+        "a plain retry leaves an uncertain delivery alone"
+    );
+    assert!(
+        explicit(true),
+        "a retry that accepts the uncertainty claims it"
+    );
+}
+
+/// A member added again under an earlier member's name is a new member. What
+/// was sent before it joined is not offered to it, on its own or on request,
+/// and the earlier member's failed DeepSeek turn does not hold up what is sent
+/// to it now.
+#[test]
+fn a_member_added_again_under_the_same_name_takes_only_what_follows() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("same name again", "").expect("group");
+    let mut earlier = Actor::new("peer1");
+    earlier.runtime = ActorRuntime::Deepseek;
+    earlier.created_at = "2026-12-01T00:00:00Z".into();
+    group.actors.push(earlier.clone());
+    store.save(&group).expect("save group");
+    let path = store.ledger_path(&group.group_id).expect("ledger path");
+
+    // The earlier member ran this one and it failed; the next one still waited.
+    let ran = append_send(&path, &group.group_id, "peer1", "ran and failed");
+    for outcome in [
+        DeliveryOutcome::Claimed,
+        DeliveryOutcome::Failed("Internal error: turn failed: upstream stream ended (HTTP 503)"),
+    ] {
+        crate::ops::runtime_delivery::append_state(
+            &home,
+            &group.group_id,
+            &earlier.id,
+            &earlier.created_at,
+            &ran.id,
+            "deepseek",
+            outcome,
+        )
+        .expect("receipt");
+    }
+    let waiting = append_send(&path, &group.group_id, "peer1", "still waiting");
+    let before_rejoining =
+        crate::ops::runtime_delivery::pending_sources(&home, &group, &earlier, 10)
+            .expect("pending sources")
+            .into_iter()
+            .map(|source| source.id)
+            .collect::<Vec<_>>();
+    assert_eq!(
+        before_rejoining,
+        std::slice::from_ref(&waiting.id),
+        "the earlier member still had work waiting"
+    );
+
+    let mut later = earlier.clone();
+    later.created_at = "2026-12-02T00:00:00Z".into();
+    group.actors = vec![later.clone()];
+    store.save(&group).expect("save group");
+    let mut added = Event::new("actor.add", &group.group_id);
+    added.by = "user".into();
+    added.data = json!({"actor": later}).as_object().expect("data").clone();
+    ledger::append(&path, &added).expect("actor.add");
+    let fresh = append_send(&path, &group.group_id, "peer1", "after joining");
+
+    let pending = crate::ops::runtime_delivery::pending_sources(&home, &group, &later, 10)
+        .expect("pending sources")
+        .into_iter()
+        .map(|source| source.id)
+        .collect::<Vec<_>>();
+    assert_eq!(pending, std::slice::from_ref(&fresh.id));
+    for before in [&ran, &waiting] {
+        let response = crate::dispatch::dispatch(
+            &home,
+            &cccc_contracts::DaemonRequest {
+                v: 1,
+                op: "message_deliver".into(),
+                args: json!({
+                    "group_id": group.group_id,
+                    "actor_ids": [later.id],
+                    "source_event_id": before.id,
+                })
+                .as_object()
+                .expect("delivery args")
+                .clone(),
+            },
+        );
+        assert_eq!(
+            response.error.expect("sent before it joined").code,
+            "event_not_for_actor"
+        );
+    }
+    assert_eq!(
+        crate::ops::runtime_delivery::claim(
+            &home,
+            &group,
+            &later,
+            &fresh.id,
+            "managed_session",
+            false,
+        )
+        .expect("claim"),
+        crate::ops::runtime_delivery::ClaimResult::Claimed
+    );
 }
 
 #[test]
@@ -1193,7 +1281,7 @@ fn queued_managed_retry_keeps_its_claim_when_recovery_or_send_now_runs() {
             &actor.id,
             &actor.created_at,
             &event.id,
-            "deepseek",
+            "managed_session",
             outcome,
         )
         .expect("settle the preceding attempt");
@@ -1239,11 +1327,15 @@ fn queued_managed_retry_keeps_its_claim_when_recovery_or_send_now_runs() {
             gaps::apply_group(&home, &group, prepared);
             assert_eq!(latest(), receipt.id, "gap recovery cannot claim it either");
         }
-        assert_eq!(
-            runtime_delivery::claim_current_attempt(&home, &group, &actor, &event.id, "deepseek")
-                .expect("the live worker can reclaim its own work"),
-            ClaimResult::Claimed
-        );
+        let reclaimed = runtime_delivery::claim_current_attempt(
+            &home,
+            &group,
+            &actor,
+            &event.id,
+            "managed_session",
+        )
+        .expect("the live worker can reclaim its own work");
+        assert_eq!(reclaimed, ClaimResult::Claimed);
     }
 }
 

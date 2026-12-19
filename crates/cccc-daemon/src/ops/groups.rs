@@ -624,7 +624,6 @@ fn set_state(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         }
         actor_delivery::pause_group(&group.group_id);
         super::local_headless::stop_group(&group.group_id).map_err(OpError::io)?;
-        super::deepseek_runtime::stop_group(&group.group_id);
     }
     let updated = store(home)?
         .mutate(&group.group_id, |doc| {

@@ -478,7 +478,7 @@ impl AnalystSession {
     }
 
     pub(crate) fn structured_runtime(runtime: ActorRuntime) -> bool {
-        runtime.supports_acp_mode() || runtime == ActorRuntime::Pi
+        runtime.supports_acp_mode() || matches!(runtime, ActorRuntime::Pi | ActorRuntime::Deepseek)
     }
 
     pub(crate) fn resumable(&self) -> bool {

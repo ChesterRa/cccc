@@ -416,23 +416,59 @@ fn apply_with_observations(
                     "restart" => "actor_restart",
                     _ => continue,
                 };
-                let mut succeeded = false;
-                for actor_id in matching_actors(&group, &targets) {
-                    if cancelled.load(Ordering::Acquire) {
-                        return;
-                    }
-                    succeeded |= call(
-                        home,
-                        op,
-                        json!({"group_id":group_id,"actor_id":actor_id,"by":"user"}),
-                    );
-                }
-                if succeeded {
+                let Some(handled) =
+                    control_actors(home, &group, op, &targets, cancelled, |actor_id| {
+                        call(
+                            home,
+                            op,
+                            json!({"group_id":group_id,"actor_id":actor_id,"by":"user"}),
+                        )
+                    })
+                else {
+                    return;
+                };
+                if handled {
                     complete_rule(home, &group_id, &rule_id, fired_at, one_time);
                 }
             }
         }
     }
+}
+
+/// Runs a scheduled member operation and reports whether this run is handled,
+/// or `None` when it was cancelled. Like Group start, a scheduled start or
+/// restart leaves a DeepSeek member paused after a key or context failure for
+/// an explicit start of that member. The skip counts as handled, so a one-time
+/// rule does not stay due and start the member later at an unplanned time.
+fn control_actors(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    op: &str,
+    targets: &[String],
+    cancelled: &AtomicBool,
+    mut call: impl FnMut(&str) -> bool,
+) -> Option<bool> {
+    let mut handled = false;
+    for actor_id in matching_actors(group, targets) {
+        if cancelled.load(Ordering::Acquire) {
+            return None;
+        }
+        let paused = op != "actor_stop"
+            && group
+                .actors
+                .iter()
+                .find(|actor| actor.id == actor_id)
+                .is_some_and(|actor| {
+                    super::deepseek_runtime::launch_blocked(home, group, actor)
+                        && !actor_runtime::actor_is_running(group, actor)
+                });
+        if paused {
+            handled = true;
+            continue;
+        }
+        handled |= call(&actor_id);
+    }
+    Some(handled)
 }
 
 fn matching_actors(group: &GroupDoc, targets: &[String]) -> Vec<String> {
@@ -799,6 +835,67 @@ mod tests {
                 .actions
                 .len(),
             1
+        );
+    }
+
+    #[test]
+    fn a_scheduled_start_or_restart_leaves_a_paused_deepseek_member_for_an_explicit_start() {
+        use cccc_core::deepseek_restart_gate as gate;
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("automation paused member", "").expect("group");
+        let mut paused = Actor::new("ds");
+        paused.runtime = cccc_contracts::ActorRuntime::Deepseek;
+        paused.normalize_runtime_constraints();
+        group.actors.push(paused.clone());
+        group.actors.push(Actor::new("peer"));
+        store.save(&group).expect("save");
+        let id = &group.group_id;
+        gate::record_running_generation(&home, id, "ds", &paused.created_at, "g1")
+            .expect("generation");
+        assert!(
+            gate::require_manual_restart(
+                &home,
+                id,
+                "ds",
+                &paused.created_at,
+                "g1",
+                "credential_rejected"
+            )
+            .expect("close gate")
+        );
+        let run = |op: &str, targets: &[&str]| {
+            let targets: Vec<String> = targets.iter().map(|t| (*t).to_owned()).collect();
+            let mut called = Vec::new();
+            let handled =
+                control_actors(&home, &group, op, &targets, &AtomicBool::new(false), |id| {
+                    called.push(id.to_owned());
+                    true
+                });
+            (handled, called)
+        };
+
+        for op in ["actor_start", "actor_restart"] {
+            assert_eq!(
+                run(op, &["@all"]),
+                (Some(true), vec!["peer".to_owned()]),
+                "{op} still reaches the other members"
+            );
+            assert_eq!(
+                run(op, &["ds"]),
+                (Some(true), Vec::new()),
+                "{op} of only the paused member is handled without starting it"
+            );
+        }
+        assert_eq!(
+            run("actor_stop", &["@all"]),
+            (Some(true), vec!["ds".to_owned(), "peer".to_owned()])
+        );
+        assert_eq!(run("actor_start", &["missing"]), (Some(false), Vec::new()));
+        assert!(
+            crate::ops::deepseek_runtime::launch_blocked(&home, &group, &paused),
+            "only an explicit start of the member opens it"
         );
     }
 

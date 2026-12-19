@@ -60,14 +60,6 @@ pub(crate) fn effective_scope(group: &GroupDoc, actor: Option<&Actor>) -> Option
             } else {
                 configured()
             }
-        } else if let Some((running, workspace)) =
-            super::super::deepseek_runtime::registered_workspace(&group.group_id, &actor.id)
-        {
-            if running {
-                workspace.for_actor(actor)
-            } else {
-                configured()
-            }
         } else if let Some(status) = super::status(&group.group_id, &actor.id).filter(|s| s.running)
         {
             LaunchWorkspace {
