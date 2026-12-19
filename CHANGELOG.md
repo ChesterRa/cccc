@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- DeepSeek members run on the official Harness developer preview `0.3.0-rc.4`.
+  Harness no longer rejects a Bash call solely because the model omitted the
+  `description` field. Run `cccc setup --runtime deepseek` again before starting
+  or restarting a DeepSeek member. The agent editor no longer describes setup as a
+  first-start step.
+
 ## [0.4.79]
 
 ### Changed

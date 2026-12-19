@@ -86,6 +86,16 @@ same section; verification does not start it for you. These operations are indep
 agent editor's Save button. Disconnecting is a separate maintenance action and is
 not required to replace a conversation.
 
+CCCC doesn't copy the previous ChatGPT conversation into a new one.
+Before switching, ask the agent to save its progress. For example,
+"Record what you finished, where the results are, any constraints and
+your next step in CCCC."
+
+When you keep the same Group and agent, `cccc_bootstrap` can show
+a preview of the agent's saved state and open tasks. The agent can
+call `cccc_task` with a task ID to read the full checklist and notes.
+For a subtask's recorded result, the agent needs to read that subtask by ID.
+
 **Shared login & connector** opens instance settings while retaining the agent's
 unsaved draft. Creating a connector credential only creates its address: it does
 not prove that ChatGPT has added or used it. Shared settings separately show the
