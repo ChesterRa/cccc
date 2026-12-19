@@ -13,6 +13,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   `description` field. Run `cccc setup --runtime deepseek` again before starting
   or restarting a DeepSeek member. The agent editor no longer describes setup as a
   first-start step.
+- When checking progress, the collaboration instructions now also ask agents what
+  the user was promised but cannot use yet. When choosing a direction, agents are
+  asked to also consider a new capability or a way to remove recurring work, to
+  count costs from one cause together and to say what would give way. When a plan
+  fails, they are asked to tell a bad method or assumption from a need that no
+  longer holds and, if the goal is still worth pursuing, to name who will test what
+  next and within what limit. When a Group has more than one enabled agent, the
+  foreman is also asked to redirect lower-value effort to the next authorized test
+  when upkeep crowds out the main goal, without dropping commitments.
 
 ## [0.4.79]
 

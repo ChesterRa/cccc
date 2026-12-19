@@ -13,7 +13,7 @@ pub const TEAM_FEEDBACK_SEED: &str = "- If a teammate or the team setup is mater
 
 pub const FOREMAN_TEAM_FIT_SEED: &str = "- On assigning work, a block or a handoff, check who owns what and whether each member's setup fits; adjust tasks within your authority and tell the user privately what needs their decision.";
 
-pub const FOREMAN_DECISION_SEED: &str = "- When another view could change a consequential decision, ask for it before sharing yours. Compare options by the same criteria and check disputed claims against evidence.";
+pub const FOREMAN_DECISION_SEED: &str = "- When another view could change a consequential decision, ask for it before sharing yours. Compare options by the same criteria and check disputed claims against evidence. If upkeep crowds out the main goal, redirect lower-value effort to the next authorized test without dropping commitments.";
 
 pub const TEAM_REVIEW_SEED: &str = "- When you review a teammate's work, name the strongest risk or alternative you see, or say you found none.";
 
