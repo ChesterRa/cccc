@@ -77,6 +77,7 @@ pub(super) fn extend(group: &GroupDoc, actor: &Actor, event: &Event) -> bool {
     }
     gap.paused = false;
     gap.revision = gap.revision.wrapping_add(1);
+    notify_drain();
     true
 }
 
@@ -89,11 +90,12 @@ pub(super) fn record(group: &GroupDoc, actor: &Actor, event: Option<&Event>) {
     {
         return;
     }
+    let mut should_wake = false;
     if let Ok(mut pending) = gaps().lock() {
         use std::sync::atomic::AtomicU64;
         static NEXT_ORIGIN: AtomicU64 = AtomicU64::new(0);
         let key = (group.group_id.clone(), actor.id.clone());
-        pending.insert(
+        let previous = pending.insert(
             key,
             Gap {
                 created_at: actor.created_at.clone(),
@@ -103,6 +105,10 @@ pub(super) fn record(group: &GroupDoc, actor: &Actor, event: Option<&Event>) {
                 revision: 0,
             },
         );
+        should_wake = event.is_some() || !matches!(previous, Some(prev) if !prev.paused);
+    }
+    if should_wake {
+        notify_drain();
     }
 }
 
@@ -872,5 +878,34 @@ mod tests {
         let mut groups = HashSet::new();
         collect_groups(&mut groups);
         assert!(!groups.contains(&group.group_id));
+    }
+
+    #[test]
+    fn pending_work_sets_level_flag_and_wakes_drain_notifier() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("tokio runtime");
+        rt.block_on(async {
+            let _ = take_drain_pending();
+            let notified = drain_notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            record_group_catchup("g_drain_wake_test");
+            assert!(has_drain_pending(), "wake must set level-triggered flag");
+            let woke = tokio::time::timeout(std::time::Duration::from_millis(100), notified).await;
+            assert!(
+                woke.is_ok(),
+                "drain notifier must wake immediately on pending work"
+            );
+            assert!(
+                take_drain_pending(),
+                "take_drain_pending must observe set flag"
+            );
+            assert!(
+                !has_drain_pending(),
+                "take_drain_pending must clear level flag"
+            );
+        });
     }
 }
