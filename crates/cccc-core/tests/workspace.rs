@@ -319,3 +319,70 @@ fn posix_backslash_names_do_not_alias_nested_paths() {
         "neighbor"
     );
 }
+
+#[test]
+fn git_metadata_cannot_be_created_or_overwritten_through_write_file() {
+    let f = fixture();
+    std::fs::create_dir_all(f.repo.join(".git/hooks")).expect("git hooks dir");
+    std::fs::write(f.repo.join(".git/config"), "[core]\n").expect("git config");
+    std::fs::create_dir_all(f.repo.join("sub/.git")).expect("nested git dir");
+
+    let config = workspace::read_file(&f.group, ".git/config").expect("read git config");
+    for (path, content, digest) in [
+        (
+            ".git/config",
+            "[core]\n\tfsmonitor = evil\n",
+            config.sha256.as_str(),
+        ),
+        (".git/config", "[core]\n", "stale"),
+        (".git/hooks/pre-commit", "#!/bin/sh\n", ""),
+        ("sub/.git/config", "[core]\n", ""),
+    ] {
+        let error = workspace::write_file(&f.group, path, content, digest)
+            .expect_err("git metadata write must be denied");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied, "{path}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join(".git/config")).expect("unchanged git config"),
+        "[core]\n"
+    );
+    assert!(!f.repo.join(".git/hooks/pre-commit").exists());
+    assert!(!f.repo.join("sub/.git/config").exists());
+
+    let gitignore = workspace::write_file(&f.group, ".gitignore", "target/\n", "")
+        .expect("normal dotfiles remain writable");
+    assert!(matches!(
+        gitignore,
+        WriteOutcome::Written { created: true, .. }
+    ));
+}
+
+#[test]
+#[cfg(unix)]
+fn symlink_into_git_metadata_cannot_be_written_through_write_file() {
+    let f = fixture();
+    std::fs::create_dir_all(f.repo.join(".git")).expect("git dir");
+    std::fs::write(f.repo.join(".git/config"), "[core]\n").expect("git config");
+    std::os::unix::fs::symlink(".git/config", f.repo.join("git-config-link"))
+        .expect("file symlink into .git");
+    std::os::unix::fs::symlink(".git", f.repo.join("git-dir-link")).expect("dir symlink into .git");
+
+    let link = workspace::read_file(&f.group, "git-config-link").expect("read link");
+    let file_err = workspace::write_file(
+        &f.group,
+        "git-config-link",
+        "[core]\n\tfsmonitor = evil\n",
+        &link.sha256,
+    )
+    .expect_err("symlink into .git/config must be denied");
+    assert_eq!(file_err.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join(".git/config")).expect("unchanged git config"),
+        "[core]\n"
+    );
+
+    let dir_err = workspace::write_file(&f.group, "git-dir-link/hook", "#!/bin/sh\n", "")
+        .expect_err("write through symlinked .git dir must be denied");
+    assert_eq!(dir_err.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(!f.repo.join(".git/hook").exists());
+}

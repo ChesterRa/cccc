@@ -234,6 +234,25 @@ pub fn resolve_for_create(root: &Path, relative: &str) -> io::Result<PathBuf> {
     Ok(parent.join(name))
 }
 
+/// Blocks mutations targeting `.git` metadata anywhere under `root` (including via symlinks).
+fn reject_git_metadata(root: &Path, path: &Path) -> io::Result<()> {
+    let normalized = path
+        .strip_prefix(root)
+        .map_err(|_| io::Error::other(OutsideScope))?;
+    if normalized.components().any(|part| {
+        matches!(
+            part,
+            Component::Normal(name) if name.to_string_lossy().eq_ignore_ascii_case(".git")
+        )
+    }) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Git metadata cannot be changed through Files",
+        ));
+    }
+    Ok(())
+}
+
 pub fn list(group: &GroupDoc, relative: &str, options: ListOptions) -> io::Result<Listing> {
     let root = root(group)?;
     let (directory, normalized) = if relative.is_empty() {
