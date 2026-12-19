@@ -14,6 +14,38 @@ fn exact_anchor_selects_the_intended_repeated_block() {
 }
 
 #[test]
+fn anchored_pure_addition_inserts_after_anchor_and_preserves_following_hunks() {
+    let text = "fn first() {\n    old();\n}\nfn second() {\n    old();\n}\n";
+    assert_eq!(
+        update(
+            text,
+            &[
+                "@@ fn first() {",
+                "+    added();",
+                "@@ fn second() {",
+                "-    old();",
+                "+    new();",
+            ]
+        )
+        .expect("anchored insertion followed by second hunk"),
+        "fn first() {\n    added();\n    old();\n}\nfn second() {\n    new();\n}\n"
+    );
+    assert_eq!(
+        update("a\nb", &["@@ b", "+c"])
+            .expect("anchored insertion at last line without trailing newline"),
+        "a\nb\nc"
+    );
+    assert_eq!(
+        update(
+            "fn first() {\n    old();\n}\n",
+            &["@@ fn first() {", "+// tail", "*** End of File"]
+        )
+        .expect("anchored eof insertion"),
+        "fn first() {\n    old();\n}\n// tail\n"
+    );
+}
+
+#[test]
 fn multiple_hunks_are_ordered_and_cannot_match_inserted_text() {
     assert_eq!(
         update("a\nb\nc\nd\n", &["@@", "-a", "+A", "@@", "-d", "+D"]).expect("fixture operation"),
