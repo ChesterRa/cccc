@@ -697,6 +697,25 @@ pub fn find_relay(path: &Path, source_event_id: &str) -> io::Result<Option<Event
     crate::ledger_index::find_relay(path, source_event_id)
 }
 
+/// The first event `wanted` accepts, read without the shared index. A stored
+/// record before a match that is not one complete, valid event fails the read
+/// instead of being skipped; only a scan that reaches the end rules a match out.
+pub fn find_validated(
+    path: &Path,
+    mut wanted: impl FnMut(&Event) -> bool,
+) -> io::Result<Option<Event>> {
+    let mut found = None;
+    snapshot::Snapshot::open(path)?.visit_validated(&[], |event, _| {
+        if wanted(&event) {
+            found = Some(event);
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })?;
+    Ok(found)
+}
+
 // An operator can audit an isolated replay for any remaining generic Event
 // index query. This emits only public source locations, never ledger content.
 #[track_caller]

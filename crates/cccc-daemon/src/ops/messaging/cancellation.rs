@@ -24,8 +24,11 @@ fn propagate_inner(home: &HomeLayout, source: &Event, cancel: &Event) -> Result<
     else {
         return Ok(json!({"state":"not_applicable"}));
     };
+    // A copy that cannot be read is not a copy known to be missing: report the
+    // propagation as failed so the same cancel can retry it.
     let Some(destination) =
         super::super::message_idempotency::find_relay(home, group_id, &source.id)
+            .map_err(super::super::message_idempotency::propagation_unconfirmed)?
     else {
         return Ok(json!({"state":"not_applicable"}));
     };

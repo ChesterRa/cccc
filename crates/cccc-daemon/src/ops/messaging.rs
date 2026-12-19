@@ -112,6 +112,7 @@ fn send_files(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let by = effective_message_author(home, request, &authority_by)?;
     if let Some(event) =
         super::message_idempotency::find(home, &group.group_id, "chat.message", &by, &request.args)
+            .map_err(super::message_idempotency::not_checked)?
     {
         return duplicate_send(event);
     }
@@ -259,6 +260,7 @@ pub(super) fn map_own_relay_reply(
     };
     let prefix = format!("{source_id}::");
     let copy = super::message_idempotency::find_relay(home, destination_id, &parent.id)
+        .map_err(super::message_idempotency::relation_unconfirmed)?
         .filter(|copy| {
             copy.data.get("src_group_id").and_then(Value::as_str) == Some(source_id)
                 && copy.by.strip_prefix(&prefix).unwrap_or(&copy.by) == parent.by
@@ -304,7 +306,8 @@ fn send_cross_group_with_reply(
         "chat.message",
         &by,
         &request.args,
-    );
+    )
+    .map_err(super::message_idempotency::not_checked)?;
     // An accepted message replays from its record, so only new content is checked.
     if existing_source.is_none()
         && text.trim().is_empty()
@@ -331,6 +334,7 @@ fn send_cross_group_with_reply(
     if let Some(source_event) = existing_source.as_ref()
         && let Some(event) =
             super::message_idempotency::find_relay(home, &destination.group_id, &source_event.id)
+                .map_err(super::message_idempotency::copy_unconfirmed)?
     {
         return object(json!({
             "source_event":source_event,
@@ -376,7 +380,7 @@ fn send_cross_group_with_reply(
     let source_reply_to = source_reply_to.or(mapped_parent.as_deref());
     if let Some(record) = &existing_source {
         // The accepted source event is authoritative on a relay retry.
-        message_validation::check_pending_relay(&destination, record)?;
+        message_validation::check_pending_relay(home, &source.group_id, &destination, record)?;
         delivery_data.remove("require_peer_insight");
         if let Some(destination_recipients) = delivery_data.remove("dst_to") {
             delivery_data.insert("to".into(), destination_recipients);
@@ -465,7 +469,10 @@ fn send_cross_group_with_reply(
     forwarded
         .args
         .insert("src_event_id".into(), json!(source_event.id));
-    let destination_response = send(home, &forwarded, "chat.message")?;
+    // The source is recorded by now, so an unchecked destination key means the
+    // copy is unconfirmed rather than that nothing was written.
+    let destination_response = send(home, &forwarded, "chat.message")
+        .map_err(super::message_idempotency::copy_unconfirmed_after_source)?;
     object(json!({
         "source_event":source_event,
         "event":destination_response.get("event"),
@@ -641,6 +648,7 @@ fn send_with_audience_policy(
     if !asks_question
         && let Some(event) =
             super::message_idempotency::find(home, &group.group_id, kind, &by, &request.args)
+                .map_err(super::message_idempotency::not_checked)?
     {
         return duplicate_send(event);
     }
@@ -838,6 +846,7 @@ fn preflight_upload_send(home: &HomeLayout, request: &DaemonRequest) -> OpResult
     let by = effective_message_author(home, request, &authority_by)?;
     if let Some(event) =
         super::message_idempotency::find(home, &group.group_id, "chat.message", &by, &request.args)
+            .map_err(super::message_idempotency::not_checked)?
     {
         return preflight_duplicate(event);
     }
@@ -876,8 +885,11 @@ fn preflight_upload_reply(home: &HomeLayout, request: &DaemonRequest) -> OpResul
     let by = effective_message_author(home, request, &authority_by)?;
     if let Some(event) =
         super::message_idempotency::find(home, &group.group_id, "chat.message", &by, &request.args)
+            .map_err(super::message_idempotency::not_checked)?
     {
-        if let Some(outcome) = cross_group_preflight::accepted_reply(home, &event, &reply_to) {
+        if let Some(outcome) =
+            cross_group_preflight::accepted_reply(home, &group.group_id, &event, &reply_to)
+        {
             return outcome;
         }
         return preflight_duplicate(event);
@@ -1025,6 +1037,7 @@ fn reply(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let by = effective_message_author(home, request, &authority_by)?;
     if let Some(event) =
         super::message_idempotency::find(home, &group.group_id, "chat.message", &by, &request.args)
+            .map_err(super::message_idempotency::not_checked)?
         && event.data.contains_key("dst_group_id")
         && !event.data.contains_key("connect_message")
         && event.data.get("reply_to").and_then(Value::as_str) != Some(&reply_to)
@@ -1220,11 +1233,16 @@ fn cross_group_reply_request(
         .and_then(Value::as_str)
         .unwrap_or_default();
     // The parent must also be the copy the transport delivered here: a manual
-    // forward naming the same source is this Group's own message.
-    let delivered =
-        find_event(home, &destinations[0], source_event_id).is_ok_and(|source| {
-            source.data.get("dst_group_id").and_then(Value::as_str) == Some(&target.group_id)
-        }) && super::message_idempotency::find_relay(home, &target.group_id, source_event_id)
+    // forward naming the same source is this Group's own message. A link that
+    // is read and absent is refused below; a read error proves neither way.
+    let delivered = cccc_core::group::validate_group_id(&destinations[0]).is_ok()
+        && super::message_idempotency::find_event(home, &destinations[0], source_event_id)
+            .map_err(super::message_idempotency::relation_unconfirmed)?
+            .is_some_and(|source| {
+                source.data.get("dst_group_id").and_then(Value::as_str) == Some(&target.group_id)
+            })
+        && super::message_idempotency::find_relay(home, &target.group_id, source_event_id)
+            .map_err(super::message_idempotency::relation_unconfirmed)?
             .is_some_and(|copy| copy.id == target.id);
     if !delivered {
         return Err(OpError::new(

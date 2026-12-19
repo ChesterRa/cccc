@@ -10,6 +10,15 @@ pub(super) fn load(state: &AppState) -> Result<Vec<Value>, ApiError> {
     web_model_connectors::load(&state.home).map_err(io_error)
 }
 
+/// The background delivery loops skip their daemon check only when the
+/// published store is certainly empty; a failed read keeps the full check.
+pub(super) async fn certainly_empty(state: &AppState) -> bool {
+    let home = state.home.clone();
+    tokio::task::spawn_blocking(move || web_model_connectors::certainly_empty(&home))
+        .await
+        .unwrap_or(false)
+}
+
 pub(super) fn update_connector(
     state: &AppState,
     connector_id: &str,

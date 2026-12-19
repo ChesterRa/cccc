@@ -110,6 +110,7 @@ mod terminal;
 mod terminal_history_source;
 mod terminal_text;
 mod voice_notifications;
+pub(crate) use voice_notifications::ordinary_viewed_batch;
 pub(crate) mod voice_secretary;
 mod web_model_connectors;
 pub(crate) mod working_state;

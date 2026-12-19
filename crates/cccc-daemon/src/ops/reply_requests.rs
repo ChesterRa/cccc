@@ -208,12 +208,7 @@ fn prepare_answer(
     };
 
     if let Some(closed) = state.closed {
-        let mut error = OpError::new(
-            "reply_request_closed",
-            format!("this request is already {closed}"),
-        );
-        error.details.insert("state".into(), json!(closed));
-        return Err(error);
+        return Err(closed_error(closed));
     }
     match state.requester {
         Requester::Available => {}
@@ -729,4 +724,15 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         })
         .collect::<Vec<_>>();
     object(json!({"groups": groups, "as_of": as_of}))
+}
+
+/// An answered or cancelled request stays closed for every later step,
+/// including a retry that would complete its copy in another Group.
+pub(super) fn closed_error(state: &str) -> OpError {
+    let mut error = OpError::new(
+        "reply_request_closed",
+        format!("this request is already {state}"),
+    );
+    error.details.insert("state".into(), json!(state));
+    error
 }

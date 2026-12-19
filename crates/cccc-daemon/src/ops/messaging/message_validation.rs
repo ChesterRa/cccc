@@ -51,9 +51,36 @@ fn missing_recipient(id: &str) -> OpError {
 
 // A stored destination audience has already been resolved. If delivery
 // was interrupted, retry those IDs only, even for an unthreaded message.
-pub(super) fn check_pending_relay(group: &GroupDoc, source: &Event) -> Result<(), OpError> {
+/// Before completing the missing copy of an accepted local relay. The source
+/// record decides the mode; a retry's own arguments do not.
+pub(super) fn check_pending_relay(
+    home: &HomeLayout,
+    source_group_id: &str,
+    group: &GroupDoc,
+    source: &Event,
+) -> Result<(), OpError> {
     if let Some(id) = missing_ids(group, source.data.get("dst_to")).next() {
         return Err(missing_recipient(id));
+    }
+    let mode = source
+        .data
+        .get("dst_message_mode")
+        .or_else(|| source.data.get("message_mode"))
+        .and_then(Value::as_str);
+    if mode == Some("request_reply") {
+        // A request cancelled at its source is not revived as a pending copy.
+        use crate::ops::message_idempotency::{
+            cancellation_unconfirmed, find_cancellation_validated,
+        };
+        let path = cccc_core::GroupStore::new(home.clone())
+            .and_then(|groups| groups.ledger_path(source_group_id))
+            .map_err(cancellation_unconfirmed)?;
+        if find_cancellation_validated(&path, &source.id)
+            .map_err(cancellation_unconfirmed)?
+            .is_some()
+        {
+            return Err(crate::ops::reply_requests::closed_error("cancelled"));
+        }
     }
     Ok(())
 }

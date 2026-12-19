@@ -26,6 +26,8 @@ mod cross_group_foreman_default;
 mod cross_group_sender_snapshot;
 #[path = "suite/group_preamble_ops.rs"]
 mod group_preamble_ops;
+#[path = "suite/history_read_errors.rs"]
+mod history_read_errors;
 #[path = "suite/integration_ops.rs"]
 mod integration_ops;
 #[path = "suite/ledger_pagination.rs"]

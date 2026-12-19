@@ -148,6 +148,11 @@ pub(crate) fn spawn(s: AppState) {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! { _=shutdown.recv()=>break, _=tick.tick()=>{} }
+            // With no connector at all the daemon has nothing to hand out; skip
+            // its global permit so other Groups do not queue behind this tick.
+            if super::web_model_connector_store::certainly_empty(&s).await {
+                continue;
+            }
             let mut batch = Vec::new();
             for _ in 0..4 {
                 let Ok(next) = call(

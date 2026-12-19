@@ -22,6 +22,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   next and within what limit. When a Group has more than one enabled agent, the
   foreman is also asked to redirect lower-value effort to the next authorized test
   when upkeep crowds out the main goal, without dropping commitments.
+- When the private Web server can confirm that the current Web Model connector
+  list is empty, it skips the Grok and Dots delivery checks for that round.
+  This avoids queuing other Groups behind idle checks.
+- Reporting ordinary messages from one Group as viewed no longer takes an
+  exclusive permit across all Groups. Other Groups can keep sending while
+  that report reads history. Notification updates still share a file lock.
+
+### Fixed
+
+- A failed retry-key lookup could write the same message twice. Ordinary
+  sends, Mail, replies, file sends, upload checks, tracked sends and cross-group
+  sends now stop at that step with `idempotency_unavailable`. An existing task or
+  source message is kept. Use the same key and identical parameters if you
+  retry. When a cross-group cancellation cannot verify the destination copy,
+  it now reports propagation as `failed`. Cancelling again retries propagation.
+  A cross-group reply reports `io_error` if its delivery link cannot be read.
+- When a retry matches a cross-group `request_reply` cancelled at its source,
+  the missing copy stays unsent. The retry and its upload check fail with
+  `reply_request_closed`. Avoid leading or trailing spaces in retry keys.
+  They can still prevent a match.
 
 ## [0.4.79]
 

@@ -6,7 +6,10 @@ use crate::dispatch::{OpError, OpResult, object};
 use cccc_contracts::DaemonRequest;
 use cccc_contracts::voice_notifications::{VoiceMessageRef, VoicePreferences};
 use cccc_core::{HomeLayout, voice_notifications as voice};
+use serde::Deserialize;
 use serde_json::json;
+
+const MAX_VIEWED_SOURCES: usize = 128;
 
 pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
     Some(match request.op.as_str() {
@@ -45,15 +48,31 @@ fn save(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     object(json!({"preferences":preferences}))
 }
 
-fn viewed(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
-    let messages: Vec<VoiceMessageRef> = request
+fn viewed_messages(request: &DaemonRequest) -> Result<Vec<VoiceMessageRef>, OpError> {
+    request
         .args
         .get("messages")
-        .cloned()
-        .map(serde_json::from_value)
+        .map(Vec::deserialize)
         .transpose()
-        .map_err(OpError::invalid)?
-        .unwrap_or_default();
+        .map(Option::unwrap_or_default)
+        .map_err(OpError::invalid)
+}
+
+/// Only narrow the permit for ordinary, bounded batches. Leave all other
+/// shapes to the handler, including its original validation order.
+pub(crate) fn ordinary_viewed_batch(request: &DaemonRequest) -> Option<Vec<VoiceMessageRef>> {
+    for (key, value) in &request.args {
+        match key.as_str() {
+            "messages" if value.as_array()?.len() <= MAX_VIEWED_SOURCES => {}
+            "chet_result_ids" if value.as_array()?.is_empty() => {}
+            _ => return None,
+        }
+    }
+    viewed_messages(request).ok()
+}
+
+fn viewed(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    let messages = viewed_messages(request)?;
     let chet: Vec<uuid::Uuid> = request
         .args
         .get("chet_result_ids")
@@ -63,7 +82,7 @@ fn viewed(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .map_err(OpError::invalid)?
         .unwrap_or_default();
     let count = messages.len() + chet.len();
-    if count > 128 || chet.iter().any(uuid::Uuid::is_nil) {
+    if count > MAX_VIEWED_SOURCES || chet.iter().any(uuid::Uuid::is_nil) {
         return Err(OpError::new(
             "invalid_args",
             "Expected at most 128 valid viewed sources",

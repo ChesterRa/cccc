@@ -620,3 +620,115 @@ fn explicit_rotation_preserves_routes_and_refuses_missing_or_revoked_connectors(
         );
     }
 }
+
+fn fresh_home() -> (tempfile::TempDir, HomeLayout) {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    home.initialize().expect("initialize");
+    (temp, home)
+}
+
+#[test]
+fn only_a_current_empty_store_is_certainly_empty() {
+    let (_temp, home) = fresh_home();
+    let path = store_path(&home);
+    assert!(!path.exists(), "a fresh home starts without a store");
+    assert!(
+        !certainly_empty(&home),
+        "a missing store keeps the full check"
+    );
+
+    retire_actor(&home, "g_fixture", "peer").expect("actor added");
+    assert!(
+        certainly_empty(&home),
+        "adding an Actor publishes a current empty store"
+    );
+
+    for (document, label) in [
+        ("connectors: {}\n", "a missing version"),
+        ("version: 1\nconnectors: {}\n", "version 1"),
+        ("version: 2\n", "version 2 without a connector"),
+        (
+            "version: 2\nconnector: {provider: chatgpt_web}\n",
+            "version 2",
+        ),
+        ("version: 4\nconnectors: {}\n", "an unknown version"),
+        (
+            "version: 3\nconnectors: []\n",
+            "connectors that are not a map",
+        ),
+        (
+            "version: 3\nconnectors: {}\nrequires_reconfiguration: true\n",
+            "a reconfiguration marker",
+        ),
+        (
+            "version: 3\nconnectors: {}\nrequires_reconfiguration: null\n",
+            "a malformed marker",
+        ),
+        ("version: 3\nconnectors: {\n", "a broken document"),
+    ] {
+        std::fs::write(&path, document).expect("fixture");
+        assert!(!certainly_empty(&home), "{label} keeps the full check");
+    }
+    // The limit is 1024 bytes: a comment pads the same empty store to it.
+    let padded = |length: usize| {
+        let head = "version: 3\nconnectors: {}\n# ";
+        format!("{head}{}\n", "x".repeat(length - head.len() - 1))
+    };
+    std::fs::write(&path, padded(1024)).expect("fixture");
+    assert!(
+        certainly_empty(&home),
+        "a document of exactly 1024 bytes is read"
+    );
+    std::fs::write(&path, padded(1025)).expect("fixture");
+    assert!(
+        !certainly_empty(&home),
+        "an oversized document keeps the full check"
+    );
+    std::fs::write(
+        &path,
+        "version: 3\nconnectors: {}\nrequires_reconfiguration: false\n",
+    )
+    .expect("fixture");
+    assert!(
+        certainly_empty(&home),
+        "a cleared marker still counts as empty"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).expect("deny");
+        // Root reads through the mode bits, leaving no read failure to observe.
+        if std::fs::read(&path).is_err() {
+            assert!(
+                !certainly_empty(&home),
+                "an unreadable store keeps the full check"
+            );
+        }
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("allow");
+    }
+}
+
+#[test]
+fn any_configured_or_revoked_connector_keeps_the_full_check() {
+    let (_temp, home) = fresh_home();
+    retire_actor(&home, "g_fixture", "peer").expect("actor added");
+    assert!(certainly_empty(&home), "starts empty");
+    let configured = configure(&home).expect("ChatGPT Web only");
+    let id = configured["connector"]["connector_id"]
+        .as_str()
+        .expect("connector id")
+        .to_owned();
+    assert!(
+        !certainly_empty(&home),
+        "ChatGPT Web alone keeps the full check"
+    );
+    begin_pairing(&home, &id, "g_fixture", "peer", "generation-1", false).expect("pairing");
+    assert!(!certainly_empty(&home), "a pairing keeps the full check");
+    assert!(revoke(&home, &id).expect("revoke"));
+    assert!(
+        !certainly_empty(&home),
+        "a revoked entry keeps the full check"
+    );
+}

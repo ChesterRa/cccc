@@ -5911,7 +5911,13 @@ Existing trusted-local identity is unchanged.
   private and independent of Actor unread state. The observer requires an
   unobscured, foreground, fully visible expanded result or message for
   at least 1.5 seconds of stable viewport exposure. Reading an API response
-  or mounting a virtual row does not count.
+  or mounting a virtual row does not count. A batch of up to 128 ordinary
+  references naming the same valid Group ID takes that Group's read permit
+  when `chet_result_ids` is absent or empty and there are no other arguments.
+  An empty batch with those same restrictions takes a global read permit.
+  Other shapes keep the global write permit. The handler still validates the
+  references and serializes notification updates under the notification file
+  lock, which is shared across Groups.
 - `voice_notifications_get`: recent Group source references with
   `output_status` and optional `suppression_reason`, plus recent
   `chet_reports` keyed by exact terminal record UUID. The snapshot includes
@@ -7039,6 +7045,21 @@ key and with the same `client_id`, it replays, except a question: its replay
 compares the whole normalized message, so a question accepted with that key
 fails with `idempotency_conflict`.
 
+When a retry-key lookup fails, the operation stops before writing a new
+message at that step. The daemon logs the read error locally and reports
+`idempotency_unavailable` without a local path. This applies to ordinary
+sends, Mail, replies, file sends, upload preflight, `tracked_send` and local
+cross-group sends. The lookup requires a nonblank `client_id`, which `tracked_send` derives
+from its own retry key. If the send step fails after the task step succeeds,
+`tracked_send` keeps the task and returns `partial_failure` with `message_error`.
+If the source message is already recorded and checking its destination copy
+fails, the source stands and delivery is unconfirmed. A deleted Group holds
+no copy. This rule covers reported read failures. Ordinary reads may skip
+malformed records, and a segment omitted during file discovery may go
+undetected. Use keys without leading or trailing whitespace. Ordinary sends
+can store that whitespace even though the lookup trims it, so the same
+input can miss an earlier record or match a different key.
+
 #### `ledger_search`
 
 Read events from one Group without delivering messages or creating runtime work.
@@ -7853,7 +7874,8 @@ before recording the reply or settling its reply obligation. A reply routes back
 origin Group's ledger holds the source event named by the parent's
 `src_event_id` with `dst_group_id` equal to the replying Group; provenance
 fields a caller wrote onto a local message grant no route
-(`invalid_recipient`).
+(`invalid_recipient`). When either ledger cannot be read for this check, the
+reply fails with `io_error` before any write instead.
 The returned `event` MUST be the caller's local event;
 `dst_event` identifies the delivered copy. Dispatch ownership MUST cover both
 Groups. For a routed reply, the daemon releases the source Group permit,
@@ -7985,6 +8007,14 @@ Notes:
   `dst_group_id`, or one accepted for a Connect send, MUST fail with
   `idempotency_conflict`; a partial delivery retry
   keeps the accepted message's content, recipients and thread references.
+- If a retry matches a recorded `request_reply` with no destination copy,
+  both upload preflight and the retry check for cancellation after checking
+  the stored recipient IDs.
+  The source record determines the mode (`dst_message_mode`, falling back to
+  `message_mode`). Finding its cancellation returns `reply_request_closed`
+  (`details.state` = `cancelled`). A read error or malformed record encountered
+  during this cancellation check returns `idempotency_unavailable`. Neither
+  outcome allows the missing copy to be sent.
 - A `reply_to` naming the caller Group's own source record for the same
   `dst_group_id` continues the destination's thread. The destination copy's
   `reply_to` is the copy the transport delivered there, found in the
@@ -7995,7 +8025,8 @@ Notes:
   cross-group reply, routed or direct, quotes the parent's text, or the title of
   its first titled attachment when it has no text. Without that
   delivered copy the request fails with `reply_target_unavailable` before any
-  write. Such a reply takes `send` or `mail` (`invalid_message_mode`
+  write; when the destination ledger cannot be read for this check, it fails
+  with `io_error` instead. Such a reply takes `send` or `mail` (`invalid_message_mode`
   otherwise). For local cross-group replies, routed or direct, a recipient the
   parent named as author or audience who has been removed and added again since
   is another registration: `invalid_recipient`, also on upload preflight and when
@@ -8035,6 +8066,13 @@ Result:
 
 Only the source sender or `user` may cancel. The operation is idempotent for an
 already-cancelled source event.
+
+The result also carries `propagation` for the copy of a local cross-group
+request: `sent` with the destination's cancellation event, `not_applicable` when
+the destination holds no copy, or `failed` with `error`. A destination ledger
+that cannot be read is not a missing copy: propagation is `failed` with
+`idempotency_unavailable`, the local cancellation stands, and cancelling the
+same request again retries the propagation.
 
 #### `reply_request_answer`
 

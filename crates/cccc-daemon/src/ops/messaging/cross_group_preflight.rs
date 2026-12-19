@@ -28,7 +28,9 @@ fn check(home: &HomeLayout, request: &DaemonRequest, direct: bool) -> OpResult {
         "chat.message",
         &by,
         &request.args,
-    ) {
+    )
+    .map_err(crate::ops::message_idempotency::not_checked)?
+    {
         super::reject_other_destination(&event, &destination_id)?;
         if direct {
             super::reject_changed_parent(home, &event, request)?;
@@ -37,6 +39,7 @@ fn check(home: &HomeLayout, request: &DaemonRequest, direct: bool) -> OpResult {
         // source entry is ready, so the commit completes the destination copy.
         if let Some(delivered) =
             crate::ops::message_idempotency::find_relay(home, &destination_id, &event.id)
+                .map_err(crate::ops::message_idempotency::copy_unconfirmed)?
         {
             return object(json!({
                 "ready":false,
@@ -48,7 +51,7 @@ fn check(home: &HomeLayout, request: &DaemonRequest, direct: bool) -> OpResult {
             }));
         }
         super::reject_chet_cross_group(home, request, &by)?;
-        return pending_relay(home, &event, &destination_id);
+        return pending_relay(home, &source.group_id, &event, &destination_id);
     }
     super::reject_chet_cross_group(home, request, &by)?;
     let destination = store(home)?
@@ -101,6 +104,8 @@ pub(super) fn send_files(
     let mut forwarded = request.clone();
     forwarded.args.remove("paths");
     let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
+    cccc_core::permissions::require_group_member(group, &by)
+        .map_err(|error| OpError::new("permission_denied", error.to_string()))?;
     if crate::ops::message_idempotency::find(
         home,
         &group.group_id,
@@ -108,6 +113,7 @@ pub(super) fn send_files(
         &by,
         &request.args,
     )
+    .map_err(crate::ops::message_idempotency::not_checked)?
     .is_some()
     {
         // An accepted send replays, or completes a partial relay, from its
@@ -129,7 +135,12 @@ pub(super) fn send_files(
 /// Preflight for a client_id already accepted as a local cross-group reply,
 /// matching the reply op: a changed parent conflicts, a delivered reply replays
 /// its result, and one missing its far copy is left for the commit to complete.
-pub(super) fn accepted_reply(home: &HomeLayout, event: &Event, reply_to: &str) -> Option<OpResult> {
+pub(super) fn accepted_reply(
+    home: &HomeLayout,
+    group_id: &str,
+    event: &Event,
+    reply_to: &str,
+) -> Option<OpResult> {
     if event.data.contains_key("connect_message") {
         return None;
     }
@@ -142,7 +153,8 @@ pub(super) fn accepted_reply(home: &HomeLayout, event: &Event, reply_to: &str) -
     }
     Some(
         match crate::ops::message_idempotency::find_relay(home, destination, &event.id) {
-            Some(delivered) => object(json!({
+            Err(error) => Err(crate::ops::message_idempotency::copy_unconfirmed(error)),
+            Ok(Some(delivered)) => object(json!({
                 "ready":false,
                 "duplicate":true,
                 "result":{
@@ -151,14 +163,19 @@ pub(super) fn accepted_reply(home: &HomeLayout, event: &Event, reply_to: &str) -
                     "transport":"local","duplicate":true
                 }
             })),
-            None => pending_relay(home, event, destination),
+            Ok(None) => pending_relay(home, group_id, event, destination),
         },
     )
 }
 
-fn pending_relay(home: &HomeLayout, event: &Event, destination: &str) -> OpResult {
+fn pending_relay(
+    home: &HomeLayout,
+    source_group_id: &str,
+    event: &Event,
+    destination: &str,
+) -> OpResult {
     let group = store(home)?.load(destination).map_err(OpError::not_found)?;
-    super::message_validation::check_pending_relay(&group, event)?;
+    super::message_validation::check_pending_relay(home, source_group_id, &group, event)?;
     // The commit resolves these stored IDs again; an accepted relay names them.
     super::message_validation::check_reply_registrations(
         home,

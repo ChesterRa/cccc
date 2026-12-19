@@ -121,6 +121,34 @@ pub fn snapshot(home: &HomeLayout) -> io::Result<Vec<Value>> {
         .collect())
 }
 
+/// Whether the published document is certainly a current store with no
+/// connectors. A missing, unreadable, oversized, older or malformed document
+/// answers false, so a caller that skips work only on `true` keeps its full
+/// path whenever there is doubt. Like `snapshot`, this is an observation
+/// without the write lock.
+pub fn certainly_empty(home: &HomeLayout) -> bool {
+    use std::io::Read as _;
+    // A current empty store is a few dozen bytes; skip parsing anything larger.
+    const MAX_EMPTY_BYTES: u64 = 1024;
+    let mut text = String::new();
+    let read = std::fs::File::open(store_path(home))
+        .and_then(|file| file.take(MAX_EMPTY_BYTES + 1).read_to_string(&mut text));
+    if !matches!(read, Ok(length) if length as u64 <= MAX_EMPTY_BYTES) {
+        return false;
+    }
+    let Ok(raw) = serde_yaml::from_str::<Value>(&text) else {
+        return false;
+    };
+    raw["version"].as_u64() == Some(VERSION)
+        && raw["connectors"]
+            .as_object()
+            .is_some_and(serde_json::Map::is_empty)
+        && matches!(
+            raw.get("requires_reconfiguration"),
+            None | Some(Value::Bool(false))
+        )
+}
+
 pub fn requires_reconfiguration(home: &HomeLayout) -> io::Result<bool> {
     let root = read(home)?;
     Ok(root["requires_reconfiguration"] == true

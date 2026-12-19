@@ -188,6 +188,24 @@ enum Access {
     GroupWrite(String),
 }
 
+// The notification file serializes updates across processes. Protect the
+// referenced ledger against replacement without excluding unrelated groups.
+fn viewed_access(request: &DaemonRequest) -> Access {
+    let Some(messages) = crate::ops::ordinary_viewed_batch(request) else {
+        return Access::GlobalWrite;
+    };
+    let Some(first) = messages.first() else {
+        return Access::GlobalRead;
+    };
+    let group = &first.group_id;
+    if cccc_core::group::validate_group_id(group).is_err()
+        || messages.iter().any(|message| message.group_id != *group)
+    {
+        return Access::GlobalWrite;
+    }
+    Access::GroupRead(lock_key(group))
+}
+
 fn access(request: &DaemonRequest) -> Access {
     let policy = crate::dispatch::resolve_operation(request)
         .map_or(Policy::Write, |operation| operation.policy);
@@ -196,6 +214,9 @@ fn access(request: &DaemonRequest) -> Access {
         Policy::RemoteAccess => return Access::Remote,
         Policy::GlobalWrite => return Access::GlobalWrite,
         Policy::Read | Policy::Write => {}
+    }
+    if request.op == "voice_messages_viewed" {
+        return viewed_access(request);
     }
     let group_key = |field: &str| {
         request
@@ -635,12 +656,71 @@ mod tests {
                 Some(DispatchPermit::GlobalRead { .. })
             ));
         }
-        for op in ["voice_preferences_set", "voice_messages_viewed"] {
+        assert!(matches!(
+            access(&request("voice_preferences_set", json!({}))),
+            Access::GlobalWrite
+        ));
+    }
+
+    #[test]
+    fn viewed_batches_use_only_unambiguous_message_references() {
+        let classify = |args| access(&request("voice_messages_viewed", args));
+        let row = json!({"group_id":"g_One","event_id":"e1"});
+        let chet = "00000000-0000-0000-0000-000000000001";
+        for args in [json!({}), json!({"messages":[], "chet_result_ids":[]})] {
+            assert!(matches!(classify(args), Access::GlobalRead));
+        }
+        for args in [
+            json!({"messages":[row]}),
+            json!({"messages":vec![row.clone();128], "chet_result_ids":[]}),
+        ] {
             assert!(matches!(
-                access(&request(op, json!({}))),
-                Access::GlobalWrite
+                classify(args),
+                Access::GroupRead(id) if id == "g_one"
             ));
         }
+        for args in [
+            json!({"messages":[row,{"group_id":"g_two","event_id":"e2"}]}),
+            json!({"messages":[row],"group_id":"g_two"}),
+            json!({"messages":[row],"dst_group_id":"g_two"}),
+            json!({"messages":[row],"chet_result_ids":[chet]}),
+            json!({"chet_result_ids":[chet]}),
+            json!({"messages":[row],"chet_result_ids":null}),
+            json!({"messages":null}),
+            json!({"messages":[{"group_id":" g_One ","event_id":"e1"}]}),
+            json!({"messages":[{"group_id":"g_One","event_id":"e1","extra":true}]}),
+            json!({"messages":vec![row.clone();129]}),
+        ] {
+            assert!(matches!(classify(args), Access::GlobalWrite));
+        }
+    }
+
+    #[tokio::test]
+    async fn queued_view_does_not_block_an_unrelated_send() {
+        use futures_util::FutureExt;
+
+        let locks = DispatchLocks::default();
+        let writer = locks.group_write("g_one").await;
+        let view = request(
+            "voice_messages_viewed",
+            json!({"messages":[{"group_id":"g_One","event_id":"e1"}]}),
+        );
+        let mut waiting = std::pin::pin!(locks.acquire(&view));
+        assert!(waiting.as_mut().now_or_never().is_none());
+        // A queued global writer would prevent even a different group's
+        // send from taking its global read lock.
+        let send = request("send", json!({"group_id":"g_two"}));
+        let other = locks.acquire(&send).now_or_never().expect("unrelated send");
+        drop(writer);
+        let reading = waiting.now_or_never().expect("group lock released");
+        drop(other);
+        let group = locks.group(lock_key("g_one"));
+        assert!(group.try_read().is_ok());
+        assert!(group.try_write().is_err());
+        assert!(locks.try_global_write().is_none());
+        drop(reading);
+        assert!(group.try_write().is_ok());
+        assert!(locks.try_global_write().is_some());
     }
 
     #[tokio::test]

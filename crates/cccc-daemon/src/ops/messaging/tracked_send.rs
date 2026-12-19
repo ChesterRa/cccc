@@ -70,6 +70,7 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             &message_by,
             &Map::from_iter([("client_id".into(), json!(client_id))]),
         )
+        .map_err(super::super::message_idempotency::not_checked)?
     {
         return replayed(event);
     }

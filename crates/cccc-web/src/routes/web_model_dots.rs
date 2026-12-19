@@ -419,6 +419,11 @@ pub(crate) fn spawn(state: AppState) {
                 _ = tick.tick() => {},
                 message = ledger.recv() => if matches!(message, Err(tokio::sync::broadcast::error::RecvError::Closed)) { break; },
             }
+            // With no connector at all the daemon has nothing to hand out; skip
+            // its global permit so other Groups do not queue behind each event.
+            if super::web_model_connector_store::certainly_empty(&state).await {
+                continue;
+            }
             let Ok(result) = call(
                 &state,
                 "dots_events_next_delivery",
