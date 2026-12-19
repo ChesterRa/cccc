@@ -43,3 +43,52 @@ fn tracks_keyboard_modes_separately_for_main_and_alternate_screens() {
     assert_eq!(tracker.main_keyboard_restore(), b"\x1b[=1;1u");
     assert_eq!(tracker.active_keyboard_restore(), b"\x1b[=8;1u");
 }
+
+#[test]
+fn terminates_c1_string_sequences_on_c1_st() {
+    let mut tracker = TerminalSequenceTracker::default();
+    tracker.process(b"\x9d10;?\x9c\x1b[?1049h");
+    assert!(tracker.snapshot_safe());
+    assert!(tracker.pending().is_empty());
+    assert!(tracker.alternate_screen());
+
+    tracker.process(b"\x90+q544e\x9c\x1b[?1049l");
+    assert!(!tracker.snapshot_safe());
+    assert!(tracker.pending().is_empty());
+    assert!(!tracker.alternate_screen());
+}
+
+#[test]
+fn aborts_string_sequences_on_can_sub_and_non_st_escape() {
+    let mut tracker = TerminalSequenceTracker::default();
+    tracker.process(b"\x1b]7501;state=working\x18\x1b[?1049h");
+    assert!(tracker.snapshot_safe());
+    assert!(tracker.pending().is_empty());
+    assert!(tracker.alternate_screen());
+
+    tracker.process(b"\x1b]0;title\x1a\x1b[?1049l");
+    assert!(tracker.pending().is_empty());
+    assert!(!tracker.alternate_screen());
+
+    tracker.process(b"\x1b]0;unterminated\x1b[?1049h");
+    assert!(tracker.snapshot_safe());
+    assert!(tracker.pending().is_empty());
+    assert!(tracker.alternate_screen());
+}
+
+#[test]
+fn utf8_continuation_byte_0x9c_does_not_end_a_string_sequence() {
+    let mut tracker = TerminalSequenceTracker::default();
+    // U+00DC is C3 9C and U+4E1C is E4 B8 9C: both end in the C1 ST byte.
+    tracker.process("\x1b]0;\u{00dc} and \u{4e1c} still title".as_bytes());
+    assert!(!tracker.pending().is_empty());
+    tracker.process(b"\x07\x1b[?1049h");
+    assert!(tracker.pending().is_empty());
+    assert!(tracker.alternate_screen());
+
+    // A bare 0x9c after a complete character still ends the string.
+    tracker.process("\x1b]0;\u{00dc}".as_bytes());
+    tracker.process(b"\x9c\x1b[?1049l");
+    assert!(tracker.pending().is_empty());
+    assert!(!tracker.alternate_screen());
+}
