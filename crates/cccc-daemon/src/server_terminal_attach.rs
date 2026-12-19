@@ -8,6 +8,7 @@ use tokio::sync::watch;
 
 const OUTPUT_PAGE_BYTES: usize = 64 * 1024;
 const INPUT_WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const OUTPUT_WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 pub(crate) async fn handle<S>(
     mut stream: BufReader<S>,
@@ -118,7 +119,7 @@ where
     let input = attachment.input();
     let (read, write) = tokio::io::split(stream);
     tokio::select! {
-        result = pump_output(write, &mut attachment) => result,
+        result = pump_output(write, &mut attachment, OUTPUT_WRITE_TIMEOUT) => result,
         result = pump_input_guarded(read, input, INPUT_WRITE_TIMEOUT, guard, group_input) => result,
         changed = shutdown.changed() => {
             changed.ok();
@@ -253,29 +254,76 @@ fn attach_response(attachment: &TerminalAttachment, size_updates: bool) -> Daemo
     DaemonResponse::success(result.as_object().cloned().unwrap_or_default())
 }
 
+async fn write_bounded<W>(
+    write: &mut W,
+    data: &[u8],
+    timeout: std::time::Duration,
+    stalled_message: &'static str,
+) -> Result<()>
+where
+    W: AsyncWrite + Unpin,
+{
+    tokio::time::timeout(timeout, async {
+        write.write_all(data).await?;
+        write.flush().await
+    })
+    .await
+    .map_err(|_| anyhow::Error::msg(stalled_message))??;
+    Ok(())
+}
+
 pub(crate) async fn write_response<W>(write: &mut W, response: &DaemonResponse) -> Result<()>
+where
+    W: AsyncWrite + Unpin,
+{
+    write_response_with_timeout(write, response, OUTPUT_WRITE_TIMEOUT).await
+}
+
+async fn write_response_with_timeout<W>(
+    write: &mut W,
+    response: &DaemonResponse,
+    write_timeout: std::time::Duration,
+) -> Result<()>
 where
     W: AsyncWrite + Unpin,
 {
     let mut payload = serde_json::to_vec(response)?;
     payload.push(b'\n');
-    write.write_all(&payload).await?;
-    write.flush().await?;
-    Ok(())
+    write_bounded(
+        write,
+        &payload,
+        write_timeout,
+        "terminal attach client stopped reading response",
+    )
+    .await
 }
 
-async fn pump_output<W>(mut write: W, attachment: &mut TerminalAttachment) -> Result<()>
+async fn pump_output<W>(
+    mut write: W,
+    attachment: &mut TerminalAttachment,
+    write_timeout: std::time::Duration,
+) -> Result<()>
 where
     W: AsyncWrite + Unpin,
 {
     let initial = attachment.take_initial_output();
     if !initial.data.is_empty() {
-        write.write_all(&initial.data).await?;
-        write.flush().await?;
+        write_bounded(
+            &mut write,
+            &initial.data,
+            write_timeout,
+            "terminal attach client stopped reading output",
+        )
+        .await?;
     }
     while let Some(output) = attachment.next_output(OUTPUT_PAGE_BYTES).await? {
-        write.write_all(&output.data).await?;
-        write.flush().await?;
+        write_bounded(
+            &mut write,
+            &output.data,
+            write_timeout,
+            "terminal attach client stopped reading output",
+        )
+        .await?;
     }
     Ok(())
 }
@@ -491,6 +539,75 @@ mod tests {
             read_group_terminal_input(&mut prefix.as_slice())
                 .await
                 .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn write_response_times_out_when_client_stops_reading() {
+        let (client, mut server) = tokio::io::duplex(8);
+        let response = DaemonResponse::failure("actor_not_running", "actor is not running");
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            write_response_with_timeout(&mut server, &response, Duration::from_millis(50)),
+        )
+        .await;
+        drop(client);
+        assert_eq!(
+            result
+                .expect("bounded response write")
+                .expect_err("stalled response write")
+                .to_string(),
+            "terminal attach client stopped reading response"
+        );
+    }
+
+    #[tokio::test]
+    async fn stalled_output_client_releases_control_attachment_ownership() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let group = "g_terminal_output_deadline";
+        let actor = "peer";
+        cccc_runtime::start(cccc_runtime::LaunchSpec {
+            group_id: group.into(),
+            actor_id: actor.into(),
+            runner: RunnerKind::Pty,
+            command: vec![
+                "sh".into(),
+                "-c".into(),
+                "stty raw -echo; touch ready; echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; sleep 30"
+                    .into(),
+            ],
+            cwd: temp.path().into(),
+            env: Default::default(),
+            cols: 80,
+            rows: 24,
+        })
+        .expect("terminal");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while !temp.path().join("ready").exists() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let mut attachment =
+            cccc_runtime::attach(group, actor, TerminalAttachMode::Control, false, None)
+                .expect("attachment");
+        let id = attachment.attachment_id();
+        let (client, server) = tokio::io::duplex(16);
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            pump_output(server, &mut attachment, Duration::from_millis(50)),
+        )
+        .await;
+        // The outer stream select drops this owner on the pump's error.
+        drop(attachment);
+        let released = !cccc_runtime::attachment_writable(group, actor, id).expect("ownership");
+        cccc_runtime::stop(group, actor).expect("cleanup");
+        drop(client);
+        assert!(released);
+        assert_eq!(
+            result
+                .expect("bounded output pump")
+                .expect_err("stalled output")
+                .to_string(),
+            "terminal attach client stopped reading output"
         );
     }
 }
