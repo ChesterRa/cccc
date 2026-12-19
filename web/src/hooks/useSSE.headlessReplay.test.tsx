@@ -743,7 +743,12 @@ it.each(
         stream.emit("headless", { ...fresh, id: "fresh-start", type: "headless.turn.started" }),
       );
       expect(useGroupStore.getState().actors[0]!.effective_working_state).toBe("working");
-      expect(useGroupStore.getState().groups[0]!.runtime_status!.lifecycle_state).toBe("active");
+      // The running count follows the fresh turn; the recorded lifecycle stays as it was.
+      expect(useGroupStore.getState().groups[0]!.runtime_status).toMatchObject({
+        lifecycle_state: group.runtime_status.lifecycle_state,
+        runtime_running: true,
+        running_actor_count: 1,
+      });
       await act(async () =>
         stream.emit("headless", {
           ...fresh,
@@ -1209,7 +1214,8 @@ it.each([
       expect(state().actors[0]?.effective_working_state).toBe("idle");
       await act(async () => activity([olderActivity, peerIdle]));
       expect(state().actors[0]?.effective_working_state).toBe("idle");
-      expect(state().groups[0]?.runtime_status?.lifecycle_state).toBe("idle");
+      // Quiet members leave the Group's recorded lifecycle as it is.
+      expect(state().groups[0]?.runtime_status?.lifecycle_state).toBe("active");
       await act(async () =>
         activity([{ id: actor.id, running: false, effective_working_state: "stopped" }]),
       );

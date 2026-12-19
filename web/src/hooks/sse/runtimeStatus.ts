@@ -43,22 +43,11 @@ export function computeGroupRuntimeFromActorActivityUpdate(
   return computeGroupRuntimeFromActorActivityUpdates(actors, [update], fallback);
 }
 
-function deriveLifecycleState(
-  runningActors: Actor[],
-  fallback?: GroupRuntimeStatus | null,
-): string {
-  const fallbackLifecycle = String(fallback?.lifecycle_state || "active");
-  if (runningActors.length === 0 || fallbackLifecycle === "paused") return fallbackLifecycle;
-  return runningActors.some((actor) => {
-    const state = String(actor.effective_working_state || "")
-      .trim()
-      .toLowerCase();
-    return state === "working" || state === "waiting" || state === "stuck" || state === "unknown";
-  })
-    ? "active"
-    : "idle";
-}
-
+/**
+ * Member activity updates the running count and foreman, never the lifecycle: that stays the
+ * state the daemon recorded (active, idle, paused or stopped), which the Group menus act on.
+ * A message can resume a Group without a group event; the global stream re-reads it then.
+ */
 export function computeGroupRuntimeFromActorActivityUpdates(
   actors: Actor[],
   updates: ActorActivityUpdate[],
@@ -90,7 +79,7 @@ export function computeGroupRuntimeFromActorActivityUpdates(
   }
   const runningActors = Array.from(actorById.values()).filter((actor) => !!actor.running);
   return {
-    lifecycle_state: deriveLifecycleState(runningActors, fallback),
+    lifecycle_state: String(fallback?.lifecycle_state || "active"),
     runtime_running: runningActors.length > 0,
     running_actor_count: runningActors.length,
     has_running_foreman: runningActors.some(

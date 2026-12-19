@@ -12,6 +12,8 @@ const GLOBAL_REFRESH_EVENT_KINDS = new Set([
   "actor.start",
   "actor.stop",
   "actor.restart",
+  // Like a start, a new session can resume a stopped Group.
+  "actor.new_session",
 ]);
 
 const ACTOR_REFRESH_EVENT_KINDS = new Set([
@@ -21,6 +23,7 @@ const ACTOR_REFRESH_EVENT_KINDS = new Set([
   "actor.start",
   "actor.stop",
   "actor.restart",
+  "actor.new_session",
   "group.state_changed",
   "group.start",
   "group.stop",
@@ -29,8 +32,36 @@ const ACTOR_REFRESH_EVENT_KINDS = new Set([
 
 const CAPABILITY_REFRESH_EVENT_KINDS = new Set(["capability.changed"]);
 
+// A message, or the explicit delivery of one, resumes its recipients' Group in the daemon
+// without a group event. The global frame carries no sender or delivery state to tell.
+const POSSIBLE_RESUME_EVENT_KINDS = new Set(["chat.message", "runtime.delivery"]);
+const RESUMABLE_STATES = new Set(["paused", "idle", "stopped"]);
+
+type CachedGroupState = { group_id?: string; state?: string; running?: boolean };
+
 export function shouldRefreshGroupsAfterGlobalEvent(ev: unknown): boolean {
   return GLOBAL_REFRESH_EVENT_KINDS.has(eventKind(ev));
+}
+
+/**
+ * Re-read a Group a message may have resumed rather than guess its new state: a cached copy
+ * of that Group (its list entry, or the open document) records it paused, idle or stopped,
+ * or has nothing running. A Group recorded active is not re-read while its members run, or
+ * while whether they run is unknown, so messages in a running Group add no requests.
+ */
+export function shouldRefreshGroupsAfterPossibleResume(
+  ev: unknown,
+  groups: ReadonlyArray<CachedGroupState>,
+  groupDoc?: CachedGroupState | null,
+): boolean {
+  if (!POSSIBLE_RESUME_EVENT_KINDS.has(eventKind(ev))) return false;
+  const groupId = getGlobalEventGroupId(ev);
+  if (!groupId) return false;
+  const resumable = (group?: CachedGroupState | null) =>
+    !!group &&
+    String(group.group_id || "").trim() === groupId &&
+    (RESUMABLE_STATES.has(String(group.state || "")) || group.running === false);
+  return resumable(groupDoc) || groups.some(resumable);
 }
 
 export function shouldRefreshGroupsAfterGlobalEventsOpen(_hasConnectedOnce: boolean): boolean {

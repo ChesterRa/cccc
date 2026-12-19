@@ -70,7 +70,7 @@ describe("SSE actor activity runtime projection", () => {
     expect(runtime.running_actor_count).toBe(1);
   });
 
-  it("derives idle lifecycle from running actor activity updates", () => {
+  it("keeps a recorded active lifecycle when every running actor goes idle", () => {
     const actors: Actor[] = [
       {
         id: "claude-1",
@@ -86,6 +86,19 @@ describe("SSE actor activity runtime projection", () => {
       actors,
       [{ id: "claude-1", running: true, effective_working_state: "idle" }],
       { lifecycle_state: "active" },
+    );
+
+    // The menus act on this state: a derived "idle" offered Resume for a running Group.
+    expect(runtime.lifecycle_state).toBe("active");
+    expect(runtime.runtime_running).toBe(true);
+    expect(runtime.running_actor_count).toBe(1);
+  });
+
+  it("keeps a recorded idle lifecycle while an actor works", () => {
+    const runtime = computeGroupRuntimeFromActorActivityUpdates(
+      [],
+      [{ id: "claude-1", running: true, effective_working_state: "working" }],
+      { lifecycle_state: "idle" },
     );
 
     expect(runtime.lifecycle_state).toBe("idle");
@@ -132,37 +145,26 @@ describe("SSE actor activity runtime projection", () => {
     ).toBe("stopped");
   });
 
-  it("does not keep a stopped lifecycle once actors are running (wake from stopped)", () => {
-    const runtime = computeGroupRuntimeFromActorActivityUpdates(
-      [],
-      [{ id: "claude-1", running: true, effective_working_state: "working" }],
-      {
-        lifecycle_state: "stopped",
-        runtime_running: false,
-        running_actor_count: 0,
-        has_running_foreman: false,
-      },
-    );
+  it.each(["working", "idle"])(
+    "keeps a recorded stop while a %s actor runs and still counts it",
+    (effective_working_state) => {
+      const runtime = computeGroupRuntimeFromActorActivityUpdates(
+        [{ id: "claude-1", role: "foreman", running: false }],
+        [{ id: "claude-1", running: true, effective_working_state }],
+        {
+          lifecycle_state: "stopped",
+          runtime_running: false,
+          running_actor_count: 0,
+          has_running_foreman: false,
+        },
+      );
 
-    // A running actor contradicts "stopped"; the projection must re-derive
-    // instead of producing runtime_running:true + lifecycle_state:"stopped".
-    expect(runtime.runtime_running).toBe(true);
-    expect(runtime.lifecycle_state).toBe("active");
-  });
-
-  it("re-derives idle (not stopped) when a woken actor is not busy", () => {
-    const runtime = computeGroupRuntimeFromActorActivityUpdates(
-      [],
-      [{ id: "claude-1", running: true, effective_working_state: "idle" }],
-      {
-        lifecycle_state: "stopped",
-        runtime_running: false,
-        running_actor_count: 0,
-        has_running_foreman: false,
-      },
-    );
-
-    expect(runtime.runtime_running).toBe(true);
-    expect(runtime.lifecycle_state).toBe("idle");
-  });
+      // Whatever resumed the Group writes an event, or is a message the global stream
+      // re-reads the Group for; the Web does not guess the new lifecycle meanwhile.
+      expect(runtime.lifecycle_state).toBe("stopped");
+      expect(runtime.runtime_running).toBe(true);
+      expect(runtime.running_actor_count).toBe(1);
+      expect(runtime.has_running_foreman).toBe(true);
+    },
+  );
 });

@@ -13,7 +13,9 @@ import {
   subscribePageSoundRuntime,
 } from "../features/pageSound/controller";
 import { refreshGlobalEventsFallback } from "./globalEventFallback";
+import { useGroupStore } from "../stores";
 import {
+  getGlobalEventGroupId,
   globalEventErrorCode,
   shouldKeepGlobalEventsConnected,
   shouldRefreshActorsAfterGlobalEvent,
@@ -21,6 +23,7 @@ import {
   shouldRefreshCapabilitiesAfterGlobalEventsOpen,
   shouldRefreshGroupsAfterGlobalEvent,
   shouldRefreshGroupsAfterGlobalEventsOpen,
+  shouldRefreshGroupsAfterPossibleResume,
 } from "./globalEventRefreshPolicy";
 
 export * from "./globalEventRefreshPolicy";
@@ -157,6 +160,15 @@ export function useGlobalEvents({
           }
           if (shouldRefreshGroupsAfterGlobalEvent(ev)) {
             invalidateAndRefreshGroups();
+          } else {
+            // Read the Group as cached now, not as this subscription captured it.
+            const { groups, groupDoc } = useGroupStore.getState();
+            if (shouldRefreshGroupsAfterPossibleResume(ev, groups, groupDoc)) {
+              invalidateAndRefreshGroups();
+              // A resume also enables its recipients, without an actor event.
+              const selected = String(selectedGroupIdRef.current || "").trim();
+              if (selected && getGlobalEventGroupId(ev) === selected) refreshSelectedActors();
+            }
           }
           if (shouldRefreshActorsAfterGlobalEvent(ev, selectedGroupIdRef.current || "")) {
             refreshSelectedActors();
@@ -180,10 +192,20 @@ export function useGlobalEvents({
         refreshAfterOpen();
       };
       es.onerror = (event) => {
-        if (globalEventErrorCode(event) === "auth_required") handlePageSoundAuthRequired();
+        const code = globalEventErrorCode(event);
+        if (code === "auth_required") handlePageSoundAuthRequired();
+        // Giving up the sounds above may also have closed the stream.
+        if (!es) return;
+        if (code === "global_stream_lagged") {
+          // The stream stays open but dropped events, a resume among them perhaps: catch up
+          // as on open rather than count a failure. Hidden, catch up once shown again.
+          if (document.hidden) missedWhileHidden = true;
+          else refreshAfterOpen();
+          return;
+        }
         // Hidden, only the page that plays sounds is connected: the transport keeps retrying
-        // it, without polling. Giving up the sounds above may also have closed the stream.
-        if (!es || document.hidden) return;
+        // it, without polling.
+        if (document.hidden) return;
         errorCount++;
         // The realtime transport keeps retrying the subscription with its own backoff. After
         // 3 consecutive errors, also poll the group list; onopen stops the polling.

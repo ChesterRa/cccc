@@ -163,8 +163,8 @@ export function formatAutomationTime(value: string | undefined): string {
   return date.toLocaleString(undefined, AUTOMATION_TIME_FORMAT);
 }
 
-// The daemon reports why a rule will not fire from its own Group state; the
-// Web's "idle" only means no member is working, so it is not used here.
+// The daemon reports why a rule will not fire from its own Group state, so
+// the Web does not work that out again here.
 // A rule that is already due reports the time it was owed, at or before the
 // daemon's clock, until a scheduler tick carries it out.
 export function formatAutomationNext(

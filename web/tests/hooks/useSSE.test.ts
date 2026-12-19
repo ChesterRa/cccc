@@ -65,19 +65,19 @@ describe("computeGroupRuntimeFromActorActivityUpdate", () => {
     ).toMatchObject({ lifecycle_state: "active", runtime_running: true, running_actor_count: 2 });
   });
 
-  it("marks the group idle when the completed actor was the only busy actor", () => {
+  it("keeps the recorded lifecycle when the completed actor was the only busy actor", () => {
     const actors: Actor[] = [
       { id: "peer-1", running: true, effective_working_state: "working" },
       { id: "peer-2", running: true, effective_working_state: "idle" },
     ];
 
     expect(
-      computeGroupRuntimeFromActorActivityUpdate(actors, {
-        id: "peer-1",
-        running: true,
-        effective_working_state: "idle",
-      }),
-    ).toMatchObject({ lifecycle_state: "idle", runtime_running: true, running_actor_count: 2 });
+      computeGroupRuntimeFromActorActivityUpdate(
+        actors,
+        { id: "peer-1", running: true, effective_working_state: "idle" },
+        { lifecycle_state: "active" },
+      ),
+    ).toMatchObject({ lifecycle_state: "active", runtime_running: true, running_actor_count: 2 });
   });
 
   it("preserves stopped fallback when the last running actor stops", () => {
@@ -109,7 +109,8 @@ describe("computeGroupRuntimeFromActorActivityUpdate", () => {
         { id: "peer-1", running: true, effective_working_state: "idle" },
       ]),
     ).toMatchObject({
-      lifecycle_state: "idle",
+      // Without a recorded lifecycle the Group counts as active; activity does not change it.
+      lifecycle_state: "active",
       runtime_running: true,
       running_actor_count: 1,
       has_running_foreman: false,

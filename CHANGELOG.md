@@ -83,6 +83,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   operation outcome is unknown" after the agent had started. This happened when
   CCCC's periodic maintenance handled the start while CCCC was still waiting for its
   result. CCCC now lets the caller read the result before maintenance can reclaim it.
+- After a message resumed a paused Group, the Web kept showing it as paused, with only
+  **Resume running** and **Stop Group** in its menu, until the page was reloaded. When
+  all agents in an active Group finished their work, the Web could show
+  **Idle · N online** and offer **Resume running** first. Choosing it recorded a resume,
+  which restarts the timing of reminders about unanswered requests and unread Mail.
+  Starting a new session for an agent in a stopped Group could leave the Web showing
+  **Idle** as well. The Web now shows the state the Group records, so **Idle** appears
+  only for a Group set to idle. It reads the Group again when a message or delivery
+  arrives for a Group it shows as paused, idle, stopped or offline, after an agent
+  starts a new session, and when it falls behind the event stream.
 - A message sent to several ChatGPT browser agents in one Group showed a single agent's
   browser result without naming that agent. When one agent's delivery could not be
   verified and another agent's result arrived later, the first agent's status and its

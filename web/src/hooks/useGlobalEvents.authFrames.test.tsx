@@ -50,8 +50,9 @@ class Socket {
   }
 }
 
+const refreshGroups = vi.fn<() => void>();
 function Probe() {
-  useGlobalEvents({ refreshGroups: () => undefined });
+  useGlobalEvents({ refreshGroups });
   return null;
 }
 
@@ -69,6 +70,7 @@ beforeEach(async () => {
   Socket.instances = [];
   sound.auth.mockReset();
   sound.open.mockReset();
+  refreshGroups.mockReset();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -129,4 +131,28 @@ it("passes auth_required from a fatal frame, a closed frame and a stream error",
   ready();
   socket.message({ type: "fatal", code: "auth_required" });
   expect(sound.auth).toHaveBeenCalled();
+});
+
+it("catches up once after a lagged frame and keeps the stream it came on", async () => {
+  const socket = Socket.instances[0];
+  socket.open();
+  await flush();
+  socket.message({ type: "ready", channel: "global", id: socket.globalId() });
+  refreshGroups.mockClear();
+
+  socket.message({
+    type: "event",
+    channel: "global",
+    id: socket.globalId(),
+    message: {
+      event: "error",
+      data: { ok: false, error: { code: "global_stream_lagged", message: "x" } },
+    },
+  });
+  await flush();
+  // happy-dom also runs an on<type> property on dispatch, so the count here is not the
+  // browser's; before the catch-up a lag only counted as an error and read nothing.
+  expect(refreshGroups).toHaveBeenCalled();
+  expect(Socket.instances).toEqual([socket]);
+  expect(socket.sent.filter((packet) => packet.type === "subscribe")).toHaveLength(1);
 });
