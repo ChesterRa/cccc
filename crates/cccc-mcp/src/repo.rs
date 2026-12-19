@@ -73,7 +73,11 @@ fn edit(root: &Path, action: &str, args: &Map<String, Value>) -> Result<Value, S
         return Err("path is required".into());
     }
     let create = matches!(action, "write" | "mkdir");
-    let path = resolve(root, raw, create)?;
+    let canonical_root = root.canonicalize().map_err(|error| error.to_string())?;
+    let path = resolve(&canonical_root, raw, create)?;
+    if matches!(action, "delete" | "move") && path == canonical_root {
+        return Err("cannot delete or move the active scope root".into());
+    }
     if let Some(expected) = args.get("expected_sha256").and_then(Value::as_str) {
         let actual = format!(
             "{:x}",
@@ -112,7 +116,10 @@ fn edit(root: &Path, action: &str, args: &Map<String, Value>) -> Result<Value, S
             if destination.is_empty() {
                 return Err("dest_path is required".into());
             }
-            let target = resolve(root, destination, true)?;
+            let target = resolve(&canonical_root, destination, true)?;
+            if target == canonical_root {
+                return Err("cannot move onto the active scope root".into());
+            }
             std::fs::rename(&path, target).map_err(|error| error.to_string())?;
         }
         "replace" | "multi_replace" => {
