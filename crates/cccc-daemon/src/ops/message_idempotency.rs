@@ -37,6 +37,9 @@ pub fn find_relay(
     group_id: &str,
     source_event_id: &str,
 ) -> std::io::Result<Option<Event>> {
+    if names_no_group(group_id) {
+        return Ok(None);
+    }
     let path = GroupStore::new(home.clone())?.ledger_path(group_id)?;
     absent_if_deleted(home, group_id, ledger::find_relay(&path, source_event_id))
 }
@@ -47,8 +50,17 @@ pub fn find_event(
     group_id: &str,
     event_id: &str,
 ) -> std::io::Result<Option<Event>> {
+    if names_no_group(group_id) {
+        return Ok(None);
+    }
     let path = GroupStore::new(home.clone())?.ledger_path(group_id)?;
     absent_if_deleted(home, group_id, ledger::find_event(&path, event_id))
+}
+
+// An ordinary send keeps a caller-written dst_group_id as message data. An ID
+// the group store refuses names no Group, so that Group holds no record.
+fn names_no_group(group_id: &str) -> bool {
+    cccc_core::group::validate_group_id(group_id).is_err()
 }
 
 // A Group that no longer exists holds no record, as before these lookups

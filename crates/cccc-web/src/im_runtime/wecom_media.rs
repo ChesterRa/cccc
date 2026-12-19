@@ -326,21 +326,52 @@ mod tests {
     async fn rejects_oversized_chunked_download_while_streaming() {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("listener");
         let address = listener.local_addr().expect("address");
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.expect("accept");
             let mut request = [0_u8; 1024];
             let _ = stream.read(&mut request).await;
             let _ = stream
                 .write_all(
-                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
+                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n",
+                )
+                .await;
+            // The response stays open, so a client that reads to the end
+            // before checking its limit would still be waiting here.
+            let _ = released.await;
+            let _ = stream.write_all(b"0\r\n\r\n").await;
+        });
+        let error = tokio::time::timeout(
+            Duration::from_secs(10),
+            download_file_with_limit(&format!("http://{address}/stream"), None, 8),
+        )
+        .await
+        .expect("the limit applies before the response ends")
+        .err()
+        .expect("oversized stream must fail");
+        assert_eq!(error, "WeCom media download exceeds 50 MiB");
+        let _ = release.send(());
+        server.await.expect("server");
+    }
+
+    #[tokio::test]
+    async fn accepts_a_chunked_download_that_reaches_the_limit_exactly() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("listener");
+        let address = listener.local_addr().expect("address");
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut request = [0_u8; 1024];
+            let _ = stream.read(&mut request).await;
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n5\r\ndefgh\r\n0\r\n\r\n",
                 )
                 .await;
         });
-        let error = download_file_with_limit(&format!("http://{address}/stream"), None, 8)
+        let media = download_file_with_limit(&format!("http://{address}/stream"), None, 8)
             .await
-            .err()
-            .expect("oversized stream must fail");
-        assert_eq!(error, "WeCom media download exceeds 50 MiB");
+            .expect("a body at the limit is accepted");
+        assert_eq!(media.bytes, b"abcdefgh");
         server.await.expect("server");
     }
 }

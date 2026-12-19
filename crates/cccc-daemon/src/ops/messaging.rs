@@ -1235,12 +1235,11 @@ fn cross_group_reply_request(
     // The parent must also be the copy the transport delivered here: a manual
     // forward naming the same source is this Group's own message. A link that
     // is read and absent is refused below; a read error proves neither way.
-    let delivered = cccc_core::group::validate_group_id(&destinations[0]).is_ok()
-        && super::message_idempotency::find_event(home, &destinations[0], source_event_id)
-            .map_err(super::message_idempotency::relation_unconfirmed)?
-            .is_some_and(|source| {
-                source.data.get("dst_group_id").and_then(Value::as_str) == Some(&target.group_id)
-            })
+    let delivered = super::message_idempotency::find_event(home, &destinations[0], source_event_id)
+        .map_err(super::message_idempotency::relation_unconfirmed)?
+        .is_some_and(|source| {
+            source.data.get("dst_group_id").and_then(Value::as_str) == Some(&target.group_id)
+        })
         && super::message_idempotency::find_relay(home, &target.group_id, source_event_id)
             .map_err(super::message_idempotency::relation_unconfirmed)?
             .is_some_and(|copy| copy.id == target.id);

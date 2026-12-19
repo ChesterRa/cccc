@@ -42,6 +42,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   the missing copy stays unsent. The retry and its upload check fail with
   `reply_request_closed`. Avoid leading or trailing spaces in retry keys.
   They can still prevent a match.
+- A WeCom attachment download now stops once it passes 50 MiB. When the server
+  did not state a length, it used to read the whole response before checking.
+  When an attachment has no name of its own, the name taken from the download no
+  longer keeps surrounding quotes, and a non-empty `filename*` takes precedence
+  over `filename`.
+
+### Security
+
+- Passwordless local access now checks every client address that a proxy
+  reports: each value of `X-Forwarded-For`, `X-Real-IP` and `CF-Connecting-IP`,
+  and every `for=` in `Forwarded`. A request is no longer treated as local if any
+  of them cannot be read or is not a loopback address. Before, only the first
+  entry of each header was checked. Bearer tokens are now accepted whatever the
+  case of the scheme name, and a token is found in any of several `Cookie`
+  headers.
+- Saving a file in the Files panel could create or overwrite files in Git
+  metadata (`.git`), including through a symbolic link. Creating, moving,
+  deleting and uploading entries there were already refused. Saving there is now
+  refused too.
+- A presentation HTML file opened in its own tab now has the same sandbox as the
+  preview inside the Web UI. An HTML page runs in a separate origin instead of
+  the Web UI's, and other inline files such as SVG images cannot run scripts.
+  PDFs get the policy already used for other PDF previews. An audio file opened
+  this way may not play in the browser's own player; download it instead.
 
 ## [0.4.79]
 

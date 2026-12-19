@@ -610,7 +610,8 @@ refreshing or closing the page uses the browser's unsaved-changes warning. If th
 workspace changes, drafts stay with their original directory in this page. A tab from another
 directory shows its unsaved text read-only so you can copy it; switch back to that directory
 to edit or save it. A save never writes the draft into the newly selected directory. If the file
-changed on disk since it was opened, saving reports a conflict. **Reload file** reads the latest contents from disk,
+changed on disk since it was opened, saving reports a conflict. Saving into Git metadata (`.git`)
+is refused, including through a symbolic link. **Reload file** reads the latest contents from disk,
 including updated media at the same path. With unsaved edits, it asks before discarding them;
 canceling or a failed read keeps the draft. Edits made while the reload is waiting are also
 retained. Reload is unavailable during a save. This check does not lock out external editors

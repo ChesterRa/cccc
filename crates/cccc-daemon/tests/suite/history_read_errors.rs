@@ -214,6 +214,51 @@ fn a_cancel_reports_the_propagation_it_could_not_verify() {
 }
 
 #[test]
+fn a_destination_that_names_no_group_has_no_copy_to_cancel() {
+    let f = Fixture::new();
+    // An ordinary send keeps a caller-written dst_group_id as message data.
+    let sent = ok(
+        &f.home,
+        "send",
+        json!({
+            "group_id": f.source, "by": "user", "to": ["lead"], "text": "Please check",
+            "message_mode": "request_reply", "dst_group_id": "not a group"
+        }),
+    );
+    assert_eq!(sent["event"]["data"]["dst_group_id"], "not a group");
+    let source_id = sent["event"]["id"].as_str().expect("source").to_owned();
+    let cancel = json!({"group_id": f.source, "source_event_id": source_id, "by": "user"});
+    let cancelled = ok(&f.home, "reply_request_cancel", cancel);
+    assert_eq!(cancelled["propagation"]["state"], "not_applicable");
+}
+
+#[test]
+fn a_check_toward_a_destination_that_names_no_group_ignores_an_earlier_key() {
+    let f = Fixture::new();
+    let send = |key: &str| {
+        json!({
+            "group_id": f.source, "by": "user", "to": ["lead"], "text": "Please check",
+            "message_mode": "send", "dst_group_id": "not a group", "client_id": key
+        })
+    };
+    let check = |key: &str| {
+        let mut args = send(key);
+        args["operation"] = json!("send_cross_group");
+        args["has_attachments"] = json!(true);
+        args
+    };
+    ok(&f.home, "send", send("recorded"));
+    let fresh = fail(&f.home, "message_upload_preflight", check("fresh"));
+    let recorded = fail(&f.home, "message_upload_preflight", check("recorded"));
+    assert_eq!(fresh.code, "not_found");
+    assert_eq!(
+        (recorded.code, recorded.message),
+        (fresh.code, fresh.message)
+    );
+    assert_eq!(f.messages(&f.source).len(), 1);
+}
+
+#[test]
 fn a_cancelled_request_is_not_completed_by_a_retry() {
     let f = Fixture::new();
     let args = f.relay("request_reply", "ask-2");
