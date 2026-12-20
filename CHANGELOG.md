@@ -23,6 +23,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   to run a missing CLI, it now names that CLI in the error.
 - Log and debug snapshot commands that need developer mode now say where to
   turn it on.
+- When `tracked_send` creates a task, the receipt now includes only that task
+  and omits the Group snapshot, even if the linked message fails. In large
+  Groups, the snapshot could make the receipt too large for a client to read
+  even after the task and message were saved. Scripts that searched
+  `context_result.context.tasks` should read `context_result.task` directly
+  and use `task_list` for other tasks.
 
 ### Fixed
 

@@ -123,11 +123,14 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 "task.create succeeded but did not return a task_id",
             )
         })?;
-        (
-            task,
-            serde_json::to_value(&result).unwrap_or(Value::Null),
-            true,
-        )
+        let context_result = json!({
+            "task": task,
+            "version": result.version,
+            "changes": result.changes,
+            "dry_run": result.dry_run,
+            "review_due": result.review_due,
+        });
+        (task, context_result, true)
     };
     let task_id = task
         .get("id")

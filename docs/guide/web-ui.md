@@ -1745,8 +1745,10 @@ Markdown link to a file in the workspace. Names may use letters and digits of an
 path in inline code when a name has spaces or symbols other than `.`, `-` and `_`, or when a relative
 path starts with a folder named in letters other than A to Z; otherwise it may be missed or only
 partly marked.
-Paths outside the Group's active scope stay plain text, and so do paths in a relayed message or a message
-from another scope, where the same path would mean a different file.
+Paths outside the Group's active project stay plain text, and so do paths in a relayed message or a message
+from another project, where the same path would mean a different file. For local messages with no project
+recorded, relative file links open in the active project, even if the sender works in a different one.
+Send the file as an attachment to share the copy you reviewed.
 
 ### Message diagrams
 

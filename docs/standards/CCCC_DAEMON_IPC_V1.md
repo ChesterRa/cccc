@@ -7952,6 +7952,13 @@ Result:
 {
   task_id: string
   task_ref: ReferenceV1          // kind="task_ref"
+  context_result?: {
+    task: Record<string, unknown>
+    version: string
+    changes: Array<Record<string, unknown>>
+    dry_run: false
+    review_due: number | null
+  } | null
   event?: CCCSEventV1            // present when message_sent=true
   event_id?: string
   message_mode?: "send"          // present on a new send, omitted on replay
@@ -7960,6 +7967,8 @@ Result:
   task_created: boolean
   message_sent: boolean
   partial_failure: boolean
+  message_error?: { code: string; message: string; details: Record<string, unknown> }
+  recovered_from_partial_failure?: boolean
   replayed?: boolean
 }
 ```
@@ -7971,7 +7980,18 @@ Notes:
 - `priority`, `message_priority`, and `reply_required` are rejected; callers use
   `task_priority` only for the task-domain field.
 - If task creation fails, no message is sent.
-- If the linked `send` fails after task creation, the response MUST report `partial_failure=true`.
+- When `task_created=true`, `context_result.task` is the full task as stored
+  by this write, including its revision and any resolved assignee. The receipt
+  omits the Group snapshot. Callers that searched `context_result.context.tasks`
+  should read `context_result.task` directly and use `task_list` for other tasks.
+- If the linked `send` fails, the result MUST include `partial_failure=true`,
+  `message_sent=false` and `message_error`. A newly created task remains in
+  `context_result.task` even on this failure.
+- When a retry reuses an existing task and attempts the linked send again,
+  `context_result` is null. Only a successful send on that retry sets
+  `recovered_from_partial_failure=true`. Other send attempts set it to false.
+- Replaying an already accepted message returns `replayed=true` and omits
+  both `context_result` and `recovered_from_partial_failure`.
 - `message_sent=true` confirms ledger acceptance. A newly accepted message
   returns `send_recipient_advisories` and `send_advisory` exactly when and as
   the underlying `send` returns them. These fields are absent on replay.

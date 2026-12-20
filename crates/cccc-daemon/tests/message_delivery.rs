@@ -2553,6 +2553,7 @@ fn tracked_send_to_a_member_by_title_assigns_its_actor_id() {
             .find(|task| task["id"] == task_id)
             .cloned()
             .expect("tracked task");
+        assert_eq!(sent.result["context_result"]["task"], task);
         assert_eq!(
             task["assignee"].as_str().unwrap_or_default(),
             holder,
@@ -2700,9 +2701,17 @@ fn tracked_send_creates_links_and_recovers_idempotently() {
     assert_eq!(task["title"], "Fix delivery");
     assert_eq!(task["outcome"], "Delivery is reliable");
     assert_eq!(task["assignee"], "worker");
+    let receipt = &first.result["context_result"];
+    assert!(receipt.get("context").is_none());
+    assert_eq!(&receipt["task"], task);
+    assert_eq!(receipt["version"], context.result["version"]);
+    assert_eq!(receipt["changes"][0]["task_id"], task_id);
+    assert_eq!(receipt["dry_run"], false);
+    assert_eq!(receipt.get("review_due"), Some(&Value::Null));
 
     let replay = call(&home, "tracked_send", args);
     assert_eq!(replay.result["replayed"], true);
+    assert!(!replay.result.contains_key("context_result"));
     assert_eq!(replay.result["task_id"], task_id);
     assert_eq!(replay.result["event_id"], first.result["event_id"]);
     assert_eq!(
@@ -2729,6 +2738,10 @@ fn tracked_send_creates_links_and_recovers_idempotently() {
     });
     let linked = call(&home, "tracked_send", args_with_reference.clone());
     assert_ne!(linked.result["task_id"], first.result["task_id"]);
+    assert_eq!(
+        linked.result["context_result"]["task"]["id"],
+        linked.result["task_id"]
+    );
     assert_eq!(
         linked.result["event"]["data"]["refs"],
         json!([first.result["task_ref"], linked.result["task_ref"]])
@@ -2783,6 +2796,7 @@ fn tracked_send_creates_links_and_recovers_idempotently() {
         json!([{"text":"first"},{"text":"second"}])
     );
     assert!(no_key_task.get("client_request_id").is_none());
+    assert_eq!(&without_key.result["context_result"]["task"], no_key_task);
     assert_eq!(
         without_key.result["event"]["data"]["refs"],
         json!([
@@ -2801,13 +2815,6 @@ fn tracked_send_creates_links_and_recovers_idempotently() {
     // Match Send on a new delegation. A replay adds no advisory or message.
     let store = GroupStore::new(home.clone()).expect("store");
     let path = store.ledger_path(group_id).expect("ledger path");
-    let messages = || {
-        ledger::read_all(&path)
-            .expect("ledger")
-            .iter()
-            .filter(|event| event.kind == "chat.message")
-            .count()
-    };
     let from_foreman = |key: &str| {
         json!({
             "group_id":group_id,"by":"worker","to":["peer"],"title":key,
@@ -2836,14 +2843,85 @@ fn tracked_send_creates_links_and_recovers_idempotently() {
             assert_eq!(tracked.get(field), plain.result.get(field), "{key} {field}");
         }
     }
-    let before = messages();
+    let before = chat_message_count(&path);
     let replay = call(&home, "tracked_send", from_foreman("paused"));
     assert_eq!(replay.result["replayed"], true);
     assert_eq!(replay.result["event_id"], tracked["event_id"]);
     assert_eq!(replay.result["task_id"], tracked["task_id"]);
     assert_eq!(replay.result.get("send_recipient_advisories"), None);
     assert_eq!(replay.result.get("send_advisory"), None);
-    assert_eq!(messages(), before);
+    assert_eq!(chat_message_count(&path), before);
+}
+
+fn chat_message_count(path: &std::path::Path) -> usize {
+    ledger::read_all(path)
+        .expect("ledger")
+        .iter()
+        .filter(|event| event.kind == "chat.message")
+        .count()
+}
+
+#[test]
+fn tracked_send_reports_the_created_task_when_send_fails_and_reuses_it_on_retry() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+    let group_id = stopped_peer_group(&home, "tracked send recovery");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let ledger_path = store.ledger_path(&group_id).expect("ledger path");
+    // Waking the recipient reads automation state after task creation but before message append.
+    store
+        .mutate(&group_id, |group| {
+            group.state = cccc_contracts::GroupState::Paused;
+            group.automation.insert("rules".into(), json!([]));
+            Ok(())
+        })
+        .expect("pause group");
+    let state = store
+        .state_dir(&group_id)
+        .expect("state")
+        .join("automation.json");
+    std::fs::write(&state, b"{").expect("malformed automation state");
+    let args = json!({
+        "group_id":group_id,"by":"user","to":["peer1"],
+        "text":"Check the report","idempotency_key":"report"
+    });
+    let send = || call(&home, "tracked_send", args.clone()).result;
+
+    let failed = send();
+    assert_eq!(failed["task_created"], true);
+    assert_eq!(failed["partial_failure"], true);
+    assert_eq!(failed["message_sent"], false);
+    assert_eq!(failed["message_error"]["code"], "io_error");
+    assert_eq!(failed["recovered_from_partial_failure"], false);
+    assert_eq!(chat_message_count(&ledger_path), 0);
+    let task_id = failed["task_id"].as_str().expect("task id");
+    assert_eq!(failed["context_result"]["task"]["id"], task_id);
+    assert!(failed["context_result"].get("context").is_none());
+
+    std::fs::write(&state, b"{}").expect("repair automation state");
+    let recovered = send();
+    assert_eq!(recovered["task_id"], task_id);
+    assert_eq!(recovered["task_created"], false);
+    assert_eq!(recovered["message_sent"], true);
+    assert_eq!(recovered["partial_failure"], false);
+    assert_eq!(recovered["recovered_from_partial_failure"], true);
+    assert_eq!(recovered.get("context_result"), Some(&Value::Null));
+
+    let replay = send();
+    assert_eq!(replay["replayed"], true);
+    assert_eq!(replay["event_id"], recovered["event_id"]);
+    assert!(!replay.contains_key("context_result"));
+    assert!(!replay.contains_key("recovered_from_partial_failure"));
+    assert_eq!(chat_message_count(&ledger_path), 1);
+    let context = call(
+        &home,
+        "context_get",
+        json!({"group_id":group_id,"by":"user"}),
+    );
+    assert_eq!(
+        context.result["coordination"]["tasks"],
+        json!([failed["context_result"]["task"]])
+    );
 }
 
 #[test]
