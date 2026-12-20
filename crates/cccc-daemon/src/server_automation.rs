@@ -177,6 +177,7 @@ async fn run_groups(
         let task_cancelled = Arc::clone(&cancelled);
         let observed = Arc::clone(&observed);
         tasks.spawn(async move {
+            let _active = automation_runtime::ActiveTick::enter(&group_id);
             let (prepare_home, prepare_group, prepare_observed) =
                 (home.clone(), group_id.clone(), observed.clone());
             let prepared = tokio::task::spawn_blocking(move || {

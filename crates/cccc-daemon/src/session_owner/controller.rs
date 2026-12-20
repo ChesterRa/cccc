@@ -2469,6 +2469,18 @@ pub(super) fn recovery_groups() -> Vec<String> {
     groups.into_iter().collect()
 }
 
+/// Whether any session owner has a delivery recovery pending for `group_id`.
+/// `None` when a recovery registry cannot be read.
+pub(super) fn recovery_pending(group_id: &str) -> Option<bool> {
+    let controllers = controllers().lock().ok()?;
+    let mut pending = false;
+    for controller in controllers.values() {
+        let recoveries = controller.recoveries.lock().ok()?;
+        pending |= recoveries.keys().any(|(group, _, _, _)| group == group_id);
+    }
+    Some(pending)
+}
+
 pub(super) fn recoveries(
     home: &HomeLayout,
     group: &str,

@@ -282,6 +282,7 @@ Manage the current working group.
 ```bash
 cccc group create --title "my-group"         # Create group
 cccc group show <group_id>                   # Show group metadata
+cccc group quiet <group_id>                  # Report whether the group has known pending work
 cccc group update --group <id> --title "..." # Update title/topic
 cccc group use <group_id> .                  # Set active scope
 cccc group start --group <id>                # Start the Group's agents

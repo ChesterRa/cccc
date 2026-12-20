@@ -47,6 +47,7 @@ mod group_activity;
 mod group_copy;
 mod group_create_rollback;
 mod group_creation;
+mod group_quiet;
 mod group_reset;
 mod group_runtime;
 mod group_scopes;

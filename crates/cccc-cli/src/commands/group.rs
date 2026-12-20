@@ -19,6 +19,9 @@ pub async fn run(client: &DaemonClient, home: &HomeLayout, args: GroupArgs) -> R
         GroupAction::Show { group_id } => {
             call(client, "group_show", json!({"group_id":group_id})).await?
         }
+        GroupAction::Quiet { group_id } => {
+            call(client, "group_quiet", json!({"group_id":group_id})).await?
+        }
         GroupAction::Update {
             group_id,
             title,

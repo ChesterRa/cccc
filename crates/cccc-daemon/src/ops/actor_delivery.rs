@@ -365,6 +365,90 @@ fn collect_refill_groups(groups: &mut HashSet<String>) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PendingSnapshot {
+    pub in_flight: usize,
+    pub queued_completions: usize,
+    pub queued_sender_notices: usize,
+    pub pending_refills: usize,
+    pub group_catchup_pending: bool,
+    pub gap_pending: bool,
+    pub session_recovery_pending: bool,
+    pub lock_error: bool,
+}
+
+/// Inspect in-memory delivery queues for a single Group without mutating state.
+/// Sets `lock_error` if any queue mutex cannot be acquired.
+pub(super) fn pending_snapshot(group_id: &str) -> PendingSnapshot {
+    let mut lock_error = false;
+    let in_flight = match in_flight().lock() {
+        Ok(pending) => pending
+            .iter()
+            .filter(|(group, _, _)| group == group_id)
+            .count(),
+        Err(_) => {
+            lock_error = true;
+            0
+        }
+    };
+    let queued_completions = match completions().lock() {
+        Ok(queue) => queue
+            .iter()
+            .filter(|completion| completion.group_id == group_id)
+            .count(),
+        Err(_) => {
+            lock_error = true;
+            0
+        }
+    };
+    let queued_sender_notices = match sender_notices().lock() {
+        Ok(queue) => queue
+            .iter()
+            .filter(|notice| notice.group_id == group_id)
+            .count(),
+        Err(_) => {
+            lock_error = true;
+            0
+        }
+    };
+    let pending_refills = match refills().lock() {
+        Ok(pending) => pending
+            .iter()
+            .filter(|((group, _), paused)| group == group_id && !**paused)
+            .count(),
+        Err(_) => {
+            lock_error = true;
+            0
+        }
+    };
+    let group_catchup_pending = match group_catchups().lock() {
+        Ok(pending) => pending.get(group_id).is_some_and(|(paused, _)| !*paused),
+        Err(_) => {
+            lock_error = true;
+            false
+        }
+    };
+    let gap_pending = gaps::group_pending(group_id).unwrap_or_else(|| {
+        lock_error = true;
+        false
+    });
+    let session_recovery_pending =
+        crate::session_owner::recovery_pending(group_id).unwrap_or_else(|| {
+            lock_error = true;
+            false
+        });
+    PendingSnapshot {
+        in_flight,
+        queued_completions,
+        queued_sender_notices,
+        pending_refills,
+        group_catchup_pending,
+        gap_pending,
+        session_recovery_pending,
+        lock_error,
+    }
+}
+
 fn pending_refill_actors(group_id: &str) -> Vec<String> {
     refills()
         .lock()

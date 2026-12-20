@@ -166,6 +166,16 @@ pub(super) fn collect_groups(groups: &mut HashSet<String>) {
     }
 }
 
+/// Whether `group_id` has an unpaused gap pending. `None` when the gap
+/// registry cannot be read.
+pub(super) fn group_pending(group_id: &str) -> Option<bool> {
+    let gaps = gaps().lock().ok()?;
+    Some(
+        gaps.iter()
+            .any(|((group, _), gap)| group == group_id && !gap.paused),
+    )
+}
+
 pub(super) struct PreparedGap {
     actor_id: String,
     gap: Gap,
