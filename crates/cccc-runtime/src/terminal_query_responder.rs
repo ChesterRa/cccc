@@ -13,8 +13,10 @@ enum QueryState {
     Utf8(u8),
     Csi,
     Osc,
+    OscUtf8(u8),
     OscEscape,
     DiscardOsc,
+    DiscardOscUtf8(u8),
     DiscardOscEscape,
 }
 
@@ -102,8 +104,19 @@ impl TerminalQueryResponder {
                 0x07 | 0x9c => self.finish_osc(end_offset, responses),
                 0x1b => self.state = QueryState::OscEscape,
                 0x18 | 0x1a => self.reset(),
+                0xc2..=0xdf => self.push_osc_utf8(byte, 1),
+                0xe0..=0xef => self.push_osc_utf8(byte, 2),
+                0xf0..=0xf4 => self.push_osc_utf8(byte, 3),
                 _ => self.push_osc(byte),
             },
+            QueryState::OscUtf8(remaining) => {
+                if byte & 0xc0 != 0x80 {
+                    self.state = QueryState::Osc;
+                    self.advance(byte, end_offset, responses);
+                } else {
+                    self.push_osc_continuation(byte, remaining);
+                }
+            }
             QueryState::OscEscape => {
                 if byte == b'\\' {
                     self.finish_osc(end_offset, responses);
@@ -116,8 +129,21 @@ impl TerminalQueryResponder {
             QueryState::DiscardOsc => match byte {
                 0x07 | 0x9c | 0x18 | 0x1a => self.reset(),
                 0x1b => self.state = QueryState::DiscardOscEscape,
+                0xc2..=0xdf => self.state = QueryState::DiscardOscUtf8(1),
+                0xe0..=0xef => self.state = QueryState::DiscardOscUtf8(2),
+                0xf0..=0xf4 => self.state = QueryState::DiscardOscUtf8(3),
                 _ => {}
             },
+            QueryState::DiscardOscUtf8(remaining) => {
+                if byte & 0xc0 != 0x80 {
+                    self.state = QueryState::DiscardOsc;
+                    self.advance(byte, end_offset, responses);
+                } else if remaining == 1 {
+                    self.state = QueryState::DiscardOsc;
+                } else {
+                    self.state = QueryState::DiscardOscUtf8(remaining - 1);
+                }
+            }
             QueryState::DiscardOscEscape => {
                 if byte == b'\\' {
                     self.reset();
@@ -181,6 +207,35 @@ impl TerminalQueryResponder {
         }
         self.osc_payload.push(byte);
         self.state = QueryState::Osc;
+    }
+
+    fn push_osc_utf8(&mut self, byte: u8, remaining: u8) {
+        if self.osc_payload.len() >= MAX_OSC_QUERY_BYTES {
+            self.osc_payload.clear();
+            self.state = QueryState::DiscardOscUtf8(remaining);
+            return;
+        }
+        self.osc_payload.push(byte);
+        self.state = QueryState::OscUtf8(remaining);
+    }
+
+    fn push_osc_continuation(&mut self, byte: u8, remaining: u8) {
+        let next_remaining = remaining - 1;
+        if self.osc_payload.len() >= MAX_OSC_QUERY_BYTES {
+            self.osc_payload.clear();
+            self.state = if next_remaining == 0 {
+                QueryState::DiscardOsc
+            } else {
+                QueryState::DiscardOscUtf8(next_remaining)
+            };
+            return;
+        }
+        self.osc_payload.push(byte);
+        self.state = if next_remaining == 0 {
+            QueryState::Osc
+        } else {
+            QueryState::OscUtf8(next_remaining)
+        };
     }
 
     fn finish_osc(&mut self, end_offset: usize, responses: &mut Vec<TerminalQueryResponse>) {
@@ -355,5 +410,23 @@ mod tests {
             &responses[0].reply,
             TerminalQueryReply::PrivateCursorPosition
         ));
+    }
+
+    #[test]
+    fn utf8_continuation_bytes_do_not_terminate_osc_sequences() {
+        let mut responder = TerminalQueryResponder::default();
+        // U+00DC and U+4E1C end with 0x9c, matching the C1 ST terminator.
+        let status = "\x1b]7501;state=working:msg=\u{00dc}\u{4e1c}\x07".as_bytes();
+        let split = status.iter().position(|byte| *byte == 0x9c).expect("0x9c");
+        assert!(responder.process(&status[..split]).is_empty());
+        assert!(responder.process(&status[split..]).is_empty());
+        assert_eq!(
+            responder.program_report().map(|report| report.state),
+            Some(TerminalProgramState::Working),
+        );
+
+        let mut oversized = format!("\x1b]2;{}\u{00dc}", "a".repeat(4100)).into_bytes();
+        oversized.extend_from_slice(b"\x9d10;?\x07");
+        assert!(response_data(responder.process(&oversized)).is_empty());
     }
 }
