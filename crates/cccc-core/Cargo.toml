@@ -23,6 +23,7 @@ same-file.workspace = true
 flate2.workspace = true
 hmac.workspace = true
 if-addrs.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 serde_yaml.workspace = true

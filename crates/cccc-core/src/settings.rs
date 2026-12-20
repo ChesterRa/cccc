@@ -7,6 +7,62 @@ use crate::HomeLayout;
 use crate::fs::{read_json, read_yaml, with_exclusive_lock, write_yaml};
 use cccc_contracts::CodexVoiceSettings;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoUpgradeMode {
+    #[default]
+    NotifyOnly,
+    Apply,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoUpgradeSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub mode: AutoUpgradeMode,
+    #[serde(default = "default_auto_upgrade_channel")]
+    pub channel: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_tag: Option<String>,
+    #[serde(default = "default_auto_upgrade_repo")]
+    pub repo: String,
+    #[serde(default = "default_auto_upgrade_check_interval_hours")]
+    pub check_interval_hours: u64,
+}
+
+fn default_auto_upgrade_channel() -> String {
+    "stable".to_owned()
+}
+
+fn default_auto_upgrade_repo() -> String {
+    crate::upgrade::DEFAULT_UPGRADE_REPO.to_owned()
+}
+
+fn default_auto_upgrade_check_interval_hours() -> u64 {
+    24
+}
+
+impl Default for AutoUpgradeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: AutoUpgradeMode::NotifyOnly,
+            channel: default_auto_upgrade_channel(),
+            pin_tag: None,
+            repo: default_auto_upgrade_repo(),
+            check_interval_hours: default_auto_upgrade_check_interval_hours(),
+        }
+    }
+}
+
+impl AutoUpgradeSettings {
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct GlobalSettings {
     #[serde(default)]
@@ -28,6 +84,8 @@ pub struct GlobalSettings {
         skip_serializing_if = "cccc_contracts::chet::UnattendedSettings::is_default"
     )]
     pub unattended: cccc_contracts::chet::UnattendedSettings,
+    #[serde(default, skip_serializing_if = "AutoUpgradeSettings::is_default")]
+    pub auto_upgrade: AutoUpgradeSettings,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -408,5 +466,42 @@ mod tests {
         let settings = load(&home).expect("load settings");
 
         assert_eq!(settings.remote_access["web_public_url"], json!(""));
+    }
+
+    #[test]
+    fn auto_upgrade_settings_default_to_disabled_notify_only() {
+        let defaults = AutoUpgradeSettings::default();
+        assert!(!defaults.enabled);
+        assert_eq!(defaults.mode, AutoUpgradeMode::NotifyOnly);
+        assert_eq!(defaults.channel, "stable");
+        assert_eq!(defaults.pin_tag, None);
+        assert_eq!(defaults.repo, "ChesterRa/cccc");
+        assert_eq!(defaults.check_interval_hours, 24);
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+
+        // Empty/missing settings.yaml yields defaults (off by default)
+        let loaded = load(&home).expect("load default settings");
+        assert_eq!(loaded.auto_upgrade, defaults);
+
+        // Partial YAML fills remaining fields with defaults
+        std::fs::write(
+            home.root().join("settings.yaml"),
+            "auto_upgrade:
+  enabled: true
+  mode: apply
+  pin_tag: v0.4.79
+",
+        )
+        .expect("write partial auto_upgrade yaml");
+        let loaded = load(&home).expect("load partial auto_upgrade");
+        assert!(loaded.auto_upgrade.enabled);
+        assert_eq!(loaded.auto_upgrade.mode, AutoUpgradeMode::Apply);
+        assert_eq!(loaded.auto_upgrade.channel, "stable");
+        assert_eq!(loaded.auto_upgrade.pin_tag.as_deref(), Some("v0.4.79"));
+        assert_eq!(loaded.auto_upgrade.repo, "ChesterRa/cccc");
+        assert_eq!(loaded.auto_upgrade.check_interval_hours, 24);
     }
 }
