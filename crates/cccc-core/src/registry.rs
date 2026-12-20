@@ -1,5 +1,6 @@
 use cccc_contracts::utc_now;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io;
 
@@ -90,7 +91,25 @@ impl Registry {
     }
 
     fn load_unlocked(home: &HomeLayout) -> io::Result<Self> {
-        let mut registry: Self = read_json(&home.registry_path())?;
+        let path = home.registry_path();
+        let mut registry: Self = match read_json(&path) {
+            Ok(registry) => registry,
+            Err(error) => {
+                if let Ok(Value::Object(map)) = read_json::<Value>(&path) {
+                    crate::state_version::check_optional_map_version(
+                        &path,
+                        &map,
+                        crate::state_version::MAX_REGISTRY_VERSION,
+                    )?;
+                }
+                return Err(error);
+            }
+        };
+        crate::state_version::check_max_version(
+            &path,
+            u64::from(registry.v),
+            crate::state_version::MAX_REGISTRY_VERSION,
+        )?;
         registry.home = Some(home.clone());
         Ok(registry)
     }
@@ -144,5 +163,62 @@ mod tests {
             Registry::load(&home).expect("registry").defaults["scope"],
             "g_test"
         );
+    }
+
+    #[test]
+    fn rejects_newer_registry_version_on_load_and_mutate() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let mut registry = Registry::load(&home).expect("initialize");
+        registry.v = crate::state_version::MAX_REGISTRY_VERSION + 1;
+        write_json(&home.registry_path(), &registry).expect("write newer registry");
+        let original = std::fs::read(home.registry_path()).expect("original bytes");
+
+        let load_err = Registry::load(&home).expect_err("newer registry version must fail");
+        assert_eq!(load_err.kind(), io::ErrorKind::InvalidData);
+        let msg = load_err.to_string();
+        assert!(msg.contains("registry.json"), "{msg}");
+        assert!(msg.contains("found version 2"), "{msg}");
+        assert!(msg.contains("highest supported version is 1"), "{msg}");
+
+        let mutate_err = Registry::mutate(&home, |reg| {
+            reg.defaults.insert("scope".into(), "g_test".into());
+            Ok(())
+        })
+        .expect_err("mutating newer registry version must fail");
+        assert_eq!(mutate_err.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            std::fs::read(home.registry_path()).expect("preserved bytes"),
+            original
+        );
+    }
+
+    #[test]
+    fn rejects_newer_registry_version_with_incompatible_schema() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        std::fs::write(home.registry_path(), r#"{"v": 999, "future_schema": true}"#)
+            .expect("write future registry");
+
+        let error = Registry::load(&home).expect_err("future schema must fail on version");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        let msg = error.to_string();
+        assert!(msg.contains("registry.json"), "{msg}");
+        assert!(msg.contains("found version 999"), "{msg}");
+        assert!(msg.contains("highest supported version is 1"), "{msg}");
+    }
+
+    #[test]
+    fn accepts_current_and_older_registry_versions() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let mut registry = Registry::load(&home).expect("initialize");
+        for version in [0u8, 1u8] {
+            registry.v = version;
+            write_json(&home.registry_path(), &registry).expect("write registry");
+            let loaded = Registry::load(&home).expect("supported version loads");
+            assert_eq!(loaded.v, version);
+        }
     }
 }
