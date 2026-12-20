@@ -1704,6 +1704,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn outbound_replay_keeps_the_message_just_before_the_eviction_boundary() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let group_id = store.create("IM replay", "").expect("group").group_id;
+        cccc_core::im_state::update(&store, &group_id, |state| {
+            let chat = json!({"chat_id":"chat-1","platform":"telegram","subscribed":true});
+            *state = json!({"authorized":[chat],"subscribers":[chat]});
+            Ok(())
+        })
+        .expect("subscribe");
+        let scope = OutboundScope {
+            home: &home,
+            group_id: &group_id,
+            platform: "telegram",
+        };
+        let sent = Arc::new(Mutex::new(Vec::<String>::new()));
+        let send = |sent: Arc<Mutex<Vec<String>>>, targets: Vec<AuthorizedChat>, event: Event| async move {
+            assert_eq!(targets.len(), 1);
+            assert_eq!(targets[0].chat_id, "chat-1");
+            sent.lock().expect("sent").push(event.id);
+        };
+        let mut state = OutboundDeliveryState::new(None);
+        for _ in 1..MAX_OUTBOUND_SEEN {
+            let mut event = Event::new("chat.message", &group_id);
+            event.by = "user".into();
+            deliver_outbound(scope, &sent, &is_outbound, &send, &mut state, event).await;
+        }
+
+        // A fills the window and B evicts its oldest entry. The live feed
+        // repeats both messages after the ledger replay, then delivers C.
+        for id in ["A", "B", "A", "B", "C"] {
+            let mut event = Event::new("chat.message", &group_id);
+            event.id = id.into();
+            event.by = "foreman".into();
+            event.data.insert("to".into(), json!(["user"]));
+            event.data.insert("text".into(), json!("same text"));
+            deliver_outbound(scope, &sent, &is_outbound, &send, &mut state, event).await;
+        }
+        assert_eq!(*sent.lock().expect("sent"), ["A", "B", "C"]);
+        assert_eq!(state.cursor.as_deref(), Some("C"));
+    }
+
+    #[tokio::test]
     async fn deliver_outbound_bounds_seen_set_on_filtered_events_and_deduplicates_replays() {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");

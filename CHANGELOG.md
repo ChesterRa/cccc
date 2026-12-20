@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Fixed
+
+- When an IM bridge catches up on missed events, it now retains the latest 8,192
+  distinct event IDs, including filtered events. Reaching that limit no longer
+  clears the recent IDs needed to suppress duplicate sends.
+- When reading an OSC sequence such as a window title, CCCC no longer mistakes a
+  UTF-8 continuation byte for the end of the sequence. This could happen with
+  characters such as 东.
+- When CCCC tracks terminal modes for a session, a control string now also ends
+  at the 8-bit ST byte (outside a multi-byte character), CAN or SUB, and an ESC
+  that does not form ST starts a new sequence. For example, a screen switch
+  starting with ESC [ after an unterminated title is no longer taken as part of
+  that title.
+
 ## [0.4.80]
 
 ### Changed
