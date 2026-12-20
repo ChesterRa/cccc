@@ -150,4 +150,66 @@ mod tests {
             crate::auth::parse_storage(&raw, "notebook.google.com", "/").expect("auth header");
         assert_eq!(header, "SIDCC=dotted; NID=bare");
     }
+
+    #[test]
+    fn keeps_an_undotted_parent_record_and_adds_the_domain_cookie_beside_it() {
+        let mut state = json!({"cookies":[
+            {"name":"NEWC","value":"old","domain":"google.com","path":"/"}
+        ]});
+        let header = HeaderValue::from_static("NEWC=new; Domain=.google.com; Path=/; Secure");
+        merge_set_cookie_values(&mut state, "accounts.google.com", [&header])
+            .expect("merge cookie");
+        let cookies = state["cookies"].as_array().expect("cookie array");
+        assert_eq!(cookies.len(), 2);
+        assert_eq!(
+            cookies[0],
+            json!({"name":"NEWC","value":"old","domain":"google.com","path":"/"})
+        );
+        assert_eq!(cookies[1]["domain"], ".google.com");
+        assert_eq!(cookies[1]["value"], "new");
+
+        let raw = serde_json::to_string(&state).expect("serialize storage");
+        let (_, header, _) =
+            crate::auth::parse_storage(&raw, "notebook.google.com", "/").expect("auth header");
+        assert_eq!(header, "NEWC=new");
+    }
+
+    #[test]
+    fn updates_and_removes_only_the_matching_host_only_or_domain_scope() {
+        let both = || {
+            json!({"cookies":[
+                {"name":"SID","value":"wide","domain":".notebook.google.com","path":"/"},
+                {"name":"SID","value":"host","domain":"notebook.google.com","path":"/"}
+            ]})
+        };
+        let merge = |state: &mut Value, header: &'static str| {
+            let header = HeaderValue::from_static(header);
+            merge_set_cookie_values(state, "notebook.google.com", [&header]).expect("merge cookie");
+        };
+        let values = |state: &Value| {
+            state["cookies"]
+                .as_array()
+                .expect("cookie array")
+                .iter()
+                .map(|cookie| cookie["value"].as_str().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>()
+        };
+
+        let mut state = both();
+        merge(&mut state, "SID=host2; Path=/");
+        assert_eq!(values(&state), ["wide", "host2"]);
+        merge(&mut state, "SID=wide2; Domain=notebook.google.com; Path=/");
+        assert_eq!(values(&state), ["wide2", "host2"]);
+
+        let mut state = both();
+        merge(&mut state, "SID=gone; Path=/; Max-Age=0");
+        assert_eq!(values(&state), ["wide"]);
+
+        let mut state = both();
+        merge(
+            &mut state,
+            "SID=gone; Domain=.notebook.google.com; Path=/; Max-Age=0",
+        );
+        assert_eq!(values(&state), ["host"]);
+    }
 }

@@ -347,7 +347,13 @@ pub(super) fn epoch_ms() -> u64 {
 // Shell history, search, completion and yank can populate even an empty
 // prompt. We cannot tell whether a particular key actually found a match.
 fn may_fill_line(bytes: &[u8]) -> bool {
-    if printable_input(bytes) {
+    // Check the whole frame before skipping escapes. Ctrl+Alt+Y can send
+    // ESC followed by Ctrl+Y, which recalls an argument in Readline.
+    if printable_input(bytes)
+        || bytes
+            .iter()
+            .any(|byte| matches!(byte, 9 | 14 | 16 | 18 | 25))
+    {
         return true;
     }
     let mut i = 0;
@@ -355,18 +361,16 @@ fn may_fill_line(bytes: &[u8]) -> bool {
         let byte = bytes[i];
         if byte == 0x1b {
             let rest = &bytes[i..];
-            if rest.starts_with(b"\x1b[A")
-                || rest.starts_with(b"\x1b[B")
-                || rest.starts_with(b"\x1bOA")
-                || rest.starts_with(b"\x1bOB")
-            {
+            // Up/Down and Readline's Meta-., Meta-_ and Meta-< can
+            // recall text from history, even at an empty prompt.
+            if matches!(
+                rest,
+                [0x1b, b'[' | b'O', b'A' | b'B', ..] | [0x1b, b'.' | b'_' | b'<', ..]
+            ) {
                 return true;
             }
             i += escape_sequence_len(rest);
             continue;
-        }
-        if matches!(byte, 9 | 14 | 16 | 18 | 25) {
-            return true;
         }
         if byte < 0x20 || byte == 0x7f {
             i += 1;
@@ -485,12 +489,18 @@ fn protect_the_shell_draft_across_coalesced_and_partial_frames() {
         b"\x1b[1;5D",
         b"\x1b[3~",
         b"\x1bOD",
+        b"\x1bb",
+        b"\x1bf",
         b"\x1b[200~\x1b[201~",
     ] {
-        assert!(!input(non_filling));
+        assert!(!input(non_filling), "{non_filling:?}");
     }
     for filling in [
         b"ls\x7f".as_slice(),
+        b"\x1b\x19",
+        b"\x1b.",
+        b"\x1b_",
+        b"\x1b<",
         b"pending\x1b[D",
         b"\x1b[Dpending",
         b"\x1b[A\x1b[D",
@@ -498,7 +508,7 @@ fn protect_the_shell_draft_across_coalesced_and_partial_frames() {
         b"sent\nnext\x1b[D",
         "\u{00e9}\x1b[D".as_bytes(),
     ] {
-        assert!(input(filling));
+        assert!(input(filling), "{filling:?}");
         assert!(!input(b"\x03"));
     }
     let paste = b"\x1b[200~echo hi\x1b[201~";

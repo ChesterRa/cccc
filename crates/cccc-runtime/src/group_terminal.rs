@@ -521,6 +521,27 @@ mod tests {
             );
         }
         assert!(human.write(b"\x03").expect("clear the user's own line"));
+        assert!(
+            human
+                .write(b"pending\x1b[D")
+                .expect("type and edit in one frame")
+        );
+        read_as("mixed").expect("read the mixed input");
+        let blocked = write(
+            group,
+            &agent,
+            GroupTerminalInput::Keys(vec!["Z".into()]),
+            "mixed".into(),
+            "mixed-keys".into(),
+        )
+        .expect("try to insert a key");
+        assert_eq!(blocked.result, GroupTerminalWriteResult::NotWritten);
+        assert_eq!(blocked.reason, Some(GroupTerminalRejection::InputPending));
+        assert_eq!(
+            receipt(group, &agent, "mixed-keys").expect("read the refusal"),
+            Some(blocked)
+        );
+        assert!(human.write(b"\x03").expect("clear the edited line"));
         let state = serde_json::to_value(read_as("third").expect("read again"))
             .expect("encode cleared line");
         assert_eq!(state["input_line"], "unknown");
