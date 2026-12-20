@@ -323,7 +323,7 @@ fn compile_stub(dir: &Path, version: &str) -> PathBuf {
     fs::write(&src, STUB_SOURCE).expect("write stub source");
     let out = dir.join(format!("stub-{version}"));
     let status = Command::new("rustc")
-        .args(["--edition=2021", "-O", "--crate-name", "stub"])
+        .args(["--edition=2021", "--crate-name", "stub"])
         .arg(&src)
         .arg("-o")
         .arg(&out)
