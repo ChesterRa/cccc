@@ -47,16 +47,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   When an attachment has no name of its own, the name taken from the download no
   longer keeps surrounding quotes, and a non-empty `filename*` takes precedence
   over `filename`.
+- Bearer tokens are now accepted whatever the case of the scheme name, and a
+  token is found in any of several `Cookie` headers.
 
 ### Security
 
-- Passwordless local access now checks every client address that a proxy
-  reports: each value of `X-Forwarded-For`, `X-Real-IP` and `CF-Connecting-IP`,
-  and every `for=` in `Forwarded`. A request is no longer treated as local if any
-  of them cannot be read or is not a loopback address. Before, only the first
-  entry of each header was checked. Bearer tokens are now accepted whatever the
-  case of the scheme name, and a token is found in any of several `Cookie`
-  headers.
+- A request that carries a proxy forwarding header (`Forwarded`, any
+  `X-Forwarded-*` header, `X-Real-IP` or `CF-Connecting-IP`) no longer gets
+  passwordless local access, whatever the header says. Before, a reverse proxy
+  on the same computer that passed on a loopback `Host` and did not report the
+  browser's address could let a remote visitor in as the local administrator,
+  even when an Admin Access Token existed. Opening CCCC directly on this
+  computer is unchanged. If you open CCCC through a reverse proxy on this
+  computer, sign in with an Access Token. A proxy or tunnel on this computer
+  that sends none of these headers may still look like a local browser; the
+  reverse proxy example in the Web UI guide now also sends `X-Real-IP` and
+  `X-Forwarded-For`.
 - Saving a file in the Files panel could create or overwrite files in Git
   metadata (`.git`), including through a symbolic link. Creating, moving,
   deleting and uploading entries there were already refused. Saving there is now
@@ -64,8 +70,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - A presentation HTML file opened in its own tab now has the same sandbox as the
   preview inside the Web UI. An HTML page runs in a separate origin instead of
   the Web UI's, and other inline files such as SVG images cannot run scripts.
-  PDFs get the policy already used for other PDF previews. An audio file opened
-  this way may not play in the browser's own player; download it instead.
+  PDFs get the policy already used for other PDF previews. An audio or video
+  file opened this way may not play in the browser's own player; download it
+  instead.
 
 ## [0.4.79]
 

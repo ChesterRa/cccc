@@ -2179,9 +2179,14 @@ and do not share `CCCC_HOME` with users you do not trust.
 
 Direct browser access through `localhost`, `127.0.0.1`, or `::1` is passwordless and does not
 create an Access Token. CCCC grants that request an in-memory local administrator principal only
-when the reconstructed browser-facing origin is loopback. Unsafe writes and WebSockets must also
-carry the exact same loopback Origin; non-local proxy client addresses are rejected. This local
-principal is never persisted and is not valid through LAN, Reach, a public URL, or a reverse proxy.
+when the connection comes from this computer, its `Host` is a loopback address, and it carries no
+proxy forwarding header: `Forwarded`, any `X-Forwarded-*` header, `X-Real-IP`, or
+`CF-Connecting-IP`. Writes and WebSocket connections must also come from the same loopback
+origin. This local principal is never persisted. A reverse proxy or tunnel on this computer may
+make a remote connection look local, so do not rely on a public URL alone to turn off
+passwordless access. Send the forwarding headers shown in
+[Reverse proxy headers](#reverse-proxy-headers). A plain TCP tunnel, such as `ssh -R`, cannot add
+them: point it at a reverse proxy that does, not at CCCC directly.
 
 Before exposing the Web UI beyond localhost, first create an **Admin Access Token** in **Settings > This instance > Web Access**. With no administrator token, non-local clients receive only the UI shell and health/session guidance; protected APIs and business WebSockets remain locked, while direct loopback access keeps the passwordless local principal described above. Direct local setup no longer requires copying a bootstrap code. Linking your
 account initializes an administrator Token if needed; completing that flow from
@@ -2252,7 +2257,7 @@ For the default local app flow, prefer restarting from the owning `cccc` session
 
 CCCC keeps the token policy simple:
 
-- localhost-only: direct loopback browser requests are passwordless and use a non-persistent local administrator principal
+- localhost-only: direct loopback browser requests without proxy forwarding headers are passwordless and use a non-persistent local administrator principal
 - LAN/private network and public URL/tunnel/reverse proxy: an Admin Access Token is mandatory before exposure
 
 `CCCC_WEB_ALLOW_UNAUTHENTICATED=1` is only an unsafe listener override; it never grants API authorization or bypasses first-admin bootstrap. Plain HTTP manual LAN exposure is allowed by default for private-network use, but still requires an Admin Access Token before remote APIs can be used. Prefer an HTTPS reverse proxy, tunnel, or encrypted overlay for untrusted networks.
@@ -2343,9 +2348,17 @@ proxy_http_version 1.1;
 proxy_set_header Host $host;
 proxy_set_header X-Forwarded-Host $host;
 proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $remote_addr;
 proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection "upgrade";
 ```
+
+Any one of the `X-Forwarded-*` or `X-Real-IP` lines above makes CCCC withhold the passwordless
+local administrator, even when the proxy runs on this computer. A proxy that sends no forwarding
+header may look like a browser on this computer, so keep these lines; `X-Real-IP` and
+`X-Forwarded-For` also report the browser's address. nginx ignores the `proxy_set_header` lines of an enclosing block in any
+block that sets its own, so keep all of them in the block that proxies to CCCC.
 
 Do not pass through client-supplied `X-Forwarded-*` values. The trusted proxy
 must overwrite them. CCCC also accepts RFC 7239 `Forwarded` with `host` and

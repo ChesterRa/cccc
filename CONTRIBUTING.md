@@ -47,6 +47,11 @@ Web changes. Debug/source-run builds serve `web/dist` from disk; rebuild the Web
 bundle and reload the page for frontend-only changes. See the
 [Web toolchain guide](docs/guide/quality-gates.md#web-toolchain) for details.
 
+The Vite dev server (`npm -C web run dev`) forwards API requests with
+`X-Forwarded-*` headers, so CCCC does not treat it as a local browser. Create an
+Access Token on the page CCCC serves directly (**Settings > This instance > Web
+Access**) and sign in with it on the dev server.
+
 ## Project Layout
 
 | Path | Contents |

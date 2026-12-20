@@ -160,6 +160,7 @@ Practical options:
 - **ngrok**: quick temporary public HTTPS URL for testing.
 - **Tailscale Funnel**: public HTTPS exposure from a Tailscale node; ordinary tailnet-only Tailscale URLs are not enough for ChatGPT.
 - **Caddy / Nginx / Traefik reverse proxy**: best when you already own a public host or domain.
+  Configure the forwarding headers shown in [Reverse proxy headers](web-ui.md#reverse-proxy-headers).
 
 Avoid putting an interactive login challenge in front of the MCP endpoint. The copied CCCC MCP URL already carries the instance connector credential; ChatGPT should be able to reach that URL directly over HTTPS.
 

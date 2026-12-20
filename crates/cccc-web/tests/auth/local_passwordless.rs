@@ -191,6 +191,46 @@ async fn remote_peer_cannot_spoof_a_loopback_host_for_passwordless_access() {
 }
 
 #[tokio::test]
+async fn forwarding_headers_withhold_passwordless_admin_when_an_admin_token_exists() {
+    let (_temp, home) = home();
+    AccessTokenStore::new(home.clone())
+        .expect("store")
+        .create("configured-admin", Vec::new(), true, None)
+        .expect("admin token");
+    let app = cccc_web::app(home);
+
+    let direct = app
+        .clone()
+        .oneshot(local_get("/api/v1/access-tokens"))
+        .await
+        .expect("direct response");
+    assert_eq!(direct.status(), StatusCode::OK);
+
+    // A proxy on this computer connects from loopback and can pass on a loopback Host.
+    for headers in [
+        &[
+            ("x-forwarded-host", "127.0.0.1:8848"),
+            ("x-forwarded-proto", "http"),
+        ][..],
+        &[("x-forwarded-for", "127.0.0.1")][..],
+        &[("forwarded", "host=127.0.0.1:8848")][..],
+    ] {
+        let mut request = local_get("/api/v1/access-tokens");
+        for (name, value) in headers {
+            request
+                .headers_mut()
+                .insert(*name, value.parse().expect("header value"));
+        }
+        let response = app
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("proxied response");
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{headers:?}");
+    }
+}
+
+#[tokio::test]
 async fn passwordless_local_write_requires_the_exact_loopback_origin() {
     let (_temp, home) = home();
     let app = cccc_web::app(home);
@@ -262,9 +302,23 @@ async fn local_first_admin_creation_needs_no_copied_bootstrap_code() {
 #[tokio::test]
 async fn remote_or_cross_origin_first_admin_creation_still_requires_bootstrap() {
     for (origin, peer_address, forwarded) in [
-        ("http://attacker.example", "127.0.0.1:42000", false),
-        ("http://127.0.0.1:8848", "192.0.2.1:42000", false),
-        ("http://127.0.0.1:8848", "127.0.0.1:42000", true),
+        ("http://attacker.example", "127.0.0.1:42000", None),
+        ("http://127.0.0.1:8848", "192.0.2.1:42000", None),
+        (
+            "http://127.0.0.1:8848",
+            "127.0.0.1:42000",
+            Some(("x-forwarded-for", "192.0.2.1")),
+        ),
+        (
+            "http://127.0.0.1:8848",
+            "127.0.0.1:42000",
+            Some(("x-forwarded-for", "127.0.0.1")),
+        ),
+        (
+            "http://127.0.0.1:8848",
+            "127.0.0.1:42000",
+            Some(("x-forwarded-proto", "http")),
+        ),
     ] {
         let (_temp, home) = home();
         let mut request = Request::post("/api/v1/access-tokens")
@@ -272,8 +326,8 @@ async fn remote_or_cross_origin_first_admin_creation_still_requires_bootstrap() 
             .header(header::ORIGIN, origin)
             .header(header::CONTENT_TYPE, "application/json")
             .extension(peer(peer_address));
-        if forwarded {
-            request = request.header("x-forwarded-for", "192.0.2.1");
+        if let Some((name, value)) = forwarded {
+            request = request.header(name, value);
         }
         let response = cccc_web::app(home.clone())
             .oneshot(
@@ -283,7 +337,11 @@ async fn remote_or_cross_origin_first_admin_creation_still_requires_bootstrap() 
             )
             .await
             .expect("fixture operation");
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{origin} {peer_address} {forwarded:?}"
+        );
         assert!(
             AccessTokenStore::new(home)
                 .expect("fixture operation")

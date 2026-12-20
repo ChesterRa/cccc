@@ -1,27 +1,25 @@
 use axum::extract::{ConnectInfo, Request};
-use axum::http::{Method, header};
-use std::net::{IpAddr, SocketAddr};
+use axum::http::{HeaderMap, Method, header};
+use std::net::SocketAddr;
 
-use crate::AppState;
-
-pub(crate) fn allowed(state: &AppState, request: &Request) -> bool {
-    let peer_is_loopback = request
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .is_some_and(|peer| peer.0.ip().is_loopback());
-    allowed_with_proxy(
-        request,
-        crate::request_origin::proxy_headers_trusted(state),
-        peer_is_loopback,
-    )
+pub(crate) fn allowed(request: &Request) -> bool {
+    allowed_for_peer(request, peer_is_loopback(request))
 }
 
-fn allowed_with_proxy(request: &Request, trust_proxy: bool, peer_is_loopback: bool) -> bool {
-    if !peer_is_loopback || forwarded_client_is_remote(request.headers()) {
+fn peer_is_loopback(request: &Request) -> bool {
+    request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|peer| peer.0.ip().is_loopback())
+}
+
+fn allowed_for_peer(request: &Request, peer_is_loopback: bool) -> bool {
+    let headers = request.headers();
+    if !peer_is_loopback || came_through_proxy(headers) {
         return false;
     }
-    let headers = request.headers();
-    let Some(served_origin) = crate::request_origin::served_origin_with_proxy(headers, trust_proxy)
+    // With no forwarding header left to trust, the Host header names the served origin.
+    let Some(served_origin) = crate::request_origin::served_origin_with_proxy(headers, false)
     else {
         return false;
     };
@@ -48,86 +46,35 @@ fn allowed_with_proxy(request: &Request, trust_proxy: bool, peer_is_loopback: bo
 
 /// A write from a program on this computer that is not a browser: it sends neither Origin nor
 /// Referer. It is refused like any unproven caller; this only picks the words of the refusal.
-pub(crate) fn loopback_script_write(state: &AppState, request: &Request) -> bool {
+pub(crate) fn loopback_script_write(request: &Request) -> bool {
     let headers = request.headers();
-    request
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .is_some_and(|peer| peer.0.ip().is_loopback())
-        && !forwarded_client_is_remote(headers)
+    peer_is_loopback(request)
+        && !came_through_proxy(headers)
         && !matches!(request.method(), &Method::GET | &Method::HEAD)
         && !headers.contains_key(header::ORIGIN)
         && !headers.contains_key(header::REFERER)
-        && crate::request_origin::served_origin_with_proxy(
-            headers,
-            crate::request_origin::proxy_headers_trusted(state),
-        )
-        .is_some_and(|origin| crate::request_origin::origin_is_loopback(&origin))
+        && crate::request_origin::served_origin_with_proxy(headers, false)
+            .is_some_and(|origin| crate::request_origin::origin_is_loopback(&origin))
 }
 
-fn forwarded_client_is_remote(headers: &axum::http::HeaderMap) -> bool {
-    for name in ["cf-connecting-ip", "x-real-ip", "x-forwarded-for"] {
-        for raw in headers.get_all(name) {
-            let Ok(value) = raw.to_str() else {
-                return true;
-            };
-            for entry in value
-                .split(',')
-                .map(str::trim)
-                .filter(|entry| !entry.is_empty())
-            {
-                if !forwarded_address_is_loopback(entry) {
-                    return true;
-                }
-            }
-        }
-    }
-    for raw in headers.get_all("forwarded") {
-        let Ok(value) = raw.to_str() else {
-            return true;
-        };
-        for element in value.split(',') {
-            for part in element.split(';') {
-                let Some((key, raw_value)) = part.split_once('=') else {
-                    continue;
-                };
-                if !key.trim().eq_ignore_ascii_case("for") {
-                    continue;
-                }
-                let addr = raw_value.trim();
-                let addr = addr
-                    .strip_prefix('"')
-                    .and_then(|value| value.strip_suffix('"'))
-                    .unwrap_or(addr)
-                    .trim();
-                if addr.is_empty() || !forwarded_address_is_loopback(addr) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
-fn forwarded_address_is_loopback(value: &str) -> bool {
-    let value = value.trim().trim_matches('"');
-    value
-        .parse::<IpAddr>()
-        .ok()
-        .or_else(|| value.parse::<SocketAddr>().ok().map(|address| address.ip()))
-        .or_else(|| {
-            value
-                .strip_prefix('[')
-                .and_then(|value| value.split_once(']'))
-                .and_then(|(address, _)| address.parse::<IpAddr>().ok())
-        })
-        .is_some_and(|address| address.is_loopback())
+/// A reverse proxy on this computer also connects from loopback, and it can pass on a Host
+/// header that the remote browser chose. The headers proxies add are the only sign that the
+/// browser may be elsewhere, so any of them withholds local access, whatever its value.
+fn came_through_proxy(headers: &HeaderMap) -> bool {
+    headers.keys().any(|name| {
+        let name = name.as_str();
+        name == "forwarded"
+            || name == "x-real-ip"
+            || name == "cf-connecting-ip"
+            || name.starts_with("x-forwarded-")
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::body::Body;
+    use axum::http::HeaderValue;
 
     #[test]
     fn local_access_requires_both_a_loopback_peer_and_served_origin() {
@@ -136,15 +83,15 @@ mod tests {
             .header(header::HOST, "127.0.0.1:8848")
             .body(Body::empty())
             .expect("request");
-        assert!(allowed_with_proxy(&local, false, true));
-        assert!(!allowed_with_proxy(&local, false, false));
+        assert!(allowed_for_peer(&local, true));
+        assert!(!allowed_for_peer(&local, false));
 
         let public = Request::builder()
             .uri("/api/v1/groups")
             .header(header::HOST, "cccc.example")
             .body(Body::empty())
             .expect("request");
-        assert!(!allowed_with_proxy(&public, false, true));
+        assert!(!allowed_for_peer(&public, true));
     }
 
     #[test]
@@ -162,7 +109,7 @@ mod tests {
                 request = request.header(header::UPGRADE, upgrade);
             }
             let missing_origin = request.body(Body::empty()).expect("request");
-            assert!(!allowed_with_proxy(&missing_origin, false, true));
+            assert!(!allowed_for_peer(&missing_origin, true));
         }
 
         let local_write = Request::builder()
@@ -172,12 +119,12 @@ mod tests {
             .header(header::ORIGIN, "http://localhost:8848")
             .body(Body::empty())
             .expect("request");
-        assert!(allowed_with_proxy(&local_write, false, true));
+        assert!(allowed_for_peer(&local_write, true));
     }
 
     #[test]
     fn only_a_loopback_write_without_browser_headers_reads_as_a_script() {
-        let request = |method: Method, origin: Option<&str>| {
+        let request = |method: Method, origin: Option<&str>, forwarded_for: Option<&str>| {
             let mut builder = Request::builder()
                 .method(method)
                 .uri("/api/v1/groups")
@@ -185,86 +132,115 @@ mod tests {
             if let Some(origin) = origin {
                 builder = builder.header(header::ORIGIN, origin);
             }
+            if let Some(forwarded_for) = forwarded_for {
+                builder = builder.header("x-forwarded-for", forwarded_for);
+            }
             let mut request = builder.body(Body::empty()).expect("request");
             request
                 .extensions_mut()
                 .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50000))));
             request
         };
-        let temp = tempfile::tempdir().expect("tempdir");
-        let state = crate::test_state(
-            cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home"),
-        );
-        assert!(loopback_script_write(&state, &request(Method::POST, None)));
-        assert!(!loopback_script_write(&state, &request(Method::GET, None)));
-        assert!(!loopback_script_write(
-            &state,
-            &request(Method::POST, Some("https://evil.example"))
-        ));
+        assert!(loopback_script_write(&request(Method::POST, None, None)));
+        assert!(!loopback_script_write(&request(Method::GET, None, None)));
+        assert!(!loopback_script_write(&request(
+            Method::POST,
+            Some("https://evil.example"),
+            None
+        )));
+        assert!(!loopback_script_write(&request(
+            Method::POST,
+            None,
+            Some("127.0.0.1")
+        )));
     }
 
     #[test]
-    fn proxy_client_headers_must_all_describe_loopback_sources() {
-        for (name, value) in [
-            ("x-forwarded-for", "203.0.113.10"),
+    fn a_loopback_host_with_any_forwarding_header_is_not_local() {
+        type HeaderPair<'a> = (&'a str, &'a [u8]);
+        let cases: &[(&str, &[HeaderPair<'_>])] = &[
             (
-                "forwarded",
-                "for=203.0.113.10;proto=http;host=127.0.0.1:8848",
+                "remote X-Forwarded-For",
+                &[("x-forwarded-for", b"203.0.113.10")],
             ),
-        ] {
-            let request = Request::builder()
-                .uri("/api/v1/groups")
-                .header(header::HOST, "127.0.0.1:8848")
-                .header(name, value)
-                .body(Body::empty())
-                .expect("request");
-            assert!(!allowed_with_proxy(&request, true, true), "{name}");
-        }
-    }
-
-    #[test]
-    fn spoofed_loopback_prefix_in_forwarded_chain_is_still_treated_as_remote() {
-        for (name, value) in [
-            ("x-forwarded-for", "127.0.0.1, 203.0.113.10"),
             (
-                "forwarded",
-                "for=127.0.0.1;proto=http, for=203.0.113.10;proto=https",
+                "loopback X-Forwarded-For",
+                &[("x-forwarded-for", b"127.0.0.1")],
             ),
-        ] {
-            let request = Request::builder()
-                .uri("/api/v1/groups")
-                .header(header::HOST, "127.0.0.1:8848")
-                .header(name, value)
-                .body(Body::empty())
-                .expect("request");
-            assert!(!allowed_with_proxy(&request, true, true), "{name}: {value}");
+            (
+                "loopback chains in both forms",
+                &[
+                    ("x-forwarded-for", b"127.0.0.1, ::1"),
+                    ("forwarded", b"for=127.0.0.1, for=\"[::1]:8443\""),
+                ],
+            ),
+            ("empty X-Forwarded-For", &[("x-forwarded-for", b"")]),
+            (
+                "unreadable X-Forwarded-For",
+                &[("x-forwarded-for", b"\xff")],
+            ),
+            ("loopback X-Real-IP", &[("x-real-ip", b"127.0.0.1")]),
+            (
+                "loopback CF-Connecting-IP",
+                &[("cf-connecting-ip", b"127.0.0.1")],
+            ),
+            (
+                "Forwarded with a remote client",
+                &[(
+                    "forwarded",
+                    b"for=203.0.113.10;proto=http;host=127.0.0.1:8848",
+                )],
+            ),
+            (
+                "Forwarded host only",
+                &[("forwarded", b"host=127.0.0.1:8848")],
+            ),
+            (
+                "X-Forwarded-Host only",
+                &[("x-forwarded-host", b"127.0.0.1:8848")],
+            ),
+            ("X-Forwarded-Proto only", &[("x-forwarded-proto", b"http")]),
+            (
+                "X-Forwarded-Prefix only",
+                &[("x-forwarded-prefix", b"/cccc")],
+            ),
+            (
+                "earlier guide example",
+                &[
+                    ("x-forwarded-host", b"127.0.0.1:8848"),
+                    ("x-forwarded-proto", b"http"),
+                ],
+            ),
+            (
+                "current guide example",
+                &[
+                    ("x-forwarded-host", b"127.0.0.1:8848"),
+                    ("x-forwarded-proto", b"http"),
+                    ("x-real-ip", b"203.0.113.10"),
+                    ("x-forwarded-for", b"203.0.113.10"),
+                ],
+            ),
+        ];
+        for (case, headers) in cases {
+            for (method, origin) in [
+                (Method::GET, None),
+                (Method::POST, Some("http://127.0.0.1:8848")),
+            ] {
+                // The Host header is what a proxy passes on from the browser.
+                let mut builder = Request::builder()
+                    .method(method.clone())
+                    .uri("/api/v1/groups")
+                    .header(header::HOST, "127.0.0.1:8848");
+                if let Some(origin) = origin {
+                    builder = builder.header(header::ORIGIN, origin);
+                }
+                for (name, value) in *headers {
+                    builder = builder
+                        .header(*name, HeaderValue::from_bytes(value).expect("header value"));
+                }
+                let request = builder.body(Body::empty()).expect("request");
+                assert!(!allowed_for_peer(&request, true), "{case}: {method}");
+            }
         }
-
-        let multi_xff = Request::builder()
-            .uri("/api/v1/groups")
-            .header(header::HOST, "127.0.0.1:8848")
-            .header("x-forwarded-for", "127.0.0.1")
-            .header("x-forwarded-for", "203.0.113.10")
-            .body(Body::empty())
-            .expect("request");
-        assert!(!allowed_with_proxy(&multi_xff, true, true));
-
-        let multi_forwarded = Request::builder()
-            .uri("/api/v1/groups")
-            .header(header::HOST, "127.0.0.1:8848")
-            .header("forwarded", "for=127.0.0.1")
-            .header("forwarded", "for=203.0.113.10")
-            .body(Body::empty())
-            .expect("request");
-        assert!(!allowed_with_proxy(&multi_forwarded, true, true));
-
-        let all_loopback = Request::builder()
-            .uri("/api/v1/groups")
-            .header(header::HOST, "127.0.0.1:8848")
-            .header("x-forwarded-for", "127.0.0.1, ::1")
-            .header("forwarded", "for=127.0.0.1, for=\"[::1]:8443\"")
-            .body(Body::empty())
-            .expect("request");
-        assert!(allowed_with_proxy(&all_loopback, true, true));
     }
 }
