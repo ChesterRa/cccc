@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.80]
+
 ### Changed
 
 - DeepSeek members run on the official Harness developer preview `0.3.0-rc.4`.
