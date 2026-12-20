@@ -55,15 +55,58 @@ fn preview(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 }
 
 fn import(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    import_with_live_check(home, request, |group_id| group_is_live(home, group_id))
+}
+
+fn import_with_live_check(
+    home: &HomeLayout,
+    request: &DaemonRequest,
+    is_live: impl Fn(&str) -> bool,
+) -> OpResult {
+    let preserve_identity = match request.args.get("preserve_identity") {
+        None => false,
+        Some(serde_json::Value::Bool(value)) => *value,
+        Some(_) => return Err(OpError::invalid("preserve_identity must be a boolean")),
+    };
     let bytes = package_bytes(home, request)?;
-    let result = group_copy::import(
-        &store(home)?,
+    let group_store = store(home)?;
+    if preserve_identity {
+        let inspected = group_copy::preview(&group_store, &bytes).map_err(OpError::invalid)?;
+        if is_live(&inspected.source_group_id) {
+            return Err(OpError::new(
+                "group_already_live",
+                format!(
+                    "cannot preserve identity: group {} is already live on the daemon",
+                    inspected.source_group_id
+                ),
+            ));
+        }
+    }
+    let result = group_copy::import_with_options(
+        &group_store,
         &bytes,
         &string_arg(request, "workspace_root").unwrap_or_default(),
         &string_arg(request, "title").unwrap_or_default(),
+        group_copy::ImportOptions { preserve_identity },
     )
-    .map_err(OpError::invalid)?;
+    .map_err(|error| {
+        if preserve_identity && error.kind() == std::io::ErrorKind::AlreadyExists {
+            OpError::new("group_already_exists", error.to_string())
+        } else {
+            OpError::invalid(error)
+        }
+    })?;
     object(result)
+}
+
+fn group_is_live(home: &HomeLayout, group_id: &str) -> bool {
+    crate::session_owner::recovery_groups()
+        .iter()
+        .any(|id| id == group_id)
+        || store(home)
+            .ok()
+            .and_then(|s| s.load(group_id).ok())
+            .is_some_and(|doc| doc.running)
 }
 
 fn package_bytes(home: &HomeLayout, request: &DaemonRequest) -> Result<Vec<u8>, OpError> {
@@ -125,5 +168,96 @@ mod tests {
         let error = package_bytes(&home, &request).expect_err("oversized package");
         assert_eq!(error.code, "invalid_args");
         assert!(error.message.contains("1 GiB"));
+    }
+
+    fn export_fixture(home: &HomeLayout, title: &str) -> (String, String) {
+        let store = crate::dispatch::store(home).expect("store");
+        let group = store.create(title, "").expect("group");
+        let (bytes, _, _) = group_copy::export(&store, &group.group_id).expect("export");
+        (group.group_id, STANDARD.encode(bytes))
+    }
+
+    #[test]
+    fn preserve_identity_refuses_live_group_on_daemon() {
+        let source_tmp = tempfile::tempdir().expect("source tmp");
+        let source_home = HomeLayout::from_path(source_tmp.path().join("home")).expect("home");
+        source_home.initialize().expect("init");
+        let (group_id, package_b64) = export_fixture(&source_home, "Live Group");
+
+        let target_tmp = tempfile::tempdir().expect("target tmp");
+        let target_home = HomeLayout::from_path(target_tmp.path().join("home")).expect("home");
+        target_home.initialize().expect("init");
+        let request = DaemonRequest {
+            v: 1,
+            op: "group_copy_import".into(),
+            args: serde_json::from_value(json!({
+                "package_b64": package_b64,
+                "preserve_identity": true,
+            }))
+            .expect("args"),
+        };
+
+        let error = import_with_live_check(&target_home, &request, |id| id == group_id)
+            .expect_err("live group must be refused");
+        assert_eq!(error.code, "group_already_live");
+        assert!(error.message.contains(&group_id));
+        assert!(
+            crate::dispatch::store(&target_home)
+                .expect("store")
+                .list()
+                .expect("list")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn preserve_identity_refuses_registered_group_and_default_allocates_new_id() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let home = HomeLayout::from_path(tmp.path().join("home")).expect("home");
+        home.initialize().expect("init");
+        let (group_id, package_b64) = export_fixture(&home, "Registered");
+
+        let preserve_request = DaemonRequest {
+            v: 1,
+            op: "group_copy_import".into(),
+            args: serde_json::from_value(json!({
+                "package_b64": package_b64,
+                "preserve_identity": true,
+            }))
+            .expect("args"),
+        };
+        let error = import_with_live_check(&home, &preserve_request, |_| false)
+            .expect_err("registered group must be refused");
+        assert_eq!(error.code, "group_already_exists");
+        assert!(error.message.contains(&group_id));
+
+        let default_request = DaemonRequest {
+            v: 1,
+            op: "group_copy_import".into(),
+            args: serde_json::from_value(json!({ "package_b64": package_b64 })).expect("args"),
+        };
+        let result = import_with_live_check(&home, &default_request, |_| false)
+            .expect("default import succeeds with new id");
+        assert_ne!(result["group_id"], json!(group_id));
+        assert_eq!(result["group_id_conflict"], json!(true));
+    }
+
+    #[test]
+    fn preserve_identity_rejects_non_boolean_argument() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let home = HomeLayout::from_path(tmp.path().join("home")).expect("home");
+        home.initialize().expect("init");
+        let request = DaemonRequest {
+            v: 1,
+            op: "group_copy_import".into(),
+            args: serde_json::from_value(json!({
+                "package_b64": "",
+                "preserve_identity": "yes",
+            }))
+            .expect("args"),
+        };
+        let error =
+            import_with_live_check(&home, &request, |_| false).expect_err("non-bool rejected");
+        assert_eq!(error.code, "invalid_args");
     }
 }

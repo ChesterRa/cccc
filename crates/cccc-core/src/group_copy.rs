@@ -189,18 +189,69 @@ pub fn preview(store: &GroupStore, bytes: &[u8]) -> io::Result<Preview> {
     preview_package(store, package.manifest, &package.group)
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ImportOptions {
+    pub preserve_identity: bool,
+}
+
 pub fn import(
     store: &GroupStore,
     bytes: &[u8],
     workspace_root: &str,
     title: &str,
 ) -> io::Result<ImportResult> {
+    import_with_options(
+        store,
+        bytes,
+        workspace_root,
+        title,
+        ImportOptions::default(),
+    )
+}
+
+/// Whether an interrupted delete left a `.{group_id}.deleting-*` tombstone
+/// for this id in the groups directory.
+fn deletion_tombstone_exists(store: &GroupStore, group_id: &str) -> io::Result<bool> {
+    let prefix = format!(".{group_id}.deleting-");
+    let entries = match fs::read_dir(store.home().groups_dir()) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        if entry?.file_name().to_string_lossy().starts_with(&prefix) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub fn import_with_options(
+    store: &GroupStore,
+    bytes: &[u8],
+    workspace_root: &str,
+    title: &str,
+    options: ImportOptions,
+) -> io::Result<ImportResult> {
     let _operation = operation_guard();
     let package = read_package(bytes)?;
     let source_group_id = package.group.group_id.clone();
+    if options.preserve_identity {
+        crate::group::validate_group_id(&source_group_id)?;
+    }
     let registry = Registry::load(store.home())?;
     let conflict = store.group_dir(&source_group_id)?.exists()
         || registry.groups.contains_key(&source_group_id);
+    let conflict = conflict
+        || (options.preserve_identity && deletion_tombstone_exists(store, &source_group_id)?);
+    if options.preserve_identity && conflict {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!(
+                "cannot preserve identity: group {source_group_id} already exists, is registered or is being deleted"
+            ),
+        ));
+    }
     let final_group_id = if conflict {
         format!("g_{}", &Uuid::new_v4().simple().to_string()[..12])
     } else {
@@ -1293,6 +1344,44 @@ mod tests {
                 "{variant}: {error}"
             );
         }
+    }
+
+    #[test]
+    fn preserve_identity_refuses_invalid_group_id_in_package() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let source_home =
+            crate::HomeLayout::from_path(temp.path().join("source")).expect("source home");
+        let source_store = GroupStore::new(source_home).expect("source store");
+        let source = source_store.create("Source", "").expect("source");
+        let (bytes, _, _) = export(&source_store, &source.group_id).expect("export");
+        let mut doc = read_package(&bytes).expect("package").group;
+        doc.group_id = "bad-id".to_owned();
+        let yaml = serde_yaml::to_string(&doc).expect("group yaml");
+        let broken = package_with_extra_file(
+            &source_store,
+            &source.group_id,
+            "group.yaml",
+            yaml.as_bytes(),
+        );
+
+        let target_home =
+            crate::HomeLayout::from_path(temp.path().join("target")).expect("target home");
+        let target_store = GroupStore::new(target_home).expect("target store");
+        let error = import_with_options(
+            &target_store,
+            &broken,
+            "",
+            "",
+            ImportOptions {
+                preserve_identity: true,
+            },
+        )
+        .expect_err("invalid group id must be refused");
+        assert!(
+            error.to_string().contains("invalid group_id"),
+            "unexpected error: {error}"
+        );
+        assert!(target_store.list().expect("groups").is_empty());
     }
 
     // Construct an otherwise valid package so these checks cannot be passed

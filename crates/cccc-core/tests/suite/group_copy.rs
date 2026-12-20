@@ -508,3 +508,127 @@ fn import_chooses_a_new_id_when_an_unpublished_directory_is_retained() {
     );
     assert!(target.load(&imported.group_id).is_ok());
 }
+
+#[test]
+fn preserve_identity_keeps_group_id_and_never_enables_disabled_actors() {
+    use cccc_contracts::ActorRuntime;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let source_home = HomeLayout::from_path(temp.path().join("source")).expect("source home");
+    let source_store = GroupStore::new(source_home).expect("source store");
+    let source = source_store.create("Identity Source", "").expect("source");
+    source_store
+        .mutate(&source.group_id, |doc| {
+            for (id, runtime, external_session_id, enabled) in [
+                ("managed-enabled", ActorRuntime::Codex, "", true),
+                ("managed-disabled", ActorRuntime::Claude, "", false),
+                ("native-enabled", ActorRuntime::Codex, "codex:live", true),
+                (
+                    "native-disabled",
+                    ActorRuntime::Claude,
+                    "claude:paused",
+                    false,
+                ),
+            ] {
+                let mut actor = Actor::new(id);
+                actor.runtime = runtime;
+                actor.external_session_id = external_session_id.into();
+                actor.enabled = enabled;
+                cccc_core::actors::add(doc, actor)?;
+            }
+            Ok(())
+        })
+        .expect("actors");
+    let (package, _, _) = group_copy::export(&source_store, &source.group_id).expect("export");
+
+    let target_home = HomeLayout::from_path(temp.path().join("target")).expect("target home");
+    let target_store = GroupStore::new(target_home).expect("target store");
+    let imported = group_copy::import_with_options(
+        &target_store,
+        &package,
+        "",
+        "",
+        group_copy::ImportOptions {
+            preserve_identity: true,
+        },
+    )
+    .expect("preserve identity import");
+    assert_eq!(imported.group_id, source.group_id);
+    assert!(!imported.group_id_conflict);
+    let doc = target_store.load(&imported.group_id).expect("imported doc");
+    assert_eq!(doc.state, GroupState::Idle);
+    assert!(!doc.running);
+    let enabled_of = |id: &str| {
+        doc.actors
+            .iter()
+            .find(|actor| actor.id == id)
+            .expect("actor")
+            .enabled
+    };
+    assert!(enabled_of("managed-enabled"));
+    assert!(!enabled_of("managed-disabled"));
+    assert!(!enabled_of("native-enabled"));
+    assert!(!enabled_of("native-disabled"));
+}
+
+#[test]
+fn preserve_identity_refuses_a_group_id_with_a_deletion_tombstone() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let source_home = HomeLayout::from_path(temp.path().join("source")).expect("source home");
+    let source_store = GroupStore::new(source_home).expect("source store");
+    let source = source_store.create("Source", "").expect("source");
+    let (package, _, _) = group_copy::export(&source_store, &source.group_id).expect("export");
+
+    let target_home = HomeLayout::from_path(temp.path().join("target")).expect("target home");
+    let target_store = GroupStore::new(target_home.clone()).expect("target store");
+    let tombstone = target_home
+        .groups_dir()
+        .join(format!(".{}.deleting-interrupted", source.group_id));
+    std::fs::create_dir_all(&tombstone).expect("tombstone");
+
+    let error = group_copy::import_with_options(
+        &target_store,
+        &package,
+        "",
+        "",
+        group_copy::ImportOptions {
+            preserve_identity: true,
+        },
+    )
+    .expect_err("an id with a deletion tombstone must be refused");
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    assert!(target_store.list().expect("groups").is_empty());
+    assert!(tombstone.is_dir(), "the tombstone is left untouched");
+}
+
+#[test]
+fn preserve_identity_refuses_when_group_id_is_already_registered() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home).expect("store");
+    let source = store.create("Original", "").expect("source");
+    let (package, _, _) = group_copy::export(&store, &source.group_id).expect("export");
+
+    let error = group_copy::import_with_options(
+        &store,
+        &package,
+        "",
+        "",
+        group_copy::ImportOptions {
+            preserve_identity: true,
+        },
+    )
+    .expect_err("registered group id must be refused");
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(store.list().expect("groups").len(), 1);
+    assert_eq!(
+        store.load(&source.group_id).expect("original").title,
+        "Original"
+    );
+
+    // Default behavior remains unchanged: allocates a new id on conflict.
+    let copied = group_copy::import(&store, &package, "", "Copy").expect("default import");
+    assert_ne!(copied.group_id, source.group_id);
+    assert!(copied.group_id_conflict);
+    assert_eq!(store.list().expect("groups").len(), 2);
+}
