@@ -22,9 +22,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - At a Group terminal's own shell prompt, CCCC now detects unfinished input when
   text and editing keys, or a history arrow and a cursor key, arrive in one
   frame. It also recognizes the Readline history shortcuts `Alt+.`, `Alt+_` and
-  `Alt+<`. On systems where CCCC can detect the shell prompt, this keeps an
-  invited agent from typing into those drafts. Windows still lacks this
-  detection.
+  `Alt+<`, and the completion shortcuts `Alt+/`, `Alt+*` and `Alt+{`. On
+  systems where CCCC can detect the shell prompt, this keeps an invited agent
+  from typing into those drafts. A completion shortcut that inserts nothing can
+  still block the agent until you clear the line with Ctrl+C. Windows still
+  lacks this detection.
 - CCCC now preserves the domain scope of newly saved NotebookLM sign-in cookies.
   For example, a new cookie with `Domain=.google.com` used to be stored for
   `google.com` alone, so requests to `notebook.google.com` missed it. Updates and
@@ -34,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   item that is not a string now makes the call fail. Previously, CCCC silently
   dropped those items and could run a different command. A blank program name
   is now reported as missing in both the list and the string form.
+- Twelve Group Space examples in the CLI reference and the operations guide now
+  specify `--lane work`. The CLI requires a lane.
 
 ## [0.4.80]
 

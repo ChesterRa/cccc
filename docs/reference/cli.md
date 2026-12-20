@@ -507,20 +507,20 @@ cccc space credential set --auth-json-file ./notebooklm.storage_state.json
 cccc space credential clear
 cccc space health
 
-cccc space bind [remote_space_id]    # omit to auto-create NotebookLM notebook
-cccc space unbind
+cccc space bind --lane work [remote_space_id]    # omit to auto-create NotebookLM notebook
+cccc space unbind --lane work
 
-cccc space ingest --kind context_sync --payload '{"vision":"v0.5 plan"}'
-cccc space ingest --kind resource_ingest --payload '{"source_type":"file","file_path":"space/spec.md","title":"Spec"}' --idempotency-key ingest-file-1
-cccc space ingest --kind resource_ingest --payload '{"source_type":"web_page","url":"https://example.com/spec"}' --idempotency-key ingest-url-1
+cccc space ingest --lane work --kind context_sync --payload '{"vision":"v0.5 plan"}'
+cccc space ingest --lane work --kind resource_ingest --payload '{"source_type":"file","file_path":"space/spec.md","title":"Spec"}' --idempotency-key ingest-file-1
+cccc space ingest --lane work --kind resource_ingest --payload '{"source_type":"web_page","url":"https://example.com/spec"}' --idempotency-key ingest-url-1
 
-cccc space query "What is the latest shared plan?"
-cccc space query "Summarize risks from these sources" --options '{"source_ids":["src_1","src_2"]}'
+cccc space query --lane work "What is the latest shared plan?"
+cccc space query --lane work "Summarize risks from these sources" --options '{"source_ids":["src_1","src_2"]}'
 
-cccc space jobs list
-cccc space jobs list --state failed --limit 20
-cccc space jobs retry <job_id>
-cccc space jobs cancel <job_id>
+cccc space jobs list --lane work
+cccc space jobs list --lane work --state failed --limit 20
+cccc space jobs retry --lane work <job_id>
+cccc space jobs cancel --lane work <job_id>
 ```
 
 Notes:

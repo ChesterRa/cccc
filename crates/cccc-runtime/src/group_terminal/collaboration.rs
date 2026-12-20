@@ -361,11 +361,12 @@ fn may_fill_line(bytes: &[u8]) -> bool {
         let byte = bytes[i];
         if byte == 0x1b {
             let rest = &bytes[i..];
-            // Up/Down and Readline's Meta-., Meta-_ and Meta-< can
-            // recall text from history, even at an empty prompt.
+            // Up/Down and Readline's Meta-., Meta-_ and Meta-< recall
+            // history. Meta-/, Meta-* and Meta-{ can insert completions.
             if matches!(
                 rest,
-                [0x1b, b'[' | b'O', b'A' | b'B', ..] | [0x1b, b'.' | b'_' | b'<', ..]
+                [0x1b, b'[' | b'O', b'A' | b'B', ..]
+                    | [0x1b, b'.' | b'_' | b'<' | b'/' | b'*' | b'{', ..]
             ) {
                 return true;
             }
@@ -491,6 +492,7 @@ fn protect_the_shell_draft_across_coalesced_and_partial_frames() {
         b"\x1bOD",
         b"\x1bb",
         b"\x1bf",
+        b"\x1b!",
         b"\x1b[200~\x1b[201~",
     ] {
         assert!(!input(non_filling), "{non_filling:?}");
@@ -501,6 +503,10 @@ fn protect_the_shell_draft_across_coalesced_and_partial_frames() {
         b"\x1b.",
         b"\x1b_",
         b"\x1b<",
+        b"\x1b/",
+        b"\x1b*",
+        b"\x1b{",
+        b"\x1b[D\x1b/",
         b"pending\x1b[D",
         b"\x1b[Dpending",
         b"\x1b[A\x1b[D",

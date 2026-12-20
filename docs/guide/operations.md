@@ -429,7 +429,7 @@ Create a supported file under the attached scope and ingest it explicitly.
 The native daemon rejects paths outside that scope before any provider write.
 
 ```bash
-cccc space ingest --kind resource_ingest \
+cccc space ingest --lane work --kind resource_ingest \
   --payload '{"source_type":"file","file_path":"space/spec.md","title":"Spec"}'
 ```
 

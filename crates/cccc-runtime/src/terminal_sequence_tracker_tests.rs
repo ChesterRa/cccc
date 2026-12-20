@@ -47,12 +47,16 @@ fn tracks_keyboard_modes_separately_for_main_and_alternate_screens() {
 #[test]
 fn terminates_c1_string_sequences_on_c1_st() {
     let mut tracker = TerminalSequenceTracker::default();
-    tracker.process(b"\x9d10;?\x9c\x1b[?1049h");
+    tracker.process(b"\x9d10;?\x9c");
+    assert!(tracker.pending().is_empty());
+    tracker.process(b"\x1b[?1049h");
     assert!(tracker.snapshot_safe());
     assert!(tracker.pending().is_empty());
     assert!(tracker.alternate_screen());
 
-    tracker.process(b"\x90+q544e\x9c\x1b[?1049l");
+    tracker.process(b"\x90+q544e\x9c");
+    assert!(tracker.pending().is_empty());
+    tracker.process(b"\x1b[?1049l");
     assert!(!tracker.snapshot_safe());
     assert!(tracker.pending().is_empty());
     assert!(!tracker.alternate_screen());
@@ -61,12 +65,16 @@ fn terminates_c1_string_sequences_on_c1_st() {
 #[test]
 fn aborts_string_sequences_on_can_sub_and_non_st_escape() {
     let mut tracker = TerminalSequenceTracker::default();
-    tracker.process(b"\x1b]7501;state=working\x18\x1b[?1049h");
+    tracker.process(b"\x1b]7501;state=working\x18");
+    assert!(tracker.pending().is_empty());
+    tracker.process(b"\x1b[?1049h");
     assert!(tracker.snapshot_safe());
     assert!(tracker.pending().is_empty());
     assert!(tracker.alternate_screen());
 
-    tracker.process(b"\x1b]0;title\x1a\x1b[?1049l");
+    tracker.process(b"\x1b]0;title\x1a");
+    assert!(tracker.pending().is_empty());
+    tracker.process(b"\x1b[?1049l");
     assert!(tracker.pending().is_empty());
     assert!(!tracker.alternate_screen());
 
@@ -88,7 +96,9 @@ fn utf8_continuation_byte_0x9c_does_not_end_a_string_sequence() {
 
     // A bare 0x9c after a complete character still ends the string.
     tracker.process("\x1b]0;\u{00dc}".as_bytes());
-    tracker.process(b"\x9c\x1b[?1049l");
+    tracker.process(b"\x9c");
+    assert!(tracker.pending().is_empty());
+    tracker.process(b"\x1b[?1049l");
     assert!(tracker.pending().is_empty());
     assert!(!tracker.alternate_screen());
 }
