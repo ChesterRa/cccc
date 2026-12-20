@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.81]
+
 ### Fixed
 
 - When an IM bridge catches up on missed events, it now retains the latest 8,192
