@@ -40,6 +40,7 @@ pub(super) fn prepare(
         .ok_or_else(|| io::Error::other("CCCC executable not available for DeepSeek MCP"))?;
     let context: Vec<_> = [
         "CCCC_HOME",
+        "CCCC_RUNTIME_DIR",
         "CCCC_GROUP_ID",
         "CCCC_ACTOR_ID",
         cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV,

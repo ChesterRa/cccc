@@ -227,11 +227,7 @@ impl Session {
             } => {
                 command.env_clear();
                 for (name, value) in variables {
-                    if !name
-                        .as_encoded_bytes()
-                        .get(..5)
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"CCCC_"))
-                    {
+                    if should_keep_group_terminal_env(&name) {
                         command.env(name, value);
                     }
                 }
@@ -718,4 +714,29 @@ mod exit_tests {
         // Keep the provider's diagnostic text; it is not a stable classification.
         assert_ne!(normal.exit_detail, signal.exit_detail);
     }
+
+    #[test]
+    fn group_terminal_env_filter_preserves_runtime_dir_and_drops_other_cccc_vars() {
+        use super::should_keep_group_terminal_env;
+        use std::ffi::OsStr;
+        assert!(should_keep_group_terminal_env(OsStr::new("PATH")));
+        assert!(should_keep_group_terminal_env(OsStr::new(
+            "CCCC_RUNTIME_DIR"
+        )));
+        assert!(should_keep_group_terminal_env(OsStr::new(
+            "cccc_runtime_dir"
+        )));
+        assert!(!should_keep_group_terminal_env(OsStr::new("CCCC_HOME")));
+        assert!(!should_keep_group_terminal_env(OsStr::new("CCCC_GROUP_ID")));
+        assert!(!should_keep_group_terminal_env(OsStr::new("CCCC_ACTOR_ID")));
+        assert!(!should_keep_group_terminal_env(OsStr::new("cccc_runner")));
+    }
+}
+
+fn should_keep_group_terminal_env(name: &std::ffi::OsStr) -> bool {
+    let bytes = name.as_encoded_bytes();
+    bytes.eq_ignore_ascii_case(b"CCCC_RUNTIME_DIR")
+        || !bytes
+            .get(..5)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"CCCC_"))
 }

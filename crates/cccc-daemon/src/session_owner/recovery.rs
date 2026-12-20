@@ -37,8 +37,8 @@ pub(super) fn recover(
     if !paths.directory.is_dir() {
         anyhow::bail!("session owner does not exist");
     }
-    let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))?
-        .ok_or_else(|| {
+    let _home_lock =
+        cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())?.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "first run `cccc daemon stop --keep-agents`, then review the session owner",

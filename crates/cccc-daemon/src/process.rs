@@ -185,6 +185,9 @@ impl DetachedDaemon {
     fn command(&self, home: &HomeLayout) -> Command {
         let mut command = detached_command(&self.executable);
         command.args(&self.run_args).env("CCCC_HOME", home.root());
+        if let Some(runtime_dir) = home.runtime_dir() {
+            command.env("CCCC_RUNTIME_DIR", runtime_dir);
+        }
         if let Some(transaction) = &self.update_resume {
             command.arg("--update-resume").arg(transaction);
         }

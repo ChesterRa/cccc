@@ -235,11 +235,16 @@ impl AnalystSession {
             profile,
             q(&installation.to_string_lossy())
         );
+        let runtime_dir_entry = home
+            .runtime_dir()
+            .map(|dir| format!(",CCCC_RUNTIME_DIR={}", q(&dir.to_string_lossy())))
+            .unwrap_or_default();
         let mcp = format!(
-            "mcp_servers.{}={{command={},args=[\"mcp\"],env={{CCCC_HOME={},CCCC_MCP_TOOL_PROFILE=\"secretary-task\"}},env_vars=[\"CCCC_SECRETARY_TASK_TOKEN\",\"CCCC_SECRETARY_TASK_TOKEN_FILE\"]}}",
+            "mcp_servers.{}={{command={},args=[\"mcp\"],env={{CCCC_HOME={}{},CCCC_MCP_TOOL_PROFILE=\"secretary-task\"}},env_vars=[\"CCCC_SECRETARY_TASK_TOKEN\",\"CCCC_SECRETARY_TASK_TOKEN_FILE\"]}}",
             profile,
             q(&executable.to_string_lossy()),
-            q(&home.root().to_string_lossy())
+            q(&home.root().to_string_lossy()),
+            runtime_dir_entry
         );
         for value in [
             permissions,

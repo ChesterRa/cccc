@@ -16,13 +16,14 @@ impl DaemonPaths {
     #[must_use]
     pub fn new(home: HomeLayout) -> Self {
         let daemon_dir = home.daemon_dir();
+        let lock = home.daemon_lock_path();
         Self {
             home,
             socket: daemon_dir.join("ccccd.sock"),
             address: daemon_dir.join("ccccd.addr.json"),
             pid: daemon_dir.join("ccccd.pid"),
             log: daemon_dir.join("ccccd.log"),
-            lock: daemon_dir.join("ccccd.lock"),
+            lock,
             daemon_dir,
         }
     }
@@ -61,7 +62,7 @@ mod tests {
         assert_eq!(paths.address, runtime_root.join("ccccd.addr.json"));
         assert_eq!(paths.pid, runtime_root.join("ccccd.pid"));
         assert_eq!(paths.log, runtime_root.join("ccccd.log"));
-        assert_eq!(paths.lock, runtime_root.join("ccccd.lock"));
+        assert_eq!(paths.lock, home_root.join("daemon").join("ccccd.lock"));
         assert_eq!(paths.home.groups_dir(), home_root.join("groups"));
         assert_eq!(paths.home.registry_path(), home_root.join("registry.json"));
     }

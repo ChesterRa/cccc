@@ -72,6 +72,12 @@ fn prepare_with_executable(
         "CCCC_HOME".into(),
         home.root().to_string_lossy().into_owned(),
     );
+    if let Some(runtime_dir) = home.runtime_dir() {
+        env.insert(
+            "CCCC_RUNTIME_DIR".into(),
+            runtime_dir.to_string_lossy().into_owned(),
+        );
+    }
 
     if runtime == ActorRuntime::Antigravity {
         return ensure_antigravity(launch_command, cwd, env, executable);

@@ -58,6 +58,12 @@ impl AnalystSession {
             "CCCC_HOME".into(),
             home.root().to_string_lossy().into_owned(),
         );
+        if let Some(runtime_dir) = home.runtime_dir() {
+            env.insert(
+                "CCCC_RUNTIME_DIR".into(),
+                runtime_dir.to_string_lossy().into_owned(),
+            );
+        }
         let (group_id, actor_id, tool_profile) = actor
             .map_or(("", "user", Some("full")), |(group_id, actor_id)| {
                 (group_id, actor_id, None)

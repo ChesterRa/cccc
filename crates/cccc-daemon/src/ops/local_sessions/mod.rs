@@ -302,6 +302,9 @@ fn recovery_for_actor(
         ),
     };
     let mut environment = vec![("CCCC_HOME", home.root())];
+    if let Some(runtime_dir) = home.runtime_dir() {
+        environment.push(("CCCC_RUNTIME_DIR", runtime_dir));
+    }
     if let Some(provider_home) = session.as_ref().and_then(|session| match runtime {
         LocalSessionRuntime::Codex => session.codex_home.as_ref(),
         LocalSessionRuntime::Claude => session.claude_config_dir.as_ref(),

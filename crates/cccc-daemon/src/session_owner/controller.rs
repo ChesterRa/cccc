@@ -2298,13 +2298,12 @@ fn observed_members<'a>(
 }
 
 pub(super) fn stop_offline(home: &HomeLayout) -> anyhow::Result<Option<ShutdownReport>> {
-    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))?
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "daemon still owns its home; cannot stop retained agents offline",
-            )
-        })?;
+    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "daemon still owns its home; cannot stop retained agents offline",
+        )
+    })?;
     // An ordinary stop withdraws an earlier Keep even when it fails, so that
     // receipt no longer hands its agents to an update.
     super::receipt::clear_shutdown_report(home)?;

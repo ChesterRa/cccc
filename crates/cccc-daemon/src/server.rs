@@ -290,11 +290,18 @@ fn claim_home_resuming(paths: &DaemonPaths, resume: Option<&Path>) -> Result<Fil
     attended_update::check_start(&paths.home, resume, &actual)?;
     let lock = acquire_daemon_lock(&paths.lock)?;
     attended_update::check_start(&paths.home, resume, &actual)?;
+    paths
+        .home
+        .write_runtime_dir_pointer()
+        .context("record active daemon runtime directory")?;
     crate::process_tree::protect_daemon_host(&paths.home).context("protect daemon process tree")?;
     Ok(lock)
 }
 
 fn acquire_daemon_lock(path: &Path) -> Result<File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -572,6 +579,49 @@ mod tests {
                 .ok()
         })
         .unwrap_or_else(|| panic!("reclaim released lock: {last_error:?}"));
+    }
+
+    #[test]
+    fn refuses_second_daemon_with_different_or_absent_runtime_dir() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("home");
+        let rt1 = temp.path().join("rt1");
+        let rt2 = temp.path().join("rt2");
+
+        let home_rt1 = HomeLayout::from_path(&root)
+            .expect("home")
+            .with_runtime_dir(&rt1)
+            .expect("rt1");
+        let paths_rt1 = DaemonPaths::new(home_rt1.clone());
+        let lock = claim_home(&paths_rt1).expect("first daemon claims home");
+        assert_eq!(paths_rt1.lock, root.join("daemon/ccccd.lock"));
+        assert!(paths_rt1.lock.is_file());
+        assert_eq!(
+            std::fs::read_to_string(home_rt1.runtime_dir_pointer_path())
+                .expect("pointer file")
+                .trim(),
+            rt1.to_string_lossy()
+        );
+
+        let home_rt2 = HomeLayout::from_path(&root)
+            .expect("home")
+            .with_runtime_dir(&rt2)
+            .expect("rt2");
+        let paths_rt2 = DaemonPaths::new(home_rt2);
+        assert!(
+            claim_home(&paths_rt2).is_err(),
+            "second daemon with different CCCC_RUNTIME_DIR must be refused"
+        );
+
+        let home_default = HomeLayout::from_path(&root).expect("default home");
+        let paths_default = DaemonPaths::new(home_default);
+        assert!(
+            claim_home(&paths_default).is_err(),
+            "second daemon with absent CCCC_RUNTIME_DIR must be refused"
+        );
+
+        drop(lock);
+        home_rt1.clear_runtime_dir_pointer().expect("clear pointer");
     }
 
     #[test]

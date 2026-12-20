@@ -39,7 +39,7 @@ pub(super) fn prompt(
     let recovery = Recovery::register(key.clone()).map_err(|error| unavailable(&error))?;
     // Capture before the prompt can record approval, even if the watcher starts late.
     let launch = super::super::codex_voice_analyst::claude_confirmation_launch(&refusal);
-    let (command, environment, records) = if let Some(launch) = launch {
+    let (command, mut environment, records) = if let Some(launch) = launch {
         let mut records = trust_records(&launch.environment);
         records.push(launch.config_dir.join("settings.json"));
         records.push(launch.config_dir.join(".config.json"));
@@ -58,6 +58,12 @@ pub(super) fn prompt(
             trust_records(&actor.env),
         )
     };
+    if let Some(runtime_dir) = home.runtime_dir() {
+        environment.insert(
+            "CCCC_RUNTIME_DIR".into(),
+            runtime_dir.to_string_lossy().into_owned(),
+        );
+    }
     let seen = signature(&records);
     let terminal = cccc_runtime::start_with_history_isolated_environment(
         cccc_runtime::LaunchSpec {

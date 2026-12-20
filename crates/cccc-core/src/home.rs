@@ -58,9 +58,11 @@ impl HomeLayout {
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| base.home_dir().join(".cccc"));
-        let runtime_dir = parse_runtime_dir(context_var_os("CCCC_RUNTIME_DIR"), base.home_dir())?;
+        let explicit_runtime_dir =
+            parse_runtime_dir(context_var_os("CCCC_RUNTIME_DIR"), base.home_dir())?;
         let mut layout = Self::from_path_with_user_home(configured, base.home_dir())?;
-        layout.runtime_dir = runtime_dir;
+        layout.runtime_dir =
+            explicit_runtime_dir.or_else(|| read_runtime_dir_pointer(&layout, base.home_dir()));
         Ok(layout)
     }
 
@@ -118,11 +120,45 @@ impl HomeLayout {
     pub fn runtime_dir(&self) -> Option<&Path> {
         self.runtime_dir.as_deref()
     }
+    /// The daemon directory under `CCCC_HOME` itself, unaffected by `CCCC_RUNTIME_DIR`.
+    /// Single-instance locking and the active runtime-dir pointer live here so a second
+    /// daemon cannot bypass the lock by changing or clearing `CCCC_RUNTIME_DIR`.
+    #[must_use]
+    pub fn home_daemon_dir(&self) -> PathBuf {
+        self.root.join("daemon")
+    }
+    #[must_use]
+    pub fn daemon_lock_path(&self) -> PathBuf {
+        self.home_daemon_dir().join("ccccd.lock")
+    }
+    #[must_use]
+    pub fn runtime_dir_pointer_path(&self) -> PathBuf {
+        self.home_daemon_dir().join("runtime_dir")
+    }
+    pub fn write_runtime_dir_pointer(&self) -> std::io::Result<()> {
+        let pointer = self.runtime_dir_pointer_path();
+        match &self.runtime_dir {
+            Some(dir) => {
+                fs::create_dir_all(self.home_daemon_dir())?;
+                let mut bytes = path_bytes(dir);
+                bytes.push(b'\n');
+                crate::fs::atomic_write(&pointer, &bytes)
+            }
+            None => self.clear_runtime_dir_pointer(),
+        }
+    }
+    pub fn clear_runtime_dir_pointer(&self) -> std::io::Result<()> {
+        match fs::remove_file(self.runtime_dir_pointer_path()) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
     #[must_use]
     pub fn daemon_dir(&self) -> PathBuf {
         self.runtime_dir
             .clone()
-            .unwrap_or_else(|| self.root.join("daemon"))
+            .unwrap_or_else(|| self.home_daemon_dir())
     }
     #[must_use]
     pub fn groups_dir(&self) -> PathBuf {
@@ -194,6 +230,44 @@ fn parse_runtime_dir(
     };
     let resolved = absolute(expand_tilde(candidate, user_home))?;
     Ok(Some(resolved.components().collect()))
+}
+
+fn path_bytes(path: &Path) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        path.as_os_str().as_bytes().to_vec()
+    }
+    #[cfg(not(unix))]
+    {
+        path.to_string_lossy().as_bytes().to_vec()
+    }
+}
+
+fn read_runtime_dir_pointer(layout: &HomeLayout, user_home: &Path) -> Option<PathBuf> {
+    let raw = fs::read(layout.runtime_dir_pointer_path()).ok()?;
+    let trimmed = raw
+        .iter()
+        .position(|byte| !byte.is_ascii_whitespace())
+        .zip(raw.iter().rposition(|byte| !byte.is_ascii_whitespace()))
+        .map(|(start, end)| &raw[start..=end])?;
+    let os = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            std::ffi::OsStr::from_bytes(trimmed).to_os_string()
+        }
+        #[cfg(not(unix))]
+        {
+            std::ffi::OsString::from(std::str::from_utf8(trimmed).ok()?)
+        }
+    };
+    let dir = parse_runtime_dir(Some(os), user_home).ok().flatten()?;
+    if dir.is_dir() && (dir.join("ccccd.addr.json").exists() || dir.join("ccccd.sock").exists()) {
+        Some(dir)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -333,5 +407,60 @@ mod tests {
         assert!(root.join("groups").is_dir());
         assert!(root.join(MARKER).is_file());
         assert!(!root.join("daemon").exists());
+        assert_eq!(home.home_daemon_dir(), root.join("daemon"));
+        assert_eq!(home.daemon_lock_path(), root.join("daemon/ccccd.lock"));
+        assert_eq!(
+            home.runtime_dir_pointer_path(),
+            root.join("daemon/runtime_dir")
+        );
+    }
+
+    #[test]
+    fn runtime_dir_pointer_enables_discovery_and_ignores_stale_targets() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("home");
+        let runtime = temp.path().join("runtime");
+        fs::create_dir_all(&runtime).expect("runtime dir");
+
+        let with_runtime = HomeLayout::from_path(&root)
+            .expect("home")
+            .with_runtime_dir(&runtime)
+            .expect("runtime dir");
+        with_runtime.write_runtime_dir_pointer().expect("write");
+        assert!(with_runtime.runtime_dir_pointer_path().is_file());
+
+        // Directory exists but has no endpoint files -> treated as stale.
+        assert_eq!(read_runtime_dir_pointer(&with_runtime, temp.path()), None);
+
+        // Once a socket or address file is present, pointer resolves cleanly.
+        fs::write(runtime.join("ccccd.addr.json"), "{}").expect("addr");
+        assert_eq!(
+            read_runtime_dir_pointer(&with_runtime, temp.path()),
+            Some(runtime.clone())
+        );
+
+        // Clearing pointer removes it cleanly and is idempotent.
+        with_runtime.clear_runtime_dir_pointer().expect("clear");
+        assert!(!with_runtime.runtime_dir_pointer_path().exists());
+        with_runtime
+            .clear_runtime_dir_pointer()
+            .expect("clear again");
+
+        // Writing with no runtime_dir removes any stale pointer left behind.
+        with_runtime.write_runtime_dir_pointer().expect("rewrite");
+        let default_home = HomeLayout::from_path(&root).expect("default home");
+        default_home
+            .write_runtime_dir_pointer()
+            .expect("clear stale via default");
+        assert!(!default_home.runtime_dir_pointer_path().exists());
+
+        // Missing target directory is treated as stale.
+        let missing = temp.path().join("deleted-runtime");
+        let stale = HomeLayout::from_path(&root)
+            .expect("home")
+            .with_runtime_dir(&missing)
+            .expect("missing runtime");
+        stale.write_runtime_dir_pointer().expect("write stale");
+        assert_eq!(read_runtime_dir_pointer(&stale, temp.path()), None);
     }
 }

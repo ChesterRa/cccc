@@ -41,6 +41,20 @@ pub(crate) fn configure_mcp_only(
         "CCCC_HOME".into(),
         home.root().to_string_lossy().into_owned(),
     );
+    if let Some(runtime_dir) = home.runtime_dir() {
+        let value = runtime_dir.to_string_lossy().into_owned();
+        env.insert("CCCC_RUNTIME_DIR".into(), value.clone());
+        overrides::insert_before_prompt_tail(
+            command,
+            [
+                "-c".into(),
+                format!(
+                    "mcp_servers.cccc.env.CCCC_RUNTIME_DIR={}",
+                    serde_json::to_string(&value).expect("runtime dir JSON string")
+                ),
+            ],
+        );
+    }
     Ok(true)
 }
 
@@ -65,6 +79,11 @@ pub(crate) fn configure_global_user_mcp(
         "CCCC_HOME".into(),
         home.root().to_string_lossy().into_owned(),
     );
+    if let Some(runtime_dir) = home.runtime_dir() {
+        let value = runtime_dir.to_string_lossy().into_owned();
+        set_app_server_mcp_env(command, "CCCC_RUNTIME_DIR", &value);
+        env.insert("CCCC_RUNTIME_DIR".into(), value);
+    }
     env.insert("CCCC_GROUP_ID".into(), String::new());
     env.insert("CCCC_ACTOR_ID".into(), "user".into());
     env.insert("CCCC_MCP_TOOL_PROFILE".into(), "full".into());

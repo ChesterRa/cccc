@@ -183,6 +183,12 @@ fn launch_config_view(
         "CCCC_HOME".into(),
         home.root().to_string_lossy().into_owned(),
     );
+    if let Some(runtime_dir) = home.runtime_dir() {
+        env.insert(
+            "CCCC_RUNTIME_DIR".into(),
+            runtime_dir.to_string_lossy().into_owned(),
+        );
+    }
     env.insert("CCCC_GROUP_ID".into(), group.group_id.clone());
     env.insert("CCCC_ACTOR_ID".into(), actor.id.clone());
     let config = super::super::codex_voice_analyst::ActorLaunchConfig {

@@ -21,7 +21,7 @@ pub(crate) enum LockState {
 }
 
 pub(crate) fn lock_path(home: &HomeLayout) -> PathBuf {
-    home.daemon_dir().join("ccccd.lock")
+    home.daemon_lock_path()
 }
 
 /// Probe the daemon lock without keeping it.

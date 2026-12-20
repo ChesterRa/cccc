@@ -22,7 +22,7 @@ pub(super) async fn check(home: &HomeLayout) -> Result<(), String> {
 async fn check_within(home: &HomeLayout, budget: Duration) -> Result<(), String> {
     // A daemon takes this lock before it answers, so a daemon that is still
     // starting holds it. Held until the check returns, so none starts during it.
-    let lock_path = home.daemon_dir().join("ccccd.lock");
+    let lock_path = home.daemon_lock_path();
     let _home_lock = match lock_existing(&lock_path) {
         Ok(Lock::Missing) => None,
         Ok(Lock::Held(lock)) => Some(lock),
