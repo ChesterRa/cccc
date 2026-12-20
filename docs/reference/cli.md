@@ -670,6 +670,37 @@ Notes:
 - On Windows, standalone self-update continues in a separate PowerShell process
   after the original executable exits so the binary can be replaced safely.
 
+### `cccc upgrade`
+
+Check, dry-run, or apply a verified native CCCC binary upgrade while keeping
+managed agents running.
+
+```bash
+cccc upgrade                            # Same as --check (safe read-only default)
+cccc upgrade --check                    # Check whether a newer release is available
+cccc upgrade --dry-run                  # Verify release SHA256SUMS and print planned steps
+cccc upgrade --apply                    # Verify, swap binary keeping agents alive, verify health
+cccc upgrade --apply --version v0.4.79  # Target a specific release tag
+cccc upgrade --check --json             # Emit machine-readable JSON output
+cccc upgrade --check --repo owner/repo  # Override configured GitHub repository
+```
+
+Notes:
+- `--check` is the default when no mode flag is passed. `--apply` conflicts with
+  `--check` and `--dry-run`.
+- `--dry-run` and `--apply` verify the release archive against `SHA256SUMS`
+  fail-closed before extracting or touching disk.
+- `--apply` stops only the daemon via the `preserve_agents` shutdown path,
+  swaps the binary atomically with `fsync`, avoids `systemctl stop` under
+  systemd `Restart=always` / `KillMode=control-group` units (cancelling queued
+  stop/restart jobs on abort), verifies post-swap health, and automatically
+  rolls back on failure.
+- Exit codes: `0` (OK), `10` (deferred or held by `upgrade.lock`, `hold`,
+  `recovery-hold.json`, or `rollback-latch.json`), `20` (automatically rolled
+  back), `1` (failed).
+- See [Native Auto-Upgrade](../guide/auto-upgrade) for state files, hold-file
+  gating, and opt-in `settings.yaml` `auto_upgrade` configuration.
+
 ## Web Commands
 
 ### `cccc web`

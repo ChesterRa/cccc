@@ -4,7 +4,7 @@ mod commands;
 mod confirm;
 #[cfg(windows)]
 mod console_encoding;
-mod daemon_lifecycle;
+pub mod daemon_lifecycle;
 mod daemon_takeover;
 #[cfg(any(windows, test))]
 mod detached_daemon_owner;
@@ -15,6 +15,7 @@ mod shutdown;
 mod tui;
 mod update_checker;
 mod update_host;
+pub mod upgrade;
 mod web_endpoint;
 mod web_host;
 mod web_instance;
@@ -217,6 +218,13 @@ async fn run() -> Result<()> {
             } else {
                 commands::update::run(args).await
             }
+        }
+        Some(CommandKind::Upgrade(args)) => {
+            let exit_code = commands::upgrade::run(&home, args).await?;
+            if exit_code != 0 {
+                std::process::exit(exit_code);
+            }
+            Ok(())
         }
     }
 }

@@ -76,6 +76,12 @@ not (package(cccc-pair-web) & (
 filter = 'package(=cccc) & binary(=tui_lifecycle) & test(=a_small_window_cannot_accept_an_invisible_stop_confirmation)'
 slow-timeout = { period = "30s", terminate-after = 2 }
 
+# The upgrade end-to-end fixtures compile stub binaries and run real processes.
+# Each takes the whole runner so it cannot starve timing-sensitive tests.
+[[profile.ci.overrides]]
+filter = 'package(=cccc) & binary(=upgrade_e2e)'
+threads-required = "num-cpus"
+
 # Nightly: only the fixtures that launch a real Chrome. They run one at a time
 # so a small runner never cold-launches several browsers at once.
 [profile.chrome]

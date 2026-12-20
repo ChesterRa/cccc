@@ -76,6 +76,7 @@ pub mod unattended;
 pub mod unix_socket_path;
 pub mod update_capabilities;
 pub mod update_image;
+pub mod upgrade;
 pub mod user_requests;
 pub mod voice_notifications;
 pub mod voice_recording_lease;
