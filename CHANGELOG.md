@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- After an update or restart to a different version, the result now
+  explains how to reopen any Group terminals it kept running. A terminal
+  left open still runs under the program it started with.
+
 ## [0.4.81]
 
 ### Fixed

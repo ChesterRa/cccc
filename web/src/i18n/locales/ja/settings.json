@@ -1500,6 +1500,7 @@
       "notBack": "動いていない：{{names}}",
       "unconfirmed": "確認できない：{{names}}",
       "terminalsRetained": "ターミナルを維持した Group：{{names}}",
+      "terminalsRetainedHint": "更新前から開いたままのターミナルは、起動時のプログラムを使い続けます。稼働中の CCCC に切り替えるには、作業を終えるか保存し、「{{close}}」を選んで確定してから、メンバー欄のターミナルアイコンから「{{open}}」を選んでください。",
       "terminalsNotBack": "ターミナルが動いていない Group：{{names}}",
       "terminalsUnconfirmed": "ターミナルを確認できない Group：{{names}}",
       "separator": "、"

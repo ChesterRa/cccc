@@ -1497,6 +1497,7 @@
       "notBack": "没有在运行：{{names}}",
       "unconfirmed": "无法确认：{{names}}",
       "terminalsRetained": "保留了终端的 Group：{{names}}",
+      "terminalsRetainedHint": "从更新前一直开着的终端仍用启动时的程序。要用当前运行的 CCCC，先完成或保存工作，再选「{{close}}」，确认后点成员栏的终端图标，再选「{{open}}」。",
       "terminalsNotBack": "终端没有在运行的 Group：{{names}}",
       "terminalsUnconfirmed": "终端无法确认的 Group：{{names}}",
       "separator": "、"

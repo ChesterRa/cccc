@@ -853,18 +853,42 @@ function LastAgents({ last }: { last: LastUpdate }) {
       ["terminalsUnconfirmed", terminalNames(terminals?.unconfirmed), true],
     ] as const
   ).filter(([, listed]) => listed.length > 0);
-  return rows.map(([key, listed, unsettled]) => (
-    <span
-      key={key}
-      className={
-        unsettled
-          ? "text-[13px] break-words text-amber-700 dark:text-amber-300"
-          : "text-[13px] break-words text-[var(--color-text-secondary)]"
-      }
-    >
-      {t(`update.agents.${key}`, { names: listed })}
-    </span>
-  ));
+  // A kept Group terminal goes on with the program it started with until it is closed and
+  // opened again. Say how after an update that moved to another version; the record cannot
+  // tell a rebuilt same version, so that case stays silent.
+  const retainedHint =
+    last.mode === "keep" &&
+    (last.result === "installed" || last.result === "restarted") &&
+    !!last.from_version &&
+    !!last.to_version &&
+    last.from_version !== last.to_version;
+  return rows.flatMap(([key, listed, unsettled]) => {
+    const row = (
+      <span
+        key={key}
+        className={
+          unsettled
+            ? "text-[13px] break-words text-amber-700 dark:text-amber-300"
+            : "text-[13px] break-words text-[var(--color-text-secondary)]"
+        }
+      >
+        {t(`update.agents.${key}`, { names: listed })}
+      </span>
+    );
+    if (key !== "terminalsRetained" || !retainedHint) return [row];
+    return [
+      row,
+      <span
+        key="terminalsRetainedHint"
+        className="text-[13px] break-words text-[var(--color-text-secondary)]"
+      >
+        {t("update.agents.terminalsRetainedHint", {
+          close: t("chat:groupTerminal.close"),
+          open: t("chat:groupTerminal.open"),
+        })}
+      </span>,
+    ];
+  });
 }
 
 function settledText(check: UpdateCheck, t: Translate): string {

@@ -375,7 +375,77 @@ it("names the Group terminals an update kept, by their Group", async () => {
   expect(text()).toContain('update.agents.terminalsRetained {"names":"Night shift"}');
   expect(text()).toContain('update.agents.terminalsUnconfirmed {"names":"g_unsure"}');
   expect(text()).not.toContain("update.agents.terminalsNotBack");
+  // How to move the kept terminals to the new build follows their row, once.
+  const shown = text();
+  expect(shown.split(terminalsHint)).toHaveLength(2);
+  expect(shown.indexOf('update.agents.terminalsRetained {"names":"Night shift"}')).toBeLessThan(
+    shown.indexOf(terminalsHint),
+  );
+  expect(shown.indexOf(terminalsHint)).toBeLessThan(
+    shown.indexOf('update.agents.terminalsUnconfirmed {"names":"g_unsure"}'),
+  );
 });
+
+const terminalsHint =
+  'update.agents.terminalsRetainedHint {"close":"chat:groupTerminal.close","open":"chat:groupTerminal.open"}';
+
+it.each([
+  [
+    "a local restart to another version",
+    true,
+    { result: "restarted", from_version: "0.4.80", to_version: "0.4.81" },
+  ],
+  [
+    "a restart of the same version",
+    false,
+    { result: "restarted", from_version: "0.4.81", to_version: "0.4.81" },
+  ],
+  ["an update with no earlier version", false, { from_version: null }],
+  ["an update that stopped agents", false, { mode: "restart" }],
+  ["an update that never started", false, { result: "not_started" }],
+  ["an abandoned update", false, { result: "abandoned" }],
+  ["an update not yet confirmed", false, { result: "unconfirmed" }],
+  ["agents kept by recovery", false, { result: "kept" }],
+  ["an undone update", false, { result: "undone" }],
+  ["an update that kept no terminal", false, { retained: [] }],
+] as const)(
+  "after %s, the hint on reopening kept Group terminals shows: %s",
+  async (_case, hinted, over) => {
+    const terminal = (group_id: string, title: string | null) => ({
+      group_id,
+      generation: "s1",
+      owner_id: "o1",
+      title,
+    });
+    const { retained = [terminal("g_same", "Night shift")], ...record } = over as Record<
+      string,
+      unknown
+    > & { retained?: ReturnType<typeof terminal>[] };
+    vi.mocked(api.fetchUpdateStatus).mockResolvedValue(
+      status({
+        last: installed({
+          mode: "keep",
+          ...record,
+          agents: {
+            state: "observed",
+            reattached: [],
+            restarted: [],
+            not_back: [],
+            unconfirmed: [],
+            group_terminals: { retained, not_back: [], unconfirmed: [terminal("g_unsure", null)] },
+          },
+        }),
+      }),
+    );
+    await render();
+    // The kept terminals are still named, so a missing hint is this rule's doing.
+    if (retained.length > 0) {
+      expect(text()).toContain('update.agents.terminalsRetained {"names":"Night shift"}');
+    }
+    if (hinted) expect(text()).toContain(terminalsHint);
+    else expect(text()).not.toContain("update.agents.terminalsRetainedHint");
+  },
+);
 
 it("a lost answer waits for a result recorded after the start, never an earlier one", async () => {
   vi.useFakeTimers();
