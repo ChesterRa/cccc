@@ -399,7 +399,7 @@ pub(super) fn validate_endpoint_path(paths: &DaemonPaths) -> Result<()> {
     if !use_tcp() {
         std::os::unix::net::SocketAddr::from_pathname(&paths.socket).with_context(|| {
             format!(
-                "The daemon's Unix socket path is too long: {}. Set CCCC_HOME to a shorter path, such as a symlink in a directory you control pointing to the same CCCC home.",
+                "The daemon's Unix socket path is too long: {}. Set CCCC_RUNTIME_DIR or CCCC_HOME to a shorter path, such as a symlink in a directory you control pointing to the same directory.",
                 paths.socket.display()
             )
         })?;

@@ -22,6 +22,7 @@ pub enum HomeError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeLayout {
     root: PathBuf,
+    runtime_dir: Option<PathBuf>,
 }
 
 /// A CCCC context variable (CCCC_HOME, CCCC_GROUP_ID or CCCC_ACTOR_ID) as this
@@ -57,7 +58,10 @@ impl HomeLayout {
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| base.home_dir().join(".cccc"));
-        Self::from_path_with_user_home(configured, base.home_dir())
+        let runtime_dir = parse_runtime_dir(context_var_os("CCCC_RUNTIME_DIR"), base.home_dir())?;
+        let mut layout = Self::from_path_with_user_home(configured, base.home_dir())?;
+        layout.runtime_dir = runtime_dir;
+        Ok(layout)
     }
 
     pub fn from_path(path: impl Into<PathBuf>) -> Result<Self, HomeError> {
@@ -65,9 +69,18 @@ impl HomeLayout {
         Self::from_path_with_user_home(path.into(), base.home_dir())
     }
 
+    pub fn with_runtime_dir(mut self, path: impl Into<PathBuf>) -> Result<Self, HomeError> {
+        let base = BaseDirs::new().ok_or(HomeError::MissingUserHome)?;
+        self.runtime_dir = parse_runtime_dir(Some(path.into().into_os_string()), base.home_dir())?;
+        Ok(self)
+    }
+
     fn from_path_with_user_home(path: PathBuf, user_home: &Path) -> Result<Self, HomeError> {
         let root = absolute(expand_tilde(path, user_home))?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            runtime_dir: None,
+        })
     }
 
     pub fn initialize(&self) -> Result<(), HomeError> {
@@ -102,8 +115,14 @@ impl HomeLayout {
         &self.root
     }
     #[must_use]
+    pub fn runtime_dir(&self) -> Option<&Path> {
+        self.runtime_dir.as_deref()
+    }
+    #[must_use]
     pub fn daemon_dir(&self) -> PathBuf {
-        self.root.join("daemon")
+        self.runtime_dir
+            .clone()
+            .unwrap_or_else(|| self.root.join("daemon"))
     }
     #[must_use]
     pub fn groups_dir(&self) -> PathBuf {
@@ -151,6 +170,30 @@ fn absolute(path: PathBuf) -> Result<PathBuf, HomeError> {
             path: PathBuf::from("."),
             source,
         })
+}
+
+fn parse_runtime_dir(
+    raw: Option<std::ffi::OsString>,
+    user_home: &Path,
+) -> Result<Option<PathBuf>, HomeError> {
+    let Some(value) = raw else {
+        return Ok(None);
+    };
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let candidate = match value.to_str() {
+        Some(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            PathBuf::from(trimmed)
+        }
+        None => PathBuf::from(value),
+    };
+    let resolved = absolute(expand_tilde(candidate, user_home))?;
+    Ok(Some(resolved.components().collect()))
 }
 
 #[cfg(test)]
@@ -249,5 +292,46 @@ mod tests {
             home.initialize(),
             Err(HomeError::UnmarkedDirectory(_))
         ));
+    }
+
+    #[test]
+    fn runtime_dir_unset_empty_or_whitespace_falls_back_to_home_daemon() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("home");
+        assert_eq!(parse_runtime_dir(None, temp.path()).expect("none"), None);
+        for blank in ["", "   ", "\t\n"] {
+            assert_eq!(
+                parse_runtime_dir(Some(blank.into()), temp.path()).expect("blank"),
+                None
+            );
+            let home = HomeLayout::from_path(&root)
+                .expect("home")
+                .with_runtime_dir(blank)
+                .expect("blank runtime dir");
+            assert_eq!(home.runtime_dir(), None);
+            assert_eq!(home.daemon_dir(), root.join("daemon"));
+        }
+    }
+
+    #[test]
+    fn runtime_dir_redirects_daemon_dir_and_keeps_durable_state_under_home() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("home");
+        let runtime = temp.path().join("runtime");
+        let with_slash = format!("{}/", runtime.display());
+        let home = HomeLayout::from_path(&root)
+            .expect("home")
+            .with_runtime_dir(with_slash)
+            .expect("runtime dir with trailing slash");
+        assert_eq!(home.runtime_dir(), Some(runtime.as_path()));
+        assert_eq!(home.daemon_dir(), runtime);
+        assert_eq!(home.groups_dir(), root.join("groups"));
+        assert_eq!(home.registry_path(), root.join("registry.json"));
+        assert_eq!(home.marker(), root.join(MARKER));
+        home.initialize().expect("initialize");
+        assert!(runtime.is_dir());
+        assert!(root.join("groups").is_dir());
+        assert!(root.join(MARKER).is_file());
+        assert!(!root.join("daemon").exists());
     }
 }

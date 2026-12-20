@@ -970,6 +970,9 @@ fn start_with_source(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if let Some(runtime_dir) = home.runtime_dir() {
+        command.env("CCCC_RUNTIME_DIR", runtime_dir);
+    }
     if let Some(home_path) = std::env::var_os("HOME") {
         command.env("HOME", home_path);
     }
