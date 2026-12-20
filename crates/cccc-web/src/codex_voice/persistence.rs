@@ -68,8 +68,9 @@ impl ControlledResume {
         }
         // Status must never initialize a Group store to look for a legacy
         // receipt. Start also checks the authoritative lookup below.
-        if analyst_state_path(home).try_exists().ok()? {
-            let saved = cccc_core::fs::read_json(&analyst_state_path(home)).ok()?;
+        let path = home.read_voice_analyst_state_path();
+        if path.try_exists().ok()? {
+            let saved = cccc_core::fs::read_json(&path).ok()?;
             if matching_thread(saved, &self.workdir, &self.identity).0? != self.target {
                 return None;
             }
@@ -312,7 +313,7 @@ fn read_present_path<'de, D: serde::Deserializer<'de>>(
 }
 
 fn analyst_state_path(home: &HomeLayout) -> PathBuf {
-    home.daemon_dir().join(ANALYST_STATE_FILE)
+    home.voice_analyst_state_path()
 }
 
 fn load_persisted_analyst(home: &HomeLayout) -> Result<Option<PersistedAnalyst>> {
@@ -320,6 +321,20 @@ fn load_persisted_analyst(home: &HomeLayout) -> Result<Option<PersistedAnalyst>>
     match cccc_core::fs::read_json::<PersistedAnalyst>(&path) {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            for legacy in home.legacy_voice_analyst_state_paths() {
+                match cccc_core::fs::read_json::<PersistedAnalyst>(&legacy) {
+                    Ok(value) => return Ok(Some(value)),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(error) => {
+                        return Err(error).with_context(|| {
+                            format!(
+                                "read legacy Voice Analyst resume state at {}",
+                                legacy.display()
+                            )
+                        });
+                    }
+                }
+            }
             Ok(latest_legacy_persisted_analyst(home))
         }
         Err(error) => Err(error)

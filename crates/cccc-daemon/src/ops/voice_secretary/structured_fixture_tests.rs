@@ -103,7 +103,7 @@ async fn all_structured_adapters_run_fixed_tasks_without_analyst_authority() {
             .expect("document");
         }
         // An unrelated Analyst receipt must survive every Secretary session.
-        let analyst_path = home.daemon_dir().join("codex_voice_analyst.json");
+        let analyst_path = home.voice_analyst_state_path();
         let analyst_receipt = json!({"thread_id":"unrelated-analyst","materialized":false});
         cccc_core::fs::write_json(&analyst_path, &analyst_receipt).expect("Analyst baseline");
         request(

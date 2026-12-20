@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(crate) struct PromptReceipt {
     path: PathBuf,
+    legacy_paths: Vec<PathBuf>,
     id_field: &'static str,
     attempted_field: &'static str,
     id: String,
@@ -18,6 +19,7 @@ impl PromptReceipt {
     pub(crate) fn actor(path: PathBuf, id: String, resumed: bool) -> Self {
         Self {
             path,
+            legacy_paths: Vec::new(),
             id_field: "provider_session_id",
             attempted_field: "attempted",
             id,
@@ -26,7 +28,8 @@ impl PromptReceipt {
     }
     pub(crate) fn voice(home: &HomeLayout, id: String, resumed: bool) -> Self {
         Self {
-            path: home.daemon_dir().join("codex_voice_analyst.json"),
+            path: home.voice_analyst_state_path(),
+            legacy_paths: home.legacy_voice_analyst_state_paths(),
             id_field: "thread_id",
             attempted_field: "materialized",
             id,
@@ -40,7 +43,24 @@ impl PromptReceipt {
         if self.resumable() {
             return Ok(());
         }
-        let mut value: Value = cccc_core::fs::read_json(&self.path)?;
+        let mut value = match cccc_core::fs::read_json::<Value>(&self.path) {
+            Ok(value) => value,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let mut found = None;
+                for legacy in &self.legacy_paths {
+                    match cccc_core::fs::read_json::<Value>(legacy) {
+                        Ok(value) => {
+                            found = Some(value);
+                            break;
+                        }
+                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(err) => return Err(err),
+                    }
+                }
+                found.ok_or(error)?
+            }
+            Err(error) => return Err(error),
+        };
         if value[self.id_field].as_str() != Some(self.id.as_str()) {
             return Err(std::io::Error::other(
                 "ACP prompt receipt belongs to a different session",
@@ -279,5 +299,34 @@ mod tests {
             decision::refused(&resumes(elsewhere.path(), &new_path).expect_err("workspace")),
             Some(decision::Conflict::Workspace)
         );
+    }
+
+    #[test]
+    fn voice_receipt_reads_legacy_writes_durable_and_preserves_old_file() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("home");
+        let runtime = temp.path().join("runtime");
+        let home = HomeLayout::from_path(&root)
+            .expect("home")
+            .with_runtime_dir(&runtime)
+            .expect("runtime dir");
+        let legacy = home.daemon_dir().join("codex_voice_analyst.json");
+        let durable = home.voice_analyst_state_path();
+        assert!(!durable.starts_with(&runtime));
+        cccc_core::fs::write_json(
+            &legacy,
+            &json!({"thread_id": "voice-1", "materialized": false}),
+        )
+        .expect("write legacy");
+
+        let receipt = PromptReceipt::voice(&home, "voice-1".into(), false);
+        receipt.mark_attempted().expect("mark attempted");
+
+        let updated: Value = cccc_core::fs::read_json(&durable).expect("read durable");
+        assert_eq!(updated["thread_id"], "voice-1");
+        assert_eq!(updated["materialized"], true);
+
+        let old: Value = cccc_core::fs::read_json(&legacy).expect("legacy must remain");
+        assert_eq!(old["materialized"], false);
     }
 }

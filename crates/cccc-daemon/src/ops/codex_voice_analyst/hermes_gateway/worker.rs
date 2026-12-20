@@ -806,7 +806,7 @@ async fn native_turns_guard_replacement_without_becoming_chet_prompts() {
         .await
         .expect("attach");
     snapshot["running"] = json!(false);
-    let path = home.daemon_dir().join("codex_voice_analyst.json");
+    let path = home.voice_analyst_state_path();
     cccc_core::fs::write_json(&path, &json!({"thread_id":session,"materialized":false}))
         .expect("empty session");
     let (events, mut projected) = broadcast::channel(8);

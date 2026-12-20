@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 const MARKER: &str = ".cccc-rust-v1";
+pub const VOICE_ANALYST_STATE_FILE: &str = "codex_voice_analyst.json";
 
 #[derive(Debug, Error)]
 pub enum HomeError {
@@ -159,6 +160,43 @@ impl HomeLayout {
         self.runtime_dir
             .clone()
             .unwrap_or_else(|| self.home_daemon_dir())
+    }
+    /// Durable state directory under `CCCC_HOME` itself, unaffected by `CCCC_RUNTIME_DIR`.
+    #[must_use]
+    pub fn state_dir(&self) -> PathBuf {
+        self.root.join("state")
+    }
+    /// Durable Voice Analyst session receipt path under `$CCCC_HOME/state/`.
+    #[must_use]
+    pub fn voice_analyst_state_path(&self) -> PathBuf {
+        self.state_dir().join(VOICE_ANALYST_STATE_FILE)
+    }
+    /// Legacy Voice Analyst receipt locations under `daemon_dir()` (and
+    /// `home_daemon_dir()` when `CCCC_RUNTIME_DIR` redirects `daemon_dir()`).
+    #[must_use]
+    pub fn legacy_voice_analyst_state_paths(&self) -> Vec<PathBuf> {
+        let mut paths = vec![self.daemon_dir().join(VOICE_ANALYST_STATE_FILE)];
+        let home_legacy = self.home_daemon_dir().join(VOICE_ANALYST_STATE_FILE);
+        if home_legacy != paths[0] {
+            paths.push(home_legacy);
+        }
+        paths
+    }
+    /// Path to read Voice Analyst session state from: prefers the durable path
+    /// under `$CCCC_HOME/state/`, falling back to legacy `daemon_dir()` paths
+    /// if the durable file does not exist yet. Never deletes legacy files.
+    #[must_use]
+    pub fn read_voice_analyst_state_path(&self) -> PathBuf {
+        let durable = self.voice_analyst_state_path();
+        if durable.exists() {
+            return durable;
+        }
+        for legacy in self.legacy_voice_analyst_state_paths() {
+            if legacy.exists() {
+                return legacy;
+            }
+        }
+        durable
     }
     #[must_use]
     pub fn groups_dir(&self) -> PathBuf {
@@ -462,5 +500,61 @@ mod tests {
             .expect("missing runtime");
         stale.write_runtime_dir_pointer().expect("write stale");
         assert_eq!(read_runtime_dir_pointer(&stale, temp.path()), None);
+    }
+
+    #[test]
+    fn voice_analyst_state_uses_durable_home_and_falls_back_to_legacy() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path().join("home");
+        let runtime = temp.path().join("runtime");
+
+        let default_home = HomeLayout::from_path(&root).expect("default home");
+        assert_eq!(default_home.state_dir(), root.join("state"));
+        assert_eq!(
+            default_home.voice_analyst_state_path(),
+            root.join("state").join(VOICE_ANALYST_STATE_FILE)
+        );
+        assert_eq!(
+            default_home.legacy_voice_analyst_state_paths(),
+            vec![root.join("daemon").join(VOICE_ANALYST_STATE_FILE)]
+        );
+
+        let redirected = HomeLayout::from_path(&root)
+            .expect("home")
+            .with_runtime_dir(&runtime)
+            .expect("runtime dir");
+        let durable = redirected.voice_analyst_state_path();
+        assert_eq!(durable, root.join("state").join(VOICE_ANALYST_STATE_FILE));
+        assert!(!durable.starts_with(&runtime));
+        assert_eq!(
+            redirected.legacy_voice_analyst_state_paths(),
+            vec![
+                runtime.join(VOICE_ANALYST_STATE_FILE),
+                root.join("daemon").join(VOICE_ANALYST_STATE_FILE),
+            ]
+        );
+
+        // When nothing exists, read path defaults to durable location.
+        assert_eq!(redirected.read_voice_analyst_state_path(), durable);
+
+        // Legacy file in home_daemon_dir is read when durable and runtime legacy are missing.
+        let home_legacy = root.join("daemon").join(VOICE_ANALYST_STATE_FILE);
+        fs::create_dir_all(home_legacy.parent().expect("parent")).expect("mkdir");
+        fs::write(&home_legacy, b"{\"thread_id\":\"home-legacy\"}").expect("write home legacy");
+        assert_eq!(redirected.read_voice_analyst_state_path(), home_legacy);
+
+        // Legacy file in redirected daemon_dir takes precedence over home_daemon_dir when durable is missing.
+        let runtime_legacy = runtime.join(VOICE_ANALYST_STATE_FILE);
+        fs::create_dir_all(&runtime).expect("mkdir runtime");
+        fs::write(&runtime_legacy, b"{\"thread_id\":\"runtime-legacy\"}")
+            .expect("write runtime legacy");
+        assert_eq!(redirected.read_voice_analyst_state_path(), runtime_legacy);
+
+        // Durable file always wins, and legacy files remain untouched on disk.
+        fs::create_dir_all(durable.parent().expect("durable parent")).expect("mkdir state");
+        fs::write(&durable, b"{\"thread_id\":\"durable\"}").expect("write durable");
+        assert_eq!(redirected.read_voice_analyst_state_path(), durable);
+        assert!(home_legacy.is_file());
+        assert!(runtime_legacy.is_file());
     }
 }

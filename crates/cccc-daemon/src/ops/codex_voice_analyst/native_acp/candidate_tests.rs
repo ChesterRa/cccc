@@ -131,7 +131,7 @@ async fn candidate_models_and_modes_are_reapplied_after_new_and_load() {
             .expect("new");
         let id = session.thread_id().to_owned();
         cccc_core::fs::write_json(
-            &home.daemon_dir().join("codex_voice_analyst.json"),
+            &home.voice_analyst_state_path(),
             &json!({"thread_id":id,"materialized":false}),
         )
         .expect("Voice receipt");
