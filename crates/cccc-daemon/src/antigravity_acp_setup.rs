@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const LOGIN_COMMAND: &str = "cccc setup --runtime antigravity --runtime-mode acp --login";
-const NOT_FOUND: &str =
+pub const NOT_FOUND: &str =
     "Antigravity CLI (agy) was not found. Install it on the CCCC host and put agy on its PATH.";
 
 /// The launch for an Antigravity ACP session. `program` is the agy the profile names

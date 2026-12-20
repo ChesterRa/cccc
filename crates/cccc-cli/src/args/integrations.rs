@@ -207,12 +207,12 @@ pub enum SpaceAction {
         #[arg(long, default_value = "user")]
         by: String,
     },
-    /// Submit content to a bound lane.
+    /// Submit content to the bound work lane.
     Ingest {
         /// Target Group ID; omit to use the current Group.
         #[arg(long = "group")]
         group_id: Option<String>,
-        /// Group Space lane: work or memory.
+        /// Group Space lane: work. The memory lane no longer accepts content.
         #[arg(long)]
         lane: String,
         /// Ingestion kind: context_sync or resource_ingest.
@@ -315,14 +315,14 @@ pub enum SpaceJobsAction {
         #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u64).range(1..=500))]
         limit: u64,
     },
-    /// Retry a Group Space job.
+    /// Retry a Group Space job by ID. Legacy memory jobs cannot be retried.
     Retry {
         /// Group Space job ID.
         job_id: String,
         /// Target Group ID; omit to use the current Group.
         #[arg(long = "group")]
         group_id: Option<String>,
-        /// Group Space lane: work or memory.
+        /// Required. Retry uses the lane stored with the job.
         #[arg(long)]
         lane: String,
         /// Group Space provider.
@@ -332,14 +332,14 @@ pub enum SpaceJobsAction {
         #[arg(long, default_value = "user")]
         by: String,
     },
-    /// Cancel a Group Space job.
+    /// Cancel a Group Space job by ID.
     Cancel {
         /// Group Space job ID.
         job_id: String,
         /// Target Group ID; omit to use the current Group.
         #[arg(long = "group")]
         group_id: Option<String>,
-        /// Group Space lane: work or memory.
+        /// Required. The job ID selects the job regardless of this lane.
         #[arg(long)]
         lane: String,
         /// Group Space provider.

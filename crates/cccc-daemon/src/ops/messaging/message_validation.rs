@@ -8,7 +8,7 @@ use crate::dispatch::{OpError, store};
 pub(super) fn normalize(
     home: &HomeLayout,
     group: &GroupDoc,
-    by: &str,
+    local_caller: Option<&str>,
     data: &mut Map<String, Value>,
 ) -> Result<(), OpError> {
     // Captured port authority is checked before dispatch, never message content.
@@ -16,7 +16,7 @@ pub(super) fn normalize(
     data.remove("_cccc_native_binding");
     normalize_destination(data)?;
     check_reply_participants(home, group, None, data)?;
-    normalize_scoped_path(group, Some(by), data)?;
+    normalize_scoped_path(group, local_caller, data)?;
     normalize_attachments(home, group, data)?;
     super::install_command::prepare(data);
     Ok(())
@@ -271,11 +271,25 @@ fn normalize_scoped_path(
         data.insert("scope_key".into(), Value::String(scope.scope_key));
         return Ok(());
     }
-    let scope = group.scopes.iter().find(|scope| {
-        absolute(Path::new(&scope.url))
-            .is_ok_and(|root| requested == root || requested.starts_with(root))
-    });
-    let Some(scope) = scope else {
+    // A nested project owns its subtree even if its parent was attached first.
+    let mut closest = None;
+    let mut depth = 0;
+    for scope in &group.scopes {
+        let Ok(root) = absolute(Path::new(&scope.url)) else {
+            continue;
+        };
+        if requested.starts_with(&root) {
+            let components = root.components().count();
+            if components > depth {
+                closest = Some(scope);
+                depth = components;
+            }
+            if root == requested {
+                break;
+            }
+        }
+    }
+    let Some(scope) = closest else {
         return Err(OpError::new(
             "scope_not_attached",
             "path does not belong to an attached group scope",

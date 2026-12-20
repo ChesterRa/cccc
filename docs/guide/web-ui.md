@@ -323,7 +323,9 @@ a supported single-line command in an agent's or Chet's reply places it in a bar
 paste it when the shell is waiting for a command, then press Enter yourself.
 
 On Linux, **Keep agents and Group terminals running** preserves the same shell
-while CCCC restarts. Reopen the terminal to reconnect. For the first upgrade
+while CCCC restarts. Select the terminal tile to reconnect. To use the current
+build, finish or save your work, choose **Close the terminal** and confirm,
+then select the terminal tile again and choose **Open terminal**. For the first upgrade
 from a build with daemon-owned Group terminals, finish the work in those shells
 before restarting. See [Keeping agents across a restart](./operations.md#keeping-agents-across-a-restart).
 

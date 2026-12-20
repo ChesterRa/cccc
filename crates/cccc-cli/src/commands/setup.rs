@@ -261,7 +261,14 @@ fn setup_one(
                 None,
                 std::time::Duration::from_secs(30),
                 32_768,
-            )?;
+            )
+            .map_err(|error| {
+                if missing_program(&error, &cwd) {
+                    std::io::Error::new(error.kind(), cccc_daemon::antigravity_acp_setup::NOT_FOUND)
+                } else {
+                    error
+                }
+            })?;
             if !output.status.success() || output.stdout_truncated || output.stderr_truncated {
                 return Err(std::io::Error::other(
                     "Antigravity MCP setup failed; verify that the installed agy supports `mcp add` and its configuration is writable",
@@ -389,7 +396,14 @@ pub(super) fn codex_mcp_entry(home: &HomeLayout, cwd: &Path) -> Result<Option<se
         std::time::Duration::from_secs(30),
         32_768,
     )
-    .context(CODEX_INSPECTION_ERROR)?;
+    .map_err(|error| {
+        let message = if missing_program(&error, cwd) {
+            "codex CLI not found"
+        } else {
+            CODEX_INSPECTION_ERROR
+        };
+        anyhow::Error::new(error).context(message)
+    })?;
     parse_codex_registry(&output)
 }
 
@@ -482,6 +496,12 @@ fn add_command(runtime: &str, executable: &Path) -> Result<Vec<String>> {
     cccc_core::runtime_mcp::from_name(runtime)
         .and_then(|runtime| cccc_core::runtime_mcp::add_command(runtime, executable))
         .ok_or_else(|| anyhow::anyhow!("runtime {runtime} requires manual MCP setup"))
+}
+
+/// A launch fails with NotFound both when the program is absent and when its
+/// working directory is; only the first means the CLI is not installed.
+fn missing_program(error: &std::io::Error, cwd: &Path) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound && cwd.is_dir()
 }
 
 fn absolute(path: &str) -> Result<std::path::PathBuf> {

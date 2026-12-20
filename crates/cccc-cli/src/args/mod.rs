@@ -213,6 +213,9 @@ pub enum CommandKind {
     /// Prepare or report the MCP integration for an agent runtime.
     Setup(SetupArgs),
     /// Update CCCC through the installer that owns this executable.
+    #[command(
+        after_help = "Checking for updates leaves agents running. Installing an update while the daemon is running stops its agents. To keep agents running on Linux or native arm64 macOS, run these commands in order:\n  cccc daemon stop --keep-agents\n  cccc update\n  cccc daemon start"
+    )]
     Update(UpdateArgs),
     /// Print the CCCC version.
     Version,
@@ -407,6 +410,36 @@ pub enum HermesAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_help_says_when_agents_stop_and_how_to_keep_them() {
+        let error = Cli::try_parse_from(["cccc", "update", "--help"]).expect_err("help exits");
+        assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp);
+        let help = error.to_string();
+        let prose = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        for sentence in [
+            "Update CCCC through the installer that owns this executable",
+            "Checking for updates leaves agents running.",
+            "Installing an update while the daemon is running stops its agents.",
+            "To keep agents running on Linux or native arm64 macOS, run these commands in order:",
+        ] {
+            assert!(prose.contains(sentence), "missing {sentence:?} in:\n{help}");
+        }
+        let steps: Vec<&str> = help
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("cccc "))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                "cccc daemon stop --keep-agents",
+                "cccc update",
+                "cccc daemon start"
+            ],
+            "each step on its own line in:\n{help}"
+        );
+    }
 
     #[test]
     fn bare_and_port_option_launch_without_a_subcommand() {

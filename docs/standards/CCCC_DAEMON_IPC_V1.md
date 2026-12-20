@@ -7438,6 +7438,13 @@ Result:
 }
 ```
 
+When validating a nonblank message `path`, the daemon compares its canonical
+location with the canonical roots of attached projects. If several roots
+contain the path, the deepest one determines `scope_key`, regardless of
+attachment order. A running managed caller's verified launch root still takes
+precedence for paths within it. A path outside all applicable roots fails with
+`scope_not_attached`.
+
 When `dst_group_id` is validated, null or a blank string counts as absent;
 another non-string value fails with `invalid_args`. An already accepted ordinary
 send can be returned by its `client_id` lookup before this validation.
@@ -7730,14 +7737,14 @@ Args:
 {
   group_id: string
   dst_group_id?: string         // another local Group; omitted means same-Group send
-  paths: string[]               // absolute, or relative to the active scope root
+  paths: string[]               // absolute, or relative to the caller's effective workspace
   text?: string                 // defaults to a compact file notice
   by?: string
   to?: string[]
   message_mode: "send" | "request_reply" | "mail"
   insight?: string
   client_id?: string
-  path?: string                 // the message's scope, as for `send`; never carried to another Group
+  path?: string                 // accepted but ignored
   refs?: ReferenceV1[]
   format?: "plain" | "markdown"
   suggested_user_message?: string
@@ -7745,11 +7752,17 @@ Args:
 }
 ```
 
-Every resolved path MUST be a regular file beneath the authenticated caller's
-effective workspace, using the same projection as local tools. A running managed
-caller MAY send from its own verified launch root after detach or a same-key
-rebind; the source event retains that launch scope attribution. This exception
-MUST NOT expand another caller's root or destination-only scope validation.
+For a same-Group send, the daemon uses the caller's effective workspace root
+as the message path, even if a file in `paths` is inside a nested project.
+The message follows the scope rules for `send`. A cross-Group file message
+does not carry that path to the destination.
+
+Every file in `paths` MUST resolve to a regular file beneath the authenticated
+caller's effective workspace, using the same projection as local tools. A
+running managed caller MAY send from its own verified launch root after
+detach or a same-key rebind. The source event retains that launch scope
+attribution. This exception MUST NOT expand another caller's root or
+destination-only scope validation.
 All paths are validated and read before any message is appended. The resulting
 event uses the selected `message_mode` recipient, permission, and delivery rules.
 If `client_id` already identifies an accepted message, the daemon MUST return
@@ -7987,6 +8000,8 @@ Notes:
 - Local `user` / `system` principals and registered source actors, including
   peers, may send cross-group messages; unknown source actors are rejected. The
   foreman-only group administration permission does not apply to message delivery.
+- A message `path` selects the deepest matching root attached to the destination
+  Group. The sender's launch workspace in the source Group does not apply.
 - Text or at least one attachment is required. Each attachment `path` MUST
   name a blob in the origin Group. The daemon hashes the stored bytes and
   verifies that their digest matches the blob name's digest prefix, then

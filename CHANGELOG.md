@@ -11,6 +11,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - After an update or restart to a different version, the result now
   explains how to reopen any Group terminals it kept running. A terminal
   left open still runs under the program it started with.
+- `cccc update --help` now says that installing an update stops the agents
+  of a running daemon, while checking for updates leaves them running, and
+  lists the three commands that keep agents running on Linux or native arm64
+  macOS.
+- `cccc space ingest` help now says only the work lane accepts content.
+  Following the old help to ingest into the memory lane always failed. The help
+  for retrying and canceling jobs says the job ID selects the job. Retry help
+  also explains that legacy memory jobs cannot be retried.
+- When `cccc setup --runtime codex` or `cccc setup --runtime antigravity` needs
+  to run a missing CLI, it now names that CLI in the error.
+- Log and debug snapshot commands that need developer mode now say where to
+  turn it on.
+
+### Fixed
+
+- When attached projects overlap, messages now use the innermost matching
+  project. A running agent's own launch directory still takes precedence. This
+  keeps a file link meant for a nested project from opening the same name in
+  its parent. Existing messages are unchanged.
+- `cccc send --path` now accepts files and subdirectories inside an attached
+  project even outside Git. A cross-group message on this machine that names a
+  path attached to the destination Group no longer fails with an unknown-actor
+  error after the source Group has recorded it.
 
 ## [0.4.81]
 

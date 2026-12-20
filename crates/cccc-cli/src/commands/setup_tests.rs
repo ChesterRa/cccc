@@ -144,3 +144,14 @@ fn deepseek_ready_setup_reports_managed_session_mode() {
     assert_eq!(value["managed"], true);
     assert_eq!(value["mcp"], "injected_per_session");
 }
+
+#[test]
+fn only_an_absent_program_in_an_existing_directory_counts_as_a_missing_cli() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let absent = std::io::Error::from(std::io::ErrorKind::NotFound);
+    assert!(missing_program(&absent, temp.path()));
+    // A --path that does not exist fails the launch with the same kind.
+    assert!(!missing_program(&absent, &temp.path().join("missing")));
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert!(!missing_program(&denied, temp.path()));
+}

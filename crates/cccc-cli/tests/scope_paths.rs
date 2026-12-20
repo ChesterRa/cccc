@@ -68,30 +68,39 @@ fn send_gives_the_daemon_a_full_path_and_leaves_the_scope_to_it() {
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     home.initialize().expect("initialize");
     let project = temp.path().join("project");
-    std::fs::create_dir_all(&project).expect("project");
+    std::fs::create_dir_all(project.join("src")).expect("project");
+    std::fs::write(project.join("src/note.txt"), "example").expect("file");
     let store = cccc_core::GroupStore::new(home.clone()).expect("store");
     let mut group = store.create("scoped send", "").expect("group");
     group
         .scopes
         .push(cccc_core::scope::detect(&project).expect("scope"));
     store.save(&group).expect("save group");
-    let server = echo_daemon(&home, 1);
-
-    let sent = run(
-        &home,
-        &project,
-        &["send", "hello", "--group", &group.group_id, "--path", "."],
-    );
+    let paths = [".", "src", "src/note.txt"];
+    let server = echo_daemon(&home, paths.len());
+    for relative in paths {
+        let sent = run(
+            &home,
+            &project,
+            &[
+                "send",
+                "hello",
+                "--group",
+                &group.group_id,
+                "--path",
+                relative,
+            ],
+        );
+        assert_eq!(sent["op"], "message_send");
+        let path = std::path::Path::new(sent["args"]["path"].as_str().expect("path"));
+        assert!(path.is_absolute(), "relative path sent over IPC");
+        assert_eq!(
+            path.canonicalize().expect("requested path"),
+            project.join(relative).canonicalize().expect("local path")
+        );
+        assert!(sent["args"].get("scope_key").is_none());
+    }
     server.join().expect("IPC joined");
-
-    assert_eq!(sent["op"], "message_send");
-    let path = std::path::Path::new(sent["args"]["path"].as_str().expect("path"));
-    assert!(path.is_absolute(), "relative path sent over IPC");
-    assert_eq!(
-        path.canonicalize().expect("requested path"),
-        project.canonicalize().expect("project path")
-    );
-    assert!(sent["args"].get("scope_key").is_none());
 }
 
 /// Answers each of `count` requests with what it received.

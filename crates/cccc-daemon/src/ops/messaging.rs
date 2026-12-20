@@ -471,8 +471,15 @@ fn send_cross_group_with_reply(
         .insert("src_event_id".into(), json!(source_event.id));
     // The source is recorded by now, so an unchecked destination key means the
     // copy is unconfirmed rather than that nothing was written.
-    let destination_response = send(home, &forwarded, "chat.message")
-        .map_err(super::message_idempotency::copy_unconfirmed_after_source)?;
+    let destination_response = send_with_origin(
+        home,
+        &forwarded,
+        "chat.message",
+        SendOrigin::CrossGroup,
+        None,
+        false,
+    )
+    .map_err(super::message_idempotency::copy_unconfirmed_after_source)?;
     object(json!({
         "source_event":source_event,
         "event":destination_response.get("event"),
@@ -483,7 +490,7 @@ fn send_cross_group_with_reply(
 }
 
 pub(super) fn send(home: &HomeLayout, request: &DaemonRequest, kind: &str) -> OpResult {
-    send_with_audience_policy(home, request, kind, false, None, false)
+    send_with_origin(home, request, kind, SendOrigin::Local, None, false)
 }
 
 /// Derive the on-ledger author before idempotency checks or wake-up. The
@@ -616,21 +623,26 @@ pub(super) fn send_answer(
     answer: InPlace,
     service_reply: bool,
 ) -> OpResult {
-    send_with_audience_policy(
+    send_with_origin(
         home,
         request,
         "chat.message",
-        false,
+        SendOrigin::Local,
         Some(answer),
         service_reply,
     )
 }
 
-fn send_with_audience_policy(
+enum SendOrigin {
+    Local,
+    CrossGroup,
+}
+
+fn send_with_origin(
     home: &HomeLayout,
     request: &DaemonRequest,
     kind: &str,
-    allow_sender_only_audience: bool,
+    origin: SendOrigin,
     in_place: Option<InPlace>,
     service_reply: bool,
 ) -> OpResult {
@@ -676,12 +688,18 @@ fn send_with_audience_policy(
     }
     if kind == "chat.message" {
         let asks = reply_questions::prepare(&mut data)?;
-        message_validation::normalize(home, &group, &authority_by, &mut data)?;
+        // A relay's author belongs to the source Group. Recheck the path
+        // against the destination without looking up a local launch workspace.
+        let local_caller = match origin {
+            SendOrigin::Local => Some(authority_by.as_str()),
+            SendOrigin::CrossGroup => None,
+        };
+        message_validation::normalize(home, &group, local_caller, &mut data)?;
         super::messaging_recipients::normalize_chat_data_for_service_reply(
             &group,
             &by,
             &mut data,
-            allow_sender_only_audience,
+            false,
             service_reply,
         )?;
         if asks {
@@ -829,7 +847,7 @@ fn preflight_upload_answer(home: &HomeLayout, request: &DaemonRequest) -> OpResu
     let authority_by = string_arg(&forwarded, "by").unwrap_or_else(|| "user".into());
     let by = effective_message_author(home, &forwarded, &authority_by)?;
     let mut data = upload_preflight_data(&forwarded);
-    message_validation::normalize(home, &group, &authority_by, &mut data)?;
+    message_validation::normalize(home, &group, Some(&authority_by), &mut data)?;
     super::messaging_recipients::normalize_chat_preflight_for_service_reply(
         &group,
         &by,
@@ -851,7 +869,7 @@ fn preflight_upload_send(home: &HomeLayout, request: &DaemonRequest) -> OpResult
         return preflight_duplicate(event);
     }
     let mut data = upload_preflight_data(request);
-    message_validation::normalize(home, &group, &authority_by, &mut data)?;
+    message_validation::normalize(home, &group, Some(&authority_by), &mut data)?;
     super::messaging_recipients::normalize_chat_preflight(&group, &by, &mut data, false)?;
     validate_upload_content(request, &data)?;
     object(json!({"ready":true}))
@@ -936,7 +954,7 @@ fn preflight_upload_reply(home: &HomeLayout, request: &DaemonRequest) -> OpResul
         return cross_group_preflight::upload_routed_reply(home, &cross_group);
     }
     let mut data = upload_preflight_data(&forwarded);
-    message_validation::normalize(home, &group, &authority_by, &mut data)?;
+    message_validation::normalize(home, &group, Some(&authority_by), &mut data)?;
     super::messaging_recipients::normalize_chat_preflight_for_service_reply(
         &group,
         &by,
@@ -1097,7 +1115,14 @@ fn reply(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         reject_remote_reply_route(request)?;
         return reply_cross_group(home, &forwarded, &target, &routed);
     }
-    send_with_audience_policy(home, &forwarded, "chat.message", false, None, service_reply)
+    send_with_origin(
+        home,
+        &forwarded,
+        "chat.message",
+        SendOrigin::Local,
+        None,
+        service_reply,
+    )
 }
 
 fn is_default_service_reply(

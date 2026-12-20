@@ -171,7 +171,7 @@ fn require_developer_mode(home: &HomeLayout) -> Result<(), OpError> {
     } else {
         Err(OpError::new(
             "developer_mode_required",
-            "developer mode is disabled",
+            "developer mode is disabled; in Web Settings > Developer, enable developer mode and save",
         ))
     }
 }

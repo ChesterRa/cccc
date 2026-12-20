@@ -372,6 +372,47 @@ fn a_retried_cross_group_send_completes_its_files_once() {
 }
 
 #[test]
+fn cross_group_scope_uses_the_destination_and_replays_both_records_once() {
+    let f = fixture();
+    let parent = f._temp.path().join("workspace");
+    let child = parent.join("project");
+    std::fs::create_dir_all(child.join("src")).expect("destination project");
+    let attach = |path: &std::path::Path| {
+        call(
+            &f.home,
+            "attach",
+            json!({"group_id":f.receiver,"path":path,"by":"user"}),
+        )
+    };
+    let outer = attach(&parent);
+    let inner = attach(&child);
+    let expected = &inner.result["scope_key"];
+    assert_ne!(&outer.result["scope_key"], expected);
+    let args = json!({
+        "group_id":f.origin,"dst_group_id":f.receiver,"by":"user","to":["receiver"],
+        "text":"read the project","message_mode":"send","path":child.join("src"),
+        "client_id":"project-relay"
+    });
+    let before = (f.count(&f.origin), f.count(&f.receiver));
+    let first = call(&f.home, "send_cross_group", args.clone());
+    let copy = &first.result["dst_event"];
+    assert_eq!(&copy["scope_key"], expected);
+    assert_eq!(&copy["data"]["scope_key"], expected);
+    assert_eq!(
+        copy["data"]["src_event_id"],
+        first.result["src_event"]["id"]
+    );
+    let retry = call(&f.home, "send_cross_group", args);
+    assert_eq!(retry.result["duplicate"], true);
+    assert_eq!(retry.result["src_event"], first.result["src_event"]);
+    assert_eq!(&retry.result["dst_event"], copy);
+    assert_eq!(
+        (f.count(&f.origin), f.count(&f.receiver)),
+        (before.0 + 1, before.1 + 1)
+    );
+}
+
+#[test]
 fn cross_group_invalid_scope_is_rejected_before_upload_or_source_recording() {
     let f = fixture();
     let blob = blobs::store(&f.home, &f.origin, b"scope payload").expect("blob");

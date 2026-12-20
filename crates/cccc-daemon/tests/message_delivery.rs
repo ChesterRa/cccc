@@ -3262,6 +3262,70 @@ fn a_message_takes_its_scope_only_from_a_path_the_daemon_checked() {
 }
 
 #[test]
+fn message_paths_select_the_innermost_project_in_either_attachment_order() {
+    let temp = tempfile::tempdir().expect("temp");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let parent = temp.path().join("workspace");
+    let child = parent.join("api");
+    let file = child.join("src/note.txt");
+    let sibling = parent.join("api-docs");
+    std::fs::create_dir_all(child.join("src")).expect("child");
+    std::fs::create_dir(&sibling).expect("sibling");
+    std::fs::write(&file, "example").expect("file");
+
+    for (first, second) in [(&parent, &child), (&child, &parent)] {
+        let a = call(&home, "attach", json!({"path":first,"by":"user"}));
+        let group_id = &a.result["group_id"];
+        let b = call(
+            &home,
+            "attach",
+            json!({"group_id":group_id,"path":second,"by":"user"}),
+        );
+        let (outer, inner) = if first == &parent {
+            (&a.result["scope_key"], &b.result["scope_key"])
+        } else {
+            (&b.result["scope_key"], &a.result["scope_key"])
+        };
+        assert_ne!(outer, inner);
+        for (path, expected) in [
+            (&parent, outer),
+            (&child, inner),
+            (&file, inner),
+            (&sibling, outer),
+        ] {
+            let sent = call(
+                &home,
+                "send",
+                json!({
+                    "group_id":group_id,"by":"user","to":["user"],"text":"see note",
+                    "message_mode":"send","path":path
+                }),
+            );
+            let event = &sent.result["event"];
+            assert_eq!(&event["scope_key"], expected, "{first:?} first, {path:?}");
+            assert_eq!(&event["data"]["scope_key"], expected);
+        }
+
+        // The second attachment is active. A file message uses that workspace
+        // even when the request names another project in the singular path.
+        let sent = call(
+            &home,
+            "send_files",
+            json!({
+                "group_id":group_id,"by":"user","to":["user"],"message_mode":"send",
+                "paths":[file],"path":first
+            }),
+        );
+        let event = &sent.result["event"];
+        assert_eq!(event["scope_key"], b.result["scope_key"]);
+        assert_eq!(
+            event["data"]["path"],
+            json!(second.canonicalize().expect("root"))
+        );
+    }
+}
+
+#[test]
 fn retired_delegation_is_rejected_and_user_cross_group_reply_still_works() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");

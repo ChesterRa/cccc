@@ -138,6 +138,11 @@ CCCC with the same home, open the Group terminal to continue in the same shell.
 Anything that ran during the restart can appear when the terminal reconnects,
 subject to the retained output limit. Invite members or Chet again if you want
 them to help. Their previous approvals and locks end with the old connection.
+A Group terminal left open across an update keeps using the program it
+started with. To move it to the current build, finish or save the work in it,
+choose **Close the terminal** and confirm, then select the terminal tile in the
+Runtime Dock and choose **Open terminal**. After an update to another version
+that kept Group terminals, the update result shows these steps.
 
 Before upgrading from a build that keeps its Group terminals in the daemon,
 finish work in those shells. They end when that earlier daemon stops, even
