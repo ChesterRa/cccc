@@ -31,6 +31,7 @@ cccc-runtime = { package = "cccc-pair-runtime", version = "=0.4.81", path = "../
 cccc-session-node = { package = "cccc-pair-session-node", version = "=0.4.81", path = "../cccc-session-node" }
 cccc-web = { package = "cccc-pair-web", version = "=0.4.81", path = "../cccc-web" }
 clap.workspace = true
+chrono.workspace = true
 crossterm = "0.29"
 fs2.workspace = true
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
@@ -47,6 +48,8 @@ unicode-width.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+flate2.workspace = true
+tar.workspace = true
 notify.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 portable-pty.workspace = true

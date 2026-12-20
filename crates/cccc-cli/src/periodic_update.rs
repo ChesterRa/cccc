@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use cccc_core::settings::{AutoUpgradeMode, AutoUpgradeSettings};
+use cccc_core::upgrade::{DEFAULT_UPGRADE_REPO, UpgradePaths, check_apply_blocked};
 use cccc_core::{HomeLayout, fs, settings};
 use cccc_web::{AutomaticUpdateAction, AutomaticUpdateStatus, ReleaseNotice, UpdateRejection};
 use serde::{Deserialize, Serialize};
@@ -13,7 +15,13 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::commands::update::{self, InstallationOwner};
+use crate::commands::upgrade::build_http_fetcher;
 use crate::update_checker::release_notes_url;
+use crate::upgrade::engine::{
+    DaemonOps, LiveDaemonOps, UpgradeEngine, UpgradeMode, UpgradeOutcome, UpgradeRequest,
+};
+use crate::upgrade::release::ReleaseFetcher;
+use crate::upgrade::systemd::{SystemctlClient, SystemdControl};
 
 const FIRST_CHECK: i64 = 2 * 60;
 const FIRST_JITTER: i64 = 8 * 60;
@@ -382,6 +390,207 @@ fn save_preference(home: &HomeLayout, enabled: bool) -> io::Result<()> {
         update.insert("auto_check".into(), Value::Bool(enabled));
         Ok(())
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AutoUpgradeTickResult {
+    Disabled,
+    UpToDate {
+        current_version: String,
+        target_version: Option<String>,
+    },
+    Notified {
+        current_version: String,
+        target_version: String,
+        asset_name: String,
+    },
+    Held {
+        reason: String,
+    },
+    Applied(UpgradeOutcome),
+    RolledBack(UpgradeOutcome),
+    Failed(String),
+}
+
+#[must_use]
+pub(crate) fn auto_upgrade_interval(settings: &AutoUpgradeSettings) -> Duration {
+    Duration::from_secs(settings.check_interval_hours.max(1).saturating_mul(3600))
+}
+
+/// Executes one opt-in automatic upgrade tick according to `GlobalSettings.auto_upgrade`.
+///
+/// - Off by default (`settings.enabled == false` -> returns `Disabled` with no I/O).
+/// - In `NotifyOnly` mode, checks for a newer release matching `channel` or `pin_tag`
+///   and emits a loud notice via `daemon.broadcast_notice` without modifying binaries.
+/// - In `Apply` mode, checks `check_apply_blocked(&paths)` first; if any hold file,
+///   recovery hold, or rollback latch is present, blocks apply and emits a warning notice.
+///   Otherwise invokes `UpgradeEngine::run` in `Apply` mode (which emits loud notices on
+///   apply or rollback).
+pub(crate) fn run_auto_upgrade_tick(
+    home: &HomeLayout,
+    settings: &AutoUpgradeSettings,
+    os: &str,
+    arch: &str,
+    fetcher: &dyn ReleaseFetcher,
+    daemon: &dyn DaemonOps,
+    systemd: &dyn SystemdControl,
+) -> AutoUpgradeTickResult {
+    if !settings.enabled {
+        return AutoUpgradeTickResult::Disabled;
+    }
+
+    let repo = {
+        let trimmed = settings.repo.trim();
+        if trimmed.is_empty() {
+            DEFAULT_UPGRADE_REPO.to_owned()
+        } else {
+            trimmed.to_owned()
+        }
+    };
+    let channel = {
+        let trimmed = settings.channel.trim();
+        if trimmed.is_empty() {
+            "stable".to_owned()
+        } else {
+            trimmed.to_owned()
+        }
+    };
+    let requested_tag = settings
+        .pin_tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+
+    let paths = UpgradePaths::from_home(home);
+
+    match settings.mode {
+        AutoUpgradeMode::NotifyOnly => {
+            let req = UpgradeRequest {
+                mode: UpgradeMode::Check,
+                repo,
+                channel,
+                requested_tag,
+                os: os.to_owned(),
+                arch: arch.to_owned(),
+                force_same_version: false,
+            };
+            let engine = UpgradeEngine::new(paths, fetcher, daemon, systemd);
+            let outcome = engine.run(&req);
+            match outcome.status.as_str() {
+                "available" => {
+                    let target_version = outcome.target_version.clone().unwrap_or_default();
+                    let asset_name = outcome.asset_name.clone().unwrap_or_default();
+                    let _ = daemon.broadcast_notice(
+                        "info",
+                        &format!("CCCC upgrade available: {target_version}"),
+                        &outcome.message,
+                    );
+                    AutoUpgradeTickResult::Notified {
+                        current_version: outcome.from_version,
+                        target_version,
+                        asset_name,
+                    }
+                }
+                "up_to_date" => AutoUpgradeTickResult::UpToDate {
+                    current_version: outcome.from_version,
+                    target_version: outcome.target_version,
+                },
+                _ => AutoUpgradeTickResult::Failed(outcome.message),
+            }
+        }
+        AutoUpgradeMode::Apply => {
+            if let Some(reason) = check_apply_blocked(&paths) {
+                let _ = daemon.broadcast_notice("warning", "CCCC automatic upgrade held", &reason);
+                return AutoUpgradeTickResult::Held { reason };
+            }
+            let req = UpgradeRequest {
+                mode: UpgradeMode::Apply,
+                repo,
+                channel,
+                requested_tag,
+                os: os.to_owned(),
+                arch: arch.to_owned(),
+                force_same_version: false,
+            };
+            let engine = UpgradeEngine::new(paths, fetcher, daemon, systemd);
+            let outcome = engine.run(&req);
+            match outcome.status.as_str() {
+                "applied" => AutoUpgradeTickResult::Applied(outcome),
+                "rolled_back" => AutoUpgradeTickResult::RolledBack(outcome),
+                "up_to_date" => AutoUpgradeTickResult::UpToDate {
+                    current_version: outcome.from_version,
+                    target_version: outcome.target_version,
+                },
+                "held" => {
+                    let _ = daemon.broadcast_notice(
+                        "warning",
+                        "CCCC automatic upgrade held",
+                        &outcome.message,
+                    );
+                    AutoUpgradeTickResult::Held {
+                        reason: outcome.message,
+                    }
+                }
+                _ => AutoUpgradeTickResult::Failed(outcome.message),
+            }
+        }
+    }
+}
+
+pub(crate) struct AutoUpgradeLoopGuard {
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for AutoUpgradeLoopGuard {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+
+/// Spawns the opt-in background automatic upgrade loop driven by
+/// `GlobalSettings.auto_upgrade` at `check_interval_hours` cadence.
+/// Does nothing when `settings.auto_upgrade.enabled` is `false` (the default).
+pub(crate) fn spawn_auto_upgrade_loop(home: HomeLayout) -> Option<AutoUpgradeLoopGuard> {
+    if cfg!(test) || env_flag("CI") {
+        return None;
+    }
+    let handle = tokio::spawn(async move {
+        loop {
+            let current_settings = settings::load(&home)
+                .map(|global| global.auto_upgrade)
+                .unwrap_or_default();
+            tokio::time::sleep(auto_upgrade_interval(&current_settings)).await;
+
+            let latest_settings = settings::load(&home)
+                .map(|global| global.auto_upgrade)
+                .unwrap_or_default();
+            if !latest_settings.enabled {
+                continue;
+            }
+
+            let home_clone = home.clone();
+            let rt_handle = tokio::runtime::Handle::current();
+            let _ = tokio::task::spawn_blocking(move || {
+                let Ok(fetcher) = build_http_fetcher() else {
+                    return;
+                };
+                let daemon = LiveDaemonOps::new(home_clone.clone(), rt_handle);
+                let systemd = SystemctlClient;
+                let _ = run_auto_upgrade_tick(
+                    &home_clone,
+                    &latest_settings,
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                    &fetcher,
+                    &daemon,
+                    &systemd,
+                );
+            })
+            .await;
+        }
+    });
+    Some(AutoUpgradeLoopGuard { handle })
 }
 
 #[cfg(test)]

@@ -91,6 +91,28 @@ pub enum ReleaseChannelArg {
 }
 
 #[derive(Debug, Args)]
+pub struct UpgradeArgs {
+    /// Check whether a newer release (or --version) is available without modifying anything.
+    #[arg(long)]
+    pub check: bool,
+    /// Download, verify SHA256SUMS, swap binary keeping agents alive, verify health, and roll back on failure.
+    #[arg(long, conflicts_with_all = ["check", "dry_run"])]
+    pub apply: bool,
+    /// Inspect live daemon, resolve & verify release metadata, and print planned steps without modifying binaries or restarting.
+    #[arg(long, conflicts_with = "apply")]
+    pub dry_run: bool,
+    /// Emit machine-readable JSON output.
+    #[arg(long)]
+    pub json: bool,
+    /// Target a specific release tag instead of the newest matching release.
+    #[arg(long, value_name = "TAG")]
+    pub version: Option<String>,
+    /// Override the configured GitHub repository (owner/repo).
+    #[arg(long, value_name = "OWNER/REPO")]
+    pub repo: Option<String>,
+}
+
+#[derive(Debug, Args)]
 pub struct HostStatusArgs {
     /// Print JSON, as it always is when piped.
     #[arg(long)]
@@ -214,6 +236,8 @@ pub enum CommandKind {
     Setup(SetupArgs),
     /// Update CCCC through the installer that owns this executable.
     Update(UpdateArgs),
+    /// Check, dry-run, or apply a verified native CCCC binary upgrade.
+    Upgrade(UpgradeArgs),
     /// Print the CCCC version.
     Version,
     /// Print the CCCC_HOME directory in use.
@@ -770,5 +794,74 @@ mod tests {
                 },
             })
         ));
+    }
+
+    #[test]
+    fn parses_upgrade_flags_and_defaults() {
+        let bare = Cli::try_parse_from(["cccc", "upgrade"]).expect("bare upgrade");
+        assert!(matches!(
+            bare.command,
+            Some(CommandKind::Upgrade(UpgradeArgs {
+                check: false,
+                apply: false,
+                dry_run: false,
+                json: false,
+                version: None,
+                repo: None,
+            }))
+        ));
+
+        let check = Cli::try_parse_from(["cccc", "upgrade", "--check", "--json"])
+            .expect("upgrade check json");
+        assert!(matches!(
+            check.command,
+            Some(CommandKind::Upgrade(UpgradeArgs {
+                check: true,
+                apply: false,
+                dry_run: false,
+                json: true,
+                version: None,
+                repo: None,
+            }))
+        ));
+
+        let apply = Cli::try_parse_from([
+            "cccc",
+            "upgrade",
+            "--apply",
+            "--version",
+            "v0.4.79",
+            "--repo",
+            "owner/repo",
+        ])
+        .expect("upgrade apply");
+        let Some(CommandKind::Upgrade(args)) = apply.command else {
+            panic!("expected upgrade command");
+        };
+        assert!(args.apply);
+        assert!(!args.check);
+        assert!(!args.dry_run);
+        assert_eq!(args.version.as_deref(), Some("v0.4.79"));
+        assert_eq!(args.repo.as_deref(), Some("owner/repo"));
+
+        let dry = Cli::try_parse_from(["cccc", "upgrade", "--dry-run", "--json"])
+            .expect("upgrade dry-run");
+        assert!(matches!(
+            dry.command,
+            Some(CommandKind::Upgrade(UpgradeArgs {
+                check: false,
+                apply: false,
+                dry_run: true,
+                json: true,
+                version: None,
+                repo: None,
+            }))
+        ));
+    }
+
+    #[test]
+    fn upgrade_apply_conflicts_with_check_and_dry_run() {
+        assert!(Cli::try_parse_from(["cccc", "upgrade", "--apply", "--check"]).is_err());
+        assert!(Cli::try_parse_from(["cccc", "upgrade", "--apply", "--dry-run"]).is_err());
     }
 }

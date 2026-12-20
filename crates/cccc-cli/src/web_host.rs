@@ -386,6 +386,9 @@ async fn launch_with(
     let automatic = (mode == cccc_web::WebMode::Normal)
         .then(|| crate::periodic_update::PeriodicUpdate::for_release(home.clone()))
         .flatten();
+    let _auto_upgrade_loop = (mode == cccc_web::WebMode::Normal)
+        .then(|| crate::periodic_update::spawn_auto_upgrade_loop(home.clone()))
+        .flatten();
     let update_checker: Option<cccc_web::UpdateCheckHook> = (mode == cccc_web::WebMode::Normal)
         .then(|| {
             std::sync::Arc::new(crate::update_checker::HostChecker::new(

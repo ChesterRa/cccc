@@ -563,6 +563,39 @@ async fn keeping_agents_on_an_old_daemon_is_refused_and_stops_nothing() {
     );
 }
 
+/// A keep-agents stop pinned to a pid the live daemon no longer reports is
+/// refused before the request is sent: the stop must never land on a daemon
+/// the caller did not baseline.
+#[cfg(unix)]
+#[tokio::test]
+async fn expected_pid_mismatch_refuses_the_stop_before_sending_it() {
+    let (_temp, home) = home();
+    let seen = fake_daemon(&home, old_daemon);
+    let client = DaemonClient::new(home.clone());
+
+    let error = super::stop_for_user_with_expected_pid(
+        &client,
+        &home,
+        super::StopIntent::KeepAgents,
+        Some(9999),
+    )
+    .await
+    .expect_err("pid mismatch must refuse the stop");
+
+    assert!(!error.delivered, "nothing was sent: {error}");
+    assert!(error.detail.contains("PID changed"), "{error}");
+    let ops: Vec<String> = seen
+        .lock()
+        .expect("seen")
+        .iter()
+        .map(|(op, _)| op.clone())
+        .collect();
+    assert!(
+        !ops.contains(&"shutdown_preserving_agents".to_owned()),
+        "stop must not be sent to a different pid: {ops:?}"
+    );
+}
+
 /// An old daemon ignores the request ID on a plain stop and writes no receipt; the reply
 /// and the absence of a summary line stay what they were.
 #[cfg(unix)]
