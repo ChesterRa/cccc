@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- Native `cccc upgrade` command (`--check`, `--dry-run`, `--apply`, `--json`, `--version`,
+  `--repo`) with fail-closed `SHA256SUMS` release verification, keep-agents binary swap
+  (`preserve_agents`), systemd `Restart=always` / `KillMode=control-group` awareness
+  (avoiding `systemctl stop` and cancelling queued stop/restart jobs on abort), automatic
+  rollback with `last.json` / `rollback-latch.json` / `recovery-hold.json` state tracking,
+  and opt-in daily `auto_upgrade` settings (`notify_only` or `apply`, off by default) with
+  `$CCCC_HOME/upgrade/hold` gating and loud ledger/UI notices.
+
 ## [0.4.81]
 
 ### Fixed
