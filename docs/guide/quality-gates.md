@@ -1,9 +1,8 @@
 # Contributor Quality Gates
 
-CCCC keeps the product implementation native while using small Python scripts
-only for release packaging and repository-contract checks. Pull requests cover
-source correctness; slower native-distribution checks run nightly and again on
-the exact release artifacts.
+CCCC uses Python for packaging, repository checks, and test fixtures. The product
+implementation is native. Pull requests cover source correctness. Slower native
+distribution checks run nightly and again on the exact release artifacts.
 
 ## Local Commands
 
@@ -107,9 +106,27 @@ acceptance. Native Rust browser/session tests remain part of their crate tests.
 | `windows-smoke` | Focused native Windows process-lifecycle checks |
 | `ci-required` | Stable branch-protection aggregate; fails when any required job fails or is skipped |
 
-The Rust job installs no Python product runtime. Its formatting, linting, tests,
-and lifecycle checks reuse one checkout and Cargo target directory. Combined
-daemon/Web process tests run last with one test thread to avoid lifecycle races.
+The Rust job reuses one checkout and Cargo target directory. Combined daemon/Web
+process tests run with one test thread to avoid lifecycle races.
+
+After the native session checks, Linux CI runs `scripts/tests/managed_cli_turns.py`
+with the same pinned Claude Code and Codex executables. Each runs in a disposable
+project with private settings. A loopback server simulates a model error, then
+requests an MCP reply on the next message and again after a daemon restart with
+`--keep-agents`. The test checks delivery and reply linkage in the ledger and
+requires both the member and its turn to settle after each message.
+
+To reproduce, use a disposable Linux environment with the pinned CLIs on
+`PATH`. Run as a non-root user in a private network namespace with only the
+loopback interface up, as in the `rust-linux` job:
+
+```bash
+python3 -IBu scripts/tests/managed_cli_turns.py --binary target/debug/cccc
+```
+
+Use `--runtime claude` or `--runtime codex` to isolate a failure. The fixture
+uses direct tool registration for Claude Code. It does not exercise tool search
+or contact a live model provider.
 
 Python in `quality` and `package` is a build/test interpreter only. There is no
 Python daemon job, engine matrix, or cross-engine interoperability job.

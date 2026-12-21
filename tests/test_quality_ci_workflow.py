@@ -131,6 +131,24 @@ def test_native_empty_session_smoke_is_enabled_without_provider_secrets() -> Non
     assert "secrets." not in json.dumps(smoke)
 
 
+def test_managed_cli_turns_reuse_the_pinned_clis_and_run_offline_as_the_runner() -> None:
+    jobs = _workflow()["jobs"]
+    steps = jobs["rust-linux"]["steps"]
+    script = "scripts/tests/managed_cli_turns.py"
+    assert sum(_runs(job).count(script) for job in jobs.values()) == 1
+    check = next(step for step in steps if script in step.get("run", ""))
+    install = next(step for step in steps if step.get("name") == "Install verified native CLI versions")
+    build = next(step for step in steps if "cargo build --package cccc --bin cccc" in step.get("run", ""))
+    assert steps.index(install) < steps.index(build) < steps.index(check)
+    assert check["timeout-minutes"] == "5"
+    assert "secrets." not in json.dumps(check)
+    run = check["run"]
+    assert run.index("unshare --net") < run.index("ip link set lo up") < run.index("setpriv --reuid")
+    assert run.index("setpriv --reuid") < run.index("env -i") < run.index(script)
+    assert "--binary target/debug/cccc" in run
+    assert "--runtime" not in run
+
+
 def test_windows_installer_job_is_a_nightly_native_fixture() -> None:
     installer = _nightly_workflow()["jobs"]["windows-installer"]
     runs = _runs(installer)

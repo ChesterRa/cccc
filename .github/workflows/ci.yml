@@ -352,6 +352,17 @@ jobs:
             live_claude_empty_session_resumes_without_a_prompt -- --test-threads=1
           cargo test --workspace --lib --locked \
             live_kilo -- --test-threads=1
+      - name: Verify managed CLI turns against loopback models
+        timeout-minutes: 5
+        run: |
+          # Only network setup needs root. Drop privileges before running
+          # repository code and preserve the runner's Node and CLI paths.
+          sudo /usr/bin/unshare --net -- /bin/sh -eu -c '
+            /usr/sbin/ip link set lo up
+            exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- \
+              /usr/bin/env -i PATH="$3" /usr/bin/python3 -IBu scripts/tests/managed_cli_turns.py \
+              --binary target/debug/cccc
+          ' managed-turns "$(id -u)" "$(id -g)" "$PATH"
 
   ci-required:
     if: always()
