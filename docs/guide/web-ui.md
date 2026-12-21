@@ -1878,9 +1878,13 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   the quoted item into view without putting the cursor in its text.
   Other matches open the task at the top as usual.
 
-  Opening a task shows its editor: title, status, assignee, priority and waiting
-  on first, then the outcome, checklist, notes and subtasks, with **Add subtask**.
-  Parent, handoff, blocking tasks and task type are under **Advanced details**.
+  When you open a done or archived task with an outcome, the outcome appears
+  just below the status. Otherwise it follows the assignee, priority, waiting,
+  handoff and blocking fields. The field stays in place until you close the editor,
+  even if the status changes.
+
+  The checklist, notes and subtasks follow, with **Add subtask**.
+  Find the parent and task type under **Advanced details**.
   The outcome, notes and checklist items grow with their text, so a long record
   scrolls with the editor and long items are not cut off. Text taller than
   10,000 pixels scrolls inside its own box instead.

@@ -29,6 +29,7 @@ import {
   getWaitingOnOptions,
   nextChecklistItemId,
   priorityLabel,
+  taskIsLive,
   taskOptionLabel,
   type ContextTranslator,
   type TaskDeleteInfo,
@@ -138,6 +139,10 @@ export function TaskEditorPanel({
   backlogLink,
 }: TaskEditorPanelProps) {
   const { i18n } = useTranslation("modals");
+  // The panel mounts for each opening. Editing or refreshing must not move the field.
+  const [outcomeFirst] = useState(
+    () => taskEditorMode === "edit" && !!taskDraft?.outcome.trim() && !taskIsLive(taskDraft),
+  );
   useLayoutEffect(() => {
     if (taskEditorMode === "create") titleRef?.current?.focus({ preventScroll: true });
   }, [taskEditorMode, titleRef]);
@@ -190,6 +195,21 @@ export function TaskEditorPanel({
     taskDraft.status && !statusChoices.some((item) => item.value === taskDraft.status)
       ? [...statusChoices, { value: taskDraft.status, label: taskDraft.status }]
       : statusChoices;
+  const outcomeField = field(
+    tr("context.outcome", "Outcome"),
+    <GrowingTextarea
+      value={taskDraft.outcome}
+      readOnly={locked}
+      onChange={(event) => update({ outcome: event.target.value })}
+      placeholder={tr("context.outcomePlaceholder", "The result, in a sentence or two")}
+      className={classNames(ui.textareaClass, "min-h-[72px]")}
+    />,
+    isDone && !taskDraft.outcome.trim() ? (
+      <span className={classNames("mt-1 block text-xs", ui.mutedTextClass)}>
+        {tr("context.outcomeDoneHint", "Add a short result so others can see what was done.")}
+      </span>
+    ) : null,
+  );
   // Explain a new hand-off before the user saves it. Compare with the draft's
   // base, which is what saving writes against, so a change made elsewhere
   // while the user edits another field does not raise it.
@@ -428,6 +448,7 @@ export function TaskEditorPanel({
               ))}
             </div>
           </div>
+          {outcomeFirst ? <div className="min-w-0 sm:col-span-2">{outcomeField}</div> : null}
           {field(
             tr("context.assignee", "Assignee"),
             <SelectCombobox
@@ -478,21 +499,7 @@ export function TaskEditorPanel({
           </div>
         </div>
 
-        {field(
-          tr("context.outcome", "Outcome"),
-          <GrowingTextarea
-            value={taskDraft.outcome}
-            readOnly={locked}
-            onChange={(event) => update({ outcome: event.target.value })}
-            placeholder={tr("context.outcomePlaceholder", "The result, in a sentence or two")}
-            className={classNames(ui.textareaClass, "min-h-[72px]")}
-          />,
-          isDone && !taskDraft.outcome.trim() ? (
-            <span className={classNames("mt-1 block text-xs", ui.mutedTextClass)}>
-              {tr("context.outcomeDoneHint", "Add a short result so others can see what was done.")}
-            </span>
-          ) : null,
-        )}
+        {outcomeFirst ? null : outcomeField}
 
         <ChecklistEditor
           tr={tr}

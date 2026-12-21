@@ -135,12 +135,12 @@ export function taskDisplaySummary(task: Task | null | undefined): string {
   });
 }
 
-export function taskStatus(task: Task | null | undefined): string {
+export function taskStatus(task: Pick<Task, "status"> | null | undefined): string {
   return String(task?.status || "planned").toLowerCase();
 }
 
 /** Completed and archived tasks retain their fields for a later reopen. */
-export function taskIsLive(task: Task | null | undefined): boolean {
+export function taskIsLive(task: Pick<Task, "status"> | null | undefined): boolean {
   const status = taskStatus(task);
   return status !== "done" && status !== "archived";
 }

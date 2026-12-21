@@ -113,6 +113,69 @@ function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
   });
 }
 
+function outcomePosition() {
+  const fields = Array.from(
+    host.querySelectorAll("[data-task-editor-status], label, [data-task-editor-blocked]"),
+  );
+  const outcomes = fields.filter((field) => field.querySelector("span")?.textContent === "Outcome");
+  expect(outcomes).toHaveLength(1);
+  const outcome = outcomes[0]!;
+  const index = fields.indexOf(outcome);
+  const status = fields.findIndex((field) => field.hasAttribute("data-task-editor-status"));
+  const blocked = fields.findIndex((field) => field.hasAttribute("data-task-editor-blocked"));
+  expect(status).toBeGreaterThanOrEqual(0);
+  expect(blocked).toBeGreaterThan(status);
+  return {
+    input: outcome.querySelector("textarea")!,
+    afterStatus: index === status + 1,
+    afterBlocked: index > blocked,
+  };
+}
+
+it.each(["done", "archived"])(
+  "puts an existing %s outcome after status for the whole visit",
+  (status) => {
+    const initial = { ...task, status, outcome: "Verified" };
+    render({ selectedTask: initial }, initial);
+    const { input, afterStatus } = outcomePosition();
+    expect(afterStatus).toBe(true);
+    input.focus();
+    type(input, "");
+    expect(current?.outcome).toBe("");
+    expect(document.activeElement).toBe(input);
+    expect(outcomePosition().afterStatus).toBe(true);
+    act(() => button("Active").click());
+    expect(current?.status).toBe("active");
+    const latest = { ...task, rev: 5, outcome: "Reopened" };
+    act(() => replaceDraft(taskToDraft(latest)));
+    render({ selectedTask: latest });
+    expect(outcomePosition().input).toBe(input);
+    expect(input.value).toBe("Reopened");
+    expect(outcomePosition().afterStatus).toBe(true);
+
+    act(() => root.render(null));
+    render({ selectedTask: latest }, latest);
+    expect(outcomePosition().afterBlocked).toBe(true);
+  },
+);
+
+it.each([
+  ["edit", "done", "  "],
+  ["edit", "archived", ""],
+  ["edit", "planned", "Partial result"],
+  ["edit", "active", "Partial result"],
+  ["create", "done", "New result"],
+] as const)("keeps the usual field order for %s / %s with %j", (mode, status, outcome) => {
+  const initial = { ...task, status, outcome };
+  render({ taskEditorMode: mode, selectedTask: initial }, initial);
+  const { input, afterBlocked } = outcomePosition();
+  expect(afterBlocked).toBe(true);
+  type(input, "Completed");
+  act(() => button("Done").click());
+  expect(outcomePosition().input).toBe(input);
+  expect(outcomePosition().afterBlocked).toBe(true);
+});
+
 it("uses a wrapping textarea for the title without allowing newline characters", () => {
   render();
   const label = [...host.querySelectorAll("label")].find(
