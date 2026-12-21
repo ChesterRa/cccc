@@ -83,7 +83,7 @@ fn hold_daemon_lock(home: &HomeLayout) -> File {
         .truncate(false)
         .read(true)
         .write(true)
-        .open(home.daemon_dir().join("ccccd.lock"))
+        .open(home.daemon_lock_path())
         .expect("open held daemon lock");
     lock.try_lock_exclusive().expect("hold daemon lock");
     lock

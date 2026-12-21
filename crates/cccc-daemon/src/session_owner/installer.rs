@@ -182,7 +182,7 @@ mod tests {
         assert!(!home.root().exists());
         std::fs::create_dir_all(home.daemon_dir()).expect("daemon directory");
         assert_eq!(check_now(&home), Ok(()));
-        assert!(!home.daemon_dir().join("ccccd.lock").exists());
+        assert!(!home.daemon_lock_path().exists());
     }
 
     #[test]
@@ -191,7 +191,7 @@ mod tests {
         let exited = owner(&home);
         assert_eq!(check_now(&home), Ok(()));
         assert!(!exited.lock.exists());
-        assert!(!home.daemon_dir().join("ccccd.lock").exists());
+        assert!(!home.daemon_lock_path().exists());
         drop(hold(&exited.lock));
         assert_eq!(check_now(&home), Ok(()));
         let names = std::fs::read_dir(home.daemon_dir().join("session-owners"))
@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn a_running_or_starting_daemon_refuses_before_it_has_any_holder() {
         let (_directory, home) = home();
-        let daemon = hold(&home.daemon_dir().join("ccccd.lock"));
+        let daemon = hold(&home.daemon_lock_path());
         let refusal = check_now(&home).expect_err("daemon holds the home");
         assert!(refusal.contains("starting or stopping"), "{refusal}");
         owner(&home);
@@ -331,7 +331,7 @@ mod tests {
         home.initialize().expect("initialize home");
         let owner_id = uuid::Uuid::new_v4().simple().to_string();
         let started = {
-            let _daemon = hold(&home.daemon_dir().join("ccccd.lock"));
+            let _daemon = hold(&home.daemon_lock_path());
             client::start(&home, &owner_id).expect("start a holder")
         };
         let pid = Pid::from_raw(

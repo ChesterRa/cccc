@@ -123,7 +123,7 @@ impl Fixture {
 fn a_left_setup_keeps_its_pause_in_the_owner_until_the_member_is_retired() {
     let fixture = Fixture::new(&["v3_setup_needed", "v3_setup_quit"]);
     let group = fixture.group.group_id.clone();
-    let _lock = cccc_core::fs::try_exclusive_lock(&fixture.home.daemon_dir().join("ccccd.lock"))
+    let _lock = cccc_core::fs::try_exclusive_lock(&fixture.home.daemon_lock_path())
         .expect("home lock")
         .expect("private home is unlocked");
     controller::initialize(&fixture.home).expect("controller");
@@ -193,7 +193,7 @@ fn a_left_setup_keeps_its_pause_in_the_owner_until_the_member_is_retired() {
 fn starting_again_keeps_an_open_setup_in_the_owner() {
     let fixture = Fixture::new(&["v3_setup_needed"]);
     let group = fixture.group.group_id.clone();
-    let _lock = cccc_core::fs::try_exclusive_lock(&fixture.home.daemon_dir().join("ccccd.lock"))
+    let _lock = cccc_core::fs::try_exclusive_lock(&fixture.home.daemon_lock_path())
         .expect("home lock")
         .expect("private home is unlocked");
     controller::initialize(&fixture.home).expect("controller");
@@ -235,7 +235,7 @@ fn starting_again_keeps_an_open_setup_in_the_owner() {
 fn a_start_that_meets_the_setup_connecting_keeps_its_session() {
     let fixture = Fixture::new(&["v3_setup_needed"]);
     let group = fixture.group.group_id.clone();
-    let _lock = cccc_core::fs::try_exclusive_lock(&fixture.home.daemon_dir().join("ccccd.lock"))
+    let _lock = cccc_core::fs::try_exclusive_lock(&fixture.home.daemon_lock_path())
         .expect("home lock")
         .expect("private home is unlocked");
     controller::initialize(&fixture.home).expect("controller");

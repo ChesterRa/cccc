@@ -685,7 +685,7 @@ mod current_start_factory_tests {
         let directory = tempfile::tempdir().expect("private home");
         let home = cccc_core::HomeLayout::from_path(directory.path().join("home")).expect("home");
         home.initialize().expect("initialize home");
-        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
             .expect("check home lock")
             .expect("hold home lock");
         let id = uuid::Uuid::new_v4().simple().to_string();

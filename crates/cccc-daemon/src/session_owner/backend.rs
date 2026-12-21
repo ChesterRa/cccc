@@ -1040,7 +1040,7 @@ impl Backend {
     ) -> Result<Value, Failure> {
         use super::RecoveryAction;
         use cccc_runtime::process_recovery;
-        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
             .map_err(io_failure)?
             .ok_or_else(|| {
                 Failure::new(
@@ -1859,7 +1859,7 @@ mod tests {
             .as_str()
             .expect("string result")
             .to_owned();
-        let lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+        let lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
             .expect("check fixture lock")
             .expect("home lock is available");
         assert!(

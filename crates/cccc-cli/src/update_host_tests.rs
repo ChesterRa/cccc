@@ -1505,7 +1505,7 @@ mod local {
         assert_eq!(host.armed(), Some(release_intent));
 
         cccc_core::fs::write_secret_json(&active_path, &intent).expect("interrupted Local intent");
-        let lock = cccc_core::fs::try_exclusive_lock(&host.home.daemon_dir().join("ccccd.lock"))
+        let lock = cccc_core::fs::try_exclusive_lock(&host.home.daemon_lock_path())
             .expect("daemon lock")
             .expect("take fixture lock");
         let blocked = recover_local_before_start(&host.home).expect_err("daemon still owns home");
