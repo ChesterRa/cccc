@@ -85,9 +85,9 @@ export function buildOptimisticMessage(input: {
   };
 }
 
-/** Identifies where and how a prepared send goes. The daemon returns an accepted message by
- *  client ID alone, without comparing content, so a failed send's ID may be reused only for this
- *  same request from the restored draft the user has not touched; see useChatTab. */
+/** The daemon checks a reply's parent but can replay an earlier message even if its
+ *  text changed. Reuse the ID only for the same request from an untouched restored
+ *  draft (see useChatTab). */
 export function retrySendKey(input: {
   groupId: string;
   text: string;

@@ -576,3 +576,66 @@ it("keeps a real stream that arrives before the duplicate response", async () =>
     streaming.some((event) => (event.data as { stream_id?: string })?.stream_id === "real-stream"),
   ).toBe(true);
 });
+
+it.each([
+  ["T7", null],
+  ["T8", "sentOutsideTaskView"],
+])(
+  "judges a reply to a traced message against %s, the view shown when it completes",
+  async (shownAtCompletion, notice) => {
+    // T7's view holds a later version the daemon traced to the task; its parent is not loaded.
+    const traced = {
+      id: "traced",
+      kind: "chat.message",
+      by: "peer",
+      group_id: "g-a",
+      ts: "2026-11-04T00:00:00Z",
+      data: { text: "second version", reply_to: "task-message" },
+    };
+    vi.mocked(api.searchChatMessages).mockImplementation(async (_group, _q, opts) => ({
+      ok: true,
+      result: {
+        events: opts?.taskId === "T7" ? [traced] : [],
+        has_more: false,
+        count: opts?.taskId === "T7" ? 1 : 0,
+        include_task_replies: true,
+      },
+    }));
+    type Replied = Awaited<ReturnType<typeof api.replyMessage>>;
+    let finish!: (value: Replied) => void;
+    vi.mocked(api.replyMessage).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)) as ReturnType<typeof api.replyMessage>,
+    );
+    await act(async () => useTaskViewStore.getState().open("g-a", "T7"));
+    await act(async () =>
+      useComposerStore
+        .getState()
+        .setReplyTarget({ eventId: "traced", by: "peer", text: "second version" }),
+    );
+    await act(async () => useComposerStore.getState().setComposerText("thanks"));
+    let sending!: Promise<void>;
+    await act(async () => {
+      sending = chat.sendMessage();
+    });
+    if (shownAtCompletion !== "T7") {
+      await act(async () => useTaskViewStore.getState().open("g-a", shownAtCompletion));
+    }
+    await act(async () => {
+      finish({
+        ok: true,
+        result: {
+          event: {
+            id: "sent",
+            kind: "chat.message",
+            by: "user",
+            group_id: "g-a",
+            ts: "2026-11-04T00:00:01Z",
+            data: { text: "thanks", reply_to: "traced" },
+          },
+        },
+      });
+      await sending;
+    });
+    expect(useUIStore.getState().notice?.message ?? null).toBe(notice);
+  },
+);

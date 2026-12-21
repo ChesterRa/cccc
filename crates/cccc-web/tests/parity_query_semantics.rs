@@ -296,14 +296,31 @@ async fn ledger_search_http_forwards_exact_task_filter() {
         event.data.insert("text".into(), json!(text));
         ledger::append(&path, &event).expect("append");
     }
-    let response = get(
-        &home,
-        format!("/api/v1/groups/{group_id}/ledger/search?kind=chat&task_id=T7&limit=1"),
-    )
-    .await;
+    let mut reply = Event::new("chat.message", &group_id);
+    reply.id = "revision".into();
+    reply.by = "user".into();
+    reply.data.insert("text".into(), json!("new file"));
+    reply.data.insert("reply_to".into(), json!("yes"));
+    ledger::append(&path, &reply).expect("append reply");
+    let url = format!("/api/v1/groups/{group_id}/ledger/search?kind=chat&task_id=T7&limit=1");
+    let response = get(&home, url.clone()).await;
+    let thread = format!("{url}&q=&include_task_replies=true");
+    let latest = get(&home, thread.clone()).await;
+    let older = get(&home, format!("{thread}&before=revision")).await;
+    let filtered = get(&home, format!("{thread}&by=user")).await;
+    let invalid = get(&home, format!("{url}&include_task_replies=maybe")).await;
     daemon.0.abort();
     assert_eq!(response["result"]["events"][0]["id"], "yes");
     assert_eq!(response["result"]["has_more"], false);
+    assert!(response["result"].get("include_task_replies").is_none());
+    assert_eq!(latest["result"]["include_task_replies"], true);
+    assert_eq!(latest["result"]["events"][0]["id"], "revision");
+    assert_eq!(latest["result"]["has_more"], true);
+    assert_eq!(older["result"]["include_task_replies"], true);
+    assert_eq!(older["result"]["events"][0]["id"], "yes");
+    assert_eq!(older["result"]["has_more"], false);
+    assert_eq!(filtered["status"], 400);
+    assert_eq!(invalid["status"], 400);
 }
 
 #[tokio::test]

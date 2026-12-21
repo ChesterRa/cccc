@@ -132,25 +132,13 @@ pub(super) fn send_files(
     super::send_cross_group(home, &forwarded)
 }
 
-/// Preflight for a client_id already accepted as a local cross-group reply,
-/// matching the reply op: a changed parent conflicts, a delivered reply replays
-/// its result, and one missing its far copy is left for the commit to complete.
-pub(super) fn accepted_reply(
-    home: &HomeLayout,
-    group_id: &str,
-    event: &Event,
-    reply_to: &str,
-) -> Option<OpResult> {
+/// The caller has checked the parent. Replay a delivered cross-group reply
+/// and leave a missing destination copy for the commit to complete.
+pub(super) fn accepted_reply(home: &HomeLayout, group_id: &str, event: &Event) -> Option<OpResult> {
     if event.data.contains_key("connect_message") {
         return None;
     }
     let destination = event.data.get("dst_group_id").and_then(Value::as_str)?;
-    if event.data.get("reply_to").and_then(Value::as_str) != Some(reply_to) {
-        return Some(Err(OpError::new(
-            "idempotency_conflict",
-            "client_id was already accepted for a different reply target",
-        )));
-    }
     Some(
         match crate::ops::message_idempotency::find_relay(home, destination, &event.id) {
             Err(error) => Err(crate::ops::message_idempotency::copy_unconfirmed(error)),

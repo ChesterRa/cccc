@@ -31,6 +31,7 @@ import { usePinnedMessages } from "../../features/pins/usePinnedMessages";
 
 const EMPTY_SENDERS: readonly string[] = [];
 const EMPTY_IDS: readonly string[] = [];
+const EMPTY_MEMBERS: ReadonlySet<string> = new Set();
 
 type ChatEmptyState = "ready" | "hydrating" | "business_empty" | "filtered_empty";
 
@@ -171,8 +172,11 @@ export function useChatMessageView(input: {
   // The task's messages come from the server search over the whole history and from the
   // loaded conversation, so one sent or received while the view is open joins it at once.
   const taskConversation = useMemo(
-    () => (task.active ? collectTaskConversation(task.events, unfilteredLiveEvents, taskId) : null),
-    [task.active, task.events, taskId, unfilteredLiveEvents],
+    () =>
+      task.active
+        ? collectTaskConversation(task.events, unfilteredLiveEvents, taskId, task.serverReplyIds)
+        : null,
+    [task.active, task.events, task.serverReplyIds, taskId, unfilteredLiveEvents],
   );
   // A pinned row is read when the view opens. In a message to several browser Web Model
   // members, each member's delivery may since have moved on in the loaded copy, which live
@@ -336,6 +340,7 @@ export function useChatMessageView(input: {
     taskViewError: task.active && task.error,
     taskViewTruncated: task.active && task.truncated,
     taskViewContextIncomplete: !!taskConversation?.contextIncomplete,
+    taskViewMemberIds: taskConversation?.memberIds ?? EMPTY_MEMBERS,
     retryTaskView: task.refresh,
   };
 }

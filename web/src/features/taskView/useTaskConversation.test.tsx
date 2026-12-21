@@ -59,7 +59,7 @@ it("reads every page of the history, oldest first", async () => {
     1,
     "g1",
     "",
-    { taskId: "T98", limit: 200, before: undefined },
+    { taskId: "T98", includeTaskReplies: true, limit: 200, before: undefined },
     { signal: expect.any(AbortSignal) },
   );
   // The next page ends before the oldest message already read.
@@ -67,11 +67,29 @@ it("reads every page of the history, oldest first", async () => {
     2,
     "g1",
     "",
-    { taskId: "T98", limit: 200, before: "c" },
+    { taskId: "T98", includeTaskReplies: true, limit: 200, before: "c" },
     { signal: expect.any(AbortSignal) },
   );
   expect(view.events.map((event) => event.id)).toEqual(["a", "b", "c", "d"]);
   expect(view).toMatchObject({ loaded: true, loading: false, error: false, truncated: false });
+});
+
+it("vouches only for the replies on pages the daemon marked as including them", async () => {
+  // Neither reply's parent is loaded. The daemon was replaced between the two requests: the
+  // newer page came from one that ignored the option, the older page from one that applied it.
+  const reply = (id: string, parent: string): LedgerEvent => ({
+    ...message(id),
+    data: { text: "new file", reply_to: parent },
+  });
+  api.searchChatMessages
+    .mockResolvedValueOnce(page([reply("unvouched", "elsewhere")], true))
+    .mockResolvedValueOnce({
+      ok: true,
+      result: { events: [reply("traced", "task")], has_more: false, include_task_replies: true },
+    });
+  await mount("T98");
+  expect(view.events.map((event) => event.id)).toEqual(["traced", "unvouched"]);
+  expect([...view.serverReplyIds]).toEqual(["traced"]);
 });
 
 it("stops at the page limit and says the view is partial", async () => {

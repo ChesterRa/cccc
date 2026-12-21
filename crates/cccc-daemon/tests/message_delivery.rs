@@ -1329,6 +1329,101 @@ fn exact_message_history_is_visible_generation_scoped_and_non_consuming() {
 }
 
 #[test]
+fn a_reply_retry_must_name_the_recorded_parent_before_upload_or_send() {
+    let temp = tempfile::tempdir().expect("fixture");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let group_id = stopped_peer_group(&home, "reply retries");
+    let path = GroupStore::new(home.clone())
+        .expect("store")
+        .ledger_path(&group_id)
+        .expect("ledger");
+    let send = |by: &str, to: &str, key: &str| {
+        let sent = call(
+            &home,
+            "send",
+            json!({
+                "group_id":group_id,"by":by,"to":[to],"text":key,
+                "client_id":key,"message_mode":"send"
+            }),
+        );
+        sent.result["event"]["id"]
+            .as_str()
+            .expect("sent")
+            .to_owned()
+    };
+    let first = send("user", "peer1", "first");
+    let second = send("user", "peer1", "second");
+    send("peer1", "user", "standalone");
+    let args = json!({
+        "group_id":group_id,"by":"peer1","reply_to":first,"text":"original","client_id":"answer"
+    });
+    let original = call(&home, "reply", args.clone());
+    assert_eq!(original.result["event"]["data"]["reply_to"], first);
+
+    // A stored Connect record keeps its own replay rules. A local key cannot
+    // be reused to reply to that record even before Connect routing starts.
+    let mut remote = Event::new("chat.message", &group_id);
+    remote.by = "peer1".into();
+    remote.data = json!({
+        "client_id":"remote","message_mode":"send","connect_message":{},
+        "dst_instance_id":"other","dst_group_id":"g_remote","text":"outbound"
+    })
+    .as_object()
+    .expect("data")
+    .clone();
+    ledger::append(&path, &remote).expect("Connect fixture");
+    let before = std::fs::read(&path).expect("ledger before retries");
+    for op in ["reply", "message_upload_preflight"] {
+        let retry = |key: &str, parent: &str| {
+            let mut request = args.clone();
+            request["client_id"] = json!(key);
+            request["reply_to"] = json!(parent);
+            if parent == first {
+                request["text"] = json!("edited");
+            }
+            if op == "message_upload_preflight" {
+                request["operation"] = json!("reply");
+                request["has_attachments"] = json!(true);
+            }
+            call_raw(&home, op, request)
+        };
+        for (key, parent) in [
+            ("answer", &second),
+            ("standalone", &second),
+            ("answer", &remote.id),
+        ] {
+            let error = retry(key, parent).error.expect("different reply target");
+            assert_eq!(error.code, "idempotency_conflict");
+            assert_eq!(
+                error.message,
+                "client_id was already accepted for a different reply target"
+            );
+        }
+        let missing = retry("answer", "missing-parent")
+            .error
+            .expect("missing parent");
+        assert_eq!(missing.code, "event_not_found");
+        for (key, expected) in [
+            ("answer", &original.result["event"]),
+            ("remote", &json!(remote)),
+        ] {
+            let replay = retry(key, &first);
+            assert_eq!(replay.result["duplicate"], true);
+            let result = if op == "reply" {
+                &replay.result
+            } else {
+                assert_eq!(replay.result["ready"], false);
+                replay.result["result"]
+                    .as_object()
+                    .expect("duplicate result")
+            };
+            assert_eq!(&result["event"], expected);
+        }
+    }
+    assert_eq!(std::fs::read(&path).expect("ledger after retries"), before);
+}
+
+#[test]
 fn short_event_ids_resolve_only_among_events_the_caller_can_read() {
     let temp = tempfile::tempdir().expect("fixture");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
@@ -1436,6 +1531,19 @@ fn short_event_ids_resolve_only_among_events_the_caller_can_read() {
         }),
     );
     assert_eq!(retry.result["event"]["id"], reply.result["event"]["id"]);
+    let preflight = call(
+        &home,
+        "message_upload_preflight",
+        json!({
+            "group_id":group_id,"by":"peer1","operation":"reply","reply_to":&first[..9],
+            "has_attachments":true,"client_id":"short-parent-retry"
+        }),
+    );
+    assert_eq!(preflight.result["duplicate"], true);
+    assert_eq!(
+        preflight.result["result"]["event"]["id"],
+        reply.result["event"]["id"]
+    );
 
     call(
         &home,

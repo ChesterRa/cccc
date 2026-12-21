@@ -100,5 +100,142 @@
       "inbound": true,
       "matches": false
     }
+  ],
+  "reply_cases": [
+    {
+      "id": "task",
+      "data": { "text": "T7 report plan" },
+      "visible": true,
+      "member": true
+    },
+    {
+      "id": "reply",
+      "data": { "text": "first draft attached", "reply_to": "task" },
+      "visible": true,
+      "member": true
+    },
+    {
+      "id": "reply-to-reply",
+      "data": { "text": "final version", "reply_to": "reply" },
+      "visible": true,
+      "member": true
+    },
+    {
+      "id": "hidden",
+      "data": { "text": "internal control", "hidden": true, "reply_to": "task" },
+      "visible": false,
+      "member": false
+    },
+    {
+      "id": "behind-hidden",
+      "data": { "text": "done", "reply_to": "hidden" },
+      "visible": true,
+      "member": false
+    },
+    {
+      "id": "slash",
+      "data": {
+        "text": "[CCCC] INTERNAL CONTROL\nskill_command: /memo\nUser task:\nsave the notes",
+        "hidden": true,
+        "reply_to": "task",
+        "refs": [
+          {
+            "kind": "text",
+            "hidden": true,
+            "control_kind": "slash_skill_dispatch",
+            "command": "/memo",
+            "task_text": "save the notes"
+          }
+        ]
+      },
+      "visible": true,
+      "member": true
+    },
+    {
+      "id": "behind-slash",
+      "data": { "text": "notes saved", "reply_to": "slash" },
+      "visible": true,
+      "member": true
+    },
+    {
+      "id": "slash-title",
+      "data": {
+        "text": "[CCCC] INTERNAL CONTROL\nskill_command: /memo",
+        "hidden": true,
+        "reply_to": "task",
+        "refs": [{ "kind": "text", "title": " slash_skill_dispatch ", "hidden": true }]
+      },
+      "visible": true,
+      "member": true
+    },
+    {
+      "id": "hidden-ref",
+      "data": {
+        "text": "see the note",
+        "reply_to": "task",
+        "refs": [{ "kind": "text", "title": "note", "hidden": true }]
+      },
+      "visible": true,
+      "member": true
+    },
+    {
+      "id": "hidden-string",
+      "data": { "text": "looks fine", "hidden": "true", "reply_to": "task" },
+      "visible": true,
+      "member": true
+    },
+    {
+      "id": "delegation",
+      "data": {
+        "text": "[cccc-delegation:v1] please draw the chart",
+        "reply_to": "task",
+        "dst_group_id": "g-remote"
+      },
+      "visible": false,
+      "member": false
+    },
+    {
+      "id": "behind-delegation",
+      "data": { "text": "chart drawn", "reply_to": "delegation", "src_group_id": "g-remote" },
+      "visible": true,
+      "member": false
+    },
+    {
+      "id": "inbound-reply",
+      "data": { "text": "remote review", "reply_to": "task", "src_group_id": "g-remote" },
+      "visible": true,
+      "member": true
+    },
+    {
+      "id": "inbound-task",
+      "data": { "text": "T7 in the other group", "src_group_id": "g-remote" },
+      "visible": true,
+      "member": false
+    },
+    {
+      "id": "behind-inbound-task",
+      "data": { "text": "noted", "reply_to": "inbound-task" },
+      "visible": true,
+      "member": false
+    },
+    {
+      "id": "hidden-task",
+      "data": { "text": "T7 internal note", "hidden": true },
+      "visible": false,
+      "member": false
+    },
+    {
+      "id": "behind-hidden-task",
+      "data": { "text": "ok", "reply_to": "hidden-task" },
+      "visible": true,
+      "member": false
+    },
+    {
+      "id": "notify",
+      "kind": "system.notify",
+      "data": { "text": "build finished", "reply_to": "task" },
+      "visible": false,
+      "member": false
+    }
   ]
 }

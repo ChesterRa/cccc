@@ -83,6 +83,11 @@ export async function searchChatMessages(
     by?: string;
     byAny?: string[];
     taskId?: string;
+    /**
+     * With taskId: also the direct and indirect replies to the task's messages. A daemon that
+     * applied it marks the page with include_task_replies: true.
+     */
+    includeTaskReplies?: boolean;
     /** Only messages that carry at least one attachment. */
     hasAttachments?: boolean;
   },
@@ -97,11 +102,14 @@ export async function searchChatMessages(
   if (opts?.by) params.set("by", opts.by);
   if (opts?.byAny?.length) params.set("by_any", JSON.stringify(opts.byAny));
   if (opts?.taskId !== undefined) params.set("task_id", opts.taskId);
+  if (opts?.includeTaskReplies) params.set("include_task_replies", "true");
   if (opts?.hasAttachments) params.set("has_attachments", "true");
-  return apiJson<{ events: LedgerEvent[]; has_more: boolean; count: number }>(
-    `/api/v1/groups/${encodeURIComponent(groupId)}/ledger/search?${params.toString()}`,
-    init,
-  );
+  return apiJson<{
+    events: LedgerEvent[];
+    has_more: boolean;
+    count: number;
+    include_task_replies?: boolean;
+  }>(`/api/v1/groups/${encodeURIComponent(groupId)}/ledger/search?${params.toString()}`, init);
 }
 
 export async function fetchLedgerStatuses(

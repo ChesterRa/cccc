@@ -54,13 +54,19 @@ export function belongsToTask(event: LedgerEvent, taskId: string): boolean {
   return taskMembershipTest(taskId)(event);
 }
 
-function replyTarget(event: LedgerEvent): string {
+/** The ID of the message this one answers, or "" when it answers none. */
+export function replyTarget(event: LedgerEvent): string {
   const target = dataOf(event).reply_to;
   return typeof target === "string" ? target.trim() : "";
 }
 
 export type TaskConversation = {
   events: LedgerEvent[];
+  /**
+   * The task's own messages and the replies under them, by ID. Messages shown only as context
+   * above a task message are not members.
+   */
+  memberIds: ReadonlySet<string>;
   /**
    * A shown message replies to one that is neither a search result nor loaded, so some
    * context around the task is missing from the view.
@@ -71,16 +77,20 @@ export type TaskConversation = {
 /**
  * The messages of one task: those that reference or name it, from the server search over the
  * whole history and from the loaded conversation, plus what each answers (its ancestors) and
- * the replies under it (its descendants). A chain is followed only through messages already at
- * hand (search results and the loaded conversation); a parent outside them is reported, not
- * fetched.
+ * the replies under it (its descendants). The server search also returns replies it traced to
+ * the task through the whole history (serverReplyIds), which count as the task's own even when
+ * the message they answer is not at hand. Other chains are followed only through messages
+ * already at hand; a parent outside them is reported, not fetched.
  */
 export function collectTaskConversation(
   searched: readonly LedgerEvent[],
   loaded: readonly LedgerEvent[],
   taskId: string,
+  serverReplyIds: ReadonlySet<string> = new Set(),
 ): TaskConversation {
-  const belongs = taskMembershipTest(taskId);
+  const named = taskMembershipTest(taskId);
+  const belongs = (event: LedgerEvent) =>
+    named(event) || serverReplyIds.has(String(event.id || "").trim());
   const byId = new Map<string, LedgerEvent>();
   const anonymous: LedgerEvent[] = [];
   // The loaded copy wins: it carries live read and reply status.
@@ -128,5 +138,5 @@ export function collectTaskConversation(
   const events = [...[...shown].map((id) => byId.get(id)!), ...anonymous].sort((a, b) =>
     String(a.ts || "").localeCompare(String(b.ts || "")),
   );
-  return { events, contextIncomplete };
+  return { events, memberIds: visitedReplies, contextIncomplete };
 }

@@ -25,13 +25,15 @@ pub fn tail(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 
 pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let path = ledger_path(home, request)?;
+    let include_task_replies = boolean_filter(request, "include_task_replies")?;
     let query = Query {
         kind: kind(request, "all"),
         text: string_arg(request, "q").unwrap_or_default(),
         task_id: task_filter(request)?,
         by: string_arg(request, "by").unwrap_or_default(),
         by_any: sender_ids(request)?,
-        has_attachments: attachment_filter(request)?,
+        has_attachments: boolean_filter(request, "has_attachments")?,
+        include_task_replies,
         recipient: recipient(request)?,
         since: timestamp(request, "since_ts")?,
         until: timestamp(request, "until_ts")?,
@@ -39,6 +41,21 @@ pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         after: nonempty(request, "after"),
         limit: integer(request, "limit", 50).clamp(1, 200),
     };
+    if include_task_replies
+        && (!matches!(query.kind, Kind::Chat)
+            || query.task_id.is_none()
+            || !query.text.trim().is_empty()
+            || !query.by.is_empty()
+            || !query.by_any.is_empty()
+            || query.has_attachments
+            || query.recipient.is_some()
+            || query.since.is_some()
+            || query.until.is_some())
+    {
+        return Err(OpError::invalid(
+            "include_task_replies requires kind=chat and task_id without other filters",
+        ));
+    }
     if matches!((query.since, query.until), (Some(since), Some(until)) if since > until) {
         return Err(OpError::new(
             "invalid_args",
@@ -47,7 +64,11 @@ pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }
     let page = ledger::inspect(&path, |events, positions| page(events, positions, query))
         .map_err(OpError::io)??;
-    result(home, request, page)
+    let mut response = result(home, request, page)?;
+    if include_task_replies {
+        response.insert("include_task_replies".into(), Value::Bool(true));
+    }
+    Ok(response)
 }
 
 pub fn window(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
@@ -146,6 +167,7 @@ struct Query {
     kind: Kind,
     text: String,
     task_id: Option<String>,
+    include_task_replies: bool,
     by: String,
     by_any: HashSet<String>,
     has_attachments: bool,
@@ -170,13 +192,20 @@ fn page(
     let start = cursor(events, positions, query.after.as_deref())?
         .map_or(0, |index| index.saturating_add(1));
     let end = cursor(events, positions, query.before.as_deref())?.unwrap_or(events.len());
-    let range = events.get(start.min(end)..end).unwrap_or_default();
+    let range = start.min(end)..end;
+    let mut membership = if query.include_task_replies {
+        vec![None; end]
+    } else {
+        Vec::new()
+    };
+    let mut path = Vec::new();
     let terms = query
         .text
         .split_whitespace()
         .map(str::to_lowercase)
         .collect::<Vec<_>>();
-    let matches_query = |event: &&Event| {
+    let matches_query = |&index: &usize| {
+        let event = &events[index];
         matches_kind(event, query.kind)
             && (query.by.is_empty() || event.by == query.by)
             && (query.by_any.is_empty() || query.by_any.contains(&event.by))
@@ -192,10 +221,20 @@ fn page(
                     })
             })
             && matches_time(event, query.since, query.until)
-            && query
-                .task_id
-                .as_deref()
-                .is_none_or(|task_id| matches_task(event, task_id))
+            && query.task_id.as_deref().is_none_or(|task_id| {
+                if query.include_task_replies {
+                    in_task_conversation(
+                        events,
+                        positions,
+                        task_id,
+                        index,
+                        &mut membership,
+                        &mut path,
+                    )
+                } else {
+                    matches_task(event, task_id)
+                }
+            })
             && (terms.is_empty() || {
                 let searchable = searchable_text(event);
                 terms.iter().all(|term| searchable.contains(term.as_str()))
@@ -204,10 +243,9 @@ fn page(
     let take_limit = query.limit.saturating_add(1);
     if query.after.is_some() {
         let mut matches = range
-            .iter()
             .filter(matches_query)
             .take(take_limit)
-            .cloned()
+            .map(|index| events[index].clone())
             .collect::<Vec<_>>();
         let has_more = matches.len() > query.limit;
         if has_more {
@@ -219,11 +257,10 @@ fn page(
         });
     }
     let mut matches = range
-        .iter()
         .rev()
         .filter(matches_query)
         .take(take_limit)
-        .cloned()
+        .map(|index| events[index].clone())
         .collect::<Vec<_>>();
     let has_more = matches.len() > query.limit;
     if has_more {
@@ -335,6 +372,85 @@ fn matches_task(event: &Event, task_id: &str) -> bool {
         })
 }
 
+/// Follow only earlier, visible parents in this ledger, including parents outside
+/// the requested page. Cache both hits and misses for the duration of this query.
+fn in_task_conversation(
+    events: &[Event],
+    positions: &HashMap<String, usize>,
+    task_id: &str,
+    mut index: usize,
+    membership: &mut [Option<bool>],
+    path: &mut Vec<usize>,
+) -> bool {
+    let included = loop {
+        if let Some(known) = membership[index] {
+            break known;
+        }
+        path.push(index);
+        let event = &events[index];
+        if !visible_in_conversation(event) {
+            break false;
+        }
+        if matches_task(event, task_id) {
+            break true;
+        }
+        let Some(&parent) = event
+            .data
+            .get("reply_to")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .and_then(|id| positions.get(id))
+        else {
+            break false;
+        };
+        if parent >= index || events[parent].group_id != event.group_id {
+            break false;
+        }
+        index = parent;
+    };
+    for visited in path.drain(..) {
+        membership[visited] = Some(included);
+    }
+    included
+}
+
+/// Keep in sync with the Web's shouldShowInConversation. A hidden message
+/// cannot supply the link between a task and an otherwise unrelated reply.
+fn visible_in_conversation(event: &Event) -> bool {
+    if event.kind != "chat.message" {
+        return false;
+    }
+    if event.data.get("hidden").and_then(Value::as_bool) == Some(true)
+        && !event
+            .data
+            .get("refs")
+            .and_then(Value::as_array)
+            .is_some_and(|refs| refs.iter().any(is_slash_skill_dispatch))
+    {
+        return false;
+    }
+    let field = |key: &str| {
+        event
+            .data
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+    };
+    field("dst_group_id").is_empty()
+        || !field("src_group_id").is_empty()
+        || !field("text").contains("[cccc-delegation:v1]")
+}
+
+fn is_slash_skill_dispatch(reference: &Value) -> bool {
+    reference.get("hidden").and_then(Value::as_bool) == Some(true)
+        && ["control_kind", "title"].iter().any(|key| {
+            reference.get(*key).and_then(Value::as_str).map(str::trim)
+                == Some("slash_skill_dispatch")
+        })
+}
+
 fn cursor(
     events: &[Event],
     positions: &HashMap<String, usize>,
@@ -426,14 +542,11 @@ fn sender_ids(request: &DaemonRequest) -> Result<HashSet<String>, OpError> {
         .collect()
 }
 
-fn attachment_filter(request: &DaemonRequest) -> Result<bool, OpError> {
-    match request.args.get("has_attachments") {
+fn boolean_filter(request: &DaemonRequest, name: &str) -> Result<bool, OpError> {
+    match request.args.get(name) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(value)) => Ok(*value),
-        Some(_) => Err(OpError::new(
-            "invalid_args",
-            "has_attachments must be a boolean",
-        )),
+        Some(_) => Err(OpError::invalid(format!("{name} must be a boolean"))),
     }
 }
 

@@ -149,6 +149,7 @@ async fn ledger_search(
             "q":first_non_blank_query(&query,&["q","query"]),
             "kind":query.get("kind"),
             "task_id":query.get("task_id"),
+            "include_task_replies":query_bool(&query, "include_task_replies")?,
             "by":query.get("by"),
             "by_any":by_any,
             "has_attachments":query_bool(&query, "has_attachments")?,

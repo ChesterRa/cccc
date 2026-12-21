@@ -174,10 +174,14 @@ pub(super) fn reject_changed_parent(
     {
         return Ok(());
     }
-    Err(OpError::new(
+    Err(reply_target_conflict())
+}
+
+fn reply_target_conflict() -> OpError {
+    OpError::new(
         "idempotency_conflict",
         "client_id was already accepted for a different reply target",
-    ))
+    )
 }
 
 /// An accepted cross-group send may complete only toward the local destination
@@ -875,6 +879,31 @@ fn preflight_upload_send(home: &HomeLayout, request: &DaemonRequest) -> OpResult
     object(json!({"ready":true}))
 }
 
+/// Both reply paths resolve short IDs before checking the recorded parent.
+fn find_reply_retry(
+    home: &HomeLayout,
+    group_id: &str,
+    by: &str,
+    request: &DaemonRequest,
+    reply_to: &str,
+) -> Result<Option<Event>, OpError> {
+    let accepted =
+        super::message_idempotency::find(home, group_id, "chat.message", by, &request.args)
+            .map_err(super::message_idempotency::not_checked)?;
+    if let Some(event) = &accepted
+        && !event.data.contains_key("connect_message")
+        && event.data.get("reply_to").and_then(Value::as_str) != Some(reply_to)
+    {
+        // A local relay already checks for conflicts before routing a pending
+        // copy. For other messages, a missing parent keeps its lookup error.
+        if !event.data.contains_key("dst_group_id") {
+            find_event(home, group_id, reply_to)?;
+        }
+        return Err(reply_target_conflict());
+    }
+    Ok(accepted)
+}
+
 fn preflight_upload_reply(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if ["priority", "reply_required", "requires_ack"]
         .iter()
@@ -901,12 +930,8 @@ fn preflight_upload_reply(home: &HomeLayout, request: &DaemonRequest) -> OpResul
     let group = load(home, request)?;
     let authority_by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     let by = effective_message_author(home, request, &authority_by)?;
-    if let Some(event) =
-        super::message_idempotency::find(home, &group.group_id, "chat.message", &by, &request.args)
-            .map_err(super::message_idempotency::not_checked)?
-    {
-        if let Some(outcome) =
-            cross_group_preflight::accepted_reply(home, &group.group_id, &event, &reply_to)
+    if let Some(event) = find_reply_retry(home, &group.group_id, &by, request, &reply_to)? {
+        if let Some(outcome) = cross_group_preflight::accepted_reply(home, &group.group_id, &event)
         {
             return outcome;
         }
@@ -1053,18 +1078,7 @@ fn reply(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group = load(home, request)?;
     let authority_by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     let by = effective_message_author(home, request, &authority_by)?;
-    if let Some(event) =
-        super::message_idempotency::find(home, &group.group_id, "chat.message", &by, &request.args)
-            .map_err(super::message_idempotency::not_checked)?
-        && event.data.contains_key("dst_group_id")
-        && !event.data.contains_key("connect_message")
-        && event.data.get("reply_to").and_then(Value::as_str) != Some(&reply_to)
-    {
-        return Err(OpError::new(
-            "idempotency_conflict",
-            "client_id was already accepted for a different reply target",
-        ));
-    }
+    find_reply_retry(home, &group.group_id, &by, request, &reply_to)?;
     let target = find_event(home, &group.group_id, &reply_to)?;
     if target.data.contains_key("connect_message") {
         reject_remote_reply_route(request)?;

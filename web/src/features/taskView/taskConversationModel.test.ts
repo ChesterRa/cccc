@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 import fixture from "../../../../tests/fixtures/task_conversation_membership.json";
+import { shouldShowInConversation } from "../../hooks/chat/chatTabBasics";
 import type { LedgerEvent } from "../../types";
+import { isFormalChatMessageEvent } from "../../utils/chatSend";
 import { isInboundCopy } from "../../utils/inboundCopy";
-import { belongsToTask, collectTaskConversation, mentionsTask } from "./taskConversationModel";
+import {
+  belongsToTask,
+  collectTaskConversation,
+  mentionsTask,
+  replyTarget,
+} from "./taskConversationModel";
 
 let clock = 0;
 function message(id: string, text: string, extra: Record<string, unknown> = {}): LedgerEvent {
@@ -120,5 +127,51 @@ describe("a task's conversation", () => {
   it("includes a message still being sent, which has no ledger ID yet", () => {
     const pending = { ...message("", "T98 on it"), id: undefined } as unknown as LedgerEvent;
     expect(collectTaskConversation([], [pending], "T98").events).toHaveLength(1);
+  });
+
+  it("keeps a reply the server traced to the task when the task message is not at hand", () => {
+    const latest = message("v2", "second version attached", { reply_to: "delegation" });
+    const view = collectTaskConversation([latest], [], "T98", new Set(["v2"]));
+    expect(ids(view.events)).toEqual(["v2"]);
+    expect([...view.memberIds]).toEqual(["v2"]);
+    expect(view.contextIncomplete).toBe(true);
+  });
+
+  it("leaves out a reply the server did not vouch for", () => {
+    const stray = message("stray", "second version attached", { reply_to: "elsewhere" });
+    expect(collectTaskConversation([stray], [], "T98").events).toEqual([]);
+  });
+
+  it("counts the task's messages and the replies under them as members, not their context", () => {
+    const question = message("q", "how should we do this?");
+    const tagged = message("a", "T98 like this", { reply_to: "q" });
+    const reply = message("r", "agreed", { reply_to: "a" });
+    const view = collectTaskConversation([], [question, tagged, reply], "T98");
+    expect(ids(view.events)).toEqual(["q", "a", "r"]);
+    expect([...view.memberIds].sort()).toEqual(["a", "r"]);
+  });
+});
+
+// The daemon walks replies only through messages a reader can see; the rows say which those are.
+describe("which replies join a task's conversation", () => {
+  const rows = fixture.reply_cases.map((row) => ({
+    row,
+    event: { ...message(row.id, row.data.text, row.data), kind: row.kind ?? "chat.message" },
+  }));
+  const visible = (event: LedgerEvent) =>
+    isFormalChatMessageEvent(event) && shouldShowInConversation(event);
+
+  it.each(rows)("shows $row.id in the conversation: $row.visible", ({ row, event }) => {
+    expect(visible(event)).toBe(row.visible);
+  });
+
+  it("keeps every reply the daemon traces and agrees with it on the rest", () => {
+    const traced = rows.filter(({ row }) => row.member).map(({ event }) => event);
+    const vouched = new Set(traced.filter((event) => replyTarget(event)).map((event) => event.id!));
+    const shown = rows.map(({ event }) => event).filter(visible);
+    for (const loaded of [[], shown]) {
+      const view = collectTaskConversation(traced, loaded, fixture.task_id, vouched);
+      expect([...view.memberIds].sort()).toEqual(ids(traced).sort());
+    }
   });
 });

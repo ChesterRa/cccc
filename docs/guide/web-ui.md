@@ -534,13 +534,14 @@ only that task's messages. The filters make way for a bar that names
 the task, counts its messages and offers **Task details** and **Exit**; you can also press
 Escape outside a field, dialog or menu. The
 view holds messages that carry a reference to the task, messages whose text names its ID as a
-whole word (`T98` does not match `T981`), and the replies around them. Messages copied in from
-another Group do not join by ID or by a task reference, since every Group numbers its tasks from
-`T001`; they can still appear as context around the task's messages. It reads the Group's whole
-history, not only the loaded part, and a message that arrives while it is open joins it. A reply
-chain is followed only through messages already found or loaded; when an earlier message in a
-chain is missing, the bar says some context is not loaded. A task named in very many messages
-shows its most recent ones and says so. An empty draft in this view starts with the task's ID
+whole word (`T98` does not match `T981`), and their direct and indirect replies, found across the
+Group's whole history through messages the chat shows. Earlier messages that a task message
+answers appear as context when they are found or loaded; when one is missing, the bar says some
+context is not loaded. A copy from another Group can appear as a reply or as context but does not
+join by task ID or reference, since every Group numbers its tasks from `T001`. While the view is
+open, a new message joins it when it names the task or replies within the task's thread. A very
+long conversation shows its most recent messages and says so; that notice replaces the one about
+missing context. An empty draft in this view starts with the task's ID
 (`Re T98: `), which you can edit or delete; while it holds only that start and no file, it cannot
 be sent. The ID in the text is what ties a message to the task: a message you send without it,
 other than a reply within the task's thread, is not shown in the view, and CCCC says so. The view is not saved: it ends when you exit, switch Groups

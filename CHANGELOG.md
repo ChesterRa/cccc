@@ -32,6 +32,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- **View conversation** on a task now finds replies to task messages
+  throughout the Group's visible history. After reopening the Web UI,
+  you could previously miss a later file revision if its reply did not
+  repeat the task ID and had scrolled out of the loaded chat.
 - When attached projects overlap, messages now use the innermost matching
   project. A running agent's own launch directory still takes precedence. This
   keeps a file link meant for a nested project from opening the same name in
@@ -40,6 +44,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   project even outside Git. A cross-group message on this machine that names a
   path attached to the destination Group no longer fails with an unknown-actor
   error after the source Group has recorded it.
+- Reusing a retry key to reply to a different message now reports
+  `idempotency_conflict` instead of returning the earlier message as a
+  successful reply. The check also covers keys used for plain sends
+  and runs before CCCC keeps any uploaded attachments. Keep the key
+  for retries of the same reply and use a new key for each new reply.
 
 ## [0.4.81]
 

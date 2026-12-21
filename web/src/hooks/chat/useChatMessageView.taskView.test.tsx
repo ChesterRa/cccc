@@ -87,7 +87,7 @@ it("shows only the task's messages: older ones from the search, loaded ones and 
   expect(search).toHaveBeenCalledWith(
     "g1",
     "",
-    { taskId: "T98", limit: 200, before: undefined },
+    { taskId: "T98", includeTaskReplies: true, limit: 200, before: undefined },
     { signal: expect.any(AbortSignal) },
   );
   expect(shown()).toEqual(["z", "aa", "cccc"]);
