@@ -6,6 +6,43 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.83]
+
+### Added
+
+- Task search now also matches checklist item text, including completed
+  items, both on the task board and for agents listing tasks with a
+  query. A task is listed once however many of its items match. When
+  only the checklist matches, the card quotes the first matching item.
+- The task editor can hide completed checklist items. **Hide completed**
+  appears when a checklist has both completed and open items. Every task
+  opens with all of its items shown, and saving keeps the whole
+  checklist.
+
+### Changed
+
+- While a Web Model agent is **Waiting to connect** with its browser
+  session open, the status line can show the last page check and its
+  time, for example **ChatGPT input not ready**. Choose **Check page** to
+  check again.
+- If a Claude Code agent's terminal closes before CCCC can confirm
+  delivery to it, its status now says **Startup not finished** instead of
+  **Confirmation closed**. A closed terminal does not say why it closed.
+- When you select a new handoff recipient, the task editor explains that
+  they can edit the task after you save. Handing off doesn't
+  automatically send a message or change the assignee.
+- The `query` description for `cccc_task` now lists the searchable
+  fields, including checklist text, and says that a nonblank search
+  includes done tasks by default.
+
+### Fixed
+
+- When the task you have open on the task board stops matching the
+  search, assignee filter or **Waiting user** filter, it now leaves the
+  list when you close the editor. Previously it stayed until you searched
+  again, and with more than one page **Show N more** could offer 0 more
+  and the next page could land behind the open task.
+
 ## [0.4.82]
 
 ### Changed
