@@ -51,8 +51,6 @@
   "runtimeConfirmationOpenTerminal": "Open confirmation terminal",
   "runtimeConfirmationPending": "Awaiting your confirmation in the terminal",
   "runtimeConfirmationHint": "Answer Claude's prompt in this terminal and keep it open. CCCC tries to connect after you accept; if you decline or close it, choose Launch to try again.",
-  "runtimeConfirmationPaused": "Confirmation closed",
-  "runtimeConfirmationPausedHint": "Claude's confirmation closed before CCCC connected. CCCC will not retry on its own while it keeps running, and messages to this agent wait. Choose Launch to try again.",
   "runtimeSetupRequired": "{{label}} needs Hermes setup in its terminal.",
   "runtimeSetupOpenTerminal": "Open setup terminal",
   "runtimeSetupPending": "Awaiting Hermes setup in the terminal",

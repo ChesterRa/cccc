@@ -198,6 +198,7 @@
     "discardChanges": "Discard changes",
     "outcomePlaceholder": "The result, in a sentence or two",
     "outcomeDoneHint": "Add a short result so others can see what was done.",
+    "handoffHint": "After you save, they can edit the task. Handing off doesn't automatically send a message or change the assignee.",
     "taskChangedElsewhere": "This task has changed since you opened it. Saving now could overwrite those changes, so it is refused. Copy anything you want to keep, then reload the latest version.",
     "reloadLatest": "Reload latest version",
     "taskGone": "This task no longer exists, so your edits can't be saved here. Copy anything you want to keep.",

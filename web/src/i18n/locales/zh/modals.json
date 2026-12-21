@@ -198,6 +198,7 @@
     "discardChanges": "放弃修改",
     "outcomePlaceholder": "用一两句话写结果",
     "outcomeDoneHint": "写一句结果，方便其他人了解完成了什么。",
+    "handoffHint": "保存后，对方可以编辑任务。交接不会自动发消息或更换负责人。",
     "taskChangedElsewhere": "这个任务在你打开之后有了变化。现在保存可能覆盖这些变化，所以不会保存。请先复制要保留的内容，再载入最新版本。",
     "reloadLatest": "载入最新版本",
     "taskGone": "这个任务已不存在，修改无法在这里保存。请复制需要保留的内容。",

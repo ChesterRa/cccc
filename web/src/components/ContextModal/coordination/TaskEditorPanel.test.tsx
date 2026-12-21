@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { Task } from "../../../types";
 import { evaluateTaskWorkflow, getTaskTypeDefinition } from "../../../utils/taskWorkflow";
-import { taskToDraft, type TaskDraft } from "../model";
+import { emptyTaskDraft, taskToDraft, type TaskDraft } from "../model";
 import { createContextModalUi } from "../ui";
 import { TaskEditorPanel } from "./TaskEditorPanel";
 
@@ -27,6 +27,7 @@ const task: Task = {
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let current: TaskDraft | null;
+let replaceDraft: (draft: TaskDraft | null) => void;
 
 beforeEach(() => {
   host = document.createElement("div");
@@ -44,6 +45,8 @@ type Props = Partial<ComponentProps<typeof TaskEditorPanel>>;
 function Editor({ initial = task, ...props }: Props & { initial?: Task }) {
   const [draft, setDraft] = useState<TaskDraft | null>(() => taskToDraft(initial));
   current = draft;
+  // The modal rebuilds the draft from the saved task after a save.
+  replaceDraft = setDraft;
   return (
     <TaskEditorPanel
       tr={tr}
@@ -392,6 +395,59 @@ it("suggests a result for a finished task without requiring one", () => {
   });
   expect(current?.outcome).toBe("Shipped to all three platforms");
   expect(host.textContent).not.toContain("Add a short result");
+});
+
+async function chooseHandoff(name: string) {
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>('button[role="combobox"][aria-label="Hand off to"]')!
+      .click(),
+  );
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (item) => item.textContent === name,
+  );
+  if (!option) throw new Error(`Missing hand-off option ${name}`);
+  await act(async () => option.click());
+}
+
+const handoffHint = "Handing off doesn't automatically send a message";
+
+it("says what a hand-off does only while a new choice is unsaved", async () => {
+  const assigned = { ...task, handoff_to: "claude-1" };
+  render({ selectedTask: assigned }, assigned);
+  expect(host.textContent).not.toContain(handoffHint);
+  await chooseHandoff("codex-1");
+  expect(current?.handoffTo).toBe("codex-1");
+  expect(host.textContent).toContain(handoffHint);
+  // Choosing the saved target again leaves nothing to explain.
+  await chooseHandoff("claude-1");
+  expect(host.textContent).not.toContain(handoffHint);
+  await chooseHandoff("codex-1");
+  expect(host.textContent).toContain(handoffHint);
+  // A task deleted elsewhere cannot be saved.
+  render({ selectedTask: assigned, taskGone: true }, assigned);
+  expect(host.textContent).not.toContain(handoffHint);
+  // After a save the modal rebuilds the draft from the saved task.
+  const saved = { ...task, handoff_to: "codex-1", rev: 5 };
+  render({ selectedTask: saved }, assigned);
+  act(() => replaceDraft(taskToDraft(saved)));
+  expect(current?.handoffTo).toBe("codex-1");
+  expect(host.textContent).not.toContain(handoffHint);
+});
+
+it("does not explain a hand-off that changed elsewhere", () => {
+  // The draft keeps the target it was made from; another member changed the task's.
+  render({ selectedTask: { ...task, handoff_to: "codex-1" } }, { ...task, handoff_to: "claude-1" });
+  expect(current?.handoffTo).toBe("claude-1");
+  expect(host.textContent).not.toContain(handoffHint);
+});
+
+it("explains a hand-off chosen for a new task, whatever task was open before", async () => {
+  render({ taskEditorMode: "create", selectedTask: { ...task, handoff_to: "codex-1" } });
+  act(() => replaceDraft(emptyTaskDraft()));
+  expect(host.textContent).not.toContain(handoffHint);
+  await chooseHandoff("codex-1");
+  expect(host.textContent).toContain(handoffHint);
 });
 
 it("offers the task's conversation for an existing task only", () => {

@@ -38,14 +38,10 @@ export function loginPause(code: unknown): { key: string; english: string } | nu
 /** Keys in `actors` for runtime startup that requires the user to intervene. */
 export function runtimeConfirmationKeys(runtime?: string, pauseReason?: string | null) {
   const setup = runtime === "hermes";
-  const claude = runtime === "claude";
+  // A closed terminal does not say why it closed: a declined prompt, a lost
+  // network and a crash look the same, so only a reported sign-in code is named.
   const paused =
-    loginPause(pauseReason)?.key ??
-    (setup
-      ? "runtimeSetupPaused"
-      : claude
-        ? "runtimeConfirmationPaused"
-        : "runtimeStartupInputPaused");
+    loginPause(pauseReason)?.key ?? (setup ? "runtimeSetupPaused" : "runtimeStartupInputPaused");
   return {
     pending: setup ? "runtimeSetupPending" : "runtimeConfirmationPending",
     hint: setup ? "runtimeSetupHint" : "runtimeConfirmationHint",

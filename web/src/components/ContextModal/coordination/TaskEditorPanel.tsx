@@ -186,6 +186,11 @@ export function TaskEditorPanel({
     taskDraft.status && !statusChoices.some((item) => item.value === taskDraft.status)
       ? [...statusChoices, { value: taskDraft.status, label: taskDraft.status }]
       : statusChoices;
+  // Explain a new hand-off before the user saves it. Compare with the draft's
+  // base, which is what saving writes against, so a change made elsewhere
+  // while the user edits another field does not raise it.
+  const handoffUnsaved =
+    !taskGone && !!taskDraft.handoffTo && taskDraft.handoffTo !== taskDraft.base.fields.handoffTo;
   const handoffField = field(
     tr("context.handoffField", "Hand off to"),
     <SelectCombobox
@@ -197,6 +202,14 @@ export function TaskEditorPanel({
       disabled={locked}
       searchable
     />,
+    handoffUnsaved ? (
+      <span className={classNames("mt-1 block text-xs", ui.mutedTextClass)}>
+        {tr(
+          "context.handoffHint",
+          "After you save, they can edit the task. Handing off doesn't automatically send a message or change the assignee.",
+        )}
+      </span>
+    ) : null,
   );
   const blockedField = field(
     tr("context.blockedBy", "Blocked by"),
