@@ -17,6 +17,30 @@ export function WebModelManagedConnection({ compact = false }: { compact?: boole
   );
 }
 
+// An unchecked page can also have ready=false. Only describe explicit inspection results.
+function waitingCheck(pairing?: WebModelPairing, session?: WebModelBrowserSession | null) {
+  if (
+    pairing?.state !== "waiting_to_connect" ||
+    pairing.url ||
+    !pairing.actor_enabled ||
+    !session?.active ||
+    session.ready !== false
+  )
+    return null;
+  switch (session.state) {
+    case "verification_required":
+      return "webModelShared.verification";
+    case "sign_in_required":
+      return "webModelActor.states.login_required";
+    case "inspection_failed":
+      return "webModelActor.states.inspection_failed";
+    case "page_not_ready":
+      return "webModelActor.states.page_not_ready";
+    default:
+      return null;
+  }
+}
+
 export function WebModelConnectionStatus({
   pairing,
   session,
@@ -26,25 +50,25 @@ export function WebModelConnectionStatus({
 }) {
   const { t, i18n } = useTranslation("settings");
   const { displayState, failed, bound, connecting } = webModelConnectionState(pairing, session);
+  const checked = session?.checked_at ? new Date(session.checked_at) : null;
+  const time =
+    checked && Number.isFinite(checked.getTime()) ? checked.toLocaleString(i18n.language) : "";
+  const result = time && waitingCheck(pairing, session);
   return (
     <div
       className="min-w-0 space-y-1 text-sm"
       role="status"
-      title={
-        session?.checked_at
-          ? t("webModelActor.checkedAt", {
-              time: new Date(session.checked_at).toLocaleString(i18n.language),
-            })
-          : undefined
-      }
+      title={time && !result ? t("webModelActor.checkedAt", { time }) : undefined}
     >
       <span
         className={failed ? "text-amber-700 dark:text-amber-300" : undefined}
         data-status-tone={failed ? "warning" : undefined}
       >
-        {t(`webModelActor.states.${displayState}`, {
-          defaultValue: t("webModelActor.states.loading"),
-        })}
+        {result
+          ? t("webModelActor.waitingWithCheck", { result: t(result), time })
+          : t(`webModelActor.states.${displayState}`, {
+              defaultValue: t("webModelActor.states.loading"),
+            })}
       </span>
       {failed && pairing?.error_code && (
         <p

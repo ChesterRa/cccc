@@ -188,6 +188,8 @@
     "checklistRemove": "項目 {{n}} を削除",
     "checklistInProgress": "進行中",
     "checklistDone": "{{total}} 件中 {{done}} 件完了",
+    "checklistHideDone": "完了分を隠す",
+    "checklistShowAll": "すべて表示（非表示 {{hidden}} 件）",
     "checklistRemaining_one": "未完了 {{count}} 件",
     "checklistRemaining": "未完了 {{count}} 件",
     "matchingTasks_one": "{{count}} 件のタスクが一致",

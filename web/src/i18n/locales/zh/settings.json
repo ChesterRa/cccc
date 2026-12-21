@@ -1984,6 +1984,7 @@
     "checkPage": "重新检查",
     "configureConnection": "配置连接",
     "checkedAt": "页面检查时间：{{time}}",
+    "waitingWithCheck": "等待自动连接 · {{result}}（上次检查 {{time}}）",
     "immediateHint": "连接操作立即生效；其它智能体修改使用下方按钮保存。",
     "adminManaged": "此智能体的 ChatGPT 连接由实例管理员管理。"
   },

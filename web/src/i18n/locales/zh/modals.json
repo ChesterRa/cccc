@@ -188,6 +188,8 @@
     "checklistRemove": "删除第 {{n}} 项",
     "checklistInProgress": "进行中",
     "checklistDone": "已完成 {{done}}/{{total}}",
+    "checklistHideDone": "收起已完成",
+    "checklistShowAll": "显示全部（已收起 {{hidden}} 项）",
     "checklistRemaining_one": "还有 {{count}} 项未完成",
     "checklistRemaining": "还有 {{count}} 项未完成",
     "matchingTasks_one": "匹配 {{count}} 项任务",

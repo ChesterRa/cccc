@@ -188,6 +188,8 @@
     "checklistRemove": "Remove item {{n}}",
     "checklistInProgress": "In progress",
     "checklistDone": "{{done}} of {{total}} done",
+    "checklistHideDone": "Hide completed",
+    "checklistShowAll": "Show all ({{hidden}} hidden)",
     "checklistRemaining_one": "{{count}} remaining",
     "checklistRemaining": "{{count}} remaining",
     "matchingTasks_one": "{{count}} matching task",

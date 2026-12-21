@@ -1987,6 +1987,7 @@
     "checkPage": "Check page",
     "configureConnection": "Configure connection",
     "checkedAt": "Page checked {{time}}",
+    "waitingWithCheck": "Waiting to connect · {{result}} (last checked {{time}})",
     "immediateHint": "Connection actions take effect immediately. Save other agent changes using the button below.",
     "adminManaged": "An administrator manages this agent’s ChatGPT connection."
   },

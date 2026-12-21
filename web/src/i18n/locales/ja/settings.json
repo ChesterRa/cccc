@@ -1987,6 +1987,7 @@
     "checkPage": "再確認",
     "configureConnection": "接続を設定",
     "checkedAt": "ページ確認日時：{{time}}",
+    "waitingWithCheck": "自動接続を待機中 · {{result}}（前回の確認 {{time}}）",
     "immediateHint": "接続操作はすぐに反映されます。その他のエージェント変更は下のボタンで保存してください。",
     "adminManaged": "このエージェントの ChatGPT 接続はインスタンス管理者が管理します。"
   },

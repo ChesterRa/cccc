@@ -5,6 +5,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useState,
   type Dispatch,
   type ReactNode,
   type RefObject,
@@ -22,6 +23,7 @@ import {
 } from "../../../utils/taskWorkflow";
 import { SelectCombobox } from "../../SelectCombobox";
 import { CloseIcon, PlusIcon } from "../../Icons";
+import { Button } from "../../ui/button";
 import {
   alignTaskDraftTaskType,
   getWaitingOnOptions,
@@ -707,13 +709,21 @@ function ChecklistEditor({
   locked: boolean;
   onChange: (items: TaskChecklistItem[]) => void;
 }) {
+  // Freeze the completed IDs on collapse so a new check can be undone in place.
+  const [folded, setFolded] = useState<Set<string> | null>(null);
+  const listed = items.filter((item) => item.text.trim());
+  const done = listed.filter((item) => item.status === "done");
+  const hidden = new Set(done.filter((item) => folded?.has(item.id)).map((item) => item.id));
+  if (hidden.size === items.length) hidden.clear();
+
   const inputs = useRef(new Map<string, HTMLTextAreaElement>());
-  const focusId = useRef("");
+  const addButton = useRef<HTMLButtonElement>(null);
+  const focusId = useRef<string | null>(null);
   const statusId = useId();
   useEffect(() => {
-    if (!focusId.current) return;
-    inputs.current.get(focusId.current)?.focus();
-    focusId.current = "";
+    if (focusId.current === null) return;
+    (inputs.current.get(focusId.current) ?? addButton.current)?.focus();
+    focusId.current = null;
   });
   const add = (after = items.length - 1) => {
     const id = nextChecklistItemId(items);
@@ -727,32 +737,52 @@ function ChecklistEditor({
   const change = (index: number, patch: Partial<TaskChecklistItem>) =>
     onChange(items.map((item, at) => (at === index ? { ...item, ...patch } : item)));
   const remove = (index: number) => {
-    focusId.current = items[index - 1]?.id || "";
+    const visible = items.filter((item) => !hidden.has(item.id));
+    const at = visible.indexOf(items[index]);
+    focusId.current = (visible[at - 1] ?? visible[at + 1])?.id ?? "";
+    if (visible.length === 1) setFolded(null);
     onChange(items.filter((_, at) => at !== index));
   };
-  const listed = items.filter((item) => item.text.trim());
-  const done = listed.filter((item) => item.status === "done").length;
 
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-1 flex w-full items-center justify-between gap-2">
+      <legend className="mb-1 flex w-full flex-wrap items-center gap-2">
         <span
-          className={classNames("text-xs font-medium uppercase tracking-wide", ui.mutedTextClass)}
+          className={classNames(
+            "mr-auto text-xs font-medium uppercase tracking-wide",
+            ui.mutedTextClass,
+          )}
         >
           {tr("context.checklist", "Checklist")}
         </span>
         {listed.length > 0 ? (
           <span className={classNames("text-xs", ui.mutedTextClass)}>
             {tr("context.checklistDone", "{{done}} of {{total}} done", {
-              done,
+              done: done.length,
               total: listed.length,
             })}
           </span>
+        ) : null}
+        {hidden.size > 0 || (done.length > 0 && done.length < listed.length) ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="px-1 underline underline-offset-2"
+            onClick={() => setFolded(hidden.size ? null : new Set(done.map((item) => item.id)))}
+          >
+            {hidden.size
+              ? tr("context.checklistShowAll", "Show all ({{hidden}} hidden)", {
+                  hidden: hidden.size,
+                })
+              : tr("context.checklistHideDone", "Hide completed")}
+          </Button>
         ) : null}
       </legend>
       {items.length > 0 ? (
         <ul className="space-y-1.5">
           {items.map((item, index) => {
+            if (hidden.has(item.id)) return null;
             const label = tr("context.checklistItem", "Checklist item {{n}}", { n: index + 1 });
             // A status the checkbox cannot show is shown as written beside it.
             const other =
@@ -843,6 +873,7 @@ function ChecklistEditor({
         </ul>
       ) : null}
       <button
+        ref={addButton}
         type="button"
         disabled={locked}
         onClick={() => add()}

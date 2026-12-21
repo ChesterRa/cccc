@@ -6,7 +6,8 @@ import type { Actor } from "../../types";
 
 const mocks = vi.hoisted(() => ({ load: vi.fn(), open: vi.fn(), edit: vi.fn() }));
 vi.mock("react-i18next", () => {
-  const t = (key: string) => key;
+  const t = (key: string, options?: { result?: string; time?: string }) =>
+    key === "webModelActor.waitingWithCheck" ? `${key} ${options?.result} ${options?.time}` : key;
   return { useTranslation: () => ({ t, i18n: { language: "en" } }) };
 });
 vi.mock("../../stores", () => ({
@@ -171,6 +172,67 @@ it("keeps the normal detail toolbar free of a duplicate Actor editor", async () 
   await mount();
   expect(host.textContent).not.toContain("settings:webModelActor.title");
   expect(mocks.edit).not.toHaveBeenCalled();
+});
+
+it.each([
+  { checked_at: null },
+  { checked_at: "invalid" },
+  { state: "unchecked" },
+  { state: "loading" },
+  { state: "unknown" },
+  { active: false },
+  { ready: true },
+])("does not infer a missing input from %o", async (overrides) => {
+  const waiting = response("");
+  waiting.result.pairing.state = "waiting_to_connect";
+  Object.assign(waiting.result.browser_session, {
+    ready: false,
+    state: "page_not_ready",
+    checked_at: "2026-10-22T12:00:00Z",
+    ...overrides,
+  });
+  mocks.load.mockResolvedValue(waiting);
+  mocks.open.mockResolvedValue(waiting);
+  await mount();
+  const status = host.querySelector('[data-web-model-bar] [role="status"]')!;
+  expect(status.textContent).toBe("webModelActor.states.waiting_to_connect");
+  if ("checked_at" in overrides) expect(status.hasAttribute("title")).toBe(false);
+});
+
+it("shows the timestamp from the check while still waiting for automatic pairing", async () => {
+  const unchecked = response("");
+  unchecked.result.pairing.state = "waiting_to_connect";
+  Object.assign(unchecked.result.browser_session, { state: "unchecked", ready: false });
+  mocks.load.mockResolvedValue(unchecked);
+  mocks.open.mockResolvedValue(unchecked);
+  await mount();
+  const status = () => host.querySelector('[data-web-model-bar] [role="status"]')!;
+  expect(status().textContent).toBe("webModelActor.states.waiting_to_connect");
+
+  const checkedAt = "2026-10-22T12:00:00Z";
+  const checked = {
+    ...unchecked.result.browser_session,
+    ready: false,
+    state: "page_not_ready",
+    checked_at: checkedAt,
+  };
+  mocks.load.mockResolvedValue({
+    ok: true,
+    result: { ...unchecked.result, browser_session: checked },
+  });
+  const check = [...host.querySelectorAll("button")].find(
+    (b) => b.textContent === "settings:webModelActor.checkPage",
+  )!;
+  await act(async () => check.click());
+  expect(mocks.load).toHaveBeenCalledWith("g_a", "a", { inspect: true });
+  const time = new Date(checkedAt).toLocaleString("en");
+  const text = `webModelActor.waitingWithCheck webModelActor.states.page_not_ready ${time}`;
+  expect(status().textContent).toBe(text);
+  expect(status().hasAttribute("title")).toBe(false);
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(mocks.load).toHaveBeenLastCalledWith("g_a", "a", { inspect: false });
+  expect(status().textContent).toBe(text);
+  expect(mocks.open).toHaveBeenCalledOnce();
 });
 
 it("checks a paused Actor's existing page without opening, refreshing or sending", async () => {
