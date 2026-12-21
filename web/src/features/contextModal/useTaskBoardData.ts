@@ -61,7 +61,7 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
     detailTasks,
     deleteInfoById,
     loadTaskDetail,
-    refreshTaskDetail,
+    discardPendingRead,
     forgetTask,
     rememberTask,
   } = useTaskDetailData({
@@ -70,6 +70,10 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
     onTaskMissing,
     getTasksVersion,
   });
+  // The selection can change during a load, and can be outside all loaded pages.
+  const selection = useRef<{ id: string; version?: string } | undefined>(undefined);
+  const id = options.selectedTaskId?.trim();
+  selection.current = id ? { id, version: deleteInfoById[id]?.tasksVersion } : undefined;
   const attention = options.filter === "all" ? undefined : options.filter;
   const assignee = options.assignee === "__all__" ? "" : options.assignee;
   const requestKey = JSON.stringify([
@@ -97,6 +101,7 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
     generationRef.current += 1;
     setColumns(createTaskColumnPages());
     selected.current = undefined;
+    selection.current = undefined;
     tasksVersionRef.current = "";
     setFacets(EMPTY_TASK_FACETS);
     setTaskIndex([]);
@@ -152,10 +157,18 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
         ? { key: requestKey, count, tasksVersion: response.result.tasksVersion }
         : null,
     );
+    // A filter can see the next revision before the context does. A link can
+    // also load a detail before the first page. Read against the accepted page.
+    const open = selection.current;
+    const previous = tasksVersionRef.current || open?.version || "";
     rememberVersion(response.result.tasksVersion);
+    if (open && shouldRefreshTaskRevision(previous, response.result.tasksVersion)) {
+      void loadTaskDetail(open.id);
+    }
   }, [
     assignee,
     attention,
+    loadTaskDetail,
     options.groupId,
     options.includeArchived,
     options.isOpen,
@@ -188,18 +201,16 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
       !shouldRefreshTaskRevision(tasksVersion, externalVersion)
     )
       return;
-    const selectedTaskId = String(options.selectedTaskId || "").trim();
-    void reload().then(() =>
-      selectedTaskId ? refreshTaskDetail(selectedTaskId).then(() => undefined) : undefined,
-    );
-  }, [
-    options.contextTasksVersion,
-    options.isOpen,
-    options.selectedTaskId,
-    refreshTaskDetail,
-    reload,
-    tasksVersion,
-  ]);
+    void reload();
+  }, [options.contextTasksVersion, options.isOpen, reload, tasksVersion]);
+
+  const refresh = useCallback(
+    (readBackId?: string) => {
+      if (readBackId) discardPendingRead(readBackId);
+      return reload();
+    },
+    [discardPendingRead, reload],
+  );
 
   const loadMore = useCallback(
     async (status: TaskPageStatus) => {
@@ -261,7 +272,7 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
     // The search the board is requesting; it changes once typing pauses.
     searchQuery: query,
     loading: TASK_PAGE_STATUSES.some((status) => columns[status].loading),
-    refresh: reload,
+    refresh,
     loadMore,
     loadTaskDetail,
     forgetTask,

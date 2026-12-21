@@ -60,8 +60,9 @@ export function useTaskDetailData({
       const pending = requests.current.get(requestKey);
       if (pending) return pending;
       const requestGroupId = groupId;
-      const request = fetchTaskById(groupId, id)
+      const request: Promise<Task | null> = fetchTaskById(groupId, id)
         .then((response) => {
+          if (requests.current.get(requestKey) !== request) return null;
           if (requestGroupId !== groupIdRef.current) return null;
           if (requestVersion !== getTasksVersionRef.current()) return null;
           if (!response.ok) {
@@ -89,24 +90,26 @@ export function useTaskDetailData({
     [groupId, removeCurrentTask],
   );
 
-  const refreshTaskDetail = useCallback(
-    async (taskId: string) => {
-      const id = taskId.trim();
-      await requests.current.get(taskRequestKey(groupId, id, getTasksVersionRef.current()));
-      return loadTaskDetail(taskId);
+  // A read started before a write cannot confirm that write or undo a removal.
+  const discardPendingRead = useCallback(
+    (taskId: string) => {
+      requests.current.delete(taskRequestKey(groupId, taskId, getTasksVersionRef.current()));
     },
-    [groupId, loadTaskDetail],
+    [groupId],
   );
 
   const forgetTask = useCallback(
-    (taskId: string) => removeCurrentTask(taskId),
-    [removeCurrentTask],
+    (taskId: string) => {
+      discardPendingRead(taskId);
+      removeCurrentTask(taskId);
+    },
+    [discardPendingRead, removeCurrentTask],
   );
   return {
     detailTasks,
     deleteInfoById,
     loadTaskDetail,
-    refreshTaskDetail,
+    discardPendingRead,
     forgetTask,
     rememberTask,
   };

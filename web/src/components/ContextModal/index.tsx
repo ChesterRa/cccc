@@ -476,7 +476,7 @@ export function ContextModal({
   const readTaskNow = useCallback(
     async (taskId: string) => {
       for (let round = 0; round < 2; round += 1) {
-        await refreshTasks();
+        await refreshTasks(taskId);
         const task = await loadTaskDetail(taskId);
         if (task) return task;
       }

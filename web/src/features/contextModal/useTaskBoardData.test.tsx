@@ -197,9 +197,11 @@ it("does not attribute a filtered response for the old debounced search to new i
   expect(board?.matchingCount).toBe(4);
 });
 
-function plannedPage(ids: string[], total = ids.length) {
+function plannedPage(ids: string[], total = ids.length, version = "tasksv:1") {
   const response = pages({ planned: total });
   if (!response.ok || !response.result.pages.planned) throw new Error("missing planned page");
+  response.result.tasksVersion = version;
+  for (const page of Object.values(response.result.pages)) page.tasksVersion = version;
   const page = response.result.pages.planned;
   page.tasks = ids.map((id) => ({ id, title: id, status: "planned", rev: 1 }));
   page.count = ids.length;
@@ -207,12 +209,12 @@ function plannedPage(ids: string[], total = ids.length) {
   return response;
 }
 
-function detail(id: string) {
+function detail(id: string, rev = 1) {
   return {
     ok: true as const,
     result: {
-      task: { id, title: id, status: "planned", rev: 1 },
-      tasksVersion: "tasksv:1",
+      task: { id, title: id, status: "planned", rev },
+      tasksVersion: `tasksv:${rev}`,
       deleteInfo: { allowed: true, total: 1, reason: "" },
     },
   };
@@ -231,6 +233,96 @@ async function select(selectedTaskId: string, changes: Partial<UseTaskBoardDataO
   };
   await act(async () => root.render(<Probe options={options} />));
 }
+
+it("refreshes an off-page selection once when filtering sees the change before context", async () => {
+  const page = plannedPage(["B"], 1, "tasksv:2");
+  vi.mocked(api.fetchTaskPages)
+    .mockResolvedValueOnce(plannedPage(["A"]))
+    .mockResolvedValue(page);
+  vi.mocked(api.fetchTaskById).mockResolvedValueOnce(detail("A", 2));
+  await select("A");
+  await select("A", { assignee: "user" });
+  expect(board!.taskMap.get("A")?.rev).toBe(2);
+  expect(board!.columns.planned.items.map((task) => task.id)).toEqual(["B"]);
+  expect(board!.matchingCount).toBe(1);
+  await select("A", { assignee: "user", contextTasksVersion: "tasksv:2" });
+  await select("A", { assignee: "writer", contextTasksVersion: "tasksv:2" });
+  expect(api.fetchTaskPages).toHaveBeenCalledTimes(3);
+  expect(api.fetchTaskById).toHaveBeenCalledTimes(1);
+});
+
+it("refreshes a link target read before the first page if that page is newer", async () => {
+  const first = deferred<PagesResponse>();
+  vi.mocked(api.fetchTaskPages).mockReturnValueOnce(first.promise);
+  vi.mocked(api.fetchTaskById)
+    .mockResolvedValueOnce(detail("A"))
+    .mockResolvedValueOnce(detail("A", 2));
+  await select("");
+  await act(async () => {
+    await board!.loadTaskDetail("A");
+  });
+  await select("A");
+  await act(async () => first.resolve(plannedPage(["B"], 1, "tasksv:2")));
+  expect(board!.taskMap.get("A")?.rev).toBe(2);
+});
+
+it("shares the in-flight read with a write check and rejects a superseded reply", async () => {
+  const pending = deferred<Awaited<ReturnType<typeof api.fetchTaskById>>>();
+  vi.mocked(api.fetchTaskPages)
+    .mockResolvedValueOnce(plannedPage(["A"]))
+    .mockResolvedValueOnce(plannedPage([], 0, "tasksv:2"))
+    .mockResolvedValueOnce(plannedPage([], 0, "tasksv:3"));
+  vi.mocked(api.fetchTaskById)
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(detail("A", 3));
+  await select("A");
+  await act(async () => board!.refresh("A"));
+  expect(api.fetchTaskById).toHaveBeenCalledTimes(1);
+  const read = board!.loadTaskDetail("A");
+  expect(api.fetchTaskById).toHaveBeenCalledTimes(1);
+  await select("A", { contextTasksVersion: "tasksv:3" });
+  pending.resolve(detail("A", 2));
+  expect(await read).toBeNull();
+  expect(board!.taskMap.get("A")?.rev).toBe(3);
+  expect(api.fetchTaskById).toHaveBeenCalledTimes(2);
+});
+
+it("does not read a selection closed while a newer page was in flight", async () => {
+  const next = deferred<PagesResponse>();
+  vi.mocked(api.fetchTaskPages)
+    .mockResolvedValueOnce(plannedPage(["A"]))
+    .mockReturnValueOnce(next.promise);
+  await select("A");
+  await select("A", { assignee: "user" });
+  await select("", { assignee: "user" });
+  await act(async () => next.resolve(plannedPage([], 0, "tasksv:2")));
+  expect(api.fetchTaskById).not.toHaveBeenCalled();
+  expect(board!.board.planned).toEqual([]);
+});
+
+it("discards reads started before a write or a removal even when the page fails", async () => {
+  const old = deferred<Awaited<ReturnType<typeof api.fetchTaskById>>>();
+  const current = deferred<Awaited<ReturnType<typeof api.fetchTaskById>>>();
+  vi.mocked(api.fetchTaskPages)
+    .mockResolvedValueOnce(plannedPage(["A"]))
+    .mockResolvedValueOnce({ ok: false, error: { code: "NETWORK_ERROR", message: "offline" } });
+  vi.mocked(api.fetchTaskById)
+    .mockReturnValueOnce(old.promise)
+    .mockReturnValueOnce(current.promise);
+  await select("A");
+  const before = board!.loadTaskDetail("A");
+  await act(async () => board!.refresh("A"));
+  const after = board!.loadTaskDetail("A");
+  expect(api.fetchTaskById).toHaveBeenCalledTimes(2);
+  old.resolve(detail("A"));
+  expect(await before).toBeNull();
+  expect(board!.loadTaskDetail("A")).toBe(after);
+  await act(async () => board!.forgetTask("A"));
+  current.resolve(detail("A"));
+  expect(await after).toBeNull();
+  expect(board!.taskMap.has("A")).toBe(false);
+  expect(board!.deleteInfoById.A).toBeUndefined();
+});
 
 it("keeps the editor source across a filter change but never inserts a late detail into a page", async () => {
   const filtered = deferred<PagesResponse>();
