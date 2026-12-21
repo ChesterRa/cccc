@@ -6,13 +6,11 @@ import type { TaskDeleteInfoById } from "./taskBoardData";
 export function useTaskDetailData({
   groupId,
   isOpen,
-  onTaskLoaded,
   onTaskMissing,
   getTasksVersion = () => "",
 }: {
   groupId: string;
   isOpen: boolean;
-  onTaskLoaded: (task: Task) => void;
   onTaskMissing: (taskId: string) => void;
   getTasksVersion?: () => string;
 }) {
@@ -23,17 +21,17 @@ export function useTaskDetailData({
   const getTasksVersionRef = useRef(getTasksVersion);
   getTasksVersionRef.current = getTasksVersion;
   const requests = useRef(new Map<string, Promise<Task | null>>());
-  const loadedTasks = useRef<{ groupId: string; tasks: Map<string, Task> }>({
-    groupId,
-    tasks: new Map(),
-  });
-  if (loadedTasks.current.groupId !== groupId) {
-    loadedTasks.current = { groupId, tasks: new Map() };
-  }
+  const rememberTask = useCallback((task: Task) => {
+    setDetailTasks((current) => {
+      const cached = current[task.id];
+      // A dependency can finish without changing this task's revision.
+      if (cached && (cached.rev ?? 0) > (task.rev ?? 0)) return current;
+      return { ...current, [task.id]: task };
+    });
+  }, []);
 
   const removeCurrentTask = useCallback(
     (taskId: string) => {
-      loadedTasks.current.tasks.delete(taskId);
       setDetailTasks((current) => omit(current, taskId));
       setDeleteInfoById((current) => omit(current, taskId));
       onTaskMissing(taskId);
@@ -43,7 +41,6 @@ export function useTaskDetailData({
 
   useEffect(() => {
     if (isOpen) return;
-    loadedTasks.current.tasks.clear();
     setDetailTasks({});
     setDeleteInfoById({});
   }, [isOpen]);
@@ -72,8 +69,6 @@ export function useTaskDetailData({
             return null;
           }
           if (requestVersion && response.result.tasksVersion !== requestVersion) return null;
-          loadedTasks.current.tasks.set(id, response.result.task);
-          onTaskLoaded(response.result.task);
           setDetailTasks((current) => ({ ...current, [id]: response.result.task }));
           setDeleteInfoById((current) => ({
             ...current,
@@ -91,7 +86,7 @@ export function useTaskDetailData({
       requests.current.set(requestKey, request);
       return request;
     },
-    [groupId, onTaskLoaded, removeCurrentTask],
+    [groupId, removeCurrentTask],
   );
 
   const refreshTaskDetail = useCallback(
@@ -107,19 +102,13 @@ export function useTaskDetailData({
     (taskId: string) => removeCurrentTask(taskId),
     [removeCurrentTask],
   );
-  const getLoadedTask = useCallback(
-    (taskId: string) =>
-      loadedTasks.current.groupId === groupId ? loadedTasks.current.tasks.get(taskId) : undefined,
-    [groupId],
-  );
-
   return {
     detailTasks,
     deleteInfoById,
     loadTaskDetail,
     refreshTaskDetail,
     forgetTask,
-    getLoadedTask,
+    rememberTask,
   };
 }
 

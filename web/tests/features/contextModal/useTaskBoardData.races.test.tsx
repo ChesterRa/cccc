@@ -81,8 +81,8 @@ function Probe({
   });
   return (
     <div>
-      <span data-testid="planned">{data.columns.planned.items.length}</span>
-      <span data-testid="archived">{data.columns.archived.items.length}</span>
+      <span data-testid="planned">{data.board.planned.length}</span>
+      <span data-testid="archived">{data.board.archived.length}</span>
       <button
         type="button"
         data-testid="detail"

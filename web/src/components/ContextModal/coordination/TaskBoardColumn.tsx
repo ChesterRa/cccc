@@ -13,6 +13,7 @@ export function TaskBoardColumn({
   label,
   items,
   totalCount,
+  nextOffset,
   hasMore,
   loading,
   subtaskProgress,
@@ -30,6 +31,7 @@ export function TaskBoardColumn({
   label: string;
   items: Task[];
   totalCount: number;
+  nextOffset: number;
   hasMore: boolean;
   loading: boolean;
   subtaskProgress: ReadonlyMap<string, SubtaskProgress>;
@@ -47,7 +49,7 @@ export function TaskBoardColumn({
     id: `column:${columnKey}`,
     data: { type: "column", status: columnKey },
   });
-  const remainingCount = Math.max(0, totalCount - items.length);
+  const remainingCount = Math.max(0, totalCount - nextOffset);
   const nextCount = Math.min(TASK_COLUMN_PAGE_SIZE, remainingCount);
 
   return (

@@ -65,7 +65,7 @@ function Probe({ groupId }: { groupId: string }) {
   });
   return (
     <div>
-      <span data-testid="planned">{data.columns.planned.items.length}</span>
+      <span data-testid="planned">{data.board.planned.length}</span>
       <span data-testid="error">{data.error}</span>
       <span data-testid="details">{Object.keys(data.deleteInfoById).length}</span>
       <button type="button" data-testid="detail" onClick={() => void data.loadTaskDetail("T999")} />

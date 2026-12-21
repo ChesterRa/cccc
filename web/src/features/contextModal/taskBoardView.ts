@@ -1,12 +1,13 @@
 import type { GroupTasksSummary, Task } from "../../types";
 import type { BoardColumns } from "../../components/ContextModal/model";
 import type { TaskPageFacets } from "../../services/api";
-import type { TaskColumnPages } from "./taskBoardData";
+import { TASK_PAGE_STATUSES, type TaskColumnPages } from "./taskBoardData";
 
 export function deriveTaskBoardView(
   columns: TaskColumnPages,
   detailTasks: Record<string, Task>,
   facets: TaskPageFacets,
+  selectedTaskId?: string,
 ): {
   board: BoardColumns;
   tasks: Task[];
@@ -19,12 +20,19 @@ export function deriveTaskBoardView(
     done: columns.done.items,
     archived: columns.archived.items,
   };
-  const taskMap = new Map(
-    Object.values(board)
-      .flat()
-      .map((task) => [task.id, task]),
-  );
-  for (const task of Object.values(detailTasks)) taskMap.set(task.id, task);
+  // Only server pages determine membership and order. A link or an editor
+  // can keep one extra task visible without occupying a slot in the page.
+  const taskMap = new Map(Object.values(detailTasks).map((task) => [task.id, task]));
+  for (const column of Object.values(board)) {
+    for (const task of column) taskMap.set(task.id, task);
+  }
+  const selected = selectedTaskId && taskMap.get(selectedTaskId);
+  if (selected) {
+    const status = TASK_PAGE_STATUSES.find((key) => key === selected.status);
+    if (status && !board[status].some((task) => task.id === selected.id)) {
+      board[status] = [...board[status], selected];
+    }
+  }
   const tasks = Array.from(taskMap.values());
   const statusCounts = facets.statusCounts;
   const liveTotal = Object.entries(statusCounts).reduce(

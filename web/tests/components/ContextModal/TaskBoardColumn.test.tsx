@@ -55,6 +55,7 @@ describe("TaskBoardColumn", () => {
           label="Planned"
           items={tasks(TASK_COLUMN_PAGE_SIZE)}
           totalCount={75}
+          nextOffset={TASK_COLUMN_PAGE_SIZE}
           hasMore
           loading={false}
           subtaskProgress={new Map()}
@@ -96,6 +97,7 @@ describe("TaskBoardColumn", () => {
           label="Planned"
           items={tasks(75)}
           totalCount={75}
+          nextOffset={75}
           hasMore={false}
           loading={false}
           subtaskProgress={new Map()}

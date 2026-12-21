@@ -82,8 +82,9 @@ function Probe({
   });
   return (
     <div>
-      <span data-testid="planned">{data.columns.planned.items.length}</span>
-      <span data-testid="archived">{data.columns.archived.items.length}</span>
+      <span data-testid="planned">{data.board.planned.length}</span>
+      <span data-testid="paged">{data.columns.planned.items.length}</span>
+      <span data-testid="archived">{data.board.archived.length}</span>
       <span data-testid="index">{data.taskIndex.length}</span>
       <button type="button" data-testid="detail" onClick={() => void data.loadTaskDetail("T999")} />
       <button type="button" data-testid="more" onClick={() => void data.loadMore("planned")} />
@@ -144,10 +145,10 @@ describe("useTaskBoardData", () => {
     await act(async () => root.unmount());
   });
 
-  it("keeps the server cursor after inserting a deep-link detail", async () => {
+  it("keeps the server cursor when displaying a selected deep-link task", async () => {
     const host = document.createElement("div");
     const root = createRoot(host);
-    await act(async () => root.render(<Probe />));
+    await act(async () => root.render(<Probe selectedTaskId="T999" />));
     await vi.waitFor(() =>
       expect(host.querySelector('[data-testid="planned"]')?.textContent).toBe("30"),
     );
@@ -156,6 +157,7 @@ describe("useTaskBoardData", () => {
       expect(host.querySelector('[data-testid="planned"]')?.textContent).toBe("31"),
     );
 
+    expect(host.querySelector('[data-testid="paged"]')?.textContent).toBe("30");
     await act(async () => host.querySelector<HTMLElement>('[data-testid="more"]')?.click());
     await vi.waitFor(() => expect(apiMocks.fetchTaskPage).toHaveBeenCalledTimes(1));
     expect(apiMocks.fetchTaskPage).toHaveBeenCalledWith(

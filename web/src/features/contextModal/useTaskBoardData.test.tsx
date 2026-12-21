@@ -61,6 +61,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers();
   vi.mocked(api.fetchTaskPages).mockReset();
+  vi.mocked(api.fetchTaskPage).mockReset();
   vi.mocked(api.fetchTaskById).mockReset();
   host = document.createElement("div");
   document.body.append(host);
@@ -117,7 +118,8 @@ it("shows only counts for the currently completed query, without retained tasks 
   await act(async () => {
     await board?.loadTaskDetail("T99");
   });
-  expect(board?.columns.active.totalCount).toBe(1);
+  expect(board?.board.active.map((task) => task.id)).toEqual(["T99"]);
+  expect(board?.columns.active).toMatchObject({ totalCount: 0, items: [] });
   expect(board?.matchingCount).toBe(0);
 
   await render({ query: "new query", includeArchived: true });
@@ -193,4 +195,171 @@ it("does not attribute a filtered response for the old debounced search to new i
   await act(async () => vi.advanceTimersByTimeAsync(250));
   await act(async () => newQueryWithFilter.resolve(pages({ active: 4 })));
   expect(board?.matchingCount).toBe(4);
+});
+
+function plannedPage(ids: string[], total = ids.length) {
+  const response = pages({ planned: total });
+  if (!response.ok || !response.result.pages.planned) throw new Error("missing planned page");
+  const page = response.result.pages.planned;
+  page.tasks = ids.map((id) => ({ id, title: id, status: "planned", rev: 1 }));
+  page.count = ids.length;
+  page.hasMore = page.count < total;
+  return response;
+}
+
+function detail(id: string) {
+  return {
+    ok: true as const,
+    result: {
+      task: { id, title: id, status: "planned", rev: 1 },
+      tasksVersion: "tasksv:1",
+      deleteInfo: { allowed: true, total: 1, reason: "" },
+    },
+  };
+}
+
+async function select(selectedTaskId: string, changes: Partial<UseTaskBoardDataOptions> = {}) {
+  const options: UseTaskBoardDataOptions = {
+    groupId: "g-test",
+    isOpen: true,
+    query: "",
+    assignee: "__all__",
+    filter: "all",
+    includeArchived: false,
+    selectedTaskId,
+    ...changes,
+  };
+  await act(async () => root.render(<Probe options={options} />));
+}
+
+it("keeps the editor source across a filter change but never inserts a late detail into a page", async () => {
+  const filtered = deferred<PagesResponse>();
+  const pending = deferred<Awaited<ReturnType<typeof api.fetchTaskById>>>();
+  vi.mocked(api.fetchTaskPages)
+    .mockResolvedValueOnce(plannedPage(["A", "B"]))
+    .mockReturnValueOnce(filtered.promise);
+  vi.mocked(api.fetchTaskById).mockReturnValueOnce(pending.promise);
+  await select("A");
+  const loading = board!.loadTaskDetail("A");
+  const filter = { assignee: "user" };
+  await select("A", filter);
+  expect(board!.taskMap.get("A")?.title).toBe("A");
+  expect(board!.board.planned.map((t) => t.id)).toEqual(["A"]);
+  await act(async () => filtered.resolve(plannedPage(["B"])));
+  expect(board!.board.planned.map((t) => t.id)).toEqual(["B", "A"]);
+  expect(board!.columns.planned.totalCount).toBe(1);
+  await select("B", filter);
+  expect(board!.board.planned.map((t) => t.id)).toEqual(["B"]);
+  await select("", filter);
+  await act(async () => {
+    pending.resolve(detail("A"));
+    await loading;
+  });
+  expect(board!.board.planned.map((t) => t.id)).toEqual(["B"]);
+  expect(board!.matchingCount).toBe(1);
+  expect(api.fetchTaskPages).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a link target only while open and appends it in server order when its page arrives", async () => {
+  const first = Array.from({ length: 30 }, (_, i) => String(i + 1));
+  vi.mocked(api.fetchTaskPages).mockResolvedValueOnce(plannedPage(first, 32));
+  vi.mocked(api.fetchTaskById).mockResolvedValueOnce(detail("32"));
+  await select("");
+  await act(async () => {
+    await board!.loadTaskDetail("32");
+  });
+  expect(board!.board.planned).toHaveLength(30);
+  await select("32");
+  expect(board!.board.planned.at(-1)?.id).toBe("32");
+  expect(board!.columns.planned.nextOffset).toBe(30);
+  await select("");
+  expect(board!.board.planned).toHaveLength(30);
+  await select("32");
+  const page = plannedPage(["31", "32"], 32).result.pages.planned!;
+  vi.mocked(api.fetchTaskPage).mockResolvedValueOnce({
+    ok: true,
+    result: { ...page, offset: 30, hasMore: false },
+  });
+  await act(async () => board!.loadMore("planned"));
+  expect(api.fetchTaskPage).toHaveBeenCalledWith("g-test", expect.objectContaining({ offset: 30 }));
+  const rows = board!.board.planned;
+  expect(rows.map((t) => t.id)).toEqual([...first, "31", "32"]);
+  await select("");
+  expect(board!.board.planned).toBe(rows);
+  expect(api.fetchTaskPages).toHaveBeenCalledTimes(1);
+  expect(api.fetchTaskPage).toHaveBeenCalledTimes(1);
+});
+
+it("does not retain a deleted task on an immediate refresh or carry it to another group", async () => {
+  vi.mocked(api.fetchTaskPages)
+    .mockResolvedValueOnce(plannedPage(["A"]))
+    .mockResolvedValueOnce(plannedPage([]))
+    .mockResolvedValueOnce(plannedPage(["A"]))
+    .mockResolvedValueOnce(plannedPage([]));
+  await select("A");
+  await act(async () => {
+    board!.forgetTask("A");
+    await board!.refresh();
+  });
+  expect(board!.taskMap.has("A")).toBe(false);
+  await act(async () => board!.refresh());
+  expect(board!.taskMap.has("A")).toBe(true);
+  await select("A", { groupId: "g-elsewhere" });
+  expect(board!.taskMap.has("A")).toBe(false);
+  expect(board!.board.planned).toEqual([]);
+});
+
+it("keeps the latest dependency state even when the selected task revision did not change", async () => {
+  const listed = plannedPage(["A"]);
+  listed.result.pages.planned!.tasks[0].open_blocked_by = [];
+  const old = detail("A");
+  vi.mocked(api.fetchTaskPages)
+    .mockResolvedValueOnce(plannedPage(["A"]))
+    .mockResolvedValueOnce(listed)
+    .mockResolvedValueOnce(plannedPage([]));
+  vi.mocked(api.fetchTaskById).mockResolvedValueOnce({
+    ...old,
+    result: { ...old.result, task: { ...old.result.task, open_blocked_by: ["B"] } },
+  });
+  await select("A");
+  await act(async () => {
+    await board!.loadTaskDetail("A");
+  });
+  await act(async () => board!.refresh());
+  await select("A", { filter: "blocked" });
+  expect(board!.board.planned[0].open_blocked_by).toEqual([]);
+  expect(board!.matchingCount).toBe(0);
+});
+
+it("ignores an earlier group's refresh and selection while a newer group's first page loads", async () => {
+  const pending = deferred<PagesResponse>();
+  vi.mocked(api.fetchTaskPages)
+    .mockResolvedValueOnce(plannedPage(["A"]))
+    .mockReturnValueOnce(pending.promise);
+  await select("A");
+  const oldRefresh = board!.refresh;
+  await select("A", { groupId: "another", contextTasksVersion: "tasksv:2" });
+  expect(board!.taskMap.has("A")).toBe(false);
+  await act(async () => oldRefresh());
+  expect(api.fetchTaskPages).toHaveBeenCalledTimes(2);
+  const next = plannedPage(["B"]);
+  next.result.tasksVersion = "tasksv:2";
+  await act(async () => pending.resolve(next));
+  expect(board!.board.planned.map((t) => t.id)).toEqual(["B"]);
+  expect(board!.taskMap.has("A")).toBe(false);
+  // Opening the same ID by link must read this group's task.
+  const linked = detail("A");
+  vi.mocked(api.fetchTaskById).mockResolvedValueOnce({
+    ...linked,
+    result: {
+      ...linked.result,
+      tasksVersion: "tasksv:2",
+      task: { ...linked.result.task, title: "Another group's A" },
+    },
+  });
+  await act(async () => {
+    await board!.loadTaskDetail("A");
+  });
+  expect(api.fetchTaskById).toHaveBeenCalledWith("another", "A");
+  expect(board!.taskMap.get("A")?.title).toBe("Another group's A");
 });

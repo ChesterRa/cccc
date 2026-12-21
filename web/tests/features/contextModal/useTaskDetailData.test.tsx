@@ -22,14 +22,12 @@ function deferred<T>() {
 
 function Probe({
   groupId,
-  onTaskLoaded,
   onTaskMissing,
 }: {
   groupId: string;
-  onTaskLoaded: ReturnType<typeof vi.fn>;
   onTaskMissing: ReturnType<typeof vi.fn>;
 }) {
-  const data = useTaskDetailData({ groupId, isOpen: true, onTaskLoaded, onTaskMissing });
+  const data = useTaskDetailData({ groupId, isOpen: true, onTaskMissing });
   return (
     <div>
       <span data-testid="title">{data.detailTasks.T001?.title || ""}</span>
@@ -45,23 +43,14 @@ describe("useTaskDetailData", () => {
     apiMocks.fetchTaskById.mockImplementation((groupId: string) =>
       groupId === "g-old" ? oldGroup.promise : newGroup.promise,
     );
-    const onTaskLoaded = vi.fn();
     const onTaskMissing = vi.fn();
     const host = document.createElement("div");
     const root = createRoot(host);
-    await act(async () =>
-      root.render(
-        <Probe groupId="g-old" onTaskLoaded={onTaskLoaded} onTaskMissing={onTaskMissing} />,
-      ),
-    );
+    await act(async () => root.render(<Probe groupId="g-old" onTaskMissing={onTaskMissing} />));
     await act(async () => host.querySelector<HTMLElement>('[data-testid="load"]')?.click());
     await vi.waitFor(() => expect(apiMocks.fetchTaskById).toHaveBeenCalledWith("g-old", "T001"));
 
-    await act(async () =>
-      root.render(
-        <Probe groupId="g-new" onTaskLoaded={onTaskLoaded} onTaskMissing={onTaskMissing} />,
-      ),
-    );
+    await act(async () => root.render(<Probe groupId="g-new" onTaskMissing={onTaskMissing} />));
     await act(async () => host.querySelector<HTMLElement>('[data-testid="load"]')?.click());
     await act(async () =>
       newGroup.resolve({

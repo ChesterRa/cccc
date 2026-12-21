@@ -40,8 +40,7 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
   const [taskIndex, setTaskIndex] = useState<Task[]>([]);
   const [tasksVersion, setTasksVersion] = useState("");
   const [error, setError] = useState("");
-  // A selected task can be retained in a column even when it is outside the
-  // filter. Keep the count from the server page, not the augmented columns.
+  // A selected task can be displayed outside the filter. Count page results only.
   const [matchResult, setMatchResult] = useState<{
     key: string;
     count: number;
@@ -50,9 +49,13 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
   const tasksVersionRef = useRef("");
   const generationRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
-  const lastReloadGroupIdRef = useRef("");
-  const { onTaskLoaded, onTaskMissing, retainSelectedTask, mergeRetainedTasks } =
-    useExactTaskRetention(options.selectedTaskId, setColumns);
+  const currentGroup = useRef(options.groupId);
+  currentGroup.current = options.isOpen ? options.groupId : "";
+  const { selected, onTaskMissing } = useExactTaskRetention(
+    columns,
+    options.selectedTaskId,
+    setColumns,
+  );
   const getTasksVersion = useCallback(() => tasksVersionRef.current, []);
   const {
     detailTasks,
@@ -60,11 +63,10 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
     loadTaskDetail,
     refreshTaskDetail,
     forgetTask,
-    getLoadedTask,
+    rememberTask,
   } = useTaskDetailData({
     groupId: options.groupId,
     isOpen: options.isOpen,
-    onTaskLoaded,
     onTaskMissing,
     getTasksVersion,
   });
@@ -94,29 +96,26 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
     abortRef.current?.abort();
     generationRef.current += 1;
     setColumns(createTaskColumnPages());
+    selected.current = undefined;
     tasksVersionRef.current = "";
     setFacets(EMPTY_TASK_FACETS);
     setTaskIndex([]);
     setTasksVersion("");
     setError("");
     setMatchResult(null);
-  }, [options.groupId]);
+  }, [options.groupId, selected]);
 
   const reload = useCallback(async () => {
-    if (!options.isOpen || !options.groupId) return;
-    const previousGroupId = lastReloadGroupIdRef.current;
-    const groupChanged = Boolean(previousGroupId) && previousGroupId !== options.groupId;
-    lastReloadGroupIdRef.current = options.groupId;
+    // A read-back retry from a previous group must not cancel this group's request.
+    if (!options.isOpen || !options.groupId || currentGroup.current !== options.groupId) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     const generation = ++generationRef.current;
     const statuses = options.includeArchived ? TASK_PAGE_STATUSES : PRIMARY_TASK_PAGE_STATUSES;
     setError("");
-    setColumns((current) => {
-      const next = prepareTaskColumnsForReload(current, statuses, groupChanged);
-      return groupChanged ? next : retainSelectedTask(current, next);
-    });
+    if (selected.current) rememberTask(selected.current);
+    setColumns((current) => prepareTaskColumnsForReload(current, statuses));
     const response = await fetchTaskPages(options.groupId, {
       statuses,
       limit: TASK_PAGE_SIZE,
@@ -142,8 +141,7 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
         const page = response.result.pages[status];
         if (page) next = applyTaskPage(next, status, page, false);
       }
-      if (groupChanged) return next;
-      return mergeRetainedTasks(retainSelectedTask(current, next), getLoadedTask);
+      return next;
     });
     setFacets(response.result.facets);
     setTaskIndex(response.result.taskIndex);
@@ -161,12 +159,11 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
     options.groupId,
     options.includeArchived,
     options.isOpen,
-    getLoadedTask,
-    mergeRetainedTasks,
     query,
     requestKey,
     rememberVersion,
-    retainSelectedTask,
+    rememberTask,
+    selected,
   ]);
 
   useEffect(() => {
@@ -177,15 +174,20 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
   useEffect(() => {
     if (options.isOpen) return;
     generationRef.current += 1;
-    lastReloadGroupIdRef.current = "";
+    selected.current = undefined;
     setColumns(createTaskColumnPages());
     setError("");
     setMatchResult(null);
-  }, [options.isOpen]);
+  }, [options.isOpen, selected]);
 
   useEffect(() => {
     const externalVersion = String(options.contextTasksVersion || "").trim();
-    if (!options.isOpen || !shouldRefreshTaskRevision(tasksVersion, externalVersion)) return;
+    if (
+      !options.isOpen ||
+      tasksVersionRef.current !== tasksVersion ||
+      !shouldRefreshTaskRevision(tasksVersion, externalVersion)
+    )
+      return;
     const selectedTaskId = String(options.selectedTaskId || "").trim();
     void reload().then(() =>
       selectedTaskId ? refreshTaskDetail(selectedTaskId).then(() => undefined) : undefined,
@@ -202,7 +204,13 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
   const loadMore = useCallback(
     async (status: TaskPageStatus) => {
       const current = columns[status];
-      if (!options.groupId || current.loading || !current.hasMore) return;
+      if (
+        !options.groupId ||
+        currentGroup.current !== options.groupId ||
+        current.loading ||
+        !current.hasMore
+      )
+        return;
       const generation = generationRef.current;
       setColumns((value) => ({ ...value, [status]: { ...value[status], loading: true } }));
       const response = await fetchTaskPage(options.groupId, {
@@ -232,8 +240,8 @@ export function useTaskBoardData(options: UseTaskBoardDataOptions) {
   );
 
   const view = useMemo(
-    () => deriveTaskBoardView(columns, detailTasks, facets),
-    [columns, detailTasks, facets],
+    () => deriveTaskBoardView(columns, detailTasks, facets, options.selectedTaskId),
+    [columns, detailTasks, facets, options.selectedTaskId],
   );
   return {
     columns,

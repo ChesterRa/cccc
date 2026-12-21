@@ -5,7 +5,7 @@ import {
   createTaskColumnPages,
   removeTaskDetail,
   shouldRefreshTaskRevision,
-  upsertTaskDetail,
+  EMPTY_TASK_FACETS,
 } from "../../../src/features/contextModal/taskBoardData";
 import { deriveTaskBoardView } from "../../../src/features/contextModal/taskBoardView";
 
@@ -80,11 +80,13 @@ describe("task board paging model", () => {
       loading: false,
     };
 
-    const next = upsertTaskDetail(columns, task("T001", "done"));
+    const detail = task("T001", "done");
+    const view = deriveTaskBoardView(columns, { T001: detail }, EMPTY_TASK_FACETS, detail.id);
 
-    expect(next.done.items.map((item) => item.id)).toEqual(["T010", "T001"]);
-    expect(next.done.totalCount).toBe(40);
-    expect(next.done.nextOffset).toBe(30);
+    expect(view.board.done.map((item) => item.id)).toEqual(["T010", "T001"]);
+    expect(columns.done.items.map((item) => item.id)).toEqual(["T010"]);
+    expect(columns.done.totalCount).toBe(40);
+    expect(columns.done.nextOffset).toBe(30);
   });
 
   it("removes a missing exact task without changing the server cursor", () => {

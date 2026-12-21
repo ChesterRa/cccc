@@ -150,6 +150,7 @@ export function TaskBoardGrid({
               label={taskStatusLabel(status, tr)}
               items={board[status]}
               totalCount={pages[status].totalCount}
+              nextOffset={pages[status].nextOffset}
               hasMore={pages[status].hasMore}
               loading={pages[status].loading}
               {...shared}

@@ -90,3 +90,38 @@ it("keeps the preferred detail width while the container clamps it or switches t
     host.remove();
   }
 });
+
+it.each([true, false])(
+  "returns focus to a loaded card or the board if it left the filter (kept=%s)",
+  async (kept) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const scroll = createRef<HTMLDivElement>();
+    const render = async (open: boolean, showCard: boolean) =>
+      act(async () =>
+        root.render(
+          <TaskDetailLayout
+            scrollRef={scroll}
+            isDark={false}
+            detailLabel="Task editor"
+            resizeLabel="Resize task details"
+            renderDetail={open ? () => <button type="button">Close</button> : undefined}
+          >
+            {showCard && <button type="button">Task 32</button>}
+          </TaskDetailLayout>,
+        ),
+      );
+    try {
+      await render(false, true);
+      const card = scroll.current!.querySelector("button")!;
+      card.focus();
+      await render(true, true);
+      await render(false, kept);
+      expect(document.activeElement).toBe(kept ? card : scroll.current);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  },
+);

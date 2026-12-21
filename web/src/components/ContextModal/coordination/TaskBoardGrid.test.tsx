@@ -9,13 +9,10 @@ import { TaskBoardGrid } from "./TaskBoardGrid";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it("keeps focus on its task when the column order flips", () => {
+function gridProps(): ComponentProps<typeof TaskBoardGrid> {
   const planned: Task = { id: "T1", title: "Write the plan", status: "planned" };
   const active: Task = { id: "T2", title: "Fix the board", status: "active" };
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  const props: ComponentProps<typeof TaskBoardGrid> = {
+  return {
     tr: (_key, fallback) => fallback,
     ui: createContextModalUi(false),
     syncBusy: false,
@@ -40,6 +37,36 @@ it("keeps focus on its task when the column order flips", () => {
     onRestoreTask: vi.fn(),
     onLoadMore: vi.fn(),
   };
+}
+
+it("uses the page offset for Show more even with an extra selected card", () => {
+  const props = gridProps();
+  const page = props.pages.planned;
+  page.items = props.board.planned;
+  page.totalCount = 2;
+  page.nextOffset = 1;
+  page.hasMore = true;
+  const extra = { id: "T3", title: "Outside this filter", status: "planned" };
+  props.selectedTaskId = extra.id;
+  props.board.planned = [...page.items, extra];
+  props.taskMap.set(extra.id, extra);
+  props.tr = (_, fallback, values) => fallback.replace("{{count}}", String(values?.count));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<TaskBoardGrid {...props} />));
+    expect(host.querySelector("[data-task-column-more]")?.textContent).toBe("Show 1 more");
+    expect(host.querySelector("[data-task-column-count]")?.textContent).toBe("2");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("keeps focus on its task when the column order flips", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const props = gridProps();
   const columns = () =>
     [...host.querySelectorAll("section[aria-label]")].map((column) =>
       column.getAttribute("aria-label"),

@@ -1,55 +1,32 @@
-import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import type { Task } from "../../types";
-import { removeTaskDetail, upsertTaskDetail, type TaskColumnPages } from "./taskBoardData";
+import { removeTaskDetail, type TaskColumnPages } from "./taskBoardData";
 
-export function retainTaskDuringReload(
-  current: TaskColumnPages,
-  next: TaskColumnPages,
-  taskId: string,
-): TaskColumnPages {
-  const id = taskId.trim();
-  if (!id) return next;
-  const refreshedTaskExists = Object.values(next).some((column) =>
-    column.items.some((candidate) => candidate.id === id),
-  );
-  if (refreshedTaskExists) return next;
-  const task = Object.values(current)
-    .flatMap((column) => column.items)
-    .find((candidate) => candidate.id === id);
-  return task ? upsertTaskDetail(next, task) : next;
-}
-
+// The editor can outlive the page that supplied its task, even before
+// the first detail request resolves. Take the snapshot at reload time:
+// changing the selection alone must not trigger a reload.
 export function useExactTaskRetention(
+  columns: TaskColumnPages,
   selectedTaskId: string | undefined,
   setColumns: Dispatch<SetStateAction<TaskColumnPages>>,
 ) {
-  const selectedTaskIdRef = useRef("");
-  selectedTaskIdRef.current = String(selectedTaskId || "").trim();
+  const selected = useRef<Task | undefined>(undefined);
+  selected.current = useMemo(() => {
+    if (!selectedTaskId) return undefined;
+    for (const column of Object.values(columns)) {
+      const task = column.items.find((item) => item.id === selectedTaskId);
+      if (task) return task;
+    }
+    return undefined;
+  }, [columns, selectedTaskId]);
 
-  const onTaskLoaded = useCallback(
-    (task: Task) => {
-      setColumns((current) => upsertTaskDetail(current, task));
-    },
-    [setColumns],
-  );
   const onTaskMissing = useCallback(
-    (taskId: string) => {
-      setColumns((current) => removeTaskDetail(current, taskId));
+    (id: string) => {
+      // forgetTask and refresh can run before React renders the removal.
+      if (selected.current?.id === id) selected.current = undefined;
+      setColumns((current) => removeTaskDetail(current, id));
     },
     [setColumns],
   );
-  const retainSelectedTask = useCallback(
-    (current: TaskColumnPages, next: TaskColumnPages) =>
-      retainTaskDuringReload(current, next, selectedTaskIdRef.current),
-    [],
-  );
-  const mergeRetainedTasks = useCallback(
-    (columns: TaskColumnPages, getLoadedTask: (taskId: string) => Task | undefined) => {
-      const selectedTask = getLoadedTask(selectedTaskIdRef.current);
-      return selectedTask ? upsertTaskDetail(columns, selectedTask) : columns;
-    },
-    [],
-  );
-
-  return { onTaskLoaded, onTaskMissing, retainSelectedTask, mergeRetainedTasks };
+  return { selected, onTaskMissing };
 }
