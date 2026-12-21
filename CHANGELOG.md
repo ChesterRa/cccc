@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.82]
+
 ### Changed
 
 - After an update or restart to a different version, the result now
@@ -44,11 +46,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   project even outside Git. A cross-group message on this machine that names a
   path attached to the destination Group no longer fails with an unknown-actor
   error after the source Group has recorded it.
-- Reusing a retry key to reply to a different message now reports
-  `idempotency_conflict` instead of returning the earlier message as a
-  successful reply. The check also covers keys used for plain sends
-  and runs before CCCC keeps any uploaded attachments. Keep the key
-  for retries of the same reply and use a new key for each new reply.
+- If you reuse the key of your earlier non-Connect message in the same
+  Group to reply to a different message, CCCC now reports
+  `idempotency_conflict`. Previously it could return the earlier message
+  as if the new reply had been sent. The check also covers keys used for
+  plain sends and runs before CCCC keeps any uploaded attachments. Keep
+  the key for retries of the same reply and use a new key for each new
+  reply.
 
 ## [0.4.81]
 
