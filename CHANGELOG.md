@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- Linux CI pins Claude Code 2.1.354 for empty-session and managed turn checks.
+
 ## [0.4.83]
 
 ### Added

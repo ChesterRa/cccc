@@ -115,7 +115,7 @@ def test_native_empty_session_smoke_is_enabled_without_provider_secrets() -> Non
     steps = _workflow()["jobs"]["rust-linux"]["steps"]
     install = next(step for step in steps if step.get("name") == "Install verified native CLI versions")
     assert "@openai/codex@0.179.0" in install["run"]
-    assert "@anthropic-ai/claude-code@2.1.353" in install["run"]
+    assert "@anthropic-ai/claude-code@2.1.354" in install["run"]
     assert "@kilocode/cli@7.10.0" in install["run"]
     smoke = next(step for step in steps if step.get("name") == "Verify native sessions without external model access")
     assert smoke["timeout-minutes"] == "5"
