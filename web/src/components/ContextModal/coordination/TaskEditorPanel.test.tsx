@@ -164,6 +164,59 @@ it("lets huge text scroll inside its box so later controls stay within reach", (
   expect(notes.style.overflowY).toBe("hidden");
 });
 
+it("reveals a quoted draft row once without moving focus or scrolling again on edits", () => {
+  const draft = taskToDraft({
+    ...task,
+    checklist: [
+      { id: "repeat", text: "First" },
+      { id: "repeat", text: "Target\r\nnext line", status: "done" },
+    ],
+  });
+  const openingItem = draft.checklist[1];
+  const bounds = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      const target = this.getAttribute("aria-label") === "Checklist item 2";
+      return new DOMRect(0, target ? 950 : 100, 300, target ? 50 : 400);
+    });
+  try {
+    render({ taskDraft: draft, openingItem });
+    const scroller = host.querySelector<HTMLElement>("[data-task-editor-scroll]")!;
+    expect(scroller.scrollTop).toBe(675);
+    expect(document.activeElement).not.toBe(itemInput(2));
+    expect(itemInput(2).style.backgroundColor).not.toBe("");
+    expect(itemInput(1).style.backgroundColor).toBe("");
+    scroller.scrollTop = 10;
+    const edited = draft.checklist.map((item) => ({ ...item, text: "Edited" }));
+    render({ taskDraft: { ...draft, checklist: edited }, openingItem });
+    expect(scroller.scrollTop).toBe(10);
+    expect(itemInput(2).style.backgroundColor).toBe("");
+  } finally {
+    bounds.mockRestore();
+  }
+});
+
+it("leaves the top visible if the marked item's text has changed or the task is gone", () => {
+  const draft = taskToDraft(task);
+  const openingItem = draft.checklist[1];
+  const bounds = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, this instanceof HTMLTextAreaElement ? 900 : 0, 300, 400);
+    });
+  try {
+    render({ taskDraft: draft, openingItem: { ...openingItem, text: "Old wording" } });
+    const scroller = host.querySelector<HTMLElement>("[data-task-editor-scroll]")!;
+    expect(scroller.scrollTop).toBe(0);
+    expect(itemInput(2).style.backgroundColor).toBe("");
+    act(() => root.render(null));
+    render({ taskDraft: draft, openingItem, taskGone: true });
+    expect(host.querySelector<HTMLElement>("[data-task-editor-scroll]")!.scrollTop).toBe(0);
+  } finally {
+    bounds.mockRestore();
+  }
+});
+
 it("edits the checklist as items that keep their ids", () => {
   render();
   const boxes = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');

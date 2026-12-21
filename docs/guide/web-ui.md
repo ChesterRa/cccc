@@ -1874,7 +1874,9 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   handoff target and individual checklist items, even completed ones. Each
   matching task appears once. If the title and ID don't match, the card
   quotes the first matching field. When only the checklist matches, the
-  excerpt comes from the first matching item.
+  excerpt comes from the first matching item. Opening that card brings
+  the quoted item into view without putting the cursor in its text.
+  Other matches open the task at the top as usual.
 
   Opening a task shows its editor: title, status, assignee, priority and waiting
   on first, then the outcome, checklist, notes and subtasks, with **Add subtask**.

@@ -61,7 +61,7 @@ export function TaskBoardGrid({
   onDragStart: (event: DragStartEvent) => void;
   onDragEnd: (event: DragEndEvent) => void;
   onDragCancel: () => void;
-  onSelectTask: (task: Task) => void;
+  onSelectTask: (task: Task, checklistIndex?: number) => void;
   onMoveTaskToStatus: (task: Task, nextStatus: BoardStatus) => void;
   onRestoreTask: (task: Task) => void;
   onLoadMore: (status: BoardStatus) => void;

@@ -65,6 +65,7 @@ interface TaskEditorPanelProps {
   ui: ContextModalUi;
   taskEditorMode: "none" | "create" | "edit";
   taskDraft: TaskDraft | null;
+  openingItem?: TaskChecklistItem;
   hasTaskUnsaved: boolean;
   /** A save is under way: the draft is what is being saved, so it holds still. */
   syncBusy: boolean;
@@ -108,6 +109,7 @@ export function TaskEditorPanel({
   ui,
   taskEditorMode,
   taskDraft,
+  openingItem,
   hasTaskUnsaved,
   syncBusy,
   error,
@@ -496,6 +498,7 @@ export function TaskEditorPanel({
           tr={tr}
           ui={ui}
           items={taskDraft.checklist}
+          openingItem={taskEditorMode === "edit" ? openingItem : undefined}
           locked={locked}
           onChange={(checklist) => update({ checklist })}
         />
@@ -697,6 +700,7 @@ function GrowingTextarea({
 }
 
 function ChecklistEditor({
+  openingItem,
   tr,
   ui,
   items,
@@ -706,6 +710,7 @@ function ChecklistEditor({
   tr: ContextTranslator;
   ui: ContextModalUi;
   items: TaskChecklistItem[];
+  openingItem?: TaskChecklistItem;
   locked: boolean;
   onChange: (items: TaskChecklistItem[]) => void;
 }) {
@@ -717,6 +722,19 @@ function ChecklistEditor({
   if (hidden.size === items.length) hidden.clear();
 
   const inputs = useRef(new Map<string, HTMLTextAreaElement>());
+  const openingInput = useRef<HTMLTextAreaElement | null>(null);
+  // Measure after the textareas have grown. Leave the keyboard focus and the board alone.
+  useLayoutEffect(() => {
+    const node = openingInput.current;
+    const scroller = node?.closest<HTMLElement>("[data-task-editor-scroll]");
+    if (!node || !scroller) return;
+    if (scroller.querySelector("[data-task-editor-alert]")) return;
+    const row = node.getBoundingClientRect();
+    const box = scroller.getBoundingClientRect();
+    if (row.top >= box.top && row.bottom <= box.bottom) return;
+    scroller.scrollTop += row.top - box.top - Math.max(0, (box.height - row.height) / 2);
+  }, []);
+
   const addButton = useRef<HTMLButtonElement>(null);
   const focusId = useRef<string | null>(null);
   const statusId = useId();
@@ -783,6 +801,8 @@ function ChecklistEditor({
         <ul className="space-y-1.5">
           {items.map((item, index) => {
             if (hidden.has(item.id)) return null;
+            // Compare draft text, since a textarea normalizes line endings.
+            const quoted = item.id === openingItem?.id && item.text === openingItem.text;
             const label = tr("context.checklistItem", "Checklist item {{n}}", { n: index + 1 });
             // A status the checkbox cannot show is shown as written beside it.
             const other =
@@ -818,10 +838,12 @@ function ChecklistEditor({
                 </label>
                 <GrowingTextarea
                   ref={(element) => {
+                    if (quoted) openingInput.current = element;
                     if (element) inputs.current.set(item.id, element);
                     else inputs.current.delete(item.id);
                   }}
                   rows={1}
+                  style={quoted ? { backgroundColor: "var(--glass-bg-active)" } : undefined}
                   value={item.text}
                   readOnly={locked}
                   aria-label={label}

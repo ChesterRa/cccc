@@ -40,7 +40,7 @@ export function TaskBoardColumn({
   syncBusy: boolean;
   searchQuery: string;
   selectedTaskId: string;
-  onSelectTask: (task: Task) => void;
+  onSelectTask: (task: Task, checklistIndex?: number) => void;
   onMoveTaskToStatus: (task: Task, nextStatus: BoardStatus) => void;
   onRestoreTask: (task: Task) => void;
   onLoadMore: (status: BoardStatus) => void;

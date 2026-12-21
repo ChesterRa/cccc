@@ -11,6 +11,7 @@ export interface TaskSearchMatch {
     | "priority"
     | "handoff_to"
     | "checklist";
+  checklistIndex?: number;
   before: string;
   match: string;
   after: string;
@@ -148,9 +149,9 @@ export function taskSearchMatch(task: Task, query: string): TaskSearchMatch | nu
     const found = match(field, String(task[field] || ""));
     if (found) return found;
   }
-  for (const item of task.checklist ?? []) {
+  for (const [checklistIndex, item] of (task.checklist ?? []).entries()) {
     const found = match("checklist", item.text);
-    if (found) return found;
+    if (found) return { ...found, checklistIndex };
   }
   return null;
 }

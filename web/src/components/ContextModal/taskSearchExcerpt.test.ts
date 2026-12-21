@@ -96,7 +96,12 @@ it("quotes the first matching checklist item only after other fields, without jo
   ];
   const value = task({ checklist });
   const found = taskSearchMatch(value, " i̇z ");
-  expect(found).toMatchObject({ field: "checklist", match: "İZ", after: " done" });
+  expect(found).toMatchObject({
+    field: "checklist",
+    checklistIndex: 1,
+    match: "İZ",
+    after: " done",
+  });
   expect(found?.before.startsWith("…")).toBe(true);
   expect(taskSearchMatch(task({ checklist, notes: "İZ" }), "İZ")?.field).toBe("notes");
   expect(taskSearchMatch(value, "pass准备")).toBeNull();

@@ -37,7 +37,7 @@ function render(task: Task, searchQuery = "", handlers: Partial<Record<string, (
           syncBusy={false}
           searchQuery={searchQuery}
           selected={false}
-          onSelectTask={vi.fn()}
+          onSelectTask={handlers.open ?? vi.fn()}
           onMoveTaskToStatus={handlers.move ?? vi.fn()}
           onRestoreTask={handlers.restore ?? vi.fn()}
         />
@@ -98,6 +98,30 @@ it("labels checklist hits even when the first open item is different", () => {
   expect(excerpt?.textContent).toContain("Checklist:");
   expect(excerpt?.querySelector("mark")?.textContent).toBe("Linux");
   expect(row.querySelector("[data-task-summary]")).toBeNull();
+});
+
+it("opens the quoted item from the title or excerpt, but not when notes take precedence", () => {
+  const open = vi.fn();
+  const task: Task = {
+    id: "T8",
+    title: "Check the release",
+    checklist: [
+      { id: "repeat", text: "Check links" },
+      { id: "repeat", text: "Linux", status: "done" },
+      { id: "other", text: "Linux follow-up" },
+    ],
+  };
+  const row = render(task, "linux", { open });
+  act(() => row.querySelector<HTMLElement>("[data-task-title]")!.click());
+  act(() => row.querySelector<HTMLElement>("[data-task-excerpt] mark")!.click());
+  expect(open.mock.calls).toEqual([
+    [task, 1],
+    [task, 1],
+  ]);
+  const withNotes = { ...task, notes: "Check Linux" };
+  const other = render(withNotes, "linux", { open });
+  act(() => other.querySelector<HTMLElement>("[data-task-excerpt]")!.click());
+  expect(open).toHaveBeenLastCalledWith(withNotes);
 });
 
 it("keeps the row's keys beside its text and restores an archived task", () => {
