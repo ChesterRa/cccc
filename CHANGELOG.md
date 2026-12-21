@@ -38,6 +38,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   throughout the Group's visible history. After reopening the Web UI,
   you could previously miss a later file revision if its reply did not
   repeat the task ID and had scrolled out of the loaded chat.
+- Web Model now recognizes ChatGPT's newer message box (#302). With that
+  layout, a new connection stayed in **Waiting to connect** and messages
+  to a connected Web Model could stay queued. CCCC types only when
+  exactly one usable box qualifies, never into a disabled or read-only
+  box, and still waits for a running response or for unsent drafts and
+  attachments in recognized message boxes.
 - When attached projects overlap, messages now use the innermost matching
   project. A running agent's own launch directory still takes precedence. This
   keeps a file link meant for a nested project from opening the same name in

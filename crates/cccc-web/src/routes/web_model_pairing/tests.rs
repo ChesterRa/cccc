@@ -15,8 +15,9 @@ use futures_util::StreamExt;
 const HTML: &str = r#"<!doctype html><main><form onsubmit="send(event)"><textarea id="prompt-textarea" style="width:500px;height:120px"></textarea><button type="submit">Send</button></form></main><script>
 window.submits=0; window.holdReceipt=true; window.holdCall=false;
 async function send(e) {
- e.preventDefault(); const t=document.querySelector('textarea'); const text=t.value; window.submits++;
- const u=document.createElement('article'); u.dataset.messageAuthorRole='user';u.textContent=text;document.querySelector('main').append(u);t.value='';
+ e.preventDefault(); const t=e.target.querySelector('textarea, [contenteditable]'); const text=t.value ?? t.innerText; window.submits++;
+ const u=document.createElement('article'); u.dataset.messageAuthorRole='user';u.textContent=text;document.querySelector('main').append(u);
+ if (t.isContentEditable) t.textContent=''; else t.value='';
  if(location.pathname==='/') history.replaceState(null,'',window.provisionalPath || '/c/WEB:00000000-0000-4000-8000-000000000001');
  if(window.holdCall) return;
  const match=text.match(/wm_pair_[a-f0-9]+/);
@@ -612,6 +613,36 @@ async fn automatic_pairing_verifies_owned_receipts_and_preserves_drafts_routes_a
     b.goto("https://chatgpt.com/c/beta")
         .await
         .expect("fresh page");
+    // Beta is already on a thread. It has neither legacy marker. Keep the
+    // actual ChatGPT origin under Fetch interception throughout the handshake.
+    page_value(&b, r#"() => {
+        const form = document.querySelector('form');
+        form.setAttribute('data-thread-find-composer', '');
+        form.setAttribute('data-composer-placement', 'bottom');
+        form.querySelector('textarea').outerHTML =
+            '<div data-composer-body><div class="ProseMirror" data-composer-markdown role="textbox" contenteditable="true" style="height:36px">x</div></div>';
+    }"#).await;
+    let beta_key = super::super::web_model_browser::key(gid, "beta");
+    let inspected = state
+        .browser_surfaces
+        .prompt_readiness(&beta_key)
+        .await
+        .expect("thread readiness");
+    assert_eq!(inspected["ready"], true);
+    assert_eq!(inspected["composer_chars"], 1);
+    assert!(
+        state
+            .browser_surfaces
+            .pairing_page(&beta_key)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        page_value(&b, "document.querySelector('.ProseMirror').textContent").await,
+        "x"
+    );
+    assert_eq!(page_value(&b, "window.submits").await, 0);
+    page_value(&b, "document.querySelector('.ProseMirror').textContent=''").await;
     let invoke = |op: &str, args: Value| {
         let app = state.clone();
         let op = op.to_owned();

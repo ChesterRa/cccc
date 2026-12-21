@@ -88,9 +88,10 @@ impl PairingPage {
         let cleared = self
             .page
             .evaluate(format!(
-                "({CLEAR_COMPOSER_SCRIPT})({}, {})",
+                "({CLEAR_COMPOSER_SCRIPT})({}, {}, {})",
                 json!({ "expected": text }),
-                super::prompt_submission::COMPOSER_ATTACHMENTS_SCRIPT
+                super::prompt_submission::COMPOSER_ATTACHMENTS_SCRIPT,
+                super::prompt_submission::SELECT_COMPOSER_SCRIPT
             ))
             .await?
             .into_value::<bool>()?;
@@ -100,7 +101,7 @@ impl PairingPage {
         let deadline = Instant::now() + CLEAR_READBACK;
         loop {
             let readiness = surfaces.prompt_readiness(key).await?;
-            if readiness["composer_chars"].as_u64() == Some(0) {
+            if readiness["ready"] == true && readiness["composer_chars"].as_u64() == Some(0) {
                 return Ok(());
             }
             if Instant::now() >= deadline {
@@ -223,12 +224,12 @@ const READ_COMPOSER_SCRIPT: &str = r#"() => {
 // Delete the marked composer's whole content only while it is still exactly the
 // approved text with no file. Focusing runs the page's own focus handlers, which
 // may change the box, so every check comes after it, right before the deletion.
-const CLEAR_COMPOSER_SCRIPT: &str = r#"({expected}, hasAttachments) => {
+const CLEAR_COMPOSER_SCRIPT: &str = r#"({expected}, hasAttachments, select) => {
   const input = document.querySelector('[data-cccc-web-model-composer="cccc-web-model-composer"]');
-  if (!input) return false;
+  if (!input || !select('check', hasAttachments)) return false;
   input.focus();
   const text = ('value' in input) ? input.value : (input.innerText || input.textContent || '');
-  if (document.activeElement !== input || hasAttachments()
+  if (document.activeElement !== input || !select('check', hasAttachments) || hasAttachments()
       || String(text || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim() !== expected) return false;
   if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
     input.setSelectionRange(0, String(input.value || '').length);

@@ -29,6 +29,8 @@ pub(crate) enum PromptSubmissionOutcome {
 struct ComposerCandidate {
     selector: String,
     descriptor: String,
+    draft_chars: Option<usize>,
+    draft_attachments: bool,
     verification_required: bool,
     login_required: bool,
 }
@@ -255,7 +257,8 @@ impl BrowserSurfaces {
             if let Some(target) = pairing {
                 target.check_before_send(self, key).await?;
             }
-            focus_and_select_composer(&page).await?;
+            focus_and_select_composer(&page, expected_staged_draft.unwrap_or(""), &staged.url)
+                .await?;
             page.execute(InsertTextParams::new(prompt))
                 .await
                 .context("insert prompt into visible browser composer")?;
@@ -273,7 +276,8 @@ impl BrowserSurfaces {
         // a human changed in the meantime (or submit a manual send twice).
         // CCCC sends text only, so an attachment here is part of an existing draft.
         let before_send = inspect_submission(&page, prompt, &needles).await?;
-        if before_send.echo_found
+        if before_send.url != staged.url
+            || before_send.echo_found
             || !before_send.composer_exact
             || composer_has_attachments(&page).await?
         {
@@ -299,7 +303,7 @@ impl BrowserSurfaces {
                 // to a background window. This still uses the page's normal
                 // click/form handlers, exactly once; it is not a retry path.
                 let activation =
-                    activate_send_control(&page, &candidate, prompt, &needles, &before_send.url)
+                    activate_send_control(&page, Some(&candidate), prompt, &needles, &staged.url)
                         .await;
                 if matches!(&activation, Ok(result) if !result.invoked) {
                     return Ok(self
@@ -350,7 +354,8 @@ impl BrowserSurfaces {
                 )
                 .await),
             SendReadiness::Missing(probe) => {
-                let request_submit = request_submit(&page).await;
+                let request_submit =
+                    activate_send_control(&page, None, prompt, &needles, &staged.url).await;
                 match request_submit {
                     Ok(result) if result.unsafe_state => Ok(self
                         .classify_deferred_submission(
@@ -676,22 +681,26 @@ impl BrowserSurfaces {
         let candidate = if loading {
             ComposerCandidate::default()
         } else {
-            page.evaluate(format!("({SELECT_COMPOSER_SCRIPT})()"))
-                .await
-                .context("inspect visible browser composer")?
-                .into_value::<ComposerCandidate>()
-                .context("decode visible browser composer")?
+            page.evaluate(format!(
+                "({SELECT_COMPOSER_SCRIPT})('mark', {COMPOSER_ATTACHMENTS_SCRIPT})"
+            ))
+            .await
+            .context("inspect visible browser composer")?
+            .into_value::<ComposerCandidate>()
+            .context("decode visible browser composer")?
         };
         let ready = !candidate.selector.is_empty();
-        let snapshot = if ready {
+        // Preview must also respect generation on a page with a locked or
+        // ambiguous composer. The submission probe detects its Stop control.
+        let snapshot = if ready || candidate.draft_chars.is_some() {
             inspect_submission(page, "", &[]).await?
         } else {
             SubmissionSnapshot::default()
         };
         let readiness = json!({
             "ready":ready,
-            "composer_chars":snapshot.composer_chars,
-            "composer_has_attachments":!loading && composer_has_attachments(page).await?,
+            "composer_chars":candidate.draft_chars.unwrap_or(snapshot.composer_chars),
+            "composer_has_attachments":candidate.draft_attachments || (!loading && composer_has_attachments(page).await?),
             "running":snapshot.running,
             "login_required":candidate.login_required,
             "verification_required":candidate.verification_required,
@@ -776,7 +785,12 @@ async fn wait_for_composer(page: &Page) -> Result<ComposerCandidate> {
     let deadline = Instant::now() + COMPOSER_TIMEOUT;
     let mut last_error = None;
     loop {
-        match page.evaluate(format!("({SELECT_COMPOSER_SCRIPT})()")).await {
+        match page
+            .evaluate(format!(
+                "({SELECT_COMPOSER_SCRIPT})('claim', {COMPOSER_ATTACHMENTS_SCRIPT})"
+            ))
+            .await
+        {
             Ok(value) => match value.into_value::<ComposerCandidate>() {
                 Ok(candidate) if !candidate.selector.is_empty() => return Ok(candidate),
                 Ok(_) => {}
@@ -795,9 +809,12 @@ async fn wait_for_composer(page: &Page) -> Result<ComposerCandidate> {
     )
 }
 
-async fn focus_and_select_composer(page: &Page) -> Result<()> {
+async fn focus_and_select_composer(page: &Page, expected: &str, url: &str) -> Result<()> {
     let focused = page
-        .evaluate(format!("({FOCUS_AND_SELECT_SCRIPT})()"))
+        .evaluate(format!(
+            "({FOCUS_AND_SELECT_SCRIPT})({}, {SELECT_COMPOSER_SCRIPT}, {COMPOSER_ATTACHMENTS_SCRIPT})",
+            json!({"expected": expected, "url": url})
+        ))
         .await
         .context("focus visible browser composer")?
         .into_value::<bool>()
@@ -877,14 +894,14 @@ async fn inspect_send_control(page: &Page) -> Result<SendProbe> {
 
 async fn activate_send_control(
     page: &Page,
-    candidate: &SendProbe,
+    candidate: Option<&SendProbe>,
     prompt: &str,
     needles: &[String],
     url: &str,
 ) -> Result<RequestSubmitResult> {
     let payload = json!({
         "prompt":prompt, "needles":needles, "url":url,
-        "descriptor":candidate.descriptor
+        "descriptor":candidate.map(|button| &button.descriptor)
     });
     let messages = super::chatgpt_dom::MESSAGES_SCRIPT;
     // Reuse the same receipt, draft and visible-control predicates. All final
@@ -894,9 +911,12 @@ async fn activate_send_control(
         r#"(() => {{
             const payload = {payload};
             const blocked = {{action:'', invoked:false, unsafe_state:true, error:''}};
+            const hasAttachments = {COMPOSER_ATTACHMENTS_SCRIPT};
+            if (!({SELECT_COMPOSER_SCRIPT})('verify', hasAttachments)) return blocked;
             const state = ({INSPECT_SUBMISSION_SCRIPT})(payload, ({messages})());
-            if (state.url !== payload.url || state.echo_found || !state.composer_exact) return blocked;
-            if (({COMPOSER_ATTACHMENTS_SCRIPT})()) return blocked;
+            if (state.url !== payload.url || state.echo_found || state.running || !state.composer_exact) return blocked;
+            if (hasAttachments()) return blocked;
+            if (payload.descriptor === null) return ({REQUEST_SUBMIT_SCRIPT})();
             const current = ({SELECT_SEND_CONTROL_SCRIPT})();
             if (!current.selector || current.descriptor !== payload.descriptor) return blocked;
             const button = document.querySelector(current.selector);
@@ -910,19 +930,6 @@ async fn activate_send_control(
     .context("activate verified browser send control")?
     .into_value::<RequestSubmitResult>()
     .context("decode browser send activation")
-}
-
-async fn request_submit(page: &Page) -> Result<RequestSubmitResult> {
-    // Check for an attachment in the same JS task that submits the form.
-    page.evaluate(format!(
-        "(() => (({COMPOSER_ATTACHMENTS_SCRIPT})() \
-            ? {{action:'', invoked:false, unsafe_state:true, error:''}} \
-            : ({REQUEST_SUBMIT_SCRIPT})()))()"
-    ))
-    .await
-    .context("request browser composer submission")?
-    .into_value::<RequestSubmitResult>()
-    .context("decode browser composer requestSubmit result")
 }
 
 async fn inspect_submission(
@@ -1101,9 +1108,14 @@ fn evidence(
     })
 }
 
-const SELECT_COMPOSER_SCRIPT: &str = r#"() => {
+pub(super) const SELECT_COMPOSER_SCRIPT: &str = r#"(mode = 'mark', hasAttachments) => {
     const markerName = 'data-cccc-web-model-composer';
     const markerValue = 'cccc-web-model-composer';
+    const check = mode === 'check' || mode === 'verify';
+    const chatGptHost = /(^|\.)chatgpt\.com$/.test(location.hostname)
+        || ['chat.openai.com', 'auth.openai.com'].includes(location.hostname);
+    if (check && !chatGptHost) return true;
+    if (!check) document.querySelectorAll(`[${markerName}]`).forEach(node => node.removeAttribute(markerName));
     const visible = node => {
         if (!node || node.closest('[aria-hidden="true"], [inert]')) return false;
         const rect = node.getBoundingClientRect();
@@ -1117,6 +1129,7 @@ const SELECT_COMPOSER_SCRIPT: &str = r#"() => {
     // A provider challenge page is not a composer. Ordinary background challenge
     // scripts do not imply that the user is being asked to complete verification.
     if (document.querySelector('script[src*="/challenge-platform/"][src*="/orchestrate/chl_page/"]')) {
+        if (check) return false;
         return { selector: '', descriptor: '', verification_required: true };
     }
     // ChatGPT exposes a guest composer too; its presence does not prove sign-in.
@@ -1124,14 +1137,15 @@ const SELECT_COMPOSER_SCRIPT: &str = r#"() => {
         || /^(chatgpt\.com|chat\.openai\.com)$/.test(location.hostname)
             && /^\/auth\/(login|signup)(\/|$)/.test(location.pathname || '')
         || Array.from(document.querySelectorAll('[data-testid="login-button"], a[href^="/auth/login"]')).some(visible)) {
+        if (check) return false;
         return { selector: '', descriptor: '', login_required: true };
     }
-    const editable = node => {
+    const editor = node => {
         if (!visible(node)) return false;
+        if (chatGptHost && node.closest('dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"], search, [role="search"], [role="searchbox"], [hidden]')) return false;
         if (node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) {
             const type = String(node.type || 'text').toLowerCase();
-            return !node.disabled && !node.readOnly
-                && !/password|search|email|url|number|tel|file|hidden|checkbox|radio|submit|button|reset/.test(type);
+            return !/password|search|email|url|number|tel|file|hidden|checkbox|radio|submit|button|reset/.test(type);
         }
         return node.isContentEditable || node.getAttribute('contenteditable') === 'true';
     };
@@ -1167,11 +1181,10 @@ const SELECT_COMPOSER_SCRIPT: &str = r#"() => {
     };
     // ChatGPT's landing/auth pages contain unrelated editable fields. Only its
     // conversation composer is a delivery target; generic inputs are not.
-    const chatGptHost = /(^|\.)chatgpt\.com$/.test(location.hostname)
-        || ['chat.openai.com', 'auth.openai.com'].includes(location.hostname);
     const selectors = chatGptHost ? [
         '#prompt-textarea',
-        'form[data-chatgpt-composer] [data-composer-markdown][role="textbox"][contenteditable="true"]'
+        'form[data-chatgpt-composer] [data-composer-markdown][role="textbox"][contenteditable="true"]',
+        'main form[data-thread-find-composer][data-composer-placement] [data-composer-body] div.ProseMirror[data-composer-markdown][role="textbox"][contenteditable="true"]:not(aside *, [role="complementary"] *)'
     ] : [
         '.ProseMirror', '#prompt-textarea', '[contenteditable="true"][data-virtualkeyboard="true"]',
         '[role="textbox"][contenteditable="true"]', 'textarea[data-id="prompt-textarea"]',
@@ -1182,9 +1195,29 @@ const SELECT_COMPOSER_SCRIPT: &str = r#"() => {
     for (const selector of selectors) {
         try { document.querySelectorAll(selector).forEach(add); } catch (_) {}
     }
-    const best = nodes.filter(editable).sort((left, right) => score(right) - score(left))[0];
-    document.querySelectorAll(`[${markerName}]`).forEach(node => node.removeAttribute(markerName));
+    const editors = nodes.filter(editor);
+    const candidates = editors.filter(node => !node.disabled && !node.readOnly && (!chatGptHost ||
+        (!node.matches(':disabled, [disabled], [readonly]') &&
+         !node.closest('[aria-disabled="true"], [aria-readonly="true"], fieldset[disabled]'))));
+    if (chatGptHost && editors.length && (editors.length > 1 || !candidates.length)) {
+        // Preview can navigate even when sending is blocked. A locked editor
+        // can still have a draft; never let navigation discard it.
+        const read = node => 'value' in node ? node.value : node.innerText || node.textContent;
+        const others = candidates.length === 1 ? editors.filter(node => node !== candidates[0]) : editors;
+        const chars = others.reduce((n, node) => n + String(read(node) || '').replace(/\s+/g, ' ').trim().length, 0);
+        const files = others.some(node => hasAttachments?.(node));
+        if (candidates.length !== 1 || chars || files) {
+            return check ? false : { selector: '', descriptor: '', draft_chars: chars, draft_attachments: files };
+        }
+    }
+    const best = chatGptHost ? candidates[0] : candidates.sort((left, right) => score(right) - score(left))[0];
+    // A readiness poll can mark a replacement node. Remember the actual node
+    // and its form for the current attempt without retaining detached editors.
+    const owner = Symbol.for(markerName);
+    if (check) return !!best && best === document.querySelector(`[${markerName}="${markerValue}"]`)
+        && (mode === 'check' || document[owner]?.get(best) === best.closest('form'));
     if (!best) return { selector: '', descriptor: '' };
+    if (chatGptHost && mode === 'claim') document[owner] = new WeakMap([[best, best.closest('form')]]);
     best.setAttribute(markerName, markerValue);
     const descriptor = [best.tagName.toLowerCase(), best.id ? `#${best.id}` : '',
         best.getAttribute('role') ? `[role=${best.getAttribute('role')}]` : '',
@@ -1192,10 +1225,15 @@ const SELECT_COMPOSER_SCRIPT: &str = r#"() => {
     return { selector: `[${markerName}="${markerValue}"]`, descriptor };
 }"#;
 
-const FOCUS_AND_SELECT_SCRIPT: &str = r#"() => {
+const FOCUS_AND_SELECT_SCRIPT: &str = r#"({expected, url}, select, hasAttachments) => {
     const input = document.querySelector('[data-cccc-web-model-composer="cccc-web-model-composer"]');
-    if (!input) return false;
+    if (!input || location.href !== url || !select('verify', hasAttachments)) return false;
     input.focus();
+    // Focus handlers can replace the editor, fill a draft or attach a file.
+    const normalize = text => String(text || '').replace(/\s+/g, ' ').trim();
+    const text = 'value' in input ? input.value : input.innerText || input.textContent;
+    if (document.activeElement !== input || location.href !== url || !select('verify', hasAttachments)
+        || hasAttachments() || normalize(text) !== normalize(expected)) return false;
     if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
         input.setSelectionRange(0, String(input.value || '').length);
     } else {
@@ -1290,7 +1328,7 @@ const REQUEST_SUBMIT_SCRIPT: &str = r#"() => {
     const input = document.querySelector('[data-cccc-web-model-composer="cccc-web-model-composer"]');
     const form = input?.closest('form') || null;
     if (!form || typeof form.requestSubmit !== 'function') {
-        return { action: '', invoked: false, unsafe_state: false, error: '' };
+        return { action: '', invoked: false, unsafe_state: !input || document.activeElement !== input, error: '' };
     }
     const visible = node => {
         if (!node) return false;
@@ -1387,10 +1425,12 @@ const INSPECT_SUBMISSION_SCRIPT: &str = r#"(payload, messages) => {
 
 // An empty text box can still contain a user's pending file upload. Restrict
 // previews to the composer, never earlier chat images.
-pub(super) const COMPOSER_ATTACHMENTS_SCRIPT: &str = r#"() => {
+pub(super) const COMPOSER_ATTACHMENTS_SCRIPT: &str = r#"(selected) => {
             if ([...document.querySelectorAll('input[type=file]')].some(e => e.files?.length)) return true;
-            const composer = document.querySelector('#prompt-textarea, [data-cccc-web-model-composer]');
-            let root = composer?.closest('form, [data-testid*="composer" i], [class*="composer" i]');
+            const composer = selected || document.querySelector('[data-cccc-web-model-composer="cccc-web-model-composer"]')
+                || document.querySelector('#prompt-textarea');
+            const root = composer?.closest('form')
+                || composer?.closest('[data-testid*="composer" i], [class*="composer" i]');
             return !!root && [...root.querySelectorAll('[data-testid*="file-preview" i], [data-testid="attachment" i], [data-testid*="attachment-preview" i], [data-testid*="upload-preview" i], [class*="file-preview" i], [class*="attachment-preview" i], [class*="upload-preview" i], img[src^="blob:"]')]
                 .some(e => e.getClientRects().length > 0);
         }"#;
@@ -1566,6 +1606,82 @@ mod readiness_tests {
             .expect("unknown auth");
         assert_eq!(unknown["ready"], false);
         assert_eq!(unknown["login_required"], false);
+        // A localhost page would accept any ProseMirror. Exercise the provider
+        // rules, including a near miss that differs by one form attribute.
+        let thread = r#"<form data-thread-find-composer data-composer-placement="bottom">
+            <div data-composer-body><div class="ProseMirror" data-composer-markdown
+            role="textbox" contenteditable="true" style="height:36px"></div></div></form>"#;
+        let cases = [
+            (thread.to_owned(), true),
+            (thread.replace("data-thread-find-composer", ""), false),
+            (thread.replace("data-composer-body", ""), false),
+            (
+                thread
+                    .replace("class=", "id=prompt-textarea class=")
+                    .replace("<form ", "<form data-chatgpt-composer "),
+                true,
+            ),
+            (format!("{thread}{thread}"), false),
+            (
+                format!("<textarea id=prompt-textarea></textarea>{thread}"),
+                false,
+            ),
+            (format!("<aside>{thread}</aside>"), false),
+            (format!("<div role=dialog>{thread}</div>"), false),
+            (format!("<div role=search>{thread}</div>"), false),
+            (format!("<div inert>{thread}</div>"), false),
+            (format!("<div hidden>{thread}</div>"), false),
+            (format!("<div aria-disabled=true>{thread}</div>"), false),
+            (thread.replace("role=", "aria-readonly=true role="), false),
+            (
+                format!("<button data-testid=login-button>Login</button>{thread}"),
+                false,
+            ),
+        ];
+        for (html, ready) in cases {
+            let result = page
+                .evaluate(format!(
+                    r#"(location => {{
+                    document.querySelector('main').innerHTML = {};
+                    const select = {SELECT_COMPOSER_SCRIPT};
+                    const matched = !!select().selector;
+                    return [matched, document.querySelectorAll('{COMPOSER_SELECTOR}').length];
+                }})({{hostname:'chatgpt.com'}})"#,
+                    json!(html)
+                ))
+                .await
+                .expect("thread composer")
+                .into_value::<Value>()
+                .expect("result");
+            assert_eq!(result, json!([ready, u8::from(ready)]), "{html}");
+        }
+        // Losing the editor after claiming it is different from checking an
+        // empty page again. A replacement can have the very same attributes.
+        let checks = page
+            .evaluate(format!(
+                r#"(location => {{
+                document.querySelector('main').innerHTML = {};
+                const select = {SELECT_COMPOSER_SCRIPT};
+                const input = document.querySelector(select('claim').selector);
+                const owned = select('verify');
+                input.focus = function() {{
+                    HTMLElement.prototype.focus.call(this);
+                    this.textContent = 'human edit';
+                }};
+                const focused = ({FOCUS_AND_SELECT_SCRIPT})(
+                    {{expected:'', url:location.href}}, select, {COMPOSER_ATTACHMENTS_SCRIPT});
+                const changed = input.textContent;
+                input.replaceWith(input.cloneNode(true));
+                select();
+                return [owned, focused, changed, select('verify')];
+            }})({{hostname:'chatgpt.com',href:location.href}})"#,
+                json!(thread)
+            ))
+            .await
+            .expect("recheck editor")
+            .into_value::<Value>()
+            .expect("result");
+        assert_eq!(checks, json!([true, false, "human edit", false]));
         manager.close("current").await.expect("close");
         server.abort();
     }
@@ -1832,7 +1948,7 @@ mod readiness_tests {
             };
             page.evaluate(mutation).await.expect("intervening change");
             let activation =
-                activate_send_control(&page, &candidate, prompt, &needles, &observed_url)
+                activate_send_control(&page, Some(&candidate), prompt, &needles, &observed_url)
                     .await
                     .expect("activation");
             assert_eq!(activation.invoked, case == "ready", "{case}");
@@ -1854,7 +1970,7 @@ mod readiness_tests {
             if case == "ready" {
                 assert_eq!(activation.action, "#composer-submit-button:dom_click");
                 let repeated =
-                    activate_send_control(&page, &candidate, prompt, &needles, &observed_url)
+                    activate_send_control(&page, Some(&candidate), prompt, &needles, &observed_url)
                         .await
                         .expect("receipt check");
                 assert!(

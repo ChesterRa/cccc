@@ -151,6 +151,95 @@ async fn preview_and_saved_alignment_preserve_attachment_only_drafts() {
         .expect("files")
         .into_value::<u64>()
         .expect("count");
+    // A hidden legacy editor precedes the live thread. Its attachment
+    // preview is a sibling of the inner composer wrapper in the live form.
+    page.evaluate(r#"() => {
+        document.body.innerHTML = `<main><form hidden><textarea id=prompt-textarea></textarea></form>
+            <form data-thread-find-composer data-composer-placement="bottom">
+              <div class=attachment-preview>draft.pdf</div>
+              <div class=composer-inner data-composer-body><div class=ProseMirror data-composer-markdown
+                role=textbox contenteditable=true style="height:36px"></div></div>
+            </form></main>`;
+    }"#).await.expect("two forms");
+    let destination =
+        json!({"group_id":gid,"actor_id":"a","conversation_url":"https://chatgpt.com/c/another"});
+    for (change, ready, chars, attachment, running) in [
+        ("void 0", true, 0, true, false),
+        (
+            "document.querySelector('.ProseMirror').setAttribute('aria-disabled', 'true')",
+            false,
+            0,
+            true,
+            false,
+        ),
+        (
+            "document.querySelector('.ProseMirror').removeAttribute('aria-disabled'); document.querySelector('form').hidden=false",
+            false,
+            0,
+            true,
+            false,
+        ),
+        (
+            "document.querySelector('.attachment-preview').remove(); document.body.insertAdjacentHTML('beforeend', '<button>Stop</button>')",
+            false,
+            0,
+            false,
+            true,
+        ),
+        (
+            "document.querySelector('button').remove(); document.querySelector('.ProseMirror').textContent='keep'",
+            false,
+            4,
+            false,
+            false,
+        ),
+        (
+            "document.querySelector('form').hidden=true; document.querySelector('.ProseMirror').setAttribute('aria-readonly', 'true')",
+            false,
+            4,
+            false,
+            false,
+        ),
+    ] {
+        page.evaluate(change).await.expect("set draft");
+        let check = state
+            .browser_surfaces
+            .prompt_readiness(&key)
+            .await
+            .expect("inspect drafts");
+        assert_eq!(check["ready"], ready);
+        assert_eq!(check["composer_chars"], chars);
+        assert_eq!(check["composer_has_attachments"], attachment);
+        assert_eq!(check["running"], running);
+        assert!(
+            bind_current(State(state.clone()), Json(destination.clone()))
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            page.url().await.expect("preserve conversation"),
+            aligned_url
+        );
+    }
+    assert_eq!(
+        page.evaluate("document.querySelector('.ProseMirror').textContent")
+            .await
+            .expect("read draft")
+            .into_value::<String>()
+            .expect("text"),
+        "keep"
+    );
+    // An explicit preview can leave an empty page even though it can't send.
+    page.evaluate("document.querySelector('form').hidden=false; document.querySelector('.ProseMirror').removeAttribute('aria-readonly'); document.querySelector('.ProseMirror').textContent=''")
+        .await
+        .expect("clear");
+    let _ = bind_current(State(state.clone()), Json(destination))
+        .await
+        .expect("empty preview");
+    assert_eq!(
+        page.url().await.expect("preview").as_deref(),
+        Some("https://chatgpt.com/c/another")
+    );
     state
         .browser_surfaces
         .shutdown_all()
