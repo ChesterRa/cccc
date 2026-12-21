@@ -1328,8 +1328,8 @@ fn exact_message_history_is_visible_generation_scoped_and_non_consuming() {
     assert_eq!(stale.error.expect("old generation").code, "event_not_found");
 }
 
-#[test]
-fn a_reply_retry_must_name_the_recorded_parent_before_upload_or_send() {
+#[tokio::test]
+async fn a_reply_retry_must_name_the_recorded_parent_before_upload_or_send() {
     let temp = tempfile::tempdir().expect("fixture");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     let group_id = stopped_peer_group(&home, "reply retries");
@@ -1372,6 +1372,19 @@ fn a_reply_retry_must_name_the_recorded_parent_before_upload_or_send() {
     .expect("data")
     .clone();
     ledger::append(&path, &remote).expect("Connect fixture");
+    // Let both parent deliveries fail in this group without a project root.
+    // Their background receipts must not race the ledger comparison below.
+    wait_until(|| {
+        let events = ledger::read_all(&path).expect("delivery receipts");
+        [first.as_str(), second.as_str()].into_iter().all(|id| {
+            events.iter().any(|event| {
+                event.kind == "runtime.delivery"
+                    && event.data["source_event_id"] == id
+                    && event.data["state"] == "failed"
+            })
+        })
+    })
+    .await;
     let before = std::fs::read(&path).expect("ledger before retries");
     for op in ["reply", "message_upload_preflight"] {
         let retry = |key: &str, parent: &str| {

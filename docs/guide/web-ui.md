@@ -1867,11 +1867,14 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   shows them again. A Done card whose checklist still has open items says how
   many remain. While a search or filter is active, the board says how many tasks
   match. The filter buttons count every task, so they leave out their counts
-  while a search or assignee filter narrows the board. While searching, a card
-  whose match is not near the start of its title or summary quotes the matched
-  words from its title, notes, outcome or a handoff the card does not show; the
-  quote can repeat words the card already shows. On phone-width screens, where
-  the columns stack, Active comes first.
+  while a search or assignee filter narrows the board. On phone-width screens,
+  where the columns stack, Active comes first.
+
+  Search matches the title, task ID, outcome, notes, assignee, priority,
+  handoff target and individual checklist items, even completed ones. Each
+  matching task appears once. If the title and ID don't match, the card
+  quotes the first matching field. When only the checklist matches, the
+  excerpt comes from the first matching item.
 
   Opening a task shows its editor: title, status, assignee, priority and waiting
   on first, then the outcome, checklist, notes and subtasks, with **Add subtask**.
@@ -1880,8 +1883,12 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   scrolls with the editor and long items are not cut off. Text taller than
   10,000 pixels scrolls inside its own box instead.
   A checklist item in progress shows as partly ticked, and any other status an
-  agent set is shown beside the item and kept until the item is ticked. Moving a
-  task to Done needs no particular notes; a done task without an outcome only
+  agent set is shown beside the item and kept until the item is ticked.
+  **Hide completed** folds the items already checked. Items you check next
+  stay visible so you can undo a check. **Show all** or reopening the task
+  brings back the full checklist.
+
+  Moving a task to Done needs no particular notes. A done task without an outcome only
   gets a suggestion to add one. Task type requirements describe how complete the
   record is; they never block a change. Escape closes the editor and keeps
   Project Context open.

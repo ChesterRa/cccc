@@ -449,7 +449,7 @@
     "saveAgentsMd": "Save AGENTS.md",
     "saveTask": "Save task",
     "saving": "Saving…",
-    "searchTasks": "Search tasks by title, id, assignee, or outcome",
+    "searchTasks": "Search tasks, including checklist items",
     "start": "Start",
     "status": "Status",
     "steering": "Project steering",

@@ -55,6 +55,15 @@ pub(super) fn matches_task(
         ]
         .into_iter()
         .any(|key| text(task, key).to_lowercase().contains(query))
+        || task
+            .get("checklist")
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.get("text")?.as_str())
+                    .any(|body| body.to_lowercase().contains(query))
+            })
 }
 
 pub(super) fn facets(tasks: &[Map<String, Value>]) -> Value {

@@ -9151,6 +9151,12 @@ Notes:
   dispatch, including when forwarding to a remote Hub.
 - For MCP task lists, a null or blank `task_id` counts as omitted and list filters
   remain in effect; a non-string, non-null value fails with `invalid_args`.
+- A nonblank `query` matches a case-insensitive substring of the task ID, title,
+  outcome, notes, assignee, priority, handoff target or the text of any one
+  checklist item, including completed items. Trim the query and lowercase both
+  strings for comparison. Item IDs and statuses are excluded. A match cannot
+  span separate items. Each task is listed at most once regardless of how many
+  fields or items match.
 - Filters are applied before pagination. Planned tasks sort newest-created first;
   other columns sort most-recently-updated first, with numeric task id as a stable
   tie-breaker.

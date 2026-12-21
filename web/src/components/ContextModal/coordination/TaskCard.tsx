@@ -111,7 +111,9 @@ function TaskCardComponent({
                 ? tr("context.assignee", "Assignee")
                 : found.field === "priority"
                   ? tr("context.priority", "Priority")
-                  : tr("context.outcome", "Outcome"),
+                  : found.field === "checklist"
+                    ? tr("context.checklist", "Checklist")
+                    : tr("context.outcome", "Outcome"),
         })
     : null;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, isDragging } =

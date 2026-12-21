@@ -179,9 +179,7 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
       ).toBe(tab.id);
     }
     await changeText(
-      host.querySelector<HTMLInputElement>(
-        'input[aria-label="Search tasks by title, id, assignee, or outcome"]',
-      )!,
+      host.querySelector<HTMLInputElement>("[data-taskboard-search] input")!,
       "Keep this task filter",
     );
     for (const [tab, content] of [
@@ -192,17 +190,13 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
       await clickTab(tab);
       expect(host.querySelectorAll('[role="tabpanel"]:not([hidden])')).toHaveLength(1);
       expect(host.textContent).toContain(content);
-      expect(
-        host.querySelector('input[aria-label="Search tasks by title, id, assignee, or outcome"]'),
-      ).toBeNull();
+      expect(host.querySelector("[data-taskboard-search] input")).toBeNull();
       expect(host.textContent).not.toContain("New task");
     }
     await clickTab("Tasks");
-    expect(
-      host.querySelector<HTMLInputElement>(
-        'input[aria-label="Search tasks by title, id, assignee, or outcome"]',
-      )?.value,
-    ).toBe("Keep this task filter");
+    expect(host.querySelector<HTMLInputElement>("[data-taskboard-search] input")?.value).toBe(
+      "Keep this task filter",
+    );
     expect(mocks.updateCoordinationTask).not.toHaveBeenCalled();
     expect(mocks.updateCoordinationBrief).not.toHaveBeenCalled();
   });

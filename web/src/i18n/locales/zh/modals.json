@@ -449,7 +449,7 @@
     "saveAgentsMd": "保存 AGENTS.md",
     "saveTask": "保存任务",
     "saving": "保存中…",
-    "searchTasks": "按标题、ID、负责人或结果搜索任务",
+    "searchTasks": "搜索任务，包括清单项正文",
     "start": "开始",
     "status": "状态",
     "steering": "项目调度",

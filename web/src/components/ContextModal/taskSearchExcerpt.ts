@@ -2,7 +2,15 @@ import type { Task } from "../../types";
 
 /** A match in the original source field; offsets are JavaScript string indexes. */
 export interface TaskSearchMatch {
-  field: "title" | "id" | "outcome" | "notes" | "assignee" | "priority" | "handoff_to";
+  field:
+    | "title"
+    | "id"
+    | "outcome"
+    | "notes"
+    | "assignee"
+    | "priority"
+    | "handoff_to"
+    | "checklist";
   before: string;
   match: string;
   after: string;
@@ -124,6 +132,10 @@ function excerpt(text: string, [start, end]: [number, number]) {
 export function taskSearchMatch(task: Task, query: string): TaskSearchMatch | null {
   const wanted = query.trim().toLowerCase();
   if (!wanted) return null;
+  const match = (field: TaskSearchMatch["field"], text: string): TaskSearchMatch | null => {
+    const found = text && findMatch(text, wanted);
+    return found ? { field, ...excerpt(text, found), start: found[0], end: found[1] } : null;
+  };
   for (const field of [
     "title",
     "id",
@@ -133,11 +145,12 @@ export function taskSearchMatch(task: Task, query: string): TaskSearchMatch | nu
     "priority",
     "handoff_to",
   ] as const) {
-    const text = String(task[field] || "");
-    const found = text && findMatch(text, wanted);
-    if (found) {
-      return { field, ...excerpt(text, found), start: found[0], end: found[1] };
-    }
+    const found = match(field, String(task[field] || ""));
+    if (found) return found;
+  }
+  for (const item of task.checklist ?? []) {
+    const found = match("checklist", item.text);
+    if (found) return found;
   }
   return null;
 }

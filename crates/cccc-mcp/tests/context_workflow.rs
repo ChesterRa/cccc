@@ -720,6 +720,21 @@ async fn task_rows_filter_page_and_keep_the_task_version_through_the_daemon() {
         assert_eq!(row("T004")["blocked_by"], json!(["T003"]));
         assert_eq!(row("T006")["checklist"], "1/2");
 
+        // A match in a completed or unmarked item still returns the same summary row.
+        for query in ["REPRODUCE", "patch"] {
+            let response = tool(
+                &home,
+                id,
+                "lead",
+                "cccc_task",
+                json!({"action":"list","query":query}),
+            )
+            .await;
+            let matches = payload(&response);
+            assert_eq!(matches["tasks"], json!([row("T006")]));
+            assert_eq!(matches["tasks_version"], version);
+        }
+
         // A query reaches the daemon and also finds done work; archived work is only counted.
         // The MCP pages what the daemon matched.
         let first = tool(

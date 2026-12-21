@@ -66,6 +66,41 @@ fn pagination_is_stable_and_reports_facets() {
 }
 
 #[test]
+fn checklist_matches_filter_whole_tasks_before_paging() {
+    let (_temp, home, group_id) = seeded();
+    let store = ContextStore::new(home.clone()).expect("store");
+    let ops = [
+        json!({"op":"task.update","task_id":"T001","checklist":[
+            {"text":"First Δelta","status":"done"},{"text":"Second Δelta"}
+        ]}),
+        json!({"op":"task.update","task_id":"T002","checklist":[
+            {"id":"internal-key","text":"Review Δelta","status":"waiting_review"}
+        ]}),
+        json!({"op":"task.update","task_id":"T003","checklist":[{"text":"Δelta"}]}),
+        json!({"op":"task.move","task_id":"T003","status":"done"}),
+    ]
+    .map(|v| v.as_object().expect("op").clone());
+    store
+        .sync(&group_id, &ops, None, "user", false)
+        .expect("seed checklists");
+    let read = |args| run(&home, &request(&group_id, args)).expect("read");
+    let first = read(json!({"query":"  ΔELTA ", "statuses":"planned,done","limit":1}));
+    let planned = &first["pages"]["planned"];
+    assert_eq!(planned["total_count"], 2);
+    assert_eq!(planned["tasks"][0]["id"], "T002");
+    assert_eq!(first["pages"]["done"]["tasks"][0]["id"], "T003");
+    let next = read(json!({"query":"δelta","status":"planned","offset":1,"limit":1}));
+    assert_eq!(next["tasks"][0]["id"], "T001");
+    assert_eq!(next["tasks_version"], first["tasks_version"]);
+    let peer = read(json!({"query":"δelta","assignee":"peer"}));
+    assert_eq!(peer["tasks"].as_array().expect("rows").len(), 1);
+    assert_eq!(peer["tasks"][0]["id"], "T002");
+    for query in ["internal-key", "waiting_review", "δelta second"] {
+        assert_eq!(read(json!({"query":query}))["tasks"], json!([]));
+    }
+}
+
+#[test]
 fn legacy_listing_and_exact_task_remain_compatible() {
     let (_temp, home, group_id) = seeded();
     let listed = run(&home, &request(&group_id, json!({}))).expect("listed");

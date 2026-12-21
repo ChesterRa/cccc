@@ -81,6 +81,25 @@ it("quotes another matched field by name in place of the summary", () => {
   expect(priority.querySelector("[data-task-excerpt]")?.textContent).toContain("Priority:");
 });
 
+it("labels checklist hits even when the first open item is different", () => {
+  const row = render(
+    {
+      id: "T8",
+      title: "Check the release",
+      status: "active",
+      checklist: [
+        { id: "first", text: "Check links" },
+        { id: "second", text: "Install on Linux", status: "done" },
+      ],
+    },
+    "linux",
+  );
+  const excerpt = row.querySelector("[data-task-excerpt]");
+  expect(excerpt?.textContent).toContain("Checklist:");
+  expect(excerpt?.querySelector("mark")?.textContent).toBe("Linux");
+  expect(row.querySelector("[data-task-summary]")).toBeNull();
+});
+
 it("keeps the row's keys beside its text and restores an archived task", () => {
   const restore = vi.fn();
   const move = vi.fn();

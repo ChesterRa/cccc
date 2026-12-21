@@ -74,7 +74,7 @@ export function TaskBoardToolbar({
       value={taskQuery}
       onChange={(event) => onTaskQueryChange(event.target.value)}
       className={ui.inputClass}
-      aria-label={tr("context.searchTasks", "Search tasks by title, id, assignee, or outcome")}
+      aria-label={tr("context.searchTasks", "Search tasks, including checklist items")}
       placeholder={tr("common:search", "Search")}
     />
   );

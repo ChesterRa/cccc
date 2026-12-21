@@ -449,7 +449,7 @@
     "saveAgentsMd": "AGENTS.md を保存",
     "saveTask": "タスクを保存",
     "saving": "保存中…",
-    "searchTasks": "タイトル、ID、担当者、成果でタスクを検索",
+    "searchTasks": "チェックリストの項目を含めてタスクを検索",
     "start": "開始",
     "status": "状態",
     "steering": "プロジェクト運営",

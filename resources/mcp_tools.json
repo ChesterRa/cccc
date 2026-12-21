@@ -2522,7 +2522,7 @@
         },
         "query": {
           "type": "string",
-          "description": "List only: text to find in task ids, titles, notes and outcomes; the rows then include done tasks."
+          "description": "List only: search task IDs, titles, notes, outcomes, assignees, priorities, handoff targets and checklist text. Includes done tasks by default."
         },
         "attention": {
           "type": "string",
