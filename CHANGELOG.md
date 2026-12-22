@@ -25,6 +25,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   `SystemRoot` when the launching shell spelled them in uppercase. CCCC now
   recognizes those names regardless of case and respects a member's `Path`
   override when locating programs.
+- On Windows, an agent invited to a Group terminal could add its command to a
+  line you had not finished typing. CCCC now refuses the write until you submit
+  or cancel that line. It cannot tell which program is in front there, so keys
+  you press in a full-screen program can also hold back the agent until you
+  press Enter or Ctrl+C.
 - After `cccc daemon stop --keep-agents`, a failed start could stop the agents
   and Chet it had reattached. If startup fails before the Web starts listening,
   for example because its port is in use, CCCC now leaves them running for the

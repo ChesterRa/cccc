@@ -9917,6 +9917,8 @@ Group and matches any member or launch stamp supplied by the host.
   make the line available for an agent write. Common history, completion,
   search and yank keys can also put input on an empty line. A submit, interrupt or change of
   foreground process group clears this observation. Bracketed paste is data.
+  Where the foreground cannot be observed, as on Windows, text the user enters in
+  any program counts as an unfinished line until a submit or interrupt.
   Losing local session access revokes the invitation. A Group stop MUST
   attempt to revoke the invited managed member before stopping its process.
   Failure to reach the terminal owner does not block the stop. A Group stop

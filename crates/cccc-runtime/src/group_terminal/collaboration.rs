@@ -205,7 +205,10 @@ impl Collaboration {
         } else if accepted.ends_with(super::input::PASTE_END) {
             state.interrupted_paste_id = None;
         }
-        if observation.shell && !terminal_report(accepted) {
+        // Windows reports no foreground process, so any program there may be a
+        // shell with an unfinished line.
+        let possible_shell = observation.shell || observation.foreground.is_none();
+        if possible_shell && !terminal_report(accepted) {
             // Cursor movement, completion and deletion do not tell us whether
             // the shell's line is now empty. Only an observed submit or
             // interrupt ends the protection. Newlines in a paste are data.
@@ -468,6 +471,30 @@ fn protect_the_shell_draft_across_edits_and_pastes() {
     assert!(state.typed);
     state.observe_foreground(Some(2));
     assert!(!state.typed);
+}
+
+#[cfg(test)]
+#[test]
+fn protect_a_possible_draft_when_the_foreground_cannot_be_observed() {
+    let activity = Collaboration::new();
+    let input = |bytes: &[u8], observation| {
+        activity
+            .record_user_input(bytes, bytes.len(), observation)
+            .expect("record key");
+        activity.state().expect("state").typed
+    };
+    let unknown = InputObservation::default();
+    assert!(!input(b"\x1b[I", unknown));
+    assert!(input(b"git pu", unknown));
+    assert!(input(b"\x7f", unknown));
+    assert!(!input(b"\r", unknown));
+    assert!(input(b"git pu", unknown));
+    assert!(!input(b"\x03", unknown));
+    let program = InputObservation {
+        foreground: Some(2),
+        ..Default::default()
+    };
+    assert!(!input(b"git pu", program));
 }
 
 #[cfg(test)]
