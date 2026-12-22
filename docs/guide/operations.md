@@ -341,6 +341,11 @@ at the same address. A host that offers only a restart shows **Update and
 restart agents**. Where an in-place update is unavailable, the page shows the
 command for this installation or asks you to update CCCC the way it was installed.
 
+When an update run as a command stops the daemon, the Web closes too. The website
+installer starts a daemon that was running again, but not the Web. If the page
+does not reconnect, run the command you started the Web with again (usually
+`cccc`).
+
 Do not remove the v0.4.36 lower bound. Before a pip upgrade, run
 `cccc daemon stop` and close any
 foreground CCCC process so the executable is replaceable on every platform.

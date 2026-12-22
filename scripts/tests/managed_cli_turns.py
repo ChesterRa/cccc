@@ -1,7 +1,9 @@
 """Exercise the installed Claude Code and Codex CLIs against a loopback model.
 
 Linux requires an unprivileged user in a loopback-only network namespace.
-On hosted Windows and macOS runners only the first reply is tested.
+Hosted Windows and macOS runners test the first reply, another after an ordinary
+restart and, with --upgrade-to, another after the installer in this checkout
+replaced a running CCCC. Each must continue the same conversation.
 Those runners have network access. No provider account is needed.
 Each CLI gets an empty project, a new daemon, and private provider state.
 """
@@ -10,6 +12,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -149,6 +152,8 @@ class Model(BaseHTTPRequestHandler):
         # Auxiliary requests can also contain the original message. Only
         # the member's turn can issue a call to its registered reply tool.
         if turn and offers_reply(body.get("tools", []), claude) and turn.ready.wait(5) and turn.source in prompt:
+            if not turn.received:
+                turn.continued = turn.earlier in prompt
             turn.received = True
             if turn.number == 0:
                 return self.send_json(
@@ -177,14 +182,16 @@ class Model(BaseHTTPRequestHandler):
 
 
 class Turn:
-    def __init__(self, group, number):
+    def __init__(self, group, number, earlier):
         self.group = group
         self.number = number
-        self.text = f"Receipt for turn {number}"
+        # Unguessable, so the next turn's first request can carry it only as history.
+        self.text = f"Receipt {secrets.token_hex(6)}"
+        self.earlier = earlier
         self.ready = threading.Event()
         self.working = threading.Event()
         self.deadline = time.monotonic() + TURN_TIMEOUT
-        self.received = self.called = self.returned = False
+        self.received = self.continued = self.called = self.returned = False
 
 
 def rpc(home, op, **args):
@@ -239,7 +246,8 @@ def check_ledger(home, group, turns, deadline):
 
 def check_turn(home, group, model, turns, number):
     print(f"turn {number}: delivery", flush=True)
-    turn = model.turn = Turn(group, number)
+    earlier = turns[-1].text if turns and turns[-1].number else ""
+    turn = model.turn = Turn(group, number, earlier)
     turns.append(turn)
     message = rpc(
         home,
@@ -305,8 +313,31 @@ def check_turn(home, group, model, turns, number):
                 f"status={status}, member={working}, failure marker={failed}"
             )
         time.sleep(0.2)
+    if not turn.continued:
+        raise AssertionError(f"turn {number}: started a conversation without the earlier reply")
     check_ledger(home, group, turns, deadline)
     print(f"turn {number}: {target}, {'one reply' if number else 'no reply'}, ledger checked", flush=True)
+
+
+def wait_for_member(home, group):
+    # The next message must not be what starts the member.
+    deadline = time.monotonic() + TURN_TIMEOUT
+    while not rpc(home, "actor_list", group_id=group)["actors"][0].get("running"):
+        if time.monotonic() >= deadline:
+            raise AssertionError("managed member did not start again by itself")
+        time.sleep(0.2)
+
+
+def install(binary, version, env):
+    scripts = Path(__file__).resolve().parents[1]
+    if os.name == "nt":
+        command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scripts / "install.ps1"]
+    else:
+        command = ["sh", scripts / "install.sh"]
+    env = env | dict(CCCC_VERSION=version, CCCC_INSTALL_DIR=str(binary.parent), CCCC_NO_MODIFY_PATH="1")
+    if source := os.environ.get("CCCC_RELEASE_BASE_URL"):
+        env["CCCC_RELEASE_BASE_URL"] = source
+    subprocess.run(command, env=env, stdin=subprocess.DEVNULL, check=True, timeout=180)
 
 
 def environment(root, project, runtime, endpoint):
@@ -362,10 +393,12 @@ trust_level = "trusted"
     return env | provider, provider
 
 
-def verify(binary, runtime, first_reply):
+def verify(binary, runtime, first_reply, upgrade_to):
     print(f"Verifying {runtime}: installation", flush=True)
     parent = None if os.name == "nt" else "/tmp"
-    with tempfile.TemporaryDirectory(dir=parent) as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Model) as model:
+    # Windows can still hold the updated program briefly after its daemon stops.
+    directory = tempfile.TemporaryDirectory(dir=parent, ignore_cleanup_errors=os.name == "nt")
+    with directory as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Model) as model:
         root = Path(tmp).resolve()
         project = root / "project"
         project.mkdir()
@@ -375,11 +408,20 @@ def verify(binary, runtime, first_reply):
         cli = shutil.which(runtime + ".cmd" if os.name == "nt" else runtime, path=env["PATH"])
         if not cli:
             raise RuntimeError(f"{runtime} not installed")
+        if upgrade_to:
+            # Update a copy, never the installation that was passed in.
+            installed = root / "installed"
+            installed.mkdir()
+            for name in (binary.name, ".cccc-standalone"):
+                shutil.copy2(binary.parent / name, installed)
+            binary = installed / binary.name
         for command in (binary, cli):
             version = subprocess.check_output(
                 [command, "--version"], cwd=project, env=env, stderr=subprocess.DEVNULL, text=True, timeout=IO_TIMEOUT
             )
             print(version.strip(), flush=True)
+            if command == binary and version.split()[-1] == upgrade_to:
+                raise RuntimeError(f"{upgrade_to} is already installed")
         home = Path(env["CCCC_HOME"])
         model.turn = None
         threading.Thread(target=model.serve_forever, daemon=True).start()
@@ -391,23 +433,31 @@ def verify(binary, runtime, first_reply):
         def daemon(*args):
             subprocess.run([binary, "daemon", *args], **launch, check=True, timeout=60 if DESKTOP else 20)
 
-        print("daemon startup", flush=True)
         process = None
         log = root / "daemon.stderr"
+
+        def daemon_run():
+            nonlocal process
+            with log.open("ab") as output:
+                process = subprocess.Popen([binary, "daemon", "run"], **(launch | {"stderr": output}))
+            deadline = time.monotonic() + (60 if DESKTOP else 20)
+            while True:
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("daemon startup failed before it answered")
+                try:
+                    if rpc(home, "ping")["pid"] == process.pid:
+                        return
+                except (OSError, ValueError):
+                    pass  # No address yet, or the previous daemon's.
+                time.sleep(0.1)
+
+        print("daemon startup", flush=True)
         try:
             if first_reply:
-                with log.open("wb") as output:
-                    process = subprocess.Popen([binary, "daemon", "run"], **(launch | {"stderr": output}))
-                deadline = time.monotonic() + (60 if DESKTOP else 20)
-                while not (home / "daemon/ccccd.addr.json").exists():
-                    if process.poll() is not None or time.monotonic() >= deadline:
-                        raise RuntimeError("daemon startup failed before publishing its address")
-                    time.sleep(0.1)
+                daemon_run()
             else:
                 daemon("start")
             pid = rpc(home, "ping")["pid"]
-            if process and pid != process.pid:
-                raise RuntimeError("unexpected daemon PID")
             print("member startup", flush=True)
             group = rpc(home, "group_create", by="user", title="Loopback check")["group"]["group_id"]
             rpc(home, "attach", group_id=group, path=str(project), by="user")
@@ -418,20 +468,44 @@ def verify(binary, runtime, first_reply):
                 check_turn(home, group, model, turns, 0)
             check_turn(home, group, model, turns, 1)
             if first_reply:
-                return
-            daemon("stop", "--keep-agents")
-            daemon("start")
-            if pid == rpc(home, "ping")["pid"]:
-                raise AssertionError("daemon was not replaced")
-            (actor,) = rpc(home, "actor_list", group_id=group)["actors"]
-            if not actor.get("running"):
-                raise AssertionError("managed member not running after --keep-agents restart")
+                print("ordinary restart", flush=True)
+                daemon("stop")
+                if process.wait(timeout=IO_TIMEOUT) != 0:
+                    raise RuntimeError("daemon exited abnormally")
+                daemon_run()
+                wait_for_member(home, group)
+            else:
+                daemon("stop", "--keep-agents")
+                daemon("start")
+                if pid == rpc(home, "ping")["pid"]:
+                    raise AssertionError("daemon was not replaced")
+                (actor,) = rpc(home, "actor_list", group_id=group)["actors"]
+                if not actor.get("running"):
+                    raise AssertionError("managed member not running after --keep-agents restart")
             check_turn(home, group, model, turns, 2)
+            if upgrade_to:
+                print(f"update to {upgrade_to} while running", flush=True)
+                install(binary, upgrade_to, env)
+                if process.wait(timeout=IO_TIMEOUT) != 0:
+                    raise RuntimeError("daemon exited abnormally")
+                try:
+                    version = rpc(home, "version")["version"]
+                except OSError:
+                    raise AssertionError("the installer did not start CCCC again") from None
+                if version != upgrade_to:
+                    raise AssertionError(f"the daemon runs {version} after the update")
+                wait_for_member(home, group)
+                check_turn(home, group, model, turns, 3)
         finally:
+            failed = sys.exc_info()[1]
             try:
-                if not first_reply or (process and process.poll() is None):
-                    daemon("stop")
-                if process and process.wait(timeout=IO_TIMEOUT) != 0 and sys.exc_info()[1] is None:
+                if not process or process.poll() is None or upgrade_to:
+                    try:
+                        daemon("stop")
+                    except subprocess.SubprocessError:
+                        if not failed:
+                            raise
+                if process and process.wait(timeout=IO_TIMEOUT) != 0 and not failed:
                     raise RuntimeError("daemon exited abnormally")
             finally:
                 model.shutdown()
@@ -458,8 +532,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--runtime", choices=("claude", "codex"))
-    parser.add_argument("--first-reply", action="store_true", help="test just one successful delivery per runtime")
+    parser.add_argument(
+        "--first-reply", action="store_true", help="test a first reply and another after an ordinary restart"
+    )
+    parser.add_argument(
+        "--upgrade-to",
+        metavar="VERSION",
+        default=os.environ.get("UPGRADE_TO"),
+        help="then update a copy to this release and test another reply",
+    )
     args = parser.parse_args()
+    if args.upgrade_to and not args.first_reply:
+        parser.error("--upgrade-to requires --first-reply")
     if sys.platform == "linux":
         if os.geteuid() == 0 or [name for _, name in socket.if_nameindex()] != ["lo"]:
             parser.error("run unprivileged in a private network namespace with loopback only")
@@ -473,7 +557,7 @@ def main():
     if binary.name != ("cccc.exe" if os.name == "nt" else "cccc"):
         parser.error("use the installed cccc executable with its original name")
     for runtime in [args.runtime] if args.runtime else ["claude", "codex"]:
-        verify(binary, runtime, args.first_reply)
+        verify(binary, runtime, args.first_reply, args.upgrade_to)
 
 
 if __name__ == "__main__":

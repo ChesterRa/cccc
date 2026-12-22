@@ -1473,6 +1473,7 @@
     "rejected": "更新没有开始（{{reason}}）。CCCC 没有被更新，也没有停止任何智能体。",
     "byHand": "用这条命令更新这个安装：",
     "byPip": "这个 CCCC 是用 pip 安装的。先停止 CCCC，再在安装它的那个 Python 环境里运行：",
+    "byHandAfter": "CCCC 停止时，这个页面会断开。更新完还没有恢复的话，请到它所在的机器上，用原来的命令重新启动（通常是 `cccc`）。",
     "unmanaged": "这个 CCCC 不是用 CCCC 安装脚本或 pip 安装的，请按原来的安装方式更新。",
     "unavailable": "这个 CCCC 进程不能检查更新。请在它所在的机器上运行 `cccc update --check`。",
     "lastTitle": "上次更新或重启",

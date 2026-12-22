@@ -437,7 +437,7 @@ grep -Fxq 'standalone-v1' "$TMP_ROOT/home with space/.local/bin/.cccc-standalone
 for bash_profile in .profile .bashrc; do
   test "$(grep -Fc '# CCCC' "$TMP_ROOT/home with space/$bash_profile")" -eq 1
   grep -Fq 'case "$PATH" in "$HOME/.local/bin"|"$HOME/.local/bin:"*)' "$TMP_ROOT/home with space/$bash_profile"
-  ! grep -Fq 'case ":$PATH:" in *":$HOME/.local/bin:"*)' "$TMP_ROOT/home with space/$bash_profile"
+  if grep -Fq 'case ":$PATH:" in *":$HOME/.local/bin:"*)' "$TMP_ROOT/home with space/$bash_profile"; then exit 1; fi
 done
 test ! -e "$TMP_ROOT/home with space/.bash_profile"
 expected_bash_command="$(cd -P "$TMP_ROOT/home with space/.local/bin" && pwd -P)/cccc"
@@ -816,6 +816,8 @@ for receipt_reply in confirmed confirmed-v2 confirmed-v1-lists earlier; do
   [[ "$("$receipt_dir/bin/cccc" --version)" == "cccc $receipt_version" ]]
   [[ "$(cat "$receipt_dir/state")" == new-running ]]
   [[ ! -e "$receipt_dir/state.checked" ]]
+  # An update that restarted the daemon also says how to bring the Web back.
+  grep -Fq 'run the command you started it with again' "$receipt_dir/out"
 done
 
 # Run again after a refusal: CCCC is still stopped, so the staged program
@@ -840,6 +842,7 @@ rm "$receipt_dir/state.owners"
 receipt_install missing
 [[ "$("$receipt_dir/bin/cccc" --version)" == "cccc $receipt_version" ]]
 [[ "$(cat "$receipt_dir/state")" == stopped ]]
+if grep -Fq 'run the command you started it with again' "$receipt_dir/out"; then exit 1; fi
 [[ "$(cat "$receipt_dir/state.checked")" == $'checked\nchecked' ]]
 
 # Without a running daemon, the staged program decides whether it can take the
@@ -913,7 +916,7 @@ for takeover_mode in refuse other old-0458 old-b0361d1f; do
   case "$takeover_mode" in
     old-*)
       grep -Fq "cannot check for CCCC agents left running without a daemon. Start the daemon with 'cccc daemon start' from the CCCC installation that last ran it" "$takeover_dir/err"
-      ! grep -Fq 'unexpected argument' "$takeover_dir/err"
+      if grep -Fq 'unexpected argument' "$takeover_dir/err"; then exit 1; fi
       ;;
     *) grep -Fqx "$(sed -n 1p "$takeover_outputs/$takeover_mode.out")" "$takeover_dir/err" ;;
   esac

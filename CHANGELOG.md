@@ -8,7 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Added
 
-- A manual workflow checks the first reply from managed Claude Code and Codex agents using a published CCCC package and a local model stub.
+- A workflow checks managed Claude Code and Codex agents on Windows and macOS
+  with a published CCCC package and a local model stub: the first reply, then
+  another in the same conversation after CCCC restarts and after an update. It
+  runs when the installers or the check change, or by hand for chosen versions.
 
 ### Changed
 
@@ -22,6 +25,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   message's own text above the composer instead of the text it quoted.
 - Replying to a long message no longer fails when the quoted excerpt would end
   in the middle of an emoji.
+- Updating with a command closes the Web and does not start it again. The
+  installers and the Web's Update page now say how to bring it back.
+- After an update, the Windows installer now tries to restart a daemon that was
+  running before it cleans up the old files. If the cleanup fails, it names the
+  backup folder to delete. A failed rollback no longer starts the new version
+  that did not pass its check.
 
 ## [0.4.84]
 

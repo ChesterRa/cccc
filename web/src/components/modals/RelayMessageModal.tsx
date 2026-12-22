@@ -324,7 +324,6 @@ export function RelayMessageModal({
                     </label>
                     <Button
                       type="button"
-                      className="h-auto min-h-0 px-0 py-0 text-xs underline text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
                       variant="ghost"
                       size="sm"
                       data-lcd-key

@@ -1,10 +1,21 @@
 name: Desktop first reply
 on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/install.ps1
+      - scripts/install.sh
+      - scripts/tests/managed_cli_turns.py
+      - .github/workflows/desktop-first-reply.yml
   workflow_dispatch:
     inputs:
       version:
         description: Published CCCC version without v
         required: true
+        type: string
+      upgrade_to:
+        description: Optional later version to update to after the first replies
+        required: false
         type: string
 permissions: { contents: read }
 jobs:
@@ -15,9 +26,10 @@ jobs:
         os: [windows-2022, macos-15]
         runtime: [claude, codex]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
-      CCCC_VERSION: ${{ inputs.version }}
+      # A push tests this checkout's installers between two published versions.
+      CCCC_VERSION: ${{ inputs.version || '0.4.83' }}
       CCCC_NO_MODIFY_PATH: "1"
     steps:
       - uses: actions/checkout@v7
@@ -34,7 +46,9 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/cli" "${{ matrix.runtime == 'claude' && '@anthropic-ai/claude-code@2.1.354' || '@openai/codex@0.179.0' }}"
           node -p "require('path').join(process.env.RUNNER_TEMP, 'cli', 'node_modules', '.bin')" >> "$GITHUB_PATH"
-      - name: Check one managed reply against a loopback model (network available)
+      - name: Check managed replies across a restart and an optional update against a loopback model (network available)
+        env:
+          UPGRADE_TO: ${{ github.event_name == 'push' && '0.4.84' || inputs.upgrade_to }}
         run: >-
           python -IBu scripts/tests/managed_cli_turns.py --first-reply --runtime ${{ matrix.runtime }}
           --binary "${{ runner.temp }}/installed/cccc${{ runner.os == 'Windows' && '.exe' || '' }}"

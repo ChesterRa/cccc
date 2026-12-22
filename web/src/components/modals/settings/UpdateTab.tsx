@@ -499,6 +499,9 @@ function UpdateAction({
             {copied ? t("common:copied") : t("common:copy")}
           </button>
         </div>
+        <p className="text-xs leading-5 text-[var(--color-text-secondary)]">
+          {t("update.byHandAfter")}
+        </p>
       </div>
     );
   }

@@ -856,8 +856,11 @@ else
   printf '   🔍 Verify:       "%s" doctor\n' "$installed_command"
 fi
 printf '\n'
-if [ -n "$activation_hint" ]; then
-  printf '🎉 Open a new terminal and run: cccc\n'
-else
+if [ -z "$activation_hint" ]; then
   printf 'ℹ️  Add %s to your shell PATH to run cccc directly.\n' "$INSTALL_DIR"
+elif [ "$daemon_was_running" -eq 0 ]; then
+  printf '🎉 Open a new terminal and run: cccc\n'
+fi
+if [ "$daemon_was_running" -eq 1 ]; then
+  printf 'ℹ️  The CCCC daemon is running again. If the Web does not reconnect, run the command you started it with again (usually cccc).\n'
 fi

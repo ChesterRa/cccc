@@ -324,7 +324,13 @@ fn main() {
   }
 
   $versionedInstallDir = Join-Path $tempRoot "versioned-installed"
+  # An earlier install may have left a backup in this same PowerShell session.
+  $previousBackup = Join-Path $versionedInstallDir (".cccc-backup-" + $PID)
+  New-Item -ItemType Directory -Path $previousBackup -Force | Out-Null
   & $versionedInstaller -InstallDir $versionedInstallDir -NoModifyPath
+  if (-not (Test-Path -LiteralPath $previousBackup -PathType Container)) {
+    throw "installer removed a previous transaction's backup"
+  }
   if ((& (Join-Path $versionedInstallDir "cccc.exe") --version | Out-String).Trim() -ne "cccc $realVersion") {
     throw "versioned installer did not use its embedded release version"
   }
@@ -431,6 +437,10 @@ fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     let state = env::var("CCCC_TEST_DAEMON_STATE").unwrap_or_default();
     if args == ["--version"] { println!("cccc 9.9.3"); return; }
+    if args == ["hold"] {
+        std::thread::sleep(std::time::Duration::from_secs(90));
+        return;
+    }
     if args == ["daemon", "status"] {
         if !state.is_empty() && std::path::Path::new(&state).exists() { return; }
         eprintln!("Error: ccccd: not running");
@@ -503,6 +513,36 @@ fn main() {
   }
   if (-not (Test-Path -LiteralPath $env:CCCC_TEST_DAEMON_STATE -PathType Leaf)) {
     throw "Windows PowerShell 5.1 upgrade did not restart the daemon"
+  }
+  if ((Get-Content -LiteralPath $legacyOut -Raw) -notmatch "run the command you started it with again") {
+    throw "upgrade did not say how to start the Web again"
+  }
+
+  # An independent MCP process can keep the previous image in use after
+  # daemon stop. Its renamed executable must not block daemon start.
+  $oldCli = Join-Path $legacyInstallDir "cccc.exe"
+  Copy-Item -LiteralPath $legacyOldBinary -Destination $oldCli -Force
+  Set-Content -LiteralPath $env:CCCC_TEST_DAEMON_STATE -Value "before" -Encoding Ascii
+  $holder = Start-Process -FilePath $oldCli -ArgumentList "hold" -PassThru -NoNewWindow
+  try {
+    $heldExit = Invoke-WindowsPowerShellInstaller `
+      (Join-Path $rootDir "scripts\install.ps1") $legacyVersion $legacyInstallDir $legacyOut $legacyErr
+    if ($holder.HasExited) { throw "old executable exited before the update finished" }
+    if ($heldExit -ne 0) { throw "upgrade with old executable running failed:`n$(Get-Content -LiteralPath $legacyErr -Raw)" }
+    if ((& $oldCli --version | Out-String).Trim() -ne "cccc $legacyVersion") {
+      throw "upgrade left the old executable installed"
+    }
+    if ((Get-Content -LiteralPath $env:CCCC_TEST_DAEMON_STATE -Raw).Trim() -ne "running") {
+      throw "upgrade did not restart the daemon while the old executable was in use"
+    }
+    $retained = @(Get-ChildItem -LiteralPath $legacyInstallDir -Directory -Force -Filter ".cccc-backup-*")
+    if ($retained.Count -gt 0 -and (Get-Content -LiteralPath $legacyOut -Raw) -notmatch "Could not remove") {
+      throw "upgrade left a backup without warning the user"
+    }
+  } finally {
+    if (-not $holder.HasExited) { $holder.Kill() }
+    $holder.WaitForExit()
+    $holder.Dispose()
   }
 
   # A runtime-state restart failure occurs after the downloaded binary has
@@ -649,6 +689,9 @@ fn main() {
   Set-Content -LiteralPath $slowSource -Encoding utf8 -Value @'
 use std::{env, fs, thread, time::Duration};
 fn main() {
+    if env::args().skip(1).collect::<Vec<_>>() == ["daemon", "start"] {
+        fs::write(env::var("CCCC_TEST_DAEMON_STATE").unwrap(), b"wrong version").unwrap();
+    }
     if env::args().any(|arg| arg == "--version") {
         if let Ok(path) = env::var("CCCC_TEST_VERSION_SIGNAL") {
             fs::write(path, b"ready").expect("write version signal");
@@ -662,7 +705,12 @@ fn main() {
   if ($LASTEXITCODE -ne 0) { throw "failed to build locked rollback fixture" }
   $lockedVersion = "9.9.6"
   New-FixtureRelease $lockedVersion $true $slowBinary
-  $oldHash = (Get-FileHash (Join-Path $installDir "cccc.exe")).Hash
+  # Make stop succeed, then check that a failed rollback never starts
+  # the replacement that failed its version check.
+  Copy-Item -LiteralPath $legacyOldBinary -Destination (Join-Path $installDir "cccc.exe") -Force
+  $oldHash = (Get-FileHash $legacyOldBinary).Hash
+  $rollbackState = Join-Path $tempRoot "locked-rollback.running"
+  Set-Content -LiteralPath $rollbackState -Value "before" -Encoding Ascii
   $childOut = Join-Path $tempRoot "locked-rollback.out"
   $childErr = Join-Path $tempRoot "locked-rollback.err"
   $versionSignal = Join-Path $tempRoot "locked-rollback-version-probe"
@@ -671,11 +719,13 @@ fn main() {
     "-NoProfile", "-File", (Join-Path $rootDir "scripts\install.ps1"),
     "-Version", $lockedVersion, "-InstallDir", $installDir, "-NoModifyPath"
   )
+  $env:CCCC_TEST_DAEMON_STATE = $rollbackState
   $env:CCCC_TEST_VERSION_SIGNAL = $versionSignal
   try {
     $child = Start-Process -FilePath $hostExecutable -PassThru -NoNewWindow -ArgumentList $childArguments -RedirectStandardOutput $childOut -RedirectStandardError $childErr
   } finally {
     Remove-Item Env:CCCC_TEST_VERSION_SIGNAL -ErrorAction SilentlyContinue
+    Remove-Item Env:CCCC_TEST_DAEMON_STATE -ErrorAction SilentlyContinue
   }
   $heldBinary = $null
   $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -706,7 +756,11 @@ fn main() {
     throw "failed to acquire the replacement binary lock. Child output:`n$childLogs"
   }
   $child.WaitForExit()
-  $backupDir = Join-Path $installDir (".cccc-backup-" + $child.Id)
+  $heldBinary.Dispose()
+  if (Test-Path -LiteralPath $rollbackState) { throw "expected daemon to stay stopped after failed rollback" }
+  $backups = @(Get-ChildItem -LiteralPath $installDir -Directory -Force -Filter ".cccc-backup-*")
+  if ($backups.Count -ne 1) { throw "expected one retained rollback backup" }
+  $backupDir = $backups[0].FullName
   $backupBinary = Join-Path $backupDir "cccc.exe"
   if ($child.ExitCode -eq 0) { throw "locked rollback fixture unexpectedly succeeded" }
   if (-not (Test-Path -LiteralPath $backupBinary -PathType Leaf)) { throw "rollback deleted its only old binary backup" }
@@ -724,7 +778,6 @@ fn main() {
   )
   $probe.Dispose()
   Remove-Item -LiteralPath (Join-Path $installDir ".cccc-install.lock") -Force -ErrorAction SilentlyContinue
-  $heldBinary.Dispose()
   Remove-Item -LiteralPath (Join-Path $installDir "cccc.exe") -Force
   Move-Item -LiteralPath $backupBinary -Destination (Join-Path $installDir "cccc.exe")
   Remove-Item -LiteralPath $backupDir -Recurse -Force

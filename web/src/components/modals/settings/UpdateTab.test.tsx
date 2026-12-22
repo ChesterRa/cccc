@@ -540,6 +540,7 @@ it("names the command when this CCCC cannot replace itself", async () => {
   await click("update.check");
   expect(text()).toContain("update.byPip");
   expect(host.querySelector("code")?.textContent).toBe(pip.command);
+  expect(text()).toContain("update.byHandAfter");
   expect(button("update.updateAndRestart")).toBeUndefined();
 });
 

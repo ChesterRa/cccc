@@ -269,7 +269,7 @@ $tempDir = Join-Path ([IO.Path]::GetTempPath()) ("cccc-install-" + [Guid]::NewGu
 $binaries = @("cccc.exe")
 $staged = @()
 $originals = @()
-$backupDir = Join-Path $InstallDir (".cccc-backup-" + $PID)
+$backupDir = Join-Path $InstallDir (".cccc-backup-" + [Guid]::NewGuid().ToString("N"))
 $lockPath = Join-Path $InstallDir ".cccc-install.lock"
 $lockStream = $null
 $transactionStarted = $false
@@ -522,7 +522,6 @@ try {
   # Commit the update before runtime restart: a project/runtime recovery issue
   # affects the old binary too and must not roll back a valid installation.
   $transactionCommitted = $true
-  Remove-Item -LiteralPath $backupDir -Recurse -Force
 
   if ($daemonWasRunning) {
     try {
@@ -535,6 +534,9 @@ try {
   Write-Host "Installed CCCC v$Version in $InstallDir"
   Write-Host "Verify installed command directly: `"$installedCommand`" doctor"
   Write-Host "Verify after opening a new terminal: cccc doctor"
+  if ($daemonWasRunning) {
+    Write-Host "The CCCC daemon is running again. If the Web does not reconnect, run the command you started it with again (usually cccc)."
+  }
 } finally {
   if ($transactionStarted -and -not $transactionCommitted) {
     if ($pathModified) {
@@ -580,7 +582,7 @@ try {
         }
       }
     }
-    if ($daemonWasRunning -and (Test-Path -LiteralPath (Join-Path $InstallDir "cccc.exe"))) {
+    if ($daemonWasRunning -and -not $rollbackRestoreFailed -and (Test-Path -LiteralPath (Join-Path $InstallDir "cccc.exe"))) {
       try {
         Invoke-CcccDaemonStart (Join-Path $InstallDir "cccc.exe")
       } catch {
@@ -594,8 +596,15 @@ try {
   Remove-Item -LiteralPath $markerStage -Force -ErrorAction SilentlyContinue
   if ($rollbackRestoreFailed) {
     Write-Error "Previous binary backup retained at $backupDir" -ErrorAction Continue
-  } else {
-    Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+  } elseif ($transactionStarted) {
+    # An old executable can stay in use. Clean up only after attempting the restart.
+    try {
+      Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction Stop
+    } catch {
+      if ($transactionCommitted) {
+        Write-Warning "Could not remove $backupDir. Close any programs still using the old files, then remove this directory." -WarningAction Continue
+      }
+    }
   }
   Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
   if ($null -ne $lockStream) {

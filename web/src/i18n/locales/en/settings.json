@@ -1476,6 +1476,7 @@
     "rejected": "The update did not start ({{reason}}). CCCC was not updated and no agent was stopped.",
     "byHand": "Update this installation with:",
     "byPip": "This CCCC was installed with pip. Stop CCCC, then run this in the Python environment that installed it:",
+    "byHandAfter": "This page disconnects when CCCC stops. If it does not come back after the update, start CCCC again on its machine with the command you used before (usually `cccc`).",
     "unmanaged": "This CCCC was not installed by the CCCC installer or pip. Update it the way it was installed.",
     "unavailable": "This CCCC process cannot check for updates. Run `cccc update --check` on the machine it runs on.",
     "lastTitle": "Last update or restart",

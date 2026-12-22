@@ -20,9 +20,7 @@ export CCCC_HOME="$SMOKE_ROOT/home"
 
 offline_status="$($BINARY status)"
 grep -Fq 'Daemon:      stopped' <<<"$offline_status"
-! grep -Fq 'Selected:' <<<"$offline_status"
-! grep -Fq 'Python:' <<<"$offline_status"
-! grep -Fq 'Rust:' <<<"$offline_status"
+if grep -E 'Selected:|Python:|Rust:' <<<"$offline_status"; then exit 1; fi
 
 "$BINARY" daemon start >/dev/null
 mkdir -p "$SMOKE_ROOT/project"
