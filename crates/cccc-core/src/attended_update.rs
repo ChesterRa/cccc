@@ -181,8 +181,17 @@ impl Intent {
         self.target.validate()
     }
 
+    /// Whether this process belongs to the host that holds the update. On
+    /// Windows the host's daemon is a child process, and since a process cannot
+    /// be replaced there, so is the program that finishes the update.
+    pub fn held_here(&self) -> io::Result<bool> {
+        let this = std::process::id();
+        Ok(NativeHost::capture(this)? == self.holder
+            || cfg!(windows) && NativeHost::parent(this).is_ok_and(|parent| parent == self.holder))
+    }
+
     fn require_executor(&self) -> io::Result<()> {
-        if NativeHost::capture(std::process::id())? == self.holder || self.holder.has_exited() {
+        if self.held_here()? || self.holder.has_exited() {
             return Ok(());
         }
         Err(io::Error::new(

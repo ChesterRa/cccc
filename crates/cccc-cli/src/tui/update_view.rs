@@ -185,11 +185,9 @@ fn body(
         "r check again   Esc back"
     } else {
         if !options.is_empty() {
-            let keep_shells = cccc_daemon::session_owner::group_terminal_preservation_supported()
-                && options.iter().any(|(choice, enabled)| {
-                    *enabled
-                        && matches!(choice, UpdateChoice::KeepAgents | UpdateChoice::ReleaseKeep)
-                });
+            let keep_shells = options.iter().any(|(choice, enabled)| {
+                *enabled && matches!(choice, UpdateChoice::KeepAgents | UpdateChoice::ReleaseKeep)
+            });
             let warning = if keep_shells {
                 "Restarting agents also closes all Group terminal shells."
             } else {

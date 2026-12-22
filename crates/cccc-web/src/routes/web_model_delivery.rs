@@ -1471,12 +1471,26 @@ mod login_tests {
     use cccc_contracts::{Actor, ActorRuntime, RunnerKind};
     use cccc_core::{GroupStore, HomeLayout};
 
-    pub(super) fn pair_fixture(state: &AppState, group: &str, url: &str) {
-        let c =
-            cccc_core::web_model_connectors::configure(&state.home).expect("valid test fixture");
-        cccc_core::web_model_connectors::update_connector(&state.home,c["connector"]["connector_id"].as_str().expect("valid test fixture"),|c| {
-            c["bindings"][json!([group,"browser-test"]).to_string()]=json!({"group_id":group,"actor_id":"browser-test","generation":"fixture-generation","state":"bound","revision":"fixture","url":url});
-        }).expect("valid test fixture");
+    pub(super) fn pair_fixture(
+        state: &AppState,
+        group: &str,
+        url: &str,
+    ) -> (String, String, Value) {
+        use cccc_core::web_model_connectors as store;
+        let configured = store::configure(&state.home).expect("fixture connector");
+        let connector = &configured["connector"];
+        let id = connector["connector_id"].as_str().expect("connector ID");
+        let secret = configured["secret"].as_str().expect("fixture credential");
+        let meta = json!({"openai/session":"browser-chat","openai/subject":"fixture-user"});
+        let session = store::session_key(connector, &meta).expect("fixture session");
+        store::update_connector(&state.home, id, |c| {
+            c["bindings"][json!([group, "browser-test"]).to_string()] = json!({
+                "group_id":group,"actor_id":"browser-test","generation":"fixture-generation",
+                "state":"bound","revision":"fixture","url":url,"session_key":session
+            });
+        })
+        .expect("fixture binding");
+        (id.to_owned(), secret.to_owned(), meta)
     }
     #[tokio::test]
     async fn existing_chat_requires_review_and_empty_composer_before_resuming() {

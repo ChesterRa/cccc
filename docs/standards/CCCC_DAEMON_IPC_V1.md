@@ -446,7 +446,8 @@ Notes:
   exclude it as runtime state. The binding associates the reserved launch but
   grants no tool authority and MUST NOT enter persistent provider-session
   fingerprints. A controller MUST NOT synthesize this evidence for an older
-  owner. Controlled Codex and Claude entries use the locator; voice jobs and
+  owner. Controlled Codex and Claude entries use the locator where the tool
+  process can report to its owner (not on Windows); voice jobs and
   user-configured entries do not. Absence is unknown, not proof that no MCP exists.
 - A controlled stdio MCP may report its native process and compiled build to
   its owner's private socket. Registration API 1 uses `op: "mcp_register"`
@@ -513,7 +514,7 @@ Notes:
   source identity. This exact-candidate check is not an assertion of protocol
   compatibility or an independent artifact checksum.
 - If a replacement host for a Keep update fails before its Web listener opens,
-  it MUST preserve the managed members when shutting down its embedded daemon.
+  it MUST preserve the managed members when shutting down its daemon.
   The update remains recoverable. Losing its terminal interface before then is
   such a failure even if the listener opens afterwards, and that listener MUST
   NOT confirm the update. If the host receives an explicit ordinary stop before
@@ -524,8 +525,9 @@ Notes:
   remains valid if the program path disappears; recovery MUST NOT interpret that
   absence as a completed rollback. A Local replacement-host permit MUST also
   match the running image's device, inode, size and modification time against
-  the checked file. On Linux this observation comes from `/proc/self/exe`, not
-  from the possibly replaced launch path. A compiled source identity does not
+  the checked file. This observation comes from the file mapped as the running
+  image (`/proc/self/exe` on Linux), not from the possibly replaced launch path.
+  A compiled source identity does not
   cover Web assets and MUST NOT substitute for this file observation. Candidate
   self-checks declare readable intent and relay schemas independently; the host
   MUST check local restart support and both schemas before offering a restart
@@ -543,7 +545,12 @@ Notes:
   descriptor throughout the operation. A failed ping or a lock acquired and
   immediately released is insufficient. The persistent intent covers the gap
   between releasing that descriptor for exec and the replacement daemon's lock
-  acquisition. An intent MUST NOT be silently removed merely because its host
+  acquisition. Windows cannot replace a process: there the host releases its
+  daemon and Web locks, starts the selected program as its child in the same
+  console, waits for it and returns its exit code. A direct child of the
+  recorded host, matched by native process identity, acts for that host. These
+  are its supervised daemon, which decides a preserving stop, and the program
+  that completes the handoff. An intent MUST NOT be silently removed merely because its host
   died. It may be cleared after successful installation confirmation, confirmed
   cleanup of an unapplied update, or successful rollback or recovery.
   Recovery MUST also refuse to take over another still-live update host, using
@@ -553,7 +560,7 @@ Notes:
   its full path and the validation failure, and explain that the installation
   and interrupted transaction must be checked before manually removing that
   intent. These are local lifecycle boundaries, not new daemon IPC operations.
-- The Unix installer supports an opt-in local handoff contract. Before executing
+- Both installers support the same opt-in local handoff contract. Before executing
   a target release's installer in phases, the host MUST read its text and require
   the exact line `# CCCC_INSTALL_PHASE_API=1`. An older installer can ignore phase
   variables and run a complete installation, so it MUST NOT be executed to probe
@@ -567,21 +574,27 @@ Notes:
   acquired before writing staged installation files and retained across phase
   invocations until confirmation, successful abort, or confirmed apply rollback.
   This is the same `.cccc-install.lock` used by single-run installations, which
-  are refused while that lock is held.
+  are refused while that lock is held. On Windows the exclusive file handle
+  serializes each operation. A persistent `.cccc-install.lock.txn` claim
+  binds the transaction directory and both file hashes between invocations.
   A missing or dead lock holder alone MUST NOT authorize another transaction.
   `prepare` requires an explicit `CCCC_VERSION` and an existing standalone-owned
   installation; it downloads, verifies, and stages without stopping the daemon.
   The host stops the daemon and holds its actual home lock before `apply`, which
   replaces the files and retains the previous program. `confirm` discards that
-  backup but retains the `applied` state in the transaction directory, so an
-  interruption before the host withdraws its intent cannot be mistaken for a
-  rollback. The host removes that directory after successful confirmation and
-  intent withdrawal. `abort` restores a backup when available or discards
-  unapplied staging.
+  backup on Unix but retains the `applied` state. On Windows it first writes
+  `confirmed` in the transaction directory, then retires the previous program.
+  A running image can remain mapped after a successful confirmation or rollback.
+  Cleanup retries on the next preparation and removes only retired files matching
+  the recorded hashes. In either case an interruption before intent withdrawal
+  cannot be mistaken for a rollback. The host removes the transaction directory
+  after successful confirmation and intent withdrawal. `abort` restores a backup
+  when available or discards unapplied staging.
 - Installer results are stdout lines and count only with the corresponding exit
   status and transaction value: successful `prepare` reports
-  `CCCC_INSTALL_STAGED=<install-dir>/cccc.cccc-install.<transaction-id>`;
-  successful `apply` reports `CCCC_INSTALL_APPLIED=<version>`. After apply's
+  `CCCC_INSTALL_STAGED=<install-dir>/<program>.cccc-install.<transaction-id>`
+  where `<program>` is `cccc.exe` on Windows and `cccc` on Unix.
+  Successful `apply` reports `CCCC_INSTALL_APPLIED=<version>`. After apply's
   preconditions pass, a failure that leaves or restores the original files ends
   the transaction, releases the lock, and reports
   `CCCC_INSTALL_ROLLED_BACK=<transaction-id>` with a nonzero exit status. A
@@ -600,11 +613,29 @@ Notes:
   belonging to that transaction remain in the installation. This phase interface
   is consumed across releases and MUST retain these meanings under API version 1.
 
+#### `update_preservation_check` and `update_agent_observations`
+
+These are local user reads for the host managing an attended restart or
+update. Both require `by: "user"` and exactly the argument below. Group,
+Actor and provider bindings are not accepted. Neither operation starts a
+member, acquires an owner control stream or selects a shutdown.
+
+- `update_preservation_check` takes `capabilities`, the candidate capability
+  object defined under `shutdown_preserving_agents`. It returns
+  `{ allowed: boolean, refusals: [...] }` in that operation's decision format.
+  Its five-second observation is advisory. An unavailable result cannot
+  authorize keeping work. The daemon checks again before selecting the stop.
+- `update_agent_observations` takes an integer `budget_ms` from 1 through 3000.
+  It returns `running` and `unconfirmed` agent identities in the exit receipt
+  format, `unavailable_owners` (owner IDs) and `group_terminals` with its own
+  `running` and `unconfirmed` identity lists. A partial response preserves
+  confirmed observations. A failed read proves no absence.
+
 #### `shutdown`
 
 Args:
 ```ts
-{ expected_pid?: number; request_id?: string } // request_id is a UUID
+{ expected_pid?: number; request_id?: string; start_failed?: boolean } // request_id is a UUID
 ```
 
 When `expected_pid` is present, it MUST be a positive integer matching the
@@ -614,9 +645,14 @@ lifecycle owner avoid stopping a replacement daemon after an IPC descriptor
 handoff. Omitting `expected_pid` preserves the normal administrator shutdown
 behavior.
 
+A combined host whose own start failed sends `start_failed: true` to the daemon
+it started. The daemon then ends with mode `preserve_agents` if it took over
+live or unconfirmed work at startup, and with `stop` otherwise. An ordinary stop
+omits the field or sends `false`.
+
 Result:
 ```ts
-{ shutting_down: true; request_id: string; mode: "stop" }
+{ shutting_down: true; request_id: string; mode: "stop" | "preserve_agents" }
 ```
 
 The response acknowledges the shutdown request, not completed member stops.
@@ -667,9 +703,9 @@ Result:
 { shutting_down: true; request_id: string; mode: "preserve_agents" }
 ```
 
-Linux and native arm64 macOS builds support this explicit maintenance exit.
-Intel macOS builds and Windows reject it as `unsupported_platform`. On supported
-platforms it stops the collaboration daemon while independent managed members continue running.
+This explicit maintenance exit stops the collaboration daemon while independent
+managed members continue running. A build for an operating system other than
+Linux, macOS or Windows rejects it as `unsupported_platform`.
 It MUST NOT wait for their active provider turns to complete. Scheduling and
 new input routing stop with the daemon; the replacement daemon queries retained
 execution facts before settling existing ledger claims. Unknown input outcomes
@@ -710,6 +746,20 @@ to be replaced only when no session owner holds its instance lock, or when that
 report has a supported version and `mode: preserve_agents` and every holding owner answers
 Hello within one deadline. It creates or changes no file under `CCCC_HOME`,
 registers and reconciles nothing, and its locks end with it.
+
+For Windows builds with independent owners, the single-run installer checks both
+the installed and staged programs before replacing the executable. With
+no live owners, success is silent. Otherwise success prints one compact JSON array sorted by owner ID.
+Each entry has the fields `owner_id`, `instance`, `contract` and `pid`, in
+that order, for a verified Hello. Both arrays MUST match exactly. Silent
+success or an unknown check option in an older version cannot confirm a
+live owner. When the installer itself stopped a running daemon, both checks
+MUST report no live owners. A null stop receipt or a receipt with retained
+or unconfirmed work prevents replacement. Older Windows versions without
+independent ownership omit the receipt. A phased Web update instead uses the
+host's candidate self-check, daemon decision, stop receipt and exclusive
+daemon lock. Its installer never starts or stops a daemon.
+
 Counts MUST come only from verified sets. Independent ownership and its private
 contract are described in [CCCC_SESSION_OWNER_V1.md](CCCC_SESSION_OWNER_V1.md).
 
@@ -9782,11 +9832,10 @@ out other inherited `CCCC_*` settings. It carries no actor identity.
 
 Disconnecting a browser detaches that client. Exiting the shell, explicitly
 closing the terminal, deleting or resetting the Group, or an ordinary daemon
-shutdown ends the session. On Linux, a terminal started under an independent
+shutdown ends the session. A terminal started under an independent
 owner keeps running during `shutdown_preserving_agents` and can be attached
 again at the same generation. A shell started by an earlier daemon with local
-ownership ends when that daemon stops. On platforms where Group terminals
-remain local, stopping the daemon ends the shell.
+ownership ends when that daemon stops.
 On Unix, closing hangs up the shell so it can notify its jobs. Processes
 deliberately started to outlive the shell may continue to run.
 Stopping or pausing the Group's actors leaves its terminal open. Terminal input
@@ -12114,7 +12163,7 @@ last marker and includes it.
 
 The private Web port owns one shared ChatGPT browser/profile with a persistent independent window/Page target per Actor. Shared login affects every Actor; global settings own login and connector credentials, Actor settings own conversation pairing. No active-tab switching or model-declared Actor identity is allowed. A manually closed Actor window stays paused for that Actor generation only; Actor/Group removal and generation replacement MUST retire its closed-window marker even after its browser session is gone. Old Actor-specific connector stores require explicit reconfiguration, preserve user history and unresolved delivery evidence, and MUST NOT authorize tools or automatic redelivery.
 
-Shared login and Actor windows MUST become viewable and closable after navigation starts, without waiting for the provider's DOMContentLoaded or load event. Window availability is distinct from delivery readiness: the existing target, composer, draft and running-state checks still apply before claiming or submitting work. The global shared-browser close endpoint MUST close only its provider's owned login Page; it MUST preserve Actor windows, bindings and authenticated profile, without requiring Actors to stop. Web shutdown remains responsible for closing the shared process and display resources.
+Shared login and Actor windows MUST become viewable and closable after navigation starts, without waiting for the provider's DOMContentLoaded or load event. Window availability is distinct from delivery readiness: the existing target, composer, draft and running-state checks still apply before claiming or submitting work. The global shared-browser close endpoint MUST close only its provider's owned login Page; it MUST preserve Actor windows, bindings and authenticated profile, without requiring Actors to stop. Where the session owner holds browser resources, it owns the shared process and display: Web shutdown and a stop that keeps agents leave them running, and an ordinary stop closes them. Otherwise Web shutdown closes them.
 
 Browser status MUST distinguish positive sign-in or security-verification evidence from a missing, loading or unrecognized conversation input. An inspection failure MUST NOT imply missing login. Private Web browser-session reads expose the latest `checked_at` and may report `page_not_ready`, `loading`, `unchecked`, or `inspection_failed`; an explicit `inspect=true` recheck observes the existing Page without navigation, prompt submission or task creation. Delivery and pairing MUST share message-role recognition for the current ChatGPT DOM: a batch echo requires a user message, and a pairing receipt requires a subsequent assistant message before the next user boundary. A surrounding turn containing both roles is not an assistant receipt.
 

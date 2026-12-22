@@ -180,6 +180,38 @@ jobs:
             throw "Missing Windows launch environment tests"
           }
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.148
+      - name: Verify Windows session owners and their launch record
+        timeout-minutes: 15
+        run: >-
+          cargo nextest run -p cccc-pair-runtime -p cccc-pair-daemon --lib --locked --profile ci
+          -E "test(/^session_owner::/) | test(/^process_tree::launch_ledger::/)"
+
+      - name: Verify Windows update capabilities, running image and installer phases
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $tests = @(
+            'self_check_reports_this_programs_constants'
+            'keeping_agents_through_a_release_is_offered_only_where_this_build_takes_them_over'
+            'only_an_installer_that_implements_phases_is_accepted'
+            'the_running_program_is_its_own_launch_program_until_it_is_replaced'
+            'every_stop_names_the_spawned_daemon_and_only_a_failed_keep_preserves_all'
+            'a_host_that_keeps_agents_offers_it_for_a_release_checked_once_downloaded'
+          )
+          $result = cargo test --package cccc --bin cccc --locked --color never -- @tests
+          $exitCode = $LASTEXITCODE
+          $result
+          if ($exitCode -ne 0) { exit $exitCode }
+          foreach ($test in $tests) {
+            if (-not ($result -match "^test .*::$test \.\.\. ok$")) { throw "Missing Windows update test: $test" }
+          }
+          cargo test --package cccc-pair-runtime --lib --locked running_image::
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify Windows PTY UTF-8 message delivery
         timeout-minutes: 10
         run: >-
@@ -284,18 +316,26 @@ jobs:
       - name: Verify Group copy path checks on macOS
         run: >-
           cargo test --package cccc-pair-core --lib --locked group_copy
-      - name: Verify macOS session owner transport and offline installer checks
-        timeout-minutes: 10
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.148
+      - name: Verify macOS session owners in separate processes
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
-          cargo test --package cccc-pair-daemon --lib --locked -- \
-            session_owner::transport::tests:: \
-            session_owner::installer::tests:: \
-            --test-threads=1 | tee "$RUNNER_TEMP/macos-session-owner.log"
-          grep -Fq 'test session_owner::transport::tests::long_owner_paths_support_control_and_terminal_connections ... ok' "$RUNNER_TEMP/macos-session-owner.log"
-          grep -Fq 'test session_owner::transport::tests::mcp_registration_uses_the_native_peer_while_start_and_control_are_pending ... ok' "$RUNNER_TEMP/macos-session-owner.log"
-          grep -Fq 'test session_owner::installer::tests::a_kept_holder_must_answer_now ... ok' "$RUNNER_TEMP/macos-session-owner.log"
+          log="$RUNNER_TEMP/macos-session-owner.log"
+          cargo nextest run --package cccc-pair-daemon --lib --locked --profile ci \
+            --color never --status-level pass -E 'test(/^session_owner::/)' 2>&1 | tee "$log"
+          grep -E 'PASS .*session_owner::transport::tests::long_owner_paths_support_control_and_terminal_connections$' "$log"
+          grep -E 'PASS .*session_owner::transport::tests::mcp_registration_uses_the_native_peer_while_start_and_control_are_pending$' "$log"
+          grep -E 'PASS .*session_owner::installer::tests::a_kept_holder_must_answer_now$' "$log"
+      - name: Keep a running Group terminal across a macOS restart
+        timeout-minutes: 5
+        run: |
+          cargo build --locked --package cccc --bin cccc
+          python3 -IBu scripts/tests/attended_update.py terminal target/debug/cccc
 
   rust-linux:
     needs: web

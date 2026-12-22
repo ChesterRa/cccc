@@ -14,12 +14,21 @@ use std::{
 /// Time for every kept holder together to answer Hello.
 const HELLO_BUDGET: Duration = Duration::from_secs(5);
 
-/// Ok allows the replacement; Err is the reason, with the next step.
-pub(super) async fn check(home: &HomeLayout) -> Result<(), String> {
+/// A positive response covers only the instances that actually answered Hello.
+/// The Windows installer compares the installed and staged programs' observations.
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+pub struct CheckedOwner {
+    owner_id: String,
+    instance: String,
+    contract: u32,
+    pid: u32,
+}
+
+pub(super) async fn check(home: &HomeLayout) -> Result<Vec<CheckedOwner>, String> {
     check_within(home, HELLO_BUDGET).await
 }
 
-async fn check_within(home: &HomeLayout, budget: Duration) -> Result<(), String> {
+async fn check_within(home: &HomeLayout, budget: Duration) -> Result<Vec<CheckedOwner>, String> {
     // A daemon takes this lock before it answers, so a daemon that is still
     // starting holds it. Held until the check returns, so none starts during it.
     let lock_path = home.daemon_dir().join("ccccd.lock");
@@ -38,7 +47,7 @@ async fn check_within(home: &HomeLayout, budget: Duration) -> Result<(), String>
     let entries = match std::fs::read_dir(&directory) {
         Ok(entries) => entries,
         // No holder was ever started here, so there is nothing to take over.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(unreadable(&directory, &error)),
     };
     let mut live = Vec::new();
@@ -61,46 +70,38 @@ async fn check_within(home: &HomeLayout, budget: Duration) -> Result<(), String>
         }
     }
     if live.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     live.sort();
     let kept = receipt::last_exit_kept_agents(home)
         .map_err(|error| unreadable(&home.daemon_dir().join("shutdown-result.json"), &error))?;
-    // Session owners hold Group terminals only where that is supported.
-    let held = if super::group_terminal_preservation_supported() {
-        "agents or Group terminals"
-    } else {
-        "agents"
-    };
     if !kept {
         return Err(format!(
-            "CCCC {held} may still be running without a daemon ({}), and CCCC did not keep them for an update; stop them with 'cccc daemon stop' from the CCCC installation that last ran the daemon, following what it reports",
+            "CCCC agents or Group terminals may still be running without a daemon ({}), and CCCC did not keep them for an update; stop them with 'cccc daemon stop' from the CCCC installation that last ran the daemon, following what it reports",
             holders(&live)
         ));
     }
     let deadline = Instant::now() + budget;
-    for owner_id in &live {
-        let refusal = match client::load(home, owner_id) {
-            Ok(address) => client::answers(&address, deadline).await.err(),
-            Err(error) => Some(io::Error::new(
-                error.kind(),
-                format!(
-                    "its address could not be read ({error}); stop its agents with 'cccc daemon stop' from the CCCC installation that last ran the daemon, following what it reports"
-                ),
-            )),
-        };
-        if let Some(error) = refusal {
-            let kept = if super::group_terminal_preservation_supported() {
-                "its agents and Group terminals"
-            } else {
-                "its agents"
-            };
-            return Err(format!(
-                "CCCC kept {kept} for an update, but this version cannot take over session owner {owner_id}: {error}"
-            ));
-        }
+    let mut checked = Vec::with_capacity(live.len());
+    for owner_id in live {
+        let address = client::load(home, &owner_id).map_err(|error| {
+            format!(
+                "CCCC kept its agents and Group terminals for an update, but this version cannot take over session owner {owner_id}: its address could not be read ({error}); stop its agents with 'cccc daemon stop' from the CCCC installation that last ran the daemon, following what it reports"
+            )
+        })?;
+        client::answers(&address, deadline).await.map_err(|error| {
+            format!(
+                "CCCC kept its agents and Group terminals for an update, but this version cannot take over session owner {owner_id}: {error}"
+            )
+        })?;
+        checked.push(CheckedOwner {
+            owner_id,
+            instance: address.instance,
+            contract: address.contract,
+            pid: address.pid,
+        });
     }
-    Ok(())
+    Ok(checked)
 }
 
 enum Lock {
@@ -150,7 +151,7 @@ mod tests {
         (directory, home)
     }
 
-    fn check_now(home: &HomeLayout) -> Result<(), String> {
+    fn check_now(home: &HomeLayout) -> Result<Vec<CheckedOwner>, String> {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -178,10 +179,10 @@ mod tests {
     #[test]
     fn a_home_without_holders_is_left_untouched() {
         let (_directory, home) = home();
-        assert_eq!(check_now(&home), Ok(()));
+        assert_eq!(check_now(&home), Ok(Vec::new()));
         assert!(!home.root().exists());
         std::fs::create_dir_all(home.daemon_dir()).expect("daemon directory");
-        assert_eq!(check_now(&home), Ok(()));
+        assert_eq!(check_now(&home), Ok(Vec::new()));
         assert!(!home.daemon_dir().join("ccccd.lock").exists());
     }
 
@@ -189,11 +190,11 @@ mod tests {
     fn exited_holders_leave_the_decision_to_the_next_start_and_gain_no_files() {
         let (_directory, home) = home();
         let exited = owner(&home);
-        assert_eq!(check_now(&home), Ok(()));
+        assert_eq!(check_now(&home), Ok(Vec::new()));
         assert!(!exited.lock.exists());
         assert!(!home.daemon_dir().join("ccccd.lock").exists());
         drop(hold(&exited.lock));
-        assert_eq!(check_now(&home), Ok(()));
+        assert_eq!(check_now(&home), Ok(Vec::new()));
         let names = std::fs::read_dir(home.daemon_dir().join("session-owners"))
             .expect("owner directories")
             .count();
@@ -210,7 +211,7 @@ mod tests {
         let refusal = check_now(&home).expect_err("daemon holds the home");
         assert!(refusal.contains("starting or stopping"), "{refusal}");
         drop(daemon);
-        assert_eq!(check_now(&home), Ok(()));
+        assert_eq!(check_now(&home), Ok(Vec::new()));
     }
 
     #[test]
@@ -272,6 +273,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn an_ordinary_offline_stop_withdraws_a_keep_even_when_it_fails() {
         let (_directory, home) = home();
@@ -284,6 +286,7 @@ mod tests {
         assert!(refusal.contains("did not keep them"), "{refusal}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_kept_holder_that_accepts_but_never_answers_refuses_within_the_budget() {
         let (_directory, home) = home();
@@ -320,10 +323,7 @@ mod tests {
 
     /// A real holder: one that answers is taken over, and the same holder
     /// stopped by a signal is refused within the budget.
-    #[cfg(all(
-        debug_assertions,
-        any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
-    ))]
+    #[cfg(all(debug_assertions, any(target_os = "linux", target_os = "macos")))]
     #[test]
     fn a_kept_holder_must_answer_now() {
         use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
@@ -334,10 +334,9 @@ mod tests {
             let _daemon = hold(&home.daemon_dir().join("ccccd.lock"));
             client::start(&home, &owner_id).expect("start a holder")
         };
-        let pid = Pid::from_raw(
-            i32::try_from(client::load(&home, &owner_id).expect("address").pid).expect("pid"),
-        )
-        .expect("positive owner PID");
+        let address = client::load(&home, &owner_id).expect("address");
+        let pid =
+            Pid::from_raw(i32::try_from(address.pid).expect("pid")).expect("positive owner PID");
         receipt(&home, ShutdownMode::PreserveAgents);
         let answered = check_now(&home);
         kill_process(pid, Signal::STOP).expect("signal the holder");
@@ -356,7 +355,15 @@ mod tests {
             .block_on(check_within(&home, Duration::from_millis(500)));
         kill_process(pid, Signal::CONT).expect("continue the holder");
         started.retire().expect("retire the empty holder");
-        assert_eq!(answered, Ok(()));
+        assert_eq!(
+            answered,
+            Ok(vec![CheckedOwner {
+                owner_id: owner_id.clone(),
+                instance: address.instance,
+                contract: address.contract,
+                pid: address.pid,
+            }])
+        );
         assert!(
             state.expect("observe holder").is_some_and(|s| s.stopped()),
             "the kernel did not report the holder stopped"

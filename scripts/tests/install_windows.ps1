@@ -119,6 +119,9 @@ function Invoke-WindowsPowerShellInstaller(
     "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $Installer,
     "-Version", $Version, "-InstallDir", $InstallDir, "-NoModifyPath"
   )
+  if ($env:CCCC_INSTALL_TXN) {
+    $arguments = @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", ('"' + $Installer + '"'))
+  }
   # A pwsh parent exports its PowerShell 7 module path. Do not pass that
   # incompatible path into Windows PowerShell 5.1; without the override it
   # reconstructs the native system module path containing Get-FileHash.
@@ -140,6 +143,111 @@ function Invoke-WindowsPowerShellInstaller(
   $exitCode = $process.ExitCode
   $process.Dispose()
   return $exitCode
+}
+
+# Each invocation runs in a fresh Windows PowerShell 5.1 process, like the
+# update host. Check both exit status and the exact machine-readable line.
+function Test-UpdatePhase([string]$Phase, [string]$Result, [int]$ExitCode = 0, [string]$Version = "") {
+  $env:CCCC_INSTALL_PHASE = $Phase
+  $env:CCCC_VERSION = $Version
+  $rc = Invoke-WindowsPowerShellInstaller $installer $legacyVersion $phaseDir $legacyOut $legacyErr
+  $lines = @([IO.File]::ReadAllLines($legacyOut) | Where-Object { $_.StartsWith("CCCC_INSTALL_") })
+  $expected = if ($Result) { "CCCC_INSTALL_$Result" } else { "" }
+  if ($rc -ne $ExitCode -or ($lines -join "|") -cne $expected) {
+    throw "Unexpected $Phase result ($rc) $lines. $([IO.File]::ReadAllText($legacyErr))"
+  }
+}
+
+function Test-UpdatePhases {
+  $phaseDir = Join-Path $tempRoot ("phased " + [char]0x66F4)
+  $txn = Join-Path $tempRoot "update\first"
+  $other = Join-Path $tempRoot "other\first"
+  $next = Join-Path $tempRoot "update\next"
+  New-Item -ItemType Directory -Force -Path $phaseDir,$txn,$other,$next | Out-Null
+  $app = Join-Path $phaseDir "cccc.exe"
+  $stage = "$app.cccc-install.first"
+  $state = Join-Path $txn "installer.state"
+  $backup = Join-Path $phaseDir ".cccc-backup.first"
+  $before = Join-Path $backup "cccc.exe"
+  $claim = Join-Path $phaseDir ".cccc-install.lock.txn"
+  $oldHash = (Get-FileHash $legacyOldBinary).Hash
+  $newHash = (Get-FileHash $legacyNewBinary).Hash
+  Copy-Item -LiteralPath $legacyOldBinary -Destination $app
+  Set-Content -LiteralPath (Join-Path $phaseDir ".cccc-standalone") -Value "standalone-v1" -Encoding Ascii
+  $env:CCCC_INSTALL_DIR = $phaseDir
+  $env:CCCC_INSTALL_TXN = $txn
+  $env:CCCC_NO_MODIFY_PATH = "1"
+  $holder = $null
+  try {
+    Test-UpdatePhase "unknown" "" 1
+    Test-UpdatePhase "prepare" "" 1
+    Set-Content -LiteralPath $env:CCCC_TEST_DAEMON_STATE -Value "running"
+    Test-UpdatePhase "prepare" "STAGED=$stage" 0 $legacyVersion
+    if (-not (Test-Path $env:CCCC_TEST_DAEMON_STATE) -or (Get-FileHash $app).Hash -ne $oldHash) {
+      throw "Preparation disturbed the running daemon or installation"
+    }
+    Test-UpdatePhase "apply" "" 1
+    Test-UpdatePhase "confirm" "" 1
+    Test-UpdatePhase "" "" 1 $legacyVersion
+    $env:CCCC_INSTALL_TXN = $other
+    Test-UpdatePhase "apply" "" 1
+    Test-UpdatePhase "abort" "" 1
+    $env:CCCC_INSTALL_TXN = $txn
+    Remove-Item -LiteralPath $env:CCCC_TEST_DAEMON_STATE
+    Add-Content -LiteralPath $stage -Value "changed"
+    Test-UpdatePhase "apply" "" 1
+    Test-UpdatePhase "abort" "ABORTED=first"
+
+    # Stop after the first rename. Even with no installed cccc.exe, abort
+    # restores the previous program and releases the same transaction lock.
+    Test-UpdatePhase "prepare" "STAGED=$stage" 0 $legacyVersion
+    New-Item -ItemType Directory -Path $backup | Out-Null
+    Move-Item -LiteralPath $app -Destination $before
+    Test-UpdatePhase "abort" "ABORTED=first"
+    Test-UpdatePhase "abort" "ABORTED=first"
+    Test-UpdatePhase "prepare" "STAGED=$stage" 0 $wrongVersion
+    Test-UpdatePhase "apply" "ROLLED_BACK=first" 1
+    if ((Get-FileHash $app).Hash -ne $oldHash -or (Test-Path $claim)) { throw "Apply rollback failed" }
+
+    Test-UpdatePhase "prepare" "STAGED=$stage" 0 $legacyVersion
+    Test-UpdatePhase "apply" "APPLIED=$legacyVersion"
+    if ((Get-FileHash $app).Hash -ne $newHash -or (Get-FileHash $before).Hash -ne $oldHash) {
+      throw "Apply did not preserve the original"
+    }
+    Set-Content -LiteralPath $env:CCCC_TEST_DAEMON_STATE -Value "running"
+    Test-UpdatePhase "abort" "" 1
+    if ((Get-FileHash $app).Hash -ne $newHash -or -not (Test-Path $claim)) {
+      throw "Abort changed the installation under a running daemon"
+    }
+    Remove-Item -LiteralPath $env:CCCC_TEST_DAEMON_STATE
+    $holder = Start-Process -FilePath $app -ArgumentList "hold" -PassThru -NoNewWindow
+    Test-UpdatePhase "abort" "ABORTED=first"
+    Test-UpdatePhase "abort" "ABORTED=first"
+    if ($holder.HasExited -or (Get-FileHash $app).Hash -ne $oldHash) { throw "Rollback with a mapped candidate failed" }
+    $holder.Kill()
+    $holder.WaitForExit()
+    $holder.Dispose()
+    $holder = Start-Process -FilePath $app -ArgumentList "hold" -PassThru -NoNewWindow
+    $env:CCCC_INSTALL_TXN = $next
+    Test-UpdatePhase "prepare" "STAGED=$app.cccc-install.next" 0 $legacyVersion
+    if (Test-Path $backup) { throw "Previous candidate was not cleaned up" }
+    Test-UpdatePhase "apply" "APPLIED=$legacyVersion"
+    Test-UpdatePhase "confirm" "CONFIRMED=$legacyVersion"
+    Test-UpdatePhase "abort" "COMMITTED=$legacyVersion" 1
+    Test-UpdatePhase "confirm" "CONFIRMED=$legacyVersion"
+    if ($holder.HasExited -or (Get-FileHash $app).Hash -ne $newHash -or (Test-Path $claim) -or
+        (Test-Path $env:CCCC_TEST_DAEMON_STATE) -or (Test-Path $state) -or
+        [IO.File]::ReadAllLines((Join-Path $next "installer.state"))[0] -cne "phase=confirmed") {
+      throw "Confirmation failed while the old program was still running"
+    }
+  } finally {
+    if ($null -ne $holder) {
+      if (-not $holder.HasExited) { $holder.Kill() }
+      $holder.WaitForExit()
+      $holder.Dispose()
+    }
+    Remove-Item Env:CCCC_INSTALL_PHASE,Env:CCCC_INSTALL_DIR,Env:CCCC_INSTALL_TXN,Env:CCCC_VERSION,Env:CCCC_NO_MODIFY_PATH -ErrorAction SilentlyContinue
+  }
 }
 
 try {
@@ -448,7 +556,15 @@ fn main() {
     }
     if args == ["daemon", "stop"] {
         let _ = fs::remove_file(state);
+        if let Ok(reply) = env::var("CCCC_TEST_STOP_REPLY") { println!("{}", reply); }
         return;
+    }
+    if args == ["update", "--installer-check"] {
+        if let Ok(owners) = env::var("CCCC_TEST_INSTALLED_OWNERS") {
+            println!("{}", owners);
+            return;
+        }
+        eprintln!("error: unexpected argument '--installer-check' found\n\nUsage: cccc update");
     }
     process::exit(2);
 }
@@ -459,6 +575,10 @@ fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     let state = env::var("CCCC_TEST_DAEMON_STATE").unwrap_or_default();
     if args == ["--version"] { println!("cccc 9.9.4"); return; }
+    if args == ["hold"] {
+        std::thread::sleep(std::time::Duration::from_secs(90));
+        return;
+    }
     if args == ["daemon", "status"] {
         if !state.is_empty() && std::path::Path::new(&state).exists() { return; }
         eprintln!("Error: ccccd: not running");
@@ -467,6 +587,15 @@ fn main() {
     if args == ["daemon", "start"] {
         fs::write(state, b"running").unwrap();
         return;
+    }
+    if args == ["update", "--installer-check"] {
+        if let Ok(owners) = env::var("CCCC_TEST_STAGED_OWNERS") {
+            println!("{}", owners);
+            return;
+        }
+        if env::var_os("CCCC_TEST_AGENTS_LEFT").is_none() { return; }
+        eprintln!("agents left by fixture");
+        process::exit(1);
     }
     process::exit(2);
 }
@@ -483,6 +612,7 @@ fn main() {
         process::exit(1);
     }
     if args == ["daemon", "start"] { process::exit(1); }
+    if args == ["update", "--installer-check"] { return; }
     process::exit(2);
 }
 '@
@@ -518,6 +648,83 @@ fn main() {
     throw "upgrade did not say how to start the Web again"
   }
 
+  # Agents left without a daemon keep the old program installed, and CCCC stays
+  # stopped so that the user can stop them.
+  $keptCli = Join-Path $legacyInstallDir "cccc.exe"
+  Copy-Item -LiteralPath $legacyOldBinary -Destination $keptCli -Force
+  Set-Content -LiteralPath $env:CCCC_TEST_DAEMON_STATE -Value "before" -Encoding Ascii
+  $env:CCCC_TEST_AGENTS_LEFT = "1"
+  try {
+    $leftExit = Invoke-WindowsPowerShellInstaller `
+      (Join-Path $rootDir "scripts\install.ps1") $legacyVersion $legacyInstallDir $legacyOut $legacyErr
+  } finally {
+    Remove-Item Env:CCCC_TEST_AGENTS_LEFT
+  }
+  if ($leftExit -eq 0) { throw "upgrade replaced the program while agents were left running" }
+  if ((Get-Content -LiteralPath $legacyErr -Raw) -notmatch "agents left by fixture") {
+    throw "refused upgrade did not say why"
+  }
+  if ((& $keptCli --version | Out-String).Trim() -ne "cccc 9.9.3") {
+    throw "refused upgrade changed the installed program"
+  }
+  if (Test-Path -LiteralPath $env:CCCC_TEST_DAEMON_STATE) {
+    throw "refused upgrade started the daemon again"
+  }
+
+  # Old Windows CLIs can return success without ever checking an owner.
+  # Compare both programs before moving the installed file, then test rollback
+  # and successful replacement while a process still uses the old image.
+  $proof = '[{"owner_id":"owner","instance":"first","contract":3,"pid":42}]'
+  $env:CCCC_TEST_INSTALLED_OWNERS = $proof
+  $installer = Join-Path $rootDir "scripts\install.ps1"
+  $wrongVersion = "9.9.1"
+  New-FixtureRelease $wrongVersion $true $legacyNewBinary
+  $holder = Start-Process -FilePath $keptCli -ArgumentList "hold" -PassThru -NoNewWindow
+  try {
+    foreach ($case in @("silent", "different", "missing-receipt", "ordinary", "rollback")) {
+      $versionToInstall = $legacyVersion
+      $expected = "could not confirm the same running agents"
+      $env:CCCC_TEST_STAGED_OWNERS = $proof
+      Remove-Item Env:CCCC_TEST_STOP_REPLY -ErrorAction SilentlyContinue
+      switch ($case) {
+        "silent" { Remove-Item Env:CCCC_TEST_STAGED_OWNERS }
+        "different" { $env:CCCC_TEST_STAGED_OWNERS = $proof.Replace("first", "second") }
+        "missing-receipt" {
+          Set-Content -LiteralPath $env:CCCC_TEST_DAEMON_STATE -Value "running"
+          $env:CCCC_TEST_STOP_REPLY = '{"receipt":null}'
+          $expected = "could not confirm that all agents stopped"
+        }
+        "ordinary" {
+          Set-Content -LiteralPath $env:CCCC_TEST_DAEMON_STATE -Value "running"
+          $env:CCCC_TEST_STOP_REPLY = '{"request_id":"r","receipt":{"v":1,"request_id":"r","mode":"stop","retained":[],"unconfirmed":[]}}'
+        }
+        "rollback" {
+          $versionToInstall = $wrongVersion
+          $expected = "Installed version mismatch"
+        }
+      }
+      $rc = Invoke-WindowsPowerShellInstaller $installer $versionToInstall $legacyInstallDir $legacyOut $legacyErr
+      $diagnostic = (Get-Content -LiteralPath $legacyErr -Raw) -replace '\s+', ' '
+      if ($rc -eq 0 -or $diagnostic -notmatch $expected) { throw "wrong result for $case - $diagnostic" }
+      if ($holder.HasExited -or (Test-Path -LiteralPath $env:CCCC_TEST_DAEMON_STATE) -or
+          (Get-FileHash $keptCli).Hash -ne (Get-FileHash $legacyOldBinary).Hash) {
+        throw "$case lost the old installation or restarted CCCC"
+      }
+    }
+    $rc = Invoke-WindowsPowerShellInstaller $installer $legacyVersion $legacyInstallDir $legacyOut $legacyErr
+    if ($rc -ne 0 -or $holder.HasExited -or (Test-Path -LiteralPath $env:CCCC_TEST_DAEMON_STATE) -or
+        (Get-FileHash $keptCli).Hash -ne (Get-FileHash $legacyNewBinary).Hash) {
+      throw "failed to replace the program with matching owners: $(Get-Content -LiteralPath $legacyErr -Raw)"
+    }
+  } finally {
+    Remove-Item Env:CCCC_TEST_INSTALLED_OWNERS,Env:CCCC_TEST_STAGED_OWNERS,Env:CCCC_TEST_STOP_REPLY -ErrorAction SilentlyContinue
+    if (-not $holder.HasExited) { $holder.Kill() }
+    $holder.WaitForExit()
+    $holder.Dispose()
+  }
+
+  Test-UpdatePhases
+
   # An independent MCP process can keep the previous image in use after
   # daemon stop. Its renamed executable must not block daemon start.
   $oldCli = Join-Path $legacyInstallDir "cccc.exe"
@@ -536,7 +743,7 @@ fn main() {
       throw "upgrade did not restart the daemon while the old executable was in use"
     }
     $retained = @(Get-ChildItem -LiteralPath $legacyInstallDir -Directory -Force -Filter ".cccc-backup-*")
-    if ($retained.Count -gt 0 -and (Get-Content -LiteralPath $legacyOut -Raw) -notmatch "Could not remove") {
+    if ($retained.Count -gt 0 -and (Get-Content -LiteralPath $legacyOut -Raw) -notmatch "The previous files are in") {
       throw "upgrade left a backup without warning the user"
     }
   } finally {
@@ -640,6 +847,7 @@ fn main() {
 use std::env;
 fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
+    if args == ["update", "--installer-check"] { return; }
     if args.len() == 1 && args[0] == "--version" {
         println!("cccc 9.9.5");
         return;

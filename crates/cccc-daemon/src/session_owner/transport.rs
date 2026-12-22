@@ -1,19 +1,17 @@
 use super::admission::Admissions;
 use super::backend::Backend;
+use super::endpoint;
 use super::protocol::{
     CONTRACT, Failure, GroupTerminalAction, MAX_FRAME_BYTES, Mutation, Request, Response,
 };
 use anyhow::{Context, Result};
 use cccc_core::HomeLayout;
-pub(super) use cccc_core::unix_socket_path::SocketPath;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Notify, Semaphore};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -51,11 +49,17 @@ impl Paths {
     }
 
     pub(super) fn initialize(&self) -> io::Result<()> {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.directory)?;
-        std::fs::set_permissions(&self.directory, std::fs::Permissions::from_mode(0o700))
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&self.directory)?;
+            std::fs::set_permissions(&self.directory, std::fs::Permissions::from_mode(0o700))
+        }
+        #[cfg(windows)]
+        cccc_windows_process::private_directory(&self.directory)
     }
 }
 
@@ -79,32 +83,21 @@ pub(super) async fn run(
         .context("session owner id is already running")?;
     // Do this in the child, not via process_group(0): a group leader cannot
     // call setsid. No inherited terminal or parent cleanup ledger owns it.
+    #[cfg(unix)]
     nix::unistd::setsid().context("detach session owner from the controlling terminal")?;
     let mut owner_guard = OwnerGuard {
         paths,
         _lock: lock,
         retired: false,
     };
-    cccc_runtime::protect_owned_process_groups(
+    crate::process_tree::protect_session_owner(
         &owner_guard
             .paths
             .directory
             .join("owned-process-groups.json"),
     )?;
     crate::runtime_start_gate::allow(&home).map_err(anyhow::Error::msg)?;
-    match std::fs::remove_file(&owner_guard.paths.socket) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    let listener = {
-        let socket = SocketPath::new(&owner_guard.paths.socket)?;
-        UnixListener::bind(&socket.path)?
-    };
-    std::fs::set_permissions(
-        &owner_guard.paths.socket,
-        std::fs::Permissions::from_mode(0o600),
-    )?;
+    let mut listener = endpoint::Listener::bind(&owner_guard.paths.socket)?;
     let address = Address {
         owner_id: owner_guard.paths.owner_id.clone(),
         instance: uuid::Uuid::new_v4().simple().to_string(),
@@ -128,9 +121,7 @@ pub(super) async fn run(
         stopped: Notify::new(),
         epoch_changed: tokio::sync::watch::channel(0).0,
     });
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
-    let mut hangup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())?;
+    let mut signals = StopSignals::new()?;
     cccc_core::fs::write_json(&owner_guard.paths.address, &service.address)?;
     let connections = Arc::new(Semaphore::new(64));
     loop {
@@ -139,17 +130,11 @@ pub(super) async fn run(
                 owner_guard.retired = service.backend.is_empty().unwrap_or(false);
                 break;
             },
-            _ = terminate.recv() => {
-                if stop_for_signal(service.clone()).await { owner_guard.retired = true; break; }
-            },
-            _ = interrupt.recv() => {
-                if stop_for_signal(service.clone()).await { owner_guard.retired = true; break; }
-            },
-            _ = hangup.recv() => {
+            () = signals.recv() => {
                 if stop_for_signal(service.clone()).await { owner_guard.retired = true; break; }
             },
             accepted = listener.accept() => {
-                let (stream, _) = match accepted {
+                let stream = match accepted {
                     Ok(stream) => stream,
                     Err(error) => {
                         tracing::warn!(kind = ?error.kind(), "session owner accept failed; keeping members and ownership evidence");
@@ -157,7 +142,7 @@ pub(super) async fn run(
                         continue;
                     }
                 };
-                match same_user(&stream) {
+                match endpoint::same_user(&stream) {
                     Ok(true) => {},
                     Ok(false) => continue,
                     Err(error) => {
@@ -178,6 +163,46 @@ pub(super) async fn run(
         }
     }
     Ok(())
+}
+
+/// Requests from the operating system to end this owner and its members.
+struct StopSignals {
+    #[cfg(unix)]
+    received: [tokio::signal::unix::Signal; 3],
+}
+
+impl StopSignals {
+    fn new() -> io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            Ok(Self {
+                received: [
+                    signal(SignalKind::terminate())?,
+                    signal(SignalKind::interrupt())?,
+                    signal(SignalKind::hangup())?,
+                ],
+            })
+        }
+        // An owner has no console to receive events from. Signing out or
+        // shutting down ends it, and its job object then ends its members.
+        #[cfg(windows)]
+        Ok(Self {})
+    }
+
+    async fn recv(&mut self) {
+        #[cfg(unix)]
+        {
+            let [terminate, interrupt, hangup] = &mut self.received;
+            tokio::select! {
+                _ = terminate.recv() => {},
+                _ = interrupt.recv() => {},
+                _ = hangup.recv() => {},
+            }
+        }
+        #[cfg(windows)]
+        std::future::pending::<()>().await;
+    }
 }
 
 async fn stop_for_signal(service: Arc<Service>) -> bool {
@@ -205,40 +230,10 @@ async fn stop_for_signal(service: Arc<Service>) -> bool {
     }
 }
 
-fn same_user(stream: &UnixStream) -> io::Result<bool> {
-    #[cfg(target_os = "linux")]
-    {
-        // peer_cred uses the OS socket identity, not a caller-provided uid.
-        let uid = std::fs::metadata("/proc/self")?;
-        use std::os::unix::fs::MetadataExt;
-        Ok(stream.peer_cred()?.uid() == uid.uid())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Ok(stream.peer_cred()?.uid() == nix::unistd::geteuid().as_raw())
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = stream;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "session owner peer credentials are unavailable on this platform",
-        ))
-    }
-}
-
-async fn connection(stream: UnixStream, service: Arc<Service>) -> io::Result<()> {
+async fn connection(stream: endpoint::Stream, service: Arc<Service>) -> io::Result<()> {
     // Capture before the first frame can wait. A PID supplied in JSON is never
     // an identity, and a peer that exits while sending must not name a reused PID.
-    let peer = stream
-        .peer_cred()
-        .and_then(|credentials| {
-            credentials
-                .pid()
-                .and_then(|pid| u32::try_from(pid).ok())
-                .ok_or_else(|| io::Error::other("native MCP peer PID is unavailable"))
-        })
-        .and_then(cccc_core::local_sessions::NativeHost::capture);
+    let peer = endpoint::peer_pid(&stream).and_then(cccc_core::local_sessions::NativeHost::capture);
     let mut reader = BufReader::new(stream);
     let mut lease = StreamLease {
         service: service.clone(),
@@ -720,7 +715,7 @@ async fn take_chet_reply(
     Ok(reply.unwrap_or_else(|| failed("chet_reply_unavailable", "Chet reply is unconfirmed")))
 }
 
-async fn write_one(stream: &mut UnixStream, response: &Response) -> io::Result<()> {
+async fn write_one(stream: &mut endpoint::Stream, response: &Response) -> io::Result<()> {
     let mut bytes = serde_json::to_vec(&response).map_err(io::Error::other)?;
     if bytes.len() >= MAX_FRAME_BYTES {
         return Err(io::Error::other(
@@ -815,9 +810,12 @@ fn lock_error<T>(_: std::sync::PoisonError<T>) -> io::Error {
     io::Error::other("session owner admission lock poisoned")
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use cccc_core::unix_socket_path::SocketPath;
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::net::{UnixListener, UnixStream};
 
     #[tokio::test]
     async fn losing_control_fences_an_already_claimed_chet_reply() {
@@ -951,7 +949,7 @@ mod tests {
         let connection_service = service.clone();
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.expect("accept MCP peer");
-            assert!(same_user(&stream).expect("kernel peer user"));
+            assert!(endpoint::same_user(&stream).expect("kernel peer user"));
             connection(stream, connection_service).await
         });
         let report = Registration {

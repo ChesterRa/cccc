@@ -34,16 +34,28 @@ use std::io::IsTerminal;
 const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> Result<()> {
+    #[cfg(windows)]
+    {
+        if let Some(result) =
+            cccc_daemon::session_owner::windows_launch_entry(env!("CCCC_SOURCE_ID"))
+        {
+            return Ok(result?);
+        }
+        cccc_daemon::session_owner::await_admission()?;
+    }
     // The process watchdog blocks terminal signals on its own thread, so it
     // runs before the async runtime starts any other thread.
     if let Some(result) = cccc_runtime::run_process_watchdog_from_args() {
         return Ok(result?);
     }
-    run()
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let exit = runtime.block_on(run())?;
+    web_host::finish_launch(runtime, exit)
 }
 
-#[tokio::main]
-async fn run() -> Result<()> {
+async fn run() -> Result<web_host::LaunchExit> {
     cccc_core::build_info::initialize(env!("CCCC_SOURCE_ID"));
     // A daemon started by this process owns the device-session gateway.
     cccc_daemon::session_node_host::register(std::sync::Arc::new(cccc_session_node::Host));
@@ -63,7 +75,7 @@ async fn run() -> Result<()> {
     // Answered before anything else, so checking a staged program never
     // touches a CCCC home.
     if matches!(&cli.command, Some(CommandKind::Update(args)) if args.self_check) {
-        return update_host::print_self_check();
+        return update_host::print_self_check().map(done);
     }
     if matches!(
         &cli.command,
@@ -71,25 +83,24 @@ async fn run() -> Result<()> {
             action: RuntimeAction::AntigravityHook
         })
     ) {
-        return run_antigravity_hook();
+        return run_antigravity_hook().map(done);
     }
     // The readings belong to the calling process. Resolving the CCCC home can
     // fail where they still work: without a user home, or with a relative
     // CCCC_HOME under a removed working directory.
     if let Some(CommandKind::HostStatus(args)) = &cli.command {
-        return commands::host_status::run(args.json);
+        return commands::host_status::run(args.json).map(done);
     }
     let home = HomeLayout::resolve()?;
     let client = DaemonClient::new(home.clone());
-    match cli.command {
+    let finished: Result<()> = match cli.command {
         None => {
             let terminal = web_host::use_terminal_interface(
                 !cli.headless,
                 std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
                 cccc_web::WebMode::from_env(),
             );
-            let exit = web_host::launch(home, cli.host, cli.port, None, terminal).await?;
-            web_host::finish_launch(exit).await
+            return web_host::launch(home, cli.host, cli.port, None, terminal).await;
         }
         Some(CommandKind::Web(args)) => {
             if args.reload {
@@ -110,8 +121,7 @@ async fn run() -> Result<()> {
                     WebModeArg::Exhibit => cccc_web::WebMode::Exhibit,
                 })
             };
-            let exit = web_host::launch(home, cli.host, cli.port, mode, false).await?;
-            web_host::finish_launch(exit).await
+            return web_host::launch(home, cli.host, cli.port, mode, false).await;
         }
         Some(CommandKind::Mcp {
             local_session_runtime,
@@ -203,22 +213,33 @@ async fn run() -> Result<()> {
         }
         Some(CommandKind::Update(args)) => {
             if args.installer_check {
-                // Read by the installer, which shows this line when it refuses.
-                if let Err(reason) = cccc_daemon::session_owner::installer_check(&home).await {
-                    eprintln!("{reason}");
-                    std::process::exit(1);
+                match cccc_daemon::session_owner::installer_check(&home).await {
+                    // A silent success from an older Windows release proves nothing
+                    // about live owners. Keep empty and Unix checks silent.
+                    Ok(owners) if cfg!(windows) && !owners.is_empty() => {
+                        println!("{}", serde_json::to_string(&owners)?);
+                    }
+                    Ok(_) => {}
+                    Err(reason) => {
+                        eprintln!("{reason}");
+                        std::process::exit(1);
+                    }
                 }
                 Ok(())
             } else if let Some(transaction) = args.resume {
-                let exit = update_host::resume(home, transaction).await?;
-                web_host::finish_launch(exit).await
+                return update_host::resume(home, transaction).await;
             } else if let Some(transaction) = args.recover {
                 update_host::recover(&home, &transaction).await
             } else {
                 commands::update::run(args).await
             }
         }
-    }
+    };
+    finished.map(done)
+}
+
+fn done((): ()) -> web_host::LaunchExit {
+    web_host::LaunchExit::Done
 }
 
 async fn daemon(action: DaemonAction, home: HomeLayout, client: &DaemonClient) -> Result<()> {

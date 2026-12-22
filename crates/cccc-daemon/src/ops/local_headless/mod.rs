@@ -59,7 +59,6 @@ pub(super) fn uses_managed_session(actor: &cccc_contracts::Actor) -> bool {
 }
 
 pub(crate) fn waiting_for_workspace_trust(group_id: &str, actor_id: &str) -> std::io::Result<bool> {
-    #[cfg(unix)]
     if let Some(snapshot) = crate::session_owner::snapshot(group_id, actor_id)? {
         return Ok(snapshot.waiting_for_workspace_trust);
     }
@@ -67,7 +66,6 @@ pub(crate) fn waiting_for_workspace_trust(group_id: &str, actor_id: &str) -> std
 }
 
 pub(crate) fn confirmation_terminal_owns(group_id: &str, actor_id: &str) -> std::io::Result<bool> {
-    #[cfg(unix)]
     if let Some(snapshot) = crate::session_owner::snapshot(group_id, actor_id)? {
         return Ok(snapshot.confirmation_terminal);
     }
@@ -75,7 +73,6 @@ pub(crate) fn confirmation_terminal_owns(group_id: &str, actor_id: &str) -> std:
 }
 
 pub(crate) fn confirmation_pending_active(group_id: &str, actor_id: &str) -> std::io::Result<bool> {
-    #[cfg(unix)]
     if let Some(snapshot) = crate::session_owner::snapshot(group_id, actor_id)? {
         return Ok(snapshot.confirmation_pending);
     }
@@ -89,7 +86,6 @@ pub(super) fn orphaned_confirmation(group_id: &str, actor_id: &str) -> std::io::
 }
 
 pub(crate) fn pause_confirmation(group_id: &str, actor_id: &str) -> std::io::Result<()> {
-    #[cfg(unix)]
     if crate::session_owner::control(
         group_id,
         actor_id,
@@ -104,7 +100,6 @@ pub(crate) fn pause_confirmation(group_id: &str, actor_id: &str) -> std::io::Res
 }
 
 pub(crate) fn confirmation_paused(group_id: &str, actor_id: &str) -> std::io::Result<bool> {
-    #[cfg(unix)]
     if let Some(snapshot) = crate::session_owner::snapshot(group_id, actor_id)? {
         return Ok(snapshot.confirmation_paused);
     }
@@ -156,7 +151,6 @@ pub(super) fn is_confirmation_paused_error(error: &std::io::Error) -> bool {
 
 pub(crate) fn retry_confirmation(group_id: &str, actor_id: &str) -> std::io::Result<()> {
     let key = (group_id.to_owned(), actor_id.to_owned());
-    #[cfg(unix)]
     if crate::session_owner::control(
         group_id,
         actor_id,
@@ -236,7 +230,6 @@ impl BatchSubmission {
         matches!(self, Self::Accepted(_))
     }
 
-    #[cfg(unix)]
     pub(crate) fn owner_result(self, started: bool) -> serde_json::Value {
         use serde_json::json;
         let outcome = match self {
@@ -253,7 +246,6 @@ impl BatchSubmission {
         result
     }
 
-    #[cfg(unix)]
     pub(crate) fn from_owner_result(result: &serde_json::Value) -> Option<Self> {
         if result["backend"] == "deepseek" {
             use super::deepseek_runtime::TurnDelivery;

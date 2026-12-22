@@ -1,17 +1,13 @@
 //! Local daemon ports for browser resources. No public MCP tool exposes CDP
 //! addresses or lets a request supply executable arguments or an environment.
 
-#[cfg(unix)]
 use crate::dispatch::object;
 use crate::dispatch::{OpError, OpResult};
 use cccc_contracts::DaemonRequest;
 use cccc_core::HomeLayout;
-#[cfg(unix)]
 use serde::Deserialize;
-#[cfg(unix)]
 use serde_json::json;
 
-#[cfg(unix)]
 use super::{
     browser::{BrowserLaunchSpec, BrowserPrograms},
     controller,
@@ -36,19 +32,9 @@ pub(crate) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             "this daemon has no independent browser holder",
         ));
     }
-    #[cfg(unix)]
-    return local(home, request);
-    #[cfg(not(unix))]
-    {
-        let _ = request;
-        Err(OpError::new(
-            "unsupported_platform",
-            "independent browser resources are unavailable",
-        ))
-    }
+    local(home, request)
 }
 
-#[cfg(unix)]
 fn local(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     match request.op.as_str() {
         "browser_resources" => {
@@ -135,7 +121,6 @@ fn local(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }
 }
 
-#[cfg(unix)]
 fn owner_error(error: std::io::Error) -> OpError {
     if let Some(failure) = error
         .get_ref()

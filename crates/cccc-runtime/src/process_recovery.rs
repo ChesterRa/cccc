@@ -50,10 +50,9 @@ pub fn list_active(ledger: &std::path::Path) -> Result<RecoverySnapshot, Recover
     {
         crate::process_tree::guard::list_active(ledger)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = ledger;
-        Err(RecoveryError::Unavailable)
+        crate::process_tree::launch_ledger::list_active(ledger)
     }
 }
 
@@ -68,10 +67,9 @@ pub fn retry_active(
     {
         crate::process_tree::guard::retry_active(ledger, id, version)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = (ledger, id, version);
-        Err(RecoveryError::Unavailable)
+        crate::process_tree::launch_ledger::retry_active(ledger, id, version)
     }
 }
 
@@ -86,10 +84,20 @@ pub fn accept_active(
     {
         crate::process_tree::guard::accept_active(ledger, id, version)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = (ledger, id, version);
-        Err(RecoveryError::Unavailable)
+        crate::process_tree::launch_ledger::accept_active(ledger, id, version)
+    }
+}
+
+fn active_for(ledger: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        crate::process_tree::guard::active_for(ledger)
+    }
+    #[cfg(windows)]
+    {
+        crate::process_tree::launch_ledger::active_for(ledger)
     }
 }
 
@@ -97,8 +105,7 @@ pub fn accept_active(
 /// it is guarded in this process or still awaiting initial reconciliation.
 /// Both paths independently recheck the ledger under their respective lock.
 pub fn list_owned_ledger(ledger: &std::path::Path) -> Result<RecoverySnapshot, RecoveryError> {
-    #[cfg(unix)]
-    if crate::process_tree::guard::active_for(ledger) {
+    if active_for(ledger) {
         return list_active(ledger);
     }
     list_locked_ledger(ledger)
@@ -109,8 +116,7 @@ pub fn retry_owned_ledger(
     id: &str,
     version: &str,
 ) -> Result<RetryResult, RecoveryError> {
-    #[cfg(unix)]
-    if crate::process_tree::guard::active_for(ledger) {
+    if active_for(ledger) {
         return retry_active(ledger, id, version);
     }
     retry_locked_ledger(ledger, id, version)
@@ -121,8 +127,7 @@ pub fn accept_owned_ledger(
     id: &str,
     version: &str,
 ) -> Result<(), RecoveryError> {
-    #[cfg(unix)]
-    if crate::process_tree::guard::active_for(ledger) {
+    if active_for(ledger) {
         return accept_active(ledger, id, version);
     }
     accept_locked_ledger(ledger, id, version)
@@ -135,10 +140,9 @@ pub fn list_locked_ledger(ledger: &std::path::Path) -> Result<RecoverySnapshot, 
     {
         crate::process_tree::guard::list_locked_ledger(ledger)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = ledger;
-        Err(RecoveryError::Unavailable)
+        crate::process_tree::launch_ledger::list_locked_ledger(ledger)
     }
 }
 
@@ -153,10 +157,9 @@ pub fn retry_locked_ledger(
     {
         crate::process_tree::guard::retry_locked_ledger(ledger, id, version)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = (ledger, id, version);
-        Err(RecoveryError::Unavailable)
+        crate::process_tree::launch_ledger::retry_locked_ledger(ledger, id, version)
     }
 }
 
@@ -171,9 +174,8 @@ pub fn accept_locked_ledger(
     {
         crate::process_tree::guard::accept_locked_ledger(ledger, id, version)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = (ledger, id, version);
-        Err(RecoveryError::Unavailable)
+        crate::process_tree::launch_ledger::accept_locked_ledger(ledger, id, version)
     }
 }

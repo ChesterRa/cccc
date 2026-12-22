@@ -1,14 +1,13 @@
+use super::endpoint;
 use super::protocol::{
     ACCEPTED_CONTRACTS, ActorSnapshot, CONTRACT, ExecutionFact, Failure, GroupTerminalRead,
     GroupTerminalRef, MAX_FRAME_BYTES, Mutation, OperationId, OperationSource, OperationState,
     OwnerSnapshot, Request, Response,
 };
-use super::transport::{Address, Paths, SocketPath};
+use super::transport::{Address, Paths};
 use cccc_core::HomeLayout;
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Mutex;
@@ -28,7 +27,7 @@ struct Control {
     next_sequence: u64,
 }
 
-struct Connection(BufReader<UnixStream>);
+struct Connection(BufReader<endpoint::BlockingStream>);
 
 #[cfg(all(test, target_os = "linux"))]
 #[test]
@@ -47,7 +46,7 @@ fn full_owner_accept_queue_rejects_connect_before_waiting_for_io() {
         .bind(&socket2::SockAddr::unix(&address.socket).expect("socket address"))
         .expect("bind");
     listener.listen(0).expect("one queued connection");
-    drop(UnixStream::connect(&address.socket).expect("fill the accept queue"));
+    drop(endpoint::BlockingStream::connect(&address.socket).expect("fill the accept queue"));
 
     // Release the slot if a regression would otherwise hang this test.
     let (done, wait) = std::sync::mpsc::channel::<()>();
@@ -398,12 +397,7 @@ impl Client {
         let Some(directory) = self.address.socket.parent() else {
             return false;
         };
-        let Some(expected_lock) = self
-            .retirement_lock
-            .as_ref()
-            .and_then(|file| file.metadata().ok())
-            .and_then(lock_file_identity)
-        else {
+        let Some(expected_lock) = self.retirement_lock.as_ref().and_then(lock_file_identity) else {
             return false;
         };
         let address = directory.join("address.json");
@@ -413,10 +407,10 @@ impl Client {
                 Ok(Some(held)) => {
                     // The address and ledger must describe the same locked
                     // state. An absent or replaced lock is not proof.
-                    return held.metadata().ok().and_then(lock_file_identity)
-                        == Some(expected_lock)
-                        && std::fs::symlink_metadata(&lock)
+                    return lock_file_identity(&held) == Some(expected_lock)
+                        && open_owner_lock(&lock)
                             .ok()
+                            .as_ref()
                             .and_then(lock_file_identity)
                             == Some(expected_lock)
                         && matches!(
@@ -609,23 +603,44 @@ impl Client {
     }
 }
 
-fn lock_file_identity(metadata: Metadata) -> Option<(u64, u64)> {
-    metadata.is_file().then(|| (metadata.dev(), metadata.ino()))
+fn lock_file_identity(file: &File) -> Option<(u64, u64)> {
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((metadata.dev(), metadata.ino()))
+    }
+    #[cfg(windows)]
+    {
+        cccc_windows_process::file_identity(file).ok()
+    }
 }
 
 fn pin_owner_lock(address: &Address) -> Option<File> {
     let path = address.socket.parent()?.join("owner.lock");
     let file = open_owner_lock(&path).ok()?;
-    lock_file_identity(file.metadata().ok()?)?;
+    lock_file_identity(&file)?;
     Some(file)
 }
 
 fn open_owner_lock(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(nix::libc::O_NOFOLLOW)
-        .open(path)
+    let mut options = OpenOptions::new();
+    options.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(nix::libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Open a link itself; its metadata then is not a regular file.
+        options.custom_flags(cccc_windows_process::OPEN_REPARSE_POINT);
+    }
+    options.open(path)
 }
 
 fn try_existing_owner_lock(path: &Path) -> io::Result<Option<File>> {
@@ -676,10 +691,7 @@ mod current_start_factory_tests {
         ));
     }
 
-    #[cfg(all(
-        debug_assertions,
-        any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))
-    ))]
+    #[cfg(all(debug_assertions, any(target_os = "linux", target_os = "macos")))]
     #[test]
     fn a_new_owner_with_a_different_source_is_reaped_before_admission() {
         let directory = tempfile::tempdir().expect("private home");
@@ -717,10 +729,8 @@ pub(super) async fn answers(address: &Address, deadline: Instant) -> io::Result<
 /// contract. The caller bounds the time, including connect.
 async fn verified_stream(
     address: &Address,
-) -> io::Result<(tokio::io::BufReader<tokio::net::UnixStream>, u32)> {
-    let socket = SocketPath::new(&address.socket)?;
-    let stream = tokio::net::UnixStream::connect(&socket.path).await?;
-    drop(socket);
+) -> io::Result<(tokio::io::BufReader<endpoint::ClientStream>, u32)> {
+    let stream = endpoint::connect(address).await?;
     let mut stream = tokio::io::BufReader::new(stream);
     let hello = Request::Hello {
         contract: address.contract,
@@ -743,7 +753,7 @@ async fn verified_stream(
 }
 
 async fn observe_exchange(
-    stream: &mut tokio::io::BufReader<tokio::net::UnixStream>,
+    stream: &mut tokio::io::BufReader<endpoint::ClientStream>,
     request: &Request,
 ) -> io::Result<Response> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
@@ -767,7 +777,7 @@ async fn observe_exchange(
     serde_json::from_slice(&response).map_err(io::Error::other)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod finite_observation_tests {
     use super::*;
     use tokio::io::AsyncBufReadExt;
@@ -826,19 +836,8 @@ mod finite_observation_tests {
 
 impl Connection {
     fn connect(address: &Address) -> io::Result<Self> {
-        let socket = (|| {
-            let path = SocketPath::new(&address.socket)?;
-            let socket = socket2::Socket::new(socket2::Domain::UNIX, socket2::Type::STREAM, None)?;
-            // A suspended owner can fill its accept queue even after those
-            // clients timed out and closed. Bound connect before the first I/O.
-            socket.set_nonblocking(true)?;
-            socket.connect(&socket2::SockAddr::unix(&path.path)?)?;
-            socket.set_nonblocking(false)?;
-            Ok::<UnixStream, io::Error>(socket.into())
-        })()
-        .map_err(|error| with_owner(address, error))?;
-        socket.set_read_timeout(Some(Duration::from_secs(5)))?;
-        socket.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let socket = endpoint::connect_blocking(address, Duration::from_secs(5))
+            .map_err(|error| with_owner(address, error))?;
         Ok(Self(BufReader::new(socket)))
     }
 
@@ -899,7 +898,44 @@ impl Connection {
 /// Called only on an authorized start path while the controller owns its home
 /// lock. Status and startup discovery never construct a replacement owner.
 pub(super) fn start(home: &HomeLayout, owner_id: &str) -> io::Result<Client> {
+    #[cfg(windows)]
+    {
+        let pid = crate::process_tree::windows::request(home, owner_id)?;
+        let address = load(home, owner_id)?;
+        if address.pid != pid {
+            return Err(io::Error::other("session owner changed before admission"));
+        }
+        let (client, build) = Client::connect_with_build(address)?;
+        if client.address.contract != CONTRACT
+            || cccc_core::build_info::source_id()
+                .is_some_and(|source| !same_execution_source(Some(source), &build))
+        {
+            return Err(io::Error::other(
+                "session owner build changed before admission",
+            ));
+        }
+        Ok(client)
+    }
+    #[cfg(unix)]
     start_with_source(home, owner_id, cccc_core::build_info::source_id())
+}
+
+/// This program is not the CLI, so it cannot run as a session owner.
+pub(crate) fn no_owner_entry(executable: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "CCCC could not start its session-owner entry from {}; run this program from a file named {}, or provide a session-owner entry when embedding CCCC",
+            executable.display(),
+            if cfg!(windows) { "cccc.exe" } else { "cccc" }
+        ),
+    )
+}
+
+#[cfg(windows)]
+pub(crate) fn start_from_launcher(home: &HomeLayout, owner: &str) -> io::Result<u32> {
+    start_with_source(home, owner, cccc_core::build_info::source_id())
+        .map(|client| client.address.pid)
 }
 
 fn start_with_source(
@@ -924,7 +960,10 @@ fn start_with_source(
         .and_then(|value| value.to_str())
         .unwrap_or_default();
     let name = name.strip_suffix(" (deleted)").unwrap_or(name);
+    #[cfg(unix)]
     let public_entry = name == "cccc";
+    #[cfg(windows)]
+    let public_entry = name.eq_ignore_ascii_case("cccc.exe");
     #[cfg(debug_assertions)]
     let test_entry = !public_entry
         && executable
@@ -937,13 +976,7 @@ fn start_with_source(
     #[cfg(not(debug_assertions))]
     let test_entry = false;
     if !public_entry && !test_entry {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            format!(
-                "CCCC could not start its session-owner entry from {}; run this program from a file named cccc, or provide a session-owner entry when embedding CCCC",
-                executable.display()
-            ),
-        ));
+        return Err(no_owner_entry(&executable));
     }
     #[cfg(target_os = "linux")]
     let mut command = {
@@ -965,11 +998,18 @@ fn start_with_source(
         // The owner has no old controller environment to leak into a later
         // Start. Each member receives its freshly prepared launch snapshot.
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
         .env("CCCC_HOME", home.root())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    #[cfg(unix)]
+    command.env("PATH", "/usr/bin:/bin");
+    #[cfg(windows)]
+    for key in crate::process_tree::windows::SYSTEM_ENVIRONMENT {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
     if let Some(home_path) = std::env::var_os("HOME") {
         command.env("HOME", home_path);
     }
@@ -977,9 +1017,11 @@ fn start_with_source(
     if test_entry {
         command.env("CCCC_TEST_SESSION_OWNER_CHILD", owner_id);
     }
-    let mut child = command
-        // Do not wrap this process in the daemon's OwnedProcessTree.
-        .spawn()?;
+    // Do not register the independent owner in the daemon's process tree.
+    #[cfg(unix)]
+    let mut child = command.spawn()?;
+    #[cfg(windows)]
+    let mut child = crate::process_tree::windows::spawn_session_owner(&mut command)?;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(status) = child.try_wait()? {
@@ -1003,7 +1045,8 @@ fn start_with_source(
                     "the new session owner is from a different build than the running daemon; restart CCCC before starting new agents or browsers",
                 ));
             }
-            // Reap on eventual exit without retaining kill-on-drop ownership.
+            // Windows only needs to drop its child handle. Unix must reap.
+            #[cfg(unix)]
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
@@ -1223,10 +1266,10 @@ mod signal_retirement_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod control_tests {
     use super::*;
-    use std::os::unix::net::UnixListener;
+    use std::os::unix::net::{UnixListener, UnixStream};
 
     fn request(stream: &mut BufReader<UnixStream>) -> Request {
         let mut line = String::new();

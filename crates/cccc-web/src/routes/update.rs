@@ -44,8 +44,7 @@ async fn status(State(state): State<AppState>) -> ApiResult {
     Ok(Json(json!({"ok":true,"result":{
         "status":checker.status(),
         "in_place":hook.as_ref().is_some_and(|hook| hook.release_in_place()),
-        "local_restart":hook.as_ref().is_some_and(|hook| hook.local_restart()),
-        "keeps_group_terminals":hook.as_ref().is_some_and(|hook| hook.keeps_group_terminals())
+        "local_restart":hook.as_ref().is_some_and(|hook| hook.local_restart())
     }})))
 }
 
@@ -93,8 +92,7 @@ async fn check(State(state): State<AppState>, Query(query): Query<CheckQuery>) -
         "check":check,
         "in_place":hook.as_ref().is_some_and(|hook| hook.release_in_place()),
         "local_restart":hook.as_ref().is_some_and(|hook| hook.local_restart()),
-        "release_keep":hook.as_ref().is_some_and(|hook| hook.release_keep()),
-        "keeps_group_terminals":hook.as_ref().is_some_and(|hook| hook.keeps_group_terminals())
+        "release_keep":hook.as_ref().is_some_and(|hook| hook.release_keep())
     }})))
 }
 

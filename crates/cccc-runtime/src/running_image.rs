@@ -36,14 +36,26 @@ impl ImageFile {
                 written: metadata.modified()?,
             })
         }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "local executable file identity is unavailable on this platform",
-            ))
+        #[cfg(windows)]
+        Self::of(&std::fs::File::open(path)?)
+    }
+
+    #[cfg(windows)]
+    fn of(file: &std::fs::File) -> io::Result<Self> {
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the executable is not a regular file",
+            ));
         }
+        let (device, inode) = cccc_windows_process::file_identity(file)?;
+        Ok(Self {
+            device,
+            inode,
+            size: metadata.len(),
+            written: metadata.modified()?,
+        })
     }
 
     /// The image this process is executing, even when its launch path now
@@ -54,7 +66,9 @@ impl ImageFile {
         return Self::at(Path::new("/proc/self/exe"));
         #[cfg(target_os = "macos")]
         return darwin::running();
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(windows)]
+        return Self::of(&cccc_windows_process::running_image()?);
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "running executable identity is not implemented on this platform",
@@ -185,7 +199,6 @@ mod darwin {
 mod tests {
     use super::ImageFile;
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn running_image_keeps_its_identity_after_its_launch_path_is_replaced() {
         use std::process::{Command, Stdio};
@@ -225,6 +238,9 @@ mod tests {
             .expect("run the copied image");
         let replacement = temp.path().join("next");
         std::fs::write(&replacement, b"not the running image").expect("replacement");
+        // Windows moves a running image aside but does not overwrite it.
+        #[cfg(windows)]
+        std::fs::rename(&image, temp.path().join("previous")).expect("move the running image");
         std::fs::rename(&replacement, &image).expect("replace as a build does");
         std::fs::write(&gate, b"").expect("gate");
         let output = child.wait_with_output().expect("copied image result");

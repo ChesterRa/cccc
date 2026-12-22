@@ -1,5 +1,5 @@
-//! Address the Group shell at its owner. The in-process shell is used on
-//! platforms where Group terminal ownership has its existing local lifetime.
+//! Address the Group shell at its owner. A daemon without session owners holds
+//! the shell itself.
 
 use cccc_contracts::group_terminal::{
     GroupTerminalCollaborationStatus, GroupTerminalLockStatus, GroupTerminalReceipt,
@@ -13,20 +13,15 @@ use cccc_runtime::{
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 
-#[cfg(unix)]
 use crate::session_owner::{GroupTerminalAction, GroupTerminalRead, GroupTerminalRef};
-#[cfg(unix)]
 use cccc_contracts::group_terminal::GroupTerminalInvitee;
 
-#[cfg(unix)]
 pub(crate) fn owned(home: &HomeLayout) -> bool {
-    crate::session_owner::group_terminal_preservation_supported()
-        && crate::session_owner::enabled(home)
+    crate::session_owner::enabled(home)
 }
 
 macro_rules! at_owner {
     ($home:expr, $kept:expr, $local:expr) => {{
-        #[cfg(unix)]
         if owned($home) {
             return $kept;
         }
@@ -44,7 +39,6 @@ fn closed(group: &str) -> GroupTerminalStatus {
     }
 }
 
-#[cfg(unix)]
 fn read<T: serde::de::DeserializeOwned>(
     home: &HomeLayout,
     group: &str,
@@ -57,7 +51,6 @@ fn read<T: serde::de::DeserializeOwned>(
         .transpose()
 }
 
-#[cfg(unix)]
 fn perform<T: serde::de::DeserializeOwned>(
     home: &HomeLayout,
     group: &str,
@@ -70,7 +63,6 @@ fn perform<T: serde::de::DeserializeOwned>(
         .transpose()
 }
 
-#[cfg(unix)]
 fn deserialize<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, RuntimeError> {
     serde_json::from_value(value).map_err(|error| RuntimeError::Io(std::io::Error::other(error)))
 }
@@ -193,7 +185,6 @@ pub(super) fn resize(
     )
 }
 
-#[cfg(unix)]
 fn not_running(group: &str) -> RuntimeError {
     RuntimeError::NotRunning(group_terminal::SCOPE.into(), group.into())
 }
@@ -241,7 +232,6 @@ pub(crate) fn revoke_member(home: &HomeLayout, group: &str, actor: &str) {
 }
 
 pub(super) fn revoke_agent(home: HomeLayout, agent: GroupTerminalAgent) {
-    #[cfg(unix)]
     if owned(&home) {
         // Closing a Chet lease happens in an async connection's Drop.
         tokio::task::spawn_blocking(move || {

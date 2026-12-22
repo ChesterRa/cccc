@@ -133,7 +133,8 @@ pub(crate) fn startup_retained(home: &HomeLayout) -> Option<StartupRetained> {
 }
 
 /// Whether this process's daemon took over work that an earlier one had left running.
-/// False when the daemon runs in another process.
+/// False when the daemon runs in another process: that host sends `start_failed` with
+/// its stop request, and the daemon decides.
 pub fn started_with_kept_work(home: &HomeLayout) -> bool {
     startup_retained(home).is_some_and(|retained| retained.work)
 }

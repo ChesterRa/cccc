@@ -18,6 +18,40 @@ pub struct UpdateCapabilities {
     pub mcp_daemon_contracts: Vec<u32>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentIdentity {
+    pub group_id: String,
+    pub actor_id: String,
+    pub actor_created_at: String,
+    pub generation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<String>,
+}
+
+/// A Group terminal's shell as a session owner holds it: its Group, the shell's
+/// generation and the owner. It carries no environment value or terminal content.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct GroupTerminalIdentity {
+    pub group_id: String,
+    pub generation: String,
+    pub owner_id: String,
+}
+
+/// The Group terminals the live session owners hold, as a check found them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupTerminalObservations {
+    pub running: Vec<GroupTerminalIdentity>,
+    pub unconfirmed: Vec<GroupTerminalIdentity>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AgentObservations {
+    pub running: Vec<AgentIdentity>,
+    pub unconfirmed: Vec<AgentIdentity>,
+    pub unavailable_owners: Vec<String>,
+    pub group_terminals: GroupTerminalObservations,
+}
+
 /// Keep the declaration with the image that produced it. A final stop must
 /// not use another check's capabilities for the intent's selected build.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -43,6 +77,36 @@ pub struct KeepRefusal {
     pub owner_id: Option<String>,
     pub display_name: Option<String>,
     pub message: String,
+}
+
+impl KeepDecision {
+    pub fn unsupported() -> Self {
+        Self::refused(
+            "keep_not_supported",
+            "This host or candidate cannot keep agents running through a restart.",
+        )
+    }
+
+    pub fn unavailable() -> Self {
+        Self::refused(
+            "owner_unreachable",
+            "CCCC could not read the current session holders; preservation is unconfirmed.",
+        )
+    }
+
+    fn refused(code: &str, message: &str) -> Self {
+        Self {
+            allowed: false,
+            refusals: vec![KeepRefusal {
+                code: code.into(),
+                message: message.into(),
+                group_id: None,
+                actor_id: None,
+                owner_id: None,
+                display_name: None,
+            }],
+        }
+    }
 }
 
 #[cfg(test)]

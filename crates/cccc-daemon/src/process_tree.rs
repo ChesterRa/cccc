@@ -1,25 +1,39 @@
 use anyhow::Result;
 use cccc_core::HomeLayout;
 
+#[cfg(windows)]
+static DAEMON_JOB: std::sync::OnceLock<win32job::Job> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+#[path = "process_tree_windows.rs"]
+pub(crate) mod windows;
+
 /// Put the daemon host in an operating-system-owned process container before
 /// any actor is restored or launched. On Windows, child processes inherit job
 /// membership at creation time, so closing the daemon's last job handle also
 /// terminates Codex and every MCP descendant after an abrupt host exit.
 #[cfg(windows)]
-pub fn protect_daemon_host(_home: &HomeLayout) -> Result<()> {
-    use std::sync::{Mutex, OnceLock};
+pub fn protect_daemon_host(home: &HomeLayout) -> Result<()> {
+    if DAEMON_JOB.get().is_none() {
+        windows::prepare(home)?;
+    }
+    protect_current_process(&DAEMON_JOB)
+}
+
+#[cfg(windows)]
+fn protect_current_process(root: &std::sync::OnceLock<win32job::Job>) -> Result<()> {
+    use std::sync::Mutex;
     use win32job::{ExtendedLimitInfo, Job};
 
-    static ROOT_JOB: OnceLock<Job> = OnceLock::new();
     static INIT: Mutex<()> = Mutex::new(());
 
-    if ROOT_JOB.get().is_some() {
+    if root.get().is_some() {
         return Ok(());
     }
     let _guard = INIT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if ROOT_JOB.get().is_some() {
+    if root.get().is_some() {
         return Ok(());
     }
 
@@ -31,10 +45,25 @@ pub fn protect_daemon_host(_home: &HomeLayout) -> Result<()> {
     // Once assigned, dropping the only job handle would terminate this daemon.
     // Keep it process-global; Windows closes it automatically at process exit,
     // including TerminateProcess and console-close termination.
-    if let Err(job) = ROOT_JOB.set(job) {
+    if let Err(job) = root.set(job) {
         std::mem::forget(job);
     }
     Ok(())
+}
+
+/// The session owner outlives the daemon, so it holds a container of its own.
+#[cfg(unix)]
+pub(crate) fn protect_session_owner(ledger: &std::path::Path) -> std::io::Result<()> {
+    cccc_runtime::protect_owned_process_groups(ledger)
+}
+
+/// Closing the owner's job object ends its members. Only work held by a
+/// provider's own background service needs the ledger.
+#[cfg(windows)]
+pub(crate) fn protect_session_owner(ledger: &std::path::Path) -> std::io::Result<()> {
+    static OWNER_JOB: std::sync::OnceLock<win32job::Job> = std::sync::OnceLock::new();
+    protect_current_process(&OWNER_JOB).map_err(std::io::Error::other)?;
+    cccc_runtime::protect_detached_launches(ledger)
 }
 
 /// Unix has no inheritable container. Owned process groups instead end with the

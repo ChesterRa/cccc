@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 // Internal to the daemon and the session owner. This is deliberately not a
 // variant of the user-facing Chet request, which must specify a generation.
-#[cfg(unix)]
 pub(super) const STOP_ALL_CHET: &str = "stop_all_chet";
 
 #[derive(Default)]
@@ -23,7 +22,6 @@ pub(super) struct Resource {
 }
 
 impl Resource {
-    #[cfg(unix)]
     pub(super) fn state(&self) -> super::protocol::ChetState {
         use super::protocol::ChetState;
         if self.starting.load(Ordering::Acquire) {
@@ -53,7 +51,6 @@ impl Resource {
     }
 
     pub(super) fn execute(&self, home: &HomeLayout, command: Value) -> io::Result<Value> {
-        #[cfg(unix)]
         if command.get("op").and_then(Value::as_str) == Some(STOP_ALL_CHET) {
             self.stop()?;
             return Ok(Value::Null);
@@ -131,7 +128,6 @@ pub(super) fn initialize_local(home: &HomeLayout) -> io::Result<()> {
 }
 
 pub(crate) fn route_chet(home: &HomeLayout, command: Value) -> io::Result<Value> {
-    #[cfg(unix)]
     if super::platform_supported() {
         return super::controller::route_chet(home, command);
     }
@@ -153,7 +149,6 @@ pub(crate) fn drain_chet(home: &HomeLayout) -> io::Result<()> {
     if super::shutdown_request(home).mode != super::ShutdownMode::Stop {
         return Ok(());
     }
-    #[cfg(unix)]
     if super::platform_supported() {
         return super::controller::drain_chet(home);
     }
@@ -189,7 +184,6 @@ pub(super) fn stop_in_process_chet(home: &HomeLayout) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::session_owner::protocol::ChetState;
     use serde_json::json;
 
@@ -250,7 +244,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn queued_chet_launch_reserves_the_holder_until_it_runs() {
         let backend = super::super::backend::Backend::default();

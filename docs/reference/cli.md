@@ -180,14 +180,14 @@ Manage the CCCC daemon.
 cccc daemon status              # Check daemon status
 cccc daemon start               # Start daemon
 cccc daemon stop                # Stop the daemon and every agent it manages
-cccc daemon stop --keep-agents  # Linux and native arm64 macOS: stop only the daemon and keep agents running
+cccc daemon stop --keep-agents  # stop only the daemon and keep agents running
 ```
 
 Notes:
 
 - `cccc daemon start` refuses to spawn a duplicate daemon if the pid-file process is still alive but IPC is not responding.
 - Check `cccc daemon status` and `cccc doctor` before restarting an unresponsive daemon. `cccc daemon stop` stops its managed processes across Groups and reports which agents it stopped; after it completes, `cccc daemon start` starts the daemon again.
-- On Linux and Apple Silicon Macs running the native arm64 build, `cccc daemon stop --keep-agents` stops only the daemon for maintenance such as an update. The agents CCCC started keep running, and the next `cccc daemon start` reattaches them and names them. A daemon that cannot do this (an older version, an Intel macOS build, or a Windows build) refuses the option and stops nothing. See [Keeping agents across a restart](../guide/operations.md#keeping-agents-across-a-restart).
+- `cccc daemon stop --keep-agents` stops only the daemon for maintenance such as an update. The agents CCCC started keep running, and the next `cccc daemon start` reattaches them and names them. A daemon that cannot do this (an older version; on Windows, 0.4.84 or earlier) refuses the option and stops nothing. See [Keeping agents across a restart](../guide/operations.md#keeping-agents-across-a-restart).
 
 ## Membership and Reach Commands
 
@@ -672,13 +672,15 @@ Notes:
   Web process. Restarting the daemon this way also stops its agents. If CCCC
   cannot confirm that every agent stopped, the update is not installed, the
   previous version is kept and CCCC stays stopped; finish stopping CCCC with
-  `cccc daemon stop`, following what it reports, then run the update again. On Linux and native arm64 macOS,
-  to update while agents keep running, run `cccc daemon stop --keep-agents`,
+  `cccc daemon stop`, following what it reports, then run the update again. To update while agents keep running, run `cccc daemon stop --keep-agents`,
   then `cccc update`, then `cccc daemon start`. When the daemon is not running,
   the update goes ahead only if no agent is left running, or if CCCC kept them
   this way and the new version can reach each of them; otherwise it says why.
 - On Windows, standalone self-update continues in a separate PowerShell process
   after the original executable exits so the binary can be replaced safely.
+  If it says `Started CCCC updater`, wait for `Installed CCCC` before you start
+  CCCC. Agents cannot be kept across the first
+  update from 0.4.84 or earlier.
 
 ## Web Commands
 

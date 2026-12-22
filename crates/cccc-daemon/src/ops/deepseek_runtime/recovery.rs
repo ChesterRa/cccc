@@ -27,12 +27,9 @@ pub(crate) fn has_completed_event(
     .unwrap_or(false)
 }
 
-#[cfg(unix)]
 use crate::ops::runtime_delivery::DeliveryReason;
-#[cfg(unix)]
 use serde_json::Value;
 // An older session owner can survive an update. Decode its results only.
-#[cfg(unix)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TurnDelivery {
     /// The turn completed, now or in an earlier attempt.
@@ -45,7 +42,6 @@ pub(crate) enum TurnDelivery {
 
 // The session owner can survive a daemon update. Keep the outcome understood
 // by the previous owner and daemon, with the optional code beside it.
-#[cfg(unix)]
 #[derive(serde::Serialize, serde::Deserialize)]
 enum OwnerOutcome {
     Completed,
@@ -53,7 +49,6 @@ enum OwnerOutcome {
     Incomplete,
 }
 
-#[cfg(unix)]
 impl TurnDelivery {
     pub(crate) fn from_owner_result(result: &Value) -> Option<Self> {
         match serde_json::from_value(result.get("outcome")?.clone()).ok()? {

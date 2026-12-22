@@ -87,7 +87,6 @@ mod program_path {
     }
 }
 
-#[cfg(unix)]
 impl BrowserPrograms {
     pub(super) fn valid(&self) -> bool {
         [&self.browser, &self.xvfb, &self.x11vnc]

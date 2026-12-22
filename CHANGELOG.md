@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Added
 
+- On Windows, managed agents, Chet, Group terminals and the browser windows of
+  ChatGPT Web Model agents can keep running while CCCC restarts or updates, as
+  on Linux. Choose **Keep agents and Group terminals
+  running** when you restart or update from the Web, or run
+  `cccc daemon stop --keep-agents`. The first update from 0.4.84 or earlier
+  still stops them.
+- On Windows, you can restart and update CCCC from the Web and the terminal
+  interface. The Web returns at the same address.
+- On macOS, keeping agents running across a restart now keeps Group terminals
+  too.
 - A workflow checks managed Claude Code and Codex agents on Windows and macOS
   with a published CCCC package and a local model stub: the first reply, then
   another in the same conversation after CCCC restarts and after an update. It
@@ -21,6 +31,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- Installing and updating on Windows is faster. Windows PowerShell slowed the
+  download and unpacking by drawing their progress.
+- After an update from the Web or the terminal interface, if the new version
+  cannot open the Web, for example because its port is in use, CCCC now prints
+  the recovery command right away. Before, it did so only when agents were kept
+  running.
 - On Windows, managed Claude agents could lose system variables such as
   `SystemRoot` when the launching shell spelled them in uppercase. CCCC now
   recognizes those names regardless of case and respects a member's `Path`

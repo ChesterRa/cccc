@@ -1,4 +1,4 @@
-//! Durable evidence for Unix owned-process recovery.
+//! Durable evidence for owned-process recovery.
 //!
 //! The object envelope makes old readers fail closed rather than applying the
 //! former seconds-level heuristic to records carrying stronger evidence.
@@ -30,14 +30,22 @@ impl LinuxOrigin {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum Origin {
     Linux(LinuxOrigin),
-    Darwin { boot_id: String },
+    Darwin {
+        boot_id: String,
+    },
+    /// Every logon session of the user at launch, as ID and logon time.
+    Windows {
+        logons: Vec<(u64, u64)>,
+    },
 }
 
 impl Origin {
     pub(super) fn same_platform(&self, other: &Self) -> bool {
         matches!(
             (self, other),
-            (Self::Linux(_), Self::Linux(_)) | (Self::Darwin { .. }, Self::Darwin { .. })
+            (Self::Linux(_), Self::Linux(_))
+                | (Self::Darwin { .. }, Self::Darwin { .. })
+                | (Self::Windows { .. }, Self::Windows { .. })
         )
     }
 
@@ -45,6 +53,8 @@ impl Origin {
         match self {
             Self::Linux(origin) => &origin.boot_id,
             Self::Darwin { boot_id } => boot_id,
+            // A logon session, not the boot, bounds work on Windows.
+            Self::Windows { .. } => "",
         }
     }
 
@@ -53,13 +63,20 @@ impl Origin {
             Self::Linux(origin) => origin.valid(),
             Self::Darwin { boot_id } => uuid::Uuid::parse_str(boot_id)
                 .is_ok_and(|id| !id.is_nil() && id.to_string() == *boot_id),
+            // One user holds one session per ID at a time.
+            Self::Windows { logons } => {
+                let ids = logons.iter().map(|(id, _)| id).collect::<HashSet<_>>();
+                !logons.is_empty()
+                    && ids.len() == logons.len()
+                    && logons.iter().all(|(id, time)| *id != 0 && *time != 0)
+            }
         }
     }
 
     pub(super) fn linux(&self) -> Option<&LinuxOrigin> {
         match self {
             Self::Linux(origin) => Some(origin),
-            Self::Darwin { .. } => None,
+            Self::Darwin { .. } | Self::Windows { .. } => None,
         }
     }
 
@@ -67,7 +84,9 @@ impl Origin {
     pub(super) fn linux_mut(&mut self) -> &mut LinuxOrigin {
         match self {
             Self::Linux(origin) => origin,
-            Self::Darwin { .. } => panic!("expected a Linux fixture origin"),
+            Self::Darwin { .. } | Self::Windows { .. } => {
+                panic!("expected a Linux fixture origin")
+            }
         }
     }
 }
@@ -81,6 +100,13 @@ impl Serialize for Origin {
                 let mut value = serializer.serialize_struct("DarwinOrigin", 2)?;
                 value.serialize_field("platform", "darwin")?;
                 value.serialize_field("boot_id", boot_id)?;
+                value.end()
+            }
+            Self::Windows { logons } => {
+                use serde::ser::SerializeStruct;
+                let mut value = serializer.serialize_struct("WindowsOrigin", 2)?;
+                value.serialize_field("platform", "windows")?;
+                value.serialize_field("logons", logons)?;
                 value.end()
             }
         }
@@ -108,6 +134,20 @@ impl<'de> Deserialize<'de> for Origin {
                 }
                 Ok(Self::Darwin {
                     boot_id: origin.boot_id,
+                })
+            }
+            Some(serde_json::Value::String(platform)) if platform == "windows" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct WindowsOrigin {
+                    #[serde(rename = "platform")]
+                    _platform: String,
+                    logons: Vec<(u64, u64)>,
+                }
+                let origin: WindowsOrigin =
+                    serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+                Ok(Self::Windows {
+                    logons: origin.logons,
                 })
             }
             Some(_) => Err(serde::de::Error::custom("unknown process origin platform")),

@@ -385,7 +385,6 @@ pub(super) fn process_batch_tracked(
     let current_actor = status.launch.map_or(current_actor.clone(), |launch| {
         actor_runtime::as_launched(&current_actor, launch)
     });
-    #[cfg(unix)]
     if crate::session_owner::enabled(&job.home) {
         return process_owned_pty_batch(
             jobs,
@@ -537,7 +536,6 @@ pub(super) fn process_batch_tracked(
     }
 }
 
-#[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
 fn process_owned_pty_batch(
     jobs: &[DeliveryJob],

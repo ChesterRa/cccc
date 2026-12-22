@@ -469,7 +469,7 @@ and restart the member or Chet. Adding or removing only this switch
 allows the same conversation to resume. Other changes to launch settings
 still go through the usual resume checks.
 
-The Rust daemon also owns the lifetime of every process-backed agent. On Windows, the daemon host and each terminal agent use non-breakaway Job Objects with `KILL_ON_JOB_CLOSE`; Codex and actor-launched MCP descendants inherit containment when they are created, so an abrupt daemon or combined Web-process exit cannot leave them orphaned. On POSIX, each terminal agent is a separate session and normal stop/reap terminates its entire process group. Process cleanup never removes `group.yaml`, `ledger.jsonl`, or retained terminal history.
+CCCC also manages the lifetime of every process-backed agent. On Windows, a separate session owner process holds the managed agents, and each terminal agent uses a non-breakaway Job Object with `KILL_ON_JOB_CLOSE`; Codex and actor-launched MCP descendants inherit containment when they are created, so they end with the owner. If the daemon exits abruptly, the owner and its agents keep running and the next start reattaches them. Claude agents run in the Claude background service; when that service was already running, it is outside this containment. On POSIX, each terminal agent is a separate session and normal stop/reap terminates its entire process group. Process cleanup never removes `group.yaml`, `ledger.jsonl`, or retained terminal history.
 
 Kilo uses ACP control with its ordered HTTP event stream for both agents and Chet.
 CCCC owns a private `kilo acp` backend and attaches `kilo attach` to that exact

@@ -18,7 +18,6 @@ pub(crate) async fn handle<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    #[cfg(unix)]
     if request.op == group_terminal::ATTACH_OP && crate::ops::group_terminal::uses_owner(&home) {
         return crate::session_owner::runtime::proxy_group_terminal(
             &mut stream,
@@ -28,7 +27,6 @@ where
         )
         .await;
     }
-    #[cfg(unix)]
     if request.op == "term_attach"
         && crate::session_owner::runtime::proxy_attachment(&mut stream, &request, shutdown.clone())
             .await?

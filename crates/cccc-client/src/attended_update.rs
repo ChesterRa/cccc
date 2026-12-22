@@ -1,10 +1,13 @@
-//! Typed outcome of the final preservation check and shutdown request. A lost
+//! Read-only maintenance checks and the final preservation shutdown request. A lost
 //! response never becomes a refusal that lets the host lift its startup fence.
 
 use crate::{ClientError, DaemonClient};
 use cccc_contracts::{DaemonRequest, DaemonResponse};
-use cccc_core::update_capabilities::{KeepDecision, PRESERVATION_REFUSED, UpdateCandidate};
+use cccc_core::update_capabilities::{
+    AgentObservations, KeepDecision, PRESERVATION_REFUSED, UpdateCandidate, UpdateCapabilities,
+};
 use serde_json::json;
+use std::time::Duration;
 
 #[derive(Debug)]
 pub enum PreservationStopReply {
@@ -13,6 +16,52 @@ pub enum PreservationStopReply {
 }
 
 impl DaemonClient {
+    /// Only the daemon has the controller, even when the Web runs elsewhere.
+    /// Failure to read its decision never permits a maintenance stop.
+    pub async fn update_preservation_check(
+        &self,
+        capabilities: &UpdateCapabilities,
+    ) -> KeepDecision {
+        if !capabilities.preserve_agents {
+            return KeepDecision::unsupported();
+        }
+        self.update_read::<KeepDecision>(
+            "update_preservation_check",
+            json!({"by":"user","capabilities":capabilities}),
+        )
+        .await
+        .filter(|decision| decision.allowed == decision.refusals.is_empty())
+        .unwrap_or_else(KeepDecision::unavailable)
+    }
+
+    /// None means the observation failed, not that every member disappeared.
+    pub async fn update_agent_observations(&self, budget: Duration) -> Option<AgentObservations> {
+        self.update_read(
+            "update_agent_observations",
+            json!({"by":"user","budget_ms":budget.as_millis().clamp(1,3000)}),
+        )
+        .await
+    }
+
+    async fn update_read<T: serde::de::DeserializeOwned>(
+        &self,
+        op: &str,
+        args: serde_json::Value,
+    ) -> Option<T> {
+        let response = self
+            .call(&DaemonRequest {
+                v: 1,
+                op: op.into(),
+                args: args.as_object()?.clone(),
+            })
+            .await
+            .ok()?;
+        if response.v != 1 || !response.ok || response.error.is_some() {
+            return None;
+        }
+        serde_json::from_value(serde_json::Value::Object(response.result)).ok()
+    }
+
     pub async fn request_preserving_shutdown(
         &self,
         expected_pid: u32,

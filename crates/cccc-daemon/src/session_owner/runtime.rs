@@ -4,7 +4,6 @@
 pub(crate) use ::cccc_runtime::*;
 
 pub(crate) fn status(group: &str, actor: &str) -> Result<SessionStatus, RuntimeError> {
-    #[cfg(unix)]
     if let Some(snapshot) = super::snapshot(group, actor).map_err(RuntimeError::Io)? {
         return snapshot
             .terminal
@@ -14,7 +13,6 @@ pub(crate) fn status(group: &str, actor: &str) -> Result<SessionStatus, RuntimeE
 }
 
 pub(crate) fn stop(group: &str, actor: &str) -> Result<SessionStatus, RuntimeError> {
-    #[cfg(unix)]
     if let Some(status) = super::stop_actor(group, actor).map_err(RuntimeError::Io)? {
         return status.ok_or_else(|| RuntimeError::NotFound(group.into(), actor.into()));
     }
@@ -24,7 +22,6 @@ pub(crate) fn stop(group: &str, actor: &str) -> Result<SessionStatus, RuntimeErr
 macro_rules! observe {
     ($name:ident ($($argument:ident : $kind:ty),*) -> $result:ty, $read:expr) => {
         pub(crate) fn $name(group: &str, actor: &str, $($argument: $kind),*) -> Result<$result, RuntimeError> {
-            #[cfg(unix)]
             if let Some(value) = read(group, actor, $read)? {
                 return serde_json::from_value(value).map_err(|error| RuntimeError::Io(std::io::Error::other(error)));
             }
@@ -46,7 +43,6 @@ observe!(terminal_size() -> (u16, u16), super::protocol::TerminalRead::Size);
 macro_rules! change {
     ($name:ident ($($argument:ident : $kind:ty),*) -> $result:ty, $action:expr) => {
         pub(crate) fn $name(group: &str, actor: &str, $($argument: $kind),*) -> Result<$result, RuntimeError> {
-            #[cfg(unix)]
             if let Some(value) = change(group, actor, $action)? {
                 return serde_json::from_value(value).map_err(|error| RuntimeError::Io(std::io::Error::other(error)));
             }
@@ -61,7 +57,6 @@ change!(resize_from_attachment(attachment_id: u64, cols: u16, rows: u16) -> bool
 change!(clear() -> (), super::protocol::TerminalAction::Clear);
 change!(release_startup_input(generation: &str) -> bool, super::protocol::TerminalAction::ReleaseStartupInput { generation: generation.to_owned() });
 
-#[cfg(unix)]
 fn read(
     group: &str,
     actor: &str,
@@ -77,7 +72,6 @@ fn read(
         .map_err(|error| runtime_error(error, group, actor))
 }
 
-#[cfg(unix)]
 fn change(
     group: &str,
     actor: &str,
@@ -114,7 +108,6 @@ fn change(
     }
 }
 
-#[cfg(unix)]
 fn runtime_error(error: std::io::Error, group: &str, actor: &str) -> RuntimeError {
     match failure_code(&error) {
         Some("not_found") => RuntimeError::NotFound(group.into(), actor.into()),
@@ -123,7 +116,6 @@ fn runtime_error(error: std::io::Error, group: &str, actor: &str) -> RuntimeErro
     }
 }
 
-#[cfg(unix)]
 pub(super) fn failure_code(error: &std::io::Error) -> Option<&str> {
     error
         .get_ref()
@@ -131,7 +123,6 @@ pub(super) fn failure_code(error: &std::io::Error) -> Option<&str> {
         .map(|error| error.code.as_str())
 }
 
-#[cfg(unix)]
 pub(crate) fn group_terminal_error(group: &str, error: std::io::Error) -> RuntimeError {
     match failure_code(&error) {
         Some("group_terminal_closed") => {
@@ -144,7 +135,6 @@ pub(crate) fn group_terminal_error(group: &str, error: std::io::Error) -> Runtim
     }
 }
 
-#[cfg(unix)]
 pub(crate) async fn proxy_attachment<S>(
     stream: &mut tokio::io::BufReader<S>,
     request: &cccc_contracts::DaemonRequest,
@@ -195,7 +185,6 @@ where
     Ok(true)
 }
 
-#[cfg(unix)]
 pub(crate) async fn proxy_group_terminal<S>(
     stream: &mut tokio::io::BufReader<S>,
     home: &cccc_core::HomeLayout,
@@ -242,7 +231,6 @@ where
     .await
 }
 
-#[cfg(unix)]
 async fn proxy_stream<S>(
     stream: &mut tokio::io::BufReader<S>,
     address: super::transport::Address,
@@ -253,16 +241,22 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     use tokio::io::AsyncWriteExt;
-    let mut owner = {
-        let socket = super::transport::SocketPath::new(&address.socket)?;
-        tokio::net::UnixStream::connect(&socket.path).await?
-    };
     let mut frame = serde_json::to_vec(&request)?;
     frame.push(b'\n');
-    owner.write_all(&frame).await?;
-    owner.flush().await?;
+    let open = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let mut owner = super::endpoint::connect(&address).await?;
+        owner.write_all(&frame).await?;
+        owner.flush().await?;
+        Ok::<_, std::io::Error>(owner)
+    });
+    let owner = tokio::select! {
+        opened = open => opened.map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "the session owner is busy")
+        })??,
+        _ = shutdown.changed() => return Ok(()),
+    };
     tokio::select! {
-        copied = tokio::io::copy_bidirectional(stream, &mut owner) => { copied?; },
+        relayed = super::endpoint::relay(stream, owner) => relayed?,
         _ = shutdown.changed() => {},
     }
     Ok(())

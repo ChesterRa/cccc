@@ -330,8 +330,8 @@ the page, and while the connection is down; **Close the terminal** ends it. **Br
 a supported single-line command in an agent's or Chet's reply places it in a bar under the terminal;
 paste it when the shell is waiting for a command, then press Enter yourself.
 
-On Linux, **Keep agents and Group terminals running** preserves the same shell
-while CCCC restarts. Select the terminal tile to reconnect. To use the current
+**Keep agents and Group terminals running** and `cccc daemon stop --keep-agents`
+preserve the same shell while CCCC restarts. Select the terminal tile to reconnect. To use the current
 build, finish or save your work, choose **Close the terminal** and confirm,
 then select the terminal tile again and choose **Open terminal**. For the first upgrade
 from a build with daemon-owned Group terminals, finish the work in those shells
@@ -2257,7 +2257,7 @@ Some records need offline review. Stop CCCC safely, then run
 followed by `retry --id <id> --version <version>` or
 `accept --id <id> --version <version> --accept-risk`. While CCCC Web is
 running, these commands refuse to change Web's records. Do not delete files
-under `CCCC_HOME` by hand. On Linux and native arm64 macOS, an agent that CCCC could not confirm after its
+under `CCCC_HOME` by hand. An agent that CCCC could not confirm after its
 launch is reviewed with `--owner session`; see
 [When CCCC cannot confirm an agent](operations.md#when-cccc-cannot-confirm-an-agent).
 

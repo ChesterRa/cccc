@@ -83,12 +83,6 @@ pub trait UpdateHost: Send + Sync {
         false
     }
 
-    /// Whether keeping agents through an update also keeps the Group terminals: this
-    /// host holds their shells in session owners. Names the keep choice; offers nothing.
-    fn keeps_group_terminals(&self) -> bool {
-        false
-    }
-
     /// Gives up a reserved update this Web did not hand over: a running
     /// preparation stops at once, and what it did is undone. Does nothing for
     /// another or an already finished one.

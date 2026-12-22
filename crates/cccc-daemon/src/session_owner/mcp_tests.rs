@@ -129,9 +129,10 @@ fn reconnects_and_new_launches_cannot_erase_a_live_older_mcp() {
         "mcp_launch_unknown"
     );
 
+    let command = crate::session_owner::idle_command(30);
     let mut child = Child(
-        cccc_runtime::background_command("sleep")
-            .arg("30")
+        cccc_runtime::background_command(&command[0])
+            .args(&command[1..])
             .spawn()
             .expect("local fixture process"),
     );

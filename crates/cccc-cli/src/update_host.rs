@@ -41,6 +41,12 @@ pub(crate) const RELAY_SCHEMA: u32 = 2;
 const SELF_CHECK_SCHEMA: u32 = 1;
 const TRANSACTION_SCHEMA: u32 = 2;
 const INSTALLER_MAX_BYTES: usize = 1024 * 1024;
+/// The release's installer for this system.
+const INSTALLER: &str = if cfg!(windows) {
+    "install.ps1"
+} else {
+    "install.sh"
+};
 /// The installer's own line naming the phase contract it implements.
 const INSTALLER_PHASE_API: &str = "# CCCC_INSTALL_PHASE_API=1";
 const SELF_CHECK_MAX_BYTES: usize = 64 * 1024;
@@ -128,12 +134,12 @@ pub(crate) fn print_self_check() -> Result<()> {
 
 /// What this build can finish when an update hands over to it.
 fn this_build() -> UpdateCapabilities {
-    // On Linux and macOS this build reads its running image, so it finishes a
-    // local restart that selects it. It takes over the agents a stop
-    // kept for it, once the daemon's own check allowed that stop, only where
-    // session owners run; elsewhere agents do not outlive the daemon.
+    // This build reads its running image, so it finishes a local restart that
+    // selects it. It takes over the agents a stop kept for it, once the
+    // daemon's own check allowed that stop, only where session owners run;
+    // elsewhere agents do not outlive the daemon.
     UpdateCapabilities {
-        local_restart: cfg!(any(target_os = "linux", target_os = "macos")),
+        local_restart: cfg!(any(target_os = "linux", target_os = "macos", windows)),
         preserve_agents: cccc_daemon::session_owner::platform_supported(),
         intent_schemas: vec![attended_update::INTENT_SCHEMA],
         owner_contracts: cccc_daemon::session_owner::ownership_contracts().to_vec(),
@@ -335,7 +341,7 @@ impl Transaction {
     }
 
     fn script(&self) -> PathBuf {
-        self.dir.join("install.sh")
+        self.dir.join(INSTALLER)
     }
 
     fn record_path(&self) -> PathBuf {
@@ -830,10 +836,6 @@ impl cccc_web::UpdateHost for Coordinator {
         self.release_in_place() && this_build().preserve_agents
     }
 
-    fn keeps_group_terminals(&self) -> bool {
-        cccc_daemon::session_owner::group_terminal_preservation_supported()
-    }
-
     fn abandon(&self, transaction: &str) {
         let mut preparing = false;
         let prepared = {
@@ -1016,12 +1018,25 @@ fn cleanup_failure(
 }
 
 fn cleanup_command(context: &UpdateContext, transaction: &Transaction) -> String {
-    let quote = |path: &Path| shell_words::quote(&path.to_string_lossy()).into_owned();
+    let (call, quote): (_, fn(&str) -> String) = if cfg!(windows) {
+        ("& ", cccc_core::local_sessions::powershell_quote)
+    } else {
+        ("", |path| shell_words::quote(path).into_owned())
+    };
     format!(
-        "{} update --recover {}",
-        quote(&context.executable),
-        quote(&transaction.dir)
+        "{call}{} update --recover {}",
+        quote(&context.executable.to_string_lossy()),
+        quote(&transaction.dir.to_string_lossy())
     )
+}
+
+/// Whether both spellings name one file. PowerShell reports the full path, in
+/// which a short name such as `RUNNER~1` is written out.
+fn same_file(reported: &Path, expected: &Path) -> bool {
+    reported == expected
+        || cfg!(windows)
+            && std::fs::canonicalize(expected)
+                .is_ok_and(|path| std::fs::canonicalize(reported).is_ok_and(|other| path == other))
 }
 
 /// A transaction directory outlives its update only when the cleanup was not
@@ -1189,7 +1204,7 @@ async fn prepare(
     })?;
     let staged = install_dir.join(format!("{PROGRAM}.cccc-install.{}", transaction.id));
     match run.value("CCCC_INSTALL_STAGED").filter(|_| run.success) {
-        Some(reported) if Path::new(reported) == staged => {}
+        Some(reported) if same_file(Path::new(reported), &staged) => {}
         Some(reported) => {
             return Err(fail(
                 "update_prepare_failed",
@@ -1238,9 +1253,7 @@ async fn prepare(
     // Whether this release can take the agents over is known only now, from
     // what it declares; the daemon decides again when it is asked to stop.
     if mode == UpdateMode::Keep {
-        let mut decision =
-            cccc_daemon::session_owner::preservation_check(&context.home, &check.capabilities)
-                .await;
+        let mut decision = keep_preview(&context.home, &check.capabilities).await;
         if !decision.allowed {
             name_refusals(&context.home, &mut decision);
             return Err(fail("keep_refused", keep_refused(&decision)));
@@ -1328,9 +1341,7 @@ async fn prepare_local(
     // A first look while CCCC still serves; the daemon decides again when it
     // is asked to stop.
     if mode == UpdateMode::Keep {
-        let mut decision =
-            cccc_daemon::session_owner::preservation_check(&context.home, &check.capabilities)
-                .await;
+        let mut decision = keep_preview(&context.home, &check.capabilities).await;
         if !decision.allowed {
             name_refusals(&context.home, &mut decision);
             return Err((None, rejection("keep_refused", keep_refused(&decision))));
@@ -1397,7 +1408,7 @@ async fn download_installer(version: &str) -> Result<Vec<u8>> {
         .unwrap_or_else(|| format!("https://github.com/{repository}/releases"));
     let prefix = std::env::var("CCCC_RELEASE_TAG_PREFIX").unwrap_or_else(|_| "v".into());
     let url = reqwest::Url::parse(&format!(
-        "{}/download/{prefix}{version}/install.sh",
+        "{}/download/{prefix}{version}/{INSTALLER}",
         base.trim_end_matches('/')
     ))
     .context("invalid release download URL")?;
@@ -1443,16 +1454,21 @@ async fn download_installer(version: &str) -> Result<Vec<u8>> {
     Ok(body)
 }
 
-/// A shell installer of exactly this release that implements the phases.
+/// The installer of exactly this release, implementing the phases.
 fn check_installer(body: &[u8], version: &str) -> Result<()> {
     let text = std::str::from_utf8(body).context("the installer is not UTF-8 text")?;
-    if !text.starts_with("#!") {
-        bail!("the downloaded file is not a shell installer");
+    let (start, version_line) = if cfg!(windows) {
+        (
+            "[CmdletBinding()]",
+            format!("$defaultVersion = \"{version}\""),
+        )
+    } else {
+        ("#!", format!("DEFAULT_VERSION=\"{version}\""))
+    };
+    if !text.starts_with(start) {
+        bail!("the downloaded file is not a CCCC installer");
     }
-    if !text
-        .lines()
-        .any(|line| line == format!("DEFAULT_VERSION=\"{version}\""))
-    {
+    if !text.lines().any(|line| line == version_line) {
         bail!("the downloaded installer does not belong to CCCC {version}");
     }
     if !text.lines().any(|line| line == INSTALLER_PHASE_API) {
@@ -1463,7 +1479,7 @@ fn check_installer(body: &[u8], version: &str) -> Result<()> {
 
 /// Only a complete installer gets its name: no installer, nothing has run.
 fn write_installer(destination: &Path, body: &[u8]) -> io::Result<()> {
-    let partial = destination.with_extension("sh.part");
+    let partial = destination.with_extension("part");
     let written =
         write_private_file(&partial, body).and_then(|()| std::fs::rename(&partial, destination));
     if written.is_err() {
@@ -1544,15 +1560,30 @@ async fn run_phase(
     version: Option<&str>,
     timeout: Duration,
 ) -> Result<PhaseRun> {
+    let script = transaction.script();
+    #[cfg(not(windows))]
     let mut command = cccc_runtime::background_command("sh");
+    // Windows PowerShell does not find its own modules through the module path
+    // a newer PowerShell leaves to the programs it starts.
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = cccc_runtime::background_command("powershell.exe");
+        command
+            .args(["-NoLogo", "-NoProfile", "-NonInteractive"])
+            .args(["-ExecutionPolicy", "Bypass", "-File"])
+            .env_remove("PSModulePath");
+        command
+    };
+    // Windows PowerShell does not accept every path with the \\?\ prefix.
+    let path = cccc_runtime::compatible_path;
     command
-        .arg(transaction.script())
+        .arg(path(&script))
         .env("CCCC_INSTALL_PHASE", phase)
-        .env("CCCC_INSTALL_TXN", &transaction.dir)
-        .env("CCCC_INSTALL_DIR", context.release_dir()?)
-        .env("CCCC_HOME", context.home.root())
+        .env("CCCC_INSTALL_TXN", path(&transaction.dir))
+        .env("CCCC_INSTALL_DIR", path(context.release_dir()?))
+        .env("CCCC_HOME", path(context.home.root()))
         .env("CCCC_NO_MODIFY_PATH", "1")
-        .env("CCCC_TRUSTED_EXISTING_CLI", &context.executable);
+        .env("CCCC_TRUSTED_EXISTING_CLI", path(&context.executable));
     match version {
         Some(version) => command.env("CCCC_VERSION", version),
         None => command.env_remove("CCCC_VERSION"),
@@ -1740,7 +1771,6 @@ pub(crate) struct Handoff {
 
 impl Handoff {
     /// What starts next, as the terminal interface closes for it.
-    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
     pub(crate) fn announcement(&self) -> String {
         match &self.outcome {
             RelayOutcome::Applied | RelayOutcome::LocalReady => {
@@ -1755,8 +1785,8 @@ impl Handoff {
     }
 }
 
-/// Replace this process with the installed program, which resumes from the
-/// transaction's record. The daemon lock closes on exec; the startup intent
+/// What takes this process's place: the installed program, which resumes from the
+/// transaction's record. The daemon lock closes as it starts; the startup intent
 /// keeps ordinary starts out until the new daemon holds the lock again.
 pub(crate) struct Relay {
     pub program: PathBuf,
@@ -1765,7 +1795,7 @@ pub(crate) struct Relay {
 }
 
 #[cfg(unix)]
-pub(crate) fn exec(relay: &Relay) -> io::Error {
+pub(crate) fn exec(relay: &mut Relay) -> io::Error {
     use std::io::Write;
     use std::os::unix::process::CommandExt;
     let _ = std::io::stdout().flush();
@@ -1777,11 +1807,61 @@ pub(crate) fn exec(relay: &Relay) -> io::Error {
         .exec()
 }
 
+/// While these are listened for, their default action does not end this
+/// process: the program it waits for decides how to react.
+#[cfg(windows)]
+pub(crate) fn ignore_console_events() -> impl Sized {
+    use tokio::signal::windows;
+    (
+        windows::ctrl_c(),
+        windows::ctrl_break(),
+        windows::ctrl_close(),
+        windows::ctrl_logoff(),
+        windows::ctrl_shutdown(),
+    )
+}
+
+/// Windows cannot replace a process. This one gives up its locks, starts the
+/// program in the same console and ends with that program's exit code.
+#[cfg(windows)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "The program takes over this console, unlike a background command"
+)]
+pub(crate) fn exec(relay: &mut Relay) -> io::Error {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    relay.daemon_lock.take();
+    crate::web_instance::release_to_successor();
+    let mut command = std::process::Command::new(&relay.program);
+    command
+        .arg("update")
+        .arg("--resume")
+        .arg(&relay.transaction.dir);
+    if cccc_windows_console::output_code_page().is_none() {
+        // Without a console to inherit, Windows would open a window for it.
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut program = match command.spawn() {
+        Ok(program) => program,
+        Err(error) => return error,
+    };
+    // Whatever becomes of the wait, the program runs and owns the update now.
+    let status = program.wait();
+    std::process::exit(status.ok().and_then(|status| status.code()).unwrap_or(1));
+}
+
 /// Carry out a relay. Returns only when exec fails and the previous program
 /// could not be restored and started either.
-#[cfg(unix)]
-pub(crate) async fn relay(context: &UpdateContext, prepared: Prepared, relay: Relay) -> Result<()> {
-    let error = exec(&relay);
+pub(crate) async fn relay(
+    context: &UpdateContext,
+    prepared: Prepared,
+    mut relay: Relay,
+) -> Result<()> {
+    let error = exec(&mut relay);
     let record = prepared.transaction.read_relay()?;
     if record.outcome == RelayOutcome::LocalReady {
         bail!(
@@ -1792,11 +1872,13 @@ pub(crate) async fn relay(context: &UpdateContext, prepared: Prepared, relay: Re
     if record.outcome == RelayOutcome::Applied {
         // Still the old image, holding the daemon lock: put the old files back.
         let reason = format!("could not start the new program: {error}");
-        // The lock lives in `relay` until this function returns.
-        relay
-            .daemon_lock
-            .as_ref()
-            .context("the daemon lock was released before exec")?;
+        // The lock lives in `relay` until this function returns or starts a program.
+        if relay.daemon_lock.is_none() {
+            relay.daemon_lock = Some(attended_update::claim_stopped(
+                &context.home,
+                &prepared.transaction.id,
+            )?);
+        }
         match abort_after_failed_apply(context, &prepared.transaction, reason.clone()).await {
             ApplyOutcome::Restored { .. } => {
                 attended_update::disarm(&context.home, &prepared.transaction.id)?;
@@ -1809,7 +1891,7 @@ pub(crate) async fn relay(context: &UpdateContext, prepared: Prepared, relay: Re
                     },
                     None,
                 )?;
-                let retry = exec(&relay);
+                let retry = exec(&mut relay);
                 bail!("could not start CCCC again after restoring it: {retry}");
             }
             ApplyOutcome::Applied | ApplyOutcome::Unknown { .. } => {}
@@ -1827,6 +1909,18 @@ pub(crate) fn recovery_command(home: &HomeLayout) -> String {
         Ok(Some(intent)) => intent.recovery_command(),
         _ => "cccc".into(),
     }
+}
+
+/// The controller belongs to the daemon. Its five-second check also needs
+/// time for the request and reply to cross the process boundary.
+pub(crate) async fn keep_preview(
+    home: &HomeLayout,
+    capabilities: &UpdateCapabilities,
+) -> KeepDecision {
+    cccc_client::DaemonClient::new(home.clone())
+        .with_timeout(Duration::from_secs(6))
+        .update_preservation_check(capabilities)
+        .await
 }
 
 /// Why agents cannot keep running, in CCCC's own words, one reason each.
@@ -1863,13 +1957,14 @@ pub(crate) enum KeepingStop {
 pub(crate) async fn request_keeping_stop(
     client: &cccc_client::DaemonClient,
     home: &HomeLayout,
+    daemon_pid: u32,
     prepared: &Prepared,
 ) -> KeepingStop {
     use cccc_client::attended_update::PreservationStopReply;
     let request_id = uuid::Uuid::new_v4().to_string();
     let reply = client
         .request_preserving_shutdown(
-            std::process::id(),
+            daemon_pid,
             &request_id,
             &prepared.transaction.id,
             &prepared.candidate(),
@@ -1995,13 +2090,13 @@ pub(crate) async fn confirm(
             Err(error) => format!("{error:#}"),
         };
         Some(format!(
-            "CCCC {} is running, but the update could not be confirmed: {reason}. Recovery restores the previous version if its backup is available. Stop CCCC, then use the same CCCC_HOME to run `{}`.",
+            "CCCC {} is running, but the update could not be confirmed: {reason}. Stop CCCC, then use the same CCCC_HOME to run `{}`. Recovery restores the previous version unless the installer already confirmed the update.",
             record.to_version,
             recovery_command(home)
         ))
     } else if let Err(error) = attended_update::disarm(home, &transaction.id) {
         Some(format!(
-            "CCCC {} is running. The installer confirmed this build and discarded the backup, but CCCC could not clear the update record: {error}. Stop CCCC, then use the same CCCC_HOME to run `{}`.",
+            "CCCC {} is running. The installer confirmed this build, but CCCC could not clear the update record: {error}. Stop CCCC, then use the same CCCC_HOME to run `{}`.",
             record.to_version,
             recovery_command(home)
         ))
@@ -2145,14 +2240,21 @@ async fn observe_agents(home: &HomeLayout, stopped: &ShutdownReport) -> UpdateAg
         })
         .cloned()
         .collect();
-    let mut found = Reconciled::default();
+    let mut found = first_look(stopped);
     loop {
-        let budget = deadline
-            .saturating_duration_since(Instant::now())
-            .clamp(Duration::from_millis(500), Duration::from_secs(3));
-        let observed = cccc_daemon::session_owner::observations(home, budget)
-            .await
-            .ok();
+        // A slow holder can use the whole observation budget. Leave time
+        // to receive the identities the other holders already confirmed.
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let budget = remaining
+            .saturating_sub(Duration::from_millis(500))
+            .min(Duration::from_secs(3));
+        if budget.is_zero() {
+            return named(home, found);
+        }
+        let observed = cccc_client::DaemonClient::new(home.clone())
+            .with_timeout(budget + Duration::from_millis(500))
+            .update_agent_observations(budget)
+            .await;
         found = reconcile(stopped, observed.as_ref(), &found, &retired);
         if found.settled || Instant::now() >= deadline {
             return named(home, found);

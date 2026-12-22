@@ -128,6 +128,12 @@ pub struct Cli {
     pub command: Option<CommandKind>,
 }
 
+#[cfg(not(windows))]
+const UPDATE_HELP: &str = "Checking for updates leaves agents running. Installing an update while the daemon is running stops its agents. To keep agents running, run these commands in order:\n  cccc daemon stop --keep-agents\n  cccc update\n  cccc daemon start";
+/// The Windows installer keeps working after `cccc update` returns.
+#[cfg(windows)]
+const UPDATE_HELP: &str = "Checking for updates leaves agents running. Installing an update while the daemon is running stops its agents. To keep agents running, run these commands in order. If the update says `Started CCCC updater`, wait for `Installed CCCC` before the last one:\n  cccc daemon stop --keep-agents\n  cccc update\n  cccc daemon start";
+
 #[derive(Debug, Subcommand)]
 pub enum CommandKind {
     /// Create a Group for a project directory, or attach it to a selected Group.
@@ -214,7 +220,7 @@ pub enum CommandKind {
     Setup(SetupArgs),
     /// Update CCCC through the installer that owns this executable.
     #[command(
-        after_help = "Checking for updates leaves agents running. Installing an update while the daemon is running stops its agents. To keep agents running on Linux or native arm64 macOS, run these commands in order:\n  cccc daemon stop --keep-agents\n  cccc update\n  cccc daemon start"
+        after_help = UPDATE_HELP
     )]
     Update(UpdateArgs),
     /// Print the CCCC version.
@@ -308,9 +314,9 @@ pub enum DaemonAction {
     Start,
     /// Stop the daemon. Running agents stop too unless --keep-agents is given.
     Stop {
-        /// Keep running agents for a maintenance restart: only the daemon exits, and the
-        /// next start reattaches the agents. A daemon that cannot keep them refuses, and
-        /// nothing is stopped.
+        /// Keep managed agents, Chet and Group terminals running while you restart CCCC or
+        /// install a compatible update; the next start reconnects to them. A daemon that cannot
+        /// keep them refuses, and nothing is stopped.
         #[arg(long)]
         keep_agents: bool,
     },
@@ -421,7 +427,11 @@ mod tests {
             "Update CCCC through the installer that owns this executable",
             "Checking for updates leaves agents running.",
             "Installing an update while the daemon is running stops its agents.",
-            "To keep agents running on Linux or native arm64 macOS, run these commands in order:",
+            if cfg!(windows) {
+                "If the update says `Started CCCC updater`, wait for `Installed CCCC` before the last one:"
+            } else {
+                "To keep agents running, run these commands in order:"
+            },
         ] {
             assert!(prose.contains(sentence), "missing {sentence:?} in:\n{help}");
         }

@@ -13,7 +13,6 @@ mod chet;
 mod storage;
 pub(crate) use agent::{refresh_invitation, revoke_managed_invitation};
 pub(crate) use chet::ChetLease;
-#[cfg(unix)]
 pub(crate) use storage::owned as uses_owner;
 pub(crate) use storage::revoke_member;
 

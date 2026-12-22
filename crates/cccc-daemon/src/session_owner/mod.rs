@@ -4,42 +4,32 @@
 //! It executes admitted member operations; routing and delivery settlement stay
 //! in the daemon.
 
-#[cfg(unix)]
 mod admission;
-#[cfg(unix)]
 mod backend;
 pub mod browser;
-#[cfg(unix)]
 mod browser_backend;
 pub(crate) mod browser_operations;
 pub mod chet;
 mod chet_routing;
 pub(crate) use chet_routing::{drain_chet, route_chet};
-#[cfg(unix)]
 mod client;
+#[cfg(windows)]
+pub(crate) use client::no_owner_entry;
 #[cfg(all(test, unix))]
 mod confirmation_tests;
 #[cfg(all(test, unix))]
 mod contract_tests;
-#[cfg(unix)]
 mod controller;
+mod endpoint;
 mod facade;
-#[cfg(unix)]
 mod group_terminals;
-#[cfg(unix)]
 mod installer;
-#[cfg(unix)]
 mod mcp;
-#[cfg(unix)]
 mod preservation;
-#[cfg(unix)]
 mod projection;
-#[cfg(unix)]
 mod protocol;
 pub(crate) mod receipt;
-#[cfg(unix)]
 mod recovery;
-#[cfg(unix)]
 mod remote;
 pub(crate) mod runtime;
 mod shutdown;
@@ -47,19 +37,15 @@ mod shutdown;
 mod startup_input_tests;
 #[cfg(all(test, unix, debug_assertions))]
 mod test_entry;
-#[cfg(unix)]
 mod transport;
 
 #[doc(hidden)]
 pub use cccc_runtime::process_watchdog_test_entry;
-#[cfg(unix)]
 pub(crate) use controller::{
     group_terminal_groups, perform_group_terminal, read_group_terminal, start_group_terminal,
 };
 pub(crate) use facade::*;
-#[cfg(unix)]
 pub use preservation::AgentObservations;
-#[cfg(unix)]
 pub(crate) use protocol::{GroupTerminalAction, GroupTerminalRead, GroupTerminalRef};
 pub use receipt::{
     AgentIdentity, GroupTerminalIdentity, GroupTerminalObservations, SHUTDOWN_REPORT_VERSION,
@@ -70,15 +56,11 @@ pub use receipt::{
 /// The independent holder and its native recovery must be enabled together.
 /// Executable relay support alone does not establish holder preservation.
 pub const fn platform_supported() -> bool {
-    cfg!(any(
-        target_os = "linux",
-        all(target_os = "macos", target_arch = "aarch64")
-    ))
+    cfg!(any(target_os = "linux", target_os = "macos", windows))
 }
 
 /// Read current holder and saved remote-work facts without starting or
 /// acquiring resources. The deadline covers the complete observation.
-#[cfg(unix)]
 pub async fn observations(
     home: &cccc_core::HomeLayout,
     budget: std::time::Duration,
@@ -86,54 +68,11 @@ pub async fn observations(
     preservation::observations(home, budget).await
 }
 
-#[cfg(not(unix))]
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct AgentObservations {
-    pub running: Vec<AgentIdentity>,
-    pub unconfirmed: Vec<AgentIdentity>,
-    pub unavailable_owners: Vec<String>,
-    #[serde(default)]
-    pub group_terminals: GroupTerminalObservations,
-}
-
-/// Group shells use the independent owner on platforms with a verified
-/// terminal handoff. Member preservation keeps its existing platform scope.
-pub const fn group_terminal_preservation_supported() -> bool {
-    cfg!(target_os = "linux")
-}
-
-#[cfg(not(unix))]
-pub async fn observations(
-    _home: &cccc_core::HomeLayout,
-    _budget: std::time::Duration,
-) -> std::io::Result<AgentObservations> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "independent member observations are unavailable on this platform",
-    ))
-}
-
 pub async fn preservation_check(
     home: &cccc_core::HomeLayout,
     candidate: &cccc_core::update_capabilities::UpdateCapabilities,
 ) -> cccc_core::update_capabilities::KeepDecision {
-    #[cfg(unix)]
-    return preservation::check(home, candidate).await;
-    #[cfg(not(unix))]
-    {
-        let _ = (home, candidate);
-        cccc_core::update_capabilities::KeepDecision {
-            allowed: false,
-            refusals: vec![cccc_core::update_capabilities::KeepRefusal {
-                code: "keep_not_supported".into(),
-                group_id: None,
-                actor_id: None,
-                owner_id: None,
-                display_name: None,
-                message: "Keeping independent members is unavailable on this platform.".into(),
-            }],
-        }
-    }
+    preservation::check(home, candidate).await
 }
 pub use shutdown::started_with_kept_work;
 pub(crate) use shutdown::{
@@ -144,7 +83,6 @@ pub(crate) use shutdown::{
 /// The private owner protocols this binary implements. This is a compiled
 /// declaration, not evidence that an owner is running or preservation is ready.
 pub fn ownership_contracts() -> &'static [u32] {
-    #[cfg(unix)]
     if platform_supported() {
         return protocol::ACCEPTED_CONTRACTS;
     }
@@ -169,7 +107,6 @@ pub fn recover(
     owner_id: &str,
     action: RecoveryAction,
 ) -> anyhow::Result<serde_json::Value> {
-    #[cfg(unix)]
     if platform_supported() {
         return recovery::recover(home, owner_id, action);
     }
@@ -179,14 +116,12 @@ pub fn recover(
     }
 }
 
-#[cfg(unix)]
 fn owner_backend() -> &'static std::sync::OnceLock<std::sync::Arc<backend::Backend>> {
     static OWNER: std::sync::OnceLock<std::sync::Arc<backend::Backend>> =
         std::sync::OnceLock::new();
     &OWNER
 }
 
-#[cfg(unix)]
 fn install_backend(backend: std::sync::Arc<backend::Backend>) -> std::io::Result<()> {
     owner_backend()
         .set(backend)
@@ -194,15 +129,11 @@ fn install_backend(backend: std::sync::Arc<backend::Backend>) -> std::io::Result
 }
 
 pub(crate) fn is_owner() -> bool {
-    #[cfg(unix)]
-    return owner_backend().get().is_some();
-    #[cfg(not(unix))]
-    false
+    owner_backend().get().is_some()
 }
 
 /// The Claude launcher calls before it can create or adopt an independent job.
 pub(crate) fn protect_detached_work(group: &str, actor: &str) -> std::io::Result<()> {
-    #[cfg(unix)]
     if let Some(backend) = owner_backend().get() {
         return backend.protect_detached_work(group, actor);
     }
@@ -213,7 +144,6 @@ pub(crate) fn protect_detached_work(group: &str, actor: &str) -> std::io::Result
 /// Call only with proof of no launch, a native prelaunch refusal, or the
 /// existing native Stop/rollback's authoritative job-removal confirmation.
 pub(crate) fn confirm_detached_work_stopped(group: &str, actor: &str) -> std::io::Result<()> {
-    #[cfg(unix)]
     if let Some(backend) = owner_backend().get() {
         return backend.clear_detached_work(&(group.into(), actor.into()));
     }
@@ -225,7 +155,6 @@ pub(crate) fn confirm_detached_work_stopped(group: &str, actor: &str) -> std::io
 /// through its existing Group-maintenance path; the owner never writes that
 /// collaboration event itself.
 pub(crate) fn retain_provider_exit(group: &str, actor: &str, generation: &str) -> bool {
-    #[cfg(unix)]
     if let Some(backend) = owner_backend().get() {
         backend.record_provider_exit(group, actor, generation);
         return true;
@@ -240,36 +169,22 @@ pub(crate) fn launch_environment(
     group: &str,
     actor: &str,
 ) -> Option<std::collections::BTreeMap<String, String>> {
-    #[cfg(unix)]
-    return owner_backend().get()?.environment(group, actor);
-    #[cfg(not(unix))]
-    {
-        let _ = (group, actor);
-        None
-    }
+    owner_backend().get()?.environment(group, actor)
 }
 
 /// The spawning controller's resume setting sent with this member's Start.
 pub(crate) fn launch_resume(group: &str, actor: &str) -> Option<bool> {
-    #[cfg(unix)]
-    return owner_backend().get()?.resume_setting(group, actor);
-    #[cfg(not(unix))]
-    {
-        let _ = (group, actor);
-        None
-    }
+    owner_backend().get()?.resume_setting(group, actor)
 }
 
 /// Only the actual owner publishes a binding; controllers cannot synthesize
 /// one for an older owner. Its stable locator belongs in the main MCP entry.
+/// The tool process cannot report to an owner on Windows yet, so none is named there.
 pub(crate) fn mcp_binding_file(group: &str, actor: &str) -> Option<std::path::PathBuf> {
-    #[cfg(unix)]
-    return owner_backend().get()?.mcp_binding_file(group, actor);
-    #[cfg(not(unix))]
-    {
-        let _ = (group, actor);
-        None
+    if cfg!(windows) {
+        return None;
     }
+    owner_backend().get()?.mcp_binding_file(group, actor)
 }
 
 /// Stop retained member owners without starting the collaboration daemon or any
@@ -278,7 +193,6 @@ pub(crate) fn mcp_binding_file(group: &str, actor: &str) -> Option<std::path::Pa
 pub async fn stop_without_daemon(
     home: cccc_core::HomeLayout,
 ) -> anyhow::Result<Option<ShutdownReport>> {
-    #[cfg(unix)]
     if platform_supported() {
         return tokio::task::spawn_blocking(move || controller::stop_offline(&home)).await?;
     }
@@ -292,14 +206,10 @@ pub async fn stop_without_daemon(
 /// no session owner runs, or the last daemon exit kept its agents and every
 /// owner answers now. Err carries the reason and the next step. The check
 /// creates or changes no file under CCCC_HOME and holds no lock afterwards.
-pub async fn installer_check(home: &cccc_core::HomeLayout) -> Result<(), String> {
-    #[cfg(unix)]
-    return installer::check(home).await;
-    #[cfg(not(unix))]
-    {
-        let _ = home;
-        Ok(())
-    }
+pub async fn installer_check(
+    home: &cccc_core::HomeLayout,
+) -> Result<Vec<installer::CheckedOwner>, String> {
+    installer::check(home).await
 }
 
 /// Internal process entry. The launcher must not preassign a process group:
@@ -323,7 +233,6 @@ async fn run_owner(
     owner_id: &str,
     launcher: Option<std::sync::Arc<dyn browser::BrowserLauncher>>,
 ) -> anyhow::Result<()> {
-    #[cfg(unix)]
     if platform_supported() {
         return transport::run(home, owner_id, launcher).await;
     }
@@ -388,3 +297,27 @@ macro_rules! session_owner_test_entry {
         }
     };
 }
+
+/// A command that only waits, for test members on every platform.
+#[cfg(test)]
+pub(crate) fn idle_command(seconds: u32) -> Vec<String> {
+    let seconds = if cfg!(windows) { seconds + 1 } else { seconds }.to_string();
+    let words: &[&str] = if cfg!(windows) {
+        &["ping", "-n", &seconds, "127.0.0.1"]
+    } else {
+        &["sleep", &seconds]
+    };
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
+#[cfg(windows)]
+#[doc(hidden)]
+pub fn windows_launch_entry(source: &'static str) -> Option<std::io::Result<()>> {
+    crate::process_tree::windows::entry(
+        || cccc_core::build_info::initialize(source),
+        client::start_from_launcher,
+    )
+}
+#[cfg(windows)]
+#[doc(hidden)]
+pub use crate::process_tree::windows::await_admission;

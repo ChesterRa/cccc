@@ -128,9 +128,10 @@ impl DetachedDaemon {
             #[cfg(unix)]
             let spawned = cccc_runtime::OwnedProcessTree::spawn(&mut command);
             #[cfg(windows)]
-            let spawned = cccc_runtime::OwnedProcessTree::spawn_with_creation_flags(
+            let spawned = cccc_runtime::OwnedProcessTree::spawn_web_daemon(
                 &mut command,
                 DETACHED_CREATION_FLAGS,
+                uuid::Uuid::new_v4().as_u128(),
             );
             let (child, tree) = spawned
                 .with_context(|| format!("spawn Rust daemon via {}", self.executable.display()))?;

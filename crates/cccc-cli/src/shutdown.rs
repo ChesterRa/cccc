@@ -173,20 +173,13 @@ pub(crate) fn watch_signals(
     }
     #[cfg(windows)]
     {
-        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_logoff, ctrl_shutdown};
-        let mut interrupt = ctrl_c()?;
-        let mut r#break = ctrl_break()?;
-        let mut close = ctrl_close()?;
-        let mut logoff = ctrl_logoff()?;
-        let mut shutdown = ctrl_shutdown()?;
+        let mut interrupt = tokio::signal::windows::ctrl_c()?;
+        let mut closing = ConsoleClosing::listen()?;
         Ok(tokio::spawn(async move {
             loop {
                 tokio::select! {
                     event = interrupt.recv() => if event.is_some() { controller.interrupt(); } else { return; },
-                    event = r#break.recv() => if event.is_some() { controller.request(); } else { return; },
-                    event = close.recv() => if event.is_some() { controller.request(); } else { return; },
-                    event = logoff.recv() => if event.is_some() { controller.request(); } else { return; },
-                    event = shutdown.recv() => if event.is_some() { controller.request(); } else { return; },
+                    event = closing.recv() => if event.is_some() { controller.request(); } else { return; },
                 }
             }
         }))
@@ -241,6 +234,39 @@ enum ForceExitReason {
     Deadline,
 }
 
+/// The console events besides Ctrl-C that ask a Windows program to end. The daemon has no
+/// console of its own, so only this process hears of them. After its window is closed,
+/// Windows ends it within a few seconds, finished or not.
+#[cfg(windows)]
+struct ConsoleClosing {
+    r#break: tokio::signal::windows::CtrlBreak,
+    close: tokio::signal::windows::CtrlClose,
+    logoff: tokio::signal::windows::CtrlLogoff,
+    shutdown: tokio::signal::windows::CtrlShutdown,
+}
+
+#[cfg(windows)]
+impl ConsoleClosing {
+    fn listen() -> std::io::Result<Self> {
+        use tokio::signal::windows::{ctrl_break, ctrl_close, ctrl_logoff, ctrl_shutdown};
+        Ok(Self {
+            r#break: ctrl_break()?,
+            close: ctrl_close()?,
+            logoff: ctrl_logoff()?,
+            shutdown: ctrl_shutdown()?,
+        })
+    }
+
+    async fn recv(&mut self) -> Option<()> {
+        tokio::select! {
+            event = self.r#break.recv() => event,
+            event = self.close.recv() => event,
+            event = self.logoff.recv() => event,
+            event = self.shutdown.recv() => event,
+        }
+    }
+}
+
 #[cfg(unix)]
 type Interrupts = tokio::signal::unix::Signal;
 #[cfg(windows)]
@@ -248,6 +274,7 @@ type Interrupts = tokio::signal::windows::CtrlC;
 
 /// Listens for interrupts from now on and watches them on a task: the first
 /// asks the host to stop, and a second, or the deadline, forces the exit.
+/// On Windows, closing the console window asks for the same stop.
 /// `tokio::signal::ctrl_c()` registers only once it is first polled, so a task
 /// awaiting it would leave an interrupt that arrives before the task first
 /// runs to end the process.
@@ -263,7 +290,13 @@ pub(crate) fn watch_for_interrupt(
     #[cfg(unix)]
     let watcher = stop_on_interrupt(controller, interrupts, home);
     #[cfg(windows)]
-    let watcher = stop_on_interrupt(controller, interrupts, home, detached_daemon);
+    let watcher = stop_on_interrupt(
+        controller,
+        interrupts,
+        home,
+        detached_daemon,
+        ConsoleClosing::listen()?,
+    );
     Ok(tokio::spawn(watcher))
 }
 
@@ -274,11 +307,21 @@ async fn stop_on_interrupt(
     mut interrupts: Interrupts,
     home: Option<HomeLayout>,
     #[cfg(windows)] _detached_daemon: crate::detached_daemon_owner::SharedOwnedDetachedDaemon,
+    #[cfg(windows)] mut closing: ConsoleClosing,
 ) {
-    if interrupts.recv().await.is_none() {
+    #[cfg(unix)]
+    let (event, window_open) = (interrupts.recv().await, true);
+    #[cfg(windows)]
+    let (event, window_open) = tokio::select! {
+        event = interrupts.recv() => (event, true),
+        event = closing.recv() => (event, false),
+    };
+    if event.is_none() {
         return;
     }
-    eprintln!("Stopping CCCC... (press Ctrl-C again to force exit)");
+    if window_open {
+        eprintln!("Stopping CCCC... (press Ctrl-C again to force exit)");
+    }
     // The Web library's own interrupt listener registers only once it serves,
     // so an interrupt during its startup reaches this watcher alone.
     controller.request();

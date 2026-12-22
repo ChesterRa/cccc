@@ -157,12 +157,10 @@ export interface UpdateCheck {
 
 /** Local facts only; never asks release discovery. */
 export async function fetchUpdateStatus() {
-  return apiJson<{
-    status: UpdateStatus;
-    in_place: boolean;
-    local_restart?: boolean;
-    keeps_group_terminals?: boolean;
-  }>("/api/v1/update/status", { signal: AbortSignal.timeout(10000) });
+  return apiJson<{ status: UpdateStatus; in_place: boolean; local_restart?: boolean }>(
+    "/api/v1/update/status",
+    { signal: AbortSignal.timeout(10000) },
+  );
 }
 
 /** Check the administrator's chosen target. */
@@ -173,7 +171,6 @@ export async function checkForUpdate(source: "release" | "local" = "release") {
     local_restart: boolean;
     /** Whether keeping agents running is offered for a release; it is checked once downloaded. */
     release_keep?: boolean;
-    keeps_group_terminals?: boolean;
   }>(`/api/v1/update/check?source=${source}`, {
     method: "POST",
     signal: AbortSignal.timeout(60000),

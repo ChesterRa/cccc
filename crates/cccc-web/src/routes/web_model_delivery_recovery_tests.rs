@@ -1042,6 +1042,87 @@ async fn kept_pages(home: &HomeLayout) -> Vec<String> {
         .collect()
 }
 
+// The Windows launcher and browser-capable owner are entry points of cccc.exe.
+// An external build can also exercise this path in an isolated Unix fixture.
+const BROWSER_DAEMON: &str = "CCCC_TEST_BROWSER_DAEMON";
+
+async fn kept_browser_guard() -> Option<tokio::sync::OwnedMutexGuard<()>> {
+    let available = crate::system_browser_path().is_some()
+        && cccc_daemon::session_owner::platform_supported()
+        && (!cfg!(target_os = "linux") || std::path::Path::new("/usr/bin/Xvfb").is_file());
+    let guard = if available {
+        crate::browser_surface::chrome_test_guard().await
+    } else {
+        None
+    };
+    if std::env::var_os(BROWSER_DAEMON).is_some() {
+        assert!(
+            guard.is_some(),
+            "external browser test prerequisites missing"
+        );
+    }
+    guard
+}
+
+fn browser_daemon(home: &HomeLayout) -> tokio::task::JoinHandle<anyhow::Result<()>> {
+    let Some(binary) = std::env::var_os(BROWSER_DAEMON) else {
+        assert!(
+            !cfg!(windows),
+            "Windows browser tests require CCCC_TEST_BROWSER_DAEMON"
+        );
+        return tokio::spawn(cccc_daemon::run(home.clone()));
+    };
+    let mut command = cccc_runtime::background_tokio_command(binary);
+    command
+        .args(["daemon", "run"])
+        .env_clear()
+        .env("HOME", home.root())
+        .env("CCCC_HOME", home.root())
+        .env("CCCC_DAEMON_HOST", "127.0.0.1")
+        .env("CCCC_DAEMON_PORT", "0")
+        .current_dir(home.root())
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    for key in [
+        "PATH",
+        "SystemRoot",
+        "SystemDrive",
+        "WINDIR",
+        "ComSpec",
+        "PATHEXT",
+        "USERPROFILE",
+        "USERNAME",
+        "USERDOMAIN",
+        "COMPUTERNAME",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PUBLIC",
+        "ProgramData",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "NUMBER_OF_PROCESSORS",
+        "PROCESSOR_ARCHITECTURE",
+        "OS",
+        "TEMP",
+        "TMP",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    let mut child = command.spawn().expect("start browser fixture daemon");
+    tokio::spawn(async move {
+        anyhow::ensure!(
+            child.wait().await?.success(),
+            "browser fixture daemon failed"
+        );
+        Ok(())
+    })
+}
+
 /// The session owner keeps the shared browser with its conversation across
 /// Web and daemon restarts. Each Web holds only a CDP connection and lets go
 /// when it stops; the next Web takes the same window back when it opens the
@@ -1051,13 +1132,7 @@ async fn kept_pages(home: &HomeLayout) -> Vec<String> {
 #[tokio::test]
 async fn preserved_browser_keeps_the_same_conversation_across_restarts() {
     use futures_util::StreamExt;
-    if crate::system_browser_path().is_none()
-        || !cccc_daemon::session_owner::platform_supported()
-        || (cfg!(target_os = "linux") && !std::path::Path::new("/usr/bin/Xvfb").is_file())
-    {
-        return;
-    }
-    let Some(_chrome_guard) = crate::browser_surface::chrome_test_guard().await else {
+    let Some(_chrome_guard) = kept_browser_guard().await else {
         return;
     };
     let temp = tempfile::tempdir().expect("tempdir");
@@ -1172,10 +1247,7 @@ async fn preserved_browser_keeps_the_same_conversation_across_restarts() {
     };
 
     // --- First Web and daemon: deliver M1; the model is still answering.
-    let daemon = tokio::spawn({
-        let home = home.clone();
-        async move { cccc_daemon::run(home).await }
-    });
+    let daemon = browser_daemon(&home);
     ready(&cccc_client::DaemonClient::new(home.clone())).await;
     let shutdown = tokio::sync::broadcast::channel(1).0;
     let (_, _, surfaces, state) = crate::app_with_shutdown(
@@ -1250,7 +1322,7 @@ async fn preserved_browser_keeps_the_same_conversation_across_restarts() {
         .inner()
         .clone();
     let pages_before = browser_targets(&websocket).await;
-    super::login_tests::pair_fixture(&state, &group_id, &url);
+    let (connector, secret, meta) = super::login_tests::pair_fixture(&state, &group_id, &url);
     update_target(
         &state,
         &group_id,
@@ -1313,10 +1385,7 @@ async fn preserved_browser_keeps_the_same_conversation_across_restarts() {
 
     // --- Second Web and daemon: the same window comes back; M2 waits for
     // the running answer and is then delivered once.
-    let daemon = tokio::spawn({
-        let home = home.clone();
-        async move { cccc_daemon::run(home).await }
-    });
+    let daemon = browser_daemon(&home);
     ready(&cccc_client::DaemonClient::new(home.clone())).await;
     let shutdown = tokio::sync::broadcast::channel(1).0;
     let (_, _, surfaces, state) = crate::app_with_shutdown(
@@ -1425,13 +1494,10 @@ async fn preserved_browser_keeps_the_same_conversation_across_restarts() {
     daemon.await.expect("daemon task").expect("daemon stopped");
 
     // --- Third Web and daemon: the same window proves M3 arrived.
-    let daemon = tokio::spawn({
-        let home = home.clone();
-        async move { cccc_daemon::run(home).await }
-    });
+    let daemon = browser_daemon(&home);
     ready(&cccc_client::DaemonClient::new(home.clone())).await;
     let shutdown = tokio::sync::broadcast::channel(1).0;
-    let (_, _, surfaces, state) = crate::app_with_shutdown(
+    let (app, _, surfaces, state) = crate::app_with_shutdown(
         home.clone(),
         shutdown.clone(),
         crate::WebMode::Normal,
@@ -1500,6 +1566,42 @@ async fn preserved_browser_keeps_the_same_conversation_across_restarts() {
         "still the same windows"
     );
 
+    // ChatGPT replies through the connector. DOM text alone cannot prove
+    // that the original conversation can still reply to the Group.
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+    let text = format!("reply after takeover {}", uuid::Uuid::new_v4());
+    let request = Request::post(format!("/mcp/web-model/{connector}"))
+        .header("Authorization", format!("Bearer {secret}"))
+        .header("Content-Type", "application/json")
+        .body(Body::from(
+            json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"cccc_message_reply","_meta":meta,"arguments":{
+                    "event_id":third.id,"text":text,"mode":"send",
+                    "insight":"The original conversation handled this delivery."
+                }}
+            })
+            .to_string(),
+        ))
+        .expect("connector request");
+    let response = app.oneshot(request).await.expect("connector reply");
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .expect("reply body");
+    let rpc: Value = serde_json::from_slice(&body).expect("connector JSON");
+    assert!(rpc.get("error").is_none() && rpc["result"]["isError"] != true);
+    let replies: Vec<_> = ledger::read_all(&ledger_path)
+        .expect("reply ledger")
+        .into_iter()
+        .filter(|event| event.kind == "chat.message" && event.by == "browser-test")
+        .collect();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].data["reply_to"], third.id);
+    assert_eq!(replies[0].data["to"], json!(["user"]));
+    assert_eq!(replies[0].data["text"], text);
+
     // Stopping CCCC stops the browser the session owner kept.
     crate::shutdown::browser_surfaces(&surfaces).await;
     let _ = shutdown.send(());
@@ -1516,13 +1618,7 @@ async fn preserved_browser_keeps_the_same_conversation_across_restarts() {
 /// the second.
 #[tokio::test]
 async fn a_stopping_web_records_claimed_work_and_claims_no_more() {
-    if crate::system_browser_path().is_none()
-        || !cccc_daemon::session_owner::platform_supported()
-        || (cfg!(target_os = "linux") && !std::path::Path::new("/usr/bin/Xvfb").is_file())
-    {
-        return;
-    }
-    let Some(_chrome_guard) = crate::browser_surface::chrome_test_guard().await else {
+    let Some(_chrome_guard) = kept_browser_guard().await else {
         return;
     };
     let temp = tempfile::tempdir().expect("tempdir");
@@ -1568,10 +1664,7 @@ async fn a_stopping_web_records_claimed_work_and_claims_no_more() {
     });
     let profile = temp.path().join("profile");
     std::fs::create_dir_all(&profile).expect("profile");
-    let daemon = tokio::spawn({
-        let home = home.clone();
-        async move { cccc_daemon::run(home).await }
-    });
+    let daemon = browser_daemon(&home);
     let client = cccc_client::DaemonClient::new(home.clone());
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         let ping = DaemonRequest {

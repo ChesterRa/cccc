@@ -52,6 +52,7 @@ uuid.workspace = true
 socket2 = "0.6"
 
 [target.'cfg(windows)'.dependencies]
+cccc-windows-process = { path = "../cccc-windows-process" }
 win32job.workspace = true
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]

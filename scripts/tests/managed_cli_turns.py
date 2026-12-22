@@ -364,9 +364,10 @@ def environment(root, project, runtime, endpoint):
     if os.name == "nt":
         env.update({k: os.environ[k] for k in ("SystemRoot", "SystemDrive", "ComSpec", "PATHEXT")})
         env.update(USERPROFILE=str(root), TEMP=env["TMPDIR"], TMP=env["TMPDIR"])
-        for key in ("APPDATA", "LOCALAPPDATA"):
-            directory = root / key
-            directory.mkdir()
+        # Windows reports no home directory while these folders are missing.
+        for key, name in (("APPDATA", "Roaming"), ("LOCALAPPDATA", "Local")):
+            directory = root / "AppData" / name
+            directory.mkdir(parents=True)
             env[key] = str(directory)
     if runtime == "claude":
         # Match the offline empty-session fixture. Trust only this disposable project.
@@ -410,7 +411,7 @@ trust_level = "trusted"
 
 def supports_keep(version, runtime):
     # A release that ought to support keep must fail the check if it regresses.
-    minimum = {"win32": (0, 4, 86), "darwin": (0, 4, 59)}.get(sys.platform)
+    minimum = {"win32": (0, 4, 85), "darwin": (0, 4, 59)}.get(sys.platform)
     if not minimum:
         return True
     match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[-+][a-zA-Z0-9.+-]+)?", version)
@@ -429,7 +430,7 @@ def supports_keep(version, runtime):
     return False
 
 
-def verify(binary, runtime, first_reply, upgrade_to, keep_restart=False):
+def verify(binary, runtime, first_reply, upgrade_to, keep_restart=False, require_keep=False):
     print(f"Verifying {runtime}: installation", flush=True)
     parent = None if os.name == "nt" else "/tmp"
     # Windows can still hold the updated program briefly after its daemon stops.
@@ -565,7 +566,8 @@ def verify(binary, runtime, first_reply, upgrade_to, keep_restart=False):
                 check_turn(home, group, model, turns, 3)
             if keep_restart:
                 version = rpc(home, "version")["version"]
-                if supports_keep(version, runtime):
+                # A checkout build still reports the previous release number before tagging.
+                if require_keep or supports_keep(version, runtime):
                     print(f"keep restart on CCCC {version}", flush=True)
                     check_turn(home, group, model, turns, len(turns) + 1, before_reply=restart_kept)
         finally:
@@ -611,12 +613,17 @@ def main():
         "--keep-restart", action="store_true", help="also keep a turn running across a final restart"
     )
     parser.add_argument(
+        "--require-keep", action="store_true", help="test keep even on an unversioned candidate build"
+    )
+    parser.add_argument(
         "--upgrade-to",
         metavar="VERSION",
         default=os.environ.get("UPGRADE_TO"),
         help="then update a copy to this release and test another reply",
     )
     args = parser.parse_args()
+    if args.require_keep and not args.keep_restart:
+        parser.error("--require-keep requires --keep-restart")
     if args.keep_restart and not args.first_reply:
         parser.error("--keep-restart requires --first-reply")
     if args.upgrade_to and not args.first_reply:
@@ -634,7 +641,7 @@ def main():
     if binary.name != ("cccc.exe" if os.name == "nt" else "cccc"):
         parser.error("use the installed cccc executable with its original name")
     for runtime in [args.runtime] if args.runtime else ["claude", "codex"]:
-        verify(binary, runtime, args.first_reply, args.upgrade_to, args.keep_restart)
+        verify(binary, runtime, args.first_reply, args.upgrade_to, args.keep_restart, args.require_keep)
 
 
 if __name__ == "__main__":

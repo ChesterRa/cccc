@@ -501,8 +501,9 @@ mod tests {
         ) -> BoxFuture<'_, anyhow::Result<Box<dyn BrowserProcess>>> {
             Box::pin(async move {
                 let first = self.starts.fetch_add(1, Ordering::SeqCst) == 0;
-                let child = cccc_runtime::background_command("/bin/sleep")
-                    .arg("60")
+                let command = crate::session_owner::idle_command(60);
+                let child = cccc_runtime::background_command(&command[0])
+                    .args(&command[1..])
                     .spawn()?;
                 Ok(Box::new(Process {
                     child,
@@ -894,6 +895,7 @@ mod tests {
         .expect("blocking fixture");
     }
 
+    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_positive_exit_is_reported_separately_and_its_handle_can_be_closed() {
         tokio::task::spawn_blocking(|| {

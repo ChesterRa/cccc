@@ -16,8 +16,21 @@ impl WebInstance {
     /// process. This makes lock release a true process-exit boundary for
     /// launchers and updaters on every supported platform.
     pub fn hold_until_process_exit(self) {
-        std::mem::forget(self);
+        *held() = Some(self);
     }
+}
+
+fn held() -> std::sync::MutexGuard<'static, Option<WebInstance>> {
+    static HELD: std::sync::Mutex<Option<WebInstance>> = std::sync::Mutex::new(None);
+    HELD.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Hand the lock to the program that takes this process's place. Only for a
+/// host that has stopped everything else and now waits for that program.
+#[cfg(windows)]
+pub fn release_to_successor() {
+    held().take();
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -13,6 +13,8 @@ pub(super) struct Resource {
     evidence: super::guard_record::GroupEvidence,
     #[cfg(windows)]
     job: Option<win32job::Job>,
+    #[cfg(windows)]
+    web_job: Option<std::os::windows::io::OwnedHandle>,
 }
 
 impl Resource {
@@ -106,7 +108,18 @@ impl Resource {
             .map_err(|e| io::Error::other(e.to_string()))?;
         job.assign_process(handle)
             .map_err(|e| io::Error::other(e.to_string()))?;
-        Ok(Self { job: Some(job) })
+        Ok(Self {
+            job: Some(job),
+            web_job: None,
+        })
+    }
+
+    #[cfg(windows)]
+    pub(super) fn web_daemon(job: std::os::windows::io::OwnedHandle) -> Self {
+        Self {
+            job: None,
+            web_job: Some(job),
+        }
     }
 
     #[cfg(unix)]
@@ -130,6 +143,7 @@ impl Resource {
         #[cfg(windows)]
         {
             self.job.take();
+            self.web_job.take();
             Ok(())
         }
     }

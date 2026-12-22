@@ -3,28 +3,7 @@ use cccc_core::HomeLayout;
 use std::io;
 use std::sync::{Arc, Mutex};
 
-#[cfg(unix)]
 pub(crate) use super::controller::{OwnedTarget, OwnerObservations};
-
-#[cfg(not(unix))]
-pub(crate) enum OwnedTarget {}
-
-#[cfg(not(unix))]
-impl OwnedTarget {
-    pub(crate) fn observe<T>(&self, _read: impl FnOnce() -> T) -> T {
-        match *self {}
-    }
-    pub(crate) fn stop(&self) -> io::Result<Option<cccc_runtime::SessionStatus>> {
-        match *self {}
-    }
-    pub(crate) fn member_running(&self, _: &str, _: &cccc_contracts::Actor) -> Option<bool> {
-        match *self {}
-    }
-}
-
-#[cfg(not(unix))]
-#[derive(Default)]
-pub(crate) struct OwnerObservations;
 
 /// Last exit event confirmed in the ledger for one controller registration.
 /// This is local to the daemon and never travels in a shutdown receipt.
@@ -42,30 +21,7 @@ pub(crate) struct OwnedProviderExit {
     pub confirmed: Option<ExitConfirmation>,
 }
 
-#[cfg(not(unix))]
-impl OwnerObservations {
-    pub(crate) fn unavailable(_home: &HomeLayout) -> Self {
-        Self
-    }
-    pub(crate) fn is_current(&self) -> bool {
-        true
-    }
-    pub(crate) fn with_scope<T>(&self, read: impl FnOnce() -> T) -> T {
-        read()
-    }
-    pub(crate) fn exited_terminals(&self) -> &[OwnedTerminalExit] {
-        &[]
-    }
-    pub(crate) fn provider_exits(&self, _group_id: &str) -> Vec<OwnedProviderExit> {
-        Vec::new()
-    }
-    pub(crate) fn exit_group_ids(&self) -> Vec<String> {
-        Vec::new()
-    }
-}
-
 pub(crate) fn observe_owners_for_maintenance(home: &HomeLayout) -> io::Result<OwnerObservations> {
-    #[cfg(unix)]
     if enabled(home) {
         return super::controller::observe_owners_for_maintenance(home);
     }
@@ -78,7 +34,6 @@ pub(crate) fn running_target(
     group_id: &str,
     actor: &cccc_contracts::Actor,
 ) -> io::Result<Option<OwnedTarget>> {
-    #[cfg(unix)]
     if enabled(home) && actor.external_session_id.is_empty() {
         return super::controller::running_target(home, group_id, actor);
     }
@@ -89,14 +44,10 @@ pub(crate) fn running_target(
 /// Use only for a finite synchronous projection, never a wait/follow loop or
 /// delivery decision. Nested projections share the same observation.
 pub(crate) fn read_scope<T>(read: impl FnOnce() -> T) -> T {
-    #[cfg(unix)]
-    return super::projection::read_scope(read);
-    #[cfg(not(unix))]
-    read()
+    super::projection::read_scope(read)
 }
 
 pub(crate) fn enabled(home: &HomeLayout) -> bool {
-    #[cfg(unix)]
     if super::platform_supported() {
         return super::controller::enabled(home);
     }
@@ -111,7 +62,6 @@ pub(crate) fn require_available(
     group: Option<&str>,
     actor: Option<&str>,
 ) -> io::Result<()> {
-    #[cfg(unix)]
     if enabled(home) {
         return super::controller::require_available(home, group, actor);
     }
@@ -120,7 +70,6 @@ pub(crate) fn require_available(
 }
 
 pub(crate) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained> {
-    #[cfg(unix)]
     if super::platform_supported() {
         return super::controller::initialize(home);
     }
@@ -130,7 +79,6 @@ pub(crate) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained
     }
 }
 
-#[cfg(unix)]
 pub(crate) fn snapshot(
     group: &str,
     actor: &str,
@@ -143,7 +91,6 @@ pub(crate) fn snapshot(
 
 /// The environment the owner gives a managed launch of this member: the same
 /// snapshot a Start sends, so a precheck sees what the launch will see.
-#[cfg(unix)]
 pub(crate) fn managed_host_environment(
     actor: &cccc_contracts::Actor,
 ) -> std::collections::BTreeMap<String, String> {
@@ -154,7 +101,6 @@ pub(crate) fn managed_host_environment(
     }
 }
 
-#[cfg(unix)]
 pub(crate) fn launch_managed(
     home: &HomeLayout,
     group: &cccc_core::GroupDoc,
@@ -174,7 +120,6 @@ pub(crate) fn launch_managed(
     Ok(())
 }
 
-#[cfg(unix)]
 fn managed_start_error(error: io::Error) -> io::Error {
     use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
     let Some(failure) = error
@@ -255,7 +200,6 @@ fn owner_preserves_the_resume_pause_across_the_process_boundary() {
     );
 }
 
-#[cfg(unix)]
 pub(crate) fn launch_pty(
     home: &HomeLayout,
     group: &cccc_core::GroupDoc,
@@ -289,7 +233,6 @@ pub(crate) fn launch_pty(
     .ok_or_else(|| io::Error::other("PTY launch returned no terminal status"))
 }
 
-#[cfg(unix)]
 pub(crate) fn launch_deepseek(
     home: &HomeLayout,
     group: &cccc_core::GroupDoc,
@@ -312,7 +255,6 @@ pub(crate) fn launch_deepseek(
 
 /// Returns None only when this process has no remote registration for the key.
 /// A failed query is an error, including on explicit Stop.
-#[cfg(unix)]
 pub(crate) fn stop_actor(
     group: &str,
     actor: &str,
@@ -333,7 +275,6 @@ pub(crate) fn stop_actor(
     })))
 }
 
-#[cfg(unix)]
 pub(crate) fn control(
     group: &str,
     actor: &str,
@@ -378,7 +319,6 @@ pub(crate) fn control(
     super::controller::perform(&identity, mutation).map(Some)
 }
 
-#[cfg(unix)]
 pub(crate) enum Control {
     Permission {
         request_id: String,
@@ -395,7 +335,6 @@ pub(crate) enum Control {
     RetryConfirmation,
 }
 
-#[cfg(unix)]
 fn actor_ref(
     group: &cccc_core::GroupDoc,
     actor: &cccc_contracts::Actor,
@@ -413,7 +352,6 @@ pub(crate) fn finish(
     mode: super::ShutdownMode,
     request_id: String,
 ) -> io::Result<super::ShutdownReport> {
-    #[cfg(unix)]
     if enabled(home) {
         return super::controller::finish(home, mode, request_id);
     }
@@ -425,7 +363,6 @@ pub(crate) fn finish(
     ))
 }
 
-#[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn submit(
     home: &HomeLayout,
@@ -442,7 +379,6 @@ pub(crate) fn submit(
     )
 }
 
-#[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn submit_pty(
     home: &HomeLayout,
@@ -475,7 +411,6 @@ pub(crate) fn acknowledge_event(
     created: &str,
     event: &str,
 ) -> io::Result<()> {
-    #[cfg(unix)]
     if enabled(home) {
         use super::controller::{DeliveryLookup, acknowledge_event};
         return acknowledge_event(
@@ -498,7 +433,6 @@ pub(crate) fn acknowledge_known_event(
     created: &str,
     event: &str,
 ) -> io::Result<()> {
-    #[cfg(unix)]
     if enabled(home) {
         use super::controller::{DeliveryLookup, acknowledge_event};
         return acknowledge_event(
@@ -522,7 +456,6 @@ pub(crate) fn acknowledge_retryable_event(
     created: &str,
     event: &str,
 ) -> io::Result<()> {
-    #[cfg(unix)]
     if enabled(home) {
         use super::controller::{DeliveryLookup, acknowledge_event};
         return acknowledge_event(
@@ -556,7 +489,6 @@ pub(crate) fn delivery_fact(
     transport: &str,
 ) -> io::Result<RetainedDelivery> {
     let fact = observe_delivery(home, group, actor, created, event)?;
-    #[cfg(unix)]
     if matches!(fact, RetainedDelivery::Pending) {
         super::controller::track_recovery(home, group, actor, created, event, transport, false)?;
     }
@@ -584,7 +516,6 @@ pub(crate) fn observe_attempt(
     event: &str,
     allow_lookup: bool,
 ) -> io::Result<RetainedDelivery> {
-    #[cfg(unix)]
     if enabled(home) {
         use super::protocol::OperationState;
         let mut facts =
@@ -654,14 +585,10 @@ pub(crate) fn observe_attempt(
 }
 
 pub(crate) fn recovery_groups() -> Vec<String> {
-    #[cfg(unix)]
-    return super::controller::recovery_groups();
-    #[cfg(not(unix))]
-    Vec::new()
+    super::controller::recovery_groups()
 }
 
 pub(crate) fn recoveries(home: &HomeLayout, group: &str) -> io::Result<Vec<DeliveryRecovery>> {
-    #[cfg(unix)]
     if enabled(home) {
         return super::controller::recoveries(home, group);
     }
@@ -680,7 +607,6 @@ pub(crate) fn track_acknowledgement(
     transport: &str,
     known_only: bool,
 ) -> io::Result<()> {
-    #[cfg(unix)]
     if enabled(home) && matches!(transport, "pty" | "managed_session" | "deepseek") {
         return super::controller::track_recovery(
             home, group, actor, created, event, transport, known_only,
@@ -697,7 +623,6 @@ pub(crate) fn forget_recovery(
     created: &str,
     event: &str,
 ) -> io::Result<()> {
-    #[cfg(unix)]
     if enabled(home) {
         return super::controller::forget_recovery(home, group, actor, created, event);
     }
@@ -707,8 +632,5 @@ pub(crate) fn forget_recovery(
 
 #[cfg(test)]
 pub(crate) fn exited_terminals() -> io::Result<Vec<cccc_runtime::SessionStatus>> {
-    #[cfg(unix)]
-    return super::controller::exited_terminals();
-    #[cfg(not(unix))]
-    Ok(Vec::new())
+    super::controller::exited_terminals()
 }

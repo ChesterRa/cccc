@@ -149,12 +149,6 @@ impl GroupTerminals {
     }
 
     pub(super) fn reserve_start(&self, target: &GroupTerminalRef) -> Result<(), Failure> {
-        if !super::group_terminal_preservation_supported() {
-            return Err(Failure::new(
-                "group_terminal_preservation_unsupported",
-                "This owner does not hold Group terminals on this platform.",
-            ));
-        }
         let mut entries = self.entries.lock().map_err(poisoned)?;
         let slot = entries.entry(target.group_id.clone());
         if let std::collections::btree_map::Entry::Vacant(slot) = slot {

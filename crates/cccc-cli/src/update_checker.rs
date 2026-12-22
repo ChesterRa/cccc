@@ -233,8 +233,7 @@ async fn local_build(
             version: check.version,
         },
         Ok(check) => {
-            let mut keep =
-                cccc_daemon::session_owner::preservation_check(&home, &check.capabilities).await;
+            let mut keep = crate::update_host::keep_preview(&home, &check.capabilities).await;
             crate::update_host::name_refusals(&home, &mut keep);
             if current {
                 let (token, transaction) = launch.current_offer();

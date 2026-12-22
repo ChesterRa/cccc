@@ -70,7 +70,6 @@ pub(crate) fn registered_owner(
     group_id: &str,
     actor_id: &str,
 ) -> io::Result<Option<RegisteredOwner>> {
-    #[cfg(unix)]
     if let Some(snapshot) = crate::session_owner::snapshot(group_id, actor_id)? {
         return Ok(snapshot.owner);
     }
@@ -121,7 +120,6 @@ pub(super) fn retained_runtime(group_id: &str, actor: &Actor) -> io::Result<Opti
             None
         }
     };
-    #[cfg(unix)]
     if let Some(snapshot) = crate::session_owner::snapshot(group_id, &actor.id)? {
         if snapshot.actor.actor_created_at != actor.created_at {
             return Ok(None);

@@ -1479,6 +1479,7 @@ mod tests {
         started.actor
     }
 
+    #[cfg(unix)]
     #[test]
     fn submit_keeps_terminal_generation_after_execution_validation() {
         for had_terminal in [true, false] {
@@ -1769,6 +1770,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn live_recovery_releases_only_the_reviewed_unknown_launch() {
         const CHILD: &str = "CCCC_TEST_LIVE_OWNER_RECOVERY_CHILD";

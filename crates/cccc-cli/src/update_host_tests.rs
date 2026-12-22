@@ -169,14 +169,11 @@ fn self_check_reports_this_programs_constants() {
     // This build claims only what its platform lets it finish.
     assert_eq!(
         this_build().local_restart,
-        cfg!(any(target_os = "linux", target_os = "macos"))
+        cfg!(any(windows, target_os = "linux", target_os = "macos"))
     );
     assert_eq!(
         this_build().preserve_agents,
-        cfg!(any(
-            target_os = "linux",
-            all(target_os = "macos", target_arch = "aarch64")
-        ))
+        cfg!(any(windows, target_os = "linux", target_os = "macos"))
     );
     assert_eq!(
         this_build().intent_schemas,
@@ -1006,13 +1003,15 @@ fn installer_results_count_only_with_their_status_and_value() {
 #[test]
 fn only_an_installer_that_implements_phases_is_accepted() {
     let script = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.sh"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scripts")
+            .join(INSTALLER),
     )
     .expect("installer")
     .replace("@CCCC_VERSION@", "0.4.59");
     check_installer(script.as_bytes(), "0.4.59").expect("the current installer");
     // An installer from before phases would install everything in one go.
-    let older = script.replace(&format!("{INSTALLER_PHASE_API}\n"), "");
+    let older = script.replace(INSTALLER_PHASE_API, "");
     assert_ne!(older, script);
     let error = check_installer(older.as_bytes(), "0.4.59").expect_err("no phases");
     assert!(format!("{error:#}").contains("cannot update a running CCCC in steps"));
@@ -1020,6 +1019,7 @@ fn only_an_installer_that_implements_phases_is_accepted() {
     check_installer(b"echo hi", "0.4.59").expect_err("not a shell installer");
 }
 
+#[cfg(unix)]
 fn write_script(transaction: &Transaction, body: &str) {
     std::fs::write(transaction.script(), format!("#!/bin/sh\n{body}\n")).expect("script");
 }

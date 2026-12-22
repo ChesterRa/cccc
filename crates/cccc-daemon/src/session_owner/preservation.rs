@@ -18,14 +18,7 @@ const MANUAL_START_MESSAGE: &str = "This member won't start automatically for no
 
 const PREFLIGHT_BUDGET: Duration = Duration::from_secs(5);
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct AgentObservations {
-    pub running: Vec<AgentIdentity>,
-    pub unconfirmed: Vec<AgentIdentity>,
-    pub unavailable_owners: Vec<String>,
-    #[serde(default)]
-    pub group_terminals: GroupTerminalObservations,
-}
+pub use cccc_core::update_capabilities::AgentObservations;
 
 struct OwnerRead {
     owner_id: String,
@@ -203,22 +196,12 @@ pub(super) fn positively_exited(actor: &ActorSnapshot) -> bool {
 
 pub(super) async fn check(home: &HomeLayout, candidate: &UpdateCapabilities) -> KeepDecision {
     if !super::enabled(home) || !candidate.preserve_agents {
-        return refused(refusal(
-            None,
-            None,
-            "keep_not_supported",
-            "This host or candidate cannot keep agents running through a restart.",
-        ));
+        return KeepDecision::unsupported();
     }
     let deadline = Instant::now() + PREFLIGHT_BUDGET;
     match read_owners(home, PREFLIGHT_BUDGET).await {
         Ok(owners) => complete_decision(home, candidate, owners, deadline),
-        Err(_) => refused(refusal(
-            None,
-            None,
-            "owner_unreachable",
-            "CCCC could not read the current session holders; preservation is unconfirmed.",
-        )),
+        Err(_) => KeepDecision::unavailable(),
     }
 }
 

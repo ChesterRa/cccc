@@ -108,10 +108,11 @@ jobs:
   windows-installer:
     needs: web-bundle
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with: { persist-credentials: false }
 
       - name: Download Web bundle
         uses: actions/download-artifact@v8
@@ -132,6 +133,41 @@ jobs:
         shell: pwsh
         timeout-minutes: 15
         run: scripts/tests/install_windows.ps1
+
+      - name: Test browser delivery and connector replies across Windows restarts
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          CCCC_TEST_REAL_CHROME: "1"
+        run: |
+          $env:CCCC_TEST_BROWSER_DAEMON = (Resolve-Path target/release/cccc.exe).Path
+          $tests = @(
+            'routes::web_model_delivery::recovery_tests::preserved_browser_keeps_the_same_conversation_across_restarts'
+            'routes::web_model_delivery::recovery_tests::a_stopping_web_records_claimed_work_and_claims_no_more'
+          )
+          cargo test --release --locked -p cccc-pair-web --lib -- --exact --test-threads=1 --color never @tests | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($test in $tests) {
+            if ($output -notcontains "test $test ... ok") { throw "Missing Windows browser check: $test" }
+          }
+
+      - uses: actions/setup-node@v7
+        with: { node-version: "24.19.0" }
+      - name: Check this Windows build with Claude Code and Codex (loopback model, network available)
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $cli = Join-Path $env:RUNNER_TEMP "managed-cli"
+          npm install --prefix $cli '@anthropic-ai/claude-code@2.1.354' '@openai/codex@0.179.0'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH = (Join-Path $cli "node_modules/.bin") + ";" + $env:PATH
+          python -IBu scripts/tests/managed_cli_turns.py --first-reply --keep-restart --require-keep --binary target/release/cccc.exe
+
+      # Rebuild with a second version only after all tests of the original binary.
+      - name: Update a standalone Windows installation from the Web with and without preserving agents
+        timeout-minutes: 25
+        shell: pwsh
+        run: python -IBu scripts/tests/attended_update.py windows-update target/release/cccc.exe
 
   notify-failure:
     needs: [web-bundle, rust-dist, browser-surface, windows-installer]

@@ -99,10 +99,10 @@ pub use terminal_program_status::{
 
 #[cfg(test)]
 crate::process_watchdog_test_entry!();
-#[cfg(unix)]
-pub use process_tree::{
-    DetachedWork, protect_detached_work, recover_inactive_owned_process_groups,
-};
+#[cfg(windows)]
+pub use process_tree::protect_detached_launches;
+pub use process_tree::recover_inactive_owned_process_groups;
+pub use process_tree::{DetachedWork, protect_detached_work};
 #[cfg(unix)]
 pub use process_tree::{prepare_web_process_guard, protect_owned_process_groups};
 pub use session::{ActorLaunch, LaunchSpec, SessionStatus};

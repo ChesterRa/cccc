@@ -38,7 +38,6 @@ impl LaunchWorkspace {
 }
 
 pub(crate) fn effective_scope(group: &GroupDoc, actor: Option<&Actor>) -> Option<EffectiveScope> {
-    #[cfg(unix)]
     if let Some(actor) = actor
         && actor.external_session_id.is_empty()
         && crate::session_owner::snapshot(&group.group_id, &actor.id).is_err()

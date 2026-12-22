@@ -9,7 +9,6 @@ use cccc_core::{GroupDoc, HomeLayout};
 pub(crate) use failure::normalize_turn_error;
 pub(crate) use launch_command::Launch;
 pub(crate) use lifecycle::{check_replacement, start_actor};
-#[cfg(unix)]
 pub(crate) use recovery::TurnDelivery;
 pub(crate) use recovery::has_completed_event;
 use std::path::Path;

@@ -2539,7 +2539,7 @@ mod tests {
                 group_id: actor.group_id.clone(),
                 actor_id: actor.actor_id.clone(),
                 runner: cccc_contracts::RunnerKind::Pty,
-                command: vec!["sleep".into(), "60".into()],
+                command: crate::session_owner::idle_command(60),
                 cwd: path.into(),
                 env: Default::default(),
                 cols: 80,

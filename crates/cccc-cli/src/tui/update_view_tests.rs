@@ -188,12 +188,10 @@ fn a_host_that_keeps_agents_offers_it_for_a_release_checked_once_downloaded() {
     assert!(!shows(&app, "running agents restart"));
     assert_eq!(press(&mut app, KeyCode::Down), None);
     assert!(shows(&app, "> Keep agents; update"));
-    let warning = if cfg!(target_os = "linux") {
+    assert!(shows(
+        &app,
         "Restarting agents also closes all Group terminal shells."
-    } else {
-        "All Group terminal shells will close."
-    };
-    assert!(shows(&app, warning));
+    ));
     assert!(shows(&app, "   Update and restart agents"));
     assert_eq!(
         press(&mut app, KeyCode::Enter),

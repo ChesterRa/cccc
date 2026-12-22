@@ -267,50 +267,25 @@ it("offers keeping agents through a release update when the host can, checked on
   expect(text()).toContain(
     'update.confirmKeep {"version":"0.4.59","keep":"update.keepAgents","restart":"update.restartAgents"}',
   );
-  // Keeping agents alone still ends the shells.
-  expect(text()).toContain("update.terminalsEnd");
+  expect(text()).toContain('update.terminalsEndOnRestart {"restart":"update.restartAgents"}');
   expect(button("update.updateNow")).toBeUndefined();
-  expect(button("update.keepAgentsAndTerminals")).toBeUndefined();
   await click("update.keepAgents");
   expect(api.startUpdate).toHaveBeenCalledWith({ source: "release", version: "0.4.59" }, "keep");
 });
 
-it("names the Group terminals on the keep choice when the host keeps them too", async () => {
-  vi.mocked(api.checkForUpdate).mockResolvedValue({
-    ok: true,
-    result: {
-      check: newer,
-      in_place: true,
-      local_restart: false,
-      release_keep: true,
-      keeps_group_terminals: true,
-    },
-  });
-  await render();
-  await click("update.check");
-  await click("update.updateNow");
-  expect(button("update.keepAgents")).toBeUndefined();
-  expect(button("update.keepAgentsAndTerminals")).toBeDefined();
-  expect(text()).toContain('"keep":"update.keepAgentsAndTerminals"');
-  expect(text()).toContain('update.terminalsEndOnRestart {"restart":"update.restartAgents"}');
-
-  // The restart into a rebuilt program asks the same host.
+it("offers the same keep choice for a restart into a rebuilt program", async () => {
   vi.mocked(api.checkForUpdate).mockResolvedValue({
     ok: true,
     result: {
       check: { ...rebuilt({ allowed: true, refusals: [] }), installation: "standalone" },
       in_place: true,
       local_restart: true,
-      keeps_group_terminals: true,
     },
   });
   vi.mocked(api.fetchUpdateStatus).mockResolvedValue(status({}, true));
-  root.unmount();
-  root = createRoot(host);
   await render();
   await click("update.restart");
-  expect(button("update.keepAgents")).toBeUndefined();
-  expect(button("update.keepAgentsAndTerminals")?.disabled).toBe(false);
+  expect(button("update.keepAgents")?.disabled).toBe(false);
   expect(text()).toContain('update.terminalsEndOnRestart {"restart":"update.restartAgents"}');
 });
 

@@ -200,7 +200,6 @@ pub(crate) fn is_launch(value: &Value) -> bool {
 pub(crate) fn is_discover(value: &Value) -> bool {
     value.get("op").and_then(Value::as_str) == Some("discover")
 }
-#[cfg(unix)]
 pub(crate) fn is_query(value: &Value) -> bool {
     is_discover(value) || value["action"].get("observe").is_some()
 }

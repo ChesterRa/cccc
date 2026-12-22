@@ -9,31 +9,9 @@ pub enum ShutdownMode {
     PreserveAgents,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentIdentity {
-    pub group_id: String,
-    pub actor_id: String,
-    pub actor_created_at: String,
-    pub generation: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub owner_id: Option<String>,
-}
-
-/// A Group terminal's shell as a session owner holds it: its Group, the shell's
-/// generation and the owner. It carries no environment value or terminal content.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct GroupTerminalIdentity {
-    pub group_id: String,
-    pub generation: String,
-    pub owner_id: String,
-}
-
-/// The Group terminals the live session owners hold, as a check found them.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GroupTerminalObservations {
-    pub running: Vec<GroupTerminalIdentity>,
-    pub unconfirmed: Vec<GroupTerminalIdentity>,
-}
+pub use cccc_core::update_capabilities::{
+    AgentIdentity, GroupTerminalIdentity, GroupTerminalObservations,
+};
 
 /// The receipt this build writes. Version 2 adds the Group terminal lists: with Group
 /// terminals held by session owners, empty agent lists no longer mean that nothing the
@@ -199,7 +177,6 @@ pub(crate) fn clear_shutdown_report(home: &HomeLayout) -> io::Result<()> {
 /// Whether the last daemon exit kept its agents for a later daemon. Every
 /// daemon start and offline stop removes the receipt first, so with the home
 /// lock held the one left on disk belongs to the last exit.
-#[cfg(unix)]
 pub(super) fn last_exit_kept_agents(home: &HomeLayout) -> io::Result<bool> {
     Ok(read_receipt(home)?.is_some_and(|report| report.mode == ShutdownMode::PreserveAgents))
 }
@@ -250,7 +227,6 @@ mod tests {
         assert!(
             read.retained_group_terminals.is_empty() && read.unconfirmed_group_terminals.is_empty()
         );
-        #[cfg(unix)]
         assert!(last_exit_kept_agents(&home).expect("read last exit"));
         // A version 1 receipt cannot list a Group terminal; one that does is not a receipt.
         let mut listing = version_1.clone();
@@ -273,7 +249,6 @@ mod tests {
                 .expect("read")
                 .is_none()
         );
-        #[cfg(unix)]
         assert!(!last_exit_kept_agents(&home).expect("read last exit"));
         incomplete["unconfirmed_group_terminals"] = serde_json::json!([]);
         std::fs::write(&path, incomplete.to_string()).expect("write complete receipt");

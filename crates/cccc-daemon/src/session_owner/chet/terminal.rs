@@ -855,7 +855,6 @@ mod tests {
         assert!(pending.take_prepared("question").is_err());
     }
 
-    #[cfg(unix)]
     #[test]
     fn reattaching_keeps_the_pty_but_revokes_old_writers() {
         let temp = tempfile::tempdir().expect("temporary terminal workspace");
@@ -864,7 +863,7 @@ mod tests {
             group_id: SCOPE.to_owned(),
             actor_id: generation.clone(),
             runner: cccc_contracts::RunnerKind::Pty,
-            command: vec!["cat".to_owned()],
+            command: crate::session_owner::idle_command(60),
             cwd: temp.path().to_owned(),
             env: Default::default(),
             cols: 80,

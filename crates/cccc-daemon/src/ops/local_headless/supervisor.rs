@@ -599,7 +599,6 @@ pub fn stop(group_id: &str, actor_id: &str) -> io::Result<()> {
 /// through the managed-session reader. Returns `false` when the actor has no
 /// tracked managed session — the exit then follows the normal record path.
 pub fn detach_after_viewer_exit(group_id: &str, actor_id: &str) -> io::Result<bool> {
-    #[cfg(unix)]
     if let Some(result) = crate::session_owner::control(
         group_id,
         actor_id,
@@ -624,7 +623,6 @@ pub fn detach_after_viewer_exit(group_id: &str, actor_id: &str) -> io::Result<bo
 /// Reopen only the native attachment to a registered, healthy provider.
 /// Called by write/control paths; status reads must never launch a viewer.
 pub fn ensure_viewer(group_id: &str, actor_id: &str) -> io::Result<()> {
-    #[cfg(unix)]
     if crate::session_owner::control(
         group_id,
         actor_id,
@@ -761,7 +759,6 @@ pub fn running(group_id: &str, actor_id: &str) -> bool {
 /// A failed managed session still owns its attached terminal until cleanup
 /// succeeds. Preserve that distinction from an independent PTY session.
 pub(crate) fn registered_running(group_id: &str, actor_id: &str) -> Option<bool> {
-    #[cfg(unix)]
     match crate::session_owner::snapshot(group_id, actor_id) {
         Ok(Some(snapshot)) => {
             return snapshot.owner.as_ref().and_then(|owner| {
@@ -781,7 +778,6 @@ pub(crate) fn registered_running(group_id: &str, actor_id: &str) -> Option<bool>
 
 /// The registered session's generation, and whether it is running.
 pub(crate) fn registered_generation(group_id: &str, actor_id: &str) -> Option<(String, bool)> {
-    #[cfg(unix)]
     match crate::session_owner::snapshot(group_id, actor_id) {
         Ok(Some(snapshot)) => {
             return snapshot.owner.and_then(|owner| match owner.identity {
@@ -805,7 +801,6 @@ pub(crate) fn registered_workspace(
     group_id: &str,
     actor_id: &str,
 ) -> Option<(bool, super::super::actor_runtime::LaunchWorkspace)> {
-    #[cfg(unix)]
     match crate::session_owner::snapshot(group_id, actor_id) {
         Ok(Some(snapshot)) => {
             return snapshot.owner.and_then(|owner| {
@@ -834,7 +829,6 @@ pub(crate) fn registered_workspace(
 
 #[must_use]
 pub fn status(group_id: &str, actor_id: &str) -> Option<HeadlessStatus> {
-    #[cfg(unix)]
     match crate::session_owner::snapshot(group_id, actor_id) {
         Ok(Some(snapshot)) => return snapshot.managed_status,
         Err(_) => return None,
@@ -882,9 +876,6 @@ pub(crate) fn submit_batch_marked(
     started: &AtomicBool,
     target: Option<&crate::session_owner::OwnedTarget>,
 ) -> BatchSubmission {
-    #[cfg(not(unix))]
-    let _ = target;
-    #[cfg(unix)]
     if crate::session_owner::enabled(home) {
         let Some(text) = super::super::actor_delivery_render::render_batch_with_mail_context(
             home,
@@ -943,7 +934,6 @@ pub(crate) fn submit_batch_marked(
 /// notice is admitted. Actors without a managed session report no state and
 /// are never idle.
 pub fn ready_for_mail_notice(group_id: &str, actor_id: &str) -> bool {
-    #[cfg(unix)]
     match crate::session_owner::snapshot(group_id, actor_id) {
         Ok(Some(snapshot)) => return snapshot.ready_for_mail_notice,
         Err(_) => return false,
@@ -1220,7 +1210,7 @@ pub(super) fn classify_terminal_handoff(
     }
 }
 
-#[cfg(any(unix, test))]
+#[cfg(any(unix, windows, test))]
 pub(super) fn reconcile_owner_submission(
     outcome: Option<BatchSubmission>,
     reached_input: bool,
@@ -1357,7 +1347,6 @@ fn lookup(key: &Key) -> Option<Arc<Session>> {
 }
 
 pub(crate) fn structured_state(group: &str, actor: &str) -> Option<serde_json::Value> {
-    #[cfg(unix)]
     match crate::session_owner::snapshot(group, actor) {
         Ok(Some(snapshot)) => return snapshot.structured,
         Err(_) => return None,
@@ -1386,7 +1375,6 @@ pub(crate) fn respond_interaction(
     request: &str,
     reply: serde_json::Value,
 ) -> io::Result<()> {
-    #[cfg(unix)]
     if crate::session_owner::control(
         group,
         actor,
@@ -1412,7 +1400,6 @@ pub(crate) fn respond_permission(
     request: &str,
     allow: bool,
 ) -> io::Result<()> {
-    #[cfg(unix)]
     if crate::session_owner::control(
         group,
         actor,
@@ -1432,7 +1419,6 @@ pub(crate) fn respond_permission(
 }
 
 pub(crate) fn cancel_turn(group: &str, actor: &str, generation: &str) -> io::Result<bool> {
-    #[cfg(unix)]
     if let Some(result) = crate::session_owner::control(
         group,
         actor,

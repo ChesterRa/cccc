@@ -774,6 +774,7 @@ dependencies = [
  "cccc-pair-core",
  "cccc-pair-notebooklm",
  "cccc-pair-runtime",
+ "cccc-windows-process",
  "chrono",
  "fs2",
  "futures-util",
@@ -1006,6 +1007,8 @@ dependencies = [
 name = "cccc-windows-process"
 version = "0.4.84"
 dependencies = [
+ "tempfile",
+ "tokio",
  "windows-sys 0.61.2",
 ]
 

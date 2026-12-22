@@ -44,6 +44,9 @@ pub(crate) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
             object(json!({"home": home.root(), "environment": "CCCC_HOME"}))
         }),
         "shutdown" | "shutdown_preserving_agents" => Operation::new(Policy::GlobalWrite, shutdown),
+        "update_preservation_check" | "update_agent_observations" => {
+            Operation::new(Policy::Read, update_read)
+        }
         "chet_runtime" => Operation::new(Policy::ResourceOwned, crate::session_owner::chet::handle),
         "browser_resources" => Operation::new(
             Policy::Read,
@@ -98,6 +101,53 @@ fn ping(home: &HomeLayout, _request: &DaemonRequest) -> OpResult {
     Ok(result)
 }
 
+/// Both operations read the daemon's registered holders without claiming them.
+/// A caller cannot supply an actor binding, executable, home or transaction.
+fn update_read(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    if request.args.get("by").and_then(Value::as_str) != Some("user") || request.args.len() != 2 {
+        return Err(OpError::new(
+            "permission_denied",
+            "maintenance checks require an unbound local user",
+        ));
+    }
+    let runtime = tokio::runtime::Handle::try_current().map_err(|_| {
+        OpError::new(
+            "update_preflight_unavailable",
+            "the daemon observation runtime is unavailable",
+        )
+    })?;
+    match request.op.as_str() {
+        "update_preservation_check" => {
+            let value = request
+                .args
+                .get("capabilities")
+                .filter(|v| v.is_object())
+                .ok_or_else(|| OpError::invalid("missing candidate capabilities"))?;
+            let capabilities = serde_json::from_value(value.clone()).map_err(OpError::invalid)?;
+            object(runtime.block_on(crate::session_owner::preservation_check(
+                home,
+                &capabilities,
+            )))
+        }
+        _ => {
+            let ms = request
+                .args
+                .get("budget_ms")
+                .and_then(Value::as_u64)
+                .filter(|ms| (1..=3000).contains(ms))
+                .ok_or_else(|| OpError::invalid("budget_ms must be between 1 and 3000"))?;
+            object(
+                runtime
+                    .block_on(crate::session_owner::observations(
+                        home,
+                        std::time::Duration::from_millis(ms),
+                    ))
+                    .map_err(OpError::io)?,
+            )
+        }
+    }
+}
+
 fn shutdown(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if let Some(value) = request.args.get("expected_pid") {
         let expected_pid = value.as_u64().filter(|pid| *pid > 0).ok_or_else(|| {
@@ -113,6 +163,16 @@ fn shutdown(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             ));
         }
     }
+    let start_failed = match request.args.get("start_failed") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        _ => {
+            return Err(OpError::new(
+                "invalid_args",
+                "start_failed must be a boolean",
+            ));
+        }
+    };
     let mode = if request.op == "shutdown_preserving_agents" {
         if !crate::session_owner::enabled(home) {
             return Err(OpError::new(
@@ -120,6 +180,8 @@ fn shutdown(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 "this daemon cannot preserve independent agent sessions",
             ));
         }
+        crate::session_owner::ShutdownMode::PreserveAgents
+    } else if start_failed && crate::session_owner::started_with_kept_work(home) {
         crate::session_owner::ShutdownMode::PreserveAgents
     } else {
         crate::session_owner::ShutdownMode::Stop
@@ -134,7 +196,7 @@ fn shutdown(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         _ => return Err(OpError::new("invalid_args", "request_id must be a UUID")),
     };
     if let Some(update) = request.args.get("update") {
-        if mode != crate::session_owner::ShutdownMode::PreserveAgents {
+        if request.op != "shutdown_preserving_agents" {
             return Err(OpError::new(
                 "invalid_args",
                 "update preservation requires shutdown_preserving_agents",
@@ -172,9 +234,7 @@ fn shutdown_update(home: &HomeLayout, value: &Value, request_id: String) -> OpRe
         .ok_or_else(|| OpError::new("update_resume_mismatch", "there is no active update"))?;
     if intent.transaction_id != update.transaction
         || intent.target != update.candidate.build
-        || cccc_core::local_sessions::NativeHost::capture(std::process::id())
-            .map_err(OpError::io)?
-            != intent.holder
+        || !intent.held_here().map_err(OpError::io)?
     {
         return Err(OpError::new(
             "update_resume_mismatch",
@@ -344,6 +404,125 @@ mod tests {
     use cccc_contracts::DaemonRequest;
     use cccc_core::HomeLayout;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn maintenance_reads_use_the_daemon_without_starting_or_stopping_work() {
+        use cccc_client::DaemonClient;
+        use cccc_core::update_capabilities::UpdateCapabilities;
+        use std::time::Duration;
+
+        let temp = tempfile::tempdir().expect("isolated home");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let client = DaemonClient::new(home.clone()).with_timeout(Duration::from_secs(5));
+        let candidate = UpdateCapabilities {
+            preserve_agents: true,
+            mcp_daemon_contracts: cccc_contracts::MCP_DAEMON_ACCEPTED_CONTRACTS.to_vec(),
+            ..Default::default()
+        };
+        assert!(!client.update_preservation_check(&candidate).await.allowed);
+        assert!(
+            client
+                .update_agent_observations(Duration::from_secs(1))
+                .await
+                .is_none()
+        );
+
+        let daemon = tokio::spawn(crate::run(home.clone()));
+        let request = |op: &str, args: serde_json::Value| DaemonRequest {
+            v: 1,
+            op: op.into(),
+            args: args.as_object().expect("args").clone(),
+        };
+        let ping = request("ping", json!({}));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while client.call(&ping).await.is_err() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("daemon ready");
+        assert!(client.update_preservation_check(&candidate).await.allowed);
+        let incompatible = UpdateCapabilities {
+            mcp_daemon_contracts: Vec::new(),
+            ..candidate.clone()
+        };
+        assert!(
+            !client
+                .update_preservation_check(&incompatible)
+                .await
+                .allowed
+        );
+        let seen = client
+            .update_agent_observations(Duration::from_secs(1))
+            .await
+            .expect("observations");
+        assert!(
+            seen.running.is_empty()
+                && seen.unconfirmed.is_empty()
+                && seen.group_terminals.running.is_empty()
+                && seen.unavailable_owners.is_empty()
+        );
+        for args in [
+            json!({"by":"user","budget_ms":0}),
+            json!({"by":"user","budget_ms":3001}),
+            json!({"by":"actor","budget_ms":2}),
+            json!({"by":"user","group_id":"g","budget_ms":1}),
+        ] {
+            let reply = client
+                .call(&request("update_agent_observations", args))
+                .await
+                .expect("response");
+            assert!(!reply.ok);
+        }
+        let bound = request(
+            "update_preservation_check",
+            json!({"by":"user","capabilities":candidate,"actor_id":"worker"}),
+        );
+        assert!(!client.call(&bound).await.expect("response").ok);
+        assert!(!home.daemon_dir().join("session-owners").exists());
+        assert!(
+            client
+                .call(&request("shutdown", json!({})))
+                .await
+                .expect("stop")
+                .ok
+        );
+        daemon.await.expect("daemon task").expect("stopped");
+    }
+
+    #[test]
+    fn a_failed_start_keeps_only_what_its_daemon_took_over() {
+        for (work, start_failed, mode) in [
+            (true, true, "preserve_agents"),
+            (true, false, "stop"),
+            (false, true, "stop"),
+        ] {
+            let temp = tempfile::tempdir().expect("isolated home");
+            let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+            home.initialize().expect("initialize");
+            let retained = crate::session_owner::StartupRetained {
+                work,
+                ..Default::default()
+            };
+            crate::session_owner::prepare_shutdown(&home, retained).expect("shutdown state");
+            let stop = |args: serde_json::Value| {
+                let request = DaemonRequest {
+                    v: 1,
+                    op: "shutdown".into(),
+                    args: args.as_object().expect("request").clone(),
+                };
+                dispatch(&home, &request)
+            };
+            // Only an explicit keep request can carry an update.
+            let refused = stop(json!({"start_failed":start_failed,"update":{}}));
+            assert_eq!(refused.error.expect("refusal").code, "invalid_args");
+            assert_eq!(
+                stop(json!({"start_failed":start_failed})).result["mode"],
+                mode
+            );
+        }
+    }
 
     #[cfg(target_os = "linux")]
     fn update_fixture() -> (tempfile::TempDir, HomeLayout, String) {

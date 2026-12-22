@@ -37,15 +37,12 @@ fn live_antigravity_terminal(
     if !status.running {
         return None;
     }
-    #[cfg(unix)]
     let launched_runtime = crate::session_owner::snapshot(group_id, actor_id)
         .ok()
         .flatten()
         .and_then(|snapshot| snapshot.terminal_launch)
         .or(status.launch)
         .map(|launch| launch.runtime);
-    #[cfg(not(unix))]
-    let launched_runtime = status.launch.map(|launch| launch.runtime);
     if launched_runtime.is_some_and(|runtime| runtime != ActorRuntime::Antigravity) {
         return None;
     }
@@ -87,15 +84,12 @@ fn live_antigravity_hook_state(
     configured_runtime: ActorRuntime,
 ) -> Option<cccc_core::antigravity_hook::HookState> {
     let status = live_antigravity_terminal(group_id, actor_id)?;
-    #[cfg(unix)]
     let launched_runtime = crate::session_owner::snapshot(group_id, actor_id)
         .ok()
         .flatten()
         .and_then(|snapshot| snapshot.terminal_launch)
         .or(status.launch)
         .map(|launch| launch.runtime);
-    #[cfg(not(unix))]
-    let launched_runtime = status.launch.map(|launch| launch.runtime);
     if configured_runtime != ActorRuntime::Antigravity
         && launched_runtime != Some(ActorRuntime::Antigravity)
     {
@@ -151,7 +145,6 @@ fn terminal_program_observation(group_id: &str, actor: &Actor) -> Option<Value> 
                 "waiting_for": report.and_then(|report| report.waiting_for),
             }))
         };
-    #[cfg(unix)]
     if let Some(snapshot) = crate::session_owner::snapshot(group_id, &actor.id).ok()? {
         let terminal = snapshot.terminal?;
         if snapshot.actor.actor_created_at != actor.created_at
@@ -298,7 +291,6 @@ pub(super) fn retained_deepseek_turn(
     group_id: &str,
     actor: &Actor,
 ) -> Option<Option<super::local_headless::HeadlessStatus>> {
-    #[cfg(unix)]
     {
         if actor.external_session_id.is_empty()
             && let Some(snapshot) = crate::session_owner::snapshot(group_id, &actor.id).ok()?
@@ -320,8 +312,6 @@ pub(super) fn retained_deepseek_turn(
             return Some(snapshot.deepseek_turn);
         }
     }
-    #[cfg(not(unix))]
-    let _ = (group_id, actor);
     None
 }
 

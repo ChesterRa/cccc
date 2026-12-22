@@ -148,7 +148,11 @@ function Invoke-CcccCommand(
     $process.WaitForExit()
     # A successfully detached daemon can inherit these pipe handles after the
     # launcher exits. Do not wait forever for EOF from that child process.
-    $stdout = if ($stdoutTask.Wait(1000)) { [string]$stdoutTask.Result } else { "" }
+    $readStdout = $stdoutTask.Wait(1000)
+    if (-not $readStdout -and ($Arguments -contains "--installer-check" -or $Arguments -contains "stop")) {
+      throw "Could not read the result of $CommandPath $($Arguments -join ' ')"
+    }
+    $stdout = if ($readStdout) { [string]$stdoutTask.Result } else { "" }
     $stderr = if ($stderrTask.Wait(1000)) { [string]$stderrTask.Result } else { "" }
     return [PSCustomObject]@{
       ExitCode = $process.ExitCode
@@ -165,6 +169,39 @@ function Get-CcccCommandFailure([object]$Result) {
   if (-not $detail) { $detail = ([string]$Result.Stdout).Trim() }
   if (-not $detail) { $detail = "exit code $($Result.ExitCode)" }
   return $detail
+}
+
+# Older Windows releases have no independent owners and omit the receipt.
+# An explicit null means the daemon was expected to confirm the stop but did not.
+function Test-CcccStop([string]$Reply) {
+  if (-not $Reply.Trim()) { return $true }
+  $result = ConvertFrom-Json -InputObject $Reply
+  if (-not $result.PSObject.Properties["receipt"]) { return $true }
+  $receipt = $result.receipt
+  if ($null -eq $receipt -or $receipt.mode -ne "stop" -or
+      $receipt.request_id -ne $result.request_id -or $receipt.v -notin @(1, 2)) { return $false }
+  foreach ($name in @("retained", "unconfirmed", "retained_group_terminals", "unconfirmed_group_terminals")) {
+    if ($receipt.v -eq 1 -and $name.EndsWith("_group_terminals") -and -not $receipt.PSObject.Properties[$name]) { continue }
+    if ($receipt.$name -isnot [array] -or $receipt.$name.Count -ne 0) { return $false }
+  }
+  return $true
+}
+
+# Both programs must independently reach the same live owners. Older Windows
+# releases have no such proof, even those that silently succeed on this check.
+function Get-CcccCheckedOwners([string]$CommandPath, [bool]$Foreign = $false) {
+  $check = Invoke-CcccCommand $CommandPath @("update", "--installer-check")
+  if ($check.ExitCode -eq 0) { return ([string]$check.Stdout).Trim() }
+  # A command explicitly being replaced as foreign need not understand this option.
+  if ($Foreign -and $check.ExitCode -in @(1, 2) -and -not $check.Stdout -and -not $check.Stderr) {
+    return ""
+  }
+  $detail = Get-CcccCommandFailure $check
+  if ($check.ExitCode -eq 2 -and
+      $detail.StartsWith("error: unexpected argument '--installer-check' found")) {
+    return ""
+  }
+  throw "The update was not installed and the previous version is kept. $detail"
 }
 
 function Invoke-CcccDaemonStart([string]$CommandPath) {
@@ -200,6 +237,9 @@ function Receive-File([string]$Uri, [string]$Destination) {
     Copy-Item -LiteralPath $parsed.LocalPath -Destination $Destination
     return
   }
+  # Drawing its progress slows Windows PowerShell's transfer many times over.
+  # The setting ends with this function.
+  $ProgressPreference = "SilentlyContinue"
   $response = Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $Destination -PassThru
   if (-not $env:CCCC_RELEASE_BASE_URL) {
     $effectiveUri = [Uri](Get-ResponseUri $response)
@@ -220,6 +260,251 @@ if ($architecture -ne "X64") {
 }
 
 $installedCommand = [IO.Path]::GetFullPath((Join-Path $InstallDir "cccc.exe"))
+# CCCC_INSTALL_PHASE_API=1
+# The update host owns daemon shutdown and restart. These phases only move
+# installation files. A phase must never fall through to single-run setup.
+$phase = $env:CCCC_INSTALL_PHASE
+$lockPath = Join-Path $InstallDir ".cccc-install.lock"
+$claim = "$lockPath.txn"
+$versionPattern = '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?(\+[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'
+
+# Windows PowerShell 5.1 can run without an attached console. Write the
+# protocol bytes to the redirected pipe without changing a console code page.
+function Write-UpdateResult([string]$Line) {
+  $bytes = $utf8.GetBytes("$Line`n")
+  $out = [Console]::OpenStandardOutput()
+  $out.Write($bytes, 0, $bytes.Length)
+  $out.Flush()
+}
+
+function Assert-UpdateItem([string]$Path, [bool]$Directory = $false) {
+  $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+  if ($item.PSIsContainer -ne $Directory -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw "Unexpected installation file type: $Path"
+  }
+}
+
+function Get-UpdateHash([string]$Path) {
+  Assert-UpdateItem $Path
+  return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash
+}
+
+function Write-UpdateFile([string]$Path, [string]$Text, [switch]$Replace) {
+  $tmp = "$Path.$([Guid]::NewGuid().ToString('N')).tmp"
+  try {
+    [IO.File]::WriteAllText($tmp, $Text, $utf8)
+    if ($Replace) {
+      [IO.File]::Replace($tmp, $Path, [NullString]::Value)
+    } else {
+      [IO.File]::Move($tmp, $Path)
+    }
+  } finally {
+    [IO.File]::Delete($tmp)
+  }
+}
+
+# A waiting parent or session owner can keep the previous image mapped.
+# Scan only finished transactions. Never delete a backup needed for rollback.
+function Remove-RetiredPrograms {
+  foreach ($tag in [IO.Directory]::EnumerateFiles($InstallDir, ".cccc-retired.*")) {
+    $id = [IO.Path]::GetFileName($tag).Substring(".cccc-retired.".Length)
+    if ($id -cnotmatch '^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$' -or $id.EndsWith(".")) { continue }
+    $dir = Join-Path $InstallDir ".cccc-backup.$id"
+    try {
+      Assert-UpdateItem $tag
+      $record = [IO.File]::ReadAllLines($tag)
+      if ($record.Count -ne 3 -or [IO.Path]::GetFileName($record[0]) -cne $id) { continue }
+      if (Test-Path -LiteralPath $dir) {
+        Assert-UpdateItem $dir $true
+        foreach ($name in @("cccc.exe", "aborted.exe")) {
+          $exe = Join-Path $dir $name
+          if (Test-Path -LiteralPath $exe) {
+            $hash = if ($name -eq "cccc.exe") { $record[1] } else { $record[2] }
+            if ((Get-UpdateHash $exe) -eq $hash) { [IO.File]::Delete($exe) }
+          }
+        }
+        [IO.Directory]::Delete($dir)
+      }
+      [IO.File]::Delete($tag)
+    } catch {
+      # Still in use. The next preparation can retry.
+    }
+  }
+}
+
+function Complete-Update {
+  # Renaming the claim releases it and identifies the files safe to remove.
+  [IO.File]::Move($claim, $retired)
+  Remove-RetiredPrograms
+}
+
+function Assert-DaemonStopped([string]$Program) {
+  # The host holds the daemon lock. Refuse a live daemon even if a phase is
+  # invoked separately, without stopping it or trying to take its lock.
+  if ((Invoke-CcccCommand $Program @("daemon", "status")).ExitCode -eq 0) {
+    throw "The CCCC daemon is still running"
+  }
+}
+
+function Undo-Update {
+  if (Test-Path -LiteralPath $backupDir) {
+    Assert-UpdateItem $backupDir $true
+    if (Test-Path -LiteralPath $backup) {
+      if ((Get-UpdateHash $backup) -ne $oldHash) { throw "The previous CCCC backup has changed" }
+      Assert-DaemonStopped $backup
+      if ($status -eq "applied") {
+        # A crash after restoring the old name must still be abortable.
+        Write-UpdateFile $state "phase=prepared`nversion=$Version`n" -Replace
+      }
+      if (Test-Path -LiteralPath $installedCommand) {
+        if ((Get-UpdateHash $installedCommand) -ne $newHash -or (Test-Path -LiteralPath $stage)) {
+          throw "Cannot identify the installed CCCC during rollback"
+        }
+        # Recovery itself may be running from the candidate.
+        Move-CcccItemWithRetry $installedCommand (Join-Path $backupDir "aborted.exe")
+      }
+      Move-CcccItemWithRetry $backup $installedCommand
+    }
+  }
+  if ((Get-UpdateHash $installedCommand) -ne $oldHash) { throw "Could not verify the previous CCCC" }
+  [IO.File]::Delete($stage)
+  [IO.File]::Delete($state)
+  Complete-Update
+}
+
+function Invoke-UpdatePhase([string]$Candidate) {
+  $stage = "$installedCommand.cccc-install.$txnId"
+  $backupDir = Join-Path $InstallDir ".cccc-backup.$txnId"
+  $backup = Join-Path $backupDir "cccc.exe"
+  $retired = Join-Path $InstallDir ".cccc-retired.$txnId"
+  $state = Join-Path $txn "installer.state"
+  $hasState = Test-Path -LiteralPath $state
+  $hasClaim = Test-Path -LiteralPath $claim
+  $status = ""
+  if ($hasState) {
+    Assert-UpdateItem $state
+    $lines = [IO.File]::ReadAllLines($state)
+    if ($lines.Count -ne 2 -or $lines[0] -cnotmatch '^phase=(prepared|applied|confirmed)$' -or
+        -not $lines[1].StartsWith("version=") -or $lines[1].Substring(8) -notmatch $versionPattern) {
+      throw "Invalid CCCC installer state for $txnId"
+    }
+    $status = $lines[0].Substring(6)
+    $Version = $lines[1].Substring(8)
+  }
+  if ($phase -eq "prepare") {
+    if ($hasClaim -or $hasState -or (Test-Path -LiteralPath $retired) -or (Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $backupDir)) {
+      throw "An installation is already pending in $InstallDir"
+    }
+    $marker = Join-Path $InstallDir $installMarker
+    Assert-UpdateItem $marker
+    if ([IO.File]::ReadAllText($marker).Trim() -cne $installMarkerVersion) {
+      throw "An update requires a standalone installation at $InstallDir"
+    }
+    Remove-RetiredPrograms
+    $oldHash = Get-UpdateHash $installedCommand
+    $newHash = Get-UpdateHash $Candidate
+    Write-UpdateFile $claim "$txn`n$oldHash`n$newHash`n"
+    [IO.File]::Copy($Candidate, $stage)
+    Write-UpdateFile $state "phase=prepared`nversion=$Version`n"
+    Write-UpdateResult "CCCC_INSTALL_STAGED=$stage"
+    return
+  }
+
+  # FileShare.None serializes processes. Between them the claim identifies
+  # the full transaction directory, even across homes using the same ID.
+  $owned = $false
+  if ($hasClaim) {
+    Assert-UpdateItem $claim
+    $owner = [IO.File]::ReadAllLines($claim)
+    if ($owner.Count -ne 3 -or $owner[1] -notmatch '^[a-f0-9]{64}$' -or $owner[2] -notmatch '^[a-f0-9]{64}$') {
+      throw "Invalid installation lock at $claim"
+    }
+    $owned = [string]::Equals($txn, $owner[0], [StringComparison]::OrdinalIgnoreCase)
+    $oldHash = $owner[1]
+    $newHash = $owner[2]
+  }
+  if (-not $owned -and ((Test-Path -LiteralPath $stage) -or
+      ((Test-Path -LiteralPath $backupDir) -and -not (Test-Path -LiteralPath $retired)))) {
+    throw "Update $txnId does not hold the installation lock"
+  }
+
+  if ($phase -eq "apply") {
+    if (-not $owned -or $status -ne "prepared" -or (Test-Path -LiteralPath $backupDir) -or
+        (Get-UpdateHash $installedCommand) -ne $oldHash -or (Get-UpdateHash $stage) -ne $newHash) {
+      throw "Update $txnId is not ready to apply"
+    }
+    Assert-DaemonStopped $installedCommand
+    try {
+      New-Item -ItemType Directory -Path $backupDir | Out-Null
+      Move-CcccItemWithRetry $installedCommand $backup
+      Move-CcccItemWithRetry $stage $installedCommand
+      $check = Invoke-CcccCommand $installedCommand @("--version")
+      if ($check.ExitCode -ne 0 -or $check.Stdout.Trim() -cne "cccc $Version") {
+        throw "Installed version mismatch: expected cccc $Version"
+      }
+      Write-UpdateFile $state "phase=applied`nversion=$Version`n" -Replace
+    } catch {
+      Undo-Update
+      Write-UpdateResult "CCCC_INSTALL_ROLLED_BACK=$txnId"
+      throw
+    }
+    Write-UpdateResult "CCCC_INSTALL_APPLIED=$Version"
+    return
+  }
+
+  if ($phase -eq "abort") {
+    if ($status -eq "confirmed" -or ($status -eq "applied" -and -not (Test-Path -LiteralPath $backup))) {
+      Write-UpdateResult "CCCC_INSTALL_COMMITTED=$Version"
+      throw "Update $txnId must be confirmed"
+    }
+    if ($owned) {
+      Undo-Update
+    } else {
+      [IO.File]::Delete($state)
+    }
+    Write-UpdateResult "CCCC_INSTALL_ABORTED=$txnId"
+    return
+  }
+
+  if ($status -notin @("applied", "confirmed")) { throw "Update $txnId has not been applied" }
+  if ($owned) {
+    if ((Get-UpdateHash $installedCommand) -ne $newHash) { throw "The installed CCCC has changed" }
+    if ($status -eq "applied") {
+      Write-UpdateFile $state "phase=confirmed`nversion=$Version`n" -Replace
+    }
+    Complete-Update
+  }
+  Write-UpdateResult "CCCC_INSTALL_CONFIRMED=$Version"
+}
+
+function Start-UpdatePhase([string]$Candidate) {
+  $mutex = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  try {
+    Invoke-UpdatePhase $Candidate
+  } finally {
+    $mutex.Dispose()
+    if (-not [IO.File]::Exists($claim)) { Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue }
+  }
+}
+
+if ($phase) {
+  $utf8 = [Text.UTF8Encoding]::new($false)
+  if ($phase -cnotin @("prepare", "apply", "confirm", "abort") -or
+      -not [IO.Path]::IsPathRooted($env:CCCC_INSTALL_TXN)) { throw "Invalid CCCC installation phase or transaction" }
+  $txn = [IO.Path]::GetFullPath($env:CCCC_INSTALL_TXN).TrimEnd([IO.Path]::DirectorySeparatorChar)
+  Assert-UpdateItem $txn $true
+  $txnId = [IO.Path]::GetFileName($txn)
+  if ($txnId -cnotmatch '^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$' -or $txnId.EndsWith(".")) {
+    throw "Invalid CCCC update transaction name"
+  }
+  if ($phase -ne "prepare") {
+    Start-UpdatePhase ""
+    return
+  }
+  if (-not $Version) { throw "CCCC_VERSION is required to prepare an update" }
+  $NoModifyPath = $true
+}
+
 if (-not $NoModifyPath) {
   $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -252,7 +537,7 @@ if (-not $Version) {
   $Version = $Version.TrimStart("v")
 }
 
-if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?(\+[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$') {
+if ($Version -notmatch $versionPattern) {
   throw "Invalid semantic version: $Version"
 }
 
@@ -270,11 +555,11 @@ $binaries = @("cccc.exe")
 $staged = @()
 $originals = @()
 $backupDir = Join-Path $InstallDir (".cccc-backup-" + [Guid]::NewGuid().ToString("N"))
-$lockPath = Join-Path $InstallDir ".cccc-install.lock"
 $lockStream = $null
 $transactionStarted = $false
 $transactionCommitted = $false
 $daemonWasRunning = $false
+$installedOwners = ""
 $rollbackRestoreFailed = $false
 $pathModified = $false
 $userPathBeforeInstall = $null
@@ -287,7 +572,7 @@ $markerOriginal = $false
 
 try {
   New-Item -ItemType Directory -Path $tempDir | Out-Null
-  Write-Host "Downloading CCCC v$Version for $target..."
+  if (-not $phase) { Write-Host "Downloading CCCC v$Version for $target..." }
   $archivePath = Join-Path $tempDir $archive
   $checksumsPath = Join-Path $tempDir "SHA256SUMS"
   Receive-File "$downloadUrl/SHA256SUMS" $checksumsPath
@@ -361,10 +646,18 @@ try {
   } finally {
     $zip.Dispose()
   }
-  Expand-Archive -LiteralPath $archivePath -DestinationPath $tempDir
+  & {
+    $ProgressPreference = "SilentlyContinue"
+    Expand-Archive -LiteralPath $archivePath -DestinationPath $tempDir
+  }
   $packageDir = Join-Path $tempDir $package
   if (-not (Test-Path -LiteralPath $packageDir -PathType Container)) {
     throw "Archive is missing its package directory"
+  }
+
+  if ($phase -eq "prepare") {
+    Start-UpdatePhase (Join-Path $packageDir "cccc.exe")
+    return
   }
 
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
@@ -380,6 +673,8 @@ try {
 
   try {
     $lockStream = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    if (Test-Path -LiteralPath $claim) { throw "An update is pending" }
+    Remove-RetiredPrograms
     $lockStream.SetLength(0)
     $lockBytes = [Text.Encoding]::UTF8.GetBytes("$PID`n")
     $lockStream.Write($lockBytes, 0, $lockBytes.Length)
@@ -436,11 +731,14 @@ try {
   $oldCli = Join-Path $InstallDir "cccc.exe"
   if (Test-Path -LiteralPath $oldCli -PathType Leaf) {
     $daemonStatus = Invoke-CcccCommand $oldCli @("daemon", "status")
-    $daemonWasRunning = $daemonStatus.ExitCode -eq 0
-    if ($daemonWasRunning) {
+    $daemonStopped = $daemonStatus.ExitCode -eq 0
+    if ($daemonStopped) {
       $daemonStop = Invoke-CcccCommand $oldCli @("daemon", "stop")
       if ($daemonStop.ExitCode -ne 0) {
         throw "Could not stop the running CCCC daemon: $(Get-CcccCommandFailure $daemonStop)"
+      }
+      if (-not (Test-CcccStop $daemonStop.Stdout)) {
+        throw "CCCC could not confirm that all agents stopped. Run 'cccc daemon stop' with the installed version before trying again."
       }
       for ($attempt = 0; $attempt -lt 40; $attempt++) {
         $daemonStatus = Invoke-CcccCommand $oldCli @("daemon", "status")
@@ -449,6 +747,15 @@ try {
       }
       if ($attempt -eq 40) { throw "The running CCCC daemon did not stop in time" }
     }
+    $foreign = $allowReplaceExisting -and -not $markerPresent -and -not $trustedExisting -and -not $daemonStopped
+    $installedOwners = Get-CcccCheckedOwners $oldCli $foreign
+    $stagedOwners = Get-CcccCheckedOwners (Join-Path $InstallDir (".cccc.exe.cccc-install-" + $PID))
+    if (($daemonStopped -and $installedOwners) -or
+        -not [string]::Equals($installedOwners, $stagedOwners, [StringComparison]::Ordinal)) {
+      throw "The installer could not confirm the same running agents for this update. The previous version is still installed. Start it again to reconnect, or run 'cccc daemon stop' before retrying."
+    }
+    # Only now does a failure below start the previous daemon again.
+    $daemonWasRunning = $daemonStopped
   }
 
   foreach ($binary in $originals) {
@@ -534,6 +841,9 @@ try {
   Write-Host "Installed CCCC v$Version in $InstallDir"
   Write-Host "Verify installed command directly: `"$installedCommand`" doctor"
   Write-Host "Verify after opening a new terminal: cccc doctor"
+  if ($installedOwners) {
+    Write-Host "Start CCCC again to reconnect to the sessions you kept."
+  }
   if ($daemonWasRunning) {
     Write-Host "The CCCC daemon is running again. If the Web does not reconnect, run the command you started it with again (usually cccc)."
   }
@@ -602,13 +912,13 @@ try {
       Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction Stop
     } catch {
       if ($transactionCommitted) {
-        Write-Warning "Could not remove $backupDir. Close any programs still using the old files, then remove this directory." -WarningAction Continue
+        Write-Host "The previous files are in $backupDir. You can remove that directory once the old program exits."
       }
     }
   }
   Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
   if ($null -ne $lockStream) {
     $lockStream.Dispose()
-    Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+    if (-not [IO.File]::Exists($claim)) { Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue }
   }
 }

@@ -53,7 +53,6 @@ impl From<ImageFile> for FileIdentity {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn a_same_size_replacement_changes_identity_and_confirmation_token() {
         let temp = tempfile::tempdir().expect("isolated files");
@@ -74,7 +73,6 @@ mod tests {
         assert!(FileIdentity::read(temp.path()).is_err());
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn running_image_uses_the_kernel_image_not_a_caller_supplied_path() {
         let actual = FileIdentity::running().expect("kernel image");

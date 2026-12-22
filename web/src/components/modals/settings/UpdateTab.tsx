@@ -76,7 +76,6 @@ export function UpdateTab({
   const [localRestart, setLocalRestart] = useState(false);
   const [releaseKeep, setReleaseKeep] = useState(false);
   // The running host says whether keeping agents also keeps Group terminals.
-  const [keepsTerminals, setKeepsTerminals] = useState(false);
   const [unavailable, setUnavailable] = useState("");
   const [check, setCheck] = useState<UpdateCheck | null>(null);
   const [local, setLocal] = useState<LocalBuild | null>(null);
@@ -109,7 +108,6 @@ export function UpdateTab({
     setStatus(response.result.status);
     setInPlace(response.result.in_place);
     setLocalRestart(response.result.local_restart === true);
-    setKeepsTerminals(response.result.keeps_group_terminals === true);
     return response.result.status;
   }, []);
 
@@ -138,7 +136,6 @@ export function UpdateTab({
         setStatus(response.result.status);
         setInPlace(response.result.in_place);
         setLocalRestart(response.result.local_restart === true);
-        setKeepsTerminals(response.result.keeps_group_terminals === true);
         if (isResult(response.result.status.last, updating)) {
           stopped = true;
           window.clearInterval(timer);
@@ -179,7 +176,6 @@ export function UpdateTab({
     setCheck(result.check);
     setInPlace(result.in_place);
     setReleaseKeep(result.release_keep === true);
-    setKeepsTerminals(result.keeps_group_terminals === true);
     if (confirmNewer && result.in_place && result.check.status === "newer" && result.check.latest) {
       setPhase({ kind: "confirming", target: { source: "release", version: result.check.latest } });
     }
@@ -223,7 +219,6 @@ export function UpdateTab({
     const candidate = response.result.check.local;
     setLocal(candidate);
     setLocalRestart(response.result.local_restart);
-    setKeepsTerminals(response.result.keeps_group_terminals === true);
     if (candidate?.state === "current" || candidate?.state === "rebuilt") {
       const { version, token, source_id } = candidate;
       const target = { source: "local" as const, version, token, source_id };
@@ -381,7 +376,6 @@ export function UpdateTab({
               onCancel={() => setPhase({ kind: "idle" })}
               onStart={(target, mode) => void runUpdate(target, mode)}
               onOpenMember={onOpenMember}
-              keepsTerminals={keepsTerminals}
             />
           </div>
         ) : null}
@@ -403,7 +397,6 @@ export function UpdateTab({
                 latest={check.latest}
                 inPlace={inPlace}
                 releaseKeep={releaseKeep}
-                keepsTerminals={keepsTerminals}
                 phase={releasePhase}
                 waiting={
                   checking ||
@@ -453,7 +446,6 @@ function UpdateAction({
   latest,
   inPlace,
   releaseKeep,
-  keepsTerminals,
   phase,
   waiting,
   copied,
@@ -467,8 +459,6 @@ function UpdateAction({
   inPlace: boolean;
   /** Keeping agents is offered; whether this release can keep them is checked once downloaded. */
   releaseKeep: boolean;
-  /** Keeping agents also keeps the Group terminals on this host. */
-  keepsTerminals: boolean;
   phase: Phase;
   /** The other target's update is under way. */
   waiting: boolean;
@@ -506,7 +496,6 @@ function UpdateAction({
     );
   }
   // The confirmation names the choices by the labels on their buttons.
-  const keepLabel = t(keepsTerminals ? "update.keepAgentsAndTerminals" : "update.keepAgents");
   switch (phase.kind) {
     case "confirming":
       return (
@@ -524,7 +513,7 @@ function UpdateAction({
                     className={primaryButtonClass()}
                     onClick={() => onUpdate(phase.target, "keep")}
                   >
-                    {keepLabel}
+                    {t("update.keepAgents")}
                   </button>
                   <button
                     type="button"
@@ -549,11 +538,11 @@ function UpdateAction({
           {releaseKeep
             ? t("update.confirmKeep", {
                 version: phase.target.version,
-                keep: keepLabel,
+                keep: t("update.keepAgents"),
                 restart: t("update.restartAgents"),
               })
             : t("update.confirmText", { version: phase.target.version })}{" "}
-          {terminalsNote(t, releaseKeep && keepsTerminals)}
+          {terminalsNote(t, releaseKeep)}
         </SettingsNotice>
       );
     case "preparing":
@@ -594,7 +583,6 @@ function LocalAction({
   onCancel,
   onStart,
   onOpenMember,
-  keepsTerminals,
 }: {
   local: Extract<LocalBuild, { state: "current" | "rebuilt" }>;
   language: string;
@@ -602,8 +590,6 @@ function LocalAction({
   onCancel: () => void;
   onStart: (target: UpdateTarget, mode: UpdateMode) => void;
   onOpenMember?: (groupId: string, actorId: string) => void;
-  /** Keeping agents also keeps the Group terminals on this host. */
-  keepsTerminals: boolean;
 }) {
   const { t } = useTranslation("settings");
   switch (phase.kind) {
@@ -623,7 +609,7 @@ function LocalAction({
                 onClick={() => onStart(phase.target, "keep")}
                 disabled={!allowed}
               >
-                {t(keepsTerminals ? "update.keepAgentsAndTerminals" : "update.keepAgents")}
+                {t("update.keepAgents")}
               </button>
               <button
                 type="button"
@@ -643,7 +629,7 @@ function LocalAction({
                     time: formatTime(local.built_at, language),
                   })
                 : t("update.confirmCurrent", { version: local.version })}{" "}
-              {terminalsNote(t, keepsTerminals)}
+              {terminalsNote(t, true)}
             </span>
             {allowed ? null : <KeepRefusals refusals={refusals} onOpenMember={onOpenMember} />}
           </span>
@@ -670,8 +656,8 @@ function LocalAction({
 }
 
 /** Whether open Group terminal shells survive the choice, named by the button that ends them. */
-function terminalsNote(t: Translate, keepsTerminals: boolean): string {
-  return keepsTerminals
+function terminalsNote(t: Translate, keepOffered: boolean): string {
+  return keepOffered
     ? t("update.terminalsEndOnRestart", { restart: t("update.restartAgents") })
     : t("update.terminalsEnd");
 }

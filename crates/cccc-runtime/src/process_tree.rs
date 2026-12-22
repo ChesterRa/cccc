@@ -3,8 +3,10 @@
 mod darwin_identity;
 #[cfg(unix)]
 pub(crate) mod guard;
-#[cfg(unix)]
+#[cfg_attr(windows, allow(dead_code))]
 mod guard_record;
+#[cfg(any(windows, test))]
+pub(crate) mod launch_ledger;
 #[cfg(target_os = "linux")]
 mod linux_identity;
 mod resource;
@@ -158,6 +160,22 @@ impl OwnedProcessTree {
         flags: u32,
     ) -> io::Result<(Child, Self)> {
         Self::spawn_registered(command, flags).map_err(CommandError::into_io_error)
+    }
+
+    /// Only the supervised daemon may start a separate session owner.
+    #[cfg(windows)]
+    pub fn spawn_web_daemon(
+        command: &mut Command,
+        flags: u32,
+        id: u128,
+    ) -> io::Result<(Child, Self)> {
+        let mut registry = registry();
+        registry.require_open()?;
+        command.env("CCCC_WEB_DAEMON_JOB", format!("{id:032x}"));
+        let child = cccc_windows_process::spawn_suspended(command, flags)?;
+        let job = cccc_windows_process::web_job::supervise(id, child.child())?;
+        let child = child.resume()?;
+        Ok((child, registry.insert(Resource::web_daemon(job))))
     }
 
     pub(crate) fn spawn_registered(
@@ -495,6 +513,62 @@ pub fn protect_detached_work() -> io::Result<DetachedWork> {
     Ok(DetachedWork {
         intent: Some(intent),
     })
+}
+
+/// Work in a provider's own background service, which can run outside the
+/// owner's job object. No command, input or credential is stored.
+#[cfg(windows)]
+pub struct DetachedWork {
+    intent: Option<launch_ledger::PreparedIntent>,
+}
+
+#[cfg(windows)]
+impl DetachedWork {
+    pub fn recovery_id(&self) -> Option<String> {
+        self.intent
+            .as_ref()
+            .map(|intent| intent.entry.id.to_string())
+    }
+
+    pub fn mark_uncertain(&self) -> io::Result<()> {
+        if let Some(intent) = &self.intent {
+            launch_ledger::retain_uncertain(intent.entry.id)?;
+        }
+        Ok(())
+    }
+
+    /// Clear only after the existing native Stop confirms job removal.
+    pub fn confirm_stopped(&mut self) -> io::Result<()> {
+        if let Some(intent) = &self.intent {
+            launch_ledger::confirm_stopped(intent.entry.id)?;
+            self.intent.take();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+pub fn protect_detached_work() -> io::Result<DetachedWork> {
+    Ok(DetachedWork {
+        intent: Some(launch_ledger::begin_intent()?),
+    })
+}
+
+/// Record later launches in `ledger`. The caller holds the owner's lock.
+#[cfg(windows)]
+pub fn protect_detached_launches(ledger: &std::path::Path) -> io::Result<()> {
+    launch_ledger::enable(ledger)
+}
+
+/// Settle a dead owner's ledger. The caller holds that owner's lock.
+#[cfg(windows)]
+pub fn recover_inactive_owned_process_groups(ledger: &std::path::Path) -> io::Result<()> {
+    if launch_ledger::active_for(ledger) {
+        return Err(io::Error::other(
+            "cannot reconcile a live owner as inactive",
+        ));
+    }
+    launch_ledger::recover(ledger)
 }
 
 /// Reconcile another, inactive owner's ledger without changing this process's
