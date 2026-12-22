@@ -46,6 +46,9 @@ impl DaemonLifecycle {
             Err(_) => Ok(()),
         };
         cleanup_stale(&self.paths);
+        if let Err(error) = self.paths.home.clear_runtime_dir_pointer() {
+            tracing::warn!(%error, "failed to clear daemon runtime_dir pointer during shutdown");
+        }
         self.lock.take();
         remote?;
         receipt?;

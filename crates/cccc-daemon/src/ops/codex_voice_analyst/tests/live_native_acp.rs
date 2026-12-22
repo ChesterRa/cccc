@@ -148,7 +148,7 @@ async fn live_native_acp_actor_and_voice() {
             .expect("Voice launch"),
     );
     cccc_core::fs::write_json(
-        &home.daemon_dir().join("codex_voice_analyst.json"),
+        &home.voice_analyst_state_path(),
         &json!({"thread_id":voice.thread_id(),"materialized":false}),
     )
     .expect("Voice host receipt");

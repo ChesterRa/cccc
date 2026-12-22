@@ -158,7 +158,7 @@ fn only_the_selected_candidate_with_the_explicit_transaction_may_start() {
 fn an_unresponsive_daemon_still_holding_its_lock_prevents_file_changes() {
     let f = Fixture::new();
     f.arm();
-    let lock_path = f.home.daemon_dir().join("ccccd.lock");
+    let lock_path = f.home.daemon_lock_path();
     let daemon = crate::fs::try_exclusive_lock(&lock_path)
         .expect("lock")
         .expect("daemon acquired lock");
@@ -270,7 +270,7 @@ fn damaged_or_oversized_records_do_not_lift_the_startup_fence() {
             fs::read(active_path(&f.home)).expect("intent kept"),
             content
         );
-        assert!(!f.home.daemon_dir().join("ccccd.lock").exists());
+        assert!(!f.home.daemon_lock_path().exists());
     }
 }
 
@@ -306,7 +306,7 @@ fn missing_update_directories_keep_the_fence_and_name_the_manual_recovery_path()
             fs::read(active_path(&f.home)).expect("intent kept"),
             original
         );
-        assert!(!f.home.daemon_dir().join("ccccd.lock").exists());
+        assert!(!f.home.daemon_lock_path().exists());
     }
 }
 

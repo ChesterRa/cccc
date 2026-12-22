@@ -445,6 +445,11 @@ fn acp_mcp_server(
         serde_json::json!({"name":"CCCC_GROUP_ID","value":group_id}),
         serde_json::json!({"name":"CCCC_ACTOR_ID","value":actor_id}),
     ];
+    if let Some(runtime_dir) = home.runtime_dir() {
+        environment.push(
+            serde_json::json!({"name":"CCCC_RUNTIME_DIR","value":runtime_dir.to_string_lossy()}),
+        );
+    }
     if let Some(tool_profile) = tool_profile {
         environment.push(serde_json::json!({"name":"CCCC_MCP_TOOL_PROFILE","value":tool_profile}));
     }

@@ -615,7 +615,7 @@ async fn pi_actor_and_secretary_share_control_but_not_receipt_authority() {
         .expect("stop restored Pi Actor fixture");
     let store = cccc_core::voice_secretary::SecretaryTaskStore::new(home.clone());
     std::fs::create_dir_all(store.runtime_workspace()).expect("create Secretary fixture workspace");
-    let analyst_file = home.daemon_dir().join("codex_voice_analyst.json");
+    let analyst_file = home.voice_analyst_state_path();
     let analyst_receipt = json!({"thread_id":"unrelated","materialized":false});
     cccc_core::fs::write_json(&analyst_file, &analyst_receipt)
         .expect("write unrelated Analyst receipt fixture");

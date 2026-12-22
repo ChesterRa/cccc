@@ -971,10 +971,7 @@ async fn chet_fresh_start_requires_the_failed_resume_and_explicit_confirmation()
         .await;
     assert_eq!(stopped["result"]["manually_stopped"], true);
     assert!(stopped["result"].get("fresh_start_token").is_none());
-    let receipt = fixture
-        .home
-        .daemon_dir()
-        .join(persistence::TEST_ANALYST_STATE_FILE);
+    let receipt = fixture.home.voice_analyst_state_path();
     let original = std::fs::read(&receipt).expect("receipt");
     let mut changed: Value = serde_json::from_slice(&original).expect("receipt JSON");
     let old_id = changed["thread_id"]
@@ -2990,7 +2987,7 @@ async fn reset_replacement_failures_report_pending_and_keep_owners_recoverable()
             .clone()
             .expect("old owner");
         let generation = old.analyst.generation().to_owned();
-        let state_path = home.daemon_dir().join(persistence::TEST_ANALYST_STATE_FILE);
+        let state_path = home.voice_analyst_state_path();
         if fail_persistence {
             std::fs::remove_file(&state_path).expect("remove fixture receipt");
             std::fs::create_dir(&state_path).expect("block fixture receipt write");
@@ -3174,7 +3171,7 @@ async fn check_authentication_refusal_during_reset(
     .await
     .expect("fixture turn completed");
     persistence::persist_analyst(&home, &previous, true).expect("materialized fixture receipt");
-    let state_path = home.daemon_dir().join(persistence::TEST_ANALYST_STATE_FILE);
+    let state_path = home.voice_analyst_state_path();
     let saved = std::fs::read(&state_path).expect("saved ACP receipt");
     let login = previous.workdir.join(NEEDS_LOGIN);
     std::fs::write(&login, "").expect("require credentials for the next start");
@@ -3255,7 +3252,7 @@ async fn vibe_settings_and_rollback_refusals_keep_the_original_receipt_and_error
     .await
     .expect("fixture finished");
     persistence::persist_analyst(&home, &previous, true).expect("persist old owner");
-    let path = home.daemon_dir().join(persistence::TEST_ANALYST_STATE_FILE);
+    let path = home.voice_analyst_state_path();
     let before = std::fs::read(&path).expect("prior receipt");
     std::fs::write(previous.workdir.join(NEEDS_LOGIN), "").expect("require credentials");
     let failure = sessions
@@ -4491,7 +4488,7 @@ async fn failed_settings_receipt_and_rollback_leave_no_untracked_analyst() {
     let source = slow_replacement_source();
     let (temp, home, sessions, mut settings, _) = fixture_with_source(&source).await;
     let previous = settings.clone();
-    let receipt = home.daemon_dir().join(persistence::TEST_ANALYST_STATE_FILE);
+    let receipt = home.voice_analyst_state_path();
     std::fs::remove_file(&receipt).expect("remove fixture receipt");
     std::fs::create_dir(&receipt).expect("make receipt unwritable");
     settings

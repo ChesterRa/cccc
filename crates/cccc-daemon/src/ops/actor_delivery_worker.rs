@@ -2455,7 +2455,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
         home.initialize().expect("init home");
-        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
             .expect("home lock")
             .expect("isolated home lock");
         crate::session_owner::initialize(&home).expect("init session owner");
@@ -2619,7 +2619,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
         home.initialize().expect("init home");
-        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+        let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
             .expect("home lock")
             .expect("isolated home lock");
         crate::session_owner::initialize(&home).expect("init session owner");

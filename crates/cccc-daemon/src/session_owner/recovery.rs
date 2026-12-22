@@ -37,8 +37,8 @@ pub(super) fn recover(
     if !paths.directory.is_dir() {
         anyhow::bail!("session owner does not exist");
     }
-    let _home_lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))?
-        .ok_or_else(|| {
+    let _home_lock =
+        cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())?.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "first run `cccc daemon stop --keep-agents`, then review the session owner",
@@ -90,7 +90,7 @@ mod tests {
         let ledger = paths.directory.join("owned-process-groups.json");
         std::fs::write(&ledger, b"[]").expect("write fixture file");
         {
-            let _home = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+            let _home = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
                 .expect("check fixture lock")
                 .expect("fixture lock is available");
             let _owner = cccc_core::fs::try_exclusive_lock(&paths.lock)
@@ -102,7 +102,7 @@ mod tests {
         std::fs::write(&paths.address, b"retained evidence").expect("write fixture file");
         cccc_core::fs::write_json(&ledger, &json!({"version":2,"records":[{"type":"launch_intent","evidence":{"id":uuid::Uuid::new_v4(),"created_at":1,"origin":null}}]})).expect("write recovery fixture");
         {
-            let _home = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+            let _home = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
                 .expect("check fixture lock")
                 .expect("fixture lock is available");
             let _owner = cccc_core::fs::try_exclusive_lock(&paths.lock)

@@ -97,6 +97,12 @@ fn prepare_environment(
         "CCCC_HOME".into(),
         home.root().to_string_lossy().into_owned(),
     );
+    if let Some(runtime_dir) = home.runtime_dir() {
+        env.insert(
+            "CCCC_RUNTIME_DIR".into(),
+            runtime_dir.to_string_lossy().into_owned(),
+        );
+    }
     let dsh_home =
         cccc_runtime::deepseek_home(env).ok_or_else(|| "CCCC_HOME is not configured".to_owned())?;
     // Node's built-in fetch only honors HTTP(S)_PROXY when this opt-in is

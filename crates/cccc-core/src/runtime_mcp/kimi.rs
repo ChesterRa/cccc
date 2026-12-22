@@ -26,7 +26,14 @@ pub fn ensure(
         .get("CCCC_HOME")
         .filter(|value| !value.is_empty())
         .ok_or_else(|| io::Error::other("CCCC_HOME is required for Kimi Code MCP setup"))?;
-    let expected = json!({"command":executable,"args":["mcp"],"env":{"CCCC_HOME":home}});
+    let mut expected_env = serde_json::Map::from_iter([("CCCC_HOME".into(), json!(home))]);
+    if let Some(runtime_dir) = environment
+        .get("CCCC_RUNTIME_DIR")
+        .filter(|value| !value.is_empty())
+    {
+        expected_env.insert("CCCC_RUNTIME_DIR".into(), json!(runtime_dir));
+    }
+    let expected = json!({"command":executable,"args":["mcp"],"env":expected_env});
     let path = user_config_path(cwd, environment)?;
     super::json_entry::ensure(
         "Kimi Code",
@@ -37,13 +44,18 @@ pub fn ensure(
     )
 }
 
-/// An entry may leave `env` out; a CCCC variable it does set must be this
-/// instance's home.
+/// An entry may leave `env` out; a CCCC variable it does set must match this
+/// instance's home (and runtime directory when configured).
 fn env_matches(env: Option<&Value>, expected: &Value) -> bool {
     env.is_none_or(|env| {
         env.as_object().is_some_and(|env| {
             env.iter().all(|(key, value)| {
-                !key.starts_with("CCCC_") || (key == "CCCC_HOME" && value == &expected["CCCC_HOME"])
+                !key.starts_with("CCCC_")
+                    || (key == "CCCC_HOME" && value == &expected["CCCC_HOME"])
+                    || (key == "CCCC_RUNTIME_DIR"
+                        && expected
+                            .get("CCCC_RUNTIME_DIR")
+                            .is_some_and(|expected_dir| value == expected_dir))
             })
         })
     })

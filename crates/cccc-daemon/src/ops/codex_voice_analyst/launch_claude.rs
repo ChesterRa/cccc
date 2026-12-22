@@ -44,6 +44,12 @@ impl AnalystSession {
             "CCCC_HOME".into(),
             home.root().to_string_lossy().into_owned(),
         );
+        if let Some(runtime_dir) = home.runtime_dir() {
+            environment.insert(
+                "CCCC_RUNTIME_DIR".into(),
+                runtime_dir.to_string_lossy().into_owned(),
+            );
+        }
         let (group_id, actor_id, tool_profile, settings_key) = actor.map_or_else(
             || ("", "user", Some("full"), "voice-analyst".to_owned()),
             |(group_id, actor_id)| {
@@ -74,6 +80,12 @@ impl AnalystSession {
             ("CCCC_GROUP_ID".into(), json!(group_id)),
             ("CCCC_ACTOR_ID".into(), json!(actor_id)),
         ]);
+        if let Some(runtime_dir) = home.runtime_dir() {
+            mcp_environment.insert(
+                "CCCC_RUNTIME_DIR".into(),
+                json!(runtime_dir.to_string_lossy().into_owned()),
+            );
+        }
         if let Some((group, actor)) = actor
             && let Some(file) = crate::session_owner::mcp_binding_file(group, actor)
         {

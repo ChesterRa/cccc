@@ -27,7 +27,7 @@ fn an_unsubmitted_startup_input_retries_once_and_stays_released_after_keep() {
     actor.runner = RunnerKind::Pty;
     group.actors.push(actor.clone());
     store.save(&group).expect("save actor");
-    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
         .expect("home lock")
         .expect("private home is unlocked");
     controller::initialize(&home).expect("controller");
@@ -260,7 +260,7 @@ fn antigravity_owner_binding_withholds_during_settle_and_survives_preserve_resta
     actor.runner = RunnerKind::Pty;
     group.actors.push(actor.clone());
     store.save(&group).expect("save actor");
-    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
         .expect("home lock")
         .expect("private home is unlocked");
     controller::initialize(&home).expect("controller");
@@ -454,7 +454,7 @@ fn terminal_program_report_is_visible_without_releasing_early_mail() {
     actor.runtime = ActorRuntime::Antigravity;
     group.actors.push(actor.clone());
     store.save(&group).expect("save actor");
-    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
         .expect("home lock")
         .expect("private home is unlocked");
     controller::initialize(&home).expect("controller");
@@ -645,7 +645,7 @@ fn failed_pty_start_releases_owner_registration_for_immediate_retry() {
     actor.runner = RunnerKind::Pty;
     group.actors.push(actor.clone());
     store.save(&group).expect("save actor");
-    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
         .expect("home lock")
         .expect("private home is unlocked");
     controller::initialize(&home).expect("controller");
@@ -747,7 +747,7 @@ fn antigravity_fresh_home_onboarding_gate_survives_keep_and_releases_after_wizar
     actor.runner = RunnerKind::Pty;
     group.actors.push(actor.clone());
     store.save(&group).expect("save actor");
-    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))
+    let _lock = cccc_core::fs::try_exclusive_lock(&home.daemon_lock_path())
         .expect("home lock")
         .expect("private home is unlocked");
     controller::initialize(&home).expect("controller");

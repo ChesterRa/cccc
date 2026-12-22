@@ -264,13 +264,12 @@ pub fn arm(home: &HomeLayout, intent: &Intent) -> io::Result<()> {
 pub fn claim_stopped(home: &HomeLayout, transaction_id: &str) -> io::Result<File> {
     let before = matching(home, transaction_id)?;
     before.require_executor()?;
-    let held =
-        crate::fs::try_exclusive_lock(&home.daemon_dir().join("ccccd.lock"))?.ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "daemon_running: cannot replace or restore files while the daemon lock is held",
-            )
-        })?;
+    let held = crate::fs::try_exclusive_lock(&home.daemon_lock_path())?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "daemon_running: cannot replace or restore files while the daemon lock is held",
+        )
+    })?;
     let after = matching(home, transaction_id)?;
     if after != before {
         return Err(invalid(

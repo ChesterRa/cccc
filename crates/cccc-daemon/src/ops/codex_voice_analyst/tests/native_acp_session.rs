@@ -83,7 +83,7 @@ async fn explicit_model_is_applied_after_both_new_and_load_and_rejection_is_visi
             .expect("new");
         let id = session.thread_id().to_owned();
         cccc_core::fs::write_json(
-            &home.daemon_dir().join("codex_voice_analyst.json"),
+            &home.voice_analyst_state_path(),
             &json!({"thread_id":id,"materialized":false}),
         )
         .expect("Voice host receipt");
@@ -295,7 +295,7 @@ async fn interaction_fixture(runtime: ActorRuntime) -> (tempfile::TempDir, Analy
         .await
         .expect("launch");
     cccc_core::fs::write_json(
-        &home.daemon_dir().join("codex_voice_analyst.json"),
+        &home.voice_analyst_state_path(),
         &json!({"thread_id":session.thread_id(),"materialized":false}),
     )
     .expect("isolated host receipt");
