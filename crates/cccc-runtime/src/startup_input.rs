@@ -323,16 +323,20 @@ fn grok_input_ready(lines: &[&str]) -> bool {
         let [top, input, bottom] = frame else {
             return false;
         };
-        let frame_complete = top
-            .strip_prefix('╭')
-            .and_then(|line| line.strip_suffix('╮'))
-            .is_some_and(horizontal_rule)
-            && input
-                .strip_prefix("│ ❯")
-                .and_then(|content| content.strip_suffix('│'))
-                .is_some_and(|content| content.trim().is_empty())
-            && bottom.starts_with('╰')
-            && bottom.ends_with('╯');
+        // On Windows, Grok draws the second form in a terminal it does not recognize.
+        let frame_complete = [("╭", "╮", "│ ❯", "╰", "╯"), ("┌", "┐", "│ >", "└", "┘")]
+            .into_iter()
+            .any(|(top_left, top_right, prompt, bottom_left, bottom_right)| {
+                top.strip_prefix(top_left)
+                    .and_then(|line| line.strip_suffix(top_right))
+                    .is_some_and(horizontal_rule)
+                    && input
+                        .strip_prefix(prompt)
+                        .and_then(|content| content.strip_suffix('│'))
+                        .is_some_and(|content| content.trim().is_empty())
+                    && bottom.starts_with(bottom_left)
+                    && bottom.ends_with(bottom_right)
+            });
         if !frame_complete {
             return false;
         }
@@ -352,11 +356,14 @@ fn grok_input_ready(lines: &[&str]) -> bool {
         if !shortcuts && !welcome {
             return false;
         }
-        // Grok draws a status just above the composer while it loads. Older
-        // transcript lines can contain the same words as normal conversation.
+        // Grok draws a status just above the composer while it loads, after a Braille
+        // or ASCII spinner. Older transcript lines can contain the same words as
+        // normal conversation.
         !lines[row.saturating_sub(3)..row].iter().any(|line| {
             let status = line.trim_start_matches(|c: char| {
-                c.is_whitespace() || ('\u{2800}'..='\u{28ff}').contains(&c)
+                c.is_whitespace()
+                    || ('\u{2800}'..='\u{28ff}').contains(&c)
+                    || matches!(c, '|' | '/' | '-' | '\\')
             });
             status.starts_with("Starting session…")
                 || status.starts_with("Resuming session…")
@@ -474,6 +481,31 @@ mod tests {
             ActorRuntime::Grok,
             &format!("{composer}\nSign in to Grok Build")
         ));
+    }
+
+    #[test]
+    fn grok_input_drawn_for_an_unrecognized_windows_terminal_is_ready_only_when_empty_and_started()
+    {
+        let composer = "┌─────────────┐\n│ >           │\n└── grok-4.7 ─┘";
+        let session = format!("{composer}\n\nShift+Tab:mode │ Ctrl+x:shortcuts");
+        assert!(screen(ActorRuntime::Grok, &session));
+        for spinner in ["|", "/", "-", "\\"] {
+            assert!(
+                !screen(
+                    ActorRuntime::Grok,
+                    &format!("{spinner} Starting session… 6.6s\n{session}")
+                ),
+                "{spinner}"
+            );
+        }
+        for blocked in [
+            session.replace("│ >           │", "│ > half typed │"),
+            session.replace("│ >           │", "│ ❯           │"),
+            session.replace("└── grok-4.7 ─┘", "╰── grok-4.7 ─╯"),
+            session.replace("Shift+Tab:mode", "Esc:cancel"),
+        ] {
+            assert!(!screen(ActorRuntime::Grok, &blocked), "{blocked}");
+        }
     }
 
     #[test]

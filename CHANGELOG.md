@@ -25,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   `SystemRoot` when the launching shell spelled them in uppercase. CCCC now
   recognizes those names regardless of case and respects a member's `Path`
   override when locating programs.
+- On Windows, messages could stay waiting for a Grok Build agent in terminal
+  mode even though Grok was ready. Grok draws its input box differently in a
+  terminal it does not recognize, and CCCC now accepts both forms.
 - On Windows, an agent invited to a Group terminal could add its command to a
   line you had not finished typing. CCCC now refuses the write until you submit
   or cancel that line. It cannot tell which program is in front there, so keys
