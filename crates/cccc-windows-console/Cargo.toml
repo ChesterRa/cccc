@@ -9,7 +9,7 @@ description = "Audited safe boundary for CCCC Windows console code-page calls"
 publish = false
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_System_Console"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console"] }
 
 [lib]
 name = "cccc_windows_console"

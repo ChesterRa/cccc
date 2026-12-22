@@ -1,7 +1,7 @@
 use super::{Endpoint, list};
 use crate::ops::codex_voice_analyst::{AnalystSession, LaunchConfig};
 use cccc_contracts::ActorRuntime;
-use cccc_core::HomeLayout;
+use cccc_core::{HomeLayout, local_sessions::NativeHost};
 use std::time::Duration;
 
 /// Exercise the real CLI and its real background job, without an API request.
@@ -44,6 +44,10 @@ async fn live_claude_empty_session_resumes_without_a_prompt_after_control_gap() 
         .as_str()
         .expect("owned job identity")
         .to_owned();
+    let host = job["pid"]
+        .as_u64()
+        .and_then(|pid| NativeHost::capture(u32::try_from(pid).ok()?).ok())
+        .expect("owned job host");
     let marker = temp.path().join("owned-resource");
     std::fs::write(&marker, []).expect("owned resource");
     session.cleanup_paths.push(marker.clone());
@@ -58,38 +62,38 @@ async fn live_claude_empty_session_resumes_without_a_prompt_after_control_gap() 
         std::fs::rename(&hidden, &socket).expect("restore same bound endpoint");
         started.elapsed()
     };
-    let (stopped, gap) = tokio::join!(session.stop(session.generation()), restore);
-    let after = list(&endpoint)
-        .await
-        .expect("capture live jobs after return");
-    let still_listed = after.iter().any(|job| {
-        job["short"].as_str() == Some(&short)
-            && job["sessionId"].as_str() == Some(session.thread_id())
-    });
-    let ownership_retained = session.process_running() && marker.exists();
+    let stop = async {
+        let stopped = session.stop(session.generation()).await;
+        (stopped, started.elapsed())
+    };
+    let ((stopped, waited), gap) = tokio::join!(stop, restore);
+    let released = !marker.exists();
+    let after = list(&endpoint).await;
+    let running = tokio::time::timeout(Duration::from_secs(2), async {
+        while !host.has_exited() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .is_err();
     eprintln!(
-        "real endpoint-gap capture: gap_ms={}, stop_success={}, same_job_listed={}, ownership_retained={}",
+        "real endpoint-gap capture: gap_ms={}, waited_ms={}, stop_success={}, running={running}",
         gap.as_millis(),
+        waited.as_millis(),
         stopped.is_ok(),
-        still_listed,
-        ownership_retained,
     );
-
-    // Clean up the actual job even on the regression's failing implementation.
-    session
-        .stop(session.generation())
-        .await
-        .expect("confirm actual job removal after endpoint recovery");
-    let final_jobs = list(&endpoint).await.expect("capture confirmed removal");
-    assert!(!final_jobs.iter().any(|job| job["short"] == short));
-    assert!(!marker.exists(), "confirmed stop cleans owned resources");
+    // Remove the actual job even when the checks below fail.
+    let cleaned = session.stop(session.generation()).await;
 
     assert!(gap >= Duration::from_secs(4));
-    assert!(still_listed, "the same real job survived the endpoint gap");
-    let error = stopped.expect_err(
-        "a still-running task whose endpoint disappears and returns must not be reported stopped",
+    assert!(waited >= gap, "a missing endpoint is no proof of a stop");
+    stopped.expect("the returned service stops the job");
+    let after = after.expect("capture live jobs after return");
+    assert!(
+        !after.iter().any(|job| job["short"] == short),
+        "a stopped job leaves the service's list"
     );
-    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    assert!(error.to_string().contains("stop unconfirmed"), "{error}");
-    assert!(ownership_retained, "unconfirmed stop must retain ownership");
+    assert!(!running, "a stopped job leaves no process");
+    assert!(released, "a confirmed stop cleans owned resources");
+    cleaned.expect("stopping again is harmless");
 }

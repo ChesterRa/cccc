@@ -7,6 +7,7 @@ from pathlib import Path
 REQUIRED_TESTS = (
     "live_codex_empty_actor_and_analyst_resume_with_native_terminal",
     "live_claude_empty_session_resumes_without_a_prompt",
+    "live_claude_empty_session_resumes_without_a_prompt_after_control_gap",
     "live_kilo_shared_actor_and_analyst_when_enabled",
     "live_kilo_submitted_model_reaches_acp_when_enabled",
 )

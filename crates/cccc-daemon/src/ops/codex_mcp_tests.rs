@@ -5,6 +5,17 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+fn assert_only_cccc_required(overrides: &[String]) {
+    let startup = overrides
+        .windows(2)
+        .filter(|pair| {
+            pair[1].contains(".required=") || pair[1].starts_with("mcp_optional_startup_grace_ms=")
+        })
+        .map(|pair| (pair[0].as_str(), pair[1].as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(startup, [("-c", "mcp_servers.cccc.required=true")]);
+}
+
 #[test]
 fn actor_mcp_overrides_are_scoped_and_precede_app_server() {
     let mut command = vec![
@@ -28,6 +39,7 @@ fn actor_mcp_overrides_are_scoped_and_precede_app_server() {
         .position(|item| item == "app-server")
         .expect("app-server");
     let overrides = &command[..app_server];
+    assert_only_cccc_required(overrides);
     assert!(overrides.contains(&"mcp_servers.cccc.command=\"/tmp/cccc bin/cccc\"".into()));
     assert!(overrides.contains(&"mcp_servers.cccc.args=[\"mcp\"]".into()));
     assert!(overrides.contains(&"mcp_servers.cccc.env.CCCC_HOME=\"/tmp/cccc home\"".into()));
@@ -87,6 +99,7 @@ fn global_voice_mcp_has_user_authority_without_an_implicit_group() {
         .position(|item| item == "app-server")
         .expect("app-server");
     let overrides = &command[..app_server];
+    assert_only_cccc_required(overrides);
     assert!(overrides.contains(&"mcp_servers.cccc.env.CCCC_GROUP_ID=\"\"".into()));
     assert!(overrides.contains(&"mcp_servers.cccc.env.CCCC_ACTOR_ID=\"user\"".into()));
     assert!(overrides.contains(&"mcp_servers.cccc.env.CCCC_MCP_TOOL_PROFILE=\"full\"".into()));

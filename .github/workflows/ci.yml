@@ -238,12 +238,18 @@ jobs:
           console_encoding::tests::console_uses_utf8_for_cli_lifetime_and_restores_both_original_pages
           -- --test-threads=1
 
-      - name: Verify combined Web startup failure releases its daemon
+      # Hangs if the background daemon keeps the pipe that the test reads.
+      - name: Verify daemon start, stop and failed Web startup
         timeout-minutes: 10
-        run: >-
-          cargo test --package cccc --test integration --locked
-          daemon_self_launch::combined_web_bind_failure_stops_its_owned_daemon
-          -- --test-threads=1
+        shell: pwsh
+        run: |
+          $result = cargo test --package cccc --test integration --locked daemon_self_launch:: -- --test-threads=1 --color never
+          $exitCode = $LASTEXITCODE
+          $result
+          if ($exitCode -ne 0) { exit $exitCode }
+          if (-not ($result -match '^test .*::installed_cli_starts_daemon_without_a_sibling_daemon_binary \.\.\. ok$')) {
+            throw 'The Windows daemon start test did not run'
+          }
 
       - name: Verify Windows terminal device pairing and saved reconnect
         timeout-minutes: 10

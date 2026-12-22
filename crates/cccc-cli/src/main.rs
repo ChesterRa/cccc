@@ -36,6 +36,7 @@ const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
 fn main() -> Result<()> {
     #[cfg(windows)]
     {
+        cccc_windows_console::keep_output_pipes();
         if let Some(result) =
             cccc_daemon::session_owner::windows_launch_entry(env!("CCCC_SOURCE_ID"))
         {

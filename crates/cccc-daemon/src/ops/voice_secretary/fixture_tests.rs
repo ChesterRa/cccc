@@ -37,8 +37,23 @@ async fn resident_session_serializes_tasks_and_quarantines_uncertain_admission()
     let provider = temp.path().join("provider");
     std::fs::create_dir(&provider).expect("provider state");
     let executable = temp.path().join("codex");
-    std::fs::write(&executable,format!("#!/bin/sh\ncase \" $* \" in *' --remote '*) stty raw -echo; printf 'SECRETARY NATIVE VIEWER\\n'; touch ../viewer-started; cat; exit 0;; esac\nexec {} --ignored --exact ops::voice_secretary::tests::fixture_tests::offline_provider_child --nocapture\n",
-        shell_quote(&std::env::current_exe().expect("test exe").to_string_lossy()))).expect("wrapper");
+    let wrapper = format!(
+        r#"#!/bin/sh
+case " $* " in
+    *' --remote '*) stty raw -echo; printf 'SECRETARY NATIVE VIEWER\n'; touch ../viewer-started; cat; exit 0;;
+esac
+ready=0
+for arg in "$@"; do
+    case "$arg" in
+        "mcp_servers.$CCCC_SECRETARY_PERMISSION_PROFILE="*required=true*) ready=1;;
+    esac
+done
+test "$ready" = 1 || exit 1
+exec {} --ignored --exact ops::voice_secretary::tests::fixture_tests::offline_provider_child --nocapture
+"#,
+        shell_quote(&std::env::current_exe().expect("test exe").to_string_lossy())
+    );
+    std::fs::write(&executable, wrapper).expect("wrapper");
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).expect("mode");
     let store = GroupStore::new(home.clone()).expect("groups");

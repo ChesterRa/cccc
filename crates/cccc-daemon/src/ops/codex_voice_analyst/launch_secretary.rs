@@ -237,7 +237,7 @@ impl AnalystSession {
             q(&installation.to_string_lossy())
         );
         let mcp = format!(
-            "mcp_servers.{}={{command={},args=[\"mcp\"],env={{CCCC_HOME={},CCCC_MCP_TOOL_PROFILE=\"secretary-task\"}},env_vars=[\"CCCC_SECRETARY_TASK_TOKEN\",\"CCCC_SECRETARY_TASK_TOKEN_FILE\"]}}",
+            "mcp_servers.{}={{required=true,command={},args=[\"mcp\"],env={{CCCC_HOME={},CCCC_MCP_TOOL_PROFILE=\"secretary-task\"}},env_vars=[\"CCCC_SECRETARY_TASK_TOKEN\",\"CCCC_SECRETARY_TASK_TOKEN_FILE\"]}}",
             profile,
             q(&executable.to_string_lossy()),
             q(&home.root().to_string_lossy())

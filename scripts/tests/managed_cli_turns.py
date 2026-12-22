@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -30,9 +31,13 @@ FAILURE = "offline model refused this turn"
 ACTOR = "worker"
 TOOL = "cccc_message_reply"
 DESKTOP = sys.platform in ("win32", "darwin")
-IO_TIMEOUT = 60 if DESKTOP else 10
+IO_TIMEOUT = 60 if DESKTOP else 30  # Starting an agent may wait 20 seconds for its tools.
 TURN_TIMEOUT = 120 if DESKTOP else 30
 MOCK_TOKEN = "offline-test-only"
+
+
+def offers_cccc(tools):
+    return any(re.match(r"mcp__cccc(__|$)", entry.get("name") or "") for entry in tools)
 
 
 def offers_reply(tools, claude):
@@ -151,9 +156,19 @@ class Model(BaseHTTPRequestHandler):
         turn = self.server.turn
         prompt = json.dumps(body.get("messages" if claude else "input", []))
         args = None
+        tools = body.get("tools", [])
+        offered = offers_reply(tools, claude)
+        ours = bool(turn and turn.ready.wait(5) and turn.source in prompt)
+        if turn:
+            turn.seen.update(
+                requests=1,
+                with_message=int(ours),
+                with_cccc_tools=int(offers_cccc(tools)),
+                with_reply_tool=int(offered),
+            )
         # Auxiliary requests can also contain the original message. Only
         # the member's turn can issue a call to its registered reply tool.
-        if turn and offers_reply(body.get("tools", []), claude) and turn.ready.wait(5) and turn.source in prompt:
+        if ours and offered:
             if turn.hold and turn.received and not turn.working.is_set():
                 turn.repeated = True
                 return self.send_json({}, 400)
@@ -203,6 +218,7 @@ class Turn:
         self.working = threading.Event()
         self.deadline = time.monotonic() + TURN_TIMEOUT
         self.received = self.continued = self.called = self.returned = False
+        self.seen = Counter()  # What the model was sent, for a turn that never got its reply.
 
 
 def rpc(home, op, **args):
@@ -314,7 +330,7 @@ def check_turn(home, group, model, turns, number, before_reply=None):
                     for e in page["events"]
                 )
                 stage = "model request with reply tool" if delivered else "delivery"
-                raise AssertionError(f"turn {number}: no {stage} observed")
+                raise AssertionError(f"turn {number}: no {stage} observed; model saw {dict(turn.seen)}")
             if number and not turn.called:
                 raise AssertionError(f"turn {number}: reply tool call missing")
             if turn.called and not turn.working.is_set():

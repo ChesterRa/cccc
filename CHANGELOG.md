@@ -31,6 +31,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- When Codex runs an agent, Chet or the voice secretary, it now waits for
+  CCCC's tools to start. A slow start could leave the first message after
+  launch or restart without a reply. If the tools fail to start, CCCC reports
+  an error and leaves the agent stopped.
+- On Windows, a script that reads the output of `cccc daemon start` no longer
+  waits until the daemon stops.
 - Installing and updating on Windows is faster. Windows PowerShell slowed the
   download and unpacking by drawing their progress.
 - After an update from the Web or the terminal interface, if the new version

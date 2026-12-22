@@ -201,11 +201,11 @@ def test_rust_linux_job_is_python_free_and_reuses_one_workspace() -> None:
     assert "cargo fmt --all --check" in test_runs
     assert "cargo clippy --workspace --all-targets --locked -- -D warnings" in test_runs
     windows_runs = _runs(jobs["windows-smoke"])
-    assert "cargo test --package cccc --test integration --locked" in windows_runs
     assert (
-        "daemon_self_launch::combined_web_bind_failure_stops_its_owned_daemon"
+        "cargo test --package cccc --test integration --locked daemon_self_launch:: -- --test-threads=1"
         in windows_runs
     )
+    assert "installed_cli_starts_daemon_without_a_sibling_daemon_binary" in windows_runs
 
 
 def test_nightly_runs_the_real_chrome_fixtures_ci_leaves_out() -> None:

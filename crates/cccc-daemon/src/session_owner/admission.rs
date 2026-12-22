@@ -11,7 +11,12 @@ use uuid::Uuid;
 const MAX_OPERATIONS: usize = 4096;
 const MAX_RETAINED_BYTES: usize = 32 * 1024 * 1024;
 const MAX_CLOSED_EPOCHS: usize = 32;
+#[cfg(not(test))]
 const CLOSED_RETENTION: Duration = Duration::from_secs(60 * 60);
+/// Windows counts time from its own start, so a test cannot set a clock back
+/// an hour on a machine that started minutes ago.
+#[cfg(test)]
+const CLOSED_RETENTION: Duration = Duration::from_secs(60);
 const STOP_SLOTS: usize = 64;
 const STOP_BYTES: usize = 1024 * 1024;
 

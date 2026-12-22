@@ -29,6 +29,8 @@ async fn live_codex_empty_actor_and_analyst_resume_with_native_terminal() {
         ),
         ("TERM".into(), "xterm-256color".into()),
     ]);
+    // Even an empty conversation needs the daemon for MCP tool discovery.
+    let _daemon = super::live_support::ProbeDaemon::start(&home, &root, &environment);
     let command = vec![
         std::env::var("CCCC_CODEX_EXECUTABLE").unwrap_or_else(|_| "codex".into()),
         "-c".into(),
