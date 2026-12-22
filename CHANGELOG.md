@@ -39,6 +39,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   Claude subscription and that environment also sets a Claude token, or an
   `ANTHROPIC_API_KEY` you have approved in Claude Code, agents can now use
   that instead of the subscription, and usage can be billed elsewhere.
+  When an agent resumes a conversation, earlier messages can go to that
+  gateway or account too.
 - Error messages from Claude no longer repeat the session's credentials in an
   agent's status, live output or Chet's history when a gateway quotes them.
 - The Docker guide no longer says that CCCC translates `OPENAI_BASE_URL` into
