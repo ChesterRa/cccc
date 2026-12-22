@@ -171,6 +171,20 @@ pub(super) fn private_values(
     values(home, group_id, &actor.id)
 }
 
+/// Launches and Profile copies need the same effective environment.
+/// Explicit credential lookups still use their exact, stored key names.
+pub(super) fn launch_values(
+    actor: &cccc_contracts::Actor,
+    private: BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    if !actor.profile_id.is_empty() {
+        return private;
+    }
+    let mut env = actor.env.clone();
+    cccc_runtime::extend_launch_env(&mut env, private);
+    env
+}
+
 pub(super) fn merge_private_values(
     actor: &cccc_contracts::Actor,
     private: BTreeMap<String, String>,
@@ -490,6 +504,20 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn windows_launch_env_profile_copy_preserves_private_override() {
+        let mut actor = cccc_contracts::Actor::new("member");
+        actor
+            .env
+            .insert("Anthropic_Base_Url".into(), "public".into());
+        let private = BTreeMap::from([("ANTHROPIC_BASE_URL".into(), "private".into())]);
+        let saved = launch_values(&actor, private.clone());
+        assert_eq!(saved["ANTHROPIC_BASE_URL"], "private");
+        assert_eq!(saved.contains_key("Anthropic_Base_Url"), !cfg!(windows));
+        actor.profile_id = "linked".into();
+        assert_eq!(launch_values(&actor, private.clone()), private);
+    }
 
     #[test]
     fn replacement_waits_for_the_shared_actor_secret_lock() {

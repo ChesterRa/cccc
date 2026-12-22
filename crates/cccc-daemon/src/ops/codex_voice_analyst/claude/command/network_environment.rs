@@ -10,11 +10,11 @@ const PROXIES: &[(&str, &str)] = &[
 ];
 const CERTIFICATES: &[&str] = &["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 
-pub(super) fn is_inherited_key(key: &str) -> bool {
-    CERTIFICATES.contains(&key)
-        || PROXIES
-            .iter()
-            .any(|(upper, lower)| key == *upper || key == *lower)
+pub(super) fn keys() -> impl Iterator<Item = &'static str> {
+    CERTIFICATES
+        .iter()
+        .copied()
+        .chain(PROXIES.iter().flat_map(|&(upper, lower)| [upper, lower]))
 }
 
 pub(super) fn inherit(
@@ -65,11 +65,7 @@ pub(super) fn extend_launcher(
     let Some(env) = settings.get("env").and_then(Value::as_object) else {
         return;
     };
-    for key in PROXIES
-        .iter()
-        .flat_map(|&(upper, lower)| [upper, lower])
-        .chain(CERTIFICATES.iter().copied())
-    {
+    for key in keys() {
         if let Some(value) = env.get(key).and_then(Value::as_str) {
             launcher.insert(key.into(), value.into());
         }

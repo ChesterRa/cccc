@@ -54,7 +54,7 @@ pub(super) async fn codex_voice_readiness(home: &cccc_core::HomeLayout) -> Value
     // same agy the launch resolves; nothing is started, installed or signed in here.
     let analyst_runtime_available = runtime.as_ref().is_some_and(|runtime| {
         let executable = analyst_runtime_executable(runtime);
-        let search_path = runtime.environment.get("PATH").map(String::as_str);
+        let search_path = cccc_runtime::launch_env_value(&runtime.environment, "PATH");
         if runtime.runtime == cccc_contracts::ActorRuntime::Qoder && executable == "qoder" {
             return cccc_runtime::qoder_executable(search_path).is_some();
         }

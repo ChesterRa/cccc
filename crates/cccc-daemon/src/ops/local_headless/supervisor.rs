@@ -325,19 +325,35 @@ fn managed_launch_environment(
     actor: &Actor,
     inherited: Option<BTreeMap<String, String>>,
 ) -> (BTreeMap<String, String>, bool) {
+    let mut env = actor.env.clone();
+    cccc_runtime::normalize_pty_launch_path(&mut env, cfg!(windows));
     let Some(mut inherited) = inherited else {
-        return (actor.env.clone(), true);
+        return (env, true);
     };
+    cccc_runtime::normalize_pty_launch_path(&mut inherited, cfg!(windows));
     if actor.runtime == ActorRuntime::Claude {
         // Agent View merges the rest through its own environment allowlist.
-        let mut env = actor.env.clone();
         if let Some(path) = inherited.remove("PATH") {
             env.entry("PATH".into()).or_insert(path);
         }
         (env, false)
     } else {
-        inherited.extend(actor.env.clone());
+        cccc_runtime::extend_launch_env(&mut inherited, env);
         (inherited, false)
+    }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_launch_env_member_path_precedence() {
+    let mut actor = Actor::new("member");
+    for runtime in [ActorRuntime::Claude, ActorRuntime::Codex] {
+        actor.runtime = runtime;
+        actor.env.insert("Path".into(), "member".into());
+        for inherited in [None, Some(BTreeMap::from([("PATH".into(), "host".into())]))] {
+            let (env, _) = managed_launch_environment(&actor, inherited);
+            assert_eq!(env, BTreeMap::from([("PATH".into(), "member".into())]));
+        }
     }
 }
 

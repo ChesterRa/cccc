@@ -142,6 +142,11 @@ fn resolve_in_environment(
     resolve_executable(program, path, windows, pathext.as_deref(), cwd)
 }
 
+/// Lookup in a launch map using the child platform's environment key rules.
+pub fn launch_env_value<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    environment_value(env, key, cfg!(windows))
+}
+
 fn environment_value<'a>(
     env: &'a BTreeMap<String, String>,
     key: &str,
@@ -157,6 +162,19 @@ fn environment_value<'a>(
     } else {
         env.get(key).map(String::as_str)
     }
+}
+
+/// Apply each source in launch order. On Windows a differently spelled key
+/// in a higher-priority source still replaces the previous value.
+pub fn extend_launch_env(env: &mut BTreeMap<String, String>, overrides: BTreeMap<String, String>) {
+    if cfg!(windows) && !overrides.is_empty() {
+        let names: std::collections::BTreeSet<_> = overrides
+            .keys()
+            .map(|key| key.to_ascii_uppercase())
+            .collect();
+        env.retain(|key, _| !names.contains(&key.to_ascii_uppercase()));
+    }
+    env.extend(overrides);
 }
 
 /// Make the effective PATH explicit before prepending to it for a Windows PTY.

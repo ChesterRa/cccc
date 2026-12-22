@@ -171,6 +171,7 @@ fn prepend_directory(
     directory: &Path,
     inherit_process_path: bool,
 ) -> Result<(), std::env::JoinPathsError> {
+    cccc_runtime::normalize_pty_launch_path(env, cfg!(windows));
     let inherited = env.get("PATH").map(std::ffi::OsString::from).or_else(|| {
         if inherit_process_path {
             std::env::var_os("PATH")

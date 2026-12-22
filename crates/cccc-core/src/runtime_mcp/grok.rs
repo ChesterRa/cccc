@@ -35,17 +35,16 @@ pub fn ensure(
     executable: &Path,
     grok: &str,
 ) -> io::Result<PathBuf> {
-    let mut environment: BTreeMap<String, String> = cccc_runtime::unicode_environment()
-        .chain(
-            environment
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone())),
-        )
-        .collect();
+    let mut effective = cccc_runtime::unicode_environment().collect();
+    cccc_runtime::extend_launch_env(&mut effective, environment.clone());
+    let mut environment = effective;
     environment.insert("CCCC_CLI".into(), executable.to_string_lossy().into_owned());
     let config = config_path(cwd, &environment)?;
-    let grok =
-        super::resolve_program_in(grok, environment.get("PATH").map(std::ffi::OsStr::new), cwd);
+    let grok = super::resolve_program_in(
+        grok,
+        cccc_runtime::launch_env_value(&environment, "PATH").map(std::ffi::OsStr::new),
+        cwd,
+    );
     ensure_entry(&config, executable, &environment, |args| {
         let output = cccc_runtime::capture_command_blocking(
             cccc_runtime::background_command(&grok)
@@ -68,9 +67,8 @@ pub fn ensure(
 }
 
 fn config_path(cwd: &Path, environment: &BTreeMap<String, String>) -> io::Result<PathBuf> {
-    let configured = environment
-        .get("GROK_HOME")
-        .filter(|value| !value.is_empty());
+    let configured =
+        cccc_runtime::launch_env_value(environment, "GROK_HOME").filter(|value| !value.is_empty());
     let root = if let Some(root) = configured {
         PathBuf::from(root)
     } else {
@@ -81,7 +79,9 @@ fn config_path(cwd: &Path, environment: &BTreeMap<String, String>) -> io::Result
         };
         let home = keys
             .iter()
-            .find_map(|key| environment.get(*key).filter(|value| !value.is_empty()))
+            .find_map(|key| {
+                cccc_runtime::launch_env_value(environment, key).filter(|value| !value.is_empty())
+            })
             .ok_or_else(|| io::Error::other("Grok MCP setup requires a user home directory"))?;
         Path::new(home).join(".grok")
     };

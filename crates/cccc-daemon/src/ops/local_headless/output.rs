@@ -116,16 +116,15 @@ pub(in crate::ops) fn journal_private_values(
     launch_environment: &BTreeMap<String, String>,
     process_environment: impl IntoIterator<Item = (String, String)>,
 ) -> Vec<String> {
-    let launched_path = snapshot
-        .get("PATH")
+    let launched_path = cccc_runtime::launch_env_value(snapshot, "PATH")
         .filter(|value| !value.is_empty())
-        .and_then(|_| launch_environment.get("PATH"));
+        .and_then(|_| cccc_runtime::launch_env_value(launch_environment, "PATH"));
     let mut values = snapshot
         .iter()
         .filter(|(key, _)| !WRITTEN_AT_LAUNCH.contains(&key.as_str()))
-        .map(|(_, value)| value)
+        .map(|(_, value)| value.as_str())
         .chain(launched_path)
-        .cloned()
+        .map(str::to_owned)
         .chain(
             snapshot
                 .iter()
@@ -145,7 +144,9 @@ pub(in crate::ops) fn journal_private_values(
 }
 
 fn inherited_private_values(key: &str, value: &str) -> Vec<String> {
-    if key != "ANTHROPIC_CUSTOM_HEADERS" {
+    if key != "ANTHROPIC_CUSTOM_HEADERS"
+        && !(cfg!(windows) && key.eq_ignore_ascii_case("ANTHROPIC_CUSTOM_HEADERS"))
+    {
         return Vec::from_iter(inherited_private_value(key, value).then(|| value.to_owned()));
     }
     // Claude Code sends each line as a header, and an error can quote one alone.
@@ -158,9 +159,27 @@ fn inherited_private_values(key: &str, value: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(all(test, windows))]
+#[test]
+fn windows_launch_env_redacts_mixed_credentials() {
+    let values = journal_private_values(
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        [
+            (
+                "Anthropic_Custom_Headers".into(),
+                "X-Other: docs\nAuthorization: Bearer header-token".into(),
+            ),
+            ("aNTHROPIC_aUTH_toKEN".into(), "host-token".into()),
+        ],
+    );
+    assert_eq!(values, ["header-token", "host-token"]);
+}
+
 fn inherited_private_value(key: &str, value: &str) -> bool {
     let normalized = key.to_ascii_lowercase();
     crate::ops::actor_secrets::sensitive_key(key)
+        || (cfg!(windows) && crate::ops::actor_secrets::sensitive_key(&normalized))
         || matches!(
             normalized.as_str(),
             "pgpassword" | "mysql_pwd" | "docker_auth_config" | "npm_config__auth"

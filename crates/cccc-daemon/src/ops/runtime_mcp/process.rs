@@ -23,8 +23,7 @@ pub(super) fn run(
         .split_first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty MCP command"))?;
     let inherited_path = std::env::var_os("PATH");
-    let search_path = env
-        .get("PATH")
+    let search_path = cccc_runtime::launch_env_value(env, "PATH")
         .map(OsStr::new)
         .or(inherited_path.as_deref());
     let program = cccc_core::runtime_mcp::find_program_in(program, search_path, cwd)

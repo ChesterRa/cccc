@@ -266,7 +266,7 @@ pub(crate) fn launch_pty(
 ) -> io::Result<cccc_runtime::SessionStatus> {
     let mut environment =
         cccc_runtime::unicode_environment().collect::<std::collections::BTreeMap<_, _>>();
-    environment.extend(spec.env);
+    cccc_runtime::extend_launch_env(&mut environment, spec.env);
     spec.env = environment;
     let actor = super::protocol::ActorRef {
         group_id: spec.group_id.clone(),

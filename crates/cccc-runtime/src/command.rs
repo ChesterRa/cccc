@@ -148,13 +148,12 @@ fn deepseek_launcher(dsh_home: &Path) -> Option<PathBuf> {
 }
 
 pub fn deepseek_home(env: &BTreeMap<String, String>) -> Option<PathBuf> {
-    let root = env
-        .get("CCCC_HOME")
+    let root = crate::launch_env_value(env, "CCCC_HOME")
         .filter(|value| !value.trim().is_empty())
         .map(PathBuf::from)
         .or_else(|| {
-            env.get("HOME")
-                .or_else(|| env.get("USERPROFILE"))
+            crate::launch_env_value(env, "HOME")
+                .or_else(|| crate::launch_env_value(env, "USERPROFILE"))
                 .filter(|value| !value.trim().is_empty())
                 .map(|home| PathBuf::from(home).join(".cccc"))
         })?;
@@ -177,7 +176,7 @@ pub fn deepseek_external_preflight(
         return Ok(());
     }
     let executable = command.first().map(String::as_str).unwrap_or("dsh");
-    if resolve_executable_in_path(executable, env.get("PATH").map(String::as_str)).is_none() {
+    if resolve_executable_in_path(executable, crate::launch_env_value(env, "PATH")).is_none() {
         return Err(format!("deepseek executable not found: {executable}"));
     }
     Ok(())
@@ -185,7 +184,7 @@ pub fn deepseek_external_preflight(
 
 pub fn deepseek_bootstrap_preflight(env: &BTreeMap<String, String>) -> Result<(), String> {
     deepseek_node_preflight(env)?;
-    if resolve_executable_in_path("npm", env.get("PATH").map(String::as_str)).is_none() {
+    if resolve_executable_in_path("npm", crate::launch_env_value(env, "PATH")).is_none() {
         return Err("npm is required to install DeepSeek Harness".to_owned());
     }
     Ok(())
@@ -386,7 +385,7 @@ pub fn inherit_acp_login_environment(
         _ => return,
     };
     for key in keys.iter().copied().chain(["HOME", "USERPROFILE"]) {
-        if !environment.contains_key(key)
+        if crate::launch_env_value(environment, key).is_none()
             && let Ok(value) = std::env::var(key)
         {
             environment.insert(key.to_owned(), value);
@@ -426,7 +425,7 @@ pub fn detect_runtimes() -> Vec<RuntimeProbe> {
     .into_iter()
     .map(|runtime| {
         let recommended = default_command(runtime);
-        let search_path = discovery_env.get("PATH").map(String::as_str);
+        let search_path = crate::launch_env_value(&discovery_env, "PATH");
         let command = recommended.first().cloned().unwrap_or_default();
         let mut mode_availability = None;
         let (available, path) = if runtime == ActorRuntime::Deepseek {

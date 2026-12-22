@@ -168,6 +168,18 @@ jobs:
             }
           }
 
+      - name: Verify Windows launch environment and credential isolation
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $result = cargo test -p cccc-pair-runtime -p cccc-pair-daemon --lib --locked windows_launch_env_ -- --test-threads=1 --color never
+          $exitCode = $LASTEXITCODE
+          $result
+          if ($exitCode -ne 0) { exit $exitCode }
+          if (($result -match '^test .*::windows_launch_env_.* \.\.\. ok$').Count -lt 7) {
+            throw "Missing Windows launch environment tests"
+          }
+
       - name: Verify Windows PTY UTF-8 message delivery
         timeout-minutes: 10
         run: >-

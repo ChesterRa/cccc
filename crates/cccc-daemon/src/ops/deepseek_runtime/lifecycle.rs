@@ -75,7 +75,10 @@ fn launch_env_from(
     actor: &Actor,
 ) -> BTreeMap<String, String> {
     let mut env = base.into_iter().collect::<BTreeMap<_, _>>();
-    env.extend(actor.env.clone());
+    let mut member = actor.env.clone();
+    cccc_runtime::normalize_pty_launch_path(&mut env, cfg!(windows));
+    cccc_runtime::normalize_pty_launch_path(&mut member, cfg!(windows));
+    env.extend(member);
     let model = env
         .get(DEEPSEEK_MODEL_ENV)
         .map(|value| value.trim())

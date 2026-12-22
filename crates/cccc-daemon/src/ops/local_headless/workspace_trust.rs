@@ -238,15 +238,15 @@ fn trust_records_with(
     let mut records = Vec::new();
     for (value, file) in [
         (
-            env.get("CLAUDE_CONFIG_DIR")
-                .cloned()
+            cccc_runtime::launch_env_value(env, "CLAUDE_CONFIG_DIR")
+                .map(str::to_owned)
                 .or_else(|| process("CLAUDE_CONFIG_DIR")),
             ".claude.json",
         ),
         (
-            env.get("HOME")
-                .or_else(|| env.get("USERPROFILE"))
-                .cloned()
+            cccc_runtime::launch_env_value(env, "HOME")
+                .or_else(|| cccc_runtime::launch_env_value(env, "USERPROFILE"))
+                .map(str::to_owned)
                 .or_else(|| process("HOME").or_else(|| process("USERPROFILE"))),
             ".claude.json",
         ),

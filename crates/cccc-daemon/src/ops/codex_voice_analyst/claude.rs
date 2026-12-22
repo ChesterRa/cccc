@@ -31,7 +31,7 @@ mod workspace_trust;
 
 pub(crate) use command::capture_host_environment;
 pub(in crate::ops) use command::validate_model_flag;
-pub(super) use command::{is_provider_key, prepare, prepare_with_host};
+pub(super) use command::{defer_host_key, prepare, prepare_with_host};
 pub(crate) use confirmation::ConfirmationLaunch;
 pub(super) use confirmation::launch as confirmation_launch;
 pub(super) use resume_failure::diagnostic as resume_diagnostic;

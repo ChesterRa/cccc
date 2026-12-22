@@ -43,7 +43,7 @@ pub(in crate::ops::codex_voice_analyst) fn prepare(
         settings_owner,
         purpose,
         mcp_server,
-        &cccc_runtime::unicode_environment().collect(),
+        &capture_host_environment(cccc_runtime::unicode_environment()),
         preferred,
     )
 }
@@ -67,7 +67,7 @@ pub(in crate::ops::codex_voice_analyst) fn prepare_with_host(
         configured
     };
     let mut command_environment = inherited.clone();
-    command_environment.extend(environment.clone());
+    cccc_runtime::extend_launch_env(&mut command_environment, environment.clone());
     let executable = launch_command::resolve_runtime_executable(
         &configured[0],
         &command_environment,
@@ -506,8 +506,9 @@ fn merge_environment(
             "Claude settings env must be an object",
         )
     })?;
+    normalize_settings_env(target);
     for (key, value) in environment {
-        target.insert(key.clone(), Value::String(value.clone()));
+        target.insert(canonical_key(key).to_owned(), Value::String(value.clone()));
     }
     Ok(())
 }
@@ -562,21 +563,51 @@ const PRELAUNCH_KEYS: &[&str] = &[
     "PROGRAMDATA",
 ];
 
+// Match only names CCCC understands. Preserve unrelated user settings verbatim.
+// Uppercase proxy names come first; network_environment also emits their aliases.
+fn inherited_key(key: &str, windows: bool) -> Option<&'static str> {
+    PRELAUNCH_KEYS
+        .iter()
+        .copied()
+        .chain(network_environment::keys())
+        .chain(provider_environment::keys())
+        .find(|name| *name == key || (windows && name.eq_ignore_ascii_case(key)))
+}
+
+fn canonical_key(key: &str) -> &str {
+    if cfg!(windows) {
+        inherited_key(key, true).unwrap_or(key)
+    } else {
+        key
+    }
+}
+
+fn normalize_settings_env(env: &mut Map<String, Value>) {
+    if cfg!(windows) {
+        for (key, value) in std::mem::take(env) {
+            env.insert(canonical_key(&key).to_owned(), value);
+        }
+    }
+}
+
 pub(crate) fn capture_host_environment(
     inherited: impl IntoIterator<Item = (String, String)>,
 ) -> BTreeMap<String, String> {
     inherited
         .into_iter()
-        .filter(|(key, _)| {
-            PRELAUNCH_KEYS.contains(&key.as_str())
-                || network_environment::is_inherited_key(key)
-                || provider_environment::is_inherited_key(key)
+        .filter_map(|(key, value)| {
+            inherited_key(&key, cfg!(windows)).map(|name| (name.to_owned(), value))
         })
         .collect()
 }
 
-pub(in crate::ops::codex_voice_analyst) fn is_provider_key(key: &str) -> bool {
-    provider_environment::is_inherited_key(key)
+// On Windows, merging a host alias such as Https_Proxy into Chet's explicit
+// environment here would override even an empty proxy in --settings. Leave
+// routing to network_environment::inherit, after the explicit settings merge.
+pub(in crate::ops::codex_voice_analyst) fn defer_host_key(key: &str) -> bool {
+    let key = canonical_key(key);
+    provider_environment::keys().any(|name| name == key)
+        || (cfg!(windows) && network_environment::keys().any(|name| name == key))
 }
 
 pub(super) fn launcher_environment(
@@ -586,11 +617,9 @@ pub(super) fn launcher_environment(
     PRELAUNCH_KEYS
         .iter()
         .filter_map(|key| {
-            environment
-                .get(*key)
-                .cloned()
-                .or_else(|| inherited.get(*key).cloned())
-                .map(|value| ((*key).to_owned(), value))
+            cccc_runtime::launch_env_value(environment, key)
+                .or_else(|| cccc_runtime::launch_env_value(inherited, key))
+                .map(|value| ((*key).to_owned(), value.to_owned()))
         })
         .collect()
 }
@@ -598,6 +627,69 @@ pub(super) fn launcher_environment(
 #[cfg(test)]
 mod inherited_environment_tests {
     use super::*;
+
+    #[test]
+    fn windows_launch_env_claude_allowlist() {
+        for (name, canonical) in [
+            ("Path", "PATH"),
+            ("SYSTEMROOT", "SystemRoot"),
+            ("COMSPEC", "ComSpec"),
+            ("ProgramData", "PROGRAMDATA"),
+            ("claude_config_dir", "CLAUDE_CONFIG_DIR"),
+            ("Https_Proxy", "HTTPS_PROXY"),
+            ("ssl_cert_file", "SSL_CERT_FILE"),
+            ("Anthropic_Base_Url", "ANTHROPIC_BASE_URL"),
+            ("Claude_Code_Use_Vertex", "CLAUDE_CODE_USE_VERTEX"),
+        ] {
+            assert_eq!(inherited_key(name, true), Some(canonical));
+            assert_eq!(inherited_key(name, false), None);
+        }
+        assert_eq!(inherited_key("https_proxy", false), Some("https_proxy"));
+        assert_eq!(inherited_key("Anthropic_Unrelated_Secret", true), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_launch_env_claude_routing() {
+        let host = capture_host_environment([
+            ("Path".into(), "host".into()),
+            ("ProgramData".into(), "data".into()),
+            ("COMSPEC".into(), "shell".into()),
+            ("SYSTEMROOT".into(), "root".into()),
+            ("Https_Proxy".into(), "host-proxy".into()),
+            ("Ssl_Cert_File".into(), "host-cert".into()),
+            ("Anthropic_Auth_Token".into(), "host-token".into()),
+        ]);
+        let member = BTreeMap::from([
+            ("path".into(), "member".into()),
+            ("hTTps_pROXY".into(), "".into()),
+            ("ssl_CERT_FILE".into(), "member-cert".into()),
+            ("Anthropic_Base_Url".into(), "member-endpoint".into()),
+        ]);
+        let mut launcher = launcher_environment(&member, &host);
+        assert_eq!(launcher["PATH"], "member");
+        assert_eq!(launcher["SystemRoot"], "root");
+        assert_eq!(launcher["ComSpec"], "shell");
+        assert_eq!(launcher["PROGRAMDATA"], "data");
+        let mut settings =
+            serde_json::json!({"env":{"HTTPS_PROXY":"settings", "Unrelated":"keep"}})
+                .as_object()
+                .expect("settings object")
+                .clone();
+        merge_environment(&mut settings, &member).expect("member settings");
+        network_environment::inherit(&mut settings, host.clone()).expect("routing settings");
+        network_environment::extend_launcher(&mut launcher, &settings);
+        let tmp = tempfile::tempdir().expect("temporary directory");
+        provider_environment::inherit(&mut settings, &host, tmp.path(), tmp.path());
+        assert_eq!(launcher["HTTPS_PROXY"], "");
+        assert_eq!(launcher["https_proxy"], "");
+        assert_eq!(launcher["SSL_CERT_FILE"], "member-cert");
+        assert_eq!(settings["env"]["Unrelated"], "keep");
+        assert_eq!(settings["env"]["ANTHROPIC_BASE_URL"], "member-endpoint");
+        assert!(settings["env"].get("ANTHROPIC_AUTH_TOKEN").is_none());
+        assert!(!launcher.contains_key("ANTHROPIC_AUTH_TOKEN"));
+        assert!(defer_host_key("https_proxy"));
+    }
 
     #[test]
     fn controller_host_snapshot_keeps_launcher_and_network_keys_without_other_host_secrets() {
@@ -608,7 +700,14 @@ mod inherited_environment_tests {
             ("UNRELATED_SECRET".into(), "not-forwarded".into()),
         ]);
         assert!(!host.contains_key("UNRELATED_SECRET"));
-        assert_eq!(host["https_proxy"], "http://127.0.0.1:1234");
+        assert_eq!(
+            host[if cfg!(windows) {
+                "HTTPS_PROXY"
+            } else {
+                "https_proxy"
+            }],
+            "http://127.0.0.1:1234"
+        );
         let launcher = launcher_environment(
             &BTreeMap::from([("HOME".into(), "/explicit/actor/home".into())]),
             &host,

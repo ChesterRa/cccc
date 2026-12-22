@@ -106,6 +106,27 @@ fn launch_lookup_uses_relative_windows_path_and_pathext_from_the_member() {
 }
 
 #[test]
+fn windows_launch_env_case_and_empty_overrides() {
+    let mut env = BTreeMap::from([
+        ("Path".into(), "host".into()),
+        ("USERPROFILE".into(), "home".into()),
+    ]);
+    super::extend_launch_env(
+        &mut env,
+        BTreeMap::from([
+            ("PATH".into(), "member".into()),
+            ("userprofile".into(), String::new()),
+        ]),
+    );
+    assert_eq!(super::launch_env_value(&env, "PATH"), Some("member"));
+    assert_eq!(
+        super::launch_env_value(&env, "USERPROFILE"),
+        Some(if cfg!(windows) { "" } else { "home" })
+    );
+    assert_eq!(env.contains_key("Path"), !cfg!(windows));
+}
+
+#[test]
 fn pty_path_normalization_keeps_the_effective_windows_override() {
     let unrelated = BTreeMap::from([("COMSPEC".into(), "member-shell".into())]);
     for (upper, mixed, effective) in [

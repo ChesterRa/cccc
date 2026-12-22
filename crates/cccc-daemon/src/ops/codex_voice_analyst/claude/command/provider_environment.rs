@@ -51,8 +51,8 @@ fn carried() -> impl Iterator<Item = &'static str> {
         .copied()
 }
 
-pub(super) fn is_inherited_key(key: &str) -> bool {
-    CLOUD.contains(&key) || carried().any(|name| name == key)
+pub(super) fn keys() -> impl Iterator<Item = &'static str> {
+    CLOUD.iter().copied().chain(carried())
 }
 
 /// Fills the session's settings with the host's provider variables when nothing
@@ -134,7 +134,12 @@ fn settings_for_inheritance(
         .iter()
         .filter(|path| path.extension().is_some_and(|kind| kind == "json"))
         .map(|path| {
-            let file = read(path)?;
+            let mut file = read(path)?;
+            // A Windows settings file can select a provider with any casing.
+            // Check it before carrying credentials into the new session.
+            if let Some(env) = file.get_mut("env").and_then(Value::as_object_mut) {
+                super::normalize_settings_env(env);
+            }
             // A managed sign-in requirement can reject an otherwise valid
             // token. The same keys in ordinary settings need not enforce it.
             if path.starts_with(managed)
@@ -237,6 +242,22 @@ mod tests {
             filled(json!({"CCCC_ACTOR_ID":"peer"}), HOST, json!({}), json!({})),
             json!({"CCCC_ACTOR_ID":"peer","ANTHROPIC_AUTH_TOKEN":"host",
                 "ANTHROPIC_BASE_URL":"https://gateway.invalid","ANTHROPIC_MODEL":"vendor-large"})
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_launch_env_project_endpoint_blocks_host_credentials() {
+        let host = &[
+            ("ANTHROPIC_AUTH_TOKEN", "host"),
+            ("ANTHROPIC_MODEL", "host-model"),
+        ];
+        let project = json!({"env":{"Anthropic_Base_Url":"another-endpoint"}});
+        assert_eq!(filled(json!({}), host, json!({}), project), json!({}));
+        let user = json!({"env":{"anthropic_model":"user-model"}});
+        assert_eq!(
+            filled(json!({}), host, user, json!({})),
+            json!({"ANTHROPIC_AUTH_TOKEN":"host"})
         );
     }
 

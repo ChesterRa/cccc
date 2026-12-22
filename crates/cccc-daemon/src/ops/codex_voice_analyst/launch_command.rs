@@ -155,7 +155,7 @@ fn find_dedicated_program(
     } else {
         cccc_runtime::resolve_executable_in_path(
             program,
-            environment.get("PATH").map(String::as_str),
+            cccc_runtime::launch_env_value(environment, "PATH"),
         )
     }
 }
@@ -184,13 +184,16 @@ pub(super) fn resolve_runtime_executable(
     } else if explicit_program(value) {
         cccc_core::path_input::expand_user_path(value)?
     } else {
-        cccc_runtime::resolve_executable_in_path(value, environment.get("PATH").map(String::as_str))
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("runtime executable is not installed or not in PATH: {value}"),
-                )
-            })?
+        cccc_runtime::resolve_executable_in_path(
+            value,
+            cccc_runtime::launch_env_value(environment, "PATH"),
+        )
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("runtime executable is not installed or not in PATH: {value}"),
+            )
+        })?
     };
     if !path.is_file() {
         let display = if preferred.is_some() {

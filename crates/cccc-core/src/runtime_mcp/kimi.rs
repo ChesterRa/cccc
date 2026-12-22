@@ -14,13 +14,8 @@ pub fn ensure(
 ) -> io::Result<PathBuf> {
     // Actor launch carries only overrides; native child processes also
     // inherit the daemon environment. Resolve exactly that effective home.
-    let effective: BTreeMap<String, String> = cccc_runtime::unicode_environment()
-        .chain(
-            environment
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone())),
-        )
-        .collect();
+    let mut effective = cccc_runtime::unicode_environment().collect();
+    cccc_runtime::extend_launch_env(&mut effective, environment.clone());
     let environment = &effective;
     let home = environment
         .get("CCCC_HOME")
@@ -50,8 +45,7 @@ fn env_matches(env: Option<&Value>, expected: &Value) -> bool {
 }
 
 fn user_config_path(cwd: &Path, environment: &BTreeMap<String, String>) -> io::Result<PathBuf> {
-    let configured = environment
-        .get("KIMI_CODE_HOME")
+    let configured = cccc_runtime::launch_env_value(environment, "KIMI_CODE_HOME")
         .filter(|value| !value.is_empty());
     let root = if let Some(path) = configured {
         PathBuf::from(path)
@@ -63,7 +57,9 @@ fn user_config_path(cwd: &Path, environment: &BTreeMap<String, String>) -> io::R
         };
         let home = keys
             .iter()
-            .find_map(|key| environment.get(*key).filter(|value| !value.is_empty()))
+            .find_map(|key| {
+                cccc_runtime::launch_env_value(environment, key).filter(|value| !value.is_empty())
+            })
             .ok_or_else(|| {
                 io::Error::other(
                     "Kimi Code MCP setup requires KIMI_CODE_HOME or a user home directory",

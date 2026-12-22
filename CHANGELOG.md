@@ -21,6 +21,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- On Windows, managed Claude agents could lose system variables such as
+  `SystemRoot` when the launching shell spelled them in uppercase. CCCC now
+  recognizes those names regardless of case and respects a member's `Path`
+  override when locating programs.
 - After `cccc daemon stop --keep-agents`, a failed start could stop the agents
   and Chet it had reattached. If startup fails before the Web starts listening,
   for example because its port is in use, CCCC now leaves them running for the

@@ -14,11 +14,10 @@ pub(super) fn resolve_launch_actor(
     stored_private: bool,
 ) -> Result<Actor, OpError> {
     let mut actor = actor_profile_runtime::resolve(home, actor)?;
-    actor.env = if stored_private || !actor.profile_id.is_empty() {
-        actor_secrets::effective_values(home, &group.group_id, &actor)?
-    } else {
-        actor_secrets::merge_private_values(&actor, BTreeMap::new())
-    };
+    if stored_private || !actor.profile_id.is_empty() {
+        let private = actor_secrets::private_values(home, &group.group_id, &actor)?;
+        actor.env = actor_secrets::launch_values(&actor, private);
+    }
     Ok(actor)
 }
 

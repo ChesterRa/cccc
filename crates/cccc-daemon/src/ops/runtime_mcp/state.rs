@@ -434,9 +434,8 @@ fn decode_debug(value: &str) -> String {
 }
 
 fn home_dir(env: &BTreeMap<String, String>) -> PathBuf {
-    env.get("HOME")
-        .or_else(|| env.get("USERPROFILE"))
-        .map(String::as_str)
+    cccc_runtime::launch_env_value(env, "HOME")
+        .or_else(|| cccc_runtime::launch_env_value(env, "USERPROFILE"))
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -463,7 +462,7 @@ fn kiro_home(env: &BTreeMap<String, String>) -> PathBuf {
 }
 
 fn configured_path(env: &BTreeMap<String, String>, key: &str) -> Option<PathBuf> {
-    match env.get(key) {
+    match cccc_runtime::launch_env_value(env, key) {
         Some(value) => (!value.trim().is_empty()).then(|| PathBuf::from(value.trim())),
         None => std::env::var_os(key)
             .filter(|value| !value.is_empty())

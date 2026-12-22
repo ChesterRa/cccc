@@ -354,7 +354,8 @@ fn copy_actor(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         };
         super::profile_access::require_read(&source_request, &source)?;
     }
-    let values = actor_secrets::effective_values(home, &group_id, actor)?;
+    let private = actor_secrets::private_values(home, &group_id, actor)?;
+    let values = actor_secrets::launch_values(actor, private);
     let keys = profiles
         .replace_secrets_ref(
             &profile_id,
