@@ -78,7 +78,7 @@ pub(super) fn inherit(
     if !usable || any(CLOUD) || chooses_provider(settings) {
         return;
     }
-    let Some(files) = settings_files(config_dir, cwd, Path::new(MANAGED)) else {
+    let Some(files) = settings_for_inheritance(config_dir, cwd, Path::new(MANAGED)) else {
         return;
     };
     if files.iter().any(chooses_provider) {
@@ -102,7 +102,7 @@ pub(super) fn inherit(
     }
 }
 
-fn settings_files(
+fn settings_for_inheritance(
     config_dir: &Path,
     cwd: &Path,
     managed: &Path,
@@ -113,6 +113,14 @@ fn settings_files(
         cwd.join(".claude/settings.local.json"),
         managed.join("managed-settings.json"),
     ];
+    // Claude also reads personal settings at the main checkout. Shared
+    // settings.json stays relative to the directory the session runs in.
+    if !cfg!(windows) {
+        let root = local_settings_root(cwd);
+        if root != cwd {
+            paths.push(root.join(".claude/settings.local.json"));
+        }
+    }
     match std::fs::read_dir(managed.join("managed-settings.d")) {
         Ok(entries) => {
             for entry in entries {
@@ -125,8 +133,50 @@ fn settings_files(
     paths
         .iter()
         .filter(|path| path.extension().is_some_and(|kind| kind == "json"))
-        .map(|path| read(path))
+        .map(|path| {
+            let file = read(path)?;
+            // A managed sign-in requirement can reject an otherwise valid
+            // token. The same keys in ordinary settings need not enforce it.
+            if path.starts_with(managed)
+                && (file.contains_key("forceLoginMethod")
+                    || file.contains_key("forceLoginOrgUUID")
+                    || file.contains_key("forceLoginGatewayUrl")
+                    || file.get("enforceAnthropicSignIn").and_then(Value::as_bool) == Some(true))
+            {
+                return None;
+            }
+            Some(file)
+        })
         .collect()
+}
+
+fn local_settings_root(cwd: &Path) -> PathBuf {
+    let root = cccc_core::runtime_mcp::workspace_root(cwd);
+    main_checkout(&root).unwrap_or(root)
+}
+
+/// Claude uses the main checkout only when both links agree. A worktree
+/// mounted by itself in a container may have no access to the other end.
+fn main_checkout(root: &Path) -> Option<PathBuf> {
+    let marker = root.join(".git");
+    let private = git_path(&marker, "gitdir: ")?;
+    let git = git_path(&private.join("commondir"), "")?;
+    if !git.ends_with(".git") || !git.is_dir() || git_path(&private.join("gitdir"), "")? != marker {
+        return None;
+    }
+    git.parent().map(Path::to_path_buf)
+}
+
+fn git_path(file: &Path, prefix: &str) -> Option<PathBuf> {
+    if !file.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(file).ok()?;
+    let path = text.trim_end_matches(['\r', '\n']).strip_prefix(prefix)?;
+    if path.is_empty() {
+        return None;
+    }
+    file.parent()?.join(path).canonicalize().ok()
 }
 
 fn chooses_provider(settings: &Map<String, Value>) -> bool {
@@ -244,7 +294,7 @@ mod tests {
     fn an_organisations_settings_files_are_read() {
         let temp = tempfile::tempdir().expect("tempdir");
         let root = temp.path();
-        let files = || settings_files(&root.join("none"), &root.join("none"), root);
+        let files = || settings_for_inheritance(&root.join("none"), &root.join("none"), root);
         assert_eq!(files(), Some(vec![Map::new(); 4]));
         let parts = root.join("managed-settings.d");
         std::fs::create_dir(&parts).expect("managed parts");
@@ -269,5 +319,105 @@ mod tests {
         );
         assert_eq!(filled["ANTHROPIC_AUTH_TOKEN"], "host");
         assert!(filled.get("ANTHROPIC_MODEL").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_worktree_respects_only_the_main_checkouts_local_settings() -> std::io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let main = root.join("main checkout");
+        let private = main.join(".git/worktrees/topic");
+        let linked = root.join("topic");
+        let local = main.join(".claude/settings.local.json");
+        for dir in [&private, &main.join(".claude"), &linked, &main.join("src")] {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(
+            linked.join(".git"),
+            "gitdir: ../main checkout/.git/worktrees/topic\n",
+        )?;
+        std::fs::write(private.join("commondir"), "../..\n")?;
+        std::fs::write(
+            private.join("gitdir"),
+            linked.join(".git").as_os_str().as_encoded_bytes(),
+        )?;
+        let launch = |cwd: &Path| {
+            let mut settings = Map::from_iter([("env".to_owned(), json!({}))]);
+            let host = HOST
+                .iter()
+                .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+                .collect();
+            inherit(&mut settings, &host, &root, cwd);
+            settings["env"].clone()
+        };
+        let provider = r#"{"env":{"ANTHROPIC_BASE_URL":"https://project.invalid"}}"#;
+        std::fs::write(main.join(".claude/settings.json"), provider)?;
+        assert_eq!(launch(&linked)["ANTHROPIC_AUTH_TOKEN"], "host");
+        std::fs::write(&local, provider)?;
+        assert_eq!(launch(&linked), json!({}));
+        assert_eq!(launch(&main.join("src")), json!({}));
+        std::fs::write(&local, r#"{"env":{"ANTHROPIC_MODEL":"local"}}"#)?;
+        let env = launch(&linked);
+        assert!(env.get("ANTHROPIC_MODEL").is_none());
+        assert_eq!(env["ANTHROPIC_AUTH_TOKEN"], "host");
+        std::fs::write(&local, "{broken")?;
+        assert_eq!(launch(&linked), json!({}));
+        std::fs::write(private.join("gitdir"), "missing")?;
+        assert_eq!(local_settings_root(&linked), linked);
+        Ok(())
+    }
+
+    #[test]
+    fn a_submodule_or_standalone_worktree_keeps_its_own_root() -> std::io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let parent = temp.path().canonicalize()?;
+        let module = parent.join("module");
+        std::fs::create_dir_all(parent.join(".git/modules/module"))?;
+        std::fs::create_dir_all(module.join("src"))?;
+        let marker = module.join(".git");
+        std::fs::write(&marker, "gitdir: ../.git/modules/module")?;
+        assert_eq!(local_settings_root(&module.join("src")), module);
+        std::fs::write(&marker, "bad")?;
+        assert_eq!(local_settings_root(&module), module);
+        let private = parent.join("bare.git/worktrees/topic");
+        std::fs::create_dir_all(&private)?;
+        std::fs::write(&marker, "gitdir: ../bare.git/worktrees/topic")?;
+        std::fs::write(private.join("commondir"), "../..")?;
+        std::fs::write(private.join("gitdir"), "../../../module/.git")?;
+        assert_eq!(local_settings_root(&module), module);
+        Ok(())
+    }
+
+    #[test]
+    fn managed_login_requirements_take_precedence_over_the_host() -> std::io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let managed = root.join("managed");
+        let parts = managed.join("managed-settings.d");
+        std::fs::create_dir_all(&parts)?;
+        let policy = parts.join("login.json");
+        let files = || settings_for_inheritance(root, root, &managed);
+        for value in [
+            json!({"forceLoginMethod":"claudeai"}),
+            json!({"forceLoginOrgUUID":"org"}),
+            json!({"forceLoginGatewayUrl":"https://gateway.invalid"}),
+            json!({"enforceAnthropicSignIn":true}),
+        ] {
+            std::fs::write(&policy, value.to_string())?;
+            assert!(files().is_none());
+        }
+        std::fs::write(&policy, r#"{"enforceAnthropicSignIn":false}"#)?;
+        std::fs::write(
+            root.join("settings.json"),
+            r#"{"forceLoginMethod":"claudeai"}"#,
+        )?;
+        assert!(
+            !files()
+                .expect("ordinary settings")
+                .iter()
+                .any(chooses_provider)
+        );
+        Ok(())
     }
 }
