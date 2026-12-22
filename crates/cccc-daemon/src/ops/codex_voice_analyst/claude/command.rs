@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 mod network_environment;
+mod provider_environment;
 
 pub(super) const MIN_VERSION: Version = (2, 1, 259);
 const VERSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -19,6 +20,8 @@ pub(in crate::ops::codex_voice_analyst) struct PreparedClaude {
     pub(super) launch_environment: BTreeMap<String, String>,
     pub(super) config_dir: PathBuf,
     pub(super) settings_path: PathBuf,
+    /// Credentials among the session's variables, kept out of error text.
+    pub(super) private_values: Vec<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -92,6 +95,7 @@ pub(in crate::ops::codex_voice_analyst) fn prepare_with_host(
     network_environment::inherit(&mut settings, inherited.clone())?;
     let mut launch_environment = launcher_environment(environment, inherited);
     let config_dir = config_dir(&launch_environment)?;
+    provider_environment::inherit(&mut settings, inherited, &config_dir, cwd);
     let settings_root = home.daemon_dir().join("claude-managed");
     std::fs::create_dir_all(&settings_root)?;
     set_private_directory(&settings_root)?;
@@ -100,6 +104,7 @@ pub(in crate::ops::codex_voice_analyst) fn prepare_with_host(
     // disposable after cleanup.
     let settings_path = settings_path(home, settings_owner);
     network_environment::extend_launcher(&mut launch_environment, &settings);
+    let private_values = private_values(&settings);
     cccc_core::fs::write_secret_json(&settings_path, &Value::Object(settings))?;
 
     let mut arguments = parsed.arguments;
@@ -128,7 +133,22 @@ pub(in crate::ops::codex_voice_analyst) fn prepare_with_host(
         launch_environment,
         config_dir,
         settings_path,
+        private_values,
     })
+}
+
+fn private_values(settings: &Map<String, Value>) -> Vec<String> {
+    let variables = settings
+        .get("env")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())));
+    super::super::super::local_headless::journal_private_values(
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        variables,
+    )
 }
 
 pub(in crate::ops::codex_voice_analyst) fn settings_path(
@@ -548,9 +568,15 @@ pub(crate) fn capture_host_environment(
     inherited
         .into_iter()
         .filter(|(key, _)| {
-            PRELAUNCH_KEYS.contains(&key.as_str()) || network_environment::is_inherited_key(key)
+            PRELAUNCH_KEYS.contains(&key.as_str())
+                || network_environment::is_inherited_key(key)
+                || provider_environment::is_inherited_key(key)
         })
         .collect()
+}
+
+pub(in crate::ops::codex_voice_analyst) fn is_provider_key(key: &str) -> bool {
+    provider_environment::is_inherited_key(key)
 }
 
 pub(super) fn launcher_environment(

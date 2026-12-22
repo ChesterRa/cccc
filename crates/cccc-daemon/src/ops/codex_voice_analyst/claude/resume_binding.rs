@@ -380,6 +380,7 @@ mod tests {
             launch_environment: Default::default(),
             config_dir: "test".into(),
             settings_path: "private".into(),
+            private_values: Vec::new(),
         };
         let mut state = json!({"respawnFlags":[
             "--settings","private","--mcp-config",tools("g","a","old"),"--model","b"
@@ -434,6 +435,7 @@ mod tests {
             launch_environment: Default::default(),
             config_dir: "test".into(),
             settings_path: "private".into(),
+            private_values: Vec::new(),
         };
         let mut state = json!({"name":"cccc-actor-test","respawnFlags":[
             "--settings","private","--mcp-config",tools("g","a","old"),"--model","sonnet"

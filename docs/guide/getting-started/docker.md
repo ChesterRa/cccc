@@ -45,30 +45,39 @@ Build the docker run command from the user's answers:
   docker run -d \
     -p 127.0.0.1:{port}:8848 \
     -v cccc-data:/data \
+    -v cccc-home:/home/cccc \
     -v {project_path}:/workspace \
-    -e {API_KEY_ENV} \
+    -e {CREDENTIAL_ENV} \
     --name cccc \
     cccc
-Replace {API_KEY_ENV} with a configured variable name, such as
-ANTHROPIC_AUTH_TOKEN, and repeat -e for each variable needed. Do not include
-credential values in the command.
+Replace {CREDENTIAL_ENV} with a variable name and repeat -e for each one needed.
+Do not include credential values in the command. For Claude Code, use one of:
+- CLAUDE_CODE_OAUTH_TOKEN: a Claude subscription. The user creates it with `claude setup-token`.
+- ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL: an LLM gateway.
+- ANTHROPIC_API_KEY: a Claude Console key. The user also runs `docker exec -it cccc claude` once to approve it.
+For Claude Code without any of these, omit its -e options and have the user sign in once with `docker exec -it cccc claude`.
 
 ## Step 5: Verify
 Run these and report results:
   docker logs cccc
   docker exec cccc cccc doctor
+For Codex with an API key, have the user export OPENAI_API_KEY privately, then run once:
+  printenv OPENAI_API_KEY | docker exec -i cccc codex login --with-api-key
+Finally, have the user add an agent in the Web UI, send it a message and check that it replies.
 
 ## Troubleshooting knowledge (use when relevant, don't preemptively dump):
 - "cannot be used with root/sudo privileges": The Dockerfile uses a non-root `cccc` user. Ensure using the latest Dockerfile.
 - Volume permission errors after upgrading: `docker run --rm -v cccc-data:/data python:3.14-slim chown -R 1000:1000 /data`
 - Claude CLI onboarding already pre-configured via: `{"hasCompletedOnboarding":true}` in /home/cccc/.claude.json
-- Custom Claude CLI config: `docker exec cccc sh -c 'cat > /home/cccc/.claude.json << EOF\n{your json}\nEOF'`
+- The cccc-home volume retains files saved under /home/cccc, including sign-ins, local CLI state and project trust. Reuse it only for the same trusted deployment. It does not import an old container's files.
 - Check runtime CLIs: `docker exec cccc claude --version` / `codex --version`
 
 ## Optional: Docker Compose
 If user prefers Compose, point them to the bundled docker/docker-compose.yml:
   cp docker/.env.example docker/.env
-  # Edit docker/.env with port, API keys, workspace path, proxy, then create an Admin Access Token in Web Access before non-local exposure.
+  # In docker/.env, set WORKSPACE_PATH to a project directory that excludes docker/.env. Set the port and proxy as needed.
+  # Check which provider variables Compose passes, including any from the launching shell.
+  # Complete the provider setup above and create an Admin Access Token before exposing the Web UI.
   docker volume create cccc-data
   # From project root:
   docker compose --env-file docker/.env -f docker/docker-compose.yml up -d --build
@@ -84,8 +93,10 @@ If user prefers Compose, point them to the bundled docker/docker-compose.yml:
 | CCCC_DAEMON_TRANSPORT | tcp | IPC transport |
 | CCCC_DAEMON_HOST | 127.0.0.1 | Daemon bind address |
 | CCCC_DAEMON_PORT | 9765 | Daemon IPC port |
-| ANTHROPIC_AUTH_TOKEN | (none) | Auth token for Claude |
-| OPENAI_API_KEY | (none) | API key for Codex runtime |
+| CLAUDE_CODE_OAUTH_TOKEN | (none) | Claude subscription token for Claude Code |
+| ANTHROPIC_AUTH_TOKEN | (none) | LLM gateway token for Claude Code |
+| ANTHROPIC_BASE_URL | (none) | LLM gateway address for Claude Code |
+| ANTHROPIC_API_KEY | (none) | Claude Console key for Claude Code |
 
 ## Tone: concise, practical, one step at a time. Confirm each step succeeds before moving on.
 ```
@@ -95,7 +106,7 @@ If user prefers Compose, point them to the bundled docker/docker-compose.yml:
 ## Prerequisites
 
 - [Docker](https://docs.docker.com/get-docker/) installed (20.10+)
-- At least one AI agent API key (e.g. `ANTHROPIC_AUTH_TOKEN` for Claude)
+- A sign-in for at least one agent CLI: a subscription, an API key or an LLM gateway
 
 ## Quick Start
 
@@ -115,16 +126,19 @@ not contain the CCCC Python product.
 
 ### 2. Run the Container
 
-Set and export `ANTHROPIC_AUTH_TOKEN` in your shell before running this example.
-Docker passes its value by name; the command need not contain the credential.
+For a Claude subscription, create a token with `claude setup-token` and export it
+as `CLAUDE_CODE_OAUTH_TOKEN` in your shell before running this example. Docker
+passes its value by name; the command need not contain the credential. For other
+sign-ins, see [Sign in to the agent CLIs](#sign-in-to-the-agent-clis).
 
 ```bash
 docker run -d \
   --init \
   -p 127.0.0.1:8848:8848 \
   -v cccc-data:/data \
+  -v cccc-home:/home/cccc \
   -v /path/to/your/projects:/workspace \
-  -e ANTHROPIC_AUTH_TOKEN \
+  -e CLAUDE_CODE_OAUTH_TOKEN \
   --name cccc \
   cccc
 ```
@@ -148,6 +162,8 @@ docker logs cccc
 docker exec cccc cccc doctor
 ```
 
+Then add an agent in the Web UI, send it a message and check that it replies.
+
 ## Configuration
 
 ### Environment Variables
@@ -160,21 +176,58 @@ docker exec cccc cccc doctor
 | `CCCC_DAEMON_TRANSPORT` | `tcp` | Daemon IPC transport (`tcp` or `unix`) |
 | `CCCC_DAEMON_HOST` | `127.0.0.1` | Daemon bind address |
 | `CCCC_DAEMON_PORT` | `9765` | Daemon IPC port |
-| `ANTHROPIC_AUTH_TOKEN` | _(none)_ | Auth token for Claude Code runtime (do not set together with `ANTHROPIC_API_KEY`) |
-| `ANTHROPIC_BASE_URL` | _(none)_ | Custom API endpoint for Claude Code |
-| `OPENAI_API_KEY` | _(none)_ | API key for Codex runtime |
-| `OPENAI_BASE_URL` | _(none)_ | CCCC compatibility entry for Codex custom endpoints. CCCC maps this to Codex CLI's `openai_base_url` runtime config when launching Codex agents. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | _(none)_ | Claude subscription token for Claude Code |
+| `ANTHROPIC_AUTH_TOKEN` | _(none)_ | LLM gateway token for Claude Code |
+| `ANTHROPIC_BASE_URL` | _(none)_ | LLM gateway address for Claude Code; used only together with a token |
+| `ANTHROPIC_API_KEY` | _(none)_ | Claude Console key for Claude Code, once approved |
+
+### Sign in to the Agent CLIs
+
+**Claude Code** agents use the variables above when nothing more specific is set.
+An agent's own environment variables, its Profile and the Claude settings files
+come first; if one of them sets a credential or an address, none of the
+container's provider variables are used. Model variables such as
+`ANTHROPIC_MODEL` are passed along with the credential.
+
+- Subscription: `CLAUDE_CODE_OAUTH_TOKEN`, created with `claude setup-token`.
+- LLM gateway: `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`.
+- Console API key: `ANTHROPIC_API_KEY`. Claude Code asks for approval the first
+  time, so also run `docker exec -it cccc claude` once.
+- No variable: run `docker exec -it cccc claude` once and sign in there.
+
+**Codex** signs in with its own command. To use an API key, export
+`OPENAI_API_KEY` in your shell and run this once:
+
+```bash
+printenv OPENAI_API_KEY | docker exec -i cccc codex login --with-api-key
+```
+
+For a custom endpoint, set `openai_base_url` in `/home/cccc/.codex/config.toml`.
 
 ### Volume Mounts
 
 | Container Path | Purpose |
 |---------------|---------|
 | `/data` | Persistent CCCC state (groups, ledger, daemon config) |
+| `/home/cccc` | Agent CLI sign-ins, settings, conversations and project trust |
 | `/workspace` | Project files for agents to work on |
 
 ::: warning Protect Your Data
-Always mount `/data` to a named volume or host path to persist state across container restarts.
+Mount `/data` and `/home/cccc` to named volumes. Replacing the container, as an
+update does, discards everything that is not in a volume. Use one `cccc-home`
+volume per trusted deployment.
 :::
+
+A container that ran without the `cccc-home` volume keeps its sign-ins and
+conversations only inside itself, and signing in again does not bring the
+conversations back. Copy them once, after `docker stop cccc` and before you
+remove that container:
+
+```bash
+docker volume create cccc-home
+docker cp -a cccc:/home/cccc/. - | docker run --rm -i \
+  -v cccc-home:/home/cccc --entrypoint tar cccc -xf - -C /home/cccc
+```
 
 ## Advanced Usage
 
@@ -187,30 +240,14 @@ diagnostics can use `docker exec`.
 
 Projected browser sessions now default to a headed browser for better site compatibility. In server/container environments without a native display, CCCC uses its own `Xvfb` display automatically. The image also includes `x11vnc` so embedded browser panels can use the VNC-backed viewer when the browser is running on that CCCC-owned display, while delivery and automation still use the daemon-owned CDP session. CCCC does not attach VNC to an inherited host desktop display; those sessions use the CDP screencast fallback instead. The VNC endpoint is localhost-only inside the container and is intended for trusted single-user deployments; browser access from CCCC Web is proxied through the authenticated WebSocket route. If you use projected browser features heavily and see Chromium renderer crashes inside the container, add `--ipc=host` to the `docker run` command. Playwright's Docker guidance recommends a larger shared-memory budget for Chromium workloads.
 
-### Custom Claude CLI Configuration
-
-The container comes with Claude CLI pre-configured (onboarding skipped). To customize further:
-
-```bash
-# Write config from host
-docker exec cccc sh -c 'cat > /home/cccc/.claude.json << EOF
-{
-  "hasCompletedOnboarding": true,
-  "customApiKey": "your-key"
-}
-EOF'
-
-# Or copy a config file in
-docker cp ~/.claude.json cccc:/home/cccc/.claude.json
-```
-
 ### Run with Docker Compose
 
 The repo ships a ready-to-use `docker/docker-compose.yml`. First copy and edit the env file:
 
 ```bash
 cp docker/.env.example docker/.env
-# Edit docker/.env — set API keys, workspace path, etc. Then create an Admin Access Token in Web Access before non-local exposure.
+# In docker/.env, set WORKSPACE_PATH (required) and the sign-in variables you need.
+# Create an Admin Access Token in Web Access before non-local exposure.
 ```
 
 Create the data volume (required on first run, as the compose file uses `external: true`):
@@ -234,7 +271,7 @@ docker compose up -d --build
 `--build` builds the image from source. On subsequent runs, you can omit it if the image hasn't changed — `docker compose up -d` will reuse the existing image.
 :::
 
-The `.env` file controls ports, volumes, API keys, and build-time proxy. See `docker/.env.example` for all options.
+The `.env` file controls ports, the workspace path, sign-in variables and the build-time proxy. See `docker/.env.example` for all options. A variable set in the shell that runs Compose takes precedence over `.env`. Do not use the `docker` directory as the workspace: agents could read `docker/.env`.
 
 The bundled Compose file already enables `init: true`, which helps reap short-lived browser helper processes cleanly.
 
@@ -256,7 +293,7 @@ docker compose --env-file docker/.env -f docker/docker-compose.yml up -d --build
 # View logs
 docker compose --env-file docker/.env -f docker/docker-compose.yml logs -f
 
-# Stop
+# Stop. Do not add -v: it deletes the cccc-home volume with sign-ins and conversations
 docker compose --env-file docker/.env -f docker/docker-compose.yml down
 ```
 

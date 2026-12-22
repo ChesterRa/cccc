@@ -57,10 +57,12 @@ execute it again.
 
 Start carries a fully prepared launch and member creation identity. Each
 launch receives the current controller's environment snapshot, rather than
-implicitly inheriting an earlier controller's environment. Claude retains its
-existing explicit environment allowlist. Stop, StopAll, Submit, generation-bound
-controls and bounded terminal actions reuse the existing runtime mechanisms.
-This channel does not dispatch arbitrary daemon operations.
+implicitly inheriting an earlier controller's environment. Claude keeps an
+explicit environment allowlist of launch, network and provider variables; the
+daemon IPC standard says when the provider variables apply. Stop, StopAll,
+Submit, generation-bound controls and bounded terminal actions reuse the
+existing runtime mechanisms. This channel does not dispatch arbitrary daemon
+operations.
 
 For runtimes with a startup input gate, the primary PTY's Session retains the
 gate across daemon controllers. Native startup confirmation, onboarding and

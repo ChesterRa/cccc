@@ -14,8 +14,11 @@ services:
       - "127.0.0.1:${CCCC_PORT:-8848}:8848"
     volumes:
       - cccc-data:/data
-      - ${WORKSPACE_PATH:-.}:/workspace
+      - cccc-home:/home/cccc
+      - ${WORKSPACE_PATH:?set WORKSPACE_PATH in docker/.env to your project directory}:/workspace
     environment:
+      - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN:-}
       - ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
@@ -24,3 +27,5 @@ services:
 volumes:
   cccc-data:
     external: true
+  cccc-home:
+    name: cccc-home

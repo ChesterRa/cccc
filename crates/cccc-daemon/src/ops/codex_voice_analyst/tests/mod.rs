@@ -1,6 +1,8 @@
 #[cfg(unix)]
 mod antigravity_session;
 #[cfg(unix)]
+mod claude_host_provider;
+#[cfg(unix)]
 mod grok_redirect;
 #[cfg(unix)]
 mod grok_session;

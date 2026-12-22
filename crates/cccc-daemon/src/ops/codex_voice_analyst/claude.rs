@@ -30,7 +30,7 @@ mod workspace_trust;
 
 pub(crate) use command::capture_host_environment;
 pub(in crate::ops) use command::validate_model_flag;
-pub(super) use command::{prepare, prepare_with_host};
+pub(super) use command::{is_provider_key, prepare, prepare_with_host};
 pub(crate) use confirmation::ConfirmationLaunch;
 pub(super) use confirmation::launch as confirmation_launch;
 pub(super) use resume_failure::diagnostic as resume_diagnostic;
@@ -408,6 +408,7 @@ async fn connect_launched(
         prepared.config_dir.clone(),
         generation.to_owned(),
         skip_existing_transcript,
+        prepared.private_values,
     )
     .await
     {
@@ -905,6 +906,7 @@ impl ClaudeClient {
         config_dir: PathBuf,
         generation: String,
         skip_existing_transcript: bool,
+        private_values: Vec<String>,
     ) -> io::Result<Self> {
         let (commands, receiver) = mpsc::channel(COMMAND_CAPACITY);
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
@@ -925,6 +927,7 @@ impl ClaudeClient {
             generation,
             events.clone(),
             Arc::clone(&running),
+            private_values,
         ));
         Ok(Self {
             commands,
@@ -1100,9 +1103,11 @@ async fn run_client(
     generation: String,
     events: broadcast::Sender<AnalystEvent>,
     running: Arc<AtomicBool>,
+    private_values: Vec<String>,
 ) {
     let mut state =
-        transcript::TranscriptState::new(generation.clone(), session_id.clone(), events.clone());
+        transcript::TranscriptState::new(generation.clone(), session_id.clone(), events.clone())
+            .redacting(private_values);
     let mut pending: Option<PendingControl> = None;
     let mut native_inputs = std::collections::VecDeque::new();
     let mut transcript_tick = tokio::time::interval(Duration::from_millis(50));
@@ -1623,6 +1628,7 @@ mod tests {
                     launch_environment: BTreeMap::new(),
                     config_dir: temp.path().join("config"),
                     settings_path: temp.path().join("settings.json"),
+                    private_values: Vec::new(),
                 },
                 temp.path(),
                 "test-generation",
@@ -2478,6 +2484,7 @@ mod tests {
                 launch_environment: BTreeMap::new(),
                 config_dir,
                 settings_path,
+                private_values: Vec::new(),
             },
             &workspace,
             "generation-12345678",

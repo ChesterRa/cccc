@@ -162,6 +162,7 @@ impl AnalystSession {
                         config.command,
                         config.environment,
                         None,
+                        None,
                         SessionPurpose::VoiceSecretary,
                         None,
                     )

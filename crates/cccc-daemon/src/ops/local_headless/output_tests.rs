@@ -591,6 +591,17 @@ async fn the_journal_redacts_values_by_origin_and_keeps_ordinary_text() {
     ]);
     f.session.journal_private = journal_private_values(&snapshot, &BTreeMap::new(), inherited);
     assert_eq!(
+        journal_private_values(
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            pairs(&[(
+                "ANTHROPIC_CUSTOM_HEADERS",
+                "X-Team: docs\nX-Api-Key: header-key\nAuthorization: Bearer header-token"
+            )])
+        ),
+        ["header-key", "header-token"]
+    );
+    assert_eq!(
         f.session.journal_private,
         [
             "/srv/private/bin",

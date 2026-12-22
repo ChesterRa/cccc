@@ -281,6 +281,7 @@ pub(crate) fn managed_launch_config(
     cwd: &std::path::Path,
     inherited: Option<BTreeMap<String, String>>,
 ) -> io::Result<ManagedLaunch> {
+    let host = inherited.clone();
     let (mut config, inherit_process_path) = launch_config_view(home, group, actor, cwd, inherited);
     let env = &mut config.environment;
     let (preferred_executable, managed_program) =
@@ -312,7 +313,7 @@ pub(crate) fn managed_launch_config(
         ),
         (preferred, _) => preferred,
     };
-    let private_values = managed_private_values(actor, env);
+    let private_values = managed_private_values(actor, env, host);
     Ok(ManagedLaunch {
         config,
         private_values,
@@ -364,14 +365,24 @@ fn claude_uses_the_captured_path_without_importing_other_host_values() {
     assert!(env.is_empty());
     assert!(!inherit_process_path);
     assert!(managed_launch_environment(&actor, None).1);
+    let host = BTreeMap::from([("ANTHROPIC_AUTH_TOKEN".into(), "host-credential".into())]);
+    assert!(
+        managed_private_values(&actor, &BTreeMap::new(), Some(host))
+            .contains(&"host-credential".to_owned())
+    );
 }
 
-fn managed_private_values(actor: &Actor, environment: &BTreeMap<String, String>) -> Vec<String> {
-    // The provider inherits this process's environment besides the one it was given.
+fn managed_private_values(
+    actor: &Actor,
+    environment: &BTreeMap<String, String>,
+    host: Option<BTreeMap<String, String>>,
+) -> Vec<String> {
+    // The provider inherits this process's environment besides the one it was
+    // given. Claude also takes values straight from its controller's (`host`).
     super::output::journal_private_values(
         &actor.env,
         environment,
-        cccc_runtime::unicode_environment(),
+        cccc_runtime::unicode_environment().chain(host.into_iter().flatten()),
     )
 }
 
@@ -383,7 +394,11 @@ pub(super) fn attach_managed(
     cwd: std::path::PathBuf,
     app: AnalystSession,
 ) -> io::Result<()> {
-    let journal_private = managed_private_values(actor, &app.tui_environment());
+    let journal_private = managed_private_values(
+        actor,
+        &app.tui_environment(),
+        crate::session_owner::launch_environment(&group.group_id, &actor.id),
+    );
     attach_with_diagnostics(home, group, actor, key, cwd, app, journal_private)
 }
 

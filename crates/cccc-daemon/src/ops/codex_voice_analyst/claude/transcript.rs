@@ -1,3 +1,4 @@
+use super::super::acp::sanitize_multiline;
 use super::super::{AnalystEvent, MANAGED_AGENT_DELEGATION_ATTACHED_METHOD};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -77,6 +78,8 @@ pub(super) struct TranscriptState {
     /// Claude records it as a hidden caveat followed by the command and its output under the
     /// same promptId, and no model turn follows. The next caveat replaces it.
     local_command_prompt_id: Option<String>,
+    /// Never repeated from an API error, which can quote the request.
+    private_values: Vec<String>,
 }
 
 impl TranscriptState {
@@ -93,7 +96,13 @@ impl TranscriptState {
             meta_prompt_ids: Vec::new(),
             settled_prompt_ids: HashSet::new(),
             local_command_prompt_id: None,
+            private_values: Vec::new(),
         }
+    }
+
+    pub(super) fn redacting(mut self, private_values: Vec<String>) -> Self {
+        self.private_values = private_values;
+        self
     }
 
     pub(super) fn active_turn_id(&self) -> Option<&str> {
@@ -268,6 +277,8 @@ impl TranscriptState {
         }
         let active = self.active.as_mut().expect("active turn");
         let content = record.pointer("/message/content").unwrap_or(&Value::Null);
+        let api_error = record.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true)
+            || record.get("error").is_some_and(|value| !value.is_null());
         for block in content.as_array().into_iter().flatten() {
             match block.get("type").and_then(Value::as_str) {
                 Some("text") => {
@@ -275,8 +286,13 @@ impl TranscriptState {
                         .get("text")
                         .and_then(Value::as_str)
                         .unwrap_or_default();
+                    let text = if api_error {
+                        sanitize_multiline(text, &self.private_values).into()
+                    } else {
+                        std::borrow::Cow::Borrowed(text)
+                    };
                     if !text.is_empty() {
-                        active.text.push_str(text);
+                        active.text.push_str(&text);
                         let message = json!({
                             "method":"item/agentMessage/delta",
                             "params":{
@@ -308,14 +324,12 @@ impl TranscriptState {
                 _ => {}
             }
         }
-        if record.get("isApiErrorMessage").and_then(Value::as_bool) == Some(true)
-            || record.get("error").is_some_and(|value| !value.is_null())
-        {
+        if api_error {
             let code = record
                 .get("error")
                 .and_then(Value::as_str)
                 .unwrap_or("provider_error");
-            let detail = text_content(content);
+            let detail = sanitize_multiline(&text_content(content), &self.private_values);
             active.error = Some(if detail.trim().is_empty() {
                 format!("Claude turn failed: {code}")
             } else {
@@ -911,7 +925,8 @@ mod tests {
 
     #[test]
     fn interruption_and_provider_error_have_terminal_statuses() {
-        let (mut state, mut events) = harness();
+        let (state, mut events) = harness();
+        let mut state = state.redacting(vec!["plain-credential".into()]);
         state
             .ingest(
                 &json!({
@@ -950,12 +965,18 @@ mod tests {
                 &json!({
                     "type":"assistant","sessionId":"session-1",
                     "error":"authentication_failed","isApiErrorMessage":true,
-                    "message":{"model":"<synthetic>","content":[{"type":"text","text":"Not logged in"}]}
+                    "message":{"model":"<synthetic>","content":[{"type":"text",
+                        "text":"Not logged in: gateway refused plain-credential"}]}
                 }),
                 None,
             )
             .expect("provider error");
-        let failed = std::iter::from_fn(|| events.try_recv().ok())
+        let published: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
+        for event in &published {
+            assert!(!event.message.to_string().contains("plain-credential"));
+        }
+        let failed = published
+            .iter()
             .find(|event| event.message["method"] == "turn/completed")
             .expect("failed turn");
         assert_eq!(failed.message["params"]["turn"]["status"], "failed");

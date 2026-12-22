@@ -125,24 +125,37 @@ pub(in crate::ops) fn journal_private_values(
         .filter(|(key, _)| !WRITTEN_AT_LAUNCH.contains(&key.as_str()))
         .map(|(_, value)| value)
         .chain(launched_path)
-        .chain(
-            launch_environment
-                .iter()
-                .filter(|(key, value)| inherited_private_value(key, value))
-                .map(|(_, value)| value),
-        )
         .cloned()
+        .chain(
+            snapshot
+                .iter()
+                .chain(launch_environment)
+                .flat_map(|(key, value)| inherited_private_values(key, value)),
+        )
         .chain(
             process_environment
                 .into_iter()
-                .filter(|(key, value)| inherited_private_value(key, value))
-                .map(|(_, value)| value),
+                .flat_map(|(key, value)| inherited_private_values(&key, &value)),
         )
         .filter(|value| !value.is_empty())
         .collect::<Vec<_>>();
     values.sort_unstable();
     values.dedup();
     values
+}
+
+fn inherited_private_values(key: &str, value: &str) -> Vec<String> {
+    if key != "ANTHROPIC_CUSTOM_HEADERS" {
+        return Vec::from_iter(inherited_private_value(key, value).then(|| value.to_owned()));
+    }
+    // Claude Code sends each line as a header, and an error can quote one alone.
+    value
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| crate::ops::actor_secrets::sensitive_key(name.trim()))
+        .filter_map(|(_, credential)| credential.split_whitespace().last())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn inherited_private_value(key: &str, value: &str) -> bool {

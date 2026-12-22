@@ -95,6 +95,7 @@ mod tests {
                 launch_environment: BTreeMap::new(),
                 config_dir: config_dir.clone(),
                 settings_path: temp.path().join("managed-settings.json"),
+                private_values: Vec::new(),
             },
             &workspace,
             "generation-12345678",

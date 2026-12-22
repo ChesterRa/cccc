@@ -8,7 +8,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Changed
 
+- The Docker guide and Compose file keep agent CLI sign-ins, settings and
+  conversations in a `cccc-home` volume, so replacing the container no longer
+  discards them. Before you replace a container that ran without this volume,
+  copy its home directory into the volume as the guide shows; signing in again
+  does not restore its conversations.
+- Docker Compose now requires `WORKSPACE_PATH`. Leaving it out used to give
+  agents the `docker` directory, including `docker/.env`, as their workspace.
 - Linux CI pins Claude Code 2.1.354 for empty-session and managed turn checks.
+
+### Fixed
+
+- Claude agents again use the Claude token, gateway address and model names
+  set in the environment CCCC is started from, for example with
+  `docker run -e ANTHROPIC_AUTH_TOKEN`. Since 0.4.38 they had not received
+  them and could report **Not logged in**. Chet and Voice Secretary on Claude
+  use them too. An agent's own environment variables, its Profile and Claude
+  settings files still come first: if one of them sets a credential or an
+  address, none of these variables are passed on. If you are signed in to a
+  Claude subscription and start CCCC from a shell that also sets a gateway
+  token, agents now use the gateway, as `claude` does in that shell.
+- Error messages from Claude no longer repeat the session's credentials in an
+  agent's status, live output or Chet's history when a gateway quotes them.
+- The Docker guide no longer says that CCCC translates `OPENAI_BASE_URL` into
+  Codex's `openai_base_url` setting, and shows how to sign in to Codex with an
+  API key.
 
 ## [0.4.83]
 

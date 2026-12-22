@@ -4,12 +4,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::io;
 
 impl AnalystSession {
+    /// `host` is the start environment the caller captured; without one, a
+    /// member's launch record or this process supplies it.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn launch_claude(
         home: &HomeLayout,
         binding: WorkspaceBinding,
         command: Vec<String>,
         mut environment: BTreeMap<String, String>,
+        host: Option<BTreeMap<String, String>>,
         requested_session_id: Option<String>,
         purpose: SessionPurpose,
         actor: Option<ManagedActorLaunch<'_>>,
@@ -116,8 +119,9 @@ impl AnalystSession {
             "env":mcp_environment,
         });
         let session_command = command.clone();
-        let inherited =
-            actor.and_then(|(group, actor)| crate::session_owner::launch_environment(group, actor));
+        let inherited = host.or_else(|| {
+            actor.and_then(|(group, actor)| crate::session_owner::launch_environment(group, actor))
+        });
         let config_dir = actor
             .map(|_| claude::config_dir(&environment, inherited.as_ref()))
             .transpose()?;
