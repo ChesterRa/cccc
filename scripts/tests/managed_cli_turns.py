@@ -3,7 +3,9 @@
 Linux requires an unprivileged user in a loopback-only network namespace.
 Hosted Windows and macOS runners test the first reply, another after an ordinary
 restart and, with --upgrade-to, another after the installer in this checkout
-replaced a running CCCC. Each must continue the same conversation.
+replaced a running CCCC. With --keep-restart, the final version must finish
+an in-flight turn across a maintenance restart on supported platforms.
+Each reply must continue the same conversation.
 Those runners have network access. No provider account is needed.
 Each CLI gets an empty project, a new daemon, and private provider state.
 """
@@ -152,6 +154,9 @@ class Model(BaseHTTPRequestHandler):
         # Auxiliary requests can also contain the original message. Only
         # the member's turn can issue a call to its registered reply tool.
         if turn and offers_reply(body.get("tools", []), claude) and turn.ready.wait(5) and turn.source in prompt:
+            if turn.hold and turn.received and not turn.working.is_set():
+                turn.repeated = True
+                return self.send_json({}, 400)
             if not turn.received:
                 turn.continued = turn.earlier in prompt
             turn.received = True
@@ -165,6 +170,10 @@ class Model(BaseHTTPRequestHandler):
                 )
             if not turn.called:
                 turn.called = True
+                # A reply to the original request cannot leave until the new daemon
+                # has reattached the same generation. A cold restart loses this call.
+                if turn.hold and not turn.working.wait(max(0, turn.deadline - time.monotonic())):
+                    return self.send_json({}, 400)
                 args = dict(group_id=turn.group, event_id=turn.source, to=["user"], text=turn.text, mode="send")
             elif ("tool_result" if claude else "function_call_output") in prompt and turn.text in prompt:
                 # Let the observer see the new turn before we finish it. A
@@ -182,7 +191,9 @@ class Model(BaseHTTPRequestHandler):
 
 
 class Turn:
-    def __init__(self, group, number, earlier):
+    def __init__(self, group, number, earlier, hold):
+        self.hold = hold
+        self.repeated = False
         self.group = group
         self.number = number
         # Unguessable, so the next turn's first request can carry it only as history.
@@ -244,10 +255,10 @@ def check_ledger(home, group, turns, deadline):
         )
 
 
-def check_turn(home, group, model, turns, number):
+def check_turn(home, group, model, turns, number, before_reply=None):
     print(f"turn {number}: delivery", flush=True)
     earlier = turns[-1].text if turns and turns[-1].number else ""
-    turn = model.turn = Turn(group, number, earlier)
+    turn = model.turn = Turn(group, number, earlier, before_reply is not None)
     turns.append(turn)
     message = rpc(
         home,
@@ -268,8 +279,12 @@ def check_turn(home, group, model, turns, number):
         (actor,) = rpc(home, "actor_list", group_id=group)["actors"]
         status = state.get("status")
         working = actor.get("effective_working_state")
-        if turn.received and status == working == "working":
+        if turn.received and status == working == "working" and not turn.working.is_set():
+            if before_reply:
+                before_reply()
             turn.working.set()
+        if turn.repeated:
+            raise AssertionError("model request repeated while the first response was held")
         failed = FAILURE in (state.get("reason") or "")
         if (
             turn.received
@@ -393,7 +408,28 @@ trust_level = "trusted"
     return env | provider, provider
 
 
-def verify(binary, runtime, first_reply, upgrade_to):
+def supports_keep(version, runtime):
+    # A release that ought to support keep must fail the check if it regresses.
+    minimum = {"win32": (0, 4, 86), "darwin": (0, 4, 59)}.get(sys.platform)
+    if not minimum:
+        return True
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[-+][a-zA-Z0-9.+-]+)?", version)
+    if not match:
+        raise RuntimeError("unexpected daemon version")
+    if tuple(map(int, match.groups())) >= minimum:
+        return True
+    message = (
+        f"SKIPPED --keep-agents for {runtime} on {sys.platform}: CCCC {version} predates "
+        f"support in {'.'.join(map(str, minimum))}. Only the other checks ran."
+    )
+    print(f"::warning::{message}", flush=True)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as output:
+            print(message, file=output)
+    return False
+
+
+def verify(binary, runtime, first_reply, upgrade_to, keep_restart=False):
     print(f"Verifying {runtime}: installation", flush=True)
     parent = None if os.name == "nt" else "/tmp"
     # Windows can still hold the updated program briefly after its daemon stops.
@@ -451,6 +487,37 @@ def verify(binary, runtime, first_reply, upgrade_to):
                     pass  # No address yet, or the previous daemon's.
                 time.sleep(0.1)
 
+        def restart_kept():
+            old_pid = rpc(home, "ping")["pid"]
+            result = subprocess.run(
+                [binary, "daemon", "stop", "--keep-agents"],
+                **(launch | {"stdout": subprocess.PIPE}), check=True, timeout=60,
+            )
+            stopped = json.loads(result.stdout)
+            receipt = stopped.get("receipt")
+            if not receipt or len(receipt["retained"]) != 1:
+                raise AssertionError("expected a receipt retaining exactly one member")
+            (member,) = receipt["retained"]
+            if not (
+                stopped["shutting_down"] and stopped["mode"] == receipt["mode"] == "preserve_agents"
+                and stopped["request_id"] and stopped["request_id"] == receipt["request_id"]
+                and receipt["daemon_pid"] == old_pid
+                and receipt["unconfirmed"] == receipt["confirmed_stopped"] == []
+                and member["group_id"] == group and member["actor_id"] == ACTOR
+                and member.get("generation") and member.get("owner_id")
+            ):
+                raise AssertionError("the maintenance exit did not confirm this member")
+            # After an update the installer started a detached daemon. Otherwise
+            # our own foreground process must leave before it is replaced.
+            if process.wait(timeout=IO_TIMEOUT) != 0:
+                raise RuntimeError("daemon exited abnormally")
+            daemon_run()
+            ping = rpc(home, "ping")
+            if ping["pid"] == old_pid or ping.get("retained_agents") != [member]:
+                raise AssertionError("new daemon did not retain the same member and generation")
+            wait_for_member(home, group)
+            print("same member generation retained, releasing model response", flush=True)
+
         print("daemon startup", flush=True)
         try:
             if first_reply:
@@ -496,10 +563,15 @@ def verify(binary, runtime, first_reply, upgrade_to):
                     raise AssertionError(f"the daemon runs {version} after the update")
                 wait_for_member(home, group)
                 check_turn(home, group, model, turns, 3)
+            if keep_restart:
+                version = rpc(home, "version")["version"]
+                if supports_keep(version, runtime):
+                    print(f"keep restart on CCCC {version}", flush=True)
+                    check_turn(home, group, model, turns, len(turns) + 1, before_reply=restart_kept)
         finally:
             failed = sys.exc_info()[1]
             try:
-                if not process or process.poll() is None or upgrade_to:
+                if not process or process.poll() is None or upgrade_to or keep_restart:
                     try:
                         daemon("stop")
                     except subprocess.SubprocessError:
@@ -536,12 +608,17 @@ def main():
         "--first-reply", action="store_true", help="test a first reply and another after an ordinary restart"
     )
     parser.add_argument(
+        "--keep-restart", action="store_true", help="also keep a turn running across a final restart"
+    )
+    parser.add_argument(
         "--upgrade-to",
         metavar="VERSION",
         default=os.environ.get("UPGRADE_TO"),
         help="then update a copy to this release and test another reply",
     )
     args = parser.parse_args()
+    if args.keep_restart and not args.first_reply:
+        parser.error("--keep-restart requires --first-reply")
     if args.upgrade_to and not args.first_reply:
         parser.error("--upgrade-to requires --first-reply")
     if sys.platform == "linux":
@@ -557,7 +634,7 @@ def main():
     if binary.name != ("cccc.exe" if os.name == "nt" else "cccc"):
         parser.error("use the installed cccc executable with its original name")
     for runtime in [args.runtime] if args.runtime else ["claude", "codex"]:
-        verify(binary, runtime, args.first_reply, args.upgrade_to)
+        verify(binary, runtime, args.first_reply, args.upgrade_to, args.keep_restart)
 
 
 if __name__ == "__main__":
