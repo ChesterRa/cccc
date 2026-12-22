@@ -9,6 +9,12 @@ import {
 import { isConnectMessage, isCrossInstanceInboundMessage } from "./crossInstanceMessages";
 import { isInboundCopy } from "./inboundCopy";
 
+// The user's own forward names its source, yet is sent here like any message. The cross-group
+// transport writes `<group>::user`, or, in copies from earlier releases, its own client ID.
+function isUserForward(event: LedgerEvent, data: ChatMessageData | undefined): boolean {
+  return event.by === "user" && !data?.client_id?.startsWith("cross_group:");
+}
+
 // Message rows and pinned copies must agree on the local browser recipients.
 // Use the expanded recipients in member order, independent of receipt order.
 export function browserGroupRecipientIds(event: LedgerEvent, actors: readonly Actor[]): string[] {
@@ -18,7 +24,7 @@ export function browserGroupRecipientIds(event: LedgerEvent, actors: readonly Ac
     event.kind !== "chat.message" ||
     !recipients ||
     data?.message_mode === "mail" ||
-    isInboundCopy(event) ||
+    (isInboundCopy(event) && !isUserForward(event, data)) ||
     data?.dst_group_id ||
     isCrossInstanceInboundMessage(event.by, data) ||
     isConnectMessage(data) ||

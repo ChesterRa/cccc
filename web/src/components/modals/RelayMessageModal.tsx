@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Actor, ChatMessageData, GroupMeta, LedgerEvent } from "../../types";
+import type {
+  Actor,
+  ChatMessageData,
+  GroupMeta,
+  LedgerEvent,
+  MessageAttachment,
+} from "../../types";
 import { classNames } from "../../utils/classNames";
+import { forwardedMessageText } from "../../utils/messagePerspective";
 import { MOBILE_VIEWPORT_MEDIA_QUERY } from "../../utils/responsiveLayout";
 import * as api from "../../services/api";
 import { useModalA11y } from "../../hooks/useModalA11y";
@@ -24,7 +31,12 @@ export interface RelayMessageModalProps {
   srcActors: Actor[];
   groups: GroupMeta[];
   onCancel: () => void;
-  onSubmit: (dstGroupId: string, to: string[], note: string) => void;
+  onSubmit: (
+    dstGroupId: string,
+    to: string[],
+    note: string,
+    attachments: MessageAttachment[],
+  ) => void;
 }
 
 export function RelayMessageModal({
@@ -48,24 +60,26 @@ export function RelayMessageModal({
         const label = title || topic || groupId;
         return {
           value: groupId,
-          label,
+          label: groupId === srcGroupId ? t("relay.thisGroup", { label }) : label,
           description: label !== groupId ? groupId : undefined,
           keywords: [groupId, title, topic].filter(Boolean),
         };
       })
-      .filter((g) => g.value && g.value !== srcGroupId);
-  }, [groups, srcGroupId]);
+      .filter((g) => g.value);
+  }, [groups, srcGroupId, t]);
 
   const defaultDstGroupId = useMemo(() => {
-    return dstGroups[0]?.value || "";
-  }, [dstGroups]);
+    return (dstGroups.find((g) => g.value === srcGroupId) ?? dstGroups[0])?.value || "";
+  }, [dstGroups, srcGroupId]);
 
   const [dstGroupId, setDstGroupId] = useState(() => defaultDstGroupId);
   const [dstActors, setDstActors] = useState<Actor[]>([]);
   const [dstActorsLoadingFor, setDstActorsLoadingFor] = useState(() => defaultDstGroupId);
   const [note, setNote] = useState("");
-  const [toTokens, setToTokens] = useState<string[]>(["@all"]);
-  const [recipientsNeedReview, setRecipientsNeedReview] = useState(false);
+  // A forward hands someone else's words to a new reader, so its audience is always chosen.
+  const [toTokens, setToTokens] = useState<string[]>([]);
+  // By position: two files with the same content share one stored path.
+  const [chosenFiles, setChosenFiles] = useState<number[]>([]);
   const actorsRequestEpochRef = useRef(0);
 
   const srcEventId = srcEvent?.id ? String(srcEvent.id) : "";
@@ -84,11 +98,17 @@ export function RelayMessageModal({
   const srcGroupLabel = groupLabelById[srcGroupId] || srcGroupId;
   const srcSenderLabel = srcEvent ? senderOf(srcEvent) : "";
   const srcIds = [srcGroupId, srcEventId, srcBy].filter(Boolean).join(" · ");
-  const srcText = useMemo(() => {
-    const d = srcEvent?.data as ChatMessageData | undefined;
-    const t = d?.text;
-    return typeof t === "string" ? t : "";
+  // The preview is what is sent; only the note, written below, goes above it.
+  const srcPreview = forwardedMessageText("", srcEvent);
+  const srcFiles = useMemo(() => {
+    const files = (srcEvent?.data as ChatMessageData | undefined)?.attachments;
+    return (Array.isArray(files) ? files : []).filter((file) =>
+      String(file?.path || "").startsWith("state/blobs/"),
+    );
   }, [srcEvent]);
+  // A stored file's path resolves only in its own Group.
+  const sendsFiles = dstGroupId === srcGroupId;
+  const files = sendsFiles ? srcFiles.filter((_, index) => chosenFiles.includes(index)) : [];
   const srcQuoteText = useMemo(() => {
     const d = srcEvent?.data as ChatMessageData | undefined;
     const t = d?.quote_text;
@@ -132,7 +152,6 @@ export function RelayMessageModal({
   const toggleToken = (token: string) => {
     const t = token.trim();
     if (!t) return;
-    setRecipientsNeedReview(false);
     setToTokens((prev) => {
       const exists = prev.includes(t);
       if (exists) return prev.filter((x) => x !== t);
@@ -145,23 +164,23 @@ export function RelayMessageModal({
 
   useEffect(() => {
     if (!isOpen || !window.matchMedia(MOBILE_VIEWPORT_MEDIA_QUERY).matches) return;
-    // The modal's initial focus can leave the selected audience below the fixed footer. Reveal
-    // it only when the destination and selection can both stay in view; very short screens
-    // keep the focused destination visible and let the user scroll the form normally.
+    // The modal's initial focus can leave the audience to choose below the fixed footer. Reveal
+    // it only when the focused control and the recipients can both stay in view; very short
+    // screens keep the focused control visible and let the user scroll the form normally.
     const frame = requestAnimationFrame(() => {
       const modal = modalRef.current;
       const scroll = modal?.querySelector<HTMLElement>("[data-relay-scroll]");
-      const group = modal?.querySelector<HTMLButtonElement>('button[role="combobox"]');
-      const selected = modal?.querySelector<HTMLButtonElement>(
-        '[data-relay-recipient-row] button[aria-pressed="true"]',
+      const recipient = modal?.querySelector<HTMLButtonElement>(
+        "[data-relay-recipient-row] button",
       );
-      if (!scroll || !group || !selected || document.activeElement !== group) return;
+      const focused = document.activeElement;
+      if (!scroll || !recipient || !focused || !scroll.contains(focused)) return;
       const viewport = scroll.getBoundingClientRect();
       // The opening animation scales visual rectangles, while scrollTop stays in CSS pixels.
       const scale = viewport.height / scroll.clientHeight;
       if (!Number.isFinite(scale) || scale <= 0) return;
-      const missing = (selected.getBoundingClientRect().bottom - viewport.bottom) / scale;
-      const room = (group.getBoundingClientRect().top - viewport.top) / scale;
+      const missing = (recipient.getBoundingClientRect().bottom - viewport.bottom) / scale;
+      const room = (focused.getBoundingClientRect().top - viewport.top) / scale;
       const distance = Math.ceil(missing) + 1;
       if (missing > 0.5 && distance <= room) scroll.scrollTop += distance;
     });
@@ -171,7 +190,11 @@ export function RelayMessageModal({
   if (!isOpen) return null;
 
   const canSubmit =
-    !!dstGroupId && !!srcEventId && !!(srcText || note).trim() && !busy && !recipientsNeedReview;
+    !!dstGroupId &&
+    !!srcEventId &&
+    toTokens.length > 0 &&
+    (!!(srcPreview || note).trim() || files.length > 0) &&
+    !busy;
 
   return (
     <div
@@ -221,8 +244,49 @@ export function RelayMessageModal({
                       "{srcQuoteText}"
                     </div>
                   ) : null}
-                  {srcText || t("relay.emptyMessage")}
+                  {srcPreview || (srcFiles.length ? null : t("relay.emptyMessage"))}
                 </div>
+                {srcFiles.length ? (
+                  <div
+                    data-relay-files
+                    className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--glass-border-subtle)] pt-3 text-sm text-[var(--color-text-primary)]"
+                  >
+                    {sendsFiles ? (
+                      <>
+                        <span className="basis-full text-[var(--color-text-secondary)] sm:basis-auto">
+                          {t("relay.sendFiles")}
+                        </span>
+                        {srcFiles.map((file, index) => (
+                          <label
+                            key={index}
+                            className="inline-flex min-h-[44px] min-w-0 max-w-full cursor-pointer items-center gap-2 pointer-fine:min-h-7"
+                          >
+                            <input
+                              type="checkbox"
+                              className="size-4 shrink-0 cursor-pointer accent-[var(--color-text-primary)]"
+                              checked={chosenFiles.includes(index)}
+                              onChange={() =>
+                                setChosenFiles((prev) =>
+                                  prev.includes(index)
+                                    ? prev.filter((chosen) => chosen !== index)
+                                    : [...prev, index],
+                                )
+                              }
+                              disabled={busy}
+                            />
+                            <span className="min-w-0 break-all">
+                              {file.title?.trim() || String(file.path).split("/").pop()}
+                            </span>
+                          </label>
+                        ))}
+                      </>
+                    ) : (
+                      <span className="text-[var(--color-text-secondary)]">
+                        {t("relay.filesStay")}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
               </Surface>
 
               <div className="space-y-5 pr-1">
@@ -236,10 +300,8 @@ export function RelayMessageModal({
                     value={dstGroupId}
                     onChange={(gid) => {
                       if (gid === dstGroupId) return;
-                      if (toTokens.some((token) => !GROUP_RECIPIENTS.includes(token))) {
-                        setToTokens([]);
-                        setRecipientsNeedReview(true);
-                      }
+                      // The same ID in another Group is someone else.
+                      setToTokens([]);
                       setDstGroupId(gid);
                       setDstActors([]);
                       setDstActorsLoadingFor(gid);
@@ -252,20 +314,6 @@ export function RelayMessageModal({
                     contentClassName="w-[var(--radix-popover-trigger-width)]"
                     disabled={busy || dstGroups.length === 0}
                   />
-                  {dstGroups.length === 0 ? (
-                    <div className="mt-2 text-xs text-[var(--color-text-muted)]">
-                      {t("relay.noOtherGroups")}
-                    </div>
-                  ) : null}
-                  {recipientsNeedReview ? (
-                    <div
-                      className="mt-2 whitespace-pre-line break-words text-xs text-amber-700 dark:text-amber-300"
-                      data-status-tone="warning"
-                      role="status"
-                    >
-                      {t("relay.reselectRecipients")}
-                    </div>
-                  ) : null}
                 </div>
 
                 {/* Recipients */}
@@ -280,11 +328,8 @@ export function RelayMessageModal({
                       variant="ghost"
                       size="sm"
                       data-lcd-key
-                      onClick={() => {
-                        setToTokens([]);
-                        setRecipientsNeedReview(false);
-                      }}
-                      disabled={busy}
+                      onClick={() => setToTokens([])}
+                      disabled={busy || !toTokens.length}
                     >
                       {t("common:reset")}
                     </Button>
@@ -320,13 +365,11 @@ export function RelayMessageModal({
                       );
                     })}
                   </div>
-                  {!recipientsNeedReview ? (
-                    <div className="mt-2 break-words text-xs text-[var(--color-text-muted)]">
-                      {toTokens.length
-                        ? t("relay.selectedTokens", { tokens: toTokens.join(", ") })
-                        : t("relay.selectedDefault")}
-                    </div>
-                  ) : null}
+                  <div className="mt-2 break-words text-xs text-[var(--color-text-muted)]">
+                    {toTokens.length
+                      ? t("relay.selectedTokens", { tokens: toTokens.join(", ") })
+                      : t("relay.chooseRecipients")}
+                  </div>
                 </div>
 
                 {/* Optional note */}
@@ -351,7 +394,10 @@ export function RelayMessageModal({
             <Button variant="secondary" onClick={onCancel} disabled={busy}>
               {t("common:cancel")}
             </Button>
-            <Button onClick={() => onSubmit(dstGroupId, toTokens, note)} disabled={!canSubmit}>
+            <Button
+              onClick={() => onSubmit(dstGroupId, toTokens, note, files)}
+              disabled={!canSubmit}
+            >
               {busy ? t("relay.sending") : t("relay.relay")}
             </Button>
           </div>

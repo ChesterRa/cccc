@@ -25,7 +25,7 @@ import { findPresentationSlot } from "../utils/presentation";
 import { buildPresentationRefForSlot } from "../utils/presentationRefs";
 import { formatGroupSettingsUpdateError } from "../utils/groupSettingsErrors";
 import { formatDaemonError } from "../utils/daemonErrorText";
-import { appendQuotedOriginalPerspective, getMessageInsight } from "../utils/messagePerspective";
+import { forwardedMessageText } from "../utils/messagePerspective";
 import { installedRuntimeFor } from "../utils/installedRuntime";
 import { actorGenerationIdentity, sameActorConfiguration } from "../utils/actorIdentity";
 import { projectCrossGroupRecipients, projectMessageMode } from "../utils/crossGroupRecipients";
@@ -52,6 +52,7 @@ import {
   LedgerEventStatusPayload,
   GroupSettings,
   ChatMessageData,
+  type MessageAttachment,
   PresentationMessageRef,
   type SupportedRuntime,
   TextScale,
@@ -1232,26 +1233,23 @@ export function AppModals({
     );
   }, [presentationReferenceEvents, presentationViewer, selectedGroupId]);
 
-  const handleRelayMessage = async (dstGroupId: string, toTokens: string[], note: string) => {
+  const handleRelayMessage = async (
+    dstGroupId: string,
+    toTokens: string[],
+    note: string,
+    attachments: MessageAttachment[],
+  ) => {
     const src = relaySourceEvent;
     const srcGroupId = relaySourceGroupId;
     const dstGroup = String(dstGroupId || "").trim();
     const srcEventId = src?.id ? String(src.id) : "";
     if (!src || !srcGroupId || !srcEventId) return;
     if (!dstGroup) return;
-    if (dstGroup === srcGroupId) {
-      showError(t("destGroupDifferent"));
-      return;
-    }
 
     const d = src.data as ChatMessageData | undefined;
-    const srcText = typeof d?.text === "string" ? d.text : "";
-    const srcInsight = getMessageInsight(d);
     const srcQuoteText = typeof d?.quote_text === "string" ? d.quote_text.trim() : "";
-    const noteText = String(note || "").trim();
-    const relayBody = [noteText, String(srcText || "").trim()].filter(Boolean).join("\n\n");
-    const relayText = appendQuotedOriginalPerspective(relayBody, srcInsight, src.by || "sender");
-    if (!relayText.trim()) {
+    const relayText = forwardedMessageText(note, src);
+    if (!relayText && !attachments.length) {
       showError(t("relayTextEmpty"));
       return;
     }
@@ -1266,6 +1264,7 @@ export function AppModals({
         to,
         { groupId: srcGroupId, eventId: srcEventId },
         srcQuoteText,
+        attachments,
       );
       if (!resp.ok) {
         showError(formatDaemonError(resp.error));
@@ -1547,7 +1546,9 @@ export function AppModals({
           srcActors={relaySourceGroupId === selectedGroupId ? actors : NO_ACTORS}
           groups={groups}
           onCancel={() => setRelayModal(null)}
-          onSubmit={(dstGroupId, to, note) => void handleRelayMessage(dstGroupId, to, note)}
+          onSubmit={(dstGroupId, to, note, attachments) =>
+            void handleRelayMessage(dstGroupId, to, note, attachments)
+          }
         />
       ) : null}
 

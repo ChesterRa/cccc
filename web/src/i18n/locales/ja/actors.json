@@ -268,7 +268,6 @@
   "saveSecretsAndRestartConfirm": "変更を保存し、シークレットを適用して、「{{label}}」を今すぐ再起動しますか？これにより、実行中の作業が中断されます。",
   "savedRestartRequired": "次回の起動設定を保存しました。作業ディレクトリなどの起動設定を反映するには、準備ができてから「{{label}}」を再起動してください。",
   "createdButFailedAttach": "グループを作成しましたが、接続できませんでした： {{message}}",
-  "destGroupDifferent": "宛先グループは送信元グループとは異なる必要があります。",
   "relayTextEmpty": "このメッセージには転送できるテキストがありません。",
   "failedToListDir": "ディレクトリの一覧取得に失敗しました",
   "invalidTemplate": "無効なテンプレート",

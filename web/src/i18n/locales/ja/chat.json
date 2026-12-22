@@ -615,6 +615,7 @@
   "remoteBadge": "リモート",
   "remoteGroupFallback": "リモートグループ",
   "relayedFrom": "{{label}} から",
+  "relayedOriginal": "元のメッセージ",
   "relayedSourceDetails": "送信元グループ: {{label}}\n送信元グループ ID: {{groupId}}\n送信元イベント ID: {{eventId}}",
   "jumpToRepliedMessage": "返信先メッセージへ移動",
   "replyTargetNotLoaded": "元のメッセージは読み込まれていません。",

@@ -9,6 +9,7 @@ export function MessageRoutingMetadata({
   sourceLabel,
   sourceTitle,
   isRemoteSource,
+  sourceInGroup,
   srcGroupId,
   srcEventId,
   hasDestination,
@@ -23,6 +24,8 @@ export function MessageRoutingMetadata({
   sourceLabel: string;
   sourceTitle: string;
   isRemoteSource: boolean;
+  /** Forwarded within this Group, whose own title would say nothing. */
+  sourceInGroup: boolean;
   srcGroupId: string;
   srcEventId: string;
   hasDestination: boolean;
@@ -72,7 +75,9 @@ export function MessageRoutingMetadata({
           title={sourceTitle}
         >
           <span aria-hidden="true">↗</span>
-          <span className="truncate">{t("relayedFrom", { label: sourceLabel })}</span>
+          <span className="truncate">
+            {sourceInGroup ? t("relayedOriginal") : t("relayedFrom", { label: sourceLabel })}
+          </span>
         </button>
       )}
       {hasDestination && (

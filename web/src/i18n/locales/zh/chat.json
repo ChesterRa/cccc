@@ -615,6 +615,7 @@
   "remoteBadge": "远端",
   "remoteGroupFallback": "远端工作组",
   "relayedFrom": "来自 {{label}}",
+  "relayedOriginal": "原消息",
   "relayedSourceDetails": "来源工作组：{{label}}\n来源工作组 ID：{{groupId}}\n来源事件 ID：{{eventId}}",
   "jumpToRepliedMessage": "跳转到被回复的消息",
   "replyTargetNotLoaded": "原消息未加载。",

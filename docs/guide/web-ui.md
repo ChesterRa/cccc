@@ -119,6 +119,14 @@ in a narrow message column, **More** ends each message's header and lists every
 action, including copying.
 Read-only views retain status information without exposing these actions. The composer groups recipients, text and tools into one surface.
 
+**Forward** sends a copy of a message as a new message from you. It starts in the same Group
+and can go to another one. Choose who receives it; nobody is selected for you, and changing the
+Group clears the choice. The copy names the original author above the original text, below any
+note you add, and links back to the original. Files sent with the message are listed unticked:
+only the files you tick are attached. A forward to another Group carries only the text.
+Forwarding does not change who can read the original message. An agent's reply comes to you by
+default.
+
 On phones, the chat keeps as much of the screen as possible for messages. An empty
 composer that is not in use is a single row with the attachment button, the message
 box, voice and Send, plus a short label for a chosen recipient; tapping it or one of

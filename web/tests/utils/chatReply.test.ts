@@ -10,7 +10,7 @@ function typedFixture<T>(value: unknown): T {
 }
 
 describe("buildReplyComposerState", () => {
-  it("prefers existing quote_text over message text when building a reply target", () => {
+  it("quotes the answered message's own text, not the text it quotes", () => {
     const state = buildReplyComposerState(
       typedFixture<ReplyEvent>({
         id: "evt-1",
@@ -27,8 +27,52 @@ describe("buildReplyComposerState", () => {
       null,
     );
 
-    expect(state?.replyTarget.text).toBe("为什么activity 会出现再消失，当前抖动太严重了");
+    expect(state?.replyTarget.text).toBe("测试activity消息抖动");
   });
+
+  it("leaves the quote empty when the answered message holds only files", () => {
+    // The quote is sent to the recipient, who may not have been given the file.
+    const state = buildReplyComposerState(
+      typedFixture<ReplyEvent>({
+        id: "evt-files",
+        kind: "chat.message",
+        by: "reviewer",
+        data: {
+          text: "",
+          quote_text: "an earlier message",
+          to: ["user"],
+          attachments: [{ path: "state/blobs/a", title: "export.csv" }],
+        },
+      }),
+      "g-demo",
+      [],
+      null,
+    );
+
+    expect(state?.replyTarget.text).toBe("");
+  });
+
+  it.each([{}, { dst_group_id: "g-remote", dst_to: ["dev"] }, { src_instance_id: "i-remote" }])(
+    "never cuts an emoji at the end of a long quote in half (%o)",
+    (route) => {
+      const quoteOf = (text: string) =>
+        buildReplyComposerState(
+          typedFixture<ReplyEvent>({
+            id: "evt-long",
+            kind: "chat.message",
+            by: "user",
+            data: { text, to: ["dev"], ...route },
+          }),
+          "g-demo",
+          [],
+          null,
+        )?.replyTarget.text;
+
+      const hundred = "中".repeat(99) + "😀";
+      expect(quoteOf(hundred)).toBe(hundred);
+      expect(quoteOf(`${hundred}后面`)).toBe(`${hundred}...`);
+    },
+  );
 
   it("targets the original recipients when replying to a user-authored message", () => {
     const state = buildReplyComposerState(

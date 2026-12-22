@@ -10,6 +10,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 - A manual workflow checks the first reply from managed Claude Code and Codex agents using a published CCCC package and a local model stub.
 
+### Changed
+
+- **Forward** can send a message to another member of the same Group, with the
+  files you tick. Choose the recipients yourself: `@all` is no longer selected
+  by default. The recipient sees who wrote the original text.
+
+### Fixed
+
+- Replying to a message that quotes another one now shows the answered
+  message's own text above the composer instead of the text it quoted.
+- Replying to a long message no longer fails when the quoted excerpt would end
+  in the middle of an emoji.
+
 ## [0.4.84]
 
 ### Changed

@@ -167,7 +167,7 @@ export const MessageBubble = memo(
         ? onViewContext
         : undefined;
     const canReply = !!getReplyEventId(ev);
-    // Only a message already in the ledger can be pinned.
+    // Only a message already in the ledger can be pinned or forwarded: a forward names its ID.
     const pinnableId =
       !readOnly && typeof ev.id === "string" && ev.id && !isOptimistic && !isStreaming
         ? ev.id
@@ -738,6 +738,7 @@ export const MessageBubble = memo(
         sourceLabel={sourceLabel}
         sourceTitle={sourceTitle}
         isRemoteSource={isRemoteSource}
+        sourceInGroup={srcGroupId === groupId}
         srcGroupId={srcGroupId}
         srcEventId={srcEventId}
         hasDestination={hasDestination}
@@ -854,7 +855,7 @@ export const MessageBubble = memo(
       onCopyMessageText: () => void handleCopyMessageText(),
       onShowInConversation: showInConversation,
       onCopyLink,
-      onRelay,
+      onRelay: pinnableId ? onRelay : undefined,
       onReply,
       canReply,
       eventId: typeof ev.id === "string" ? String(ev.id) : undefined,

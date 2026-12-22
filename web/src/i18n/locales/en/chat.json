@@ -615,6 +615,7 @@
   "remoteBadge": "Remote",
   "remoteGroupFallback": "Remote group",
   "relayedFrom": "From {{label}}",
+  "relayedOriginal": "Original message",
   "relayedSourceDetails": "Source group: {{label}}\nSource group ID: {{groupId}}\nSource event ID: {{eventId}}",
   "jumpToRepliedMessage": "Jump to replied message",
   "replyTargetNotLoaded": "Original message is not loaded.",

@@ -739,6 +739,10 @@ To relay a message from group A into group B:
   - (a) include the original text verbatim, or
   - (b) clearly indicate truncation/summarization in the message (e.g., prefix with `[Summarized]`) and include `src_group_id/src_event_id` for full content retrieval.
 
+A manual forward inside one Group uses the same fields, with `src_group_id` naming that Group.
+It is a new message: the fields grant its recipients no access to the original, and a reply to
+it goes to whoever forwarded it by default.
+
 **Rules**
 - If either `src_group_id` or `src_event_id` is set, both MUST be set.
 - UIs SHOULD provide “Open source message” (jump-to) affordances.

@@ -1,8 +1,9 @@
 import { expect, it } from "vite-plus/test";
 import i18n, { i18nReady } from "../i18n";
-import type { LedgerEvent } from "../types";
+import type { Actor, ChatMessageData, LedgerEvent } from "../types";
 import { isBrowserWebModelRuntime } from "../types";
 import {
+  browserGroupRecipientIds,
   buildWebModelDeliveryStatusByEventId,
   chatWebModelDeliveryStatuses,
   latestWebModelDeliveryStatusNeedingAppPermissionHint,
@@ -322,4 +323,27 @@ it("keeps a draft-held batch quiet after its release", () => {
     latestWebModelDeliveryStatusNeedingAppPermissionHint({ earlier, released: interrupted })
       ?.deliveryId,
   ).toBe("batch-1");
+});
+
+it("follows the browser members of the user's forward, not of a transported copy", () => {
+  const status = { replied: false, reply_requested: false, cancelled: false, delivery_state: "" };
+  const actors: Actor[] = ["one", "two"].map((id) => ({ id, runtime: "web_model" }));
+  const members = (by: string, data: Partial<ChatMessageData>) =>
+    browserGroupRecipientIds(
+      {
+        id: "forward",
+        kind: "chat.message",
+        group_id: "g_here",
+        by,
+        data: { text: "Check", to: ["one", "two"], src_event_id: "original", ...data },
+        _obligation_status: { one: status, two: status },
+      },
+      actors,
+    );
+  expect(members("user", { src_group_id: "g_here" })).toEqual(["one", "two"]);
+  expect(members("user", { src_group_id: "g_other" })).toEqual(["one", "two"]);
+  expect(members("g_other::user", { src_group_id: "g_other" })).toEqual([]);
+  const earlier = { src_group_id: "g_other", client_id: "cross_group:original:g_here" };
+  expect(members("user", earlier)).toEqual([]);
+  expect(members("connect:i-far", { src_group_id: "g_far", src_instance_id: "i-far" })).toEqual([]);
 });
