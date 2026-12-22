@@ -21,6 +21,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- With systemd's default stop behavior, restarting CCCC with a managed Claude
+  agent could hit the service timeout and block the next startup. CCCC can now
+  confirm that the agent has ended even if Claude Code's background service
+  stopped at the same time.
+- If Claude Code's background service returns during a stop, CCCC can repeat
+  the stop request for the same agent. Previously the service could restart it.
+- The operations and Docker guides explain how to recover when CCCC refuses to
+  start with `has unconfirmed old work`, and how to set up a systemd service.
 - Replying to a message that quotes another one now shows the answered
   message's own text above the composer instead of the text it quoted.
 - Replying to a long message no longer fails when the quoted excerpt would end

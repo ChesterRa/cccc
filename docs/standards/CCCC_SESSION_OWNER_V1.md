@@ -409,7 +409,15 @@ an empty process-group list. Before native launch, the owner therefore retains
 a generic launch-intent record in the existing ownership ledger. This contains
 no task, input, environment or credentials. A proved prelaunch refusal/no launch or the existing native Stop/rollback's
 authoritative job-removal confirmation clears it. Missing control endpoints,
-missing Session registration, or provider observation alone do not. Unknown
+missing Session registration, or provider observation alone do not. A service
+manager can end Claude's background service together with CCCC. While its
+control endpoint is unreachable, Stop of a managed job may instead rely on two
+facts together: the process that hosted the job has exited; and `claude agents
+--json --all` reports the exact job once, as a background session in state
+`failed` or `stopped` without a process. The host is identified while the
+endpoint answers, from a service in the owner's own PID namespace.
+Either fact alone, or an empty or failed listing, leaves the stop unconfirmed.
+A running job can also be `failed`, after a model error. Unknown
 launch failures retain the record and prevent reporting false stopped state;
 the unknown startup intent becomes reviewable while its owner remains alive. A failed new Actor launch
 carrying a unique name may reuse an authoritative native listing of that exact

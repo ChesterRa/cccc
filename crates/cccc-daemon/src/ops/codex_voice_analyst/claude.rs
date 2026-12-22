@@ -1,4 +1,5 @@
 use super::{AnalystEvent, MANAGED_AGENT_DISCONNECTED_METHOD, SessionPurpose};
+use cccc_core::local_sessions::NativeHost;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
@@ -69,6 +70,7 @@ const TRANSCRIPT_READY_TIMEOUT: Duration = Duration::from_secs(10);
 const PROMPT_ACTIVITY_TIMEOUT: Duration = Duration::from_secs(30);
 const PROMPT_SETTLED_CORRELATION_TIMEOUT: Duration = Duration::from_secs(10);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
+const EXIT_QUESTION_INTERVAL: Duration = Duration::from_secs(1);
 const LIVENESS_FAILURE_TIMEOUT: Duration = Duration::from_secs(10);
 const PARTIAL_TAIL_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_LAUNCH_OUTPUT_BYTES: usize = 64 * 1024;
@@ -400,8 +402,16 @@ async fn connect_launched(
         .join("jobs")
         .join(&job.short)
         .join("state.json");
+    let exit = JobExit {
+        executable: prepared.executable.clone(),
+        environment: prepared.launch_environment.clone(),
+        cwd: job.cwd.clone(),
+        session_id: job.session_id.clone(),
+        host: Arc::default(),
+    };
     let protocol = match ClaudeClient::new(
         endpoint,
+        exit,
         job.short.clone(),
         job.session_id.clone(),
         state_path,
@@ -583,7 +593,107 @@ async fn rollback_started_job(config_dir: &Path, short: &str) -> io::Result<()> 
 }
 
 async fn kill_and_confirm(endpoint: &control::Endpoint, short: &str) -> io::Result<()> {
-    confirm_job_removal(endpoint, short)
+    confirm_job_removal(endpoint, short, None)
+        .await
+        .map_err(unconfirmed_stop)
+}
+
+/// Evidence that a job ended after Claude's background service went away. A
+/// service manager can signal that service together with CCCC; the control
+/// endpoint then disappears before it can confirm the stop.
+#[derive(Clone)]
+struct JobExit {
+    executable: String,
+    environment: BTreeMap<String, String>,
+    cwd: PathBuf,
+    session_id: String,
+    /// The process hosting the job, as the service last reported it.
+    host: Arc<Mutex<Option<NativeHost>>>,
+}
+
+impl JobExit {
+    /// Whether the service lists exactly this job.
+    async fn observe(&self, endpoint: &control::Endpoint, jobs: &[Value], short: &str) -> bool {
+        let session_id = self.session_id.as_str();
+        let mut matching = jobs
+            .iter()
+            .filter(|job| job["short"] == short || job["sessionId"] == session_id);
+        let job = match (matching.next(), matching.next()) {
+            (Some(job), None) if job["short"] == short && job["sessionId"] == session_id => {
+                Some(job)
+            }
+            _ => None,
+        };
+        let pid = job.and_then(|job| u32::try_from(job["pid"].as_u64()?).ok());
+        let unchanged = self.host.lock().is_ok_and(|host| {
+            host.as_ref()
+                .is_some_and(|host| Some(host.pid) == pid && host.alive())
+        });
+        if !unchanged {
+            let host = match pid {
+                Some(pid) if endpoint.shares_pid_namespace().await => NativeHost::capture(pid).ok(),
+                _ => None,
+            };
+            if let Ok(mut current) = self.host.lock() {
+                *current = host;
+            }
+        }
+        job.is_some()
+    }
+
+    fn host_exited(&self) -> bool {
+        self.host
+            .lock()
+            .is_ok_and(|host| host.as_ref().is_some_and(NativeHost::has_exited))
+    }
+
+    async fn reported(&self, short: &str) -> bool {
+        let Ok(mut command) = command::process_command(
+            &self.executable,
+            &["agents".into(), "--json".into(), "--all".into()],
+            &self.environment,
+        ) else {
+            return false;
+        };
+        command
+            .current_dir(&self.cwd)
+            .env_clear()
+            .envs(&self.environment)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output()
+            .await
+            .is_ok_and(|output| {
+                output.status.success() && session_ended(&output.stdout, short, &self.session_id)
+            })
+    }
+}
+
+/// Only an explicit final state of this exact job, without a process, counts.
+/// The command also prints an empty list when it cannot read its records.
+/// A running job can be `failed` too, after a model error, and lose its process
+/// here if its record is unreadable, so callers also need its host's exit.
+fn session_ended(listing: &[u8], short: &str, session_id: &str) -> bool {
+    let Ok(sessions) = serde_json::from_slice::<Vec<Value>>(listing) else {
+        return false;
+    };
+    let mut matching = sessions
+        .iter()
+        .filter(|session| session["id"] == short || session["sessionId"] == session_id);
+    let (Some(session), None) = (matching.next(), matching.next()) else {
+        return false;
+    };
+    session["id"] == short
+        && session["sessionId"] == session_id
+        && session["kind"] == "background"
+        && matches!(session["state"].as_str(), Some("failed" | "stopped"))
+        && session.get("pid").is_none()
+        && session.get("status").is_none()
+}
+
+async fn stop_session(endpoint: &control::Endpoint, short: &str, exit: &JobExit) -> io::Result<()> {
+    confirm_job_removal(endpoint, short, Some(exit))
         .await
         .map_err(unconfirmed_stop)
 }
@@ -595,7 +705,11 @@ fn unconfirmed_stop(error: io::Error) -> io::Error {
     )
 }
 
-async fn confirm_job_removal(endpoint: &control::Endpoint, short: &str) -> io::Result<()> {
+async fn confirm_job_removal(
+    endpoint: &control::Endpoint,
+    short: &str,
+    exit: Option<&JobExit>,
+) -> io::Result<()> {
     let mut kill_error = None;
     match control::list(endpoint).await {
         Ok(jobs)
@@ -605,8 +719,12 @@ async fn confirm_job_removal(endpoint: &control::Endpoint, short: &str) -> io::R
         {
             return Ok(());
         }
-        Ok(_) => {}
-        Err(error) if retryable_control_error(&error) => {}
+        Ok(jobs) => {
+            if let Some(exit) = exit {
+                exit.observe(endpoint, &jobs, short).await;
+            }
+        }
+        Err(error) if interrupted_control_error(&error) => {}
         Err(error) => return Err(error),
     }
     if let Err(error) = control::kill(endpoint, short).await {
@@ -614,9 +732,15 @@ async fn confirm_job_removal(endpoint: &control::Endpoint, short: &str) -> io::R
     }
     let deadline = tokio::time::Instant::now() + STOP_TIMEOUT;
     let mut last_error: Option<io::Error>;
+    let mut next_question = tokio::time::Instant::now();
+    // A service that returns knows nothing of an earlier request and restarts
+    // the jobs it takes over.
+    let mut kill_again = kill_error.as_ref().is_some_and(interrupted_control_error);
     // Agent View jobs can outlive their control harness. This adapter owns a
     // job identifier, not a process identity it can verify has exited, so only
     // a successful authoritative listing without that job confirms removal.
+    // Once the service is gone, the job's host must have exited and the Claude
+    // command must report the job ended.
     loop {
         match control::list(endpoint).await {
             Ok(jobs)
@@ -626,10 +750,34 @@ async fn confirm_job_removal(endpoint: &control::Endpoint, short: &str) -> io::R
             {
                 return Ok(());
             }
-            Ok(_) => {
+            Ok(jobs) => {
                 last_error = None;
+                if let Some(exit) = exit
+                    && exit.observe(endpoint, &jobs, short).await
+                    && kill_again
+                {
+                    kill_error = control::kill(endpoint, short).await.err();
+                    kill_again = kill_error.as_ref().is_some_and(interrupted_control_error);
+                }
             }
-            Err(error) if retryable_control_error(&error) => {
+            Err(error) if interrupted_control_error(&error) => {
+                kill_again = true;
+                if let Some(exit) = exit
+                    && matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                    )
+                    && tokio::time::Instant::now() >= next_question
+                    && exit.host_exited()
+                {
+                    if tokio::time::timeout_at(deadline, exit.reported(short))
+                        .await
+                        .unwrap_or(false)
+                    {
+                        return Ok(());
+                    }
+                    next_question = tokio::time::Instant::now() + EXIT_QUESTION_INTERVAL;
+                }
                 last_error = Some(error);
             }
             Err(error) => return Err(error),
@@ -667,6 +815,12 @@ fn retryable_liveness_error(error: &io::Error) -> bool {
             error.kind(),
             io::ErrorKind::NotFound | io::ErrorKind::TimedOut | io::ErrorKind::BrokenPipe
         )
+}
+
+/// A service that ends while it answers cuts the connection. That says nothing
+/// about the job, so a stop keeps asking until its deadline.
+fn interrupted_control_error(error: &io::Error) -> bool {
+    retryable_liveness_error(error) || error.kind() == io::ErrorKind::UnexpectedEof
 }
 
 fn sustained_liveness_failure(
@@ -893,6 +1047,7 @@ pub(super) struct ClaudeClient {
     running: Arc<AtomicBool>,
     task: Mutex<Option<JoinHandle<()>>>,
     endpoint: control::Endpoint,
+    exit: JobExit,
     short: String,
 }
 
@@ -900,6 +1055,7 @@ impl ClaudeClient {
     #[allow(clippy::too_many_arguments)]
     async fn new(
         endpoint: control::Endpoint,
+        exit: JobExit,
         short: String,
         session_id: String,
         state_path: PathBuf,
@@ -921,6 +1077,7 @@ impl ClaudeClient {
         let task = tokio::spawn(run_client(
             receiver,
             endpoint.clone(),
+            exit.clone(),
             short.clone(),
             session_id,
             transcript,
@@ -935,6 +1092,7 @@ impl ClaudeClient {
             running,
             task: Mutex::new(Some(task)),
             endpoint,
+            exit,
             short,
         })
     }
@@ -1019,7 +1177,7 @@ impl ClaudeClient {
                 })?
                 .map_err(|_| unconfirmed_stop(closed_error()))??;
         } else {
-            kill_and_confirm(&self.endpoint, &self.short).await?;
+            stop_session(&self.endpoint, &self.short, &self.exit).await?;
         }
         let task = self.task.lock().ok().and_then(|mut task| task.take());
         if let Some(mut task) = task
@@ -1081,6 +1239,13 @@ impl super::AnalystSession {
                 running: Arc::new(AtomicBool::new(observer_running)),
                 task: Mutex::new(None),
                 endpoint: control::Endpoint::resolve(config_dir).expect("fixture endpoint"),
+                exit: JobExit {
+                    executable: config_dir.join("no-claude").to_string_lossy().into_owned(),
+                    environment: BTreeMap::new(),
+                    cwd: config_dir.into(),
+                    session_id: short.into(),
+                    host: Arc::default(),
+                },
                 short: short.into(),
             }),
             process: None,
@@ -1097,6 +1262,7 @@ impl super::AnalystSession {
 async fn run_client(
     mut commands: mpsc::Receiver<ClientCommand>,
     endpoint: control::Endpoint,
+    exit: JobExit,
     short: String,
     session_id: String,
     mut transcript: TranscriptFollower,
@@ -1181,7 +1347,7 @@ async fn run_client(
                     let _ = response.send(());
                 }
                 Some(ClientCommand::Close { response }) => {
-                    match kill_and_confirm(&endpoint, &short).await {
+                    match stop_session(&endpoint, &short, &exit).await {
                         Ok(()) => {
                             expected_close = true;
                             let _ = response.send(Ok(()));
@@ -1242,11 +1408,11 @@ async fn run_client(
                 }
             },
             _ = liveness_tick.tick() => {
-                let observation = observe_live_job(
-                    control::list(&endpoint).await,
-                    &short,
-                    &session_id,
-                );
+                let jobs = control::list(&endpoint).await;
+                if let Ok(jobs) = &jobs {
+                    exit.observe(&endpoint, jobs, &short).await;
+                }
+                let observation = observe_live_job(jobs, &short, &session_id);
                 match observation {
                     Ok(active) => {
                         liveness_failure = None;
@@ -2830,6 +2996,266 @@ mod tests {
         let error = unconfirmed_after_logical_timeout(&endpoint, "deadbeef").await;
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         assert!(error.to_string().contains("stop unconfirmed"), "{error}");
+    }
+
+    #[test]
+    fn only_an_explicit_final_state_of_the_exact_job_ends_it() {
+        let ended =
+            json!({"id":"abcdef12","sessionId":"session","kind":"background","state":"failed"});
+        let with = |key: &str, value: Value| {
+            let mut entry = ended.clone();
+            entry[key] = value;
+            entry
+        };
+        let other =
+            json!({"id":"12abcdef","sessionId":"other","kind":"background","state":"working"});
+        for (listing, expected) in [
+            (json!([other, ended]), true),
+            (json!([with("state", json!("stopped"))]), true),
+            // An unreadable configuration directory also prints an empty list.
+            (json!([]), false),
+            (json!([other]), false),
+            (json!([with("state", json!("working"))]), false),
+            (json!([with("state", json!("blocked"))]), false),
+            (json!([with("state", json!("done"))]), false),
+            (json!([with("pid", json!(42))]), false),
+            (json!([with("status", json!("idle"))]), false),
+            (json!([with("id", json!("12abcdef"))]), false),
+            (json!([with("sessionId", json!("other"))]), false),
+            (json!([with("kind", json!("interactive"))]), false),
+            (json!([ended, ended]), false),
+            (json!({"sessions":[ended]}), false),
+        ] {
+            assert_eq!(
+                session_ended(listing.to_string().as_bytes(), "abcdef12", "session"),
+                expected,
+                "{listing}"
+            );
+        }
+        assert!(!session_ended(b"", "abcdef12", "session"));
+    }
+
+    /// A service manager signals Claude's background service together with
+    /// CCCC. The stop then needs both the exit of the job's host and the
+    /// command's report that the job ended.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_without_the_service_needs_the_host_exit_and_the_final_state() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let (config_dir, listener, guard) = bind_fake_control(&temp.path().join("config"));
+        let endpoint = control::Endpoint::resolve(&config_dir).expect("endpoint resolves");
+        let executable = temp.path().join("claude");
+        std::fs::write(
+            &executable,
+            "#!/bin/sh\n[ \"$*\" = 'agents --json --all' ] || exit 9\necho asked >> \"$ANSWERS/asked\"\ncat \"$ANSWERS/listing\"\nexit \"$(cat \"$ANSWERS/exit\")\"\n",
+        )
+        .expect("fake command");
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+            .expect("executable permissions");
+        let answers = temp.path().join("answers");
+        std::fs::create_dir(&answers).expect("answers");
+        let answer = |state: &str, exit: &str| {
+            std::fs::write(answers.join("exit"), exit).expect("exit code");
+            let next = answers.join("next");
+            let listing =
+                json!([{"id":"abcdef12","sessionId":"session","kind":"background","state":state}]);
+            std::fs::write(&next, listing.to_string()).expect("listing");
+            std::fs::rename(next, answers.join("listing")).expect("publish listing");
+        };
+        let asked = || {
+            std::fs::read_to_string(answers.join("asked")).map_or(0, |asked| asked.lines().count())
+        };
+        let exit = JobExit {
+            executable: executable.to_string_lossy().into_owned(),
+            environment: BTreeMap::from([
+                ("ANSWERS".into(), answers.to_string_lossy().into_owned()),
+                ("PATH".into(), "/usr/bin:/bin".into()),
+            ]),
+            cwd: temp.path().into(),
+            session_id: "session".into(),
+            host: Arc::default(),
+        };
+        let mut host = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .expect("host process");
+        exit.observe(
+            &endpoint,
+            &[json!({"short":"abcdef12","sessionId":"session","pid":host.id()})],
+            "abcdef12",
+        )
+        .await;
+        drop(listener);
+        std::fs::remove_file(guard.0.join("control.sock")).expect("service removed its socket");
+        // A model error leaves a running job `failed` as well.
+        answer("failed", "0");
+        let stop = tokio::spawn(async move { stop_session(&endpoint, "abcdef12", &exit).await });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!stop.is_finished(), "the host is still running");
+        answer("working", "0");
+        host.kill().expect("end the host");
+        host.wait().expect("reap the host");
+        let answered = async |count: usize| {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while asked() < count {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the stop asks the command again");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
+        answered(1).await;
+        assert!(!stop.is_finished(), "a job still reported as working");
+        answer("failed", "1");
+        answered(2).await;
+        assert!(!stop.is_finished(), "a command that failed");
+        answer("failed", "0");
+        stop.await
+            .expect("stop task")
+            .expect("both facts together confirm the stop");
+    }
+
+    /// Losing its service wakes a job's viewer, which can start another one.
+    /// That service takes over the job and would restart it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_returning_service_is_asked_again_to_stop_exactly_this_job() {
+        use std::sync::atomic::AtomicUsize;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let (config_dir, listener, guard) = bind_fake_control(&temp.path().join("config"));
+        let endpoint = control::Endpoint::resolve(&config_dir).expect("endpoint resolves");
+        let socket = guard.0.join("control.sock");
+        // The first service ends while it is being asked.
+        let ending = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                drop(stream);
+            }
+        });
+        let exit = JobExit {
+            executable: "/nonexistent/claude".into(),
+            environment: BTreeMap::new(),
+            cwd: temp.path().into(),
+            session_id: "session".into(),
+            host: Arc::default(),
+        };
+        let kills = Arc::new(AtomicUsize::new(0));
+        let serve = |session_id: &'static str, accepts: bool| {
+            let listener = tokio::net::UnixListener::bind(&socket).expect("another service");
+            let kills = Arc::clone(&kills);
+            tokio::spawn(async move {
+                let mut listed = true;
+                while let Ok((stream, _)) = listener.accept().await {
+                    let mut stream = BufReader::new(stream);
+                    let mut frame = String::new();
+                    if stream.read_line(&mut frame).await.unwrap_or(0) == 0 {
+                        continue; // only reads the peer identity
+                    }
+                    let request: Value = serde_json::from_str(&frame).expect("request");
+                    let answer = if request["op"] == "list" {
+                        let job = json!({"short":"abcdef12","sessionId":session_id,"pid":0});
+                        let jobs = if listed { vec![job] } else { Vec::new() };
+                        json!({"ok":true,"op":"list","jobs":jobs})
+                    } else {
+                        assert_eq!(request["op"], "kill");
+                        kills.fetch_add(1, Ordering::AcqRel);
+                        listed = !accepts;
+                        if accepts {
+                            json!({"ok":true,"op":"kill"})
+                        } else {
+                            json!({"ok":false,"code":"EAUTH","error":"refused"})
+                        }
+                    };
+                    let _ = stream
+                        .get_mut()
+                        .write_all(format!("{answer}\n").as_bytes())
+                        .await;
+                }
+            })
+        };
+        let stop = tokio::spawn(async move { stop_session(&endpoint, "abcdef12", &exit).await });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!stop.is_finished(), "a cut connection is no answer");
+        ending.abort();
+        let _ = ending.await;
+        std::fs::remove_file(&socket).expect("the service removes its socket");
+        for (session_id, accepts, expected) in [("other", true, 0), ("session", false, 1)] {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let service = serve(session_id, accepts);
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            assert_eq!(kills.load(Ordering::Acquire), expected, "{session_id}");
+            assert!(!stop.is_finished());
+            service.abort();
+            let _ = service.await;
+            std::fs::remove_file(&socket).expect("the service removes its socket");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let _service = serve("session", true);
+        stop.await
+            .expect("stop task")
+            .expect("the service confirms the removal");
+        assert_eq!(kills.load(Ordering::Acquire), 2);
+    }
+
+    /// Only the service's latest unambiguous answer identifies the host.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn job_host_follows_the_latest_unambiguous_listing() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let (config_dir, listener, _guard) = bind_fake_control(&temp.path().join("config"));
+        let endpoint = control::Endpoint::resolve(&config_dir).expect("endpoint resolves");
+        let exit = JobExit {
+            executable: String::new(),
+            environment: BTreeMap::new(),
+            cwd: PathBuf::new(),
+            session_id: "session".into(),
+            host: Arc::default(),
+        };
+        let spawn = || {
+            std::process::Command::new("sleep")
+                .arg("60")
+                .spawn()
+                .expect("host process")
+        };
+        let end = |mut host: std::process::Child| {
+            host.kill().expect("end the host");
+            host.wait().expect("reap the host");
+        };
+        let (first, second) = (spawn(), spawn());
+        let listed = |pid: u32| json!({"short":"abcdef12","sessionId":"session","pid":pid});
+        assert!(!exit.host_exited(), "never reported");
+        exit.observe(&endpoint, &[listed(first.id())], "abcdef12")
+            .await;
+        exit.observe(&endpoint, &[listed(second.id())], "abcdef12")
+            .await;
+        end(first);
+        assert!(!exit.host_exited(), "the job moved to another host");
+        for ambiguous in [
+            json!([]),
+            json!([{"short":"abcdef12","sessionId":"session"}]),
+            json!([{"short":"abcdef12","sessionId":"other","pid":second.id()}]),
+            json!([listed(second.id()), {"short":"12abcdef","sessionId":"session","pid":second.id()}]),
+        ] {
+            exit.observe(&endpoint, &[listed(second.id())], "abcdef12")
+                .await;
+            assert!(exit.host.lock().expect("host").is_some());
+            exit.observe(&endpoint, ambiguous.as_array().expect("jobs"), "abcdef12")
+                .await;
+            assert!(exit.host.lock().expect("host").is_none(), "{ambiguous}");
+        }
+        exit.observe(&endpoint, &[listed(second.id())], "abcdef12")
+            .await;
+        end(second);
+        assert!(exit.host_exited());
+        // The process ID of an unreachable service proves nothing here.
+        drop(listener);
+        exit.observe(&endpoint, &[listed(std::process::id())], "abcdef12")
+            .await;
+        assert!(exit.host.lock().expect("host").is_none());
     }
 
     /// A task that stays listed keeps the full timeout: a stuck Agent View

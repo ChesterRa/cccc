@@ -305,6 +305,35 @@ Security note: the Docker examples now bind host ports to `127.0.0.1` by default
 
 ## Troubleshooting
 
+### Container exits with `has unconfirmed old work` {#recover-startup}
+
+After a forced shutdown, the container may exit on startup or keep
+restarting. Save the `list` command from the error, then stop the container.
+These examples use the container and data volume names from this guide.
+
+```bash
+docker logs --tail 100 cccc
+docker stop cccc
+docker ps -a --filter volume=cccc-data
+```
+
+Continue only if `docker ps` lists `cccc` as `Exited` and no container using
+that volume is running or restarting. Keep the stopped container and both
+volumes. Check that any earlier container using the same data has stopped
+and that no external jobs are still running.
+
+Open a temporary shell using the stopped container's image and data volume.
+
+```bash
+docker run --rm -it --init --network none -v cccc-data:/data \
+  "$(docker inspect -f '{{.Image}}' cccc)" sh
+```
+
+In that shell, follow [steps 1–3 of the recovery procedure](/guide/operations#unconfirmed-old-work).
+Once the owner is retired, type `exit` and run `docker start cccc` on the
+host. Check the agents as well as the Web UI. A Claude agent may still be
+unable to resume its original conversation.
+
 ### "cannot be used with root/sudo privileges"
 
 Claude CLI refuses to run with `--dangerously-skip-permissions` as root. The Dockerfile already creates a non-root `cccc` user to handle this. If you see this error, make sure you're using the latest Dockerfile.

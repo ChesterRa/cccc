@@ -117,6 +117,28 @@ impl Endpoint {
     pub(super) fn validate_credentials(&self) -> io::Result<()> {
         self.auth().map(drop)
     }
+
+    /// Whether process IDs in the service's answers mean the same here. A
+    /// container can share its control directory and still number processes
+    /// on its own.
+    #[cfg(target_os = "linux")]
+    pub(super) async fn shares_pid_namespace(&self) -> bool {
+        let Ok(stream) = connect(self).await else {
+            return false;
+        };
+        let namespace = |process: &str| std::fs::read_link(format!("/proc/{process}/ns/pid")).ok();
+        let service = stream
+            .peer_cred()
+            .ok()
+            .and_then(|peer| peer.pid())
+            .and_then(|pid| namespace(&pid.to_string()));
+        service.is_some() && service == namespace("self")
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) async fn shares_pid_namespace(&self) -> bool {
+        connect(self).await.is_ok()
+    }
 }
 
 pub(super) async fn reply(endpoint: &Endpoint, short: &str, text: &str) -> io::Result<()> {

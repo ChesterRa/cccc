@@ -29,6 +29,17 @@ launch started it. To keep CCCC running unattended, run `cccc --headless` under
 a service manager such as systemd or a container runtime instead of detaching
 it. Without a terminal, `cccc` runs headless on its own.
 
+### Running under systemd
+
+For a service that runs `cccc --headless` directly, set
+[`KillMode=mixed`](https://manpages.ubuntu.com/manpages/noble/man5/systemd.kill.5.html)
+under `[Service]` so CCCC receives the stop signal first and can shut down its agents.
+By default, systemd signals all processes in the service at once.
+In 0.4.59 through 0.4.84, this can
+[block the next startup](#unconfirmed-old-work) if a managed Claude agent is running,
+so apply the setting and run `systemctl daemon-reload` before stopping or restarting
+the service (use `systemctl --user daemon-reload` for a user unit).
+
 ### Health Baseline
 
 ```bash
@@ -258,6 +269,40 @@ printed on standard error. Stop CCCC before running the command and use the
 same `CCCC_HOME`. If the installer still has the previous executable, recovery
 restores it. If the installer has already discarded the backup, recovery checks
 the installed build and keeps it if it matches the update.
+
+### Startup stops with `has unconfirmed old work` {#unconfirmed-old-work}
+
+After an abrupt shutdown, CCCC can refuse to start because it cannot tell
+whether a previous session owner's agents are still working. For Docker,
+[open a recovery shell first](/guide/getting-started/docker#recover-startup).
+Otherwise leave CCCC stopped and use the same OS account and `CCCC_HOME`.
+
+1. Run the `list` command printed in the startup error. Use the owner ID
+   from that error. One agent can have several records. If `diagnostics`
+   is nonempty or you see `opaque_evidence`, stop and investigate first.
+
+   ```bash
+   cccc daemon process-recovery --owner session --owner-id <owner-id> list
+   ```
+
+2. Check that the old work has ended, including background jobs outside
+   CCCC. A missing daemon or `other_namespace` alone cannot establish this.
+   If unsure, stop here. Accepting a record does not stop any process.
+   Starting another copy could duplicate work.
+3. If the work has ended and `acceptance_supported` is `true`, accept one
+   record at a time. Use its `id` and `version` from the latest output.
+
+   ```bash
+   cccc daemon process-recovery --owner session --owner-id <owner-id> accept --id <id> --version <version> --accept-risk
+   ```
+
+   Each success shows the remaining records. If a command fails or its
+   result is unclear, run `list` again before deciding what to do.
+4. When `retired` is `true`, start CCCC as usual. If the error names another
+   owner, review that owner separately. Check each agent after startup.
+   Claude Code can return a different session ID after a crash. CCCC then
+   preserves the saved conversation and leaves the agent stopped. You can
+   retry with **Launch** or **Relaunch**, or choose **New session** to start over.
 
 ### When CCCC cannot confirm an agent {#when-cccc-cannot-confirm-an-agent}
 
