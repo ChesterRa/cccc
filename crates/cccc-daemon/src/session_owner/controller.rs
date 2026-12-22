@@ -152,6 +152,7 @@ pub(super) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained
         {
             return Err(io::Error::other("Chet is registered with multiple holders"));
         }
+        retained.work |= holds_work(&observed);
         for terminal in observed.group_terminals.iter().flatten() {
             let target = terminal.target.clone();
             if terminal.state == GroupTerminalState::Running {
@@ -235,6 +236,24 @@ pub(super) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained
         .insert(home.root().to_path_buf(), controller.clone());
     retire_unused_factories(&controller);
     Ok(retained)
+}
+
+/// An owner that only remembers confirmed exits holds no work.
+fn holds_work(observed: &OwnerSnapshot) -> bool {
+    matches!(observed.chet, Some(ChetState::Starting | ChetState::Held))
+        || observed
+            .actors
+            .iter()
+            .any(|actor| !super::preservation::positively_exited(actor))
+        || observed
+            .browsers
+            .iter()
+            .any(|browser| browser.resource.state != super::browser::BrowserResourceState::Exited)
+        || observed
+            .group_terminals
+            .iter()
+            .flatten()
+            .any(|terminal| terminal.state != GroupTerminalState::Exited)
 }
 
 /// Only a positive Retired reply permits forgetting a now non-default owner.
@@ -2538,6 +2557,20 @@ mod tests {
             },
             preamble: String::new(),
         }
+    }
+
+    #[test]
+    fn chet_alone_is_held_work_and_an_empty_owner_is_not() {
+        let observed = |chet| OwnerSnapshot {
+            chet,
+            actors: Vec::new(),
+            browsers: Vec::new(),
+            group_terminals: None,
+        };
+        assert!(!holds_work(&observed(None)));
+        assert!(!holds_work(&observed(Some(ChetState::Empty))));
+        assert!(holds_work(&observed(Some(ChetState::Starting))));
+        assert!(holds_work(&observed(Some(ChetState::Held))));
     }
 
     #[test]

@@ -135,6 +135,7 @@ pub async fn preservation_check(
         }
     }
 }
+pub use shutdown::started_with_kept_work;
 pub(crate) use shutdown::{
     StartupRetained, begin_shutdown, maintenance_selected, prepare_shutdown, select_shutdown,
     selected_shutdown, shutdown_request, startup_retained,

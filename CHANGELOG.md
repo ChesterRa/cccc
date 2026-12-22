@@ -21,6 +21,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- After `cccc daemon stop --keep-agents`, a failed start could stop the agents
+  and Chet it had reattached. If startup fails before the Web starts listening,
+  for example because its port is in use, CCCC now leaves them running for the
+  next start.
 - With systemd's default stop behavior, restarting CCCC with a managed Claude
   agent could hit the service timeout and block the next startup. CCCC can now
   confirm that the agent has ended even if Claude Code's background service

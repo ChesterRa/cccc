@@ -226,14 +226,20 @@ async fn launch_with(
             crate::update_host::recovery_command(&home)
         );
     }
-    let startup_failure_intent = match &resumed {
-        Some(relay) if relay.record.mode == cccc_web::UpdateMode::Keep.as_str() => {
+    let relay_keeps_agents = resumed
+        .as_ref()
+        .is_some_and(|relay| relay.record.mode == cccc_web::UpdateMode::Keep.as_str());
+    // A start that fails is not a request to stop what an earlier CCCC was told to
+    // leave running, so it leaves that running for the next start.
+    let startup_failure_intent = || {
+        if relay_keeps_agents || cccc_daemon::session_owner::started_with_kept_work(&home) {
             daemon_lifecycle::StopIntent::KeepAgents
+        } else {
+            daemon_lifecycle::StopIntent::StopAgents
         }
-        _ => daemon_lifecycle::StopIntent::StopAgents,
     };
     let with_recovery_hint = |error: anyhow::Error| {
-        if startup_failure_intent == daemon_lifecycle::StopIntent::KeepAgents {
+        if relay_keeps_agents {
             error.context(format!(
                 "CCCC could not finish restarting; recover with `{}`",
                 crate::update_host::recovery_command(&home)
@@ -247,13 +253,6 @@ async fn launch_with(
     } else {
         None
     };
-    // Nobody asks to stop by losing the terminal interface: until the Web is
-    // back, that fails a relay that keeps agents like any other failure.
-    if startup_failure_intent == daemon_lifecycle::StopIntent::KeepAgents
-        && let Some(control) = &terminal_control
-    {
-        control.controller.fail_on_loss_until_listening();
-    }
 
     // Running the daemon as a task inside the Web host is unreliable on
     // Windows once the daemon installs its kill-on-close Job object, so it
@@ -318,7 +317,7 @@ async fn launch_with(
             let intent = if requested {
                 daemon_lifecycle::StopIntent::StopAgents
             } else {
-                startup_failure_intent
+                startup_failure_intent()
             };
             let cause =
                 finish_embedded_daemon(&home, &client, embedded_daemon.take(), intent, None).await;
@@ -417,6 +416,11 @@ async fn launch_with(
         if control.controller.is_requested() {
             (None, None)
         } else {
+            // Nobody asks to stop by losing the terminal interface: until the Web
+            // listens, that fails a start that keeps agents like any other failure.
+            if startup_failure_intent() == daemon_lifecycle::StopIntent::KeepAgents {
+                control.controller.fail_on_loss_until_listening();
+            }
             match Interface::start(
                 &home,
                 daemon_state,
@@ -857,7 +861,7 @@ async fn launch_with(
         {
             cccc_runtime::diagnostic(format_args!("[cccc] {error:#}"));
         }
-        startup_failure_intent
+        startup_failure_intent()
     } else {
         daemon_lifecycle::StopIntent::StopAgents
     };

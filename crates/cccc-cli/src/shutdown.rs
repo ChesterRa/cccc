@@ -105,9 +105,10 @@ impl Controller {
         });
     }
 
-    /// For a launch an update relayed to while keeping agents: until its Web
-    /// first listens, a lost terminal interface means the launch failed, and
-    /// the host keeps the agents, as for any other failure before then.
+    /// For a launch that takes over kept agents, after an update or a stop that
+    /// left them running: until its Web first listens, a lost terminal interface
+    /// means the launch failed, and the host keeps the agents, as for any other
+    /// failure before then.
     pub(crate) fn fail_on_loss_until_listening(&self) {
         self.state.send_modify(|state| state.loss_fails = true);
     }

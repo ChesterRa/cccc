@@ -357,6 +357,14 @@ DeepSeek inputs on the targeted path require matching execution code with the
 same-generation checks at the writer. Partial or uncertain input retains its
 normal non-replay semantics.
 
+If a combined host fails before its Web starts listening and the user has not
+requested a stop, the host MUST request a maintenance shutdown of the daemon it
+started if the update handoff requested preservation or if that daemon took over
+live or unconfirmed work. This includes Chet, browsers and Group terminals.
+Agents newly started by that daemon are kept too. An owner with only confirmed
+exits holds no work. Otherwise the host requests an ordinary shutdown of its own
+daemon. It leaves an independently started daemon alone.
+
 The public maintenance request and final shutdown report are specified in
 [CCCC_DAEMON_IPC_V1.md](CCCC_DAEMON_IPC_V1.md). Reports distinguish confirmed
 stops, retained live members and unconfirmed ownership. A missing report is

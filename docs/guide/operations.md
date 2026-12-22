@@ -163,6 +163,9 @@ and confirm that the retained resources have stopped.
 
 - If the daemon crashes, its agents keep running in the same way and the next start
   reattaches them.
+- If you kept agents or Chet and the next start fails before the Web opens, for example
+  because another program uses its port, they keep running. Fix the problem and start
+  CCCC again.
 - For a planned stop, use `--keep-agents` to keep agents. A plain `cccc daemon stop`,
   or closing the terminal that runs `cccc daemon run`, stops them as before.
 - To update without stopping agents, run `cccc daemon stop --keep-agents`, then

@@ -286,7 +286,7 @@ done
 "#;
 
     #[tokio::test]
-    async fn a_kept_deepseek_turn_stays_working_across_daemon_restart() {
+    async fn a_kept_deepseek_turn_stays_working_across_a_failed_start_and_a_restart() {
         let temp = tempfile::tempdir().expect("isolated fixture");
         let home = temp.path().join("cccc");
         let workspace = temp.path().join("work");
@@ -320,6 +320,31 @@ done
         );
         assert_eq!(retained[0]["actor_id"], ACTOR, "{stopped}");
         wait_for_daemon_exit(&home);
+
+        // A start that fails, here because another program has the Web port, is no
+        // request to stop the turn that was kept.
+        let occupied = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("occupy Web port");
+        let port = occupied.local_addr().expect("occupied address").port();
+        let failed = run(
+            Path::new(CLI),
+            &home,
+            &[
+                "--headless",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &port.to_string(),
+            ],
+        );
+        let said = detail(&failed);
+        assert!(
+            !failed.status.success()
+                && said.contains(&format!("Web port {port} on 127.0.0.1 is already in use"))
+                && said.contains("CCCC stopped: kept 1 agent running"),
+            "{said}"
+        );
+        wait_for_daemon_exit(&home);
+
         daemon(&home, &["start"]);
         let restarted = call(&client, "ping", json!({})).await;
         assert_ne!(restarted["pid"], initial["pid"]);

@@ -21,6 +21,9 @@ struct State {
 pub(crate) struct StartupRetained {
     pub agents: Vec<AgentIdentity>,
     pub group_terminals: Vec<GroupTerminalIdentity>,
+    /// Anything still held, which the two lists do not cover: also Chet, a login
+    /// browser, or a member whose state is unconfirmed.
+    pub work: bool,
 }
 
 fn states() -> &'static Mutex<BTreeMap<PathBuf, State>> {
@@ -127,6 +130,12 @@ pub(crate) fn startup_retained(home: &HomeLayout) -> Option<StartupRetained> {
         .ok()?
         .get(home.root())
         .map(|state| state.retained.clone())
+}
+
+/// Whether this process's daemon took over work that an earlier one had left running.
+/// False when the daemon runs in another process.
+pub fn started_with_kept_work(home: &HomeLayout) -> bool {
+    startup_retained(home).is_some_and(|retained| retained.work)
 }
 
 #[cfg(test)]
