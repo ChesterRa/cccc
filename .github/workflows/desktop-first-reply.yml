@@ -1,0 +1,40 @@
+name: Desktop first reply
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published CCCC version without v
+        required: true
+        type: string
+permissions: { contents: read }
+jobs:
+  reply:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+        runtime: [claude, codex]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      CCCC_VERSION: ${{ inputs.version }}
+      CCCC_NO_MODIFY_PATH: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.14" }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24.19.0" }
+      - if: runner.os == 'Windows'
+        run: ./scripts/install.ps1 -InstallDir "$env:RUNNER_TEMP/installed"
+      - if: runner.os == 'macOS'
+        run: CCCC_INSTALL_DIR="$RUNNER_TEMP/installed" sh scripts/install.sh
+      - shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" "${{ matrix.runtime == 'claude' && '@anthropic-ai/claude-code@2.1.354' || '@openai/codex@0.179.0' }}"
+          node -p "require('path').join(process.env.RUNNER_TEMP, 'cli', 'node_modules', '.bin')" >> "$GITHUB_PATH"
+      - name: Check one managed reply against a loopback model (network available)
+        run: >-
+          python -IBu scripts/tests/managed_cli_turns.py --first-reply --runtime ${{ matrix.runtime }}
+          --binary "${{ runner.temp }}/installed/cccc${{ runner.os == 'Windows' && '.exe' || '' }}"

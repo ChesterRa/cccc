@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- A manual workflow checks the first reply from managed Claude Code and Codex agents using a published CCCC package and a local model stub.
+
 ## [0.4.84]
 
 ### Changed

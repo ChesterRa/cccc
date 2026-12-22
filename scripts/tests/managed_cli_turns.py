@@ -1,14 +1,19 @@
 """Exercise the installed Claude Code and Codex CLIs against a loopback model.
 
-Run as a non-root user in an isolated Linux network namespace with only lo.
+Linux requires an unprivileged user in a loopback-only network namespace.
+On hosted Windows and macOS runners only the first reply is tested.
+Those runners have network access. No provider account is needed.
 Each CLI gets an empty project, a new daemon, and private provider state.
 """
 
 import argparse
 import json
 import os
+import re
+import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -19,7 +24,10 @@ from pathlib import Path
 FAILURE = "offline model refused this turn"
 ACTOR = "worker"
 TOOL = "cccc_message_reply"
-TURN_TIMEOUT = 30
+DESKTOP = sys.platform in ("win32", "darwin")
+IO_TIMEOUT = 60 if DESKTOP else 10
+TURN_TIMEOUT = 120 if DESKTOP else 30
+MOCK_TOKEN = "offline-test-only"
 
 
 def offers_reply(tools, claude):
@@ -180,15 +188,23 @@ class Turn:
 
 
 def rpc(home, op, **args):
-    address = json.loads((home / "daemon/ccccd.addr.json").read_text())
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(10)
-        client.connect(address["path"])
+    address = json.loads((home / "daemon/ccccd.addr.json").read_text(encoding="utf-8"))
+    if address["transport"] == "unix" and os.name != "nt":
+        family, endpoint = socket.AF_UNIX, address["path"]
+    elif address["transport"] == "tcp" and address["host"] == "127.0.0.1" and 0 < address["port"] <= 65535:
+        family, endpoint = socket.AF_INET, (address["host"], address["port"])
+    else:
+        raise RuntimeError("unexpected daemon address")
+    with socket.socket(family) as client:
+        client.settimeout(IO_TIMEOUT)
+        client.connect(endpoint)
         client.sendall((json.dumps(dict(v=1, op=op, args=args)) + "\n").encode())
         with client.makefile("rb") as stream:
             response = json.loads(stream.readline())
     if not response["ok"]:
-        raise RuntimeError(f"{op} failed: {response['error'].get('code')}")
+        error = RuntimeError(f"{op} failed: {response['error'].get('code')}")
+        error.detail = response["error"].get("message")
+        raise error
     return response["result"]
 
 
@@ -221,8 +237,8 @@ def check_ledger(home, group, turns, deadline):
         )
 
 
-def check_turn(home, group, model, turns):
-    number = len(turns)
+def check_turn(home, group, model, turns, number):
+    print(f"turn {number}: delivery", flush=True)
     turn = model.turn = Turn(group, number)
     turns.append(turn)
     message = rpc(
@@ -249,15 +265,39 @@ def check_turn(home, group, model, turns):
         failed = FAILURE in (state.get("reason") or "")
         if (
             turn.received
-            and (not number or turn.returned)
+            and (not number or (turn.called and turn.returned))
             and actor.get("running")
             and status == working == target
             and failed == (number == 0)
         ):
             break
         if time.monotonic() >= deadline:
+            fields = (
+                "effective_working_state", "effective_working_reason", "runtime_confirmation_required",
+                "runtime_confirmation_pause_reason", "runtime_session_refused_reason",
+                "runtime_session_last_resume_error", "runtime_start_error", "last_error",
+            )
+            details = [f"status: {status}", state.get("reason") or ""]
+            details.extend(f"{k.removeprefix('runtime_')}: {actor[k]}" for k in fields if actor.get(k))
+            model.reason = "\n".join(filter(None, details))
+            if not actor.get("running"):
+                raise AssertionError(f"turn {number}: member not running")
+            if not turn.received:
+                page = rpc(home, "ledger_search", group_id=group, limit=200)
+                delivered = any(
+                    e["kind"] == "runtime.delivery"
+                    and e["data"]["source_event_id"] == turn.source
+                    and e["data"]["state"] == "accepted"
+                    for e in page["events"]
+                )
+                stage = "model request with reply tool" if delivered else "delivery"
+                raise AssertionError(f"turn {number}: no {stage} observed")
+            if number and not turn.called:
+                raise AssertionError(f"turn {number}: reply tool call missing")
             if turn.called and not turn.working.is_set():
                 raise AssertionError(f"turn {number}: never observed working before the final model response")
+            if turn.called and not turn.returned:
+                raise AssertionError(f"turn {number}: reply tool result missing")
             raise AssertionError(
                 f"turn {number} did not settle as {target}: model received={turn.received}, "
                 f"observed working={turn.working.is_set()}, reply requested={turn.called}, "
@@ -275,6 +315,13 @@ def environment(root, project, runtime, endpoint):
         directory = root / key.lower()
         directory.mkdir()
         env[key] = str(directory)
+    if os.name == "nt":
+        env.update({k: os.environ[k] for k in ("SystemRoot", "SystemDrive", "ComSpec", "PATHEXT")})
+        env.update(USERPROFILE=str(root), TEMP=env["TMPDIR"], TMP=env["TMPDIR"])
+        for key in ("APPDATA", "LOCALAPPDATA"):
+            directory = root / key
+            directory.mkdir()
+            env[key] = str(directory)
     if runtime == "claude":
         # Match the offline empty-session fixture. Trust only this disposable project.
         config = Path(env["CLAUDE_CONFIG_DIR"])
@@ -283,7 +330,9 @@ def environment(root, project, runtime, endpoint):
                 {
                     "bypassPermissionsModeAccepted": True,
                     "hasCompletedOnboarding": True,
-                    "projects": {str(project): {"hasTrustDialogAccepted": True}},
+                    "projects": {
+                        key: {"hasTrustDialogAccepted": True} for key in (str(project), project.as_posix())
+                    },
                 }
             )
         )
@@ -293,63 +342,83 @@ def environment(root, project, runtime, endpoint):
         provider = dict(
             CLAUDE_CONFIG_DIR=env["CLAUDE_CONFIG_DIR"],
             ANTHROPIC_BASE_URL=endpoint,
-            ANTHROPIC_AUTH_TOKEN="offline-test-only",
+            ANTHROPIC_AUTH_TOKEN=MOCK_TOKEN,
             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
             DISABLE_AUTOUPDATER="1",
             ENABLE_TOOL_SEARCH="false",
         )
     else:
         provider = {"CODEX_HOME": env["CODEX_HOME"]}
-        (Path(env["CODEX_HOME"]) / "config.toml").write_text(f"""model_provider = "mock"
+        config = f"""model_provider = "mock"
 model = "gpt-5"
 [model_providers.mock]
 name = "local-fixture"
 base_url = "{endpoint}/v1"
 wire_api = "responses"
-[projects."{project}"]
+[projects.{json.dumps(str(project), ensure_ascii=False)}]
 trust_level = "trusted"
-""")
+"""
+        (Path(env["CODEX_HOME"]) / "config.toml").write_text(config, encoding="utf-8")
     return env | provider, provider
 
 
-def verify(binary, runtime):
-    print(f"Verifying {runtime}", flush=True)
-    with tempfile.TemporaryDirectory(dir="/tmp") as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Model) as model:
-        root = Path(tmp)
+def verify(binary, runtime, first_reply):
+    print(f"Verifying {runtime}: installation", flush=True)
+    parent = None if os.name == "nt" else "/tmp"
+    with tempfile.TemporaryDirectory(dir=parent) as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Model) as model:
+        root = Path(tmp).resolve()
         project = root / "project"
         project.mkdir()
         env, provider = environment(root, project, runtime, f"http://127.0.0.1:{model.server_port}")
-        for command in (binary, runtime):
+        if first_reply and sys.platform != "darwin":
+            env.update(CCCC_DAEMON_TRANSPORT="tcp", CCCC_DAEMON_HOST="127.0.0.1", CCCC_DAEMON_PORT="0")
+        cli = shutil.which(runtime + ".cmd" if os.name == "nt" else runtime, path=env["PATH"])
+        if not cli:
+            raise RuntimeError(f"{runtime} not installed")
+        for command in (binary, cli):
             version = subprocess.check_output(
-                [command, "--version"], cwd=project, env=env, stderr=subprocess.DEVNULL, text=True, timeout=10
+                [command, "--version"], cwd=project, env=env, stderr=subprocess.DEVNULL, text=True, timeout=IO_TIMEOUT
             )
             print(version.strip(), flush=True)
         home = Path(env["CCCC_HOME"])
         model.turn = None
         threading.Thread(target=model.serve_forever, daemon=True).start()
 
-        def daemon(*args):
-            subprocess.run(
-                [binary, "daemon", *args],
-                env=env,
-                cwd=project,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=True,
-                timeout=20,
-            )
+        launch = dict(
+            env=env, cwd=project, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
 
-        daemon("start")
+        def daemon(*args):
+            subprocess.run([binary, "daemon", *args], **launch, check=True, timeout=60 if DESKTOP else 20)
+
+        print("daemon startup", flush=True)
+        process = None
+        log = root / "daemon.stderr"
         try:
+            if first_reply:
+                with log.open("wb") as output:
+                    process = subprocess.Popen([binary, "daemon", "run"], **(launch | {"stderr": output}))
+                deadline = time.monotonic() + (60 if DESKTOP else 20)
+                while not (home / "daemon/ccccd.addr.json").exists():
+                    if process.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError("daemon startup failed before publishing its address")
+                    time.sleep(0.1)
+            else:
+                daemon("start")
             pid = rpc(home, "ping")["pid"]
-            group = rpc(home, "group_create", by="user", title="Offline check")["group"]["group_id"]
+            if process and pid != process.pid:
+                raise RuntimeError("unexpected daemon PID")
+            print("member startup", flush=True)
+            group = rpc(home, "group_create", by="user", title="Loopback check")["group"]["group_id"]
             rpc(home, "attach", group_id=group, path=str(project), by="user")
             rpc(home, "actor_add", group_id=group, actor_id=ACTOR, runtime=runtime, env=provider, by="user")
             rpc(home, "group_start", group_id=group, by="user")
             turns = []
-            check_turn(home, group, model, turns)
-            check_turn(home, group, model, turns)
+            if not first_reply:
+                check_turn(home, group, model, turns, 0)
+            check_turn(home, group, model, turns, 1)
+            if first_reply:
+                return
             daemon("stop", "--keep-agents")
             daemon("start")
             if pid == rpc(home, "ping")["pid"]:
@@ -357,24 +426,54 @@ def verify(binary, runtime):
             (actor,) = rpc(home, "actor_list", group_id=group)["actors"]
             if not actor.get("running"):
                 raise AssertionError("managed member not running after --keep-agents restart")
-            check_turn(home, group, model, turns)
+            check_turn(home, group, model, turns, 2)
         finally:
-            daemon("stop")
-            model.shutdown()
+            try:
+                if not first_reply or (process and process.poll() is None):
+                    daemon("stop")
+                if process and process.wait(timeout=IO_TIMEOUT) != 0 and sys.exc_info()[1] is None:
+                    raise RuntimeError("daemon exited abnormally")
+            finally:
+                model.shutdown()
+                if process and process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=IO_TIMEOUT)
+                if first_reply and (error := sys.exc_info()[1]):
+                    diagnostics("daemon", log.read_text(encoding="utf-8", errors="replace") if log.exists() else "")
+                    diagnostics("member", getattr(model, "reason", None))
+                    diagnostics("RPC", getattr(error, "detail", None))
+
+
+def diagnostics(source, text):
+    # Fixture data only. Suppress credential fields and opaque values before truncation.
+    for line in str(text or "").splitlines()[-40:]:
+        line = line.replace(MOCK_TOKEN, "***")
+        if re.search(r"authorization|bearer|password|secret|token|api[_-]?key|cookie|credential", line, re.I):
+            line = "***"
+        line = re.sub(r"[A-Za-z0-9+_-]{32,}", "***", line).replace("::", ": :")
+        print(f"{source}: {line[:300]}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--runtime", choices=("claude", "codex"))
+    parser.add_argument("--first-reply", action="store_true", help="test just one successful delivery per runtime")
     args = parser.parse_args()
-    if os.geteuid() == 0 or [name for _, name in socket.if_nameindex()] != ["lo"]:
-        parser.error("run unprivileged in a private network namespace with loopback only")
+    if sys.platform == "linux":
+        if os.geteuid() == 0 or [name for _, name in socket.if_nameindex()] != ["lo"]:
+            parser.error("run unprivileged in a private network namespace with loopback only")
+    elif not (
+        DESKTOP and args.first_reply
+        and os.environ.get("GITHUB_ACTIONS") == "true"
+        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    ):
+        parser.error("desktop first-reply checks require a GitHub-hosted runner with --first-reply")
     binary = args.binary.resolve(strict=True)
-    if binary.name != "cccc":
-        parser.error("the session owner requires an executable named cccc")
+    if binary.name != ("cccc.exe" if os.name == "nt" else "cccc"):
+        parser.error("use the installed cccc executable with its original name")
     for runtime in [args.runtime] if args.runtime else ["claude", "codex"]:
-        verify(binary, runtime)
+        verify(binary, runtime, args.first_reply)
 
 
 if __name__ == "__main__":
