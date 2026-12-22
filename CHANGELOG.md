@@ -6,8 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.84]
+
 ### Changed
 
+- When a task card quotes a checklist item, opening that card brings the
+  quoted item into view and marks its row. Other matches open the task
+  at the top as usual.
+- When you open a done or archived task with an outcome, the outcome
+  appears just below the status.
 - The Docker guide and Compose file keep agent CLI sign-ins, settings and
   conversations in a `cccc-home` volume, so replacing the container no longer
   discards them. Before you replace a container that ran without this volume,
@@ -19,6 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- If a teammate changes the task you have open while you search for
+  something else, its card and editor now show the change. Text you have
+  not saved is kept.
 - Claude agents again use the Claude token, gateway address and model names
   set in the environment CCCC is started from, for example with
   `docker run -e ANTHROPIC_AUTH_TOKEN`. Since 0.4.38 they had not received
@@ -26,8 +36,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   use them too. An agent's own environment variables, its Profile and Claude
   settings files still come first: if one of them sets a credential or an
   address, none of these variables are passed on. If you are signed in to a
-  Claude subscription and start CCCC from a shell that also sets a gateway
-  token, agents now use the gateway, as `claude` does in that shell.
+  Claude subscription and that environment also sets a Claude token, or an
+  `ANTHROPIC_API_KEY` you have approved in Claude Code, agents can now use
+  that instead of the subscription, and usage can be billed elsewhere.
 - Error messages from Claude no longer repeat the session's credentials in an
   agent's status, live output or Chet's history when a gateway quotes them.
 - The Docker guide no longer says that CCCC translates `OPENAI_BASE_URL` into

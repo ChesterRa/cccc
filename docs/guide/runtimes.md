@@ -310,6 +310,15 @@ launch options instead of a bare resume, which would fall back to Claude's own
 defaults, and checks the relaunched job the same way before delivering. CCCC
 does not adopt, stop, or send messages to a pre-existing live job that fails
 this check. It cleans up a failed launch of its own.
+
+A managed Claude agent's shell commands may see neither the environment
+of the terminal that started CCCC nor the one you use now. Variables such
+as `SSH_AUTH_SOCK`, `KUBECONFIG` and `JAVA_HOME` may be missing or may
+come from the terminal that started Claude Code's background service. Set
+any required values in the agent's **Environment variables** or its
+Profile and restart the agent. Check the active account and target before
+making changes.
+
 CCCC-owned background, attach, session, MCP, autonomy,
 and resume flags cannot be supplied by the user. Claude Code selects a model
 with `--model`; a command that uses `-m` or `-m=<model>` is rejected before the
