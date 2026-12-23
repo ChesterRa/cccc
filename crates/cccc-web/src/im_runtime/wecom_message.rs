@@ -55,24 +55,20 @@ impl MessageDeduper {
 }
 
 pub(super) fn parse_inbound(frame: &Value) -> Option<ParsedInbound> {
-    let body = frame.get("body")?.as_object()?;
-    let body = Value::Object(body.clone());
-    let chat_id = text_at(&body, &["/chatid", "/from/userid"]);
+    let body = frame.get("body")?;
+    let chat_id = text_at(body, &["/chatid", "/from/userid"]);
     if chat_id.is_empty() {
         return None;
     }
-    let sender = text_at(
-        &body,
-        &["/from/userid", "/sender/userid", "/sender/user_id"],
-    );
-    let message_id = text_at(&body, &["/msgid", "/msg_id"]);
-    let msg_type = text_at(&body, &["/msgtype", "/msg_type"]);
+    let sender = text_at(body, &["/from/userid", "/sender/userid", "/sender/user_id"]);
+    let message_id = text_at(body, &["/msgid", "/msg_id"]);
+    let msg_type = text_at(body, &["/msgtype", "/msg_type"]);
     let mut attachments = Vec::new();
     let text = match msg_type.as_str() {
-        "text" | "" => text_at(&body, &["/text/content", "/content/text"]),
-        "mixed" => parse_mixed(&body, &mut attachments),
+        "text" | "" => text_at(body, &["/text/content", "/content/text"]),
+        "mixed" => parse_mixed(body, &mut attachments),
         "image" | "file" | "voice" | "video" => {
-            attachments.push(media_attachment(&body, &msg_type));
+            attachments.push(media_attachment(body, &msg_type));
             if msg_type == "file" {
                 let filename = attachments[0].filename.trim();
                 if filename.is_empty() {
@@ -81,7 +77,7 @@ pub(super) fn parse_inbound(frame: &Value) -> Option<ParsedInbound> {
                     format!("[file: {filename}]")
                 }
             } else if msg_type == "voice" {
-                let content = text_at(&body, &["/voice/content"]);
+                let content = text_at(body, &["/voice/content"]);
                 if content.trim().is_empty() {
                     "[voice]".to_owned()
                 } else {
@@ -93,9 +89,7 @@ pub(super) fn parse_inbound(frame: &Value) -> Option<ParsedInbound> {
         }
         other => format!("[{other}]"),
     };
-    if !accepts_inbound(&body, &text) {
-        return None;
-    }
+    let text = accepted_text(frame, text.trim())?;
     attachments.retain(|attachment| !attachment.url.is_empty() || !attachment.media_id.is_empty());
     (!text.trim().is_empty() || !attachments.is_empty()).then_some(ParsedInbound {
         chat_id,
@@ -105,32 +99,63 @@ pub(super) fn parse_inbound(frame: &Value) -> Option<ParsedInbound> {
             sender
         },
         message_id,
-        text: if text.trim().is_empty() {
+        text: if text.is_empty() {
             "[attachment]".into()
         } else {
-            text.trim().to_owned()
+            text.to_owned()
         },
         attachments,
     })
 }
 
-fn accepts_inbound(body: &Value, text: &str) -> bool {
+fn accepted_text<'a>(frame: &Value, text: &'a str) -> Option<&'a str> {
+    let body = &frame["body"];
     let chat_type = text_at(body, &["/chat_type", "/chattype"]).to_ascii_lowercase();
     let is_group = matches!(chat_type.as_str(), "group" | "group_chat" | "2");
-    !is_group
-        || super::commands::is_recognized_command(text)
-        || ["/is_at_bot", "/is_mention_bot", "/is_at_bot_in_group"]
-            .into_iter()
-            .any(|path| truthy(body.pointer(path)))
+    if !is_group || super::commands::is_recognized_command(text) {
+        return Some(text);
+    }
+
+    // WeCom delivers group mentions as ordinary message callbacks without an @ flag.
+    // https://developer.work.weixin.qq.com/document/path/101463
+    let group_message = frame["cmd"] == super::wecom_client::MESSAGE_CALLBACK
+        && body["chattype"] == "group"
+        && body["chatid"]
+            .as_str()
+            .is_some_and(|id| !id.trim().is_empty())
+        && matches!(body["msgtype"].as_str(), Some("text" | "mixed"))
+        && body.get("compat_info").is_none();
+    let mentioned = ["is_at_bot", "is_mention_bot", "is_at_bot_in_group"]
+        .into_iter()
+        .filter_map(|key| body.get(key))
+        .map(truthy)
+        .reduce(|a, b| a || b);
+    if !mentioned.unwrap_or(group_message) {
+        return None;
+    }
+
+    // The callback gives no bot display name. With multiple mentions the first
+    // could address a person, e.g. "@Lee /pause @RobotA".
+    if group_message
+        && body["msgtype"] == "text"
+        && let Some(rest) = text.strip_prefix('@')
+        && !rest.contains('@')
+        && let Some((name, command)) = rest.split_once(char::is_whitespace)
+        && !name.is_empty()
+        && super::commands::is_recognized_command(command)
+    {
+        return Some(command.trim_start());
+    }
+    Some(text)
 }
 
-fn truthy(value: Option<&Value>) -> bool {
-    value.is_some_and(|value| match value {
+fn truthy(value: &Value) -> bool {
+    match value {
         Value::Bool(value) => *value,
         Value::Number(value) => value.as_i64().is_some_and(|value| value != 0),
         Value::String(value) => matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true"),
         _ => false,
-    })
+    }
 }
 
 pub(super) async fn materialize_attachments(
@@ -308,6 +333,59 @@ mod tests {
         assert_eq!(mixed.text, "look");
         assert_eq!(mixed.attachments.len(), 1);
         assert_eq!(mixed.attachments[0].filename, "a.png");
+    }
+
+    #[test]
+    fn group_message_callback_accepts_the_documented_mention_without_a_flag() {
+        // https://developer.work.weixin.qq.com/document/path/101463
+        let mut frame = json!({
+            "cmd":"aibot_msg_callback","headers":{"req_id":"REQUEST_ID"},
+            "body":{
+                "msgid":"MSGID","aibotid":"AIBOTID","chatid":"CHATID","chattype":"group",
+                "from":{"userid":"USERID"},"msgtype":"text","text":{"content":"@RobotA hello robot"}
+            }
+        });
+        let message = parse_inbound(&frame).expect("group mention");
+        assert_eq!(message.chat_id, "CHATID");
+        assert_eq!(message.sender, "USERID");
+        assert_eq!(message.text, "@RobotA hello robot");
+        for (input, expected) in [
+            ("@RobotA /subscribe", "/subscribe"),
+            ("@机器人  /status", "/status"),
+            ("@RobotA /send hello", "/send hello"),
+            ("@RobotA /send @all hello", "@RobotA /send @all hello"),
+            ("@Lee /pause @RobotA", "@Lee /pause @RobotA"),
+            ("@Robot A /pause", "@Robot A /pause"),
+            ("@RobotA /weather", "@RobotA /weather"),
+        ] {
+            frame["body"]["text"]["content"] = json!(input);
+            assert_eq!(parse_inbound(&frame).expect("group text").text, expected);
+        }
+        frame["body"]["text"]["content"] = json!("@RobotA /subscribe");
+        for path in ["is_at_bot", "is_mention_bot", "is_at_bot_in_group"] {
+            let mut negative = frame.clone();
+            negative["body"][path] = json!(false);
+            assert!(parse_inbound(&negative).is_none());
+        }
+        let mut event = frame.clone();
+        event["cmd"] = json!("aibot_event_callback");
+        assert!(parse_inbound(&event).is_none());
+        frame["body"]["compat_info"] = json!({"source":"channel"});
+        assert!(parse_inbound(&frame).is_none());
+    }
+
+    #[test]
+    fn group_mixed_callback_keeps_the_text_and_attachment_together() {
+        let frame = json!({"cmd":"aibot_msg_callback","body":{
+            "chatid":"group","chattype":"group","from":{"userid":"user"},
+            "msgtype":"mixed","mixed":{"msg_item":[
+                {"msgtype":"text","text":{"content":"@机器人 这是今日的测试情况"}},
+                {"msgtype":"image","image":{"url":"https://example.test/image"}}
+            ]}
+        }});
+        let message = parse_inbound(&frame).expect("mixed group mention");
+        assert_eq!(message.text, "@机器人 这是今日的测试情况");
+        assert_eq!(message.attachments.len(), 1);
     }
 
     #[test]

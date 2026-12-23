@@ -29,6 +29,8 @@ Reference: official WeCom help center guide
 
 Use the **API 模式 + 使用长连接** path. This is the path CCCC is wired for today.
 
+For group chats, choose a robot name without spaces, such as `RobotA`. If the name already contains spaces, rename the robot before trying `@RobotA /subscribe`. CCCC cannot recognize a group command after a multiword name.
+
 1. Open WeCom and go to **工作台 → 智能机器人**
 2. Click **创建机器人 → 手动创建**
 3. Switch the robot to **API 模式**
@@ -113,8 +115,8 @@ cccc im logs -f
 
 Like other CCCC IM bridges, new chats must be explicitly authorized before they can interact with the group.
 
-1. Open the WeCom robot conversation
-2. Send `/subscribe`
+1. Open the direct or group chat you want to authorize
+2. In a direct chat, send `/subscribe`. In a group, mention the robot first, for example `@RobotA /subscribe`. Use the robot's actual name.
 3. The bot returns a one-time binding key
 4. Approve it from one of these paths:
    - **Web UI**: **Settings → IM Bridge → Pending Requests**
@@ -126,14 +128,16 @@ After authorization, the chat can send and receive messages normally.
 ## Step 5: Verify Basic Reachability
 
 1. Send a plain text message to the robot in a direct chat
-2. In a group chat, @mention the robot before sending ordinary text; recognized CCCC commands such as `/status` and `/subscribe` may be sent directly, while unrelated slash commands are ignored
+2. In a group, mention the robot for both messages and commands. Try `@RobotA hello` and `@RobotA /status`. WeCom may not forward a command without a mention.
 3. Confirm the bridge log shows inbound activity:
 
 ```bash
 cccc im logs -f
 ```
 
-If the bridge is connected but no inbound events appear, treat that as a platform-delivery issue rather than a credential-format issue.
+If the bridge is connected but nothing arrives from a group, check that you mentioned the robot in WeCom and authorized that group in CCCC.
+
+For a group text command, put a single robot mention first, followed by a space and the command. When the mention is still in the received text, CCCC keeps the whole message as ordinary text if the name contains spaces or another `@` follows. For example, `@RobotA /send @all hello` will not address all members. Use an authorized direct chat for commands with explicit recipients.
 
 ## Current Support in CCCC
 
@@ -151,7 +155,7 @@ Current limitations:
 - non-text inbound messages include text placeholders such as `[image]`, `[file: name]`, `[voice]`, or `[video]` alongside attachment metadata
 - inline stream image replies are limited to PNG/JPEG payloads that fit WeCom's stream item size limit; other attachments use media upload first
 
-Both workers coalesce rapid full-snapshot updates and always finalize the native stream. If a stream preview exceeds WeCom's byte limit, the completed reply remains enabled and is delivered in lossless 2,048-character / 64-line chunks instead of being mistaken for an already-complete stream.
+If a stream preview exceeds WeCom's 20,480-byte limit, CCCC sends the complete reply separately. It splits long messages into chunks of up to 5,120 characters so even four-byte UTF-8 characters fit.
 
 The adapter implementation lives in:
 

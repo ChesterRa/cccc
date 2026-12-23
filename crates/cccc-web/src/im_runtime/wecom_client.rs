@@ -23,7 +23,7 @@ pub(super) const RESPOND_UPDATE: &str = "aibot_respond_update_msg";
 pub(super) const UPLOAD_MEDIA_INIT: &str = "aibot_upload_media_init";
 pub(super) const UPLOAD_MEDIA_CHUNK: &str = "aibot_upload_media_chunk";
 pub(super) const UPLOAD_MEDIA_FINISH: &str = "aibot_upload_media_finish";
-const MESSAGE_CALLBACK: &str = "aibot_msg_callback";
+pub(super) const MESSAGE_CALLBACK: &str = "aibot_msg_callback";
 const EVENT_CALLBACK: &str = "aibot_event_callback";
 
 type MessageHandler = Arc<dyn Fn(Value) -> BoxFuture<'static, ()> + Send + Sync>;

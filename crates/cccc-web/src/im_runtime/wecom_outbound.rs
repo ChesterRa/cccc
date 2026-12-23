@@ -9,6 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+// Long connection markdown and stream content share the same UTF-8 byte limit.
+const MAX_CONTENT_BYTES: usize = 20_480;
+
 pub(super) struct WecomOutbound {
     home: HomeLayout,
     group_id: String,
@@ -46,13 +49,13 @@ impl WecomOutbound {
         }
         let raw_text = raw_string_data(event, "text");
         let body = outbound_text(event, true).unwrap_or_default();
-        let stream_is_complete = !raw_text.is_empty() && body.len() <= 20_480;
+        let stream_is_complete = !raw_text.is_empty() && body.len() <= MAX_CONTENT_BYTES;
         let preview_body = if raw_text.is_empty() {
             format!("{body}…")
         } else {
             body
         };
-        let text = truncate_utf8(&preview_body, 20_480);
+        let text = truncate_utf8(&preview_body, MAX_CONTENT_BYTES);
         for chat_id in targets {
             let key = (stream_id.clone(), chat_id.clone());
             let req_id = if op == "start" {
@@ -275,7 +278,7 @@ impl WecomOutbound {
 fn ordinary_message_payloads(event: &Event) -> Vec<Value> {
     outbound_text(event, true)
         .map(|text| {
-            split_message(&text, 2_048, Some(64))
+            split_message(&text, MAX_CONTENT_BYTES / 4, None)
                 .into_iter()
                 .map(|content| json!({"msgtype":"markdown","markdown":{"content":content}}))
                 .collect()
@@ -340,15 +343,29 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_message_keeps_a_short_multiline_log_together() {
+        let text = "状态正常\n".repeat(90);
+        let payloads = ordinary_message_payloads(&chat_message(None, &text));
+        assert_eq!(payloads.len(), 1);
+    }
+
+    #[test]
     fn ordinary_message_payload_splits_without_losing_long_unicode_text() {
-        let text = "你".repeat(3_000);
+        let text = "🙂".repeat(10_300);
         let payloads = ordinary_message_payloads(&chat_message(Some("Review Bot"), &text));
         let content = payloads
             .iter()
             .map(|payload| payload["markdown"]["content"].as_str().expect("content"))
             .collect::<String>();
 
-        assert!(payloads.len() > 1);
+        assert_eq!(payloads.len(), 3);
+        assert!(payloads.iter().all(|p| {
+            p["markdown"]["content"]
+                .as_str()
+                .expect("markdown content")
+                .len()
+                <= 20_480
+        }));
         assert_eq!(content, format!("**Review Bot**\n\n{text}"));
     }
 

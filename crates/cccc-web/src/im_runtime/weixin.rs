@@ -19,15 +19,8 @@ pub(super) async fn start(
     group_id: &str,
     ledger_events: crate::ledger_event_hub::LedgerEventHub,
 ) -> Result<(Vec<JoinHandle<()>>, Arc<WeixinClient>), String> {
-    let (token, base_url) = load_credentials(&home, group_id)?;
+    let config = load_config(&home, group_id)?;
     let _ = super::weixin_login::ensure_stored_login_authorized(&home, group_id)?;
-    let mut builder = WeixinConfig::builder().token(token);
-    if !base_url.is_empty() {
-        builder = builder.base_url(base_url);
-    }
-    let config = builder
-        .build()
-        .map_err(|error| format!("Weixin configuration failed: {error}"))?;
     let handler = Handler {
         home: home.clone(),
         daemon,
@@ -156,7 +149,7 @@ impl MessageHandler for Handler {
     }
 }
 
-fn load_credentials(home: &HomeLayout, group_id: &str) -> Result<(String, String), String> {
+fn load_config(home: &HomeLayout, group_id: &str) -> Result<WeixinConfig, String> {
     let path = home
         .groups_dir()
         .join(group_id)
@@ -173,8 +166,13 @@ fn load_credentials(home: &HomeLayout, group_id: &str) -> Result<(String, String
     if token.is_empty() {
         return Err("Weixin credential token is empty".into());
     }
-    let base_url = super::weixin_login::CANONICAL_WEIXIN_QR_BASE_URL.to_owned();
-    Ok((token, base_url))
+    WeixinConfig::builder()
+        .token(token)
+        .base_url(super::weixin_login::CANONICAL_WEIXIN_QR_BASE_URL)
+        // The SDK filter can strip underscores from paths such as 项目_代码_文档.rs.
+        .markdown_filter(false)
+        .build()
+        .map_err(|error| format!("Weixin configuration failed: {error}"))
 }
 
 fn load_optional_string(path: &std::path::Path) -> Option<String> {
@@ -189,7 +187,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stored_provider_base_url_never_controls_authenticated_requests() {
+    fn client_uses_the_canonical_endpoint_and_keeps_outbound_text_intact() {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
         home.initialize().expect("initialize");
@@ -202,9 +200,10 @@ mod tests {
         )
         .expect("credentials");
 
-        let (token, base_url) = load_credentials(&home, group_id).expect("load credentials");
+        let config = load_config(&home, group_id).expect("load config");
 
-        assert_eq!(token, "secret");
-        assert_eq!(base_url, "https://ilinkai.weixin.qq.com/");
+        assert_eq!(config.token, "secret");
+        assert_eq!(config.base_url, "https://ilinkai.weixin.qq.com/");
+        assert!(!config.markdown_filter_enabled);
     }
 }
