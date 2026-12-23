@@ -6,6 +6,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.87]
+
+### Changed
+
+- If a new version exits before its Web server starts listening, the next start can
+  now restore 0.4.80 to 0.4.86 on Linux and on Macs with Apple silicon, and
+  0.4.85 and 0.4.86 elsewhere. Before, only 0.4.85.
+- Long messages to chat apps end a part at a line break or a space where they
+  can. WeCom parts hold up to 5,120 characters.
+- CCCC no longer requests mass notifications in Discord and Slack when agents
+  repeat group mentions. Individual mentions can still notify people.
+
+### Fixed
+
+- Ctrl+V in a terminal in the Web on Windows and Linux could paste twice. It
+  also works now where the page may not read the clipboard.
+- Ctrl+C in a terminal used to leave the selection in place after copying, so a
+  second press copied again. It now clears the selection after a successful copy,
+  and the next press sends an interrupt. On a Mac, Ctrl+C and Ctrl+V now
+  go to the program, and Cmd+C and Cmd+V copy and paste.
+- In an authorized Telegram supergroup, a reply that mentions the bot outside a
+  forum topic stays in the same chat. Feishu replies outside a topic use the
+  chat's existing authorization.
+- Messages that mention the robot in a WeCom group did not reach CCCC.
+- Weixin messages lost underscores in paths, web addresses and code.
+- Agents in Slack read `<`, `>` and `&` as they were typed. Thanks to
+  @xfurqan0 (#306).
+- Text sent to Slack is escaped as Slack asks. The Slack guide, settings and
+  replies put the bot's name before a command, and one mention is handled once.
+- If CCCC skips a file for Discord, for example because it is too large, it still
+  tries to send the text and other files. When it can mark the original request,
+  it now asks for ❌ instead of ✅.
+
+### Security
+
+- In v0.4.86 and earlier, the Slack bridge could send its bot token to an external
+  host when it downloaded a file shared through another app in an authorized chat.
+  The bridge now skips external files and starts authenticated downloads only from
+  `https://files.slack.com`. The release notes say how to replace the token.
+
 ## [0.4.86]
 
 ### Added
