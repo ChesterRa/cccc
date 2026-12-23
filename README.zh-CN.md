@@ -14,7 +14,7 @@ Claude Code、Codex 等智能体在同一个工作组里分工、互相审查，
 
 [English](https://github.com/ChesterRa/cccc/blob/main/README.md) | **中文** | [日本語](https://github.com/ChesterRa/cccc/blob/main/README.ja.md)
 
-[官网](https://cccc.sh/zh) · [文档](https://chesterra.github.io/cccc/) · [Discord](https://discord.gg/m8wuB7VSJ)
+[官网](https://cccc.sh/zh) · [文档](https://chesterra.github.io/cccc/) · [为什么用 CCCC？](https://chesterra.github.io/cccc/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools) · [Discord](https://discord.gg/m8wuB7VSJ)
 
 </div>
 

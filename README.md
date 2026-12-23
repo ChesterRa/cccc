@@ -14,7 +14,7 @@ Claude Code, Codex and other agents share one Group: they split the work, review
 
 **English** | [中文](https://github.com/ChesterRa/cccc/blob/main/README.zh-CN.md) | [日本語](https://github.com/ChesterRa/cccc/blob/main/README.ja.md)
 
-[Website](https://cccc.sh/en) · [Documentation](https://chesterra.github.io/cccc/) · [Discord](https://discord.gg/m8wuB7VSJ)
+[Website](https://cccc.sh/en) · [Documentation](https://chesterra.github.io/cccc/) · [Why CCCC?](https://chesterra.github.io/cccc/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools) · [Discord](https://discord.gg/m8wuB7VSJ)
 
 </div>
 

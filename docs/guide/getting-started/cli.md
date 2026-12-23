@@ -80,7 +80,7 @@ prompt, use the agent's terminal in the [Web UI](#start-web-ui-optional).
 ## Step 5: Send a Message
 
 ```bash
-cccc send "Hello! Please introduce yourself." --to assistant
+cccc send "Look through this project, tell me what it does, and suggest one small improvement worth making first. Don't change any files yet." --to assistant
 ```
 
 ## Step 6: View Responses
@@ -107,14 +107,16 @@ cccc actor add reviewer --runtime codex
 cccc actor start reviewer
 ```
 
-Send to specific agents:
+Once `assistant` has answered Step 5 and both agents are running, send one
+follow-up to the foreman (`assistant`). Let it ask `reviewer` for a second opinion.
 
 ```bash
-cccc send "Please implement the feature" --to assistant
-cccc send "Please review the code" --to reviewer
-cccc send "Please coordinate the next step" --to "@foreman"
-cccc send "Team-wide constraint: pause deploys until CI is green" --to "@all"
+cccc send "Read only. Give reviewer the relevant file paths and ask them to independently check your suggestion for counterexamples. Wait for their reply, then explain what you kept or changed and why." --to "@foreman"
 ```
+
+Run `cccc tail -f` again. Look for the request from `assistant`, the evidence
+from `reviewer` and the final recommendation from `assistant`. The original
+idea may still stand.
 
 Use task-backed delegation when the work should survive chat context switches and needs an owner, outcome, or completion evidence:
 

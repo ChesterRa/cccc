@@ -14,7 +14,7 @@ Claude Code や Codex などのエージェントがひとつのグループで�
 
 [English](https://github.com/ChesterRa/cccc/blob/main/README.md) | [中文](https://github.com/ChesterRa/cccc/blob/main/README.zh-CN.md) | **日本語**
 
-[公式サイト](https://cccc.sh/ja) · [ドキュメント](https://chesterra.github.io/cccc/) · [Discord](https://discord.gg/m8wuB7VSJ)
+[公式サイト](https://cccc.sh/ja) · [ドキュメント](https://chesterra.github.io/cccc/) · [CCCC を使う理由](https://chesterra.github.io/cccc/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools) · [Discord](https://discord.gg/m8wuB7VSJ)
 
 </div>
 

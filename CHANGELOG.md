@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Changed
 
+- An empty chat offers starter messages when the default recipient is the
+  running foreman. With two or more agents running, you can ask one to suggest
+  an improvement and another to look for counterexamples. Choosing a starter
+  fills an empty draft without sending it. The getting-started guides follow
+  the same path.
 - When a CCCC-managed agent reports an error, such as reaching a quota limit,
   an agent waiting for its reply can now get a reminder at the next one-minute
   check after about 30 seconds. The usual delay is 15 minutes by default. The

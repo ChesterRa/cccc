@@ -28,11 +28,13 @@ The pencil beside the name edits the Group's name and description.
 For a CLI Runtime other than DeepSeek Harness, first install its CLI on the
 machine running CCCC and complete its own sign-in or provider setup if required.
 
-For the first Agent, choose **Add Agent** in the middle of the new Group; for later
-ones, use the **+** in the Agent bar near the composer. Choose an installed Runtime
-(for example, Claude Code or Codex), set an agent ID and review the configuration.
-Add the Agent when ready. The first Group coordinator has the **foreman** role;
-additional Agents can work as peers.
+Choose **Add Agent** in the middle of the new Group. Select an installed Runtime
+such as Claude Code, set an agent ID, review the configuration and add the Agent.
+This first Agent is the **foreman** and can work alone.
+
+For an independent review, use **+** in the Agent bar above the message box to
+add a second Agent. For example, Codex can check a change that Claude Code
+suggests. Give the second Agent its own ID.
 
 For CLI Runtimes, CCCC sets up the Agent's CCCC MCP tools each time it starts the
 Agent, so no separate setup command is needed. DeepSeek Harness is the exception:
@@ -44,10 +46,25 @@ Choose **Start Group** in the middle of the page, or from the Group status butto
 in the header, to launch enabled Agents. To inspect or control one Agent, open it
 from the Agent bar.
 
-In **Messages**, choose recipients with the buttons above the input,
-write a message and click **Send** or press `Ctrl+Enter` / `Cmd+Enter`.
-Choose an individual Agent or `@foreman` for directed work; use `@all` when every
-enabled Agent needs the message.
+Open **Messages**. If the Group sends to the foreman by default and the
+foreman is running, you can try a starter before the first message.
+
+- With just the foreman running, choose **Try one agent** to ask what the
+  project does and what small improvement to make first.
+- With two or more Agents running, choose **Check each other** to ask one
+  Agent for a suggestion and another to look for counterexamples. Look for
+  the foreman's conclusion and the evidence behind it.
+- To plan work for several Agents, choose **Share out work** and add a
+  description of the job. This asks for a plan only.
+
+Use **Send** or **Send + Reply** and leave the message box, attachments and
+recipient list empty. Clicking a starter fills in a draft. Review or edit it,
+then send it when you're ready.
+
+You can also write your own message. Choose recipients with the buttons above
+the input, enter your text and click **Send** or press `Ctrl+Enter` / `Cmd+Enter`.
+Use an Agent's ID or `@foreman` for directed work and `@all` for a message
+that every enabled Agent needs.
 
 Typing `@` or `#` inserts references into the text. References do not replace the
 recipient controls. A selected remote `#Group` includes its Connect identity for

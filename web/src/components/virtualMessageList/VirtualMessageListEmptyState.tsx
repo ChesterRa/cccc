@@ -8,12 +8,20 @@ export function VirtualMessageListEmptyState({
   hasMoreHistory,
   isFilteredEmpty,
   emptyMessage,
+  runningMembers = 0,
+  soleMember = false,
+  onUseStarter,
   onLoadMore,
 }: {
   isLoadingHistory: boolean;
   hasMoreHistory: boolean;
   isFilteredEmpty: boolean;
   emptyMessage?: string;
+  runningMembers?: number;
+  /** The Group has one member, running or not. */
+  soleMember?: boolean;
+  /** Puts an opening message in the empty composer. Absent where nobody can write. */
+  onUseStarter?: (text: string) => void;
   onLoadMore?: () => void;
 }) {
   const { t } = useTranslation("chat");
@@ -29,6 +37,14 @@ export function VirtualMessageListEmptyState({
     );
   }
 
+  const starters =
+    runningMembers > 1
+      ? [
+          [t("starterChallengeTitle"), t("starterChallengeBody"), t("starterChallengeText")],
+          [t("starterSplitTitle"), t("starterSplitBody"), t("starterSplitText")],
+        ]
+      : [[t("starterSoloTitle"), t("starterSoloBody"), t("starterSoloText")]];
+
   return (
     <div className="flex h-full flex-col items-center justify-center pb-20 text-center">
       <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-muted)]">
@@ -37,27 +53,31 @@ export function VirtualMessageListEmptyState({
       <p className="text-sm font-medium text-balance text-[var(--color-text-secondary)]">
         {emptyMessage ?? t(isFilteredEmpty ? "noResults" : "emptyStateTitle")}
       </p>
-      {!isFilteredEmpty && !emptyMessage ? (
+      {!isFilteredEmpty && !emptyMessage && onUseStarter ? (
         <>
           <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">
             {t("emptyStateSubtitle")}
           </p>
           <div className="mt-4 w-full max-w-sm space-y-2 text-left text-xs text-[var(--color-text-tertiary)]">
-            {[
-              [t("emptyStateQuickNoteTitle"), t("emptyStateQuickNoteBody")],
-              [t("emptyStateAskForemanTitle"), t("emptyStateAskForemanBody")],
-              [t("emptyStateDurableTitle"), t("emptyStateDurableBody")],
-            ].map(([title, body]) => (
-              <div
+            {starters.map(([title, body, text]) => (
+              <button
                 key={title}
-                className="flex gap-2 border-t border-[var(--glass-border-subtle)] pt-2"
+                type="button"
+                data-chat-starter
+                className="flex w-full gap-2 border-t border-[var(--glass-border-subtle)] pt-2 text-left hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)]/45"
+                onClick={() => onUseStarter(text)}
               >
                 <span className="w-28 flex-shrink-0 text-[var(--color-text-secondary)]">
                   {title}
                 </span>
-                <span>{body}</span>
-              </div>
+                <span className="min-w-0">{body}</span>
+              </button>
             ))}
+            {soleMember ? (
+              <p className="border-t border-[var(--glass-border-subtle)] pt-2">
+                {t("starterAddSecond")}
+              </p>
+            ) : null}
           </div>
         </>
       ) : null}

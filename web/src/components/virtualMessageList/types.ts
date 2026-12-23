@@ -83,6 +83,8 @@ export interface VirtualMessageListProps {
   hasActiveFilters?: boolean;
   isFilteredEmpty?: boolean;
   emptyMessage?: string;
+  /** Offers an opening message for an empty chat; absent where it could reach the wrong people. */
+  onUseStarter?: (text: string) => void;
   /** False means no request started; started requests continue to report state through props. */
   onLoadMore?: () => void | false | Promise<void | false>;
 }

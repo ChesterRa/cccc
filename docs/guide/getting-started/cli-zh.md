@@ -77,7 +77,7 @@ cccc actor start assistant
 ## 第 5 步：发送消息
 
 ```bash
-cccc send "你好，请介绍一下自己。" --to assistant
+cccc send "看看这个项目，说说它是做什么的，再提一个最值得先做的小改进。先别改文件。" --to assistant
 ```
 
 ## 第 6 步：查看回复
@@ -103,14 +103,13 @@ cccc actor add reviewer --runtime codex
 cccc actor start reviewer
 ```
 
-指定消息的接收方：
+等 `assistant` 回答了第 5 步的问题，两位智能体都在运行时，只给领班 `assistant` 发一条消息，让它去请 `reviewer` 复核。
 
 ```bash
-cccc send "请实现这个功能" --to assistant
-cccc send "请审查代码" --to reviewer
-cccc send "请协调下一步工作" --to "@foreman"
-cccc send "团队共同约束：CI 通过之前暂停部署" --to "@all"
+cccc send "只读，不改文件。请把相关文件的路径告诉 reviewer，让它独立查找反例，检验你的建议。等它回复后，用证据说明保留或修改了什么。" --to "@foreman"
 ```
+
+再运行 `cccc tail -f`，看看 `assistant` 请对方核了什么、`reviewer` 找到了什么证据，以及 `assistant` 最后怎么判断。证据也可能支持原来的建议。
 
 如果一项工作需要跨会话持续跟踪负责人、预期成果和完成证据，可以使用 `tracked-send`：
 

@@ -39,41 +39,63 @@ describe("VirtualMessageListEmptyState", () => {
 
     const button = host.querySelector("button");
     expect(host.textContent).toContain("noResults");
-    expect(host.textContent).not.toContain("emptyStateQuickNoteTitle");
     expect(button?.textContent).toBe("loadOlderResults");
     button?.click();
     expect(loadMore).toHaveBeenCalledOnce();
   });
 
-  it("shows the chat tips only in an ordinary empty chat", async () => {
-    await act(async () =>
+  const renderEmpty = (props: Partial<Parameters<typeof VirtualMessageListEmptyState>[0]>) =>
+    act(async () =>
       root.render(
         <VirtualMessageListEmptyState
           isLoadingHistory={false}
           hasMoreHistory={false}
           isFilteredEmpty={false}
+          {...props}
         />,
       ),
     );
-    expect(host.textContent).toContain("emptyStateTitle");
-    expect(host.textContent).toContain("emptyStateQuickNoteTitle");
 
-    // A message of its own, such as the hint shown before any Group is selected,
-    // stands alone: the tips on sending and delegating would not apply.
-    await act(async () =>
-      root.render(
-        <VirtualMessageListEmptyState
-          isLoadingHistory={false}
-          hasMoreHistory={false}
-          isFilteredEmpty={false}
-          emptyMessage="noGroupSelected"
-        />,
-      ),
-    );
-    expect(host.textContent).toContain("noGroupSelected");
-    expect(host.textContent).not.toContain("emptyStateTitle");
-    expect(host.textContent).not.toContain("emptyStateSubtitle");
-    expect(host.textContent).not.toContain("emptyStateQuickNoteTitle");
+  it("hands the composer the opening message that was picked", async () => {
+    const onUseStarter = vi.fn();
+    await renderEmpty({ onUseStarter, runningMembers: 2 });
+    const starters = [...host.querySelectorAll<HTMLButtonElement>("[data-chat-starter]")];
+    expect(starters.map((starter) => starter.textContent)).toEqual([
+      "starterChallengeTitlestarterChallengeBody",
+      "starterSplitTitlestarterSplitBody",
+    ]);
+    expect(host.textContent).not.toContain("starterAddSecond");
+    starters[0].click();
+    expect(onUseStarter).toHaveBeenCalledExactlyOnceWith("starterChallengeText");
+  });
+
+  it("suggests a second member only to a Group that has one", async () => {
+    await renderEmpty({ onUseStarter: vi.fn(), runningMembers: 1, soleMember: true });
+    expect(host.querySelectorAll("[data-chat-starter]")).toHaveLength(1);
+    expect(host.textContent).toContain("starterSoloTitle");
+    expect(host.textContent).toContain("starterAddSecond");
+
+    // Two members, one of them stopped: the work needs one, and adding a third is no help.
+    await renderEmpty({ onUseStarter: vi.fn(), runningMembers: 1 });
+    expect(host.textContent).toContain("starterSoloTitle");
+    expect(host.textContent).not.toContain("starterAddSecond");
+  });
+
+  it("offers no opening where it could not be used or would not apply", async () => {
+    await renderEmpty({ runningMembers: 2 });
+    expect(host.textContent).toContain("emptyStateTitle");
+    expect(host.querySelector("button")).toBeNull();
+
+    // A message of its own, such as the hint shown before any Group is selected, stands alone.
+    await renderEmpty({
+      onUseStarter: vi.fn(),
+      runningMembers: 2,
+      emptyMessage: "noGroupSelected",
+    });
+    expect(host.textContent).toBe("noGroupSelected");
+
+    await renderEmpty({ onUseStarter: vi.fn(), runningMembers: 2, isFilteredEmpty: true });
+    expect(host.textContent).toBe("noResults");
   });
 
   it("shows progress instead of another request while history is loading", async () => {

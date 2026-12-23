@@ -81,7 +81,7 @@ cccc actor start assistant
 ## ステップ 5: メッセージを送信
 
 ```bash
-cccc send "こんにちは。自己紹介をお願いします。" --to assistant
+cccc send "このプロジェクトを見て、何をするものかを説明し、最初に取り組む価値のある小さな改善を 1 つ提案してください。まだファイルは変更しないでください。" --to assistant
 ```
 
 ## ステップ 6: 応答を確認
@@ -108,14 +108,15 @@ cccc actor add reviewer --runtime codex
 cccc actor start reviewer
 ```
 
-宛先を指定してメッセージを送信します。
+ステップ 5 の回答が届き、両方のエージェントが動いていることを確認します。
+調整役の `assistant` にだけ次のメッセージを送り、`reviewer` への確認を任せます。
 
 ```bash
-cccc send "機能を実装してください" --to assistant
-cccc send "コードをレビューしてください" --to reviewer
-cccc send "次の作業を調整してください" --to "@foreman"
-cccc send "チーム全体への指示: CI が通るまでデプロイを保留してください" --to "@all"
+cccc send "ファイルは変更しないでください。関係するファイルのパスを reviewer に伝え、あなたの提案に対する反例を独自に探すよう頼んでください。返信を待って、提案のどこを残し、どこを変えたかを根拠とともに教えてください。" --to "@foreman"
 ```
+
+もう一度 `cccc tail -f` を実行し、`assistant` の依頼、`reviewer` が示した根拠、
+`assistant` の最終判断を確認します。検証の結果、元の提案がそのまま通ることもあります。
 
 会話の切り替え後も担当者・成果・検証結果を追跡したい作業には、`tracked-send` を使います。
 
