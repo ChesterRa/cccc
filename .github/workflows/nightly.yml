@@ -177,6 +177,17 @@ jobs:
             if ($output -notcontains "test $test ... ok") { throw "Missing Windows browser check: $test" }
           }
 
+      - name: Press paste, copy and interrupt keys in Edge
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $keys = Join-Path $env:RUNNER_TEMP "terminal-keys"
+          npm install --prefix $keys 'playwright-core@1.64.0'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:NODE_PATH = Join-Path $keys "node_modules"
+          node scripts/tests/terminal_keys.mjs target/release/cccc.exe msedge
+
       # Rebuild with a second version only after all tests of the original binary.
       - name: Update a standalone Windows installation from the Web with and without preserving agents
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
