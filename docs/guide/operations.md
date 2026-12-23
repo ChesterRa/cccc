@@ -381,8 +381,10 @@ If another CCCC process holds the daemon lock, wait and retry. Run
 
 ### Starting after an interrupted release update
 
-If CCCC is down after an update from the Web or `/update`, start it again with
-the same `CCCC_HOME`, as you usually do.
+Starting with CCCC 0.4.86, if CCCC is down after an update to that version or
+later from the Web or `/update`, start it again with the same `CCCC_HOME`, as
+you usually do. Earlier versions print a `cccc update --recover` command
+instead.
 
 - If the new version ended before its Web opened, CCCC restores the previous
   version, says so and starts it. It does this only for previous versions that

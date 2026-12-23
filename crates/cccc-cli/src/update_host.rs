@@ -2903,7 +2903,7 @@ fn recover_local(
 /// This version, and the earlier ones checked to read what it writes before it
 /// confirms an update. Only those are restored without being asked. A test
 /// makes every version decide this anew; no entries is a valid answer.
-const RESTORES_WITHOUT_ASKING: (&str, &[&str]) = ("0.4.85", &[]);
+const RESTORES_WITHOUT_ASKING: (&str, &[&str]) = ("0.4.86", &["0.4.85"]);
 const PHASE_LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// What an ordinary start found done about a release update left unfinished.
