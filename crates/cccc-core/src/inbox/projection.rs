@@ -577,7 +577,7 @@ pub(crate) fn due(
     group: &GroupDoc,
     eligible: &[&cccc_contracts::Actor],
     mail_delays: crate::automation::MailDelays<'_>,
-    reply_after: i64,
+    timing: crate::automation::reply_sender_notice::Timing<'_>,
 ) -> io::Result<Vec<Event>> {
     with_tracking(
         home,
@@ -586,7 +586,7 @@ pub(crate) fn due(
         |tracking, _, cursors| {
             Ok(tracking
                 .notices
-                .due(group, eligible, cursors, &mail_delays, reply_after))
+                .due(group, eligible, cursors, &mail_delays, timing))
         },
     )
 }

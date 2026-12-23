@@ -74,7 +74,7 @@ cccc attach .                                # 为当前文件夹创建工作组
 cccc actor add lead --runtime claude         # 第一个智能体成为领班
 cccc actor add implementer --runtime codex   # 协作者
 cccc group start
-cccc send "Please inspect the repo and propose the first safe task." --to "@foreman"
+cccc send "Read only. Pick one small improvement. Ask implementer to challenge it with evidence. Wait for the reply, then tell me what you kept or changed and why." --to "@foreman"
 ```
 
 许多运行时启动时会跳过审批提示，把敏感工作交给智能体之前，请先检查它的启动命令。详细步骤：[Web UI](https://chesterra.github.io/cccc/guide/getting-started/web) · [命令行（中文）](https://chesterra.github.io/cccc/guide/getting-started/cli-zh) · [支持的运行时](https://chesterra.github.io/cccc/guide/runtimes)

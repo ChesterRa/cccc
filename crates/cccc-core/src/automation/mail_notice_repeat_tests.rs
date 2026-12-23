@@ -151,7 +151,7 @@ impl Replay {
             &self.group,
             Some(&recipients),
             &HashSet::new(),
-            UnreadPass::Scheduled,
+            UnreadPass::Scheduled(&HashSet::new()),
         )
         .expect("projection / reference equivalence")
         .expect("eligible recipient")
@@ -403,7 +403,7 @@ fn broadcast_mail_is_summarized_but_does_not_issue_a_mail_notice() {
         &group,
         Some(&recipients),
         &HashSet::new(),
-        UnreadPass::Scheduled,
+        UnreadPass::Scheduled(&HashSet::new()),
     )
     .expect("broadcast pass")
     .expect("eligible recipient")
@@ -426,7 +426,7 @@ fn broadcast_mail_is_summarized_but_does_not_issue_a_mail_notice() {
         &group,
         Some(&recipients),
         &HashSet::new(),
-        UnreadPass::Scheduled,
+        UnreadPass::Scheduled(&HashSet::new()),
     )
     .expect("direct pass")
     .expect("eligible recipient")

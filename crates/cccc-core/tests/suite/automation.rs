@@ -200,8 +200,15 @@ fn idle_actors_get_waiting_mail_promptly_while_busy_actors_are_not_interrupted()
     let eligible = HashSet::from(["idle".to_owned(), "busy".to_owned()]);
     let idle = HashSet::from(["idle".to_owned()]);
     let tick = |idle: &HashSet<String>| {
-        automation::tick_group_with_idle_actors(&home, &group.group_id, true, &eligible, idle)
-            .expect("tick")
+        automation::tick_group_with_actor_states(
+            &home,
+            &group.group_id,
+            true,
+            &eligible,
+            idle,
+            &HashSet::new(),
+        )
+        .expect("tick")
     };
 
     // An idle-delay window not yet over keeps even an idle actor waiting.
@@ -494,9 +501,15 @@ fn mail_written_to_an_idle_actor_is_announced_at_once() {
     let both = HashSet::from(["idle".to_owned(), "busy".to_owned()]);
 
     // Fresh Mail: the periodic tick still waits out the idle delay.
-    let scheduled =
-        automation::tick_group_with_idle_actors(&home, &group.group_id, true, &both, &idle)
-            .expect("tick");
+    let scheduled = automation::tick_group_with_actor_states(
+        &home,
+        &group.group_id,
+        true,
+        &both,
+        &idle,
+        &HashSet::new(),
+    )
+    .expect("tick");
     assert!(scheduled.notifications.is_empty());
 
     // Written now to an idle recipient: announced at once, still capped by the
@@ -531,10 +544,17 @@ fn mail_written_to_an_idle_actor_is_announced_at_once() {
             .is_empty()
     );
     assert!(
-        automation::tick_group_with_idle_actors(&home, &group.group_id, true, &both, &idle)
-            .expect("tick")
-            .notifications
-            .is_empty()
+        automation::tick_group_with_actor_states(
+            &home,
+            &group.group_id,
+            true,
+            &both,
+            &idle,
+            &HashSet::new()
+        )
+        .expect("tick")
+        .notifications
+        .is_empty()
     );
 
     // Early notices turned off keep Mail to the busy delay, even when idle.
@@ -593,9 +613,15 @@ fn disabled_idle_mail_notice_does_not_announce_overdue_mail_on_write() {
         "disabled early notices must not run the ordinary timer from a Mail write"
     );
 
-    let scheduled =
-        automation::tick_group_with_idle_actors(&home, &group.group_id, true, &idle, &idle)
-            .expect("ordinary timer");
+    let scheduled = automation::tick_group_with_actor_states(
+        &home,
+        &group.group_id,
+        true,
+        &idle,
+        &idle,
+        &HashSet::new(),
+    )
+    .expect("ordinary timer");
     assert_eq!(scheduled.notifications.len(), 1);
     assert_eq!(scheduled.notifications[0].data["kind"], "mail_notice");
     assert_eq!(

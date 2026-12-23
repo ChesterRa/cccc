@@ -41,6 +41,9 @@ pub(super) fn sender_reply_body(group: &GroupDoc, event: &Event) -> String {
             obligation.recipient_actor_id, obligation.source_event_id,
         )
         .expect("format notice item");
+        if obligation.error_at_check {
+            text.push_str(" When checked, this member was in an error state, which may be unrelated to your request.");
+        }
         if actors::find(group, &obligation.recipient_actor_id).is_some_and(|recipient| {
             recipient.created_at == obligation.recipient_actor_created_at
                 && recipient.external_session_id.is_empty()
@@ -196,7 +199,7 @@ mod tests {
             {"recipient_actor_id":"native","recipient_actor_created_at":"generation-a",
              "source_event_id":"request-a","accepted_at":"2026-11-20T10:04:29Z"},
             {"recipient_actor_id":"headless","recipient_actor_created_at":"generation-b",
-             "source_event_id":"request-b","accepted_at":"2026-11-20T10:18:25Z"}
+             "source_event_id":"request-b","error_at_check":true,"accepted_at":"2026-11-20T10:18:25Z"}
         ]});
         let mut group = super::super::test_group();
         let mut native = cccc_contracts::Actor::new("native");
@@ -219,6 +222,12 @@ mod tests {
                 "headless had no linked reply 1 minute after delivery (source request-b)"
             )
         );
+        assert_eq!(
+            text.matches("When checked, this member was in an error state,")
+                .count(),
+            1
+        );
+        assert!(text.contains("which may be unrelated to your request."));
         assert!(!text.contains("cccc_terminal"));
     }
 

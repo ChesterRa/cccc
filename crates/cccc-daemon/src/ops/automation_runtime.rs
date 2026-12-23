@@ -65,10 +65,17 @@ pub fn group_ids(home: &HomeLayout) -> Vec<String> {
     }
 }
 
+#[derive(Default)]
+struct NoticeActors {
+    eligible: HashSet<String>,
+    idle: HashSet<String>,
+    error: HashSet<String>,
+}
+
 pub(crate) struct PreparedMaintenance {
     group: GroupDoc,
     drain: actor_delivery::PreparedDrain,
-    unread: Option<(HashSet<String>, HashSet<String>)>,
+    unread: Option<NoticeActors>,
 }
 
 pub(crate) fn prepare_maintenance(
@@ -93,7 +100,19 @@ pub(crate) fn prepare_maintenance(
                 .map(|actor| actor.id.clone())
                 .collect::<HashSet<_>>();
             let idle = idle_actor_ids(home, group_id, &eligible);
-            (eligible, idle)
+            let error = eligible
+                .iter()
+                .filter(|actor| {
+                    super::local_headless::status(group_id, actor)
+                        .is_some_and(|s| s.status == "error")
+                })
+                .cloned()
+                .collect();
+            NoticeActors {
+                eligible,
+                idle,
+                error,
+            }
         })
     });
     Some(PreparedMaintenance {
@@ -142,7 +161,7 @@ pub fn tick_group(home: &HomeLayout, group_id: &str, include_unread: bool, cance
 fn run_tick(
     home: &HomeLayout,
     group_id: &str,
-    unread: Option<(HashSet<String>, HashSet<String>)>,
+    unread: Option<NoticeActors>,
     observed: &OwnerObservations,
     cancelled: &AtomicBool,
 ) {
@@ -150,13 +169,14 @@ fn run_tick(
         return;
     }
     let include_unread = unread.is_some();
-    let (delivery_actor_ids, idle_actor_ids) = unread.unwrap_or_default();
-    match cccc_core::automation::tick_group_with_idle_actors(
+    let actors = unread.unwrap_or_default();
+    match cccc_core::automation::tick_group_with_actor_states(
         home,
         group_id,
         include_unread,
-        &delivery_actor_ids,
-        &idle_actor_ids,
+        &actors.eligible,
+        &actors.idle,
+        &actors.error,
     ) {
         Ok(result) => {
             let unread_success = result.unread_failure.is_none();
@@ -172,7 +192,7 @@ fn run_tick(
                     json!({
                         "group_id":group_id,
                         "include_unread":include_unread,
-                        "eligible_actors":delivery_actor_ids.len(),
+                        "eligible_actors":actors.eligible.len(),
                         "success":unread_success && !cancelled.load(Ordering::Acquire),
                     })
                 ));
@@ -573,11 +593,18 @@ mod tests {
     /// Issue the next unread-tick Mail notice for an idle `peer`, if any.
     fn idle_notice(home: &HomeLayout, group_id: &str) -> Option<Event> {
         let peer = HashSet::from(["peer".to_owned()]);
-        cccc_core::automation::tick_group_with_idle_actors(home, group_id, true, &peer, &peer)
-            .expect("tick")
-            .notifications
-            .into_iter()
-            .find(|event| event.data["kind"] == "mail_notice")
+        cccc_core::automation::tick_group_with_actor_states(
+            home,
+            group_id,
+            true,
+            &peer,
+            &peer,
+            &HashSet::new(),
+        )
+        .expect("tick")
+        .notifications
+        .into_iter()
+        .find(|event| event.data["kind"] == "mail_notice")
     }
 
     #[test]

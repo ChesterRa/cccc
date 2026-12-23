@@ -74,7 +74,7 @@ cccc attach .                                # このフォルダーのグルー
 cccc actor add lead --runtime claude         # 最初のエージェントがフォアマンになる
 cccc actor add implementer --runtime codex   # ピア
 cccc group start
-cccc send "Please inspect the repo and propose the first safe task." --to "@foreman"
+cccc send "Read only. Pick one small improvement. Ask implementer to challenge it with evidence. Wait for the reply, then tell me what you kept or changed and why." --to "@foreman"
 ```
 
 多くのランタイムは承認プロンプトを省略して起動します。機密性の高い作業を任せる前に、各エージェントの起動コマンドを確認してください。詳しい手順：[Web UI](https://chesterra.github.io/cccc/guide/getting-started/web) · [CLI（日本語）](https://chesterra.github.io/cccc/guide/getting-started/cli-ja) · [対応ランタイム](https://chesterra.github.io/cccc/guide/runtimes)

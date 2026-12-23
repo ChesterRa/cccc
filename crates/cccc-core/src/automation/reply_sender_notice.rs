@@ -13,21 +13,77 @@ pub fn is_notice(event: &Event) -> bool {
     crate::inbox::targeted_prompt_kind(event) == Some(KIND)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Timing<'a> {
+    pub after: i64,
+    pub errors: &'a HashSet<String>,
+}
+
+pub(crate) struct Due {
+    pub notify_recipient: bool,
+    pub error_at_check: bool,
+}
+
+impl Timing<'_> {
+    pub fn check(
+        self,
+        actor: &str,
+        can_receive: bool,
+        accepted_at: &str,
+        resume: Option<i64>,
+        now: i64,
+    ) -> Option<Due> {
+        let accepted = super::timestamp(accepted_at, now);
+        let started = resume.map_or(accepted, |resume| accepted.max(resume));
+        let (timer_due, error_at_check) = self.due(actor, now - started);
+        if !can_receive {
+            // A Group resume can delay the reminder, but must not revive a
+            // backlog of old receipts for members without a receive path.
+            if !timer_due || now - accepted - self.after > 86_400 {
+                return None;
+            }
+        } else if !timer_due && !error_at_check {
+            return None;
+        }
+        Some(Due {
+            notify_recipient: can_receive && timer_due,
+            error_at_check: can_receive && error_at_check,
+        })
+    }
+
+    pub(super) fn due(self, actor: &str, elapsed: i64) -> (bool, bool) {
+        let timer_due = self.after > 0 && elapsed >= self.after;
+        // A newly delivered request may still be waiting for the next turn
+        // to clear an earlier error. Never delay a configured shorter timer.
+        let error_at_check =
+            self.after > 0 && (timer_due || elapsed >= 30) && self.errors.contains(actor);
+        (timer_due, error_at_check)
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Obligation {
     pub recipient_actor_id: String,
     pub recipient_actor_created_at: String,
     pub source_event_id: String,
     pub accepted_at: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub error_at_check: bool,
 }
 
 impl Obligation {
-    pub(crate) fn new(recipient: &Actor, source: &str, accepted_at: &str) -> Self {
+    pub(crate) fn new(
+        recipient: &Actor,
+        source: &str,
+        accepted_at: &str,
+        error_at_check: bool,
+    ) -> Self {
         Self {
             recipient_actor_id: recipient.id.clone(),
             recipient_actor_created_at: recipient.created_at.clone(),
             source_event_id: source.to_owned(),
             accepted_at: accepted_at.to_owned(),
+            error_at_check,
         }
     }
 
@@ -93,6 +149,26 @@ impl SenderRegistrations {
         {
             self.last_import = Some(position);
         }
+    }
+
+    /// The receive list still controls every notice target. A matching
+    /// registration can also owe a reply while it has no receive path.
+    pub fn recipients<'a>(
+        &'a self,
+        group: &'a GroupDoc,
+        eligible: &'a [&'a Actor],
+        after: i64,
+    ) -> impl Iterator<Item = (&'a Actor, bool)> {
+        let receiving = eligible.iter().map(|&actor| (actor, true));
+        let others = actors::visible(group).filter(move |actor| {
+            after > 0
+                && !eligible.iter().any(|a| a.id == actor.id)
+                && self
+                    .latest
+                    .get(&actor.id)
+                    .is_some_and(|(_, identity)| actors::generation_identity(actor) == *identity)
+        });
+        receiving.chain(others.map(|actor| (actor, false)))
     }
 
     pub(crate) fn eligible<'a>(

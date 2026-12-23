@@ -74,7 +74,7 @@ cccc attach .                                # create a Group for this folder
 cccc actor add lead --runtime claude         # the first agent becomes the foreman
 cccc actor add implementer --runtime codex   # a peer
 cccc group start
-cccc send "Please inspect the repo and propose the first safe task." --to "@foreman"
+cccc send "Read only. Pick one small improvement. Ask implementer to challenge it with evidence. Wait for the reply, then tell me what you kept or changed and why." --to "@foreman"
 ```
 
 Many runtimes start with their approval prompts bypassed, so review each agent's command before you give it sensitive work. Walkthroughs: [Web UI](https://chesterra.github.io/cccc/guide/getting-started/web) · [CLI](https://chesterra.github.io/cccc/guide/getting-started/cli) · [Supported runtimes](https://chesterra.github.io/cccc/guide/runtimes)

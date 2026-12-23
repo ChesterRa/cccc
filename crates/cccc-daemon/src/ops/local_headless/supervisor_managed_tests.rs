@@ -609,6 +609,90 @@ mod structured_admission {
         other
     }
 
+    #[test]
+    fn a_failed_managed_turn_notifies_only_the_waiting_sender_on_the_next_check() {
+        use cccc_core::{automation::reply_sender_notice, ledger};
+        let mut fixture = Fixture::new();
+        let group = fixture.group.group_id.clone();
+        let store = GroupStore::new(fixture.home.clone()).expect("store");
+        let path = store.ledger_path(&group).expect("ledger");
+        let sender = pty_member();
+        fixture.group.state = cccc_contracts::GroupState::Active;
+        fixture.group.actors.push(sender.clone());
+        store.save(&fixture.group).expect("add sender");
+        let append = |kind: &str, by: &str, data: Value| {
+            let mut event = Event::new(kind, &group);
+            event.by = by.into();
+            event.data = data.as_object().expect("event fields").clone();
+            // Age the receipt without sleeping or changing the group's reply timer.
+            event.ts = (chrono::Utc::now() - chrono::Duration::seconds(60)).to_rfc3339();
+            ledger::append(&path, &event).expect("append fixture event");
+            event.id
+        };
+        append("actor.add", "user", json!({"actor":sender}));
+        let started = fixture.request("actor_start", json!({"by":"user","actor_id":"other"}));
+        assert!(started.ok, "{:?}", started.error);
+        let ask = || {
+            let id = append(
+                "chat.message",
+                "other",
+                json!({"message_mode":"request_reply","to":["worker"],"text":"Review"}),
+            );
+            append(
+                "runtime.delivery",
+                "system",
+                json!({"actor_id":"worker","source_event_id":id,"state":"accepted"}),
+            );
+            id
+        };
+        let check = || {
+            crate::ops::automation_runtime::tick_group(
+                &fixture.home,
+                &group,
+                true,
+                &std::sync::atomic::AtomicBool::new(false),
+            );
+            ledger::inspect(&path, |events, _| {
+                events
+                    .iter()
+                    .filter(|e| reply_sender_notice::is_notice(e))
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+            .expect("notices")
+        };
+        let first = ask();
+        let generation = local_headless::structured_state(&group, "worker")
+            .expect("running managed session")["generation"]
+            .as_str()
+            .expect("owner generation")
+            .to_owned();
+        let turn = fixture.send("KEEP_OPEN UNKNOWN_AFTER_CANCEL");
+        fixture.wait(|| fixture.outcome(&turn).as_deref() == Some("accepted"));
+        assert!(local_headless::cancel_turn(&group, "worker", &generation).expect("cancel turn"));
+        fixture
+            .wait(|| local_headless::status(&group, "worker").is_some_and(|s| s.status == "error"));
+        let notices = check();
+        assert_eq!(notices.len(), 1, "error should reach the waiting sender");
+        assert_eq!(notices[0].data["target_actor_id"], "other");
+        let items = reply_sender_notice::obligations(&notices[0]);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].source_event_id, first);
+        assert!(items[0].error_at_check);
+        assert!(
+            crate::ops::actor_delivery_render::render_batch(&fixture.group, &notices)
+                .expect("sender notice text")
+                .contains("When checked, this member was in an error state")
+        );
+        fixture.send("KEEP_OPEN");
+        fixture.wait(|| {
+            local_headless::status(&group, "worker").is_some_and(|s| s.status == "working")
+        });
+        ask();
+        assert_eq!(check().len(), 1, "a new turn cleared the previous error");
+        assert!(fixture.request("group_stop", json!({"by":"user"})).ok);
+    }
+
     fn running(fixture: &Fixture, actor_id: &str) -> bool {
         cccc_runtime::status(&fixture.group.group_id, actor_id).is_ok_and(|status| status.running)
     }

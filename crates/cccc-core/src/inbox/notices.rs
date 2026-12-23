@@ -618,7 +618,7 @@ impl NoticeState {
         eligible: &[&cccc_contracts::Actor],
         cursors: &BTreeMap<String, String>,
         mail_delays: &crate::automation::MailDelays<'_>,
-        reply_after: i64,
+        timing: reply_sender_notice::Timing<'_>,
     ) -> Vec<Event> {
         use crate::automation::{notice_event, timestamp};
         self.prune_mail_claims(group);
@@ -648,7 +648,10 @@ impl NoticeState {
                 });
             [read, reply, delivered].into_iter().flatten().min()
         };
-        for actor in eligible {
+        for (actor, can_receive) in
+            self.sender_registrations
+                .recipients(group, eligible, timing.after)
+        {
             let after = mail_delays.for_actor(&actor.id);
             let generation = self.generations.get(&actor.id).copied().unwrap_or(0);
             let cursor = cursors
@@ -659,6 +662,7 @@ impl NoticeState {
             let mut replies = Vec::new();
             for source in self.sources.iter().filter(|source| {
                 source.notice
+                    && (can_receive || !source.mail)
                     && source.position >= generation
                     && source.recipients.contains(&actor.id)
             }) {
@@ -685,19 +689,24 @@ impl NoticeState {
                     if self.reply_claims.contains(&claim) {
                         continue;
                     }
-                    let started = timestamp(at, now);
-                    let started = resume_at.map_or(started, |resume| started.max(resume));
-                    if reply_after > 0 && now - started >= reply_after {
+                    let Some(due) = timing.check(&actor.id, can_receive, at, resume_at, now) else {
+                        continue;
+                    };
+                    if due.notify_recipient {
                         replies.push(source);
-                        if !self.sender_reply_claims.contains(&claim)
-                            && let Some(sender) = self.sender_registrations.eligible(
-                                source.sender.as_deref(),
-                                source.position,
-                                eligible,
-                            )
-                        {
-                            sender_notices.add(sender, Obligation::new(actor, &source.id, at));
-                        }
+                    }
+                    let error_at_check = due.error_at_check;
+                    if !self.sender_reply_claims.contains(&claim)
+                        && let Some(sender) = self.sender_registrations.eligible(
+                            source.sender.as_deref(),
+                            source.position,
+                            eligible,
+                        )
+                    {
+                        sender_notices.add(
+                            sender,
+                            Obligation::new(actor, &source.id, at, error_at_check),
+                        );
                     }
                 }
             }

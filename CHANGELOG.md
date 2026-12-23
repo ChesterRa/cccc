@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- When a CCCC-managed agent reports an error, such as reaching a quota limit,
+  an agent waiting for its reply can now get a reminder at the next one-minute
+  check after about 30 seconds. The usual delay is 15 minutes by default. The
+  reminder says the error may be unrelated to the request.
+- The operations guide adds a Linux service example that starts CCCC when you
+  sign in, with steps to check and disable it, and points to the Windows and
+  macOS startup settings.
+
 ### Fixed
 
 - `cccc actor add`, `update` and `switch` with `--scope`, and `cccc group
@@ -16,6 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - An agent's reply could quote the start of a message to agents who could not
   read that message themselves. A reply now carries the quote only when its
   author and every agent it reaches can read the original.
+- If a recipient exited or was disabled after delivery, the sender could miss
+  its reply reminder. A running sender can now receive it at the usual deadline
+  even while the recipient is unavailable.
 - The operations guide recommended `KillMode=mixed` for a systemd service and
   `cccc daemon stop --keep-agents` for keeping agents. Together they end the
   agents. The guide now says so and points to updating from the Web.

@@ -29,6 +29,60 @@ launch started it. To keep CCCC running unattended, run `cccc --headless` under
 a service manager such as systemd or a container runtime instead of detaching
 it. Without a terminal, `cccc` runs headless on its own.
 
+### Start CCCC when you sign in {#start-at-sign-in}
+
+Your system can run `cccc --headless` each time you sign in. Use one method,
+under the account you normally run CCCC with. CCCC then tries to start the
+enabled managed agents of the Groups that were running. A native session you
+opened in your own terminal is not reopened; resume it there.
+
+On Linux, use a systemd user service. Run `mkdir -p ~/.config/systemd/user`,
+then save this as `~/.config/systemd/user/cccc.service`:
+
+```ini
+[Unit]
+Description=CCCC
+
+[Service]
+ExecStart=%h/.local/bin/cccc --headless
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
+```
+
+`%h` is your home directory. In a terminal where your agents work, run
+`command -v cccc` and put that path in `ExecStart`. Then run `command -v codex`,
+`command -v claude` or the same for each CLI you use, and for `node` if a CLI
+needs it, and put their directories in `PATH`. A service does not read your
+shell's startup files, so without them the Web can open while an agent fails to
+start. If you set `CCCC_HOME`, add it here as another `Environment=` line.
+
+Quit any CCCC that is already running, then turn the service on:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now cccc
+```
+
+Open the Web and send an agent a message to check that it answers. If the
+service failed, `systemctl --user status cccc` shows why. To turn it off:
+
+```bash
+systemctl --user disable --now cccc
+```
+
+A user service normally stops when you sign out, and its agents stop with it.
+On a server that should run without anyone signed in, turn on
+[lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html#enable-linger%20USER%E2%80%A6)
+for the account.
+
+On Windows, put a shortcut to `cccc.exe` with `--headless` after its path in
+your [Startup folder](https://support.microsoft.com/en-us/windows/configure-startup-applications-in-windows-115a420a-0bff-4a6f-90e0-1934c844e473).
+On macOS, use a [launch agent](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
+that runs the full path to `cccc` with `--headless` and sets the same `PATH`.
+
 ### Running under systemd
 
 For a service that runs `cccc --headless` directly, set

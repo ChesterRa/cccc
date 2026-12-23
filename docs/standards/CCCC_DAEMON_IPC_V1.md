@@ -8535,6 +8535,20 @@ delivery. If no matching `reply_to` message or cancellation has closed it by
 `reply_notice_after_seconds`, an enabled Actor with a running receive path may
 receive one `system.notify(kind="reply_notice")`. On that same check CCCC may
 send one `system.notify(kind="reply_sender_notice")` to the original sender.
+If the recipient has no eligible receive path at the check, including
+when disabled, CCCC can still remind the sender once the timer expires.
+The recipient must still be a visible member with the same registration.
+In this case, the sender notice is eligible only through 24 hours after
+the original acceptance time plus the configured delay. Resuming a Group
+can delay the reminder but cannot extend that cutoff. The sender notice
+does not wake the recipient or imply that its process has stopped.
+After at least 30 seconds on that timer, a scheduled check that observes
+a managed recipient in the error state can bring forward the sender notice.
+The recipient notice and any shorter configured delay are unchanged. A sender
+already notified for an obligation gets no second notice when the timer
+expires. At either check, the sender notice includes `error_at_check: true`
+for each recipient then observed in the error state. This observation does
+not attribute the error to a particular request.
 The sender must be an enabled, running Actor in the same Group with evidence
 that the current registration authored the request. Human senders, relayed or
 imported requests, and senders whose registration or availability cannot be

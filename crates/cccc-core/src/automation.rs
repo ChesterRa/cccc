@@ -306,7 +306,14 @@ pub fn tick_group(
     group_id: &str,
     include_unread: bool,
 ) -> io::Result<TickResult> {
-    tick_group_inner(home, group_id, include_unread, None, &HashSet::new())
+    tick_group_inner(
+        home,
+        group_id,
+        include_unread,
+        None,
+        &HashSet::new(),
+        &HashSet::new(),
+    )
 }
 
 pub fn tick_group_for_delivery_actors(
@@ -321,18 +328,21 @@ pub fn tick_group_for_delivery_actors(
         include_unread,
         Some(delivery_actor_ids),
         &HashSet::new(),
+        &HashSet::new(),
     )
 }
 
-/// Like [`tick_group_for_delivery_actors`], with the actors known to be idle:
+/// Like [`tick_group_for_delivery_actors`], with observed idle and error states.
+/// A managed error can bring forward a notice to a waiting sender. For idle actors,
 /// waiting Mail reaches them after the short idle delay instead of the
 /// interruption-avoiding delay used while they work or their state is unknown.
-pub fn tick_group_with_idle_actors(
+pub fn tick_group_with_actor_states(
     home: &HomeLayout,
     group_id: &str,
     include_unread: bool,
     delivery_actor_ids: &HashSet<String>,
     idle_actor_ids: &HashSet<String>,
+    error_actor_ids: &HashSet<String>,
 ) -> io::Result<TickResult> {
     tick_group_inner(
         home,
@@ -340,6 +350,7 @@ pub fn tick_group_with_idle_actors(
         include_unread,
         Some(delivery_actor_ids),
         idle_actor_ids,
+        error_actor_ids,
     )
 }
 
@@ -380,6 +391,7 @@ fn tick_group_inner(
     include_unread: bool,
     delivery_actor_ids: Option<&HashSet<String>>,
     idle_actor_ids: &HashSet<String>,
+    error_actor_ids: &HashSet<String>,
 ) -> io::Result<TickResult> {
     let store = GroupStore::new(home.clone())?;
     let mut result = TickResult::default();
@@ -404,7 +416,7 @@ fn tick_group_inner(
             &group,
             delivery_actor_ids,
             idle_actor_ids,
-            UnreadPass::Scheduled,
+            UnreadPass::Scheduled(error_actor_ids),
             &mut result,
         )?;
     }
@@ -609,8 +621,8 @@ fn scheduled_at(
 
 /// The periodic unread tick, or the pass that runs as Mail is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum UnreadPass {
-    Scheduled,
+enum UnreadPass<'a> {
+    Scheduled(&'a HashSet<String>),
     IdleMailNow,
 }
 
@@ -620,7 +632,7 @@ fn tick_unread(
     group: &GroupDoc,
     delivery_actor_ids: Option<&HashSet<String>>,
     idle_actor_ids: &HashSet<String>,
-    pass: UnreadPass,
+    pass: UnreadPass<'_>,
     result: &mut TickResult,
 ) -> io::Result<()> {
     let due = match due_unread_notices(home, store, group, delivery_actor_ids, idle_actor_ids, pass)
@@ -648,7 +660,7 @@ fn due_unread_notices(
     group: &GroupDoc,
     delivery_actor_ids: Option<&HashSet<String>>,
     idle_actor_ids: &HashSet<String>,
-    pass: UnreadPass,
+    pass: UnreadPass<'_>,
 ) -> io::Result<Option<(std::path::PathBuf, Vec<Event>)>> {
     let mail_after = delivery_timing_value(group, "mail_notice_after_seconds", 1_800);
     let mail_idle_after = delivery_timing_value(group, "mail_notice_idle_after_seconds", 60);
@@ -656,11 +668,17 @@ fn due_unread_notices(
         return Ok(None);
     }
     // Reply notices stay with the periodic tick.
-    let reply_after = match pass {
-        UnreadPass::Scheduled => delivery_timing_value(group, "reply_notice_after_seconds", 900),
-        UnreadPass::IdleMailNow => 0,
+    let replies = match pass {
+        UnreadPass::Scheduled(errors) => reply_sender_notice::Timing {
+            after: delivery_timing_value(group, "reply_notice_after_seconds", 900),
+            errors,
+        },
+        UnreadPass::IdleMailNow => reply_sender_notice::Timing {
+            after: 0,
+            errors: &HashSet::new(),
+        },
     };
-    if mail_after <= 0 && reply_after <= 0 {
+    if mail_after <= 0 && replies.after <= 0 {
         return Ok(None);
     }
     let eligible = actors::visible(group)
@@ -682,7 +700,7 @@ fn due_unread_notices(
             idle_actor_ids,
             now: pass == UnreadPass::IdleMailNow,
         },
-        reply_after,
+        replies,
     )?;
     #[cfg(test)]
     {
@@ -700,7 +718,7 @@ fn due_unread_notices(
                     idle_actor_ids,
                     now: pass == UnreadPass::IdleMailNow,
                 },
-                reply_after,
+                replies,
             )
         })?;
         let signature = |events: &[Event]| {
@@ -775,7 +793,7 @@ fn unread_notices(
     positions: &HashMap<String, usize>,
     cursors: &BTreeMap<String, String>,
     mail_delays: MailDelays<'_>,
-    reply_after: i64,
+    timing: reply_sender_notice::Timing<'_>,
 ) -> Vec<Event> {
     let mut notices = Vec::new();
     let mut sender_notices = reply_sender_notice::Batch::default();
@@ -916,7 +934,7 @@ fn unread_notices(
             .min()
     };
 
-    for actor in eligible {
+    for (actor, can_receive) in sender_registrations.recipients(group, eligible, timing.after) {
         let mail_after = mail_delays.for_actor(&actor.id);
         let generation = generations.get(&actor.id).copied().unwrap_or(0);
         let cursor_position = cursors
@@ -941,6 +959,9 @@ fn unread_notices(
             let replied = replies.contains_key(&(source.id.clone(), actor.id.clone()));
             let delivery = deliveries.get(&(source.id.clone(), actor.id.clone()));
             if mode == "mail" {
+                if !can_receive {
+                    continue;
+                }
                 let recipients = source
                     .data
                     .get("to")
@@ -981,22 +1002,30 @@ fn unread_notices(
             else {
                 continue;
             };
-            let started_at = timestamp(accepted_at, now);
-            let started_at = resume_at.map_or(started_at, |resume| started_at.max(resume));
-            if reply_after > 0 && now - started_at >= reply_after {
+            let Some(due) = timing.check(&actor.id, can_receive, accepted_at, resume_at, now)
+            else {
+                continue;
+            };
+            if due.notify_recipient {
                 reply_due.push(source);
-                if !sender_reply_claims.contains(&claim)
-                    && let Some(sender) = sender_registrations.eligible(
-                        reply_sender_notice::local_sender(source),
-                        position,
-                        eligible,
-                    )
-                {
-                    sender_notices.add(
-                        sender,
-                        reply_sender_notice::Obligation::new(actor, &source.id, accepted_at),
-                    );
-                }
+            }
+            let error_at_check = due.error_at_check;
+            if !sender_reply_claims.contains(&claim)
+                && let Some(sender) = sender_registrations.eligible(
+                    reply_sender_notice::local_sender(source),
+                    position,
+                    eligible,
+                )
+            {
+                sender_notices.add(
+                    sender,
+                    reply_sender_notice::Obligation::new(
+                        actor,
+                        &source.id,
+                        accepted_at,
+                        error_at_check,
+                    ),
+                );
             }
         }
 
@@ -1323,7 +1352,7 @@ mod tests {
                 &group,
                 Some(&eligible),
                 &HashSet::new(),
-                UnreadPass::Scheduled,
+                UnreadPass::Scheduled(&HashSet::new()),
             )
             .expect("cold projection/oracle");
             // The test-side legacy oracle intentionally reads history. This
@@ -1336,7 +1365,7 @@ mod tests {
                     &group,
                     Some(&eligible),
                     &HashSet::new(),
-                    UnreadPass::Scheduled,
+                    UnreadPass::Scheduled(&HashSet::new()),
                 )
                 .expect("warm projection/oracle");
             }
@@ -1395,7 +1424,10 @@ mod tests {
 
     #[test]
     fn a_failed_notice_write_still_hands_over_the_notices_written_before_it() {
-        for pass in [UnreadPass::Scheduled, UnreadPass::IdleMailNow] {
+        for pass in [
+            UnreadPass::Scheduled(&HashSet::new()),
+            UnreadPass::IdleMailNow,
+        ] {
             let temp = tempfile::tempdir().expect("tempdir");
             let home = HomeLayout::from_path(temp.path()).expect("home");
             let (store, group) = mail_for_both(&home);
@@ -1460,8 +1492,16 @@ mod tests {
             .map(str::to_owned)
             .into_iter()
             .collect::<HashSet<_>>();
-        let tick =
-            || tick_group_with_idle_actors(&home, &group.group_id, true, &recipients, &recipients);
+        let tick = || {
+            tick_group_with_actor_states(
+                &home,
+                &group.group_id,
+                true,
+                &recipients,
+                &recipients,
+                &HashSet::new(),
+            )
+        };
         let cursor_path = store
             .state_dir(&group.group_id)
             .expect("state directory")
@@ -1546,8 +1586,16 @@ mod tests {
             .map(str::to_owned)
             .into_iter()
             .collect::<HashSet<_>>();
-        let tick =
-            || tick_group_with_idle_actors(&home, &group.group_id, true, &recipients, &recipients);
+        let tick = || {
+            tick_group_with_actor_states(
+                &home,
+                &group.group_id,
+                true,
+                &recipients,
+                &recipients,
+                &HashSet::new(),
+            )
+        };
         let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
         let written_notices = || {
             ledger::inspect(&ledger_path, |events, _| {
