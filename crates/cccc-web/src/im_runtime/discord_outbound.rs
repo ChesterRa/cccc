@@ -98,9 +98,10 @@ impl DiscordOutbound {
         }
 
         let mut next_chunk = 0;
-        let mut sent = false;
+        let mut skipped_attachment = false;
         for values in values.chunks(MAX_ATTACHMENTS_PER_MESSAGE) {
             let attachments = self.prepare_available(values).await;
+            skipped_attachment |= attachments.len() != values.len();
             if attachments.is_empty() {
                 continue;
             }
@@ -117,17 +118,16 @@ impl DiscordOutbound {
                 .send_files(self.http.as_ref(), files, message)
                 .await
                 .map_err(|error| error.to_string())?;
-            sent = true;
         }
         for chunk in &chunks[next_chunk..] {
             channel_id
                 .say(self.http.as_ref(), chunk)
                 .await
                 .map_err(|error| error.to_string())?;
-            sent = true;
         }
-        if !sent {
-            return Err("Discord event has no valid text or attachments".into());
+        // Send what we can, but don't mark a partial delivery as successful.
+        if skipped_attachment {
+            return Err("Could not send all Discord attachments".into());
         }
         Ok(())
     }
@@ -296,9 +296,16 @@ mod tests {
         assert_eq!(attachment.raw, b"file-bytes");
     }
 
-    #[tokio::test]
-    async fn notifies_named_users_but_not_everyone_or_roles() {
-        type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+    type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+
+    async fn recording_target(
+        home: HomeLayout,
+    ) -> (
+        DiscordOutbound,
+        AuthorizedChat,
+        Calls,
+        tokio::task::JoinHandle<()>,
+    ) {
         async fn capture(
             axum::extract::State(calls): axum::extract::State<Calls>,
             method: axum::http::Method,
@@ -322,8 +329,6 @@ mod tests {
             .fallback(capture)
             .with_state(calls.clone());
         let server = tokio::spawn(async move { axum::serve(listener, app).await.expect("server") });
-        let temp = tempfile::tempdir().expect("tempdir");
-        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
         let http = http_builder("token")
             .proxy(base)
             .ratelimiter_disabled(true)
@@ -335,6 +340,37 @@ mod tests {
             verbose: false,
             relay: crate::im_runtime::RelayMode::Mentions,
         };
+        (outbound, target, calls, server)
+    }
+
+    #[tokio::test]
+    async fn sending_the_filename_alone_does_not_count_as_sending_the_file() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let (outbound, target, calls, server) = recording_target(home).await;
+        let mut event = Event::new("chat.message", "group");
+        event.by = "assistant".into();
+        event.data = json!({
+            "text":"[files] report.pdf", "to":["user"],
+            "attachments":[{"path":"state/blobs/missing", "title":"report.pdf"}]
+        })
+        .as_object()
+        .expect("data")
+        .clone();
+        let result = outbound.send_target(&target, &event).await;
+        server.abort();
+
+        let calls = calls.lock().expect("calls");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].1["content"], "**assistant**\n\n[files] report.pdf");
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn notifies_named_users_but_not_everyone_or_roles() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let (outbound, target, calls, server) = recording_target(home).await;
         let text = "@everyone <@&5> <@6>";
         for (kind, data) in [
             (
