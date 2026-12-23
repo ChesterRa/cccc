@@ -40,6 +40,22 @@ In 0.4.59 through 0.4.84, this can
 so apply the setting and run `systemctl daemon-reload` before stopping or restarting
 the service (use `systemctl --user daemon-reload` for a user unit).
 
+A service does not read your shell's startup files, and its default
+[`PATH`](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Environment%20Variables%20in%20Spawned%20Processes)
+can leave out directories such as `~/.local/bin`. CCCC may then fail to find
+an agent's CLI, or start a different copy. In a terminal where your agents
+work, run `command -v codex` or `command -v claude` to find each CLI. Under
+`[Service]`, set `PATH` to the directories that hold them, and Node.js if a CLI
+needs it, before the system directories. For a user service run by `you`:
+
+```ini
+Environment="PATH=/home/you/.local/bin:/usr/local/bin:/usr/bin:/bin"
+```
+
+For a system service, list only directories that its account can trust. Reload
+systemd and restart the service. Then start any agent that is still stopped
+from the Web.
+
 ### Health Baseline
 
 ```bash

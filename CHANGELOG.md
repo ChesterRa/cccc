@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.85]
+
 ### Added
 
 - On Windows, managed agents, Chet, Group terminals and the browser windows of
