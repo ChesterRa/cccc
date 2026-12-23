@@ -147,6 +147,7 @@ fn self_check_reports_this_programs_constants() {
         daemon_compatibility: cccc_contracts::RUST_DAEMON_COMPATIBILITY.into(),
         relay_schemas: vec![RELAY_SCHEMA],
         capabilities: UpdateCapabilities::default(),
+        restores: vec!["0.4.85".into()],
     };
     let value = serde_json::to_value(&check).expect("serialize check");
     assert_eq!(value["schema"], 1);
@@ -160,11 +161,12 @@ fn self_check_reports_this_programs_constants() {
     earlier
         .as_object_mut()
         .expect("check object")
-        .remove("capabilities");
+        .retain(|name, _| name != "capabilities" && name != "restores");
     let parsed: SelfCheck = serde_json::from_value(earlier).expect("earlier check");
     assert_eq!(parsed.capabilities, UpdateCapabilities::default());
     assert!(!parsed.capabilities.local_restart);
     assert!(!parsed.capabilities.preserve_agents);
+    assert!(parsed.restores.is_empty());
 
     // This build claims only what its platform lets it finish.
     assert_eq!(
@@ -1792,8 +1794,8 @@ mod recovery {
         std::fs::read(fixture.install_dir.join("cccc")).expect("installed program")
     }
 
-    /// After raising the version, update from the last release, stop the new
-    /// version before it confirms, and start again; then list that release.
+    /// After raising the version, add the release just published and run
+    /// `scripts/tests/attended_update.py release-recovery`; drop what fails.
     #[test]
     fn this_version_says_which_earlier_ones_it_restores_by_itself() {
         assert_eq!(RESTORES_WITHOUT_ASKING.0, crate::PRODUCT_VERSION);

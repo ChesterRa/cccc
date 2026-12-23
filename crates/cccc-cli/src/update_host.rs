@@ -97,6 +97,9 @@ pub(crate) struct SelfCheck {
     pub relay_schemas: Vec<u32>,
     #[serde(default)]
     pub capabilities: UpdateCapabilities,
+    /// The earlier versions it restores by itself when its first start fails.
+    #[serde(default)]
+    pub restores: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -127,6 +130,11 @@ pub(crate) fn print_self_check() -> Result<()> {
         daemon_compatibility: cccc_contracts::RUST_DAEMON_COMPATIBILITY.into(),
         relay_schemas: vec![RELAY_SCHEMA],
         capabilities: this_build(),
+        restores: RESTORES_WITHOUT_ASKING
+            .1
+            .iter()
+            .map(|&v| v.into())
+            .collect(),
     };
     println!("{}", serde_json::to_string(&check)?);
     Ok(())
@@ -2901,9 +2909,25 @@ fn recover_local(
 }
 
 /// This version, and the earlier ones checked to read what it writes before it
-/// confirms an update. Only those are restored without being asked. A test
-/// makes every version decide this anew; no entries is a valid answer.
-const RESTORES_WITHOUT_ASKING: (&str, &[&str]) = ("0.4.86", &["0.4.85"]);
+/// confirms an update, oldest first. Only those are restored without being
+/// asked. People skip versions, so the list keeps every one that still passes:
+/// `scripts/tests/attended_update.py release-recovery` updates from the
+/// published versions named here (on Windows the oldest and the newest), fails
+/// the first start and reads their work back.
+/// Leave out a version that cannot take over this version's session owners: it
+/// could start a second copy of an agent left running in one. On Windows, none
+/// before 0.4.85 can.
+const RESTORES_WITHOUT_ASKING: (&str, &[&str]) = (
+    "0.4.86",
+    if cfg!(any(
+        target_os = "linux",
+        all(target_os = "macos", target_arch = "aarch64")
+    )) {
+        &["0.4.80", "0.4.81", "0.4.82", "0.4.83", "0.4.84", "0.4.85"]
+    } else {
+        &["0.4.85"]
+    },
+);
 const PHASE_LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// What an ordinary start found done about a release update left unfinished.

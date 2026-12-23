@@ -567,6 +567,9 @@ Notes:
   replacement host. The same file and source checks apply at handoff.
   Missing capability declarations
   establish no compatibility, even when their self-check can still be parsed.
+  `restores` names the earlier versions that build restores by itself when an
+  update to it ends before its Web serves. When the field is absent, callers
+  cannot tell which versions the build restores.
 - The daemon MUST check that intent both before acquiring its exclusive home
   lock and after acquisition, before process cleanup or session restoration.
   During this supervised handoff, file replacement or restoration MUST hold the
