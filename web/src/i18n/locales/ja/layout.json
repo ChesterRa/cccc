@@ -23,6 +23,8 @@
   "daemonVersionMismatchDismiss": "バージョンの通知を閉じる",
   "webUpdateAvailable": "サーバーの画面が変わりました。",
   "releaseUpdateAvailable": "CCCC {{version}} が公開されました。",
+  "releaseMarker": "新しい版 {{version}}",
+  "releaseMarkerAction": "更新",
   "releaseUpdateView": "アップデートを確認",
   "webUpdateReload": "ページを更新",
   "webUpdateLater": "後で",

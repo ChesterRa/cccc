@@ -43,6 +43,7 @@ import { chetDim } from "../../features/chet/chetLifecycle";
 import { VoiceDockZone } from "./VoiceDockZone";
 import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoiceShell";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
+import { ReleaseMarker } from "./ReleaseMarker";
 import { SidebarMobileOverlay } from "./SidebarMobileOverlay";
 import { ConnectSidebar } from "../../features/connect/ConnectSidebar";
 import type { ConnectWorkbench } from "../../features/connect/useConnectWorkbench";
@@ -356,6 +357,10 @@ export function GroupSidebar({
     ],
   );
 
+  const closeOnPhone = () => {
+    if (window.matchMedia("(max-width: 767px)").matches) onClose();
+  };
+
   return (
     <>
       <aside
@@ -623,18 +628,14 @@ export function GroupSidebar({
         </div>
 
         {connect ? (
-          <ConnectSidebar
-            workbench={connect}
-            collapsed={isCollapsed}
-            onSelected={() => {
-              if (window.matchMedia("(max-width: 767px)").matches) onClose();
-            }}
-          />
+          <ConnectSidebar workbench={connect} collapsed={isCollapsed} onSelected={closeOnPhone} />
         ) : null}
 
         {!readOnly && codexVoice ? (
           <SidebarToolRow voice={codexVoice} collapsed={isCollapsed} isDark={isDark} />
         ) : null}
+
+        {readOnly ? null : <ReleaseMarker collapsed={isCollapsed} onOpen={closeOnPhone} />}
 
         {/* System readings sit on the bottom edge, below the controls. */}
         {!isCollapsed ? footer : null}

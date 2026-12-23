@@ -128,13 +128,19 @@ fn main_screen(frame: &mut Frame, app: &App, theme: Theme, now: Instant) {
         DaemonState::External { pid: Some(pid) } => format!("external pid {pid}; kept on quit"),
         DaemonState::External { pid: None } => "external; kept on quit".to_owned(),
     };
+    // Beside the version for as long as a newer release is out.
+    let version = match &app.available_release {
+        Some(available) => format!(" {} (/update: {available})   ", app.context.version),
+        None => format!(" {}   ", app.context.version),
+    };
+    let room = width.saturating_sub(12 + text::width(&version));
     let header = vec![
         Line::from(vec![
             Span::raw(" "),
             Span::styled("CCCC", theme.accent()),
-            Span::raw(format!(" {}   ", app.context.version)),
+            Span::raw(version),
             Span::styled("Daemon ", theme.dim()),
-            Span::raw(text::fit(&daemon, width.saturating_sub(24))),
+            Span::raw(text::fit(&daemon, room)),
         ]),
         version_row(app, theme, width),
         home_row(app, theme, width),

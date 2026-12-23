@@ -345,6 +345,8 @@ pub(super) struct App {
     pub(super) flow: Option<SetupFlow>,
     pub(super) update: UpdateProgress,
     pub(super) scheduled_release: Option<cccc_web::ReleaseNotice>,
+    /// The newer release, also once its notice was dismissed.
+    pub(super) available_release: Option<String>,
     pub(super) update_flow: Option<UpdateFlow>,
     pub(super) screen: Screen,
     pub(super) input: String,
@@ -389,6 +391,7 @@ impl App {
             flow: None,
             update: UpdateProgress::default(),
             scheduled_release: None,
+            available_release: None,
             update_flow: None,
             screen: Screen::Main,
             input: String::new(),

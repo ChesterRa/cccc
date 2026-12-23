@@ -94,7 +94,11 @@ upgrading server-side metadata cannot change that already installed code.
 
 Starting in CCCC 0.4.63, official builds check the public release index about
 once a day while serving the normal Web interface. The Web and terminal
-interface share one check and one dismissible notice per CCCC instance.
+interface share one check and one dismissible notice per CCCC instance. Newer
+versions also check shortly after they start, unless they had an answer within
+the last hour. They keep a small marker in the Web's sidebar and beside the
+version in the terminal interface after you dismiss the notice, until you
+update.
 Choose **View update** in the Web or run `/update` in the terminal interface
 to check again and review the available action. In-place updates from these
 screens download the selected release after you confirm. For a pip
@@ -107,7 +111,8 @@ stable release explicitly, use `cccc update --check --channel stable`.
 
 Turn off **Check for updates automatically** in **Settings → Update**, or
 start CCCC with `CCCC_DISABLE_UPDATE_CHECK=1`. Manual checks remain available.
-Development builds, CI and read-only exhibit mode skip scheduled checks.
+Debug builds, CI and read-only exhibit mode skip scheduled checks. A release
+build you compiled yourself checks only after you turn the setting on.
 
 ### Why does `cccc` still start an older installation after an upgrade?
 

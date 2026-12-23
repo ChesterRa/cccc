@@ -177,17 +177,20 @@ struct FixedChecker {
 
 impl crate::UpdateChecker for FixedChecker {
     fn status(&self) -> crate::UpdateStatus {
+        let release = crate::ReleaseNotice {
+            version: "0.4.59".into(),
+            release_notes_url: "https://example.test/0.4.59".into(),
+        };
         crate::UpdateStatus {
             current: "0.4.58".into(),
             installation: "standalone".into(),
+            source_build: false,
             last: None,
             automatic: Some(AutomaticUpdateStatus {
                 enabled: true,
                 disabled_by_environment: false,
-                notice: Some(crate::ReleaseNotice {
-                    version: "0.4.59".into(),
-                    release_notes_url: "https://example.test/0.4.59".into(),
-                }),
+                available: Some(release.clone()),
+                notice: Some(release),
             }),
         }
     }
@@ -206,6 +209,7 @@ impl crate::UpdateChecker for FixedChecker {
             Ok(AutomaticUpdateStatus {
                 enabled,
                 disabled_by_environment: false,
+                available: None,
                 notice: None,
             })
         })
@@ -226,6 +230,7 @@ impl crate::UpdateChecker for FixedChecker {
                 failure: None,
                 release_notes_url: None,
                 command: Some("cccc update --channel stable".into()),
+                install_command: None,
                 local: Some(crate::LocalBuild::rebuilt(
                     "0.4.58".into(),
                     "a".repeat(64),
@@ -311,6 +316,8 @@ async fn status_and_check_come_from_the_host_and_say_whether_it_can_update_itsel
             },
         })
     );
+    // The page takes the instance's notice from the same answer.
+    assert_eq!(check["automatic"]["available"]["version"], "0.4.59");
     assert_eq!(check["in_place"], true);
     // A host restarts into a rebuilt program only once it says it can.
     assert_eq!(check["local_restart"], false);

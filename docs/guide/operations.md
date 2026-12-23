@@ -471,10 +471,20 @@ python -m pip install -U "cccc-pair>=0.4.36"
 
 To update from CCCC itself, open **Settings > This instance > Update** in the Web, or
 type `/update` in the terminal interface that `cccc` starts. Official builds
-serving the normal Web interface check for releases about once a day. You can
-turn off scheduled checks in the Web's Update settings. A manual check shows
-the installed and latest versions with a link to the release notes, or reports
-that the check failed. When the website installer installed CCCC and the `cccc` or `cccc web` that
+serving the normal Web interface check for releases shortly after they start,
+unless they had an answer within the last hour, then about once a day. A check
+that gets no answer is repeated after about an hour. You can turn off scheduled
+checks in the Web's Update settings. A manual check shows the installed and
+latest versions with a link to the release notes, or reports that the check
+failed.
+
+While a newer release is out, administrators see it at the bottom of the
+sidebar, and as a small square on the menu key on phones. The terminal
+interface shows it beside the version. This marker stays after you close the
+notice at the top and goes once CCCC is updated. Turning off scheduled checks
+also hides it.
+
+When the website installer installed CCCC and the `cccc` or `cccc web` that
 serves this Web also started its daemon, select **Update now** in the Web and
 choose how to handle your agents.
 
@@ -506,6 +516,24 @@ Do not layer the website installer over a pip-owned command. To switch
 installation channels in the same directory, uninstall `cccc-pair` with pip
 first; the installer refuses `pip-v1` ownership even when
 `CCCC_ALLOW_REPLACE_EXISTING=1` is set.
+
+#### Moving from a source build to a release
+
+CCCC does not replace a program you built yourself. When a check on the Update
+page or with `/update` finds a stable release that is not older than such a
+build, it gives the command that installs the current release in the
+installer's own directory. The installer refuses to overwrite a program it does
+not own.
+
+- If a release is already installed there, the installer updates it. This stops
+  the CCCC running with the same `CCCC_HOME`, including its agents.
+- Otherwise, stop your build after the installation and start the release. Both
+  programs are named `cccc`, so start the one you want by its full path.
+- With the same `CCCC_HOME`, the release continues with your current data. It
+  may be unable to read that data if your build is newer than the release.
+
+A release build you compiled yourself checks on a schedule only after you turn
+on **Check for updates automatically** on the Update page. Debug builds cannot.
 
 ### After upgrade
 

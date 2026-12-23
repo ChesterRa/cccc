@@ -99,6 +99,8 @@ pub struct UpdateStatus {
     pub current: String,
     /// `standalone`, `pip`, `unmanaged` or `unrecognized`.
     pub installation: String,
+    /// Built from source rather than published as a release.
+    pub source_build: bool,
     /// The latest attended update's recorded result, if there is one.
     pub last: Option<LastUpdate>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,6 +112,9 @@ pub struct UpdateStatus {
 pub struct AutomaticUpdateStatus {
     pub enabled: bool,
     pub disabled_by_environment: bool,
+    /// The newer release last found, also once its notice was dismissed.
+    pub available: Option<ReleaseNotice>,
+    /// The same release while its notice has not been dismissed.
     pub notice: Option<ReleaseNotice>,
 }
 
@@ -241,6 +246,9 @@ pub struct UpdateCheck {
     pub release_notes_url: Option<String>,
     /// The command that updates this installation by hand, when there is one.
     pub command: Option<String>,
+    /// For a source build, which nothing here replaces: the command that
+    /// installs the published release beside it.
+    pub install_command: Option<String>,
     /// The program at the launch path, on a host that can restart using it.
     pub local: Option<LocalBuild>,
 }

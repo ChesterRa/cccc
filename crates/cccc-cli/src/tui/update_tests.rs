@@ -11,6 +11,7 @@ impl cccc_web::UpdateChecker for Newer {
         cccc_web::UpdateStatus {
             current: "0.4.45".into(),
             installation: "standalone".into(),
+            source_build: false,
             last: None,
             automatic: None,
         }
@@ -31,6 +32,7 @@ impl cccc_web::UpdateChecker for Newer {
                 failure: None,
                 release_notes_url: None,
                 command: Some("cccc update --channel stable".into()),
+                install_command: None,
                 local: None,
             }
         })

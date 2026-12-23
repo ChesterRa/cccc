@@ -53,9 +53,11 @@ fn scheduled_release_renders_at_idle_and_escape_keeps_its_other_actions() {
         version: "0.4.64".into(),
         release_notes_url: "https://github.com/ChesterRa/cccc/releases/tag/v0.4.64".into(),
     });
+    app.available_release = Some("0.4.64".into());
     let message = "CCCC 0.4.64 available   /update   Esc dismiss";
+    let marker = "CCCC 0.4.63 (/update: 0.4.64)   Daemon ";
     let before = rows(&app).join("\n");
-    assert!(before.contains(message));
+    assert!(before.contains(message) && before.contains(marker));
     press(&mut app, KeyCode::Char('/'));
     assert!(!shows(&app, message));
     assert_eq!(press(&mut app, KeyCode::Esc), None);
@@ -75,6 +77,9 @@ fn scheduled_release_renders_at_idle_and_escape_keeps_its_other_actions() {
     app.scheduled_release = None;
     let after = rows(&app).join("\n");
     assert!(!after.contains(message));
+    assert!(after.contains(marker), "the release is still out");
+    app.available_release = None;
+    assert!(shows(&app, "CCCC 0.4.63   Daemon "));
     println!("Update notice\n{before}\nAfter dismissal\n{after}");
 }
 
@@ -88,6 +93,7 @@ fn newer() -> UpdateCheck {
         failure: None,
         release_notes_url: Some("https://github.com/ChesterRa/cccc/releases/tag/v0.4.46".into()),
         command: Some("cccc update --channel stable".into()),
+        install_command: None,
         local: None,
     }
 }
@@ -288,9 +294,24 @@ fn a_host_that_cannot_replace_itself_names_the_command() {
         command: None,
         ..newer()
     };
-    let app = checked(UpdateOffer::InPlace, Some(current));
+    let app = checked(UpdateOffer::InPlace, Some(current.clone()));
     assert!(shows(&app, "CCCC is up to date."));
     assert!(!shows(&app, "Update and restart agents"));
+
+    // The release's version, but built from source.
+    let source = UpdateCheck {
+        installation: "unmanaged".into(),
+        install_command: Some("curl -fsSL https://example.test/install.sh | sh".into()),
+        ..current
+    };
+    let app = checked(UpdateOffer::CheckOnly, Some(source));
+    assert!(reads(&app, "which CCCC does not replace"));
+    assert!(reads(
+        &app,
+        "the running CCCC stops together with its agents"
+    ));
+    assert!(shows(&app, "https://example.test/install.sh | sh"));
+    assert!(!shows(&app, "up to date"));
 
     let mut context = context();
     context.update = UpdateOffer::Unavailable;

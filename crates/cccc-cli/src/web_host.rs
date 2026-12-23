@@ -418,7 +418,7 @@ async fn launch_with(
     // An administrator can check for a release. The host only offers the
     // maintenance actions it can carry out.
     let automatic = (mode == cccc_web::WebMode::Normal)
-        .then(|| crate::periodic_update::PeriodicUpdate::for_release(home.clone()))
+        .then(|| crate::periodic_update::PeriodicUpdate::for_host(home.clone()))
         .flatten();
     let update_checker: Option<cccc_web::UpdateCheckHook> = (mode == cccc_web::WebMode::Normal)
         .then(|| {

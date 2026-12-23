@@ -134,6 +134,20 @@ fn release_index_client() -> Result<reqwest::Client> {
         .build()?)
 }
 
+/// Whether the release workflow built this program. Any other build is a
+/// source build, whatever its version says.
+pub(crate) fn is_release_build() -> bool {
+    option_env!("CCCC_RELEASE_ARTIFACT") == Some("1")
+}
+
+/// The command users run to install the published release. Its installer never
+/// replaces a program that another installation owns.
+pub(crate) const INSTALL_COMMAND: &str = if cfg!(windows) {
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; Invoke-RestMethod 'https://chesterra.github.io/cccc/install.ps1' | Invoke-Expression\""
+} else {
+    "curl -fsSL https://chesterra.github.io/cccc/install.sh | sh"
+};
+
 pub(crate) fn uses_official_release_source() -> bool {
     official_release_source(|variable| std::env::var_os(variable))
 }

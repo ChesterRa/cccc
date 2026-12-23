@@ -1455,7 +1455,7 @@
     "nothingToUpdate": "没有可更新的内容。",
     "releaseNotes": "更新说明",
     "automaticCheck": "自动检查更新",
-    "automaticHelp": "大约每天检查一次，由你决定何时更新。",
+    "automaticHelp": "启动后检查一次（一小时内查过就不重复），之后大约每天一次。由你决定何时更新。",
     "automaticEnvironment": "环境变量 CCCC_DISABLE_UPDATE_CHECK 已关闭自动检查。",
     "automaticUnavailable": "这个安装不自动检查更新，需要时请用上面的手动检查。",
     "automaticSaveFailed": "无法保存这个设置。",
@@ -1474,6 +1474,9 @@
     "byPip": "这个 CCCC 是用 pip 安装的。先停止 CCCC，再在安装它的那个 Python 环境里运行：",
     "byHandAfter": "CCCC 停止时，这个页面会断开。更新完还没有恢复的话，请到它所在的机器上，用原来的命令重新启动（通常是 `cccc`）。",
     "unmanaged": "这个 CCCC 不是用 CCCC 安装脚本或 pip 安装的，请按原来的安装方式更新。",
+    "sourceBuild": "本地构建",
+    "installRelease": "你运行的是本地构建，这里不会替换它。要改用官网安装脚本提供的正式版，在 CCCC 所在的机器上运行下面的命令；安装脚本不会覆盖这个本地构建。如果那里已经装过正式版，脚本会更新它，并停掉正在运行的 CCCC 和智能体，请在可以中断时运行：",
+    "installReleaseAfter": "装好后停止现在的 CCCC，再启动正式版。两边用同一个 CCCC_HOME 时，正式版会接着用现在的数据；如果本地构建比正式版新，正式版可能读不了这些数据。两个程序都叫 cccc，启动时写完整路径，免得弄混。",
     "unavailable": "这个 CCCC 进程不能检查更新。请在它所在的机器上运行 `cccc update --check`。",
     "lastTitle": "上次更新或重启",
     "last": {

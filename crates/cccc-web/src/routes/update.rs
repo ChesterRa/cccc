@@ -88,8 +88,11 @@ struct CheckQuery {
 async fn check(State(state): State<AppState>, Query(query): Query<CheckQuery>) -> ApiResult {
     let (checker, hook) = update_services(&state)?;
     let check = checker.check(query.source).await;
+    // A release check also settles what the instance's own notice offers.
+    let automatic = checker.status().automatic;
     Ok(Json(json!({"ok":true,"result":{
         "check":check,
+        "automatic":automatic,
         "in_place":hook.as_ref().is_some_and(|hook| hook.release_in_place()),
         "local_restart":hook.as_ref().is_some_and(|hook| hook.local_restart()),
         "release_keep":hook.as_ref().is_some_and(|hook| hook.release_keep())

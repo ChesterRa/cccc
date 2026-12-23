@@ -445,7 +445,9 @@ impl Ui {
         if let Some(automatic) = &mut self.automatic_update
             && automatic.has_changed().unwrap_or(false)
         {
-            self.app.scheduled_release = automatic.borrow_and_update().notice.clone();
+            let status = automatic.borrow_and_update().clone();
+            self.app.scheduled_release = status.notice;
+            self.app.available_release = status.available.map(|release| release.version);
             changed = true;
         }
         changed

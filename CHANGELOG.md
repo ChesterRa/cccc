@@ -6,8 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- When a newer release is out, administrators see it at the bottom of the
+  sidebar, and as a small square on the menu key on phones. It stays after the
+  notice at the top is closed. Selecting it checks again and offers the update.
+  The terminal interface shows the newer version beside the current one.
+- The Update page marks a program built from source. When a check there or with
+  `/update` finds a stable release that is not older, it gives the command that
+  installs it without overwriting that build. A release build you compiled
+  yourself can also check on a schedule once you turn that on.
+
 ### Changed
 
+- CCCC checks for a new release shortly after it starts, unless it had an answer
+  within the last hour, and about once a day after that. A check that gets no
+  answer is repeated after about an hour instead of a day.
 - An empty chat offers starter messages when the default recipient is the
   running foreman. With two or more agents running, you can ask one to suggest
   an improvement and another to look for counterexamples. Choosing a starter
@@ -23,6 +37,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- After a check in the Web or with `/update` found no newer release, the notice
+  from an earlier scheduled check could remain. Both now show the same result.
 - `cccc actor add`, `update` and `switch` with `--scope`, and `cccc group
   use`, could select the wrong checkout when two directories shared a Git
   remote. These commands now reject a directory that is not attached to the

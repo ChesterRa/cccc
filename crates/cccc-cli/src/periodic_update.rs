@@ -15,8 +15,13 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::commands::update::{self, InstallationOwner};
 use crate::update_checker::release_notes_url;
 
-const FIRST_CHECK: i64 = 2 * 60;
-const FIRST_JITTER: i64 = 8 * 60;
+/// A start checks once it has settled, unless the last answer is this recent.
+const FIRST_CHECK: i64 = 10;
+const FIRST_JITTER: i64 = 20;
+const RECENT: i64 = 60 * 60;
+/// After a check that got no answer.
+const RETRY: i64 = 60 * 60;
+const RETRY_JITTER: i64 = 10 * 60;
 const PERIOD: i64 = 24 * 60 * 60;
 const PERIOD_JITTER: i64 = 2 * 60 * 60;
 
@@ -29,16 +34,23 @@ pub(crate) struct PeriodicUpdate {
 
 type ChangeResult = Result<AutomaticUpdateStatus, UpdateRejection>;
 
-struct Change {
-    action: AutomaticUpdateAction,
-    reply: oneshot::Sender<ChangeResult>,
+enum Change {
+    Set {
+        action: AutomaticUpdateAction,
+        reply: oneshot::Sender<ChangeResult>,
+    },
+    /// Someone asked the release index and it answered.
+    Found {
+        latest: String,
+        reply: oneshot::Sender<()>,
+    },
 }
 
 impl PeriodicUpdate {
-    /// The product's ordinary development and CI builds do not start a worker.
-    pub(crate) fn for_release(home: HomeLayout) -> Option<Self> {
+    /// Debug and CI builds do not start a worker. A source build has one, but
+    /// checks only once its user turned that on.
+    pub(crate) fn for_host(home: HomeLayout) -> Option<Self> {
         if cfg!(any(test, debug_assertions))
-            || option_env!("CCCC_RELEASE_ARTIFACT") != Some("1")
             || env_flag("CI")
             || !update::uses_official_release_source()
         {
@@ -56,6 +68,7 @@ impl PeriodicUpdate {
                 crate::PRODUCT_VERSION,
                 update::channel_name(channel),
                 env_flag("CCCC_DISABLE_UPDATE_CHECK"),
+                update::is_release_build(),
             ),
             || {
                 SystemTime::now()
@@ -101,10 +114,24 @@ impl PeriodicUpdate {
     pub(crate) async fn change(&self, action: AutomaticUpdateAction) -> ChangeResult {
         let (reply, result) = oneshot::channel();
         self.changes
-            .send(Change { action, reply })
+            .send(Change::Set { action, reply })
             .await
             .map_err(|_| unavailable())?;
         result.await.map_err(|_| unavailable())?
+    }
+
+    /// Takes the answer of a check someone asked for, so the notice agrees with
+    /// what that check showed. Returns once the status has changed.
+    pub(crate) async fn found(&self, latest: String) {
+        let (reply, done) = oneshot::channel();
+        if self
+            .changes
+            .send(Change::Found { latest, reply })
+            .await
+            .is_ok()
+        {
+            let _ = done.await;
+        }
     }
 }
 
@@ -136,6 +163,8 @@ fn env_flag(name: &str) -> bool {
 struct Cache {
     channel: String,
     next_check_at: Option<i64>,
+    /// When the release index last answered.
+    checked_at: Option<i64>,
     latest: Option<String>,
     dismissed: Option<String>,
 }
@@ -149,6 +178,8 @@ struct Worker {
     current: &'static str,
     enabled: bool,
     disabled_by_environment: bool,
+    /// Whether to check while the user has not chosen.
+    by_default: bool,
     cache: Cache,
 }
 
@@ -158,41 +189,49 @@ impl Worker {
         current: &'static str,
         channel: &str,
         disabled_by_environment: bool,
+        by_default: bool,
     ) -> Self {
         let mut cache = fs::read_json::<Cache>(&cache_path(&home)).unwrap_or_default();
         if cache.channel != channel {
             cache.channel = channel.into();
             cache.latest = None;
+            cache.checked_at = None;
             cache.dismissed = None;
         }
-        let enabled = !disabled_by_environment && preference(&home).unwrap_or(false);
+        let enabled = !disabled_by_environment && preference(&home, by_default);
         Self {
             home,
             current,
             enabled,
             disabled_by_environment,
+            by_default,
             cache,
         }
     }
 
     fn snapshot(&self, serving: bool) -> AutomaticUpdateStatus {
-        let notice = self.cache.latest.as_ref().filter(|version| {
-            serving
-                && self.enabled
-                && update::is_newer_release(self.current, version)
-                && self
-                    .cache
-                    .dismissed
-                    .as_ref()
-                    .is_none_or(|dismissed| update::is_newer_release(dismissed, version))
+        let available = self
+            .cache
+            .latest
+            .as_ref()
+            .filter(|version| {
+                serving && self.enabled && update::is_newer_release(self.current, version)
+            })
+            .map(|version| ReleaseNotice {
+                version: version.clone(),
+                release_notes_url: release_notes_url(version),
+            });
+        let notice = available.clone().filter(|release| {
+            self.cache
+                .dismissed
+                .as_ref()
+                .is_none_or(|dismissed| update::is_newer_release(dismissed, &release.version))
         });
         AutomaticUpdateStatus {
             enabled: self.enabled,
             disabled_by_environment: self.disabled_by_environment,
-            notice: notice.map(|version| ReleaseNotice {
-                version: version.clone(),
-                release_notes_url: release_notes_url(version),
-            }),
+            available,
+            notice,
         }
     }
 
@@ -208,8 +247,12 @@ impl Worker {
         let next = match next {
             Some(next) if !first_schedule => next,
             next => {
-                let earliest = now + FIRST_CHECK + jitter(FIRST_JITTER);
-                next.map_or(earliest, |next| next.max(earliest))
+                let soon = now + FIRST_CHECK + jitter(FIRST_JITTER);
+                let recent = self
+                    .cache
+                    .checked_at
+                    .is_some_and(|checked| (0..RECENT).contains(&(now - checked)));
+                next.filter(|_| recent).map_or(soon, |next| next.max(soon))
             }
         };
         if self.cache.next_check_at != Some(next) {
@@ -221,7 +264,7 @@ impl Worker {
 
     /// Reserve a slot durably before connecting, including on an eventual timeout.
     fn reserve_attempt(&mut self, now: i64, jitter: &impl Fn(i64) -> i64) -> bool {
-        self.enabled = !self.disabled_by_environment && preference(&self.home).unwrap_or(false);
+        self.enabled = !self.disabled_by_environment && preference(&self.home, self.by_default);
         if !self.enabled {
             return false;
         }
@@ -229,14 +272,22 @@ impl Worker {
         self.store(&self.cache).is_ok()
     }
 
-    fn check_finished(&mut self, result: anyhow::Result<Option<String>>) {
-        if let Ok(latest) = result {
-            let mut cache = self.cache.clone();
-            cache.latest = latest;
-            if self.store(&cache).is_ok() {
-                self.cache = cache;
+    fn check_finished(
+        &mut self,
+        result: anyhow::Result<Option<String>>,
+        now: i64,
+        jitter: &impl Fn(i64) -> i64,
+    ) {
+        match result {
+            Ok(latest) => {
+                self.cache.latest = latest;
+                self.cache.checked_at = Some(now);
+                self.cache.next_check_at = Some(now + PERIOD + jitter(PERIOD_JITTER));
             }
+            Err(_) => self.cache.next_check_at = Some(now + RETRY + jitter(RETRY_JITTER)),
         }
+        // This run shows the answer even if the next start cannot read it.
+        let _ = self.store(&self.cache);
     }
 
     fn apply(&mut self, action: AutomaticUpdateAction, serving: bool) -> ChangeResult {
@@ -249,7 +300,7 @@ impl Worker {
                     ));
                 }
                 let result = save_preference(&self.home, enabled);
-                self.enabled = preference(&self.home).unwrap_or(false);
+                self.enabled = preference(&self.home, self.by_default);
                 result.map_err(|_| {
                     reject(
                         "automatic_update_settings",
@@ -319,16 +370,27 @@ impl Worker {
                 }
                 change = changes.recv() => {
                     let Some(change) = change else { return };
-                    let answer = self.apply(change.action, running);
-                    if !self.enabled {
-                        checking = None;
+                    match change {
+                        Change::Set { action, reply } => {
+                            let answer = self.apply(action, running);
+                            if !self.enabled {
+                                checking = None;
+                            }
+                            status.send_replace(self.snapshot(running));
+                            let _ = reply.send(answer);
+                        }
+                        Change::Found { latest, reply } => {
+                            // It is at least as new as what a check under way would say.
+                            checking = None;
+                            self.check_finished(Ok(Some(latest)), now(), &jitter);
+                            status.send_replace(self.snapshot(running));
+                            let _ = reply.send(());
+                        }
                     }
-                    status.send_replace(self.snapshot(running));
-                    let _ = change.reply.send(answer);
                 }
                 result = wait_for_check(&mut checking) => {
                     checking = None;
-                    self.check_finished(result);
+                    self.check_finished(result, now(), &jitter);
                 }
                 () = wait_for_deadline(delay) => {
                     if self.reserve_attempt(now(), &jitter) {
@@ -355,21 +417,27 @@ async fn wait_for_check<F: Future>(checking: &mut Option<Pin<Box<F>>>) -> F::Out
     }
 }
 
-fn preference(home: &HomeLayout) -> io::Result<bool> {
+/// The user's choice, or `by_default` without one. Settings that cannot be
+/// read never turn checks on.
+fn preference(home: &HomeLayout, by_default: bool) -> bool {
+    stored_preference(home).is_ok_and(|choice| choice.unwrap_or(by_default))
+}
+
+fn stored_preference(home: &HomeLayout) -> io::Result<Option<bool>> {
     let path = home.root().join("settings.yaml");
     match std::fs::symlink_metadata(&path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         result => result?,
     };
     let global: settings::GlobalSettings = fs::read_yaml(&path)?;
     let Some(update) = global.extra.get("update") else {
-        return Ok(true);
+        return Ok(None);
     };
     let invalid = || io::Error::other("invalid update.auto_check setting");
     let update = update.as_object().ok_or_else(invalid)?;
     match update.get("auto_check") {
-        None => Ok(true),
-        Some(value) => value.as_bool().ok_or_else(invalid),
+        None => Ok(None),
+        Some(value) => value.as_bool().map(Some).ok_or_else(invalid),
     }
 }
 

@@ -84,7 +84,6 @@ export function UpdateTab({
   const [checkError, setCheckError] = useState("");
   const [localError, setLocalError] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
-  const [copied, setCopied] = useState(false);
   const [savingAutomatic, setSavingAutomatic] = useState(false);
   const [automaticError, setAutomaticError] = useState(false);
   const mounted = useRef(true);
@@ -161,7 +160,6 @@ export function UpdateTab({
     const sequence = ++checkSequence.current;
     setChecking(true);
     setCheckError("");
-    setCopied(false);
     setPhase({ kind: "idle" });
     const response = await api.checkForUpdate();
     if (!mounted.current || sequence !== checkSequence.current) return;
@@ -334,8 +332,9 @@ export function UpdateTab({
           </p>
         ) : null}
         <SettingsRow label={t("update.installed")}>
-          <span className="font-mono text-[13px] text-[var(--color-text-secondary)]">
-            {status?.current || "—"}
+          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--color-text-secondary)]">
+            <span className="font-mono">{status?.current || "—"}</span>
+            {status?.source_build ? <span>{t("update.sourceBuild")}</span> : null}
           </span>
         </SettingsRow>
         {check?.latest ? (
@@ -389,6 +388,12 @@ export function UpdateTab({
               <SettingsNotice tone="error">
                 {t("update.checkFailed", { reason: check.failure || "—" })}
               </SettingsNotice>
+            ) : check?.install_command ? (
+              <CommandToRun
+                command={check.install_command}
+                lead={t("update.installRelease")}
+                after={t("update.installReleaseAfter")}
+              />
             ) : check && !actionable ? (
               <SettingsNotice>{settledText(check, t)}</SettingsNotice>
             ) : check?.latest ? (
@@ -403,8 +408,6 @@ export function UpdateTab({
                   checkingLocal ||
                   (phase.kind !== "idle" && releasePhase.kind === "idle")
                 }
-                copied={copied}
-                onCopy={async (command) => setCopied(await copyTextToClipboard(command))}
                 onConfirm={(version) =>
                   setPhase({ kind: "confirming", target: { source: "release", version } })
                 }
@@ -448,8 +451,6 @@ function UpdateAction({
   releaseKeep,
   phase,
   waiting,
-  copied,
-  onCopy,
   onConfirm,
   onCancel,
   onUpdate,
@@ -462,8 +463,6 @@ function UpdateAction({
   phase: Phase;
   /** The other target's update is under way. */
   waiting: boolean;
-  copied: boolean;
-  onCopy: (command: string) => void;
   onConfirm: (version: string) => void;
   onCancel: () => void;
   onUpdate: (target: UpdateTarget, mode: UpdateMode) => void;
@@ -471,28 +470,12 @@ function UpdateAction({
   const { t } = useTranslation("settings");
   if (!inPlace) {
     if (!check.command) return <SettingsNotice>{t("update.unmanaged")}</SettingsNotice>;
-    const command = check.command;
     return (
-      <div className="flex min-w-0 flex-col gap-2">
-        <p className="text-[13px] leading-5 text-[var(--color-text-secondary)]">
-          {check.installation === "pip" ? t("update.byPip") : t("update.byHand")}
-        </p>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-1 basis-64 rounded-lg bg-[var(--glass-tab-bg)] px-3 py-2 font-mono text-xs text-[var(--color-text-primary)]">
-            <CommandWords command={command} />
-          </code>
-          <button
-            type="button"
-            className={secondaryButtonClass("sm")}
-            onClick={() => onCopy(command)}
-          >
-            {copied ? t("common:copied") : t("common:copy")}
-          </button>
-        </div>
-        <p className="text-xs leading-5 text-[var(--color-text-secondary)]">
-          {t("update.byHandAfter")}
-        </p>
-      </div>
+      <CommandToRun
+        command={check.command}
+        lead={check.installation === "pip" ? t("update.byPip") : t("update.byHand")}
+        after={t("update.byHandAfter")}
+      />
     );
   }
   // The confirmation names the choices by the labels on their buttons.
@@ -573,6 +556,30 @@ function UpdateAction({
         </div>
       );
   }
+}
+
+/** A command the user runs on the machine CCCC runs on. */
+function CommandToRun({ command, lead, after }: { command: string; lead: string; after: string }) {
+  const { t } = useTranslation("settings");
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <p className="text-[13px] leading-5 text-[var(--color-text-secondary)]">{lead}</p>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <code className="min-w-0 flex-1 basis-64 rounded-lg bg-[var(--glass-tab-bg)] px-3 py-2 font-mono text-xs text-[var(--color-text-primary)]">
+          <CommandWords command={command} />
+        </code>
+        <button
+          type="button"
+          className={secondaryButtonClass("sm")}
+          onClick={() => void copyTextToClipboard(command).then(setCopied)}
+        >
+          {copied ? t("common:copied") : t("common:copy")}
+        </button>
+      </div>
+      <p className="text-xs leading-5 text-[var(--color-text-secondary)]">{after}</p>
+    </div>
+  );
 }
 
 /** Restart the selected program, keeping agents running when allowed. */

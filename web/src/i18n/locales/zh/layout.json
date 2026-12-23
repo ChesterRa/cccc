@@ -23,6 +23,8 @@
   "daemonVersionMismatchDismiss": "关闭版本提示",
   "webUpdateAvailable": "服务器上的页面已更改。",
   "releaseUpdateAvailable": "CCCC {{version}} 已发布。",
+  "releaseMarker": "有新版 {{version}}",
+  "releaseMarkerAction": "更新",
   "releaseUpdateView": "查看更新",
   "webUpdateReload": "刷新页面",
   "webUpdateLater": "稍后",

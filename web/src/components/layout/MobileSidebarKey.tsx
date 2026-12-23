@@ -4,6 +4,7 @@ import {
   pendingIndicatorSummaryLabel,
   type PendingIndicator,
 } from "../../features/pendingReplies/indicator";
+import { useAvailableRelease } from "../../hooks/useReleaseNotice";
 import { MenuIcon } from "../Icons";
 import { IconButton } from "../ui/icon-button";
 
@@ -17,8 +18,10 @@ export function MobileSidebarKey({
   pending?: PendingIndicator | null;
 }) {
   const { t } = useTranslation("layout");
+  const release = useAvailableRelease((state) => state.version);
   const label = [
     t("openSidebar"),
+    release && t("releaseMarker", { version: release }),
     pending && pendingIndicatorSummaryLabel(t, pending),
     chetAttention && `Chet · ${t("codexVoiceAttention")}`,
   ]
@@ -42,6 +45,13 @@ export function MobileSidebarKey({
         <span className="absolute -right-1 -top-1">
           <PendingIndicatorText indicator={pending} />
         </span>
+      )}
+      {release && (
+        <span
+          className="pointer-events-none absolute bottom-1.5 left-1.5 h-2 w-2 bg-[var(--color-text-primary)]"
+          data-release-dot
+          aria-hidden="true"
+        />
       )}
       {chetAttention && (
         <span

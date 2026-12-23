@@ -123,8 +123,42 @@ it("uses the pip command from the new check and never offers an in-place update"
   expect(api.startUpdate).not.toHaveBeenCalled();
 });
 
+it("tells a source build how to install the release, also at the same version", async () => {
+  vi.mocked(api.fetchUpdateStatus).mockResolvedValue(
+    status({ installation: "unmanaged", source_build: true }),
+  );
+  vi.mocked(api.checkForUpdate).mockResolvedValue({
+    ok: true,
+    result: {
+      check: {
+        ...newer,
+        installation: "unmanaged",
+        latest: "0.4.58",
+        status: "current",
+        command: null,
+        install_command: "install the release",
+      },
+      in_place: false,
+      local_restart: true,
+    },
+  });
+  await render();
+  expect(text()).toContain("update.sourceBuild");
+  await click("update.check");
+  expect(text()).toContain("update.installRelease");
+  expect(text()).toContain("install the release");
+  expect(text()).toContain("update.installReleaseAfter");
+  expect(text()).not.toContain("update.upToDate");
+  expect(button("update.updateNow")).toBeUndefined();
+});
+
 it("turns off automatic checking with the instance preference and keeps manual checks", async () => {
-  const automatic = { enabled: true, disabled_by_environment: false, notice: null };
+  const automatic = {
+    enabled: true,
+    disabled_by_environment: false,
+    available: null,
+    notice: null,
+  };
   vi.mocked(api.fetchUpdateStatus).mockResolvedValue(status({ automatic }));
   vi.mocked(api.setAutomaticUpdateCheck).mockResolvedValue({
     ok: true,
@@ -149,7 +183,12 @@ it("explains the missing automatic toggle when the installation cannot schedule 
 });
 
 it("hides the unavailable note when automatic checking exists", async () => {
-  const automatic = { enabled: true, disabled_by_environment: false, notice: null };
+  const automatic = {
+    enabled: true,
+    disabled_by_environment: false,
+    available: null,
+    notice: null,
+  };
   vi.mocked(api.fetchUpdateStatus).mockResolvedValue(status({ automatic }));
   await render();
   expect(text()).not.toContain("update.automaticUnavailable");

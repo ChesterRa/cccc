@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { create } from "zustand";
 import {
   dismissReleaseNotice,
   fetchUpdateStatus,
   onAutomaticUpdateChange,
+  type AutomaticUpdateStatus,
   type ReleaseNotice,
 } from "../services/api/update";
 
 const STATUS_POLL_MS = 5 * 60 * 1000;
+/** Past the host's own first check, for a page opened as CCCC started. */
+const FIRST_RESULT_MS = 55 * 1000;
+
+/** The newer release this viewer may update to; "" while there is none. */
+export const useAvailableRelease = create<{ version: string }>(() => ({ version: "" }));
 
 /** Reads the host's shared result. Only the host checks the release index. */
 export function useReleaseNotice(
@@ -20,8 +27,12 @@ export function useReleaseNotice(
   const readNow = useRef<() => void>(() => {});
 
   useEffect(() => {
+    const show = (status: AutomaticUpdateStatus | null | undefined) => {
+      setNotice(status?.notice ?? null);
+      useAvailableRelease.setState({ version: status?.available?.version ?? "" });
+    };
     if (!enabled) {
-      setNotice(null);
+      show(null);
       return;
     }
     let stopped = false;
@@ -31,19 +42,20 @@ export function useReleaseNotice(
       const reading = ++request;
       const result = await fetchUpdateStatus();
       if (stopped || reading !== request) return;
-      if (result.ok) setNotice(result.result.status?.automatic?.notice ?? null);
+      if (result.ok) show(result.result.status?.automatic);
       else if (result.error.code === "auth_required" || result.error.code === "admin_required")
-        setNotice(null);
+        show(null);
     };
     const readVisible = () => void read();
     const unsubscribe = onAutomaticUpdateChange((status) => {
       request += 1;
-      setNotice(status.notice);
+      show(status);
     });
     readNow.current = readVisible;
     readVisible();
     window.addEventListener("focus", readVisible);
     document.addEventListener("visibilitychange", readVisible);
+    const first = window.setTimeout(readVisible, FIRST_RESULT_MS);
     const timer = window.setInterval(readVisible, STATUS_POLL_MS);
     return () => {
       stopped = true;
@@ -51,6 +63,7 @@ export function useReleaseNotice(
       unsubscribe();
       window.removeEventListener("focus", readVisible);
       document.removeEventListener("visibilitychange", readVisible);
+      window.clearTimeout(first);
       window.clearInterval(timer);
     };
   }, [enabled]);

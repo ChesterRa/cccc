@@ -264,6 +264,11 @@ fn release_lines(
     lines.push(labelled("Latest", Span::raw(text::one_line(latest)), theme));
     if !matches!(check.status.as_deref(), Some("newer" | "channel_switch")) {
         lines.push(Line::default());
+        // A source build with the release's version is still not the release.
+        if check.install_command.is_some() {
+            by_hand(lines, check, room);
+            return false;
+        }
         let message = match check.status.as_deref() {
             Some("current") => "CCCC is up to date.",
             Some("installed_newer") => "This CCCC is newer than the latest release.",
@@ -380,9 +385,15 @@ fn local_lines(lines: &mut Vec<Line<'static>>, local: &LocalBuild, theme: Theme,
 
 /// A host that cannot replace itself names the command for this installation.
 fn by_hand(lines: &mut Vec<Line<'static>>, check: &UpdateCheck, room: usize) {
-    match check.command.as_deref() {
+    match check
+        .command
+        .as_deref()
+        .or(check.install_command.as_deref())
+    {
         Some(command) => {
-            let lead = if check.installation == "pip" {
+            let lead = if check.install_command.is_some() {
+                "You run a source build, which CCCC does not replace. This installs the release beside it. If a release is already installed there, it is updated, and the running CCCC stops together with its agents:"
+            } else if check.installation == "pip" {
                 "This CCCC was installed with pip. Stop CCCC, then run this in the Python environment that installed it:"
             } else {
                 "Update it from a terminal with:"

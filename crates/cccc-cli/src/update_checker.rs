@@ -16,6 +16,7 @@ use cccc_web::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::args::ReleaseChannelArg;
 use crate::commands::update::{self, CheckOutcome, InstallationOwner, Latest, Status};
 use crate::periodic_update::{self, PeriodicUpdate};
 use crate::update_host::LastResult;
@@ -271,6 +272,7 @@ impl cccc_web::UpdateChecker for HostChecker {
         UpdateStatus {
             current: crate::PRODUCT_VERSION.into(),
             installation: current_installation().into(),
+            source_build: !update::is_release_build(),
             last: last_update(&self.home),
             automatic: self.automatic.as_ref().map(PeriodicUpdate::snapshot),
         }
@@ -279,15 +281,16 @@ impl cccc_web::UpdateChecker for HostChecker {
     fn check(&self, scope: UpdateCheckScope) -> Pin<Box<dyn Future<Output = UpdateCheck> + Send>> {
         let home = self.home.clone();
         let launch = self.launch.clone();
+        let automatic = self.automatic.clone();
         Box::pin(async move {
             match scope {
                 UpdateCheckScope::All => {
                     let (mut release, local) =
-                        tokio::join!(check_release(), local_build(home, launch, false));
+                        tokio::join!(check_release(automatic), local_build(home, launch, false));
                     release.local = local;
                     release
                 }
-                UpdateCheckScope::Release => check_release().await,
+                UpdateCheckScope::Release => check_release(automatic).await,
                 UpdateCheckScope::Local => UpdateCheck {
                     current: crate::PRODUCT_VERSION.into(),
                     installation: current_installation().into(),
@@ -318,9 +321,16 @@ impl cccc_web::UpdateChecker for HostChecker {
     }
 }
 
-async fn check_release() -> UpdateCheck {
+async fn check_release(automatic: Option<PeriodicUpdate>) -> UpdateCheck {
     match update::check_running_program().await {
-        Ok(outcome) => describe(outcome),
+        Ok(outcome) => {
+            if let (Some(automatic), Latest::Found { version, .. }) = (automatic, &outcome.latest) {
+                automatic.found(version.clone()).await;
+            }
+            let source_build =
+                !update::is_release_build() && update::uses_official_release_source();
+            describe(outcome, source_build)
+        }
         Err(error) => UpdateCheck {
             current: crate::PRODUCT_VERSION.into(),
             installation: "unrecognized".into(),
@@ -336,7 +346,8 @@ fn current_installation() -> &'static str {
         .unwrap_or("unrecognized")
 }
 
-fn describe(outcome: CheckOutcome) -> UpdateCheck {
+/// `source_build`: compiled by its user, who can install the official release.
+fn describe(outcome: CheckOutcome, source_build: bool) -> UpdateCheck {
     let installation = &outcome.installation;
     let channel = update::channel_name(installation.channel);
     let (latest, status, failure) = match &outcome.latest {
@@ -352,6 +363,13 @@ fn describe(outcome: CheckOutcome) -> UpdateCheck {
         },
         _ => None,
     };
+    // An older release may be unable to read what a newer build wrote, and the
+    // command installs a stable release.
+    let install_command = (source_build
+        && installation.owner == InstallationOwner::Unmanaged
+        && installation.channel == ReleaseChannelArg::Stable
+        && matches!(status, Some(Status::Newer | Status::Current)))
+    .then(|| update::INSTALL_COMMAND.to_owned());
     UpdateCheck {
         current: outcome.current,
         channel: channel.into(),
@@ -361,6 +379,7 @@ fn describe(outcome: CheckOutcome) -> UpdateCheck {
         status: status.map(|status| status_name(status).into()),
         failure,
         command,
+        install_command,
         local: None,
     }
 }

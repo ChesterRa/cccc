@@ -23,6 +23,8 @@
   "daemonVersionMismatchDismiss": "Dismiss version notice",
   "webUpdateAvailable": "The page on the server has changed.",
   "releaseUpdateAvailable": "CCCC {{version}} is available.",
+  "releaseMarker": "CCCC {{version}} is out",
+  "releaseMarkerAction": "Update",
   "releaseUpdateView": "View update",
   "webUpdateReload": "Refresh page",
   "webUpdateLater": "Later",

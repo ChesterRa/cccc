@@ -61,6 +61,8 @@ export interface UpdateStatus {
   current: string;
   /** standalone, pip, unmanaged or unrecognized. */
   installation: string;
+  /** Built from source rather than published as a release. */
+  source_build?: boolean;
   last: LastUpdate | null;
   automatic?: AutomaticUpdateStatus;
 }
@@ -73,6 +75,9 @@ export interface ReleaseNotice {
 export interface AutomaticUpdateStatus {
   enabled: boolean;
   disabled_by_environment: boolean;
+  /** The newer release last found, also once its notice was dismissed. */
+  available: ReleaseNotice | null;
+  /** The same release while its notice has not been dismissed. */
   notice: ReleaseNotice | null;
 }
 
@@ -91,10 +96,13 @@ async function changeAutomaticUpdate(path: string, method: string, body: object)
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10000),
   });
-  if (response.ok && response.result.automatic) {
-    for (const listener of automaticListeners) listener(response.result.automatic);
-  }
+  if (response.ok) announceAutomaticUpdate(response.result.automatic);
   return response;
+}
+
+function announceAutomaticUpdate(status: AutomaticUpdateStatus | null | undefined) {
+  if (!status) return;
+  for (const listener of automaticListeners) listener(status);
 }
 
 export function setAutomaticUpdateCheck(enabled: boolean) {
@@ -151,6 +159,8 @@ export interface UpdateCheck {
   release_notes_url: string | null;
   /** The command that updates this installation by hand, when there is one. */
   command: string | null;
+  /** For a source build, which is not replaced: installs the release beside it. */
+  install_command?: string | null;
   /** Only a host that can carry out a local restart looks. */
   local: LocalBuild | null;
 }
@@ -165,8 +175,10 @@ export async function fetchUpdateStatus() {
 
 /** Check the administrator's chosen target. */
 export async function checkForUpdate(source: "release" | "local" = "release") {
-  return apiJson<{
+  const response = await apiJson<{
     check: UpdateCheck;
+    /** What the instance's own notice offers after this check. */
+    automatic?: AutomaticUpdateStatus | null;
     in_place: boolean;
     local_restart: boolean;
     /** Whether keeping agents running is offered for a release; it is checked once downloaded. */
@@ -175,6 +187,8 @@ export async function checkForUpdate(source: "release" | "local" = "release") {
     method: "POST",
     signal: AbortSignal.timeout(60000),
   });
+  if (response.ok) announceAutomaticUpdate(response.result.automatic);
+  return response;
 }
 
 /** A published release, or the program at the path the host was started from. */
