@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { RefreshIcon, TerminalIcon } from "../../components/Icons";
 import { useAgentTerminalConnection } from "../../components/agentTerminal/useAgentTerminalConnection";
 import { attachTerminalTouchScroll } from "../../components/agentTerminal/terminalTouchScroll";
+import { leavesPasteToBrowser } from "../../components/agentTerminal/terminalPasteShortcut";
 import { getTerminalTheme } from "../../components/agentTerminal/terminalTheme";
 import { Button } from "../../components/ui/button";
 import { useObservabilityStore } from "../../stores";
@@ -121,20 +122,7 @@ export function NativeSessionTerminal({
         void copySelection();
         return false;
       }
-      if (!readOnly && (event.ctrlKey || event.metaKey) && key === "v") {
-        const readText = navigator.clipboard?.readText;
-        if (typeof readText === "function") {
-          event.preventDefault();
-          void readText
-            .call(navigator.clipboard)
-            .then((text) => {
-              if (text) terminal.paste(text);
-            })
-            .catch(() => undefined);
-          return false;
-        }
-      }
-      return true;
+      return !leavesPasteToBrowser(event);
     });
     const contextCopy = (event: MouseEvent) => {
       if (!terminal.hasSelection?.()) return;

@@ -17,6 +17,7 @@ import {
   Task,
   VoiceDocumentMessageRef,
 } from "../../types";
+import { isApplePlatform } from "../../utils/applePlatform";
 import { classNames } from "../../utils/classNames";
 import { AttachmentIcon, ReplyIcon, CloseIcon, SparklesIcon } from "../../components/Icons";
 import { getPresentationRefChipLabel } from "../../utils/presentationRefs";
@@ -922,12 +923,7 @@ export function ChatComposer({
     return t("attachFile");
   })();
   const modEnterShortcutLabel = useMemo(() => {
-    if (
-      typeof navigator !== "undefined" &&
-      /Mac|iPhone|iPad|iPod/i.test(navigator.platform || "")
-    ) {
-      return "⌘+Enter";
-    }
+    if (isApplePlatform()) return "⌘+Enter";
     return "Ctrl+Enter";
   }, []);
   const sendShortcutLabel = sendKey === "enter" ? "Enter" : modEnterShortcutLabel;
